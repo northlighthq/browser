@@ -16,6 +16,7 @@
 //! because it releases the locks.
 
 use crate::tabs::TabId;
+use std::collections::HashSet;
 use std::time::Duration;
 
 /// What the governor knows about a tab at decision time.
@@ -130,6 +131,32 @@ pub fn origin(url: &str) -> Option<&str> {
         return None;
     }
     Some(&url[..scheme.len() + 3 + host_end])
+}
+
+/// Whether a tab's memory may be compressed: a live background tab that is not loading
+/// or playing audio and has been in the background long enough. Compressing keeps the
+/// page's state, typed input included, and holds no locks, so unlike freezing it is
+/// allowed for tabs of multi-tab origins.
+pub fn compressible(policy: &Policy, t: &TabFacts) -> bool {
+    sleeping_allowed(t) && t.background_for >= policy.min_background_before_discard
+}
+
+/// Renderers (by client id) that host only compressible tabs. Each entry pairs whether
+/// a tab may be compressed with the renderers of its frames; a renderer that also hosts
+/// a tab in use (or the browser UI) is left out.
+pub fn compressible_renderers(tabs: &[(bool, Vec<u32>)]) -> HashSet<u32> {
+    let mut cold = HashSet::new();
+    let mut in_use = HashSet::new();
+    for (compressible, renderers) in tabs {
+        let set = if *compressible {
+            &mut cold
+        } else {
+            &mut in_use
+        };
+        set.extend(renderers.iter().copied());
+    }
+    cold.retain(|id| !in_use.contains(id));
+    cold
 }
 
 fn sleeping_allowed(t: &TabFacts) -> bool {
@@ -389,6 +416,51 @@ mod tests {
             false,
         );
         assert!(later.contains(&Action::Discard(2)), "{later:?}");
+    }
+
+    #[test]
+    fn compressible_tabs_are_live_background_tabs_left_long_enough() {
+        let p = Policy::default();
+        assert!(compressible(&p, &tab(2, 10)));
+        assert!(!compressible(&p, &tab(2, 9)), "just left");
+        assert!(!compressible(&p, &active(1)));
+        for protected in [
+            TabFacts {
+                audible: true,
+                ..tab(2, 99)
+            },
+            TabFacts {
+                loading: true,
+                ..tab(2, 99)
+            },
+            TabFacts {
+                discarded: true,
+                ..tab(2, 99)
+            },
+        ] {
+            assert!(!compressible(&p, &protected), "{protected:?}");
+        }
+        // Compression keeps typed input and holds no locks.
+        let typed = TabFacts {
+            user_input: true,
+            same_origin_tabs: 3,
+            ..tab(2, 99)
+        };
+        assert!(compressible(&p, &typed));
+    }
+
+    #[test]
+    fn renderers_shared_with_a_tab_in_use_are_not_compressible() {
+        let tabs = [
+            (true, vec![10, 11]),
+            (true, vec![12]),
+            // An active tab with a frame in renderer 11 (same site as a frame above).
+            (false, vec![13, 11]),
+            (true, vec![]),
+        ];
+        assert_eq!(compressible_renderers(&tabs), HashSet::from([10, 12]));
+        assert!(compressible_renderers(&[(false, vec![1])]).is_empty());
+        assert!(compressible_renderers(&[]).is_empty());
     }
 
     #[test]

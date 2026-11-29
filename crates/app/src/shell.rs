@@ -16,6 +16,7 @@ use crate::error_page;
 use crate::governor::{self, Action, Policy, TabFacts};
 use crate::memstat::{self, Monitor};
 use crate::omnibox;
+use crate::scope;
 use crate::shield;
 use crate::tabs::{TabId, TabList};
 use cef::wrapper::message_router::{
@@ -174,6 +175,11 @@ pub fn open(start_url: &str, policy: Policy, data_dir: &std::path::Path) {
     browser_router();
     shield::start(data_dir.join("filter-lists"));
     let ui_url = data_url(UI_HTML);
+    if let Some(scope) = scope::current()
+        && let Err(e) = scope::spawn_placement(scope)
+    {
+        eprintln!("warning: {e}; renderers stay in the browser's cgroup");
+    }
     let memory = match memstat::spawn(MEMORY_SAMPLE_INTERVAL) {
         Ok(monitor) => Some(monitor),
         Err(e) => {
@@ -494,15 +500,14 @@ fn devtools(browser: &Browser, method: &str, params: &[(&str, &str)]) {
     }
 }
 
-/// Whether compressing memory may be tried now: zram is available, some live tab is in
-/// the background (its pages are the cold memory the kernel will pick; frozen ones are
-/// coldest, but throttled background tabs of a multi-tab site qualify too), the
-/// previous request had time to take effect, and it actually freed memory.
+/// Whether compressing memory may be tried now: zram is available, some tab may be
+/// compressed (see `governor::compressible`; frozen tabs are coldest, but throttled
+/// background tabs of a multi-tab site qualify too), the previous request had time to
+/// take effect, and it actually freed memory. Requests target the renderers of those
+/// tabs, so none is made while only tabs just left are in the background.
 fn can_compress(s: &mut Shell, facts: &[TabFacts], used: Option<u64>, now: Instant) -> bool {
     if !s.memory.as_ref().is_some_and(Monitor::reclaim_available)
-        || !facts
-            .iter()
-            .any(|f| !f.active && !f.discarded && !f.loading)
+        || !facts.iter().any(|f| governor::compressible(&s.policy, f))
     {
         return false;
     }
@@ -523,6 +528,15 @@ fn can_compress(s: &mut Shell, facts: &[TabFacts], used: Option<u64>, now: Insta
         }
     }
     true
+}
+
+/// Renderer client ids of every frame of a browser (see `scope::frame_client_id`).
+fn frame_renderers(browser: &Browser) -> Vec<u32> {
+    let mut ids = CefStringList::new();
+    browser.frame_identifiers(Some(&mut ids));
+    ids.into_iter()
+        .filter_map(|id| scope::frame_client_id(&id))
+        .collect()
 }
 
 fn schedule_governor() {
@@ -575,7 +589,20 @@ fn govern() {
                 Action::Freeze(id) | Action::Discard(id) => id,
                 Action::Compress(bytes) => {
                     if let Some(monitor) = &s.memory {
-                        monitor.request_reclaim(bytes);
+                        let mut tabs: Vec<(bool, Vec<u32>)> = facts
+                            .iter()
+                            .filter_map(|f| {
+                                let browser = s.entries.get(&f.id)?.browser.as_ref()?;
+                                Some((
+                                    governor::compressible(&s.policy, f),
+                                    frame_renderers(browser),
+                                ))
+                            })
+                            .collect();
+                        if let Some(ui) = &s.ui_browser {
+                            tabs.push((false, frame_renderers(ui)));
+                        }
+                        monitor.request_reclaim(bytes, governor::compressible_renderers(&tabs));
                         s.last_compress = Some((now, used.unwrap_or(0), bytes));
                     }
                     continue;

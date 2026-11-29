@@ -18,12 +18,13 @@
 //! Reading `smaps_rollup` walks page tables and writing `memory.reclaim` blocks, so
 //! both run on a dedicated thread.
 
+use crate::scope::{self, Scope};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// `EAGAIN`: `memory.reclaim` reclaimed less than requested.
 const EAGAIN: i32 = 11;
@@ -37,20 +38,31 @@ struct Stats {
     governed: AtomicU64,
     /// Whether compressing memory into zram is possible on this system.
     reclaim_available: AtomicBool,
+    /// Whether the zram swap devices are (almost) full, so compressing would fail.
+    swap_full: AtomicBool,
 }
+
+/// Free swap below which compressing is paused: `memory.reclaim` cannot move memory
+/// into a full zram device and only burns CPU scanning for it.
+const MIN_FREE_SWAP: u64 = 256 * 1024 * 1024;
 
 /// Handle to the memory thread.
 #[derive(Clone)]
 pub struct Monitor {
     stats: Arc<Stats>,
-    requests: Sender<u64>,
+    requests: Sender<Request>,
 }
 
+/// Bytes to compress, and the client ids of renderers whose tabs may all be compressed.
+type Request = (u64, HashSet<u32>);
+
 impl Monitor {
-    /// Asks the memory thread to compress up to `bytes` of cold browser memory.
-    /// Returns immediately; the effect shows up in later samples.
-    pub fn request_reclaim(&self, bytes: u64) {
-        if self.requests.send(bytes).is_err() {
+    /// Asks the memory thread to compress up to `bytes` of cold browser memory, from
+    /// the renderers with client ids in `renderers` first when they have cgroups of
+    /// their own (see `scope`). Returns immediately; the effect shows up in later
+    /// samples.
+    pub fn request_reclaim(&self, bytes: u64, renderers: HashSet<u32>) {
+        if self.requests.send((bytes, renderers)).is_err() {
             eprintln!("error: the memory thread has stopped");
         }
     }
@@ -60,8 +72,10 @@ impl Monitor {
         Some(self.stats.governed.load(Ordering::Relaxed)).filter(|&b| b > 0)
     }
 
+    /// Whether compressing memory is possible now: all swap is zram and it has room.
     pub fn reclaim_available(&self) -> bool {
         self.stats.reclaim_available.load(Ordering::Relaxed)
+            && !self.stats.swap_full.load(Ordering::Relaxed)
     }
 }
 
@@ -92,11 +106,28 @@ pub fn spawn(_interval: Duration) -> Result<Monitor, String> {
 }
 
 #[cfg(target_os = "linux")]
-fn run(root: u32, interval: Duration, stats: &Stats, requests: &Receiver<u64>) {
+fn run(root: u32, interval: Duration, stats: &Stats, requests: &Receiver<Request>) {
     let mut pids = Vec::new();
+    let mut last_full: Option<(Instant, Footprint)> = None;
     loop {
-        match sample(root) {
-            Ok(sample) => {
+        // Inside the browser's scope, the page-table walk is skipped while the scope's
+        // cgroup counters show no change (see `full_sample_due`).
+        let footprint = scope::current().and_then(|scope| match footprint(scope.root()) {
+            Ok(footprint) => Some(footprint),
+            Err(e) => {
+                eprintln!("warning: {e}");
+                None
+            }
+        });
+        let now = Instant::now();
+        let due = full_sample_due(
+            last_full.map(|(at, before)| (now.duration_since(at), before)),
+            footprint,
+        );
+        match due.then(|| sample(root)) {
+            None => {}
+            Some(Ok(sample)) => {
+                last_full = footprint.map(|f| (now, f));
                 let ratio = if stats.reclaim_available.load(Ordering::Relaxed) {
                     zram_ratio().unwrap_or(1.0)
                 } else {
@@ -106,11 +137,18 @@ fn run(root: u32, interval: Duration, stats: &Stats, requests: &Receiver<u64>) {
                 stats.governed.store(governed, Ordering::Relaxed);
                 pids = sample.pids;
             }
-            Err(e) => eprintln!("warning: memory sampling failed: {e}"),
+            Some(Err(e)) => eprintln!("warning: memory sampling failed: {e}"),
+        }
+        if stats.reclaim_available.load(Ordering::Relaxed) {
+            update_swap_full(stats);
         }
         match requests.recv_timeout(interval) {
-            Ok(bytes) => {
-                if let Err(e) = reclaim(&pids, bytes) {
+            Ok((bytes, renderers)) => {
+                let result = match scope::current() {
+                    Some(scope) => reclaim_in_scope(scope, bytes, &renderers),
+                    None => reclaim(&pids, bytes),
+                };
+                if let Err(e) = result {
                     eprintln!("warning: memory compression failed: {e}");
                 }
             }
@@ -118,6 +156,45 @@ fn run(root: u32, interval: Duration, stats: &Stats, requests: &Receiver<u64>) {
             Err(RecvTimeoutError::Disconnected) => return,
         }
     }
+}
+
+/// The scope's cgroup counters: `anon + shmem` and `memory.swap.current`, bytes.
+type Footprint = (u64, u64);
+
+/// Longest time the governed figure goes without a full sample.
+const FULL_SAMPLE_MAX_AGE: Duration = Duration::from_secs(20);
+/// Change in the cgroup counters that triggers a full sample.
+const FULL_SAMPLE_DELTA: u64 = 8 * 1024 * 1024;
+
+/// Whether to walk every process's page tables (`smaps_rollup`) now. That walk costs a
+/// few percent of a core every sample with a handful of heavy tabs, almost all of it
+/// kernel time. The scope's cgroup counters cost one file read but are not the
+/// governed figure (they count pages no process maps), so they only tell when the
+/// governed figure may have changed: a full sample is due when they moved by
+/// `FULL_SAMPLE_DELTA` since the last one, when that one is `FULL_SAMPLE_MAX_AGE`
+/// old, or when there are no counters to compare. `last` is the age and counters of
+/// the last full sample.
+fn full_sample_due(last: Option<(Duration, Footprint)>, now: Option<Footprint>) -> bool {
+    let (Some((age, (resident, swap))), Some((resident_now, swap_now))) = (last, now) else {
+        return true;
+    };
+    age >= FULL_SAMPLE_MAX_AGE
+        || resident.abs_diff(resident_now) + swap.abs_diff(swap_now) >= FULL_SAMPLE_DELTA
+}
+
+#[cfg(target_os = "linux")]
+fn footprint(scope: &std::path::Path) -> Result<Footprint, String> {
+    let read = |file: &str| {
+        std::fs::read_to_string(scope.join(file))
+            .map_err(|e| format!("cannot read {}: {e}", scope.join(file).display()))
+    };
+    let stat = read("memory.stat")?;
+    let resident = parse_stat(&stat, "anon").unwrap_or(0) + parse_stat(&stat, "shmem").unwrap_or(0);
+    let swap = read("memory.swap.current")?
+        .trim()
+        .parse()
+        .map_err(|e| format!("invalid memory.swap.current in {}: {e}", scope.display()))?;
+    Ok((resident, swap))
 }
 
 struct Sample {
@@ -130,6 +207,50 @@ struct Sample {
 
 #[cfg(target_os = "linux")]
 fn sample(root: u32) -> std::io::Result<Sample> {
+    let pids = match scope::current() {
+        Some(scope) => scope_pids(scope.root())?,
+        None => descendants_of(root)?,
+    };
+    let (mut resident, mut swapped) = (0, 0);
+    for pid in &pids {
+        if let Ok(rollup) = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup")) {
+            resident += parse_kib(&rollup, "Pss_Anon:").unwrap_or(0)
+                + parse_kib(&rollup, "Pss_Shmem:").unwrap_or(0);
+            swapped += parse_kib(&rollup, "SwapPss:").unwrap_or(0);
+        }
+    }
+    Ok(Sample {
+        resident,
+        swapped,
+        pids,
+    })
+}
+
+/// Every process in the cgroup tree below `dir`. The browser's own scope holds exactly
+/// its processes, so this replaces a walk over every process on the system.
+#[cfg(target_os = "linux")]
+fn scope_pids(dir: &std::path::Path) -> std::io::Result<Vec<u32>> {
+    let mut pids: Vec<u32> = std::fs::read_to_string(dir.join("cgroup.procs"))?
+        .lines()
+        .filter_map(|l| l.trim().parse().ok())
+        .collect();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            // A renderer's cgroup can disappear between listing and reading.
+            match scope_pids(&entry.path()) {
+                Ok(more) => pids.extend(more),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    Ok(pids)
+}
+
+/// `root` and its descendants, from a walk over `/proc`.
+#[cfg(target_os = "linux")]
+fn descendants_of(root: u32) -> std::io::Result<Vec<u32>> {
     let mut parents = HashMap::new();
     for entry in std::fs::read_dir("/proc")? {
         let Ok(entry) = entry else { continue };
@@ -147,20 +268,7 @@ fn sample(root: u32) -> std::io::Result<Sample> {
             parents.insert(pid, ppid);
         }
     }
-    let pids = descendants(root, &parents);
-    let (mut resident, mut swapped) = (0, 0);
-    for pid in &pids {
-        if let Ok(rollup) = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup")) {
-            resident += parse_kib(&rollup, "Pss_Anon:").unwrap_or(0)
-                + parse_kib(&rollup, "Pss_Shmem:").unwrap_or(0);
-            swapped += parse_kib(&rollup, "SwapPss:").unwrap_or(0);
-        }
-    }
-    Ok(Sample {
-        resident,
-        swapped,
-        pids,
-    })
+    Ok(descendants(root, &parents))
 }
 
 /// Reclaims up to `bytes` of anonymous memory from the cgroups that hold only browser
@@ -181,12 +289,43 @@ fn reclaim(pids: &[u32], bytes: u64) -> Result<(), String> {
             groups.push((dir, anon));
         }
     }
-    let total: u64 = groups.iter().map(|(_, anon)| anon).sum();
-    if total == 0 {
+    if groups.iter().all(|(_, anon)| *anon == 0) {
         return Err("no cgroup contains only browser processes".to_string());
     }
+    reclaim_from(&groups, bytes)
+}
+
+/// Reclaims up to `bytes` in the browser's own scope, only from the renderers in
+/// `renderers` (those whose tabs may all be compressed), in proportion to their
+/// anonymous memory; never from the browser, GPU and utility processes, which are
+/// always in use, or from renderers of tabs in use. Without renderer client ids (no
+/// process titles), from the whole scope, where the kernel's LRU picks the coldest
+/// pages.
+#[cfg(target_os = "linux")]
+fn reclaim_in_scope(scope: &Scope, bytes: u64, renderers: &HashSet<u32>) -> Result<(), String> {
+    if !scope.knows_client_ids() {
+        return reclaim_from(&[(scope.root().to_path_buf(), 1)], bytes);
+    }
+    let mut groups = Vec::new();
+    for dir in scope.renderer_cgroups(renderers) {
+        // A renderer's cgroup disappears when it exits.
+        if let Ok(stat) = std::fs::read_to_string(dir.join("memory.stat"))
+            && let Some(anon) = parse_stat(&stat, "anon")
+        {
+            groups.push((dir, anon));
+        }
+    }
+    let cold: u64 = groups.iter().map(|(_, anon)| anon).sum();
+    reclaim_from(&groups, bytes.min(cold))
+}
+
+/// Writes `memory.reclaim` for each cgroup, splitting `bytes` in proportion to the
+/// weights (their anonymous memory).
+#[cfg(target_os = "linux")]
+fn reclaim_from(groups: &[(PathBuf, u64)], bytes: u64) -> Result<(), String> {
+    let total: u64 = groups.iter().map(|(_, anon)| anon).sum();
     for (dir, anon) in groups {
-        let share = (u128::from(bytes) * u128::from(anon) / u128::from(total)) as u64;
+        let share = (u128::from(bytes) * u128::from(*anon) / u128::from(total.max(1))) as u64;
         if share < 1024 * 1024 {
             continue;
         }
@@ -220,6 +359,47 @@ fn cgroups_of(pids: &[u32]) -> Vec<PathBuf> {
     dirs.sort();
     dirs.dedup();
     dirs
+}
+
+/// Pauses compression while the swap devices have less than `MIN_FREE_SWAP` free, and
+/// says so when that changes.
+#[cfg(target_os = "linux")]
+fn update_swap_full(stats: &Stats) {
+    let free = match std::fs::read_to_string("/proc/swaps") {
+        Ok(swaps) => swap_free(&swaps),
+        Err(e) => {
+            eprintln!("warning: cannot read /proc/swaps: {e}");
+            return;
+        }
+    };
+    let full = free < MIN_FREE_SWAP;
+    if stats.swap_full.swap(full, Ordering::Relaxed) != full {
+        if full {
+            eprintln!(
+                "warning: zram swap is full ({} MiB free); tabs are discarded instead of compressed",
+                free / 1024 / 1024
+            );
+        } else {
+            eprintln!("warning: zram swap has room again; compressing tabs resumes");
+        }
+    }
+}
+
+/// Free space on all swap devices, in bytes (`Size - Used` in `/proc/swaps`, KiB).
+fn swap_free(swaps: &str) -> u64 {
+    swaps
+        .lines()
+        .skip(1)
+        .filter_map(|l| {
+            let fields: Vec<u64> = l
+                .split_whitespace()
+                .skip(2)
+                .take(2)
+                .filter_map(|f| f.parse().ok())
+                .collect();
+            Some(fields.first()?.saturating_sub(*fields.get(1)?) * 1024)
+        })
+        .sum()
 }
 
 /// Compression ratio of the zram swap devices, or why compression is unavailable.
@@ -302,7 +482,7 @@ fn exclusive(procs: &str, ours: &HashSet<u32>) -> bool {
 }
 
 /// The cgroup v2 path from `/proc/<pid>/cgroup` (`0::/path`).
-fn parse_cgroup_path(cgroup: &str) -> Option<String> {
+pub fn parse_cgroup_path(cgroup: &str) -> Option<String> {
     cgroup
         .lines()
         .find_map(|l| l.strip_prefix("0::"))
@@ -400,6 +580,36 @@ mod tests {
         assert_eq!(parse_stat(stat, "anon"), Some(1048576));
         assert_eq!(parse_stat(stat, "anon_thp"), Some(0));
         assert_eq!(parse_stat(stat, "shmem"), None);
+    }
+
+    #[test]
+    fn full_samples_follow_cgroup_changes_and_age() {
+        const MIB: u64 = 1024 * 1024;
+        let base = (500 * MIB, 100 * MIB);
+        let recent = Some((Duration::from_secs(2), base));
+        assert!(full_sample_due(None, Some(base)), "first sample");
+        assert!(full_sample_due(recent, None), "no counters to compare");
+        assert!(!full_sample_due(recent, Some(base)), "nothing changed");
+        assert!(!full_sample_due(recent, Some((504 * MIB, 103 * MIB))));
+        assert!(
+            full_sample_due(recent, Some((508 * MIB, 100 * MIB))),
+            "grew"
+        );
+        assert!(
+            full_sample_due(recent, Some((496 * MIB, 104 * MIB))),
+            "swapped out"
+        );
+        assert!(full_sample_due(
+            Some((FULL_SAMPLE_MAX_AGE, base)),
+            Some(base)
+        ));
+    }
+
+    #[test]
+    fn free_swap_sums_every_device() {
+        let swaps = "Filename\tType\tSize\tUsed\tPriority\n/dev/zram0 partition\t15919100\t15900668\t100\n/dev/zram1 partition 1000 0 50\n";
+        assert_eq!(swap_free(swaps), (15919100 - 15900668 + 1000) * 1024);
+        assert_eq!(swap_free("Filename Type Size Used Priority\n"), 0);
     }
 
     #[test]

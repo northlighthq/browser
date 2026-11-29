@@ -2,6 +2,7 @@
 //! CEF subprocesses (renderer, GPU, utility); `--type=` tells them apart.
 
 mod app;
+mod argv;
 mod commands;
 mod downloads;
 mod error_page;
@@ -10,6 +11,7 @@ mod guard;
 mod memstat;
 mod omnibox;
 mod profile;
+mod scope;
 mod shell;
 mod shield;
 mod tabs;
@@ -47,7 +49,15 @@ fn main() -> ExitCode {
         None
     };
 
+    // CEF gets the original argument memory so that Chromium can set process titles
+    // (see `argv`); `args` stays alive as the fallback's storage.
     let args = Args::new();
+    let main_args = argv::original().unwrap_or_else(|| {
+        if is_browser_process {
+            eprintln!("warning: the original arguments are unavailable; renderers cannot be matched to tabs");
+        }
+        args.as_main_args().clone()
+    });
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
 
     let policy = match memory_policy(&switches) {
@@ -62,11 +72,7 @@ fn main() -> ExitCode {
     let mut app = app::BrowserApp::new(start_url(&raw_args), policy, data_dir);
 
     // Subprocesses run to completion here; the browser process gets -1.
-    let code = execute_process(
-        Some(args.as_main_args()),
-        Some(&mut app),
-        std::ptr::null_mut(),
-    );
+    let code = execute_process(Some(&main_args), Some(&mut app), std::ptr::null_mut());
     if code >= 0 {
         return ExitCode::from(u8::try_from(code).unwrap_or(1));
     }
@@ -74,6 +80,14 @@ fn main() -> ExitCode {
         eprintln!("error: CEF treated a subprocess as the browser process");
         return ExitCode::FAILURE;
     };
+
+    // Before CEF starts its zygotes, so that every browser process stays in a cgroup
+    // tree the browser owns (see `scope`).
+    if let Err(e) = scope::enter() {
+        eprintln!(
+            "warning: {e}; memory compression only reaches cgroups that hold nothing but browser processes"
+        );
+    }
 
     let settings = Settings {
         // The sandbox must stay on: never weaken Chromium's protections.
@@ -85,7 +99,7 @@ fn main() -> ExitCode {
     };
 
     if initialize(
-        Some(args.as_main_args()),
+        Some(&main_args),
         Some(&settings),
         Some(&mut app),
         std::ptr::null_mut(),

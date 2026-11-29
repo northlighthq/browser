@@ -23,9 +23,9 @@ Chrome's or Google's user interface.
 - An error page for failed navigations.
 - A tab governor that keeps memory and CPU low. Background tabs are frozen after 30 s
   (no CPU use, state kept). When the browser exceeds its memory budget
-  (`--memory-budget-mb`, default 1024 MiB), its coldest memory is compressed into zram
-  (Linux, zram swap only) and, if that is not enough, the least recently used tabs are
-  discarded and reload when you return to them. Tabs playing audio, loading or holding
+  (`--memory-budget-mb`, default 1024 MiB), the memory of background tabs is compressed
+  into zram (Linux, zram swap only) and, if that is not enough, the least recently used
+  tabs are discarded and reload when you return to them. Tabs playing audio, loading or holding
   typed input are protected.
 - Keyboard shortcuts: `Ctrl+T`, `Ctrl+W`, `Ctrl+L`, `Ctrl+Tab`, `Ctrl+Shift+Tab`,
   `Ctrl+R`/`F5`, `Alt+Left`, `Alt+Right`.
@@ -43,6 +43,11 @@ history UI or settings; Linux only.
 ## Requirements
 
 - Linux with unprivileged user namespaces enabled (needed by Chromium's sandbox).
+- For memory compression: cgroup v2 and zram as the only swap; otherwise tabs are only
+  frozen and discarded. A systemd user session (`busctl`) lets the browser run in a
+  delegated scope with one cgroup per renderer, so that only background tabs are
+  compressed; without it the browser prints a warning and compresses only cgroups that
+  hold nothing but its own processes.
 - Rust, installed through [rustup](https://rustup.rs); the toolchain version is pinned in
   `rust-toolchain.toml`.
 - About 2 GB of free disk space for the CEF binaries downloaded by the first build.

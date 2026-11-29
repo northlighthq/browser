@@ -46,6 +46,18 @@ All notable changes to this project are documented in this file. The format is b
 - The spare pre-launched renderer and the back/forward cache are disabled.
 - Chromium's built-in "Gemini in Chrome" component extension no longer starts. It ran
   a background worker in its own process that google.com pages could message.
+- On Linux with a systemd user session, the browser runs in a systemd scope of its own
+  with one cgroup per renderer. Memory compression takes memory only from the renderers
+  of tabs that have been in the background for at least 10 seconds and are not loading
+  or playing audio, never from the visible tab, the browser or the GPU process. It now
+  also works when the browser is started from a terminal, where renderer memory was
+  never compressed before. Chromium logs a `UnitExists` error at startup, because the
+  browser creates the scope Chromium would otherwise create; this is expected.
+- Memory compression pauses while zram swap is full, and the browser says so; over
+  budget, tabs are discarded instead.
+- Process listings (`ps`, `top`) show each browser process's type, as in Chrome.
+- Memory measurement uses less CPU: inside its own scope the browser lists its processes
+  from its cgroups and skips walking their page tables while its memory does not change.
 
 ### Fixed
 

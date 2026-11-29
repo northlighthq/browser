@@ -39,6 +39,8 @@ crates/app/           binary `browser` (package `app`)
   src/error_page.rs   page shown for failed navigations (pure, tested)
   src/guard.rs        startup hardening: switch and environment checks (pure, tested)
   src/profile.rs      XDG profile location (pure, tested)
+  src/scope.rs        own systemd scope, one cgroup per renderer (Linux)
+  src/argv.rs         original argv handed to CEF, so process titles name each process
   ui/index.html       the browser UI, embedded at build time
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools
 docs/adr/             architecture decision records, NNNN-title.md
@@ -71,8 +73,9 @@ node tools/bench/run.mjs --suite speedometer --browser release,chromium --runs 5
 ```
 
 The benchmark launches the browser in a systemd user scope, opens a tab set, settles and
-writes `results/<label>-<date>/run.json`. Chromium moves its browser process into its own
-`app-org.chromium.Chromium-*.scope`, so the harness measures every cgroup holding a
+writes `results/<label>-<date>/run.json`. The browser moves itself into its own
+`app-org.chromium.Chromium-*.scope` (older builds: Chromium moved only the browser
+process there), so the harness measures every cgroup holding a
 descendant of the launched process. Do not compile or run heavy jobs while it measures.
 
 The end-to-end test launches `target/debug/browser` on a throwaway profile with a DevTools
@@ -426,14 +429,25 @@ let a human decide (for example a separate `style:` commit).
   more than one `impl` block drops the first block and fails to compile; use `struct X {}`.
 - **Re-entrancy:** CEF calls can synchronously invoke our handlers. Never hold the
   `RefCell` state borrowed across a CEF call; post a task for structural changes.
-- **Chromium's own systemd scope:** Chromium moves its processes into
-  `app-org.chromium.Chromium-<pid>.scope` (`components/dbus/xdg/systemd.cc`, skipped
-  only under Flatpak/Snap). Never assume the browser stays in the cgroup it was
-  launched in; `memory.reclaim` is only written to cgroups that contain browser
-  processes exclusively.
+- **Chromium's own systemd scope:** on its first XDG portal request Chromium moves the
+  browser process, and only that process, into `app-org.chromium.Chromium-<pid>.scope`
+  (`components/dbus/xdg/systemd.cc`; no switch disables it, it is skipped only under
+  Flatpak/Snap or without systemd). Processes started before (zygotes, renderers,
+  network service) stay in the launch cgroup. `scope::enter` creates that unit first,
+  delegated, so Chromium's attempt fails with `UnitExists` (logged by Chromium as an
+  `ERROR` line, expected) and everything stays in the browser's own scope. If the unit
+  name Chromium computes changes, this silently stops working: keep `scope::unit_name`
+  in step with `version_info::nix::GetAppName`. Without the scope, `memory.reclaim` is
+  only written to cgroups that contain browser processes exclusively.
 - **cgroup charging:** memory stays charged to the cgroup that allocated it; moving a
-  process to another cgroup does not move its memory, so per-renderer cgroups created
-  after launch cannot reclaim anything.
+  process to another cgroup does not move its memory. Renderers are therefore moved
+  into their own cgroup within milliseconds of the fork (when CEF announces the
+  launch); moving them after the page loaded leaves their memory behind.
+- **Process titles and argv:** CEF gets the process's original `argv` (`argv.rs`) so
+  that Chromium can retitle zygote children as `--type=renderer
+  --renderer-client-id=<n>`; Chromium then overwrites the argument memory, so read
+  `std::env::args()` only before `execute_process`. Frame identifiers start with the
+  renderer client id in hex.
 - **Experiments that did not work** (do not retry without new evidence):
   `Memory.forciblyPurgeJavaScriptMemory` destroys the page's JavaScript context;
   `--process-per-site` keeps discarded tabs' memory in the shared renderer;
