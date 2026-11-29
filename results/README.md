@@ -59,6 +59,10 @@ shared pages in full.
 | `v8-shield-nodiscard` | mixed | 2962 | 2683 | 0 | 2683 | 37 | 7.7 % | 20 / 0 |
 | `v8-shield-governor` | mixed | 1112 | 845 | 288 | ~960 | 15 | 2.3 % | 4 / 16 |
 | `v8-shield-governor-same` | same | 887 | 632 | 1248 | 1067 (measured) | 13 | 2.1 % | 4 / 16 |
+| `v9-threshold-same` | same | 780 | 524 | 1280 | **965** (measured) | 13 | 2.8 % | 4 / 16 |
+| `v9-threshold-mixed` | mixed | 1064 | 800 | 352 | **901** (measured) | 15 | 2.8 % | 4 / 16 |
+
+From `v9` the governor acts at 95 % of the budget, so the measured total stays under it.
 
 Ad blocking (`v8-shield-nodiscard` against `e8-tuned-nodiscard`, both without
 discarding) saves about 400 MiB of PSS, four processes and a quarter of idle CPU on
