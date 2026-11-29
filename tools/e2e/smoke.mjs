@@ -2,13 +2,14 @@
 // UI page and the tabs through the DevTools protocol, and checks the results.
 //
 // Usage: node tools/e2e/smoke.mjs [path/to/browser]
+// On Windows pass the bundled browser.exe (see tools/windows/bundle.sh).
 // Requires Node.js >= 22 (built-in WebSocket and fetch).
 
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 
 const binary = resolve(process.argv[2] ?? "target/debug/browser");
 const devtoolsPort = 9300 + Math.floor(Math.random() * 500);
@@ -47,7 +48,11 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 
 // ---------------------------------------------------------------- browser
 const profile = mkdtempSync(join(tmpdir(), "browser-e2e-"));
-const downloads = mkdtempSync(join(tmpdir(), "browser-e2e-downloads-"));
+// On Windows the browser saves to the user's Downloads known folder, which no environment
+// variable redirects; the test then uses that folder and removes only what it downloaded.
+const windows = process.platform === "win32";
+const downloads = windows ? join(homedir(), "Downloads") : mkdtempSync(join(tmpdir(), "browser-e2e-downloads-"));
+const downloadsBefore = new Set(existsSync(downloads) ? readdirSync(downloads) : []);
 const child = spawn(
   binary,
   [`--user-data-dir=${profile}`, `--remote-debugging-port=${devtoolsPort}`, `${origin}/one.html`],
@@ -457,13 +462,13 @@ try {
   await check("downloads are saved with a sanitized name", async () => {
     await command({ cmd: "navigate", input: `${origin}/report.txt` });
     const file = await waitFor("downloaded file", async () => {
-      const done = readdirSync(downloads).filter((f) => !f.endsWith(".crdownload"));
+      const done = readdirSync(downloads).filter((f) => !f.endsWith(".crdownload") && !downloadsBefore.has(f));
       return done.length ? join(downloads, done[0]) : null;
     });
     if (!file.endsWith("_report.txt") && !file.endsWith("report.txt")) throw new Error(`unexpected name ${file}`);
     if (existsSync(join(downloads, "..", "report.txt"))) throw new Error("file escaped the download directory");
     if (readFileSync(file, "utf8") !== "downloaded content") throw new Error("wrong content");
-    const name = file.split("/").pop();
+    const name = basename(file);
     await waitFor("download listed in the UI", async () =>
       (await uiState()).downloads.some((d) => d.name === name && d.state === "done"));
   });
@@ -480,7 +485,11 @@ try {
   if (child.exitCode === null) child.kill("SIGTERM");
   server.close();
   rmSync(profile, { recursive: true, force: true });
-  rmSync(downloads, { recursive: true, force: true });
+  if (windows) {
+    for (const f of readdirSync(downloads).filter((f) => !downloadsBefore.has(f))) rmSync(join(downloads, f), { force: true });
+  } else {
+    rmSync(downloads, { recursive: true, force: true });
+  }
 }
 
 let failed = 0;
