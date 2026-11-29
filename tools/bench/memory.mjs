@@ -17,7 +17,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
 // ------------------------------------------------------------------ arguments
 const argv = process.argv.slice(2);
@@ -134,8 +134,9 @@ let stderr = ""; child.stderr.on("data", (d) => { stderr += d; });
 const t0 = Date.now();
 
 let ui;
+// Paths are stored relative to the repository so results carry no personal paths.
 const result = { label, date: new Date().toISOString(), tabset: tabsetPath, tabs: urls.length, extraSwitches: extra,
-                 settleSec, idleSec, activeTab, binary };
+                 settleSec, idleSec, activeTab, binary: relative(process.cwd(), binary) };
 try {
   const uiTarget = await waitFor("UI target", async () => {
     const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
