@@ -14,6 +14,13 @@ All notable changes to this project are documented in this file. The format is b
 - Error page for failed navigations that keeps the failed address visible.
 - Keyboard shortcuts for tabs, navigation and the address bar.
 - Profile stored under the XDG data directory.
+- Tab governor: background tabs are frozen after 30 seconds (no CPU use, state kept)
+  and, when the browser's memory exceeds its budget, the least recently used
+  background tab is discarded and reloaded when the user returns to it. Tabs that
+  played audio, are loading or have typed input are protected; tabs whose site is open
+  in several tabs are discarded rather than frozen, since a frozen page keeps its
+  locks. Sleeping tabs are shown dimmed.
+- `--memory-budget-mb=<MiB>` sets the memory budget (default 1024).
 
 ### Security
 

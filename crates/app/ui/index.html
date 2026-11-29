@@ -44,6 +44,7 @@
   }
   .tab:hover { background: var(--pill); }
   .tab.active { background: var(--pill-active); color: var(--text); }
+  .tab.sleeping:not(.active) { opacity: 0.5; font-style: italic; }
   .tab .title { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .tab button { width: 20px; height: 20px; font-size: 13px; visibility: hidden; }
   .tab:hover button, .tab.active button { visibility: visible; }
@@ -98,7 +99,7 @@ function render() {
   const fragment = document.createDocumentFragment();
   for (const tab of state.tabs) {
     const el = document.createElement("div");
-    el.className = "tab" + (tab.id === state.active ? " active" : "");
+    el.className = "tab" + (tab.id === state.active ? " active" : "") + (tab.sleeping ? " sleeping" : "");
     el.setAttribute("role", "tab");
     el.setAttribute("aria-selected", String(tab.id === state.active));
     el.title = tab.title ? `${tab.title}\n${tab.url}` : tab.url;

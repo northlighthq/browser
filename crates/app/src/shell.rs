@@ -12,6 +12,8 @@
 
 use crate::commands::{self, Command};
 use crate::error_page;
+use crate::governor::{self, Action, Policy, TabFacts};
+use crate::memstat::{self, Sample};
 use crate::omnibox;
 use crate::tabs::{TabId, TabList};
 use cef::wrapper::message_router::{
@@ -25,6 +27,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 /// Height of the UI bar (navigation, address and tabs in one row), in DIP.
 const UI_HEIGHT: i32 = 40;
@@ -37,6 +40,11 @@ const UI_HTML: &str = include_str!("../ui/index.html");
 
 /// Key in the browser's `extra_info` that marks the UI browser for the renderer process.
 const UI_BROWSER_KEY: &str = "browser_ui";
+
+/// How often the governor re-evaluates background tabs.
+const GOVERNOR_INTERVAL_MS: i64 = 2000;
+/// How often the memory sampler measures the browser's processes.
+const MEMORY_SAMPLE_INTERVAL: Duration = Duration::from_secs(2);
 
 /// Live browsers (UI + tabs). The message loop quits when the count reaches zero.
 static OPEN_BROWSERS: AtomicUsize = AtomicUsize::new(0);
@@ -63,16 +71,50 @@ struct Shell {
     entries: HashMap<TabId, TabEntry>,
     next_id: TabId,
     closing: bool,
+    policy: Policy,
+    memory: Option<Sample>,
 }
 
 struct TabEntry {
-    view: BrowserView,
+    /// `None` while the tab is discarded.
+    view: Option<BrowserView>,
     browser: Option<Browser>,
     title: String,
     url: String,
     loading: bool,
     can_go_back: bool,
     can_go_forward: bool,
+    frozen: bool,
+    /// The browser is being closed to discard the tab; keep the tab entry.
+    discarding: bool,
+    /// The page started an audio stream since it last navigated.
+    played_audio: bool,
+    /// The user typed into an editable field since the page last navigated.
+    user_input: bool,
+    background_since: Option<Instant>,
+}
+
+impl TabEntry {
+    fn new(url: &str) -> Self {
+        Self {
+            view: None,
+            browser: None,
+            title: String::new(),
+            url: url.to_string(),
+            loading: true,
+            can_go_back: false,
+            can_go_forward: false,
+            frozen: false,
+            discarding: false,
+            played_audio: false,
+            user_input: false,
+            background_since: None,
+        }
+    }
+
+    fn discarded(&self) -> bool {
+        self.view.is_none()
+    }
 }
 
 /// State pushed to the UI page as JSON.
@@ -95,6 +137,8 @@ struct UiTab<'a> {
     title: &'a str,
     url: &'a str,
     loading: bool,
+    /// Frozen or discarded.
+    sleeping: bool,
 }
 
 fn with_shell<R>(f: impl FnOnce(&mut Shell) -> R) -> R {
@@ -114,11 +158,23 @@ fn renderer_router() -> &'static Arc<RendererSideRouter> {
 }
 
 /// Creates the main window with one tab. Must run on the UI thread.
-pub fn open(start_url: &str) {
+pub fn open(start_url: &str, policy: Policy) {
     debug_assert_ne!(currently_on(ThreadId::UI), 0);
     browser_router();
     let ui_url = data_url(UI_HTML);
-    with_shell(|s| s.ui_url = ui_url);
+    let memory = match memstat::spawn_sampler(MEMORY_SAMPLE_INTERVAL) {
+        Ok(sample) => Some(sample),
+        Err(e) => {
+            eprintln!("warning: {e}; the memory budget is disabled");
+            None
+        }
+    };
+    with_shell(|s| {
+        s.ui_url = ui_url;
+        s.policy = policy;
+        s.memory = memory;
+    });
+    schedule_governor();
     let mut delegate = MainWindowDelegate::new(start_url.to_string());
     if window_create_top_level(Some(&mut delegate)).is_none() {
         eprintln!("error: CEF failed to create the main window");
@@ -182,15 +238,27 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
 
 /// Opens a tab next to the active one and activates it.
 fn new_tab(url: &str) -> Result<(), String> {
+    let id = with_shell(|s| {
+        s.next_id += 1;
+        let id = s.next_id;
+        s.entries.insert(id, TabEntry::new(url));
+        s.tabs.add(id);
+        id
+    });
+    if let Err(e) = create_view(id, url) {
+        remove_tab(id);
+        return Err(e);
+    }
+    activate(id);
+    Ok(())
+}
+
+/// Creates the browser view for a tab (new or discarded) and attaches it, hidden.
+fn create_view(id: TabId, url: &str) -> Result<(), String> {
     let (content, layout) = with_shell(|s| (s.content.clone(), s.content_layout.clone()));
     let (Some(content), Some(layout)) = (content, layout) else {
         return Err("the window is not ready".to_string());
     };
-    let id = with_shell(|s| {
-        s.next_id += 1;
-        s.next_id
-    });
-
     let mut client = TabClient::new();
     let mut delegate = TabViewDelegate::new(id);
     let view = browser_view_create(
@@ -203,53 +271,66 @@ fn new_tab(url: &str) -> Result<(), String> {
     )
     .ok_or_else(|| format!("cannot create a tab for {url}"))?;
 
-    // Register the tab before the view joins the window: CEF creates the browser
-    // (and calls `on_browser_created`) once the view is attached.
+    // Register the view before it joins the window: CEF creates the browser (and
+    // calls `on_browser_created`) once the view is attached.
     with_shell(|s| {
-        s.entries.insert(
-            id,
-            TabEntry {
-                view: view.clone(),
-                browser: None,
-                title: String::new(),
-                url: url.to_string(),
-                loading: true,
-                can_go_back: false,
-                can_go_forward: false,
-            },
-        );
-        s.tabs.add(id);
+        if let Some(entry) = s.entries.get_mut(&id) {
+            entry.view = Some(view.clone());
+            entry.loading = true;
+        }
     });
-
     let mut as_view = View::from(&view);
     as_view.set_visible(0);
     content.add_child_view(Some(&mut as_view));
     layout.set_flex_for_view(Some(&mut as_view), 1);
-    activate(id);
     Ok(())
 }
 
-/// Shows the given tab, hides the others and focuses its content.
+/// Shows the given tab, hides the others and focuses its content. A discarded tab is
+/// recreated; a frozen tab is resumed.
 fn activate(id: TabId) {
+    let now = Instant::now();
     let found = with_shell(|s| {
+        let previous = s.tabs.active();
         if !s.tabs.activate(id) {
             return None;
         }
+        if let Some(prev) = previous.filter(|&p| p != id)
+            && let Some(entry) = s.entries.get_mut(&prev)
+        {
+            entry.background_since = Some(now);
+        }
+        let entry = s.entries.get_mut(&id)?;
+        entry.background_since = None;
+        let resume = entry.frozen.then(|| entry.browser.clone()).flatten();
+        entry.frozen = false;
+        Some((entry.discarded().then(|| entry.url.clone()), resume))
+    });
+    let Some((recreate, resume)) = found else {
+        return;
+    };
+    if let Some(url) = recreate
+        && let Err(e) = create_view(id, &url)
+    {
+        eprintln!("error: {e}");
+    }
+    if let Some(browser) = resume {
+        set_lifecycle_state(&browser, "active");
+    }
+
+    let (views, content, window, title) = with_shell(|s| {
         let views: Vec<(BrowserView, bool)> = s
             .entries
             .iter()
-            .map(|(&tab, e)| (e.view.clone(), tab == id))
+            .filter_map(|(&tab, e)| e.view.clone().map(|v| (v, tab == id)))
             .collect();
         let title = s
             .entries
             .get(&id)
             .map(|e| e.title.clone())
             .unwrap_or_default();
-        Some((views, s.content.clone(), s.window.clone(), title))
+        (views, s.content.clone(), s.window.clone(), title)
     });
-    let Some((views, content, window, title)) = found else {
-        return;
-    };
     for (view, visible) in &views {
         View::from(view).set_visible(i32::from(*visible));
     }
@@ -273,34 +354,66 @@ fn window_title(page_title: &str) -> String {
     }
 }
 
-/// Asks a tab's browser to close. CEF runs `beforeunload`, then calls `do_close`,
-/// where the tab's view is detached (see `detach_tab`).
+/// Closes a tab. A live tab's browser runs `beforeunload` first, then CEF calls
+/// `do_close`, where the view is detached (see `detach_tab`). A discarded tab has no
+/// browser and is removed directly.
 fn close_tab(id: Option<TabId>) {
-    let browser = with_shell(|s| {
+    let target = with_shell(|s| {
         let id = id.or(s.tabs.active())?;
-        s.entries.get(&id).and_then(|e| e.browser.clone())
+        let entry = s.entries.get(&id)?;
+        Some((id, entry.browser.clone()))
     });
-    if let Some(browser) = browser
-        && let Some(host) = browser.host()
-    {
-        host.close_browser(0);
+    match target {
+        Some((_, Some(browser))) => {
+            if let Some(host) = browser.host() {
+                host.close_browser(0);
+            }
+        }
+        Some((id, None)) => remove_tab(id),
+        None => {}
     }
 }
 
-/// Removes a closing tab's view from the window, which destroys its browser, and
-/// selects the next tab. In CEF Views, detaching the view is what closes a browser
-/// without closing the whole window.
+/// Detaches a closing tab's view, which destroys its browser. In CEF Views, detaching
+/// the view is what closes a browser without closing the whole window. A discarded tab
+/// keeps its entry; a closed tab is removed.
 fn detach_tab(browser_id: i32) {
+    let found = with_shell(|s| {
+        let (&id, entry) = s.entries.iter_mut().find(|(_, e)| {
+            e.browser
+                .as_ref()
+                .is_some_and(|b| b.identifier() == browser_id)
+        })?;
+        let discarding = entry.discarding;
+        let view = if discarding {
+            entry.discarding = false;
+            entry.frozen = false;
+            entry.user_input = false;
+            entry.played_audio = false;
+            entry.loading = false;
+            entry.browser = None;
+            entry.view.take()
+        } else {
+            entry.view.clone()
+        };
+        Some((id, discarding, view, s.content.clone()))
+    });
+    let Some((id, discarding, view, content)) = found else {
+        return;
+    };
+    if let (Some(content), Some(view)) = (content, view) {
+        content.remove_child_view(Some(&mut View::from(&view)));
+    }
+    if discarding {
+        push_state();
+    } else {
+        remove_tab(id);
+    }
+}
+
+/// Removes a tab entry and selects the next tab; closes the window after the last tab.
+fn remove_tab(id: TabId) {
     let removed = with_shell(|s| {
-        let id = s
-            .entries
-            .iter()
-            .find(|(_, e)| {
-                e.browser
-                    .as_ref()
-                    .is_some_and(|b| b.identifier() == browser_id)
-            })
-            .map(|(&id, _)| id)?;
         let entry = s.entries.remove(&id)?;
         s.tabs.remove(id);
         Some((
@@ -315,7 +428,7 @@ fn detach_tab(browser_id: i32) {
     let Some((view, content, next, empty, closing, window)) = removed else {
         return;
     };
-    if let Some(content) = &content {
+    if let (Some(content), Some(view)) = (content, view) {
         content.remove_child_view(Some(&mut View::from(&view)));
     }
     if empty && !closing {
@@ -327,6 +440,110 @@ fn detach_tab(browser_id: i32) {
         activate(next);
     } else {
         push_state();
+    }
+}
+
+/// Moves a page to a Page Lifecycle state ("frozen" or "active") through DevTools.
+fn set_lifecycle_state(browser: &Browser, state: &str) {
+    let Some(host) = browser.host() else {
+        return;
+    };
+    let Some(mut params) = dictionary_value_create() else {
+        eprintln!("error: cannot create DevTools parameters");
+        return;
+    };
+    params.set_string(
+        Some(&CefString::from("state")),
+        Some(&CefString::from(state)),
+    );
+    let method = CefString::from("Page.setWebLifecycleState");
+    if host.execute_dev_tools_method(0, Some(&method), Some(&mut params)) == 0 {
+        eprintln!("error: cannot set the page lifecycle state to {state}");
+    }
+}
+
+fn schedule_governor() {
+    let mut task = GovernorTask::new();
+    if post_delayed_task(ThreadId::UI, Some(&mut task), GOVERNOR_INTERVAL_MS) != 1 {
+        eprintln!("error: cannot schedule the tab governor");
+    }
+}
+
+/// Collects tab facts, asks the policy what to do and applies it.
+fn govern() {
+    let now = Instant::now();
+    let decided = with_shell(|s| {
+        if s.closing {
+            return None;
+        }
+        let mut origins: HashMap<&str, usize> = HashMap::new();
+        for entry in s.entries.values() {
+            if let Some(origin) = governor::origin(&entry.url) {
+                *origins.entry(origin).or_default() += 1;
+            }
+        }
+        let active = s.tabs.active();
+        let facts: Vec<TabFacts> = s
+            .entries
+            .iter()
+            .map(|(&id, e)| TabFacts {
+                id,
+                active: active == Some(id),
+                frozen: e.frozen,
+                discarded: e.discarded() || e.discarding,
+                audible: e.played_audio,
+                loading: e.loading || e.browser.is_none(),
+                user_input: e.user_input,
+                same_origin_tabs: governor::origin(&e.url)
+                    .and_then(|o| origins.get(o).copied())
+                    .unwrap_or(1),
+                background_for: e
+                    .background_since
+                    .map_or(Duration::ZERO, |since| now.duration_since(since)),
+            })
+            .collect();
+        let used = s
+            .memory
+            .as_ref()
+            .map(|m| m.load(std::sync::atomic::Ordering::Relaxed))
+            .filter(|&b| b > 0);
+        let actions = governor::decide(&s.policy, &facts, used);
+        let mut work = Vec::new();
+        for action in actions {
+            let (Action::Freeze(id) | Action::Discard(id)) = action;
+            let Some(entry) = s.entries.get_mut(&id) else {
+                continue;
+            };
+            let Some(browser) = entry.browser.clone() else {
+                continue;
+            };
+            match action {
+                Action::Freeze(_) => entry.frozen = true,
+                Action::Discard(_) => entry.discarding = true,
+            }
+            work.push((action, browser));
+        }
+        Some(work)
+    });
+
+    if let Some(work) = decided {
+        let changed = !work.is_empty();
+        for (action, browser) in work {
+            match action {
+                Action::Freeze(_) => set_lifecycle_state(&browser, "frozen"),
+                // Forced close: skips beforeunload, which would block an unattended discard.
+                // Tabs with typed input are never discarded (see the governor policy).
+                Action::Discard(_) => {
+                    if let Some(host) = browser.host() {
+                        host.close_browser(1);
+                    }
+                }
+            }
+        }
+        if changed {
+            push_state();
+        }
+        schedule_governor();
     }
 }
 
@@ -401,7 +618,7 @@ fn run(command: Command) {
 fn focus_active_tab() {
     let view = with_shell(|s| {
         let id = s.tabs.active()?;
-        s.entries.get(&id).map(|e| e.view.clone())
+        s.entries.get(&id).and_then(|e| e.view.clone())
     });
     if let Some(view) = view {
         View::from(&view).request_focus();
@@ -450,6 +667,7 @@ fn push_state() {
                         title: &e.title,
                         url: &e.url,
                         loading: e.loading,
+                        sleeping: e.frozen || e.discarded(),
                     })
                 })
                 .collect(),
@@ -811,7 +1029,41 @@ wrap_client! {
         fn permission_handler(&self) -> Option<PermissionHandler> {
             Some(DenyPermissionHandler::new())
         }
+
+        fn audio_handler(&self) -> Option<AudioHandler> {
+            Some(AudioActivityHandler::new())
+        }
     }
+}
+
+wrap_audio_handler! {
+    struct AudioActivityHandler;
+
+    impl AudioHandler {
+        // Called on the UI thread whenever the page starts an audio stream. Returning
+        // false keeps normal playback (true would capture and mute it); the call itself
+        // tells us the tab plays audio, which protects it from freezing and discarding.
+        fn audio_parameters(&self, browser: Option<&mut Browser>, _params: Option<&mut AudioParameters>) -> i32 {
+            mark_tab(browser, |e| e.played_audio = true);
+            0
+        }
+    }
+}
+
+/// Updates a tab's entry without refreshing the UI.
+fn mark_tab(browser: Option<&mut Browser>, f: impl FnOnce(&mut TabEntry)) {
+    let Some(browser_id) = browser.map(|b| b.identifier()) else {
+        return;
+    };
+    with_shell(|s| {
+        if let Some(entry) = s.entries.values_mut().find(|e| {
+            e.browser
+                .as_ref()
+                .is_some_and(|b| b.identifier() == browser_id)
+        }) {
+            f(entry);
+        }
+    });
 }
 
 wrap_permission_handler! {
@@ -908,6 +1160,16 @@ wrap_life_span_handler! {
 }
 
 wrap_task! {
+    struct GovernorTask {}
+
+    impl Task {
+        fn execute(&self) {
+            govern();
+        }
+    }
+}
+
+wrap_task! {
     struct DetachTabTask {
         browser_id: i32,
     }
@@ -966,6 +1228,16 @@ wrap_load_handler! {
     struct TabLoadHandler;
 
     impl LoadHandler {
+        fn on_load_start(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
+            if frame.is_some_and(|f| f.is_main() == 1) {
+                // A new document: typed input and audio belonged to the previous one.
+                mark_tab(browser, |e| {
+                    e.user_input = false;
+                    e.played_audio = false;
+                });
+            }
+        }
+
         fn on_loading_state_change(
             &self,
             browser: Option<&mut Browser>,
@@ -1013,7 +1285,7 @@ wrap_keyboard_handler! {
     impl KeyboardHandler {
         fn on_pre_key_event(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             event: Option<&KeyEvent>,
             _os_event: Option<&mut sys::XEvent>,
             _is_keyboard_shortcut: Option<&mut i32>,
@@ -1029,7 +1301,13 @@ wrap_keyboard_handler! {
                     post(command);
                     1
                 }
-                None => 0,
+                None => {
+                    // Typing into a page's form: protect the tab from being discarded.
+                    if event.focus_on_editable_field == 1 {
+                        mark_tab(browser, |e| e.user_input = true);
+                    }
+                    0
+                }
             }
         }
     }

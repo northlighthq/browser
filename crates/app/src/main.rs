@@ -4,7 +4,9 @@
 mod app;
 mod commands;
 mod error_page;
+mod governor;
 mod guard;
+mod memstat;
 mod omnibox;
 mod profile;
 mod shell;
@@ -36,7 +38,14 @@ fn main() -> ExitCode {
     let args = Args::new();
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
 
-    let mut app = app::BrowserApp::new(start_url(&raw_args));
+    let policy = match memory_policy(&switches) {
+        Ok(policy) => policy,
+        Err(message) => {
+            eprintln!("error: {message}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut app = app::BrowserApp::new(start_url(&raw_args), policy);
 
     // Subprocesses run to completion here; the browser process gets -1.
     let code = execute_process(
@@ -115,6 +124,19 @@ fn browser_process_preflight(switches: &[guard::Switch]) -> Result<profile::Prof
     Ok(paths)
 }
 
+/// Tab governor policy, with the memory budget from `--memory-budget-mb=<MiB>`.
+fn memory_policy(switches: &[guard::Switch]) -> Result<governor::Policy, String> {
+    let mut policy = governor::Policy::default();
+    if let Some(switch) = switches.iter().rev().find(|s| s.name == "memory-budget-mb") {
+        let value = switch.value.as_deref().unwrap_or("");
+        let mib: u64 = value.parse().ok().filter(|&m| m >= 128).ok_or_else(|| {
+            format!("invalid --memory-budget-mb={value:?}: expected a number of MiB >= 128")
+        })?;
+        policy.budget_bytes = mib * 1024 * 1024;
+    }
+    Ok(policy)
+}
+
 /// First positional argument (a URL from a launcher or `xdg-open`), else the default.
 fn start_url(raw_args: &[String]) -> String {
     raw_args
@@ -149,6 +171,17 @@ mod tests {
             start_url(&args(&["browser", "--", "-weird-but-a-url"])),
             "-weird-but-a-url"
         );
+    }
+
+    #[test]
+    fn memory_budget_switch() {
+        let p = memory_policy(&guard::parse_switches(["--memory-budget-mb=512"])).unwrap();
+        assert_eq!(p.budget_bytes, 512 * 1024 * 1024);
+        let p = memory_policy(&guard::parse_switches(["--x"])).unwrap();
+        assert_eq!(p, governor::Policy::default());
+        assert!(memory_policy(&guard::parse_switches(["--memory-budget-mb=abc"])).is_err());
+        assert!(memory_policy(&guard::parse_switches(["--memory-budget-mb=64"])).is_err());
+        assert!(memory_policy(&guard::parse_switches(["--memory-budget-mb"])).is_err());
     }
 
     #[test]

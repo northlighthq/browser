@@ -20,6 +20,10 @@ Chrome's or Google's user interface.
 - Address bar: URLs, bare host names and search queries. `javascript:` and `data:` input
   is treated as a search.
 - An error page for failed navigations.
+- A tab governor that keeps memory and CPU low: background tabs are frozen after 30 s,
+  and the least recently used ones are discarded when the browser exceeds its memory
+  budget (`--memory-budget-mb`, default 1024). Tabs playing audio, loading or holding
+  typed input are protected. Discarded tabs reload when you return to them.
 - Keyboard shortcuts: `Ctrl+T`, `Ctrl+W`, `Ctrl+L`, `Ctrl+Tab`, `Ctrl+Shift+Tab`,
   `Ctrl+R`/`F5`, `Alt+Left`, `Alt+Right`.
 - Startup hardening: the Chromium sandbox is always on, remote debugging is off, and
@@ -56,9 +60,16 @@ cargo run -p app -- --user-data-dir="$(mktemp -d)" https://example.org
 ## Tests
 
 ```sh
-cargo test                 # unit tests
-node tools/e2e/smoke.mjs   # end-to-end test against the real browser (needs a display)
+cargo test                    # unit tests
+node tools/e2e/smoke.mjs      # end-to-end test against the real browser (needs a display)
+node tools/e2e/governor.mjs   # end-to-end test of freezing and discarding (about a minute)
 ```
+
+## Benchmarks
+
+`tools/bench/memory.mjs` launches the browser in its own systemd user scope, opens a tab
+set from `tools/bench/tabsets/`, lets it settle and records memory (cgroup totals and PSS
+per process type) and idle CPU into `results/`. See `results/README.md`.
 
 ## Security
 
