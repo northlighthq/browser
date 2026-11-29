@@ -439,8 +439,10 @@ let a human decide (for example a separate `style:` commit).
   `MemoryPurgeOnFreeze`, `--enable-low-end-device-mode`, `--js-flags=--optimize-for-size`,
   `--disable-quic`, `--force-gpu-mem-available-mb`, Skia cache limits and a GC before
   freezing made no measurable difference. KSM (`PR_SET_MEMORY_MERGE`) is excluded for
-  security: page deduplication across renderers enables cross-site timing side channels. `--disable-component-extensions-with-background-pages` does not
-  stop CEF's component extension service worker; `--disable-extensions` does.
+  security: page deduplication across renderers enables cross-site timing side channels.
+  `--disable-extensions` alone does not stop component extensions with a background
+  service worker: CEF 158 still starts Chrome's "Gemini in Chrome" extension until
+  `--disable-component-extensions-with-background-pages` is added too.
 - **Link order:** libcef replaces `close()` and looks up libc's with
   `dlsym(RTLD_NEXT)`, so `libcef.so` must precede `libc.so.6` in the binary's `NEEDED`
   list (`readelf -d target/debug/browser | grep NEEDED`). The `#[link(name = "cef")]`

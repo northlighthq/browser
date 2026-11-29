@@ -1,7 +1,7 @@
 //! Chromium switches applied by the browser process to reduce memory and CPU use.
 //!
-//! Each entry was measured with `tools/bench/memory.mjs`; none weakens the sandbox or
-//! site isolation.
+//! Each entry was measured with `tools/bench/memory.mjs` unless its comment says
+//! otherwise; none weakens the sandbox or site isolation.
 //!
 //! Measured and rejected: `--process-per-site` halves memory while every tab is alive,
 //! but a renderer shared by same-site tabs keeps the memory of discarded tabs for as
@@ -19,6 +19,13 @@ pub const SWITCHES: &[&str] = &[
     // 56 MB less PSS and two fewer processes with one blank tab, and less attack
     // surface. Third-party extensions are not supported.
     "disable-extensions",
+    // `disable-extensions` does not stop component extensions with a background
+    // service worker. CEF 158 still loads Chrome's "Gemini in Chrome" component
+    // extension, whose worker runs in its own renderer and accepts messages from
+    // google.com pages. This switch stops it; the PDF viewer keeps working. Checked
+    // with the DevTools target list (`tools/e2e/smoke.mjs`): the worker was running
+    // 15 s after start and gone after 30 s, so it barely shows in steady-state memory.
+    "disable-component-extensions-with-background-pages",
 ];
 
 /// Chromium features disabled by the browser process.

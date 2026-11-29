@@ -44,6 +44,8 @@ All notable changes to this project are documented in this file. The format is b
 - The extension system is disabled (`--disable-extensions`); the built-in PDF viewer
   keeps working. This removes a background service worker process.
 - The spare pre-launched renderer and the back/forward cache are disabled.
+- Chromium's built-in "Gemini in Chrome" component extension no longer starts. It ran
+  a background worker in its own process that google.com pages could message.
 
 ### Fixed
 

@@ -31,6 +31,12 @@ const server = createServer((req, res) => {
     res.end("downloaded content");
     return;
   }
+  if (req.url === "/doc.pdf") {
+    res.writeHead(200, { "content-type": "application/pdf" });
+    res.end("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
+      "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n");
+    return;
+  }
   const body = pages[req.url];
   res.writeHead(body ? 200 : 404, { "content-type": "text/html" });
   res.end(body ?? "not found");
@@ -49,10 +55,15 @@ const child = spawn(
 let stderr = "";
 child.stderr.on("data", (d) => { stderr += d; });
 const exited = new Promise((r) => child.on("exit", (code, signal) => r({ code, signal })));
+const launchedAt = Date.now();
+
+async function allTargets() {
+  const res = await fetch(`http://127.0.0.1:${devtoolsPort}/json/list`);
+  return res.json();
+}
 
 async function targets() {
-  const res = await fetch(`http://127.0.0.1:${devtoolsPort}/json/list`);
-  return (await res.json()).filter((t) => t.type === "page");
+  return (await allTargets()).filter((t) => t.type === "page");
 }
 
 async function waitFor(what, fn, timeout = 10000) {
@@ -126,6 +137,13 @@ try {
 
   await check("first tab loads the start URL", async () => {
     await waitFor("title One", async () => (await activeTitle()) === "Fixture One");
+  });
+
+  await check("no component extension worker runs (Gemini in Chrome)", async () => {
+    // Without the switch the worker starts within seconds and stops after 30 s idle.
+    await sleep(Math.max(0, launchedAt + 6000 - Date.now()));
+    const workers = (await allTargets()).filter((t) => t.url.startsWith("chrome-extension://") && t.type !== "iframe");
+    if (workers.length) throw new Error(`running: ${workers.map((t) => `${t.type} ${t.url}`).join(", ")}`);
   });
 
   await check("address bar input navigates and enables back", async () => {
@@ -216,6 +234,12 @@ try {
     const type = await s.eval("typeof window.IdentityCredential");
     s.close();
     if (type !== "undefined") throw new Error(`IdentityCredential is ${type}`);
+  });
+
+  await check("PDFs open in the built-in viewer", async () => {
+    await command({ cmd: "navigate", input: `${origin}/doc.pdf` });
+    await waitFor("PDF viewer frame", async () =>
+      (await allTargets()).some((t) => t.url.startsWith("chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/")));
   });
 
   await check("the UI page cannot be navigated away", async () => {
