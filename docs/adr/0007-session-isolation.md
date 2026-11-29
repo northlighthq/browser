@@ -89,17 +89,24 @@ offered.
   (neither visited pages nor open private tabs), no reopen-closed-tab entries, no session
   restore (none exists), favicons in memory only, downloads listed in memory only (the
   downloaded file itself is saved where the user asked).
-- Verified: the end-to-end test visits pages whose URLs, cookies and titles carry a
-  random token in private tabs, closes them, quits, and searches every file of the
+- Verified: the end-to-end test puts a random token in private tabs' URLs, cookies
+  and titles, in `localStorage`, `sessionStorage`, IndexedDB and the Cache API, and in a
+  cacheable HTTP response; it then closes them, quits, and searches every file of the
   throwaway profile for the token (ASCII and UTF-16). None was found
   (`tools/e2e/smoke.mjs`, "nothing a private tab saw was written to the profile").
+  That the session's data is gone once its last tab closes is shown by a new private
+  session not seeing it and by that search; the release of the context's memory itself
+  is not observed.
   This covers what CEF writes in the profile directory during a normal run; it does not
   cover swap, core dumps, the GPU driver's own caches outside the profile, or a crash
   mid-session. Chromium still writes installation-wide files (`Local State`, component
   data) to the root, which carry no per-page data in that test.
-- Chromium logs `NOTREACHED hit. Observers can only be added once!` when an in-memory
-  context is created while another one is alive. It is non-fatal and the sessions
-  behave as tested; it is noted here so it is not mistaken for a new fault.
+- Chromium logs `NOTREACHED hit. Observers can only be added once!` around the creation
+  of in-memory contexts. Observed: once for the first private session of a run, not for
+  a second one created after the first had been released, and again for a third created
+  while the second was alive. The cause is unknown, and whether container contexts log
+  it too was not checked. It is non-fatal and the sessions behave as tested; it is noted
+  here so it is not mistaken for a new fault.
 
 ### Containers
 
@@ -116,8 +123,11 @@ offered.
   closes its tabs and forgets it; its directory is removed at the next start, in the
   browser process before CEF initializes, when no context can be using it. Directories
   of unknown ids that cannot be removed keep their ids reserved. When `settings.json`
-  cannot be read, nothing is removed (every container would look deleted) and every
-  container directory's id is reserved. Entries that are not canonical numeric names
+  cannot be read, nothing is removed at that start (every container would look
+  deleted) and every container directory's id is reserved. The browser then runs on
+  default settings (ADR 0003), and the next save writes them without the containers,
+  so the start after that removes every container's data. Keeping an unreadable file
+  instead of overwriting it is a change to ADR 0003's behaviour and is left open. Entries that are not canonical numeric names
   are left alone with a warning; symbolic links are removed, never followed.
 - A workspace can be bound to a container (`container` in the workspace's saved entry):
   new tabs from the user in that workspace open in it. A binding to an unknown or
