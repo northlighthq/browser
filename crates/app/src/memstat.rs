@@ -11,9 +11,9 @@
 //! **Reclaim.** `memory.reclaim` asks the kernel to reclaim memory from a cgroup. The
 //! kernel's LRU (MGLRU where enabled) picks the coldest pages first, which are the
 //! pages of frozen tabs that nothing has touched since they were frozen. It is used
-//! only on cgroups that contain nothing but browser processes, only for anonymous
-//! memory (`swappiness=max`), and only when all swap is zram, so page contents never
-//! reach a disk.
+//! only on cgroups that contain nothing but browser processes, for anonymous memory
+//! only where the kernel supports it (`swappiness=max`, Linux 6.16+), and only when all
+//! swap is zram, so page contents never reach a disk. `memory.reclaim` needs Linux 5.19.
 //!
 //! Reading `smaps_rollup` walks page tables and writing `memory.reclaim` blocks, so
 //! both run on a dedicated thread.
@@ -27,6 +27,8 @@ use std::time::Duration;
 
 /// `EAGAIN`: `memory.reclaim` reclaimed less than requested.
 const EAGAIN: i32 = 11;
+/// `EINVAL`: kernels before 6.16 do not accept the `swappiness=` argument.
+const EINVAL: i32 = 22;
 
 /// Shared view of the latest measurement.
 #[derive(Debug, Default)]
@@ -189,7 +191,16 @@ fn reclaim(pids: &[u32], bytes: u64) -> Result<(), String> {
             continue;
         }
         let file = dir.join("memory.reclaim");
-        match std::fs::write(&file, format!("{share} swappiness=max")) {
+        // Anonymous memory only where supported (Linux 6.16+); older kernels reclaim
+        // file cache as well, which is less effective but harmless.
+        let mut result = std::fs::write(&file, format!("{share} swappiness=max"));
+        if result
+            .as_ref()
+            .is_err_and(|e| e.raw_os_error() == Some(EINVAL))
+        {
+            result = std::fs::write(&file, share.to_string());
+        }
+        match result {
             Ok(()) => {}
             Err(e) if e.raw_os_error() == Some(EAGAIN) => {}
             Err(e) => return Err(format!("cannot write {}: {e}", file.display())),
