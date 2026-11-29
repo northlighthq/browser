@@ -52,6 +52,12 @@ memory (`cgroup.swapCurrent` / 2.5, the measured ratio).
 | `v3-governor-same` | same | 1031 | 787 | 0 | 787 | 10 | 1.4 % | 1 / 19 |
 | `v6-compress-mixed` | mixed | 1120 | 849 | 492 | ~1046 | 16 | 2.7 % | 4 / 16 |
 | `v6-compress-same` | same | 980 | 733 | 675 | ~1003 | 12 | 2.4 % | 3 / 17 |
+| `v8-shield-nodiscard` | mixed | 2962 | 2683 | 0 | 2683 | 37 | 7.7 % | 20 / 0 |
+| `v8-shield-governor` | mixed | 1112 | 845 | 288 | ~960 | 15 | 2.3 % | 4 / 16 |
+
+Ad blocking (`v8-shield-nodiscard` against `e8-tuned-nodiscard`, both without
+discarding) saves about 400 MiB of PSS, four processes and a quarter of idle CPU on
+the mixed set.
 
 The governor keeps the honest total at the 1 GiB budget by design. Compression into zram
 keeps more tabs alive with their state at the same budget (mixed 3 → 4, same 1 → 3).
