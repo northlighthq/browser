@@ -305,11 +305,12 @@ let a human decide (for example a separate `style:` commit).
   zram algorithm, zswap state, MGLRU state, CPU governor, power source, Chromium/CEF version,
   flags used, commit hash, tab set, sample counts, and how p50/p95 and confidence intervals
   were computed.
-- The headline memory figure is **system memory**: `MemTotal - MemAvailable` from
-  `/proc/meminfo`, minus the idle baseline measured before launch. It includes the zram
-  pool, page tables and GPU memory that per-process PSS misses. PSS
-  (`/proc/<pid>/smaps_rollup`) is reported per process type as a diagnostic only, because
-  reclaiming pages to zram lowers PSS without freeing RAM.
+- The headline memory figure is the **governed total**: `Pss_Anon + Pss_Shmem` over all
+  browser processes, plus `SwapPss` divided by the zram compression ratio (compressed
+  pages still occupy RAM). Clean file cache (the mapped CEF library) is excluded because
+  the kernel can drop it at any time; report it separately (`cgroup.file`). Never present
+  a figure that ignores memory moved to zram. Total PSS, cgroup totals and system memory
+  are recorded as diagnostics; system memory is noisy on a shared machine.
 - A golden profile is copied fresh for each run; warm-up pass first; baselines run on the
   same day with the same pages. Runs are never edited after the fact; a bad run is replaced
   by a new one with an explanation.
@@ -424,6 +425,21 @@ let a human decide (for example a separate `style:` commit).
   more than one `impl` block drops the first block and fails to compile; use `struct X {}`.
 - **Re-entrancy:** CEF calls can synchronously invoke our handlers. Never hold the
   `RefCell` state borrowed across a CEF call; post a task for structural changes.
+- **Chromium's own systemd scope:** Chromium moves its processes into
+  `app-org.chromium.Chromium-<pid>.scope` (`components/dbus/xdg/systemd.cc`, skipped
+  only under Flatpak/Snap). Never assume the browser stays in the cgroup it was
+  launched in; `memory.reclaim` is only written to cgroups that contain browser
+  processes exclusively.
+- **cgroup charging:** memory stays charged to the cgroup that allocated it; moving a
+  process to another cgroup does not move its memory, so per-renderer cgroups created
+  after launch cannot reclaim anything.
+- **Experiments that did not work** (do not retry without new evidence):
+  `Memory.forciblyPurgeJavaScriptMemory` destroys the page's JavaScript context;
+  `--process-per-site` keeps discarded tabs' memory in the shared renderer;
+  `MemoryPurgeOnFreeze`, `--enable-low-end-device-mode`, `--js-flags=--optimize-for-size`,
+  `--disable-quic`, `--force-gpu-mem-available-mb` and a GC before freezing made no
+  measurable difference. `--disable-component-extensions-with-background-pages` does not
+  stop CEF's component extension service worker; `--disable-extensions` does.
 - **Renderer PIDs:** sandboxed renderers live in their own PID namespace, so `getpid()`
   inside a renderer returns 1. Derive renderer PIDs in the browser process.
 - **No renderer PID API:** CEF does not expose renderer process IDs; discover them in the

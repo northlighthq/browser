@@ -21,6 +21,24 @@ All notable changes to this project are documented in this file. The format is b
   in several tabs are discarded rather than frozen, since a frozen page keeps its
   locks. Sleeping tabs are shown dimmed.
 - `--memory-budget-mb=<MiB>` sets the memory budget (default 1024).
+- Memory compression (Linux, zram swap only): over budget, the browser asks the
+  kernel to compress its coldest memory, in practice that of frozen tabs, into zram
+  through cgroup v2 `memory.reclaim`, before discarding anything. Compressed tabs keep
+  their state. It acts only on cgroups that contain nothing but browser processes and
+  is disabled when any swap device is not zram, so tab memory never reaches a disk.
+- Over budget, background tabs are frozen after 10 seconds instead of 30.
+
+### Changed
+
+- The memory budget counts anonymous and shared memory plus the compressed size of
+  swapped-out memory, and no longer counts clean file cache (the mapped CEF library),
+  which the kernel can drop at any time.
+- A discard waits at least 4 seconds after the previous one, so freed memory is
+  measured before discarding more.
+- The extension system is disabled (`--disable-extensions`); the built-in PDF viewer
+  keeps working. This removes a background service worker process.
+
+- The spare pre-launched renderer and the back/forward cache are disabled.
 
 ### Security
 

@@ -20,10 +20,12 @@ Chrome's or Google's user interface.
 - Address bar: URLs, bare host names and search queries. `javascript:` and `data:` input
   is treated as a search.
 - An error page for failed navigations.
-- A tab governor that keeps memory and CPU low: background tabs are frozen after 30 s,
-  and the least recently used ones are discarded when the browser exceeds its memory
-  budget (`--memory-budget-mb`, default 1024). Tabs playing audio, loading or holding
-  typed input are protected. Discarded tabs reload when you return to them.
+- A tab governor that keeps memory and CPU low. Background tabs are frozen after 30 s
+  (no CPU use, state kept). When the browser exceeds its memory budget
+  (`--memory-budget-mb`, default 1024 MiB), its coldest memory is compressed into zram
+  (Linux, zram swap only) and, if that is not enough, the least recently used tabs are
+  discarded and reload when you return to them. Tabs playing audio, loading or holding
+  typed input are protected.
 - Keyboard shortcuts: `Ctrl+T`, `Ctrl+W`, `Ctrl+L`, `Ctrl+Tab`, `Ctrl+Shift+Tab`,
   `Ctrl+R`/`F5`, `Alt+Left`, `Alt+Right`.
 - Startup hardening: the Chromium sandbox is always on, remote debugging is off, and

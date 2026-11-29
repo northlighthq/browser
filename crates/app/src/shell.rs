@@ -13,7 +13,7 @@
 use crate::commands::{self, Command};
 use crate::error_page;
 use crate::governor::{self, Action, Policy, TabFacts};
-use crate::memstat::{self, Sample};
+use crate::memstat::{self, Monitor};
 use crate::omnibox;
 use crate::tabs::{TabId, TabList};
 use cef::wrapper::message_router::{
@@ -43,8 +43,12 @@ const UI_BROWSER_KEY: &str = "browser_ui";
 
 /// How often the governor re-evaluates background tabs.
 const GOVERNOR_INTERVAL_MS: i64 = 2000;
-/// How often the memory sampler measures the browser's processes.
+/// How often the memory thread measures the browser's processes.
 const MEMORY_SAMPLE_INTERVAL: Duration = Duration::from_secs(2);
+/// Time for a compression request to show up in the measurement before judging it.
+const COMPRESS_COOLDOWN: Duration = Duration::from_secs(6);
+/// After a compression frees too little, discarding is used for this long instead.
+const COMPRESS_BACKOFF: Duration = Duration::from_secs(60);
 
 /// Live browsers (UI + tabs). The message loop quits when the count reaches zero.
 static OPEN_BROWSERS: AtomicUsize = AtomicUsize::new(0);
@@ -72,7 +76,11 @@ struct Shell {
     next_id: TabId,
     closing: bool,
     policy: Policy,
-    memory: Option<Sample>,
+    memory: Option<Monitor>,
+    last_discard: Option<Instant>,
+    /// Last compression: when, the governed memory before it, and the bytes requested.
+    last_compress: Option<(Instant, u64, u64)>,
+    compress_backoff_until: Option<Instant>,
 }
 
 struct TabEntry {
@@ -162,8 +170,8 @@ pub fn open(start_url: &str, policy: Policy) {
     debug_assert_ne!(currently_on(ThreadId::UI), 0);
     browser_router();
     let ui_url = data_url(UI_HTML);
-    let memory = match memstat::spawn_sampler(MEMORY_SAMPLE_INTERVAL) {
-        Ok(sample) => Some(sample),
+    let memory = match memstat::spawn(MEMORY_SAMPLE_INTERVAL) {
+        Ok(monitor) => Some(monitor),
         Err(e) => {
             eprintln!("warning: {e}; the memory budget is disabled");
             None
@@ -445,21 +453,55 @@ fn remove_tab(id: TabId) {
 
 /// Moves a page to a Page Lifecycle state ("frozen" or "active") through DevTools.
 fn set_lifecycle_state(browser: &Browser, state: &str) {
+    devtools(browser, "Page.setWebLifecycleState", &[("state", state)]);
+}
+
+/// Sends a DevTools command to a page without waiting for its result.
+fn devtools(browser: &Browser, method: &str, params: &[(&str, &str)]) {
     let Some(host) = browser.host() else {
         return;
     };
-    let Some(mut params) = dictionary_value_create() else {
-        eprintln!("error: cannot create DevTools parameters");
+    let Some(mut dict) = dictionary_value_create() else {
+        eprintln!("error: cannot create DevTools parameters for {method}");
         return;
     };
-    params.set_string(
-        Some(&CefString::from("state")),
-        Some(&CefString::from(state)),
-    );
-    let method = CefString::from("Page.setWebLifecycleState");
-    if host.execute_dev_tools_method(0, Some(&method), Some(&mut params)) == 0 {
-        eprintln!("error: cannot set the page lifecycle state to {state}");
+    for (key, value) in params {
+        dict.set_string(Some(&CefString::from(*key)), Some(&CefString::from(*value)));
     }
+    if host.execute_dev_tools_method(0, Some(&CefString::from(method)), Some(&mut dict)) == 0 {
+        eprintln!("error: DevTools command {method} failed");
+    }
+}
+
+/// Whether compressing memory may be tried now: zram is available, some live tab is in
+/// the background (its pages are the cold memory the kernel will pick; frozen ones are
+/// coldest, but throttled background tabs of a multi-tab site qualify too), the
+/// previous request had time to take effect, and it actually freed memory.
+fn can_compress(s: &mut Shell, facts: &[TabFacts], used: Option<u64>, now: Instant) -> bool {
+    if !s.memory.as_ref().is_some_and(Monitor::reclaim_available)
+        || !facts
+            .iter()
+            .any(|f| !f.active && !f.discarded && !f.loading)
+    {
+        return false;
+    }
+    if s.compress_backoff_until.is_some_and(|until| now < until) {
+        return false;
+    }
+    if let Some((at, before, requested)) = s.last_compress {
+        if now.duration_since(at) < COMPRESS_COOLDOWN {
+            return false;
+        }
+        // Freed less than a quarter of the request: the kernel has no more cold
+        // memory to give, so fall back to discarding for a while.
+        let freed = before.saturating_sub(used.unwrap_or(before));
+        s.last_compress = None;
+        if freed < requested / 4 {
+            s.compress_backoff_until = Some(now + COMPRESS_BACKOFF);
+            return false;
+        }
+    }
+    true
 }
 
 fn schedule_governor() {
@@ -502,15 +544,22 @@ fn govern() {
                     .map_or(Duration::ZERO, |since| now.duration_since(since)),
             })
             .collect();
-        let used = s
-            .memory
-            .as_ref()
-            .map(|m| m.load(std::sync::atomic::Ordering::Relaxed))
-            .filter(|&b| b > 0);
-        let actions = governor::decide(&s.policy, &facts, used);
+        let used = s.memory.as_ref().and_then(Monitor::governed);
+        let since_last_discard = s.last_discard.map(|at| now.duration_since(at));
+        let can_compress = can_compress(s, &facts, used, now);
+        let actions = governor::decide(&s.policy, &facts, used, since_last_discard, can_compress);
         let mut work = Vec::new();
         for action in actions {
-            let (Action::Freeze(id) | Action::Discard(id)) = action;
+            let id = match action {
+                Action::Freeze(id) | Action::Discard(id) => id,
+                Action::Compress(bytes) => {
+                    if let Some(monitor) = &s.memory {
+                        monitor.request_reclaim(bytes);
+                        s.last_compress = Some((now, used.unwrap_or(0), bytes));
+                    }
+                    continue;
+                }
+            };
             let Some(entry) = s.entries.get_mut(&id) else {
                 continue;
             };
@@ -519,7 +568,11 @@ fn govern() {
             };
             match action {
                 Action::Freeze(_) => entry.frozen = true,
-                Action::Discard(_) => entry.discarding = true,
+                Action::Discard(_) => {
+                    entry.discarding = true;
+                    s.last_discard = Some(now);
+                }
+                Action::Compress(_) => {}
             }
             work.push((action, browser));
         }
@@ -538,6 +591,7 @@ fn govern() {
                         host.close_browser(1);
                     }
                 }
+                Action::Compress(_) => {}
             }
         }
         if changed {
