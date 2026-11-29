@@ -49,6 +49,19 @@ function meminfo() {
 }
 const usedSystem = () => { const m = meminfo(); return m.MemTotal - m.MemAvailable; };
 
+function zramRatio() {
+  try {
+    const swaps = readFileSync("/proc/swaps", "utf8").trim().split("\n").slice(1).map((l) => l.split(/\s+/)[0]);
+    let original = 0, used = 0;
+    for (const dev of swaps) {
+      if (!dev.startsWith("/dev/zram")) return null;
+      const f = readFileSync(`/sys/block/${dev.slice(5)}/mm_stat`, "utf8").trim().split(/\s+/).map(Number);
+      original += f[0]; used += f[2];
+    }
+    return used ? original / used : null;
+  } catch { return null; }
+}
+
 function cgroupOf(pid) {
   const line = readFileSync(`/proc/${pid}/cgroup`, "utf8").trim().split("\n").find((l) => l.startsWith("0::"));
   return join("/sys/fs/cgroup", line.slice(3));
@@ -70,10 +83,18 @@ function procInfo(pid) {
     const after = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
     const cpuTicks = Number(after[11]) + Number(after[12]);
     const type = cmd.find((a) => a.startsWith("--type="))?.slice(7) ?? "browser";
+    // Thread names identify processes whose command line is the zygote's.
+    let threads = [];
+    try {
+      threads = [...new Set(readdirSync(`/proc/${pid}/task`).slice(0, 40)
+        .map((t) => { try { return readFileSync(`/proc/${pid}/task/${t}/comm`, "utf8").trim(); } catch { return null; } })
+        .filter(Boolean))].slice(0, 8);
+    } catch {}
     const sub = cmd.find((a) => a.startsWith("--utility-sub-type="))?.slice(19);
     const noZygoteSandbox = cmd.includes("--no-zygote-sandbox");
-    return { pid, ppid, type, sub, noZygoteSandbox, pss: field("Pss"), pssAnon: field("Pss_Anon"),
-             pssFile: field("Pss_File"), pssShmem: field("Pss_Shmem"), rss: field("Rss"), swap: field("Swap"), cpuTicks };
+    return { pid, ppid, type, sub, noZygoteSandbox, threads, pss: field("Pss"), pssAnon: field("Pss_Anon"),
+             pssFile: field("Pss_File"), pssShmem: field("Pss_Shmem"), rss: field("Rss"), swap: field("Swap"),
+             swapPss: field("SwapPss"), cpuTicks };
   } catch {
     return null; // process exited
   }
@@ -205,11 +226,16 @@ try {
     pssTotal: after.reduce((s, p) => s + p.pss, 0),
     // What the tab governor budgets: anonymous plus shared memory, without file cache.
     governedTotal: after.reduce((s, p) => s + p.pssAnon + p.pssShmem, 0),
+    swapPssTotal: after.reduce((s, p) => s + p.swapPss, 0),
+    zramRatio: zramRatio(),
     byKind,
-    processes: after.map(({ pid, kind, pss, pssAnon, pssFile, pssShmem, rss, swap }) => ({ pid, kind, pss, pssAnon, pssFile, pssShmem, rss, swap })),
+    processes: after.map(({ pid, kind, threads, pss, pssAnon, pssFile, pssShmem, rss, swap, swapPss }) => ({ pid, kind, threads, pss, pssAnon, pssFile, pssShmem, rss, swap, swapPss })),
     idleCpuPercent: (cpuTicks / CLK_TCK) / idleSec * 100,
     finalState: await state(),
   });
+  // Memory the browser occupies including the compressed size of what it swapped to
+  // zram: the same formula the governor uses.
+  result.honestTotal = result.governedTotal + (result.zramRatio ? result.swapPssTotal / result.zramRatio : result.swapPssTotal);
   // Live tabs have a page target; discarded ones do not (the UI page is excluded).
   const allTargets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
   result.targets = allTargets.map((t) => ({ type: t.type, url: t.url.slice(0, 120) }));
@@ -249,6 +275,7 @@ if (result.error) console.log(`  ERROR: ${result.error}`);
 if (result.cgroup) {
   console.log(`  cgroup memory.current ${mb(result.cgroup.memoryCurrent)}  anon ${mb(result.cgroup.anon)}  file ${mb(result.cgroup.file)}  kernel ${mb(result.cgroup.kernel)}  swap ${mb(result.cgroup.swapCurrent)}`);
   console.log(`  system delta          ${mb(result.systemDelta)}   PSS total ${mb(result.pssTotal)}   anon+shmem ${mb(result.governedTotal)}   processes ${result.processCount}   idle CPU ${result.idleCpuPercent.toFixed(1)}%`);
+  console.log(`  honest total (governed + SwapPss / zram ratio ${result.zramRatio?.toFixed(2)}) ${mb(result.honestTotal)}`);
   console.log(`  tabs: ${result.tabStates.live} live (${result.tabStates.frozen} of them frozen), ${result.tabStates.discarded} discarded`);
   const byType = {};
   for (const t of result.targets) byType[t.type] = (byType[t.type] ?? 0) + 1;
