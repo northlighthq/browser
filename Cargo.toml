@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/app", "crates/winmain"]
+members = ["crates/app", "crates/vault", "crates/winmain"]
 # The Windows DLL is built explicitly (`cargo xwin build -p winmain --target
 # x86_64-pc-windows-msvc`); everywhere else it would be an empty library.
-default-members = ["crates/app"]
+default-members = ["crates/app", "crates/vault"]
 
 [workspace.package]
 edition = "2024"
@@ -24,12 +24,32 @@ adblock = { version = "0.13.6", default-features = false, features = ["embedded-
 ureq = "3.5.2"
 # TypeScript types for the UI page, generated from the Rust types by `cargo test`.
 ts-rs = "12.0.1"
+# Encrypted keyrings (`vault`): RustCrypto's Argon2id password KDF and XChaCha20-Poly1305
+# AEAD, zeroing of secrets, and the operating system's CSPRNG. The `zeroize` features wipe
+# the crates' internal key state.
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "zeroize"] }
+zeroize = "1.9.2"
+getrandom = "0.4.3"
 
 [profile.dev.package.adblock]
 # The adblock engine checks every subresource request on CEF's IO thread. Unoptimized and
 # with debug assertions a check takes milliseconds, stalling the thread that carries the
 # browser's IPC, so debug builds load pages far slower than release builds. Optimized,
 # a check takes microseconds; only this crate pays the extra compile time.
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.argon2]
+# A password unlock runs Argon2id over 64 MiB three times; unoptimized that takes many
+# seconds, which makes the vault tests and debug builds unusably slow.
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.blake2]
+# Argon2's inner hash, see above.
 opt-level = 3
 debug-assertions = false
 overflow-checks = false

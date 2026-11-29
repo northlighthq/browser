@@ -1,0 +1,451 @@
+//! Keyrings: creation, unlocking, key slots and sealing.
+//!
+//! A [`Keyring`] is a parsed file that holds no usable secret; unlocking it with an
+//! [`UnlockMethod`] yields an [`UnlockedKeyring`], which holds the master secret in
+//! memory (zeroed on drop) and can seal and open caller data and change slots.
+//! Unlocking succeeds only if a slot unwraps the master secret *and* the whole file then
+//! authenticates under it, so a slot that was added, removed or edited by someone
+//! without the master secret is detected even if it is not the slot used.
+
+use std::fmt;
+
+use zeroize::Zeroizing;
+
+use crate::crypto::{self, NONCE_LEN, TAG_LEN};
+use crate::error::Error;
+use crate::format::{self, KeyringFile, MAX_PARAMS_LEN, MAX_SLOTS, SealedBlob, Slot, WRAPPED_LEN};
+use crate::id::{KeyringId, SlotId};
+use crate::method::{MethodError, MethodKind, SlotContext, UnlockMethod};
+use crate::random::{Random, array};
+use crate::secret::{MASTER_LEN, MasterSecret};
+
+/// A slot as shown to callers: enough to list unlock methods, nothing secret.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SlotInfo {
+    /// The slot's id.
+    pub id: SlotId,
+    /// The method that created it.
+    pub method: MethodKind,
+}
+
+/// A locked keyring: a parsed file whose master secret is still wrapped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Keyring {
+    file: KeyringFile,
+}
+
+impl Keyring {
+    /// Parses a keyring file. Checks structure only; authenticity is checked by
+    /// [`Keyring::unlock`].
+    ///
+    /// # Errors
+    /// [`Error::Malformed`] or [`Error::UnsupportedVersion`].
+    pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
+        Ok(Self {
+            file: KeyringFile::parse(bytes)?,
+        })
+    }
+
+    /// Creates a new keyring with a fresh random master secret and one slot for
+    /// `method`. The caller persists [`UnlockedKeyring::to_bytes`].
+    ///
+    /// # Errors
+    /// Fails if the random generator or the method fails.
+    pub fn create(
+        random: &mut dyn Random,
+        method: &mut dyn UnlockMethod,
+    ) -> Result<UnlockedKeyring, Error> {
+        let id = KeyringId::from_bytes(array(random)?);
+        let master_bytes = Zeroizing::new(array::<MASTER_LEN>(random)?);
+        let master = MasterSecret::from_bytes(&master_bytes);
+        let slot = wrap_slot(random, &id, &master, &[], method)?;
+        let file = finish(random, id, 1, vec![slot], &master)?;
+        Ok(UnlockedKeyring { file, master })
+    }
+
+    /// The keyring's id.
+    pub fn id(&self) -> KeyringId {
+        self.file.id
+    }
+
+    /// How many times the file has been rewritten. Authenticated only after unlocking.
+    pub fn generation(&self) -> u64 {
+        self.file.generation
+    }
+
+    /// The keyring's slots in file order. Not authenticated until the keyring is
+    /// unlocked; use them to decide which methods to offer, not as a security decision.
+    pub fn slots(&self) -> Vec<SlotInfo> {
+        slot_infos(&self.file)
+    }
+
+    /// Unlocks the keyring with `method`, trying each slot of the method's kind in
+    /// file order (a passphrase and a recovery code are both password slots).
+    ///
+    /// # Errors
+    /// - [`Error::NoSlotForMethod`] if no slot has the method's kind.
+    /// - [`Error::Method`] as soon as the method refuses a slot's parameters or fails;
+    ///   remaining slots are not tried.
+    /// - [`Error::UnlockFailed`] if no slot unwraps with the method's key.
+    /// - [`Error::Tampered`] if a slot unwraps but the file fails authentication.
+    pub fn unlock(&self, method: &mut dyn UnlockMethod) -> Result<UnlockedKeyring, Error> {
+        let kind = method.kind();
+        let candidates: Vec<&Slot> = self
+            .file
+            .slots
+            .iter()
+            .filter(|slot| slot.method == kind)
+            .collect();
+        if candidates.is_empty() {
+            return Err(Error::NoSlotForMethod(kind));
+        }
+        for slot in candidates {
+            let context = SlotContext {
+                keyring: self.file.id,
+                slot: slot.id,
+            };
+            let kek = method.derive(&context, &slot.params)?;
+            let aad = format::slot_aad(&self.file.id, &slot.id, slot.method, &slot.params);
+            let mut buffer = Zeroizing::new(slot.wrapped.to_vec());
+            if crypto::open(kek.as_bytes(), &slot.nonce, &aad, &mut buffer).is_err() {
+                continue;
+            }
+            let mut master_bytes = Zeroizing::new([0u8; MASTER_LEN]);
+            if buffer.len() != MASTER_LEN {
+                // Unreachable for a slot that authenticated: the wrapped length is fixed.
+                return Err(Error::Malformed(format!(
+                    "slot {} unwrapped to {} bytes, expected {MASTER_LEN}",
+                    slot.id,
+                    buffer.len()
+                )));
+            }
+            master_bytes.copy_from_slice(&buffer);
+            let master = MasterSecret::from_bytes(&master_bytes);
+            verify_file(&self.file, &master)?;
+            return Ok(UnlockedKeyring {
+                file: self.file.clone(),
+                master,
+            });
+        }
+        Err(Error::UnlockFailed)
+    }
+}
+
+/// An unlocked keyring. Holds the master secret until dropped.
+pub struct UnlockedKeyring {
+    file: KeyringFile,
+    master: MasterSecret,
+}
+
+impl fmt::Debug for UnlockedKeyring {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UnlockedKeyring")
+            .field("id", &self.file.id)
+            .field("generation", &self.file.generation)
+            .field("slots", &self.slots())
+            .finish_non_exhaustive()
+    }
+}
+
+impl UnlockedKeyring {
+    /// The keyring's id.
+    pub fn id(&self) -> KeyringId {
+        self.file.id
+    }
+
+    /// How many times the file has been rewritten.
+    pub fn generation(&self) -> u64 {
+        self.file.generation
+    }
+
+    /// The keyring's slots in file order (authenticated).
+    pub fn slots(&self) -> Vec<SlotInfo> {
+        slot_infos(&self.file)
+    }
+
+    /// The keyring file as it should be stored.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.file.to_bytes()
+    }
+
+    /// Encrypts `plaintext` under the keyring's data key. `context` names what the data
+    /// is for (for example a container id and a purpose); it is not stored and must be
+    /// given again to [`UnlockedKeyring::open`], so a blob cannot be passed off as
+    /// another one. Sealing needs no change to the keyring file.
+    ///
+    /// # Errors
+    /// Fails if the random generator fails.
+    pub fn seal(
+        &self,
+        random: &mut dyn Random,
+        context: &[u8],
+        plaintext: &[u8],
+    ) -> Result<Vec<u8>, Error> {
+        let header = format::seal_header(&self.file.id);
+        let nonce: [u8; NONCE_LEN] = array(random)?;
+        let mut aad = Vec::with_capacity(header.len() + context.len());
+        aad.extend_from_slice(&header);
+        aad.extend_from_slice(context);
+        let mut buffer = Zeroizing::new(Vec::with_capacity(plaintext.len() + TAG_LEN));
+        buffer.extend_from_slice(plaintext);
+        crypto::seal(self.master.data_key(), &nonce, &aad, &mut buffer)
+            .map_err(|_| Error::Encrypt)?;
+        let mut out = Vec::with_capacity(header.len() + NONCE_LEN + buffer.len());
+        out.extend_from_slice(&header);
+        out.extend_from_slice(&nonce);
+        out.extend_from_slice(&buffer);
+        Ok(out)
+    }
+
+    /// Decrypts data sealed by this keyring with the same `context`.
+    ///
+    /// # Errors
+    /// - [`Error::Malformed`] or [`Error::UnsupportedVersion`] for structurally invalid
+    ///   input.
+    /// - [`Error::WrongKeyring`] if the blob names another keyring.
+    /// - [`Error::OpenFailed`] if it was modified or the context differs.
+    pub fn open(&self, context: &[u8], sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
+        let blob = SealedBlob::parse(sealed)?;
+        if blob.keyring != self.file.id {
+            return Err(Error::WrongKeyring {
+                expected: self.file.id,
+                found: blob.keyring,
+            });
+        }
+        let mut aad = Vec::with_capacity(blob.header.len() + context.len());
+        aad.extend_from_slice(blob.header);
+        aad.extend_from_slice(context);
+        let mut buffer = Zeroizing::new(blob.ciphertext.to_vec());
+        crypto::open(self.master.data_key(), &blob.nonce, &aad, &mut buffer)
+            .map_err(|_| Error::OpenFailed)?;
+        Ok(buffer)
+    }
+
+    /// Adds a slot for `method`. Existing slots and sealed data are untouched.
+    ///
+    /// # Errors
+    /// [`Error::TooManySlots`] at [`MAX_SLOTS`], or a random or method failure.
+    pub fn add_slot(
+        &mut self,
+        random: &mut dyn Random,
+        method: &mut dyn UnlockMethod,
+    ) -> Result<SlotId, Error> {
+        let (file, id) = self.with_added_slot(random, method)?;
+        self.commit(file);
+        Ok(id)
+    }
+
+    /// Removes a slot. Copies of the file taken before still contain it (see
+    /// `docs/adr/0005-vault.md`, revocation).
+    ///
+    /// # Errors
+    /// [`Error::UnknownSlot`], or [`Error::LastSlot`] if it is the only slot.
+    pub fn remove_slot(&mut self, random: &mut dyn Random, slot: SlotId) -> Result<(), Error> {
+        let file = self.with_removed_slot(random, slot)?;
+        self.commit(file);
+        Ok(())
+    }
+
+    /// Replaces a slot with a new one for `method` in a single rewrite: changing a
+    /// passphrase, or re-wrapping a slot with stronger parameters.
+    ///
+    /// # Errors
+    /// [`Error::UnknownSlot`], or a random or method failure.
+    pub fn replace_slot(
+        &mut self,
+        random: &mut dyn Random,
+        old: SlotId,
+        method: &mut dyn UnlockMethod,
+    ) -> Result<SlotId, Error> {
+        let (file, id) = self.with_replaced_slot(random, old, method)?;
+        self.commit(file);
+        Ok(id)
+    }
+
+    /// The file with a slot added, without changing `self`.
+    pub(crate) fn with_added_slot(
+        &self,
+        random: &mut dyn Random,
+        method: &mut dyn UnlockMethod,
+    ) -> Result<(KeyringFile, SlotId), Error> {
+        if self.file.slots.len() >= MAX_SLOTS {
+            return Err(Error::TooManySlots);
+        }
+        let slot = wrap_slot(
+            random,
+            &self.file.id,
+            &self.master,
+            &self.file.slots,
+            method,
+        )?;
+        let id = slot.id;
+        let mut slots = self.file.slots.clone();
+        slots.push(slot);
+        Ok((self.rewrite(random, slots)?, id))
+    }
+
+    /// The file with a slot removed, without changing `self`.
+    pub(crate) fn with_removed_slot(
+        &self,
+        random: &mut dyn Random,
+        slot: SlotId,
+    ) -> Result<KeyringFile, Error> {
+        let index = self.slot_index(slot)?;
+        if self.file.slots.len() == 1 {
+            return Err(Error::LastSlot(slot));
+        }
+        let mut slots = self.file.slots.clone();
+        slots.remove(index);
+        self.rewrite(random, slots)
+    }
+
+    /// The file with a slot replaced, without changing `self`.
+    pub(crate) fn with_replaced_slot(
+        &self,
+        random: &mut dyn Random,
+        old: SlotId,
+        method: &mut dyn UnlockMethod,
+    ) -> Result<(KeyringFile, SlotId), Error> {
+        let index = self.slot_index(old)?;
+        let slot = wrap_slot(
+            random,
+            &self.file.id,
+            &self.master,
+            &self.file.slots,
+            method,
+        )?;
+        let id = slot.id;
+        let mut slots = self.file.slots.clone();
+        slots[index] = slot;
+        Ok((self.rewrite(random, slots)?, id))
+    }
+
+    /// Adopts a file produced by one of the `with_*` functions.
+    pub(crate) fn commit(&mut self, file: KeyringFile) {
+        self.file = file;
+    }
+
+    fn slot_index(&self, slot: SlotId) -> Result<usize, Error> {
+        self.file
+            .slots
+            .iter()
+            .position(|candidate| candidate.id == slot)
+            .ok_or(Error::UnknownSlot(slot))
+    }
+
+    fn rewrite(&self, random: &mut dyn Random, slots: Vec<Slot>) -> Result<KeyringFile, Error> {
+        let generation = self.file.generation.checked_add(1).ok_or_else(|| {
+            Error::Malformed(format!(
+                "keyring {} generation counter is exhausted",
+                self.file.id
+            ))
+        })?;
+        finish(random, self.file.id, generation, slots, &self.master)
+    }
+}
+
+fn slot_infos(file: &KeyringFile) -> Vec<SlotInfo> {
+    file.slots
+        .iter()
+        .map(|slot| SlotInfo {
+            id: slot.id,
+            method: slot.method,
+        })
+        .collect()
+}
+
+/// Creates a slot for `method` that wraps `master`.
+fn wrap_slot(
+    random: &mut dyn Random,
+    keyring: &KeyringId,
+    master: &MasterSecret,
+    existing: &[Slot],
+    method: &mut dyn UnlockMethod,
+) -> Result<Slot, Error> {
+    let id = SlotId::from_bytes(array(random)?);
+    if existing.iter().any(|slot| slot.id == id) {
+        // 128 random bits do not collide; a generator that repeats itself is broken.
+        return Err(Error::Random(crate::random::RandomError(
+            "the generator repeated a 128-bit slot id".into(),
+        )));
+    }
+    let kind = method.kind();
+    let enrollment = method.enroll(
+        &SlotContext {
+            keyring: *keyring,
+            slot: id,
+        },
+        random,
+    )?;
+    if enrollment.params.is_empty() || enrollment.params.len() > MAX_PARAMS_LEN {
+        return Err(Error::Method(MethodError::Failed(format!(
+            "{kind} produced {} bytes of slot parameters, allowed 1..={MAX_PARAMS_LEN}",
+            enrollment.params.len()
+        ))));
+    }
+    let nonce: [u8; NONCE_LEN] = array(random)?;
+    let aad = format::slot_aad(keyring, &id, kind, &enrollment.params);
+    let mut buffer = master.to_wrap_plaintext();
+    crypto::seal(enrollment.kek.as_bytes(), &nonce, &aad, &mut buffer)
+        .map_err(|_| Error::Encrypt)?;
+    let mut wrapped = [0u8; WRAPPED_LEN];
+    if buffer.len() != WRAPPED_LEN {
+        // Unreachable: a 64-byte plaintext always gains a 16-byte tag.
+        return Err(Error::Encrypt);
+    }
+    wrapped.copy_from_slice(&buffer);
+    Ok(Slot {
+        id,
+        method: kind,
+        params: enrollment.params,
+        nonce,
+        wrapped,
+    })
+}
+
+/// Builds a file around `slots` and authenticates it with a fresh nonce. A fresh nonce
+/// per rewrite matters: Poly1305 under a repeated (key, nonce) pair allows forgeries.
+fn finish(
+    random: &mut dyn Random,
+    id: KeyringId,
+    generation: u64,
+    slots: Vec<Slot>,
+    master: &MasterSecret,
+) -> Result<KeyringFile, Error> {
+    let mut file = KeyringFile {
+        id,
+        generation,
+        slots,
+        header_nonce: array(random)?,
+        header_tag: [0u8; TAG_LEN],
+    };
+    let mut tag = Vec::with_capacity(TAG_LEN);
+    crypto::seal(
+        master.auth_key(),
+        &file.header_nonce,
+        &file.authenticated_bytes(),
+        &mut tag,
+    )
+    .map_err(|_| Error::Encrypt)?;
+    if tag.len() != TAG_LEN {
+        // Unreachable: sealing an empty message yields exactly the tag.
+        return Err(Error::Encrypt);
+    }
+    file.header_tag.copy_from_slice(&tag);
+    Ok(file)
+}
+
+/// Checks the file's tag under the unwrapped master secret.
+fn verify_file(file: &KeyringFile, master: &MasterSecret) -> Result<(), Error> {
+    let mut tag = file.header_tag.to_vec();
+    crypto::open(
+        master.auth_key(),
+        &file.header_nonce,
+        &file.authenticated_bytes(),
+        &mut tag,
+    )
+    .map_err(|_| Error::Tampered(file.id))
+}
+
+#[cfg(test)]
+mod tests;
