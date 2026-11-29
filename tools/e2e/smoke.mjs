@@ -19,6 +19,7 @@ const pages = {
   "/one.html": "<!doctype html><title>Fixture One</title><p>one</p>",
   "/two.html": "<!doctype html><title>Fixture Two</title><p>two</p>",
   "/form.html": "<!doctype html><title>Fixture Form</title><input id=f>",
+  "/find.html": "<!doctype html><title>Fixture Find</title><p>needle hay needle hay needle</p>",
   // An ad-network ping that EasyList blocks (adsbygoogle.js itself has an exception).
   // A blocked request rejects at once; an allowed one resolves with an opaque response.
   "/ads.html": `<!doctype html><title>Fixture Ads</title><script>window.adState = "pending";
@@ -266,6 +267,179 @@ try {
     await command({ cmd: "navigate", input: `${origin}/doc.pdf` });
     await waitFor("PDF viewer frame", async () =>
       (await allTargets()).some((t) => t.url.startsWith("chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/")));
+  });
+
+  await check("new tabs show the new tab page with an empty address", async () => {
+    const before = (await uiState()).tabs.length;
+    await command({ cmd: "new_tab" });
+    await waitFor("new tab page", async () => (await targets()).some((t) => t.title === "New tab"));
+    const s = await uiState();
+    if (s.tabs.length !== before + 1) throw new Error("no tab was added");
+    if (s.url !== "about:blank") throw new Error(`address is ${s.url}`);
+    await command({ cmd: "close_tab", id: null });
+    await waitFor("tab closed", async () => (await uiState()).tabs.length === before);
+  });
+
+  await check("find in page counts and steps through matches", async () => {
+    await command({ cmd: "navigate", input: `${origin}/find.html` });
+    await waitFor("find page", async () => (await activeTitle()) === "Fixture Find");
+    await command({ cmd: "find", text: "needle", forward: true, next: false });
+    await waitFor("3 matches", async () => (await uiState()).find?.count === 3);
+    const first = (await uiState()).find.current;
+    await command({ cmd: "find", text: "needle", forward: true, next: true });
+    await waitFor("next match", async () => (await uiState()).find?.current === (first % 3) + 1);
+    await command({ cmd: "stop_find" });
+    await waitFor("find closed", async () => (await uiState()).find === null);
+  });
+
+  await check("zoom steps through presets and resets", async () => {
+    await command({ cmd: "zoom_in" });
+    await waitFor("110%", async () => (await uiState()).zoom === 110);
+    await command({ cmd: "zoom_out" });
+    await command({ cmd: "zoom_out" });
+    await waitFor("90%", async () => (await uiState()).zoom === 90);
+    await command({ cmd: "zoom_reset" });
+    await waitFor("100%", async () => (await uiState()).zoom === 100);
+  });
+
+  await check("a closed tab can be reopened", async () => {
+    const url = `${origin}/one.html`;
+    await command({ cmd: "open_tab", url });
+    await waitFor("tab opened", async () => (await uiState()).tabs.some((t) => t.url === url));
+    const id = (await uiState()).tabs.find((t) => t.url === url).id;
+    await command({ cmd: "close_tab", id });
+    await waitFor("tab closed", async () => !(await uiState()).tabs.some((t) => t.url === url));
+    await command({ cmd: "reopen_closed_tab" });
+    await waitFor("tab reopened", async () => (await uiState()).tabs.some((t) => t.url === url));
+    await command({ cmd: "close_tab", id: (await uiState()).tabs.find((t) => t.url === url).id });
+    await waitFor("reopened tab closed", async () => !(await uiState()).tabs.some((t) => t.url === url));
+  });
+
+  await check("page dialogs are asked in the browser UI and answered", async () => {
+    await command({ cmd: "navigate", input: `${origin}/one.html` });
+    await waitFor("page", async () => (await activeTitle()) === "Fixture One");
+    const page = (await targets()).find((t) => t.url === `${origin}/one.html`);
+    const s = new Session(page.webSocketDebuggerUrl);
+    // confirm() blocks the page until answered, so it runs after this call returns.
+    await s.eval(`setTimeout(() => { window.answer = confirm("Proceed?"); }, 0); true`);
+    const prompt = await waitFor("confirm shown", async () => (await uiState()).prompt);
+    if (prompt.kind !== "confirm" || prompt.message !== "Proceed?" || prompt.origin !== origin) {
+      throw new Error(`unexpected prompt ${JSON.stringify(prompt)}`);
+    }
+    await command({ cmd: "answer_prompt", id: prompt.id, accept: true, text: "" });
+    await waitFor("prompt gone", async () => (await uiState()).prompt === null);
+    const answer = await waitFor("answer", async () => (await s.eval("window.answer")) !== undefined && s.eval("window.answer"));
+    s.close();
+    if (answer !== true) throw new Error(`confirm returned ${answer}`);
+  });
+
+  await check("permission requests are asked and can be blocked", async () => {
+    const page = (await targets()).find((t) => t.url === `${origin}/one.html`);
+    const s = new Session(page.webSocketDebuggerUrl);
+    await s.eval(`navigator.geolocation.getCurrentPosition(
+      () => { window.geo = "granted"; }, (e) => { window.geo = "error " + e.code; }); true`);
+    const prompt = await waitFor("permission shown", async () => (await uiState()).prompt);
+    if (prompt.kind !== "permission" || prompt.message !== "know your location") {
+      throw new Error(`unexpected prompt ${JSON.stringify(prompt)}`);
+    }
+    await command({ cmd: "answer_prompt", id: prompt.id, accept: false, text: "" });
+    // PERMISSION_DENIED is error code 1.
+    const geo = await waitFor("denied", async () => s.eval("window.geo"));
+    s.close();
+    if (geo !== "error 1") throw new Error(`geolocation ended with ${geo}`);
+  });
+
+  await check("the sidebar can be compacted and widened", async () => {
+    await command({ cmd: "set_compact", compact: true });
+    await waitFor("compact", async () => (await uiState()).compact === true);
+    if (!(await ui.eval("document.body.classList.contains('compact')"))) throw new Error("UI not compact");
+    await command({ cmd: "set_compact", compact: false });
+    await waitFor("wide", async () => (await uiState()).compact === false);
+  });
+
+  await check("workspaces keep their own tabs", async () => {
+    const first = (await uiState()).activeWorkspace;
+    const before = (await uiState()).tabs.length;
+    await command({ cmd: "new_workspace" });
+    const s = await waitFor("new workspace", async () => {
+      const st = await uiState();
+      return st.activeWorkspace !== first && st.tabs.length === before + 1 ? st : null;
+    });
+    const fresh = s.tabs.find((t) => t.id === s.active);
+    if (fresh.workspace !== s.activeWorkspace) throw new Error("new tab is not in the new workspace");
+    await command({ cmd: "next_tab" });
+    await sleep(300);
+    if ((await uiState()).active !== fresh.id) throw new Error("Ctrl+Tab left the workspace");
+    await command({ cmd: "rename_workspace", id: s.activeWorkspace, name: "  Re\nsearch  " });
+    await waitFor("renamed", async () =>
+      (await uiState()).workspaces.find((w) => w.id === s.activeWorkspace)?.name === "Re search");
+    // Alt+1 is the first workspace; an index past the last one does nothing.
+    await command({ cmd: "switch_workspace_at", index: 99 });
+    await sleep(300);
+    if ((await uiState()).activeWorkspace !== s.activeWorkspace) throw new Error("index 99 switched workspace");
+    await command({ cmd: "switch_workspace_at", index: 0 });
+    await waitFor("back to first", async () => {
+      const st = await uiState();
+      return st.activeWorkspace === first && st.tabs.find((t) => t.id === st.active)?.workspace === first;
+    });
+    await command({ cmd: "close_tab", id: fresh.id });
+    await waitFor("tab closed", async () => (await uiState()).tabs.length === before);
+  });
+
+  await check("built-in widgets show the clock and the session", async () => {
+    const labels = await ui.eval(
+      "[...document.querySelectorAll('.widgets .widget')].map((w) => w.getAttribute('aria-label')).join()");
+    if (!labels.includes("Clock") || !labels.includes("Session")) throw new Error(`widgets: ${labels}`);
+    const time = await ui.eval("document.querySelector('.widgets .clock-time').textContent");
+    if (!/\d/.test(time)) throw new Error(`clock shows ${time}`);
+  });
+
+  await check("a tab's context menu pins it into the tile grid", async () => {
+    const id = (await uiState()).active;
+    await ui.eval(`document.querySelector('.tab[data-id="${id}"]').dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 200 })); true`);
+    await waitFor("menu", async () => ui.eval("!!document.querySelector('.menu')"));
+    await ui.eval(`[...document.querySelectorAll('.menu-item')].find((b) => b.textContent === "Pin tab").click(); true`);
+    await waitFor("pinned", async () => (await uiState()).tabs.find((t) => t.id === id)?.pinned === true);
+    await waitFor("tile", async () => ui.eval("!!document.querySelector('.pinned-grid .tile')"));
+    if (await ui.eval("!!document.querySelector('.menu')")) throw new Error("menu stayed open");
+    await command({ cmd: "set_pinned", id, pinned: false });
+    await waitFor("unpinned", async () => (await uiState()).tabs.every((t) => !t.pinned));
+  });
+
+  await check("split view shows a second tab and can be closed", async () => {
+    const url = `${origin}/two.html`;
+    await command({ cmd: "open_tab", url });
+    const other = await waitFor("second tab", async () => (await uiState()).tabs.find((t) => t.url === url));
+    const main = (await uiState()).tabs.find((t) => t.id !== other.id && t.workspace === other.workspace);
+    await command({ cmd: "activate", id: main.id });
+    await command({ cmd: "split_with", id: other.id });
+    await waitFor("split", async () => {
+      const st = await uiState();
+      return st.split === other.id && st.active === main.id;
+    });
+    await command({ cmd: "close_split" });
+    await waitFor("no split", async () => (await uiState()).split === null);
+    await command({ cmd: "close_tab", id: other.id });
+    await waitFor("tab closed", async () => !(await uiState()).tabs.some((t) => t.id === other.id));
+  });
+
+  await check("address-bar suggestions come from this session's pages", async () => {
+    await command({ cmd: "suggest", input: "fixture find" });
+    const found = await waitFor("suggestion", async () => (await uiState()).suggestions.find((s) => s.url === `${origin}/find.html`));
+    if (found.title !== "Fixture Find") throw new Error(`unexpected suggestion ${JSON.stringify(found)}`);
+    await command({ cmd: "suggest", input: "" });
+    await waitFor("no suggestions", async () => (await uiState()).suggestions.length === 0);
+  });
+
+  await check("the light theme can be switched on and off and is saved", async () => {
+    const file = join(profile, "settings.json");
+    await command({ cmd: "set_theme", light: true });
+    await waitFor("light", async () => (await uiState()).light === true);
+    if (!(await ui.eval("document.body.classList.contains('light')"))) throw new Error("UI not light");
+    await waitFor("settings saved", async () => existsSync(file) && JSON.parse(readFileSync(file, "utf8")).light === true);
+    await command({ cmd: "set_theme", light: false });
+    await waitFor("dark", async () => (await uiState()).light === false);
   });
 
   await check("the UI page cannot be navigated away", async () => {

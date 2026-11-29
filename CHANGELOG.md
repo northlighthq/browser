@@ -33,12 +33,43 @@ All notable changes to this project are documented in this file. The format is b
   EasyList and EasyPrivacy lists. The lists are downloaded in the background, compiled
   once and cached in the profile, and refreshed daily. Page navigations are never
   blocked. Cosmetic filtering (hiding empty ad slots) is not implemented yet.
-- Tabs can be pinned, which lists them above the others, and reordered by dragging
-  them within their group.
+- Tabs can be pinned from their context menu (right-click), which shows them as
+  favicon tiles above the tab list; tabs are reordered by dragging. The context menu
+  also opens a tab side by side, mutes it and closes it.
 - Tabs show the site's favicon, and a spinner while loading.
 - Downloads sheet at the bottom of the sidebar with each download's progress, size and
   state.
 - Home button that opens the search engine's start page.
+- Find in page (Ctrl+F) with a match counter and previous/next.
+- Page zoom (Ctrl+Plus, Ctrl+Minus, Ctrl+0) in Chromium's steps; the address bar shows
+  the zoom when it is not 100 % and resets it on click.
+- Reopen the last closed tab (Ctrl+Shift+T), up to 25 tabs back.
+- New tab page with a search box.
+- Link targets under the pointer are shown at the bottom of the sidebar.
+- Tabs playing audio show a speaker that mutes and unmutes them.
+- Page dialogs (`alert`, `confirm`, `prompt`, leaving a page with unsaved changes) and
+  permission requests (camera, microphone, location, notifications, clipboard, screen
+  sharing and a few others) are asked in the sidebar, naming the site that asks.
+- "Open link in new tab" in the context menu of links.
+- Downloads can be canceled, and the downloads folder opened from the downloads sheet.
+- Compact sidebar mode with icons only.
+- Light theme, switched from the sidebar. The theme and the compact mode are kept
+  between sessions in `settings.json` in the profile.
+- Address-bar suggestions from open tabs and the pages visited in this session; open
+  tabs are offered as "Switch to tab". History is kept in memory only and ends with the
+  session.
+- Workspaces: separate groups of tabs, each with its own icon and colour. A bar above
+  the footer switches between them in one click (or Alt+1 to Alt+9) and shows the
+  current one's name; its last button opens a sheet to create and rename them
+  (double-click). Ctrl+Tab cycles within the workspace on screen. Workspaces last for
+  the session.
+- Widgets at the top of the sidebar: the time and date on a sky that follows the time
+  of day, tabs asleep as a ring with how long the browser has been open, and, while a
+  tab makes sound, what is playing (go to it, mute it).
+- The interface uses the Inter typeface, bundled with the browser (SIL Open Font
+  License 1.1).
+- Placeholder window icon (an empty square).
+- Split view: Ctrl+click a tab to show it next to the active one.
 
 ### Changed
 
@@ -96,6 +127,9 @@ All notable changes to this project are documented in this file. The format is b
   weaken site isolation or TLS are refused unless the browser runs on a throwaway profile
   (`--user-data-dir` outside the real profile).
 - A warning is printed when `LD_PRELOAD` or `LD_AUDIT` is set.
+- Permission requests the browser cannot describe in plain words, or that bundle such a
+  permission with others, are denied without asking. Prompts of a closed tab are
+  declined. "Leave this page?" no longer shows the page's own text.
 - The UI's command channel is only exposed to the UI page, never to web content, and the UI
   page cannot be navigated away.
 - `javascript:` and `data:` input in the address bar is treated as a search.

@@ -73,8 +73,9 @@ function singleFile(): Plugin {
         "default-src 'none'",
         `script-src ${scripts.map(sha256).join(" ")}`,
         `style-src ${styles.map(sha256).join(" ")}`,
-        // Favicons: PNGs re-encoded by the browser process, passed as data: URLs.
+        // Favicons (PNGs re-encoded by the browser process) and the inlined font.
         "img-src data:",
+        "font-src data:",
       ].join("; ");
       html = html.replace(
         "<head>",

@@ -1,3 +1,25 @@
+/* Inter (SIL Open Font License 1.1, licenses/Inter-OFL-1.1.txt), Latin subsets only.
+   Vite inlines the files as data: URLs, which the page's CSP allows for fonts. */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: block;
+  font-weight: 100 900;
+  src: url("../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: block;
+  font-weight: 100 900;
+  src: url("../node_modules/@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 :root {
   --ground: #1c1c1e; /* window background; matches WINDOW_BACKGROUND in shell.rs */
   --surface: #27272a;
@@ -28,7 +50,8 @@ body {
   overflow: hidden;
   background: var(--ground);
   color: var(--text);
-  font: 12.5px/1.2 system-ui, sans-serif;
+  font: 12.5px/1.2 "Inter Variable", system-ui, sans-serif;
+  font-feature-settings: "cv11", "ss01";
   user-select: none;
 }
 
@@ -382,9 +405,9 @@ svg {
   }
 }
 
-/* The downloads sheet rises from the bottom of the sidebar and settles with a small
-   overshoot. Closing duration matches PANEL_CLOSE_MS in main.tsx. */
-.downloads {
+/* Sheets (downloads, prompts) rise from the bottom of the sidebar and settle with a small
+   overshoot. Closing duration matches SHEET_CLOSE_MS in main.tsx. */
+.sheet {
   position: fixed;
   right: 0;
   bottom: 0;
@@ -401,7 +424,7 @@ svg {
   animation: sheet-in 420ms cubic-bezier(0.34, 1.4, 0.64, 1);
 }
 
-.downloads.closing {
+.sheet.closing {
   animation: sheet-out 180ms ease-in forwards;
 }
 
@@ -417,7 +440,7 @@ svg {
   }
 }
 
-.downloads-header {
+.sheet-header {
   position: relative;
   display: flex;
   flex: none;
@@ -437,13 +460,13 @@ svg {
   background: rgba(255, 255, 255, 0.16);
 }
 
-.downloads-title {
+.sheet-title {
   color: var(--text);
   font-size: 12.5px;
   font-weight: 600;
 }
 
-.downloads-list {
+.sheet-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -453,11 +476,11 @@ svg {
   overscroll-behavior: contain;
 }
 
-.downloads-list::-webkit-scrollbar {
+.sheet-list::-webkit-scrollbar {
   width: 6px;
 }
 
-.downloads-list::-webkit-scrollbar-thumb {
+.sheet-list::-webkit-scrollbar-thumb {
   border-radius: 3px;
   background: rgba(255, 255, 255, 0.12);
 }
@@ -571,4 +594,930 @@ svg {
   50% {
     transform: scale(1.015);
   }
+}
+
+/* Find bar */
+
+.find {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 0 4px 0 10px;
+  border-radius: 9px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  animation: tab-in 320ms var(--spring);
+}
+
+.find:focus-within {
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+
+.find input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  user-select: text;
+}
+
+.find input::placeholder {
+  color: var(--text-4);
+}
+
+.find-count {
+  padding: 0 4px;
+  color: var(--text-4);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Zoom badge in the address bar */
+
+.zoom {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  animation: badge-in 360ms var(--spring);
+}
+
+.zoom:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--text);
+}
+
+/* Link target under the pointer */
+
+.status {
+  flex: 1;
+  min-width: 0;
+  padding: 0 6px;
+  overflow: hidden;
+  color: var(--text-4);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity 140ms ease,
+    transform 260ms var(--spring);
+}
+
+.status.visible {
+  opacity: 1;
+  transform: none;
+}
+
+/* Tab audio and waiting indicators */
+
+.tab .audio {
+  opacity: 1;
+}
+
+.tab .audio.muted {
+  color: var(--text-4);
+}
+
+.tab.waiting::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 4px;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 50%;
+  background: var(--text);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+/* Prompts: page dialogs and permission requests */
+
+.prompt {
+  gap: 10px;
+  padding: 18px 14px 14px;
+}
+
+.prompt .grabber {
+  top: 6px;
+}
+
+.prompt-site {
+  color: var(--text);
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.prompt-message {
+  margin: 0;
+  max-height: 160px;
+  overflow-y: auto;
+  color: var(--text-2);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.prompt-input {
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  outline: none;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text);
+  font: inherit;
+  user-select: text;
+}
+
+.prompt-input:focus {
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+
+.prompt-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.button {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--text);
+  transition:
+    background-color var(--fast) ease,
+    transform 260ms var(--spring);
+}
+
+.button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.button:active {
+  transform: scale(0.95);
+  transition-duration: 80ms;
+}
+
+.button.primary {
+  background: rgba(255, 255, 255, 0.9);
+  color: #1c1c1e;
+  font-weight: 600;
+}
+
+.button.primary:hover {
+  background: #fff;
+}
+
+/* Compact mode: icons only */
+
+.compact-only {
+  display: none;
+}
+
+body.compact {
+  align-items: center;
+  padding: 8px 0;
+}
+
+body.compact .compact-only {
+  display: flex;
+}
+
+body.compact .nav {
+  flex-direction: column;
+  height: auto;
+  padding: 0;
+}
+
+body.compact .nav .icon:not(:first-child) {
+  display: none;
+}
+
+body.compact .omnibox,
+body.compact .find,
+body.compact .status,
+body.compact .title,
+body.compact .tab .icon,
+body.compact .divider {
+  display: none;
+}
+
+body.compact .list {
+  width: 100%;
+  padding: 0 8px;
+}
+
+body.compact .row {
+  justify-content: center;
+  padding: 0;
+}
+
+body.compact .footer {
+  flex-direction: column;
+  height: auto;
+  gap: 2px;
+}
+
+body.compact .highlight {
+  right: 8px;
+  left: 8px;
+}
+
+.download-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.download-head .name {
+  flex: 1;
+  min-width: 0;
+}
+
+.sheet-title {
+  flex: 1;
+}
+
+/* Light theme: the same structure on warm off-white. `--ground` matches
+   LIGHT_BACKGROUND in shell.rs. */
+
+body.light {
+  --ground: #f2f0ec;
+  --surface: #ffffff;
+  --fill: rgba(0, 0, 0, 0.05);
+  --fill-hover: rgba(0, 0, 0, 0.05);
+  --fill-active: #ffffff;
+  --hairline: rgba(0, 0, 0, 0.08);
+  --text: rgba(0, 0, 0, 0.88);
+  --text-2: rgba(0, 0, 0, 0.66);
+  --text-3: rgba(0, 0, 0, 0.5);
+  --text-4: rgba(0, 0, 0, 0.38);
+  --text-off: rgba(0, 0, 0, 0.2);
+  --focus: rgba(0, 0, 0, 0.3);
+}
+
+body.light .omnibox:hover,
+body.light .omnibox:focus-within {
+  background: rgba(0, 0, 0, 0.07);
+}
+
+body.light .omnibox:focus-within {
+  box-shadow:
+    inset 0 0 0 1px var(--focus),
+    0 0 0 3px rgba(0, 0, 0, 0.04);
+}
+
+body.light .highlight {
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+body.light .favicon.blank,
+body.light .zoom,
+body.light .download progress,
+body.light .download progress::-webkit-progress-bar {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+body.light .spinner {
+  border-color: rgba(0, 0, 0, 0.12);
+  border-top-color: var(--text-2);
+}
+
+body.light .grabber,
+body.light .list::-webkit-scrollbar-thumb,
+body.light .sheet-list::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.16);
+}
+
+body.light .sheet {
+  box-shadow:
+    inset 0 1px 0 rgba(0, 0, 0, 0.04),
+    0 -12px 32px rgba(0, 0, 0, 0.12);
+}
+
+body.light .button:hover {
+  background: rgba(0, 0, 0, 0.1);
+}
+
+body.light .button.primary {
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+}
+
+body.light .button.primary:hover {
+  background: #000;
+}
+
+/* Duration matches TAB_CLOSE_MS in main.tsx. */
+.tab.closing {
+  overflow: hidden;
+  pointer-events: none;
+  animation: tab-out 160ms ease-in forwards;
+}
+
+@keyframes tab-out {
+  to {
+    height: 0;
+    opacity: 0;
+    transform: translateX(-8px) scale(0.96);
+  }
+}
+
+/* Address-bar suggestions */
+
+.omnibox-wrap {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 8px 24px rgba(0, 0, 0, 0.3);
+  animation: tab-in 280ms var(--spring);
+}
+
+.suggestion {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 8px;
+  border-radius: 7px;
+}
+
+.suggestion.selected {
+  background: var(--fill-hover);
+}
+
+.suggestion-title,
+.suggestion-url {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.suggestion-url {
+  color: var(--text-4);
+  font-size: 11.5px;
+}
+
+body.compact .omnibox-wrap {
+  display: none;
+}
+
+.tab.split:not(.active) {
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text);
+}
+
+/* Pinned tabs: favicon tiles above the tab list */
+
+.pinned-grid {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  animation: tab-in 380ms var(--spring);
+  transition:
+    background-color var(--fast) ease,
+    box-shadow var(--fast) ease,
+    transform 260ms var(--spring);
+}
+
+.tile:hover {
+  background: var(--fill-hover);
+}
+
+.tile:active {
+  transform: scale(0.92);
+  transition-duration: 80ms;
+}
+
+.tile.active {
+  background: var(--fill-active);
+  box-shadow:
+    inset 0 0 0 1px var(--focus),
+    0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+.tile.sleeping:not(.active) .favicon {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+
+.tile.waiting::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+/* Tab context menu */
+
+.menu {
+  position: fixed;
+  top: var(--y, 0);
+  left: var(--x, 0);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 170px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 12px 32px rgba(0, 0, 0, 0.4);
+  transform-origin: top left;
+  animation: menu-in 220ms var(--spring);
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+.menu-item {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  color: var(--text);
+  text-align: left;
+}
+
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--fill-hover);
+  outline: none;
+}
+
+.menu-separator {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--hairline);
+}
+
+/* Workspaces sheet */
+
+.space-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--text-2);
+  text-align: left;
+  transition: background-color var(--fast) ease;
+}
+
+.space-row:hover {
+  background: var(--fill-hover);
+}
+
+.space-row.active {
+  color: var(--text);
+}
+
+.space-row.add {
+  color: var(--text-3);
+}
+
+.space-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.space-rename {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  outline: none;
+  background: var(--fill-active);
+  box-shadow: inset 0 0 0 1px var(--focus);
+  color: var(--text);
+  font: inherit;
+  user-select: text;
+}
+
+.chip {
+  flex: none;
+  align-self: flex-start;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: 11.5px;
+  animation: badge-in 320ms var(--spring);
+}
+
+.chip:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+body.compact .pinned-grid {
+  grid-template-columns: 1fr;
+  width: 100%;
+  padding: 0 8px;
+}
+
+body.compact .chip,
+body.compact .widget {
+  display: none;
+}
+
+
+/* Widgets: cards with their own surface and icon */
+
+.widgets {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.widget {
+  position: relative;
+  display: flex;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 1px 2px rgba(0, 0, 0, 0.2);
+  animation: tab-in 420ms var(--spring);
+}
+
+.widget-icon {
+  display: flex;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.widget-value {
+  font-weight: 600;
+}
+
+.widget-caption {
+  color: var(--text-4);
+  font-size: 11px;
+}
+
+/* Clock: the sky changes with the time of day. Text stays white on every sky. */
+.clock {
+  flex-direction: column;
+  gap: 2px;
+  min-height: 84px;
+  padding: 10px 12px;
+  color: #fff;
+}
+
+.clock .widget-icon {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  opacity: 0.9;
+}
+
+.clock-time {
+  margin-top: auto;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock-date {
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.clock-date::first-letter {
+  text-transform: uppercase;
+}
+
+.sky-dawn {
+  background: linear-gradient(160deg, #f0a46c 0%, #b8697c 55%, #5d4a7a 100%);
+}
+
+.sky-day {
+  background: linear-gradient(160deg, #6fb2ea 0%, #3f83c9 60%, #2d64a8 100%);
+}
+
+.sky-dusk {
+  background: linear-gradient(160deg, #e5835c 0%, #8e4f7d 55%, #3b335f 100%);
+}
+
+.sky-night {
+  background: linear-gradient(160deg, #2c3561 0%, #1b2140 60%, #11152a 100%);
+}
+
+/* Session: tabs asleep as a ring. */
+.session {
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 84px;
+  padding: 10px 12px;
+}
+
+.ring {
+  transform: rotate(-90deg);
+}
+
+.ring-track,
+.ring-value {
+  fill: none;
+  stroke-width: 4;
+}
+
+.ring-track {
+  stroke: var(--fill-hover);
+}
+
+.ring-value {
+  stroke: #8fb8ff;
+  stroke-dasharray: var(--dash, 0 100);
+  stroke-linecap: round;
+  transition: stroke-dasharray 600ms var(--spring);
+}
+
+.ring-text {
+  fill: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  transform: rotate(90deg);
+  transform-origin: 18px 18px;
+}
+
+.session-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+/* Now playing: the page's icon as artwork, moving bars, a warm surface. */
+.media {
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 6px 6px 6px;
+  background: linear-gradient(120deg, rgba(232, 120, 90, 0.22), rgba(140, 90, 200, 0.18)), var(--surface);
+}
+
+.media-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 4px;
+  border-radius: 10px;
+  text-align: left;
+  transition: background-color var(--fast) ease;
+}
+
+.media-main:hover {
+  background: var(--fill-hover);
+}
+
+.media-art {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text);
+}
+
+.media-art img {
+  width: 22px;
+  height: 22px;
+}
+
+.media-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.media-label {
+  color: var(--text-3);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+}
+
+.media-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.media-bars {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 2px;
+  height: 16px;
+}
+
+.media-bars span {
+  width: 3px;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--text-2);
+  transform-origin: bottom;
+  animation: bar 900ms ease-in-out infinite;
+}
+
+.media-bars span:nth-child(2) {
+  animation-delay: -250ms;
+}
+
+.media-bars span:nth-child(3) {
+  animation-delay: -500ms;
+}
+
+.media-bars span:nth-child(4) {
+  animation-delay: -750ms;
+}
+
+.media-bars.paused span {
+  animation: none;
+  transform: scaleY(0.25);
+}
+
+@keyframes bar {
+  0%,
+  100% {
+    transform: scaleY(0.25);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+body.compact .widgets {
+  display: none;
+}
+
+/* Workspace switcher above the footer: one button per workspace, spread evenly. The
+   active one shows its name in its tint. */
+
+.switcher {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--fill);
+}
+
+.switch {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 28px;
+  height: 30px;
+  padding: 0 8px;
+  overflow: hidden;
+  border-radius: 9px;
+  color: var(--text-3);
+  transition:
+    flex-grow 380ms var(--spring),
+    background-color 200ms ease,
+    color 200ms ease,
+    transform 260ms var(--spring);
+}
+
+.switch:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.switch:active {
+  transform: scale(0.94);
+  transition-duration: 80ms;
+}
+
+.switch.active {
+  flex-grow: 3;
+  background: var(--tint);
+  color: #fff;
+}
+
+.switch.more {
+  flex: none;
+  width: 32px;
+  padding: 0;
+}
+
+.switch.more.open {
+  background: var(--fill-active);
+  color: var(--text);
+}
+
+.switch-label {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  animation: badge-in 320ms var(--spring);
+}
+
+/* Workspace tints, one per icon in main.tsx (WORKSPACE_ICONS). */
+.space-0 { --tint: #4f7fd9; }
+.space-1 { --tint: #c4703d; }
+.space-2 { --tint: #4a9a72; }
+.space-3 { --tint: #8a63c9; }
+.space-4 { --tint: #c4a13d; }
+.space-5 { --tint: #c65377; }
+
+/* Workspace rows in the sheet carry the same icon and tint. */
+.space-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--tint);
+  color: #fff;
+}
+
+.space-row.active {
+  background: var(--fill-active);
+}
+
+body.compact .switcher {
+  flex-direction: column;
+  padding: 4px;
+}
+
+body.compact .switch-label {
+  display: none;
 }

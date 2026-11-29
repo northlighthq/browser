@@ -5,7 +5,7 @@ import type { Command } from "./bindings/Command";
 import type { UiState } from "./bindings/UiState";
 
 /** Messages the browser pushes through the subscription. */
-export type UiMessage = UiState | { type: "focus-address-bar" };
+export type UiMessage = UiState | { type: "focus-address-bar" } | { type: "focus-find" };
 
 interface QueryOptions {
   request: string;

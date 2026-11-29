@@ -91,3 +91,95 @@ export const HomeIcon = () => (
     <path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z" />
   </Icon>
 );
+
+export const SpeakerIcon = () => (
+  <Icon size={13}>
+    <path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z" />
+    <path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" />
+  </Icon>
+);
+
+export const MutedIcon = () => (
+  <Icon size={13}>
+    <path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z" />
+    <path d="M16 10l4 4M20 10l-4 4" />
+  </Icon>
+);
+
+export const ChevronUpIcon = () => (
+  <Icon size={14}>
+    <path d="M7 14l5-5 5 5" />
+  </Icon>
+);
+
+export const ChevronDownIcon = () => (
+  <Icon size={14}>
+    <path d="M7 10l5 5 5-5" />
+  </Icon>
+);
+
+export const SidebarIcon = () => (
+  <Icon size={15}>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+    <path d="M9.5 4.5v15" />
+  </Icon>
+);
+
+export const FolderIcon = () => (
+  <Icon size={14}>
+    <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+  </Icon>
+);
+
+export const SunIcon = () => (
+  <Icon size={15}>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4" />
+  </Icon>
+);
+
+export const MoonIcon = () => (
+  <Icon size={15}>
+    <path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z" />
+  </Icon>
+);
+
+export const LayersIcon = () => (
+  <Icon size={15}>
+    <path d="M12 4 3.5 8.5 12 13l8.5-4.5z" />
+    <path d="M3.5 12.5 12 17l8.5-4.5" />
+    <path d="M3.5 16.5 12 21l8.5-4.5" />
+  </Icon>
+);
+
+export const BriefcaseIcon = () => (
+  <Icon size={14}>
+    <rect x="3.5" y="7.5" width="17" height="12" rx="2" />
+    <path d="M9 7.5V5.5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5.5v2M3.5 12.5h17" />
+  </Icon>
+);
+
+export const BookIcon = () => (
+  <Icon size={14}>
+    <path d="M5 4.5h10a3 3 0 0 1 3 3v12H8a3 3 0 0 1-3-3z" />
+    <path d="M5 16.5a3 3 0 0 1 3-3h10" />
+  </Icon>
+);
+
+export const StarIcon = () => (
+  <Icon size={14}>
+    <path d="m12 4 2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z" />
+  </Icon>
+);
+
+export const CodeIcon = () => (
+  <Icon size={14}>
+    <path d="m8.5 8-4 4 4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13" />
+  </Icon>
+);
+
+export const HeartIcon = () => (
+  <Icon size={14}>
+    <path d="M12 19.5s-7.5-4.4-7.5-10A4 4 0 0 1 12 7a4 4 0 0 1 7.5 2.5c0 5.6-7.5 10-7.5 10z" />
+  </Icon>
+);

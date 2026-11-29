@@ -15,11 +15,16 @@ use crate::corners;
 use crate::downloads;
 use crate::error_page;
 use crate::governor::{self, Action, Policy, TabFacts};
+use crate::history::{self, Visit};
+use crate::icon;
 use crate::memstat::{self, Monitor};
 use crate::omnibox;
+use crate::prompts;
 use crate::scope;
+use crate::settings::{self, Settings};
 use crate::shield;
 use crate::tabs::{self, TabId, TabList};
+use crate::zoom;
 use cef::wrapper::message_router::{
     BrowserSideCallback, BrowserSideHandler, BrowserSideRouter, MessageRouterBrowserSide,
     MessageRouterBrowserSideHandlerCallbacks, MessageRouterConfig, MessageRouterRendererSide,
@@ -29,20 +34,28 @@ use cef::*;
 use serde::Serialize;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// Width of the sidebar UI view (navigation, address bar and tabs), in DIP.
 const SIDEBAR_WIDTH: i32 = 248;
+/// Width of the sidebar in compact mode (icons only), in DIP.
+const COMPACT_SIDEBAR_WIDTH: i32 = 52;
 /// Gap between the page and the window edges, so the page sits on the window background.
 const PAGE_MARGIN: i32 = 8;
-/// Window background behind the page, as ARGB. Matches `--ground` in `ui/index.html`.
+/// Window background behind the page, as ARGB, in the dark and light themes. They match
+/// `--ground` in `ui/src/styles.css`.
 const WINDOW_BACKGROUND: u32 = 0xFF1C_1C1E;
+const LIGHT_BACKGROUND: u32 = 0xFFF2_F0EC;
 /// Corner radius of the page area, in DIP.
 const PAGE_RADIUS: i32 = 10;
 /// Largest favicon edge requested from a page, in pixels (16 DIP at 2x scale).
 const FAVICON_SIZE: u32 = 32;
+/// Most address-bar suggestions shown at once.
+const MAX_SUGGESTIONS: usize = 6;
+/// Id of the workspace every session starts with.
+const FIRST_WORKSPACE: u32 = 1;
 const WINDOW_SIZE: Size = Size {
     width: 1280,
     height: 800,
@@ -64,6 +77,17 @@ const COMPRESS_BACKOFF: Duration = Duration::from_secs(60);
 
 /// Live browsers (UI + tabs). The message loop quits when the count reaches zero.
 static OPEN_BROWSERS: AtomicUsize = AtomicUsize::new(0);
+/// The light theme is on; the window background follows it (see `background`).
+static LIGHT_THEME: AtomicBool = AtomicBool::new(false);
+
+/// The window background in the current theme.
+fn background() -> u32 {
+    if LIGHT_THEME.load(Ordering::Relaxed) {
+        LIGHT_BACKGROUND
+    } else {
+        WINDOW_BACKGROUND
+    }
+}
 
 static BROWSER_ROUTER: OnceLock<Arc<BrowserSideRouter>> = OnceLock::new();
 static RENDERER_ROUTER: OnceLock<Arc<RendererSideRouter>> = OnceLock::new();
@@ -79,8 +103,8 @@ struct Shell {
     window: Option<Window>,
     content: Option<Panel>,
     content_layout: Option<BoxLayout>,
-    /// Corner mask strips: corner, position inside the corner square, overlay.
-    corner_masks: Vec<(Corner, Rect, OverlayController)>,
+    /// Corner mask strips: corner, position inside the corner square, overlay, opacity.
+    corner_masks: Vec<(Corner, Rect, OverlayController, u8)>,
     ui_view: Option<BrowserView>,
     ui_browser: Option<Browser>,
     ui_url: String,
@@ -98,6 +122,73 @@ struct Shell {
     download_dir: Option<std::path::PathBuf>,
     /// Downloads of this session, oldest first.
     downloads: Vec<DownloadEntry>,
+    /// The sidebar shows icons only.
+    compact: bool,
+    /// URLs of closed tabs, most recent last, for Ctrl+Shift+T.
+    closed: Vec<String>,
+    /// Result of the search in the active tab while the find bar is open.
+    find: Option<UiFind>,
+    /// Target of the link under the pointer in the active tab (empty: none).
+    status: String,
+    /// Questions waiting for the user, oldest first.
+    prompts: Vec<Prompt>,
+    next_prompt: u32,
+    /// Where interface preferences are saved; `None` until `open`.
+    settings_file: Option<std::path::PathBuf>,
+    /// Pages visited in this session (memory only, see `history`).
+    history: Vec<Visit>,
+    /// Address-bar suggestions for the input the UI last asked about.
+    suggestions: Vec<UiSuggestion>,
+    /// Workspaces in creation order, and the one whose tabs the sidebar shows (memory
+    /// only, like the history).
+    workspaces: Vec<UiWorkspace>,
+    active_workspace: u32,
+    /// Tab shown next to the active one in split view.
+    split: Option<TabId>,
+}
+
+/// A question waiting for the user: a page dialog or a permission request. Its CEF
+/// callback is answered exactly once, by `answer_prompt` or `drop_prompts`.
+struct Prompt {
+    id: u32,
+    tab: TabId,
+    kind: PromptKind,
+    /// Who asks: the page's origin (`https://host`).
+    origin: String,
+    message: String,
+    default_text: String,
+    reply: PromptReply,
+}
+
+#[derive(Serialize, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+enum PromptKind {
+    Alert,
+    Confirm,
+    Prompt,
+    /// "Leave this page?" from a `beforeunload` handler.
+    Leave,
+    Permission,
+}
+
+enum PromptReply {
+    Js(JsdialogCallback),
+    Permission(PermissionPromptCallback),
+    /// The callback and the media types requested, granted as a whole or not at all.
+    Media(MediaAccessCallback, u32),
+}
+
+/// The prompt shown for the active tab.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiPrompt<'a> {
+    id: u32,
+    kind: PromptKind,
+    origin: &'a str,
+    message: &'a str,
+    default_text: &'a str,
 }
 
 /// A download as shown in the UI.
@@ -113,9 +204,11 @@ struct DownloadEntry {
     #[cfg_attr(test, ts(type = "number"))]
     total: i64,
     state: DownloadState,
+    #[serde(skip)]
+    cancel: Option<DownloadItemCallback>,
 }
 
-#[derive(Serialize, Clone, Copy)]
+#[derive(Serialize, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(rename_all = "snake_case")]
 enum DownloadState {
@@ -142,6 +235,13 @@ struct TabEntry {
     discarding: bool,
     /// The page started an audio stream since it last navigated.
     played_audio: bool,
+    /// Audio streams are playing now (`played_audio` remembers any since navigation).
+    audible: bool,
+    muted: bool,
+    /// Zoom level requested for this tab (see `zoom`).
+    zoom: f64,
+    /// Workspace the tab belongs to.
+    workspace: u32,
     /// The user typed into an editable field since the page last navigated.
     user_input: bool,
     background_since: Option<Instant>,
@@ -162,6 +262,10 @@ impl TabEntry {
             favicon: None,
             discarding: false,
             played_audio: false,
+            audible: false,
+            muted: false,
+            zoom: 0.0,
+            workspace: 0,
             user_input: false,
             background_since: None,
         }
@@ -187,6 +291,45 @@ struct UiState<'a> {
     can_go_back: bool,
     can_go_forward: bool,
     downloads: &'a [DownloadEntry],
+    find: Option<UiFind>,
+    /// Zoom of the active tab in percent.
+    zoom: u32,
+    /// Target of the link under the pointer (empty: none).
+    status: &'a str,
+    compact: bool,
+    /// The oldest question waiting in the active tab.
+    prompt: Option<UiPrompt<'a>>,
+    light: bool,
+    suggestions: &'a [UiSuggestion],
+    workspaces: &'a [UiWorkspace],
+    active_workspace: u32,
+    split: Option<TabId>,
+}
+
+/// A named group of tabs; the sidebar shows one workspace at a time.
+#[derive(Serialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+struct UiWorkspace {
+    id: u32,
+    name: String,
+}
+
+/// An address-bar suggestion; `tab` is set when the page is already open there.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+struct UiSuggestion {
+    url: String,
+    title: String,
+    tab: Option<TabId>,
+}
+
+/// Matches of the current search in the active tab.
+#[derive(Serialize, Clone, Copy)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+struct UiFind {
+    /// 1-based index of the highlighted match, 0 when there is none.
+    current: i32,
+    count: i32,
 }
 
 #[derive(Serialize)]
@@ -200,6 +343,11 @@ struct UiTab<'a> {
     sleeping: bool,
     pinned: bool,
     favicon: Option<&'a str>,
+    audible: bool,
+    muted: bool,
+    /// A question from this tab is waiting for the user.
+    waiting: bool,
+    workspace: u32,
 }
 
 fn with_shell<R>(f: impl FnOnce(&mut Shell) -> R) -> R {
@@ -219,8 +367,9 @@ fn renderer_router() -> &'static Arc<RendererSideRouter> {
 }
 
 /// Creates the main window with one tab. Must run on the UI thread.
-pub fn open(start_url: &str, policy: Policy, data_dir: &std::path::Path) {
+pub fn open(start_url: &str, policy: Policy, data_dir: &std::path::Path, prefs: Settings) {
     debug_assert_ne!(currently_on(ThreadId::UI), 0);
+    LIGHT_THEME.store(prefs.light, Ordering::Relaxed);
     browser_router();
     shield::start(data_dir.join("filter-lists"));
     let ui_url = data_url(UI_HTML);
@@ -245,6 +394,13 @@ pub fn open(start_url: &str, policy: Policy, data_dir: &std::path::Path) {
         s.policy = policy;
         s.memory = memory;
         s.download_dir = download_dir;
+        s.compact = prefs.compact;
+        s.workspaces = vec![UiWorkspace {
+            id: FIRST_WORKSPACE,
+            name: "Main".to_string(),
+        }];
+        s.active_workspace = FIRST_WORKSPACE;
+        s.settings_file = Some(settings::path(data_dir));
     });
     schedule_governor();
     let mut delegate = MainWindowDelegate::new(start_url.to_string());
@@ -252,6 +408,30 @@ pub fn open(start_url: &str, policy: Policy, data_dir: &std::path::Path) {
         eprintln!("error: CEF failed to create the main window");
         quit_message_loop();
     }
+}
+
+/// Opens `dir` in the desktop's file manager. Only directories the browser owns are
+/// passed here, never a downloaded file, so nothing downloaded is ever executed.
+#[cfg(target_os = "linux")]
+fn open_directory(dir: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    // `spawn` returns once the process starts; the file manager runs on its own.
+    std::process::Command::new("xdg-open")
+        .arg(dir)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(drop)
+        .map_err(|e| format!("cannot open {} with xdg-open: {e}", dir.display()))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn open_directory(_dir: &std::path::Path) -> Result<(), String> {
+    Err(format!(
+        "showing downloads is not supported on {}",
+        std::env::consts::OS
+    ))
 }
 
 /// The XDG download directory, reading the xdg-user-dirs configuration if present.
@@ -279,8 +459,10 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
         cross_axis_alignment: AxisAlignment::STRETCH,
         ..Default::default()
     };
-    let vertical = BoxLayoutSettings {
-        horizontal: 0,
+    // Pages side by side: one at a time, or two in split view with a gap between.
+    let pages = BoxLayoutSettings {
+        horizontal: 1,
+        between_child_spacing: PAGE_MARGIN,
         cross_axis_alignment: AxisAlignment::STRETCH,
         inside_border_insets: Insets {
             top: PAGE_MARGIN,
@@ -290,7 +472,7 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
         },
         ..Default::default()
     };
-    View::from(&*window).set_background_color(WINDOW_BACKGROUND);
+    View::from(&*window).set_background_color(background());
     let layout = window
         .set_to_box_layout(Some(&horizontal))
         .ok_or("cannot set the window layout")?;
@@ -305,7 +487,7 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
         Some(&CefString::from(ui_url.as_str())),
         // Paint the window background until the UI page renders, instead of white.
         Some(&BrowserSettings {
-            background_color: WINDOW_BACKGROUND,
+            background_color: background(),
             ..Default::default()
         }),
         Some(&mut extra),
@@ -321,10 +503,10 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
     let content =
         panel_create(Some(&mut panel_delegate)).ok_or("cannot create the content panel")?;
     let content_layout = content
-        .set_to_box_layout(Some(&vertical))
+        .set_to_box_layout(Some(&pages))
         .ok_or("cannot set the content layout")?;
     let mut content_as_view = View::from(&content);
-    content_as_view.set_background_color(WINDOW_BACKGROUND);
+    content_as_view.set_background_color(background());
     window.add_child_view(Some(&mut content_as_view));
     layout.set_flex_for_view(Some(&mut content_as_view), 1);
 
@@ -336,6 +518,32 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
     });
 
     new_tab(start_url)
+}
+
+/// Gives the window the placeholder icon (see `icon`). Without it the desktop shows a
+/// generic one, so a failure is only a warning.
+fn set_app_icon(window: &Window) {
+    let Some(mut image) = image_create() else {
+        eprintln!("warning: cannot create the window icon");
+        return;
+    };
+    let pixels = icon::empty_square(4, 6, 12);
+    // SIZE is a small constant, so it fits in i32.
+    let size = icon::SIZE as i32;
+    if image.add_bitmap(
+        1.0,
+        size,
+        size,
+        ColorType::RGBA_8888,
+        AlphaType::POSTMULTIPLIED,
+        Some(&pixels),
+    ) == 0
+    {
+        eprintln!("warning: cannot build the window icon");
+        return;
+    }
+    window.set_window_icon(Some(&mut image));
+    window.set_window_app_icon(Some(&mut image));
 }
 
 /// One corner of the page area.
@@ -369,14 +577,11 @@ fn add_corner_masks(window: &mut Window) -> Result<(), String> {
             let left = matches!(corner, Corner::TopLeft | Corner::BottomLeft);
             // The opaque strip from the outer edge, then the anti-aliasing pixel.
             let pieces = [
-                (mask_row.solid, WINDOW_BACKGROUND),
-                (
-                    i32::from(mask_row.edge_alpha > 0),
-                    corners::with_alpha(WINDOW_BACKGROUND, mask_row.edge_alpha),
-                ),
+                (mask_row.solid, u8::MAX),
+                (i32::from(mask_row.edge_alpha > 0), mask_row.edge_alpha),
             ];
             let mut start = 0;
-            for (width, color) in pieces {
+            for (width, alpha) in pieces {
                 if width == 0 {
                     continue;
                 }
@@ -386,11 +591,11 @@ fn add_corner_masks(window: &mut Window) -> Result<(), String> {
                     PAGE_RADIUS - start - width
                 };
                 start += width;
-                let mut delegate = ColorPanelDelegate::new(color);
+                let mut delegate = ColorPanelDelegate::new(alpha);
                 let strip =
                     panel_create(Some(&mut delegate)).ok_or("cannot create a corner mask")?;
                 let mut strip_view = View::from(&strip);
-                strip_view.set_background_color(color);
+                strip_view.set_background_color(corners::with_alpha(background(), alpha));
                 let overlay = window
                     .add_overlay_view(Some(&mut strip_view), DockingMode::CUSTOM, 0)
                     .ok_or("cannot add a corner overlay")?;
@@ -400,7 +605,7 @@ fn add_corner_masks(window: &mut Window) -> Result<(), String> {
                     width,
                     height: 1,
                 };
-                masks.push((corner, offset, overlay));
+                masks.push((corner, offset, overlay, alpha));
             }
         }
     }
@@ -435,7 +640,7 @@ fn place_corner_masks() {
     let top = origin.y + PAGE_MARGIN;
     let right = origin.x + size.width - PAGE_MARGIN - PAGE_RADIUS;
     let bottom = origin.y + size.height - PAGE_MARGIN - PAGE_RADIUS;
-    for (corner, offset, overlay) in masks {
+    for (corner, offset, overlay, _) in masks {
         let (x, y) = match corner {
             Corner::TopLeft => (left, top),
             Corner::TopRight => (right, top),
@@ -456,7 +661,9 @@ fn new_tab(url: &str) -> Result<(), String> {
     let id = with_shell(|s| {
         s.next_id += 1;
         let id = s.next_id;
-        s.entries.insert(id, TabEntry::new(url));
+        let mut entry = TabEntry::new(url);
+        entry.workspace = s.active_workspace;
+        s.entries.insert(id, entry);
         s.tabs.add(id);
         id
     });
@@ -476,9 +683,19 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
     };
     let mut client = TabClient::new();
     let mut delegate = TabViewDelegate::new(id);
+    // A blank tab shows the new tab page. It is a data: URL, which `on_address_change`
+    // never records, so the tab keeps `about:blank` as its address and the bar stays empty.
+    let load = if url == NEW_TAB_URL {
+        data_url(&error_page::new_tab(
+            omnibox::SEARCH_URL,
+            LIGHT_THEME.load(Ordering::Relaxed),
+        ))
+    } else {
+        url.to_string()
+    };
     let view = browser_view_create(
         Some(&mut client),
-        Some(&CefString::from(url)),
+        Some(&CefString::from(load.as_str())),
         Some(&BrowserSettings::default()),
         None,
         None,
@@ -501,6 +718,39 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Tabs of `workspace` in list order.
+fn workspace_tabs(s: &Shell, workspace: u32) -> Vec<TabId> {
+    s.tabs
+        .ids()
+        .iter()
+        .copied()
+        .filter(|id| s.entries.get(id).is_some_and(|e| e.workspace == workspace))
+        .collect()
+}
+
+/// Brings a tab back to life without activating it: recreates a discarded tab and
+/// resumes a frozen one. Used for the tab shown in split view.
+fn wake(id: TabId) {
+    let found = with_shell(|s| {
+        let entry = s.entries.get_mut(&id)?;
+        entry.background_since = None;
+        let resume = entry.frozen.then(|| entry.browser.clone()).flatten();
+        entry.frozen = false;
+        Some((entry.discarded().then(|| entry.url.clone()), resume))
+    });
+    let Some((recreate, resume)) = found else {
+        return;
+    };
+    if let Some(url) = recreate
+        && let Err(e) = create_view(id, &url)
+    {
+        eprintln!("error: {e}");
+    }
+    if let Some(browser) = resume {
+        set_lifecycle_state(&browser, "active");
+    }
+}
+
 /// Shows the given tab, hides the others and focuses its content. A discarded tab is
 /// recreated; a frozen tab is resumed.
 fn activate(id: TabId) {
@@ -509,6 +759,20 @@ fn activate(id: TabId) {
         let previous = s.tabs.active();
         if !s.tabs.activate(id) {
             return None;
+        }
+        // Search results and the hovered link belonged to the previous tab.
+        if previous != Some(id) {
+            s.find = None;
+            s.status.clear();
+        }
+        // Activating the other half of a split swaps the halves; any other tab ends it.
+        if s.split == Some(id) {
+            s.split = previous.filter(|&p| p != id);
+        } else if previous != Some(id) {
+            s.split = None;
+        }
+        if let Some(workspace) = s.entries.get(&id).map(|e| e.workspace) {
+            s.active_workspace = workspace;
         }
         if let Some(prev) = previous.filter(|&p| p != id)
             && let Some(entry) = s.entries.get_mut(&prev)
@@ -537,7 +801,11 @@ fn activate(id: TabId) {
         let views: Vec<(BrowserView, bool)> = s
             .entries
             .iter()
-            .filter_map(|(&tab, e)| e.view.clone().map(|v| (v, tab == id)))
+            .filter_map(|(&tab, e)| {
+                e.view
+                    .clone()
+                    .map(|v| (v, tab == id || s.split == Some(tab)))
+            })
             .collect();
         let title = s
             .entries
@@ -634,13 +902,32 @@ fn detach_tab(browser_id: i32) {
 
 /// Removes a tab entry and selects the next tab; closes the window after the last tab.
 fn remove_tab(id: TabId) {
+    // Questions from the closing tab are declined.
+    drop_prompts(|p| p.tab == id);
     let removed = with_shell(|s| {
         let entry = s.entries.remove(&id)?;
+        if !s.closing {
+            tabs::remember_closed(&mut s.closed, &entry.url);
+        }
+        if s.split == Some(id) {
+            s.split = None;
+        }
+        let was_active = s.tabs.active() == Some(id);
         s.tabs.remove(id);
+        // The next tab comes from the same workspace while it has any left.
+        let mut next = s.tabs.active();
+        if was_active {
+            let same = workspace_tabs(s, entry.workspace);
+            if next.is_none_or(|n| !same.contains(&n))
+                && let Some(&first) = same.first()
+            {
+                next = Some(first);
+            }
+        }
         Some((
             entry.view,
             s.content.clone(),
-            s.tabs.active(),
+            next,
             s.tabs.is_empty(),
             s.closing,
             s.window.clone(),
@@ -751,7 +1038,8 @@ fn govern() {
             .iter()
             .map(|(&id, e)| TabFacts {
                 id,
-                active: active == Some(id),
+                // The tab shown in split view is on screen too.
+                active: active == Some(id) || s.split == Some(id),
                 frozen: e.frozen,
                 discarded: e.discarded() || e.discarding,
                 audible: e.played_audio,
@@ -906,8 +1194,102 @@ fn run(command: Command) {
         }
         Command::NextTab | Command::PreviousTab => {
             let step = if command == Command::NextTab { 1 } else { -1 };
-            if let Some(id) = with_shell(|s| s.tabs.cycle(step)) {
+            // Cycle through the tabs of the workspace on screen only.
+            let next = with_shell(|s| {
+                let ids = workspace_tabs(s, s.active_workspace);
+                tabs::step_in(&ids, s.tabs.active(), step)
+            });
+            if let Some(id) = next {
                 activate(id);
+            }
+            Ok(())
+        }
+        Command::NewWorkspace => {
+            let id = with_shell(|s| {
+                let id = s.workspaces.iter().map(|w| w.id).max().unwrap_or(0) + 1;
+                s.workspaces.push(UiWorkspace {
+                    id,
+                    name: format!("Space {}", s.workspaces.len() + 1),
+                });
+                s.active_workspace = id;
+                id
+            });
+            debug_assert!(id > FIRST_WORKSPACE);
+            new_tab(NEW_TAB_URL).map(|()| focus_address_bar())
+        }
+        Command::SwitchWorkspace { id } => {
+            let target = with_shell(|s| {
+                if !s.workspaces.iter().any(|w| w.id == id) {
+                    return Err(format!(
+                        "cannot switch to workspace {id}: no such workspace"
+                    ));
+                }
+                s.active_workspace = id;
+                Ok(workspace_tabs(s, id).first().copied())
+            });
+            match target {
+                Err(e) => Err(e),
+                Ok(Some(tab)) => {
+                    activate(tab);
+                    Ok(())
+                }
+                // An empty workspace gets a tab, so the window never shows nothing.
+                Ok(None) => new_tab(NEW_TAB_URL),
+            }
+        }
+        Command::SwitchWorkspaceAt { index } => {
+            match with_shell(|s| s.workspaces.get(index).map(|w| w.id)) {
+                Some(id) => {
+                    post(Command::SwitchWorkspace { id });
+                    Ok(())
+                }
+                // Alt+digit beyond the last workspace does nothing, like Ctrl+9 with few tabs.
+                None => Ok(()),
+            }
+        }
+        Command::RenameWorkspace { id, name } => match tabs::workspace_name(&name) {
+            None => Err(format!("cannot rename workspace {id}: the name is empty")),
+            Some(name) => {
+                let renamed = with_shell(|s| {
+                    s.workspaces
+                        .iter_mut()
+                        .find(|w| w.id == id)
+                        .map(|w| w.name = name)
+                });
+                match renamed {
+                    Some(()) => {
+                        push_state();
+                        Ok(())
+                    }
+                    None => Err(format!("cannot rename workspace {id}: no such workspace")),
+                }
+            }
+        },
+        Command::SplitWith { id } => {
+            let ok = with_shell(|s| {
+                let active = s.tabs.active()?;
+                (active != id && s.entries.contains_key(&id)).then(|| s.split = Some(id))
+            });
+            match ok {
+                Some(()) => {
+                    let active = with_shell(|s| s.tabs.active());
+                    if let Some(active) = active {
+                        // The split tab may be frozen or discarded: bring it back first.
+                        wake(id);
+                        activate(active);
+                    }
+                    Ok(())
+                }
+                None => Err(format!("cannot split with tab {id}")),
+            }
+        }
+        Command::CloseSplit => {
+            let active = with_shell(|s| {
+                s.split = None;
+                s.tabs.active()
+            });
+            if let Some(active) = active {
+                activate(active);
             }
             Ok(())
         }
@@ -938,6 +1320,169 @@ fn run(command: Command) {
             with_active_browser(|b| b.stop_load());
             Ok(())
         }
+        Command::FocusFind => {
+            let (view, subscriber) = with_shell(|s| (s.ui_view.clone(), s.subscriber.clone()));
+            if let Some(view) = view {
+                View::from(&view).request_focus();
+            }
+            if let Some(subscriber) = subscriber {
+                send(&subscriber, r#"{"type":"focus-find"}"#);
+            }
+            Ok(())
+        }
+        Command::Find {
+            text,
+            forward,
+            next,
+        } => {
+            if text.is_empty() {
+                with_active_browser(|b| {
+                    if let Some(host) = b.host() {
+                        host.stop_finding(1);
+                    }
+                });
+                with_shell(|s| s.find = None);
+                push_state();
+            } else {
+                with_active_browser(|b| {
+                    if let Some(host) = b.host() {
+                        let text = CefString::from(text.as_str());
+                        host.find(Some(&text), i32::from(forward), 0, i32::from(next));
+                    }
+                });
+            }
+            Ok(())
+        }
+        Command::StopFind => {
+            with_active_browser(|b| {
+                if let Some(host) = b.host() {
+                    host.stop_finding(1);
+                }
+            });
+            with_shell(|s| s.find = None);
+            push_state();
+            Ok(())
+        }
+        Command::ZoomIn | Command::ZoomOut | Command::ZoomReset => {
+            let target = with_shell(|s| {
+                let entry = s.entries.get_mut(&s.tabs.active()?)?;
+                let level = match command {
+                    Command::ZoomIn => zoom::step(entry.zoom, true)?,
+                    Command::ZoomOut => zoom::step(entry.zoom, false)?,
+                    _ => 0.0,
+                };
+                entry.zoom = level;
+                Some((entry.browser.clone()?, level))
+            });
+            if let Some((browser, level)) = target {
+                if let Some(host) = browser.host() {
+                    host.set_zoom_level(level);
+                }
+                push_state();
+            }
+            Ok(())
+        }
+        Command::ReopenClosedTab => match with_shell(|s| s.closed.pop()) {
+            Some(url) => new_tab(&url),
+            None => Ok(()),
+        },
+        Command::SetMuted { id, muted } => {
+            let browser = with_shell(|s| {
+                let entry = s.entries.get_mut(&id)?;
+                entry.muted = muted;
+                Some(entry.browser.clone())
+            });
+            match browser {
+                Some(browser) => {
+                    if let Some(host) = browser.and_then(|b| b.host()) {
+                        host.set_audio_muted(i32::from(muted));
+                    }
+                    push_state();
+                    Ok(())
+                }
+                None => Err(format!("cannot mute tab {id}: no such tab")),
+            }
+        }
+        Command::SetCompact { compact } => {
+            let (view, window) = with_shell(|s| {
+                s.compact = compact;
+                (s.ui_view.clone(), s.window.clone())
+            });
+            // The UI view's preferred width depends on `compact`; relayout to apply it.
+            if let Some(view) = view {
+                View::from(&view).invalidate_layout();
+            }
+            if let Some(window) = window {
+                window.layout();
+            }
+            push_state();
+            save_settings();
+            Ok(())
+        }
+        Command::AnswerPrompt { id, accept, text } => answer_prompt(id, accept, &text),
+        Command::Suggest { input } => {
+            with_shell(|s| {
+                let open: Vec<(TabId, &str, &str)> = s
+                    .tabs
+                    .ids()
+                    .iter()
+                    .filter_map(|id| {
+                        s.entries
+                            .get(id)
+                            .map(|e| (*id, e.url.as_str(), e.title.as_str()))
+                    })
+                    .collect();
+                let found = history::suggest(&s.history, &open, &input, MAX_SUGGESTIONS);
+                s.suggestions = found
+                    .into_iter()
+                    .map(|f| UiSuggestion {
+                        url: f.url,
+                        title: f.title,
+                        tab: f.tab,
+                    })
+                    .collect();
+            });
+            push_state();
+            Ok(())
+        }
+        Command::SetTheme { light } => {
+            LIGHT_THEME.store(light, Ordering::Relaxed);
+            let (window, content, masks) =
+                with_shell(|s| (s.window.clone(), s.content.clone(), s.corner_masks.clone()));
+            if let Some(window) = window {
+                View::from(&window).set_background_color(background());
+            }
+            if let Some(content) = content {
+                View::from(&content).set_background_color(background());
+            }
+            for (_, _, overlay, alpha) in masks {
+                if let Some(view) = overlay.contents_view() {
+                    view.set_background_color(corners::with_alpha(background(), alpha));
+                }
+            }
+            push_state();
+            save_settings();
+            Ok(())
+        }
+        Command::CancelDownload { id } => {
+            match with_shell(|s| {
+                s.downloads
+                    .iter_mut()
+                    .find(|d| d.id == id)
+                    .map(|d| d.cancel.take())
+            }) {
+                Some(Some(callback)) => {
+                    callback.cancel();
+                    Ok(())
+                }
+                Some(None) => Err(format!("cannot cancel download {id}: it is not running")),
+                None => Err(format!("cannot cancel download {id}: no such download")),
+            }
+        }
+        Command::ShowDownloads => match with_shell(|s| s.download_dir.clone()) {
+            Some(dir) => open_directory(&dir),
+            None => Err("cannot show downloads: no download directory".to_string()),
+        },
         Command::Home => {
             with_active_browser(|b| {
                 if let Some(frame) = b.main_frame() {
@@ -1012,6 +1557,10 @@ fn push_state() {
                         sleeping: e.frozen || e.discarded(),
                         pinned: e.pinned,
                         favicon: e.favicon.as_deref(),
+                        audible: e.audible,
+                        muted: e.muted,
+                        waiting: s.prompts.iter().any(|p| p.tab == *id),
+                        workspace: e.workspace,
                     })
                 })
                 .collect(),
@@ -1021,6 +1570,27 @@ fn push_state() {
             can_go_back: current.is_some_and(|e| e.can_go_back),
             can_go_forward: current.is_some_and(|e| e.can_go_forward),
             downloads: &s.downloads,
+            find: s.find,
+            // Bounded by the largest zoom step (500 %).
+            zoom: current.map_or(100, |e| zoom::percent(e.zoom).round() as u32),
+            status: &s.status,
+            compact: s.compact,
+            light: LIGHT_THEME.load(Ordering::Relaxed),
+            suggestions: &s.suggestions,
+            workspaces: &s.workspaces,
+            active_workspace: s.active_workspace,
+            split: s.split,
+            prompt: s
+                .prompts
+                .iter()
+                .find(|p| Some(p.tab) == active)
+                .map(|p| UiPrompt {
+                    id: p.id,
+                    kind: p.kind,
+                    origin: &p.origin,
+                    message: &p.message,
+                    default_text: &p.default_text,
+                }),
         };
         match serde_json::to_string(&state) {
             Ok(json) => Some((subscriber, json)),
@@ -1143,7 +1713,7 @@ wrap_window_delegate! {
         // once at startup, so the background is applied here rather than at creation.
         fn on_theme_changed(&self, view: Option<&mut View>) {
             if let Some(view) = view {
-                view.set_background_color(WINDOW_BACKGROUND);
+                view.set_background_color(background());
             }
         }
     }
@@ -1160,6 +1730,7 @@ wrap_window_delegate! {
                 quit_message_loop();
                 return;
             }
+            set_app_icon(window);
             window.show();
             if let Err(e) = add_corner_masks(window) {
                 eprintln!("warning: {e}; the page keeps square corners");
@@ -1203,7 +1774,7 @@ wrap_panel_delegate! {
         // See `MainWindowDelegate::on_theme_changed`.
         fn on_theme_changed(&self, view: Option<&mut View>) {
             if let Some(view) = view {
-                view.set_background_color(WINDOW_BACKGROUND);
+                view.set_background_color(background());
             }
         }
     }
@@ -1211,17 +1782,18 @@ wrap_panel_delegate! {
     impl PanelDelegate {}
 }
 
-// A panel that keeps a fixed background colour across theme changes.
+// A panel painted in the window background at a fixed opacity, kept across CEF theme
+// changes.
 wrap_panel_delegate! {
     struct ColorPanelDelegate {
-        color: u32,
+        alpha: u8,
     }
 
     impl ViewDelegate {
         // See `MainWindowDelegate::on_theme_changed`.
         fn on_theme_changed(&self, view: Option<&mut View>) {
             if let Some(view) = view {
-                view.set_background_color(self.color);
+                view.set_background_color(corners::with_alpha(background(), self.alpha));
             }
         }
     }
@@ -1234,7 +1806,8 @@ wrap_browser_view_delegate! {
 
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
-            Size { width: SIDEBAR_WIDTH, height: WINDOW_SIZE.height }
+            let width = if with_shell(|s| s.compact) { COMPACT_SIDEBAR_WIDTH } else { SIDEBAR_WIDTH };
+            Size { width, height: WINDOW_SIZE.height }
         }
     }
 
@@ -1403,6 +1976,10 @@ wrap_client! {
             Some(TabDisplayHandler::new())
         }
 
+        fn find_handler(&self) -> Option<FindHandler> {
+            Some(TabFindHandler::new())
+        }
+
         fn load_handler(&self) -> Option<LoadHandler> {
             Some(TabLoadHandler::new())
         }
@@ -1412,7 +1989,15 @@ wrap_client! {
         }
 
         fn permission_handler(&self) -> Option<PermissionHandler> {
-            Some(DenyPermissionHandler::new())
+            Some(PromptPermissionHandler::new())
+        }
+
+        fn jsdialog_handler(&self) -> Option<JsdialogHandler> {
+            Some(TabDialogHandler::new())
+        }
+
+        fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
+            Some(TabContextMenuHandler::new())
         }
 
         fn audio_handler(&self) -> Option<AudioHandler> {
@@ -1520,7 +2105,7 @@ wrap_download_handler! {
             &self,
             _browser: Option<&mut Browser>,
             download_item: Option<&mut DownloadItem>,
-            _callback: Option<&mut DownloadItemCallback>,
+            callback: Option<&mut DownloadItemCallback>,
         ) {
             let Some(item) = download_item else { return };
             let path = CefString::from(&item.full_path()).to_string();
@@ -1532,18 +2117,21 @@ wrap_download_handler! {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or(path);
+            let state = if item.is_complete() == 1 {
+                DownloadState::Done
+            } else if item.is_canceled() == 1 {
+                DownloadState::Canceled
+            } else {
+                DownloadState::Running
+            };
             let entry = DownloadEntry {
                 id: item.id(),
                 name,
                 received: item.received_bytes(),
                 total: item.total_bytes(),
-                state: if item.is_complete() == 1 {
-                    DownloadState::Done
-                } else if item.is_canceled() == 1 {
-                    DownloadState::Canceled
-                } else {
-                    DownloadState::Running
-                },
+                state,
+                // Kept only while running: it is how the download is canceled.
+                cancel: (state == DownloadState::Running).then(|| callback.cloned()).flatten(),
             };
             with_shell(|s| match s.downloads.iter_mut().find(|d| d.id == entry.id) {
                 Some(existing) => *existing = entry,
@@ -1565,6 +2153,43 @@ wrap_audio_handler! {
             mark_tab(browser, |e| e.played_audio = true);
             0
         }
+
+        fn on_audio_stream_started(&self, browser: Option<&mut Browser>, _params: Option<&AudioParameters>, _channels: i32) {
+            update_tab(browser, |e| e.audible = true);
+        }
+
+        fn on_audio_stream_stopped(&self, browser: Option<&mut Browser>) {
+            update_tab(browser, |e| e.audible = false);
+        }
+    }
+}
+
+wrap_find_handler! {
+    struct TabFindHandler;
+
+    impl FindHandler {
+        fn on_find_result(
+            &self,
+            browser: Option<&mut Browser>,
+            _identifier: i32,
+            count: i32,
+            _selection_rect: Option<&Rect>,
+            active_match_ordinal: i32,
+            _final_update: i32,
+        ) {
+            let Some(browser_id) = browser.map(|b| b.identifier()) else { return };
+            let is_active = with_shell(|s| {
+                let active = s.tabs.active().and_then(|id| s.entries.get(&id))?;
+                let matches = active.browser.as_ref()?.identifier() == browser_id;
+                if matches {
+                    s.find = Some(UiFind { current: active_match_ordinal.max(0), count: count.max(0) });
+                }
+                Some(matches)
+            });
+            if is_active == Some(true) {
+                push_state();
+            }
+        }
     }
 }
 
@@ -1585,47 +2210,295 @@ fn mark_tab(browser: Option<&mut Browser>, f: impl FnOnce(&mut TabEntry)) {
 }
 
 wrap_permission_handler! {
-    struct DenyPermissionHandler;
+    struct PromptPermissionHandler;
 
     impl PermissionHandler {
-        // Fail closed: there is no permission prompt yet, so nothing is granted.
+        // Requests the UI can describe (`prompts`) are asked about; anything else, or a
+        // request from a browser that is not a tab, is denied without asking.
         fn on_request_media_access_permission(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             _frame: Option<&mut Frame>,
             requesting_origin: Option<&CefString>,
-            _requested_permissions: u32,
+            requested_permissions: u32,
             callback: Option<&mut MediaAccessCallback>,
         ) -> i32 {
-            log_denied(requesting_origin);
-            if let Some(callback) = callback {
-                callback.cancel();
+            let Some(callback) = callback else { return 1 };
+            let origin = requesting_origin.map(|o| o.to_string()).unwrap_or_default();
+            match (browser.and_then(|b| tab_of(b)), prompts::media_words(requested_permissions)) {
+                (Some(tab), Ok(words)) => queue_prompt(
+                    tab,
+                    PromptKind::Permission,
+                    origin,
+                    prompts::sentence(&words),
+                    String::new(),
+                    PromptReply::Media(callback.clone(), requested_permissions),
+                ),
+                (_, result) => {
+                    log_denied(&origin, result.err().unwrap_or(0));
+                    callback.cancel();
+                }
             }
             1
         }
 
         fn on_show_permission_prompt(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             _prompt_id: u64,
             requesting_origin: Option<&CefString>,
-            _requested_permissions: u32,
+            requested_permissions: u32,
             callback: Option<&mut PermissionPromptCallback>,
         ) -> i32 {
-            log_denied(requesting_origin);
-            if let Some(callback) = callback {
-                callback.cont(PermissionRequestResult::DENY);
+            let Some(callback) = callback else { return 1 };
+            let origin = requesting_origin.map(|o| o.to_string()).unwrap_or_default();
+            match (browser.and_then(|b| tab_of(b)), prompts::permission_words(requested_permissions)) {
+                (Some(tab), Ok(words)) => queue_prompt(
+                    tab,
+                    PromptKind::Permission,
+                    origin,
+                    prompts::sentence(&words),
+                    String::new(),
+                    PromptReply::Permission(callback.clone()),
+                ),
+                (_, result) => {
+                    log_denied(&origin, result.err().unwrap_or(0));
+                    callback.cont(PermissionRequestResult::DENY);
+                }
             }
             1
         }
     }
 }
 
-fn log_denied(origin: Option<&CefString>) {
-    let origin = origin.map(|o| o.to_string()).unwrap_or_default();
+fn log_denied(origin: &str, unknown: u32) {
     eprintln!(
-        "warning: denied a permission request from {origin} (permission prompts are not implemented)"
+        "warning: denied a permission request from {origin} for unsupported permissions {unknown:#x}"
     );
+}
+
+/// Saves the interface preferences on a worker thread: the UI thread never touches the
+/// disk.
+fn save_settings() {
+    let (file, compact) = with_shell(|s| (s.settings_file.clone(), s.compact));
+    let Some(file) = file else { return };
+    let prefs = Settings {
+        light: LIGHT_THEME.load(Ordering::Relaxed),
+        compact,
+    };
+    let spawned = std::thread::Builder::new()
+        .name("settings".into())
+        .spawn(move || {
+            if let Err(e) = settings::save(&file, prefs) {
+                eprintln!("warning: {e}; interface settings are not kept");
+            }
+        });
+    if let Err(e) = spawned {
+        eprintln!(
+            "warning: cannot start the settings thread: {e}; interface settings are not kept"
+        );
+    }
+}
+
+/// The tab that owns `browser`.
+fn tab_of(browser: &Browser) -> Option<TabId> {
+    let browser_id = browser.identifier();
+    with_shell(|s| {
+        s.entries
+            .iter()
+            .find(|(_, e)| {
+                e.browser
+                    .as_ref()
+                    .is_some_and(|b| b.identifier() == browser_id)
+            })
+            .map(|(&id, _)| id)
+    })
+}
+
+/// Queues a question for the user; the UI shows it when its tab is active.
+fn queue_prompt(
+    tab: TabId,
+    kind: PromptKind,
+    origin: String,
+    message: String,
+    default_text: String,
+    reply: PromptReply,
+) {
+    with_shell(|s| {
+        s.next_prompt = s.next_prompt.wrapping_add(1);
+        let id = s.next_prompt;
+        s.prompts.push(Prompt {
+            id,
+            tab,
+            kind,
+            origin,
+            message,
+            default_text,
+            reply,
+        });
+    });
+    push_state();
+}
+
+/// Sends the user's answer to the page or permission request.
+fn reply(reply: PromptReply, accept: bool, text: &str) {
+    match reply {
+        PromptReply::Js(callback) => callback.cont(i32::from(accept), Some(&CefString::from(text))),
+        PromptReply::Permission(callback) => callback.cont(if accept {
+            PermissionRequestResult::ACCEPT
+        } else {
+            PermissionRequestResult::DENY
+        }),
+        PromptReply::Media(callback, requested) if accept => callback.cont(requested),
+        PromptReply::Media(callback, _) => callback.cancel(),
+    }
+}
+
+/// Answers prompt `id`. Returns an error if no such prompt is waiting.
+fn answer_prompt(id: u32, accept: bool, text: &str) -> Result<(), String> {
+    let prompt = with_shell(|s| {
+        let index = s.prompts.iter().position(|p| p.id == id)?;
+        Some(s.prompts.remove(index))
+    })
+    .ok_or_else(|| format!("cannot answer prompt {id}: no such prompt"))?;
+    reply(prompt.reply, accept, text);
+    push_state();
+    Ok(())
+}
+
+/// Declines every waiting prompt that `which` selects (its tab closed, navigated or
+/// the page withdrew the request). Declining is the safe answer for all of them.
+fn drop_prompts(which: impl Fn(&Prompt) -> bool) {
+    let dropped: Vec<Prompt> = with_shell(|s| {
+        let (drop, keep) = std::mem::take(&mut s.prompts).into_iter().partition(&which);
+        s.prompts = keep;
+        drop
+    });
+    if dropped.is_empty() {
+        return;
+    }
+    for prompt in dropped {
+        reply(prompt.reply, false, "");
+    }
+    push_state();
+}
+
+/// Context menu command "Open link in new tab"; user ids start at CEF's
+/// `MENU_ID_USER_FIRST` (26500).
+const MENU_OPEN_LINK_IN_TAB: i32 = 26500;
+
+wrap_context_menu_handler! {
+    struct TabContextMenuHandler;
+
+    impl ContextMenuHandler {
+        // CEF's default menu stays (copy, paste, back, reload...); links get an
+        // "Open link in new tab" entry first. Only web links: other schemes are what the
+        // address bar refuses too.
+        fn on_before_context_menu(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            params: Option<&mut ContextMenuParams>,
+            model: Option<&mut MenuModel>,
+        ) {
+            let (Some(params), Some(model)) = (params, model) else { return };
+            let link = CefString::from(&params.link_url()).to_string();
+            if link.starts_with("http://") || link.starts_with("https://") {
+                model.insert_item_at(0, MENU_OPEN_LINK_IN_TAB, Some(&CefString::from("Open link in new tab")));
+                model.insert_separator_at(1);
+            }
+        }
+
+        fn on_context_menu_command(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            params: Option<&mut ContextMenuParams>,
+            command_id: i32,
+            _event_flags: EventFlags,
+        ) -> i32 {
+            if command_id != MENU_OPEN_LINK_IN_TAB {
+                return 0;
+            }
+            if let Some(params) = params {
+                let url = CefString::from(&params.link_url()).to_string();
+                if url.starts_with("http://") || url.starts_with("https://") {
+                    post(Command::OpenTab { url });
+                }
+            }
+            1
+        }
+    }
+}
+
+wrap_jsdialog_handler! {
+    struct TabDialogHandler;
+
+    impl JsdialogHandler {
+        // `alert`, `confirm` and `prompt`: Alloy shows nothing, so the UI asks.
+        fn on_jsdialog(
+            &self,
+            browser: Option<&mut Browser>,
+            origin_url: Option<&CefString>,
+            dialog_type: JsdialogType,
+            message_text: Option<&CefString>,
+            default_prompt_text: Option<&CefString>,
+            callback: Option<&mut JsdialogCallback>,
+            _suppress_message: Option<&mut i32>,
+        ) -> i32 {
+            let (Some(tab), Some(callback)) = (browser.and_then(|b| tab_of(b)), callback) else {
+                return 0;
+            };
+            let url = origin_url.map(|u| u.to_string()).unwrap_or_default();
+            let kind = if dialog_type == JsdialogType::CONFIRM {
+                PromptKind::Confirm
+            } else if dialog_type == JsdialogType::PROMPT {
+                PromptKind::Prompt
+            } else {
+                PromptKind::Alert
+            };
+            queue_prompt(
+                tab,
+                kind,
+                governor::origin(&url).unwrap_or(&url).to_string(),
+                message_text.map(|m| m.to_string()).unwrap_or_default(),
+                default_prompt_text.map(|m| m.to_string()).unwrap_or_default(),
+                PromptReply::Js(callback.clone()),
+            );
+            1
+        }
+
+        fn on_before_unload_dialog(
+            &self,
+            browser: Option<&mut Browser>,
+            _message_text: Option<&CefString>,
+            _is_reload: i32,
+            callback: Option<&mut JsdialogCallback>,
+        ) -> i32 {
+            let Some(browser) = browser else { return 0 };
+            let (Some(tab), Some(callback)) = (tab_of(browser), callback) else {
+                return 0;
+            };
+            let url = browser.main_frame().map(|f| CefString::from(&f.url()).to_string()).unwrap_or_default();
+            // Browsers no longer show the page's own text here; it was used for scams.
+            queue_prompt(
+                tab,
+                PromptKind::Leave,
+                governor::origin(&url).unwrap_or(&url).to_string(),
+                "Changes you made may not be saved.".to_string(),
+                String::new(),
+                PromptReply::Js(callback.clone()),
+            );
+            1
+        }
+
+        // The page navigated or closed: its open dialogs no longer apply.
+        fn on_reset_dialog_state(&self, browser: Option<&mut Browser>) {
+            if let Some(tab) = browser.and_then(|b| tab_of(b)) {
+                drop_prompts(|p| p.tab == tab && !matches!(p.kind, PromptKind::Permission));
+            }
+        }
+    }
 }
 
 wrap_life_span_handler! {
@@ -1727,7 +2600,13 @@ wrap_display_handler! {
     impl DisplayHandler {
         fn on_title_change(&self, browser: Option<&mut Browser>, title: Option<&CefString>) {
             let title = title.map(|t| t.to_string()).unwrap_or_default();
-            if update_tab(browser, |e| e.title = title.clone()) == Some(true) {
+            let mut url = String::new();
+            let active = update_tab(browser, |e| {
+                e.title = title.clone();
+                url = e.url.clone();
+            });
+            with_shell(|s| history::retitle(&mut s.history, &url, &title));
+            if active == Some(true) {
                 set_window_title(&title);
             }
         }
@@ -1737,8 +2616,27 @@ wrap_display_handler! {
                 let url = url.map(|u| u.to_string()).unwrap_or_default();
                 // Error pages are data: URLs; keep showing the address that failed.
                 if !url.starts_with("data:") {
+                    with_shell(|s| history::record(&mut s.history, &url, ""));
                     update_tab(browser, |e| e.url = url);
                 }
+            }
+        }
+
+        // The link target under the pointer, shown at the bottom of the sidebar so the
+        // destination is visible before clicking. Only the active tab's counts.
+        fn on_status_message(&self, browser: Option<&mut Browser>, value: Option<&CefString>) {
+            let Some(browser_id) = browser.map(|b| b.identifier()) else { return };
+            let text = value.map(|v| v.to_string()).unwrap_or_default();
+            let changed = with_shell(|s| {
+                let active = s.tabs.active().and_then(|id| s.entries.get(&id))?;
+                if active.browser.as_ref()?.identifier() != browser_id || s.status == text {
+                    return None;
+                }
+                s.status = text;
+                Some(())
+            });
+            if changed.is_some() {
+                push_state();
             }
         }
 
@@ -1845,7 +2743,7 @@ wrap_load_handler! {
             // A failed navigation never commits, so record the address that failed.
             let failed = url.clone();
             update_tab(browser, |e| e.url = failed);
-            let page = data_url(&error_page::render(&url, &text, code as i32));
+            let page = data_url(&error_page::render(&url, &text, code as i32, LIGHT_THEME.load(Ordering::Relaxed)));
             frame.load_url(Some(&CefString::from(page.as_str())));
         }
     }

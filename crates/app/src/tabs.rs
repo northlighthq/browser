@@ -81,16 +81,55 @@ impl TabList {
         self.order.insert(index, id);
         true
     }
+}
 
-    /// Activates the next (`step = 1`) or previous (`step = -1`) tab, wrapping around.
-    pub fn cycle(&mut self, step: isize) -> Option<TabId> {
-        let len = self.order.len() as isize;
-        let current = self
-            .active
-            .and_then(|a| self.order.iter().position(|&t| t == a))?;
-        let next = (current as isize + step).rem_euclid(len) as usize;
-        self.active = Some(self.order[next]);
-        self.active
+/// The tab `step` places after (`1`) or before (`-1`) `current` in `ids`, wrapping
+/// around; `None` when `ids` is empty. A `current` not in `ids` steps from its start.
+/// Used to cycle through the tabs of one workspace.
+pub fn step_in(ids: &[TabId], current: Option<TabId>, step: isize) -> Option<TabId> {
+    if ids.is_empty() {
+        return None;
+    }
+    let len = ids.len() as isize;
+    let next = match current.and_then(|c| ids.iter().position(|&t| t == c)) {
+        Some(i) => (i as isize + step).rem_euclid(len),
+        None => 0,
+    };
+    Some(ids[next as usize])
+}
+
+/// Longest workspace name kept, in characters.
+pub const MAX_WORKSPACE_NAME: usize = 32;
+
+/// Cleans a workspace name typed by the user: control characters removed, whitespace
+/// collapsed, cut to `MAX_WORKSPACE_NAME` characters. `None` when nothing is left.
+pub fn workspace_name(input: &str) -> Option<String> {
+    let cleaned: String = input
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(MAX_WORKSPACE_NAME)
+        .collect();
+    let cleaned = cleaned.trim_end().to_string();
+    (!cleaned.is_empty()).then_some(cleaned)
+}
+
+/// How many closed tabs Ctrl+Shift+T can bring back.
+pub const MAX_CLOSED: usize = 25;
+
+/// Records the URL of a closed tab for reopening. Blank tabs and internal pages are not
+/// worth reopening; the oldest entry is dropped beyond `MAX_CLOSED`.
+pub fn remember_closed(closed: &mut Vec<String>, url: &str) {
+    if !(url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file://")) {
+        return;
+    }
+    closed.push(url.to_string());
+    if closed.len() > MAX_CLOSED {
+        closed.remove(0);
     }
 }
 
@@ -174,13 +213,6 @@ mod tests {
     }
 
     #[test]
-    fn cycling_wraps_both_ways() {
-        let mut l = list(&[1, 2, 3], 3);
-        assert_eq!(l.cycle(1), Some(1));
-        assert_eq!(l.cycle(-1), Some(3));
-    }
-
-    #[test]
     fn moving_before_a_tab_places_it_there() {
         let mut l = list(&[1, 2, 3, 4], 2);
         assert!(l.move_before(4, Some(2)));
@@ -214,6 +246,53 @@ mod tests {
     }
 
     #[test]
+    fn closed_tabs_keep_web_pages_only_and_drop_the_oldest() {
+        let mut closed = Vec::new();
+        for url in ["about:blank", "data:text/html,x", "javascript:1", ""] {
+            remember_closed(&mut closed, url);
+        }
+        assert!(closed.is_empty());
+        for i in 0..=MAX_CLOSED {
+            remember_closed(&mut closed, &format!("https://example.org/{i}"));
+        }
+        assert_eq!(closed.len(), MAX_CLOSED);
+        assert_eq!(closed[0], "https://example.org/1");
+        assert_eq!(
+            closed.last().map(String::as_str),
+            Some(&*format!("https://example.org/{MAX_CLOSED}"))
+        );
+    }
+
+    #[test]
+    fn stepping_within_a_subset_wraps_and_skips_other_tabs() {
+        let ids = [2, 5, 9];
+        assert_eq!(step_in(&ids, Some(5), 1), Some(9));
+        assert_eq!(step_in(&ids, Some(9), 1), Some(2));
+        assert_eq!(step_in(&ids, Some(2), -1), Some(9));
+        assert_eq!(step_in(&ids, Some(7), 1), Some(2));
+        assert_eq!(step_in(&[], Some(1), 1), None);
+    }
+
+    #[test]
+    fn workspace_names_are_cleaned_and_bounded() {
+        assert_eq!(workspace_name("  Work  "), Some("Work".into()));
+        assert_eq!(workspace_name("a\n\tb\u{7}c"), Some("a b c".into()));
+        assert_eq!(workspace_name("   "), None);
+        assert_eq!(workspace_name("\u{1b}[31m"), Some("[31m".into()));
+        let long = "x".repeat(100);
+        assert_eq!(
+            workspace_name(&long).map(|n| n.chars().count()),
+            Some(MAX_WORKSPACE_NAME)
+        );
+        // Multi-byte characters are cut on character boundaries.
+        let wide = "é".repeat(40);
+        assert_eq!(
+            workspace_name(&wide).map(|n| n.chars().count()),
+            Some(MAX_WORKSPACE_NAME)
+        );
+    }
+
+    #[test]
     fn pinned_tabs_must_lead_the_list() {
         assert!(pinned_first(&[]));
         assert!(pinned_first(&[true, true, false, false]));
@@ -221,10 +300,5 @@ mod tests {
         assert!(pinned_first(&[true]));
         assert!(!pinned_first(&[false, true]));
         assert!(!pinned_first(&[true, false, true]));
-    }
-
-    #[test]
-    fn cycling_empty_list_does_nothing() {
-        assert_eq!(TabList::default().cycle(1), None);
     }
 }

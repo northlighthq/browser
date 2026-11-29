@@ -37,7 +37,13 @@ crates/app/           binary `browser` (package `app`)
   src/commands.rs     browser commands from the UI and keyboard shortcuts (pure, tested)
   src/tabs.rs         tab order and selection (pure, tested)
   src/omnibox.rs      address-bar input to URL (pure, tested)
-  src/error_page.rs   page shown for failed navigations (pure, tested)
+  src/error_page.rs   browser pages: error and new tab (pure, tested)
+  src/corners.rs      rounded page corners drawn by native overlays (pure rows, tested)
+  src/prompts.rs      words for permission requests; unknown ones are denied (pure, tested)
+  src/zoom.rs         page zoom steps and CEF zoom levels (pure, tested)
+  src/history.rs      session history and address-bar suggestions, memory only (pure, tested)
+  src/settings.rs     interface preferences in settings.json (tested)
+  src/icon.rs         placeholder window icon drawn in code (pure, tested)
   src/guard.rs        startup hardening: switch and environment checks (pure, tested)
   src/profile.rs      XDG profile location (pure, tested)
   src/scope.rs        own systemd scope, one cgroup per renderer (Linux)
@@ -428,7 +434,8 @@ let a human decide (for example a separate `style:` commit).
 - **Chrome style vs Alloy style:** CEF allows only one Chrome-style browser view per window
   (`Cannot add multiple Chrome style BrowserViews`), so a custom tab strip requires Alloy
   style. Alloy shows no Chrome UI: error pages, permission prompts and dialogs are ours to
-  provide. Until prompts exist, every permission request is denied (fail closed).
+  provide. Permission requests and page dialogs are asked in the UI; a request that
+  `prompts.rs` cannot describe is denied without asking (fail closed).
   Off-screen rendering also forces Alloy style. The style is chosen per view via
   `BrowserViewDelegate::browser_runtime_style` and per window via `window_runtime_style`.
 - **cef-rs `wrap_*!` macros:** the unit-struct form (`struct X;`) of delegate macros with

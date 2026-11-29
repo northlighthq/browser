@@ -10,14 +10,19 @@ mod error_page;
 mod governor;
 mod guard;
 mod heap;
+mod history;
+mod icon;
 mod memstat;
 mod omnibox;
 mod profile;
+mod prompts;
 mod scope;
+mod settings;
 mod shell;
 mod shield;
 mod tabs;
 mod tuning;
+mod zoom;
 
 use cef::{args::Args, *};
 use std::process::ExitCode;
@@ -78,7 +83,19 @@ fn main() -> ExitCode {
     };
     // Subprocesses never use the data directory; they get an empty path.
     let data_dir = paths.as_ref().map(|p| p.root.clone()).unwrap_or_default();
-    let mut app = app::BrowserApp::new(start_url(&raw_args), policy, data_dir);
+    // Read before CEF starts, so no CEF thread waits on the disk.
+    let settings = match paths
+        .as_ref()
+        .map(|p| settings::load(&settings::path(&p.root)))
+    {
+        Some(Err(e)) => {
+            eprintln!("warning: {e}; using the default interface settings");
+            settings::Settings::default()
+        }
+        Some(Ok(s)) => s,
+        None => settings::Settings::default(),
+    };
+    let mut app = app::BrowserApp::new(start_url(&raw_args), policy, data_dir, settings);
 
     // Subprocesses run to completion here; the browser process gets -1.
     let code = execute_process(Some(&main_args), Some(&mut app), std::ptr::null_mut());
