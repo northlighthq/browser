@@ -13,6 +13,8 @@
   --focus: rgba(255, 255, 255, 0.3);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --fast: 120ms;
+  /* The springy curve the downloads sheet uses, shared by every moving part. */
+  --spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 }
 
 * {
@@ -65,7 +67,7 @@ svg {
   transition:
     background-color var(--fast) ease,
     color var(--fast) ease,
-    transform var(--fast) var(--ease);
+    transform 260ms var(--spring);
 }
 
 .icon:hover:not(:disabled) {
@@ -74,7 +76,8 @@ svg {
 }
 
 .icon:active:not(:disabled) {
-  transform: scale(0.9);
+  transform: scale(0.86);
+  transition-duration: 80ms;
 }
 
 .icon:disabled {
@@ -175,6 +178,7 @@ svg {
   gap: 2px;
   min-height: 0;
   margin-top: 4px;
+  position: relative;
   overflow-y: auto;
 }
 
@@ -221,10 +225,7 @@ svg {
 }
 
 .row.active {
-  background: var(--fill-active);
-  box-shadow:
-    inset 0 0 0 1px var(--hairline),
-    0 1px 2px rgba(0, 0, 0, 0.25);
+  background: transparent;
   color: var(--text);
 }
 
@@ -233,14 +234,48 @@ svg {
 }
 
 .tab {
-  animation: tab-in 180ms var(--ease);
+  position: relative;
+  animation: tab-in 380ms var(--spring);
 }
 
 @keyframes tab-in {
   from {
     opacity: 0;
-    transform: translateX(-6px);
+    transform: translateY(8px) scale(0.96);
   }
+}
+
+/* The active tab's background: one shape that springs from row to row. */
+.highlight {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: var(--h, 32px);
+  border-radius: 8px;
+  background: var(--fill-active);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 1px 2px rgba(0, 0, 0, 0.25);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(var(--y, 0));
+  transition:
+    transform 420ms var(--spring),
+    height 420ms var(--spring),
+    opacity 160ms ease;
+}
+
+.highlight.visible {
+  opacity: 1;
+}
+
+.new-tab svg {
+  transition: transform 380ms var(--spring);
+}
+
+.new-tab:hover svg {
+  transform: rotate(90deg);
 }
 
 .new-tab {
@@ -507,5 +542,33 @@ svg {
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
+  }
+}
+
+.badge {
+  animation:
+    badge-in 420ms var(--spring),
+    pulse 1.4s 420ms ease-in-out infinite;
+}
+
+@keyframes badge-in {
+  from {
+    transform: scale(0);
+  }
+}
+
+.tab.dragging {
+  transition:
+    opacity var(--fast) ease,
+    transform 260ms var(--spring);
+}
+
+.omnibox:focus-within {
+  animation: focus-pop 360ms var(--spring);
+}
+
+@keyframes focus-pop {
+  50% {
+    transform: scale(1.015);
   }
 }

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js";
+import { createEffect, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { render } from "solid-js/web";
 import { addressKind, formatBytes, shownAddress } from "./address";
@@ -257,6 +257,28 @@ function Sidebar() {
   const others = () => ui.tabs.filter((t) => !t.pinned);
   const downloading = () => ui.downloads.some((d) => d.state === "running");
 
+  // One highlight for the active tab that slides between rows instead of each row
+  // painting its own background. It is positioned through CSSOM properties, which the
+  // page's Content-Security-Policy allows (inline style attributes are not).
+  let list!: HTMLDivElement;
+  let highlight!: HTMLSpanElement;
+  const placeHighlight = () => {
+    const row = list.querySelector<HTMLElement>(`.tab[data-id="${ui.active}"]`);
+    highlight.classList.toggle("visible", !!row);
+    if (!row) return;
+    highlight.style.setProperty("--y", `${row.offsetTop}px`);
+    highlight.style.setProperty("--h", `${row.offsetHeight}px`);
+  };
+  createEffect(() => {
+    // Track what moves the active row: the active id and the tab order.
+    void ui.active;
+    void ui.tabs.map((t) => `${t.id}:${t.pinned}`).join();
+    queueMicrotask(placeHighlight);
+  });
+  const resize = new ResizeObserver(placeHighlight);
+  onMount(() => resize.observe(list));
+  onCleanup(() => resize.disconnect());
+
   const openDownloads = () => {
     setMounted(true);
     setDownloadsOpen(true);
@@ -312,7 +334,8 @@ function Sidebar() {
         </button>
       </nav>
       <Omnibox />
-      <div class="list">
+      <div class="list" ref={list}>
+        <span ref={highlight} class="highlight" aria-hidden="true" />
         <div class="group" classList={{ "drop-end": dropAtEnd("pinned") }} role="tablist" aria-label="Pinned tabs">
           <For each={pinned()}>{(tab) => <Tab tab={tab} />}</For>
         </div>
