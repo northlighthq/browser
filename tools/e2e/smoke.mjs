@@ -43,6 +43,33 @@ const server = createServer((req, res) => {
     res.end(`<!doctype html><title>echo ${query}: ${req.headers.cookie ?? ""}</title>`);
     return;
   }
+  // /store.html?token keeps the token in every kind of site storage, in a cacheable
+  // response, and titles itself once all writes are done.
+  if (path === "/store.html") {
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "max-age=3600" });
+    res.end(`<!doctype html><title>storing</title><p>${query}</p><script>
+      (async () => {
+        const token = ${JSON.stringify(query)};
+        localStorage.setItem("token", token);
+        sessionStorage.setItem("token", token);
+        await new Promise((resolve, reject) => {
+          const open = indexedDB.open("store", 1);
+          open.onupgradeneeded = () => open.result.createObjectStore("tokens");
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const tx = open.result.transaction("tokens", "readwrite");
+            tx.objectStore("tokens").put(token, "token");
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error);
+          };
+        });
+        const cache = await caches.open("store");
+        await cache.put("/cached-" + token, new Response(token));
+        document.title = "stored " + token;
+      })().catch((e) => { document.title = "store failed: " + e; });
+    </script>`);
+    return;
+  }
   if (req.url === "/report.txt") {
     res.writeHead(200, { "content-type": "text/plain", "content-disposition": 'attachment; filename="../report.txt"' });
     res.end("downloaded content");
@@ -793,6 +820,13 @@ try {
     await command({ cmd: "navigate", input: `${origin}/echo?private` });
     const inside = await echoed("echo?private");
     if (inside !== `echo private: secret=${privateToken}`) throw new Error(`the private tab sees ${inside}`);
+    // Web storage, IndexedDB, the Cache API and the HTTP cache, searched for after exit.
+    await command({ cmd: "navigate", input: `${origin}/store.html?${privateToken}` });
+    await waitFor("private storage written", async () => {
+      const title = (await activeTab())?.title ?? "";
+      if (title.startsWith("store failed")) throw new Error(title);
+      return title === `stored ${privateToken}`;
+    });
     await waitFor("private glyph where the close button is", () =>
       ui.eval(`!!document.querySelector('.tab[data-id="${priv.id}"] .private-close .incognito')`));
     await command({ cmd: "open_tab", url: `${origin}/echo?normal` });
