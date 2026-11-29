@@ -97,14 +97,6 @@ pub fn spawn(interval: Duration) -> Result<Monitor, String> {
     Ok(Monitor { stats, requests })
 }
 
-#[cfg(not(target_os = "linux"))]
-pub fn spawn(_interval: Duration) -> Result<Monitor, String> {
-    Err(format!(
-        "memory measurement is not supported on {}",
-        std::env::consts::OS
-    ))
-}
-
 #[cfg(target_os = "linux")]
 fn run(root: u32, interval: Duration, stats: &Stats, requests: &Receiver<Request>) {
     let mut pids = Vec::new();

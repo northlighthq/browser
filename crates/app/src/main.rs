@@ -109,6 +109,7 @@ fn main() -> ExitCode {
 
     // Before CEF starts its zygotes, so that every browser process stays in a cgroup
     // tree the browser owns (see `scope`).
+    #[cfg(target_os = "linux")]
     if let Err(e) = scope::enter() {
         eprintln!(
             "warning: {e}; memory compression only reaches cgroups that hold nothing but browser processes"

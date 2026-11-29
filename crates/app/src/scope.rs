@@ -224,14 +224,6 @@ pub fn enter() -> Result<(), String> {
         .map_err(|_| "the browser scope was entered twice".to_string())
 }
 
-#[cfg(not(target_os = "linux"))]
-pub fn enter() -> Result<(), String> {
-    Err(format!(
-        "per-renderer cgroups are not supported on {}",
-        std::env::consts::OS
-    ))
-}
-
 /// Starts the thread that moves new renderers into their own cgroups.
 #[cfg(target_os = "linux")]
 pub fn spawn_placement(scope: &'static Scope) -> Result<(), String> {

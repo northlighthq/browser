@@ -373,18 +373,7 @@ pub fn open(start_url: &str, policy: Policy, data_dir: &std::path::Path, prefs: 
     browser_router();
     shield::start(data_dir.join("filter-lists"));
     let ui_url = data_url(UI_HTML);
-    if let Some(scope) = scope::current()
-        && let Err(e) = scope::spawn_placement(scope)
-    {
-        eprintln!("warning: {e}; renderers stay in the browser's cgroup");
-    }
-    let memory = match memstat::spawn(MEMORY_SAMPLE_INTERVAL) {
-        Ok(monitor) => Some(monitor),
-        Err(e) => {
-            eprintln!("warning: {e}; the memory budget is disabled");
-            None
-        }
-    };
+    let memory = memory_monitor();
     let download_dir = download_directory();
     if download_dir.is_none() {
         eprintln!("warning: no download directory (HOME is not set); downloads are disabled");
@@ -408,6 +397,32 @@ pub fn open(start_url: &str, policy: Policy, data_dir: &std::path::Path, prefs: 
         eprintln!("error: CEF failed to create the main window");
         quit_message_loop();
     }
+}
+
+/// Starts renderer placement and memory measurement, which the memory budget needs.
+/// Without a monitor the governor still freezes background tabs but never compresses
+/// or discards them.
+#[cfg(target_os = "linux")]
+fn memory_monitor() -> Option<Monitor> {
+    if let Some(scope) = scope::current()
+        && let Err(e) = scope::spawn_placement(scope)
+    {
+        eprintln!("warning: {e}; renderers stay in the browser's cgroup");
+    }
+    match memstat::spawn(MEMORY_SAMPLE_INTERVAL) {
+        Ok(monitor) => Some(monitor),
+        Err(e) => {
+            eprintln!("warning: {e}; the memory budget is disabled");
+            None
+        }
+    }
+}
+
+/// The memory budget relies on cgroups, `memory.reclaim` and zram, which only Linux
+/// has; elsewhere the feature does not exist rather than being reported as missing.
+#[cfg(not(target_os = "linux"))]
+fn memory_monitor() -> Option<Monitor> {
+    None
 }
 
 /// Opens `dir` in the desktop's file manager. Only directories the browser owns are
