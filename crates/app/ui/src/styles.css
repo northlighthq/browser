@@ -1833,47 +1833,173 @@ body.compact .group-header .chevron {
   background: var(--tint);
 }
 
-/* Settings (settings.tsx): the whole window while open */
+/* Settings (settings.tsx): the window's layout, categories in the sidebar column and
+   their settings in a card where the page is (same margin and radius as the page:
+   PAGE_MARGIN and PAGE_RADIUS in shell.rs). */
 
-.settings {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  animation: settings-in 320ms var(--spring);
+body:has(.settings) {
+  padding: 0;
 }
 
-@keyframes settings-in {
+.settings {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 248px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 8px;
+  animation: nav-in 360ms var(--spring);
+}
+
+@keyframes nav-in {
   from {
     opacity: 0;
-    transform: translateX(-12px);
+    transform: translateX(-10px);
   }
 }
 
-.settings-header {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 4px 14px;
-}
-
-.settings-header h1 {
-  margin: 0;
-  font-size: 18px;
+.settings-nav-title {
+  margin-left: 4px;
+  font-size: 13px;
   font-weight: 650;
 }
 
-.settings-body {
-  display: flex;
+.settings-search input {
   flex: 1;
-  flex-direction: column;
-  gap: 18px;
-  width: min(640px, 100%);
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+.settings-categories .settings-category {
+  position: relative;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  animation: row-in 420ms var(--spring) backwards;
+  animation-delay: calc(var(--i, 0) * 28ms);
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.settings-category-icon {
+  display: flex;
+  width: 18px;
+  justify-content: center;
+  color: var(--text-3);
+  transition:
+    color 200ms ease,
+    transform 300ms var(--spring);
+}
+
+.settings-category.active .settings-category-icon {
+  color: var(--text);
+  transform: scale(1.12);
+}
+
+.settings-footer {
+  justify-content: center;
+}
+
+/* The card where the page is. */
+.settings-page {
+  min-width: 0;
   min-height: 0;
-  margin: 0 auto;
-  padding: 0 12px 24px;
+  margin: 8px 8px 8px 0;
+  overflow-x: hidden;
   overflow-y: auto;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  animation: page-in 420ms var(--spring);
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
+.settings-page::-webkit-scrollbar {
+  width: 6px;
+}
+
+.settings-page::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.settings-content {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: min(640px, 100%);
+  margin: 0 auto;
+  padding: clamp(16px, 5vw, 32px) clamp(12px, 4vw, 28px) 40px;
+}
+
+/* A category's title and sections enter one after another. */
+.settings-content > * {
+  animation: section-in 460ms var(--spring) backwards;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+
+@keyframes section-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+.settings-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.settings-title-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: var(--fill-active);
+  color: var(--text);
+}
+
+.settings-title-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.settings-title h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.settings-title p {
+  margin: 3px 0 0;
+  color: var(--text-3);
 }
 
 .settings-section h2 {
@@ -1885,7 +2011,7 @@ body.compact .group-header .chevron {
   text-transform: uppercase;
 }
 
-.settings-section {
+.settings-card {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1896,12 +2022,19 @@ body.compact .group-header .chevron {
 
 .setting {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  min-height: 44px;
+  gap: 8px 16px;
+  min-height: 46px;
   padding: 6px 10px;
   border-radius: 8px;
+  transition: background-color var(--fast) ease;
+}
+
+label.setting:hover {
+  background: var(--fill-hover);
+  cursor: pointer;
 }
 
 .setting.column {
@@ -1937,14 +2070,15 @@ body.compact .group-header .chevron {
 .setting-error {
   color: #e2716c;
   font-size: 11.5px;
+  animation: row-in 300ms var(--spring);
 }
 
 .path {
   flex: 1;
   min-width: 0;
-  padding: 6px 8px;
+  padding: 7px 9px;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--fill);
   color: var(--text-2);
   font: 11.5px/1.2 ui-monospace, monospace;
@@ -1957,41 +2091,48 @@ body.compact .group-header .chevron {
   flex: 1;
   min-width: 0;
   height: 30px;
-  padding: 0 8px;
+  padding: 0 9px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   outline: none;
   background: var(--fill-active);
   box-shadow: inset 0 0 0 1px var(--focus);
   color: var(--text);
   font: inherit;
+  animation: focus-pop 360ms var(--spring);
 }
 
 /* An on/off switch drawn from a checkbox. */
 .switch-input {
   position: relative;
   flex: none;
-  width: 36px;
-  height: 20px;
+  width: 38px;
+  height: 22px;
   margin: 0;
-  border-radius: 10px;
+  border-radius: 11px;
   appearance: none;
   background: var(--fill-active);
   cursor: pointer;
-  transition: background-color 200ms ease;
+  transition: background-color 220ms ease;
 }
 
 .switch-input::after {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
   content: "";
-  transition: transform 260ms var(--spring);
+  transition:
+    transform 320ms var(--spring),
+    width 160ms ease;
+}
+
+.switch-input:active::after {
+  width: 22px;
 }
 
 .switch-input:checked {
@@ -2002,7 +2143,12 @@ body.compact .group-header .chevron {
   transform: translateX(16px);
 }
 
+.switch-input:checked:active::after {
+  transform: translateX(12px);
+}
+
 .segmented {
+  position: relative;
   display: flex;
   gap: 2px;
   padding: 2px;
@@ -2020,13 +2166,19 @@ body.compact .group-header .chevron {
   font: inherit;
   cursor: pointer;
   transition:
-    background-color 160ms ease,
-    color 160ms ease;
+    background-color 200ms ease,
+    color 200ms ease,
+    box-shadow 200ms ease,
+    transform 260ms var(--spring);
+}
+
+.segment:active {
+  transform: scale(0.95);
 }
 
 .segment.selected {
   background: var(--surface);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
   color: var(--text);
 }
 
@@ -2040,7 +2192,7 @@ body.compact .group-header .chevron {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 10px;
+  padding: 9px 10px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -2048,23 +2200,34 @@ body.compact .group-header .chevron {
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition:
+    background-color var(--fast) ease,
+    transform 260ms var(--spring);
 }
 
 .choice:hover {
   background: var(--fill-hover);
 }
 
+.choice:active {
+  transform: scale(0.99);
+}
+
+.choice.selected {
+  background: var(--fill-active);
+}
+
 .choice-dot {
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   border-radius: 50%;
   box-shadow: inset 0 0 0 1.5px var(--text-3);
-  transition: box-shadow 200ms var(--spring);
+  transition: box-shadow 320ms var(--spring);
 }
 
 .choice.selected .choice-dot {
-  box-shadow: inset 0 0 0 4.5px #4f7fd9;
+  box-shadow: inset 0 0 0 5px #4f7fd9;
 }
 
 .range {

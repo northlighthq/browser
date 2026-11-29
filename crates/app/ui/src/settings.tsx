@@ -1,92 +1,225 @@
-// The settings: shown over the whole window (the browser hides the pages while they are
-// open, see `show_settings` in shell.rs). Every change applies at once and is saved.
+// The settings, laid out like the browser itself: categories in the sidebar column,
+// their settings in a card where the page is (the browser hides the pages while the
+// settings are open, see `show_settings` in shell.rs). Every change applies at once.
 //
-// Only interface and browsing preferences are here. Security settings (sandbox, process
-// flags, the startup guard) are never read from the profile, which other programs can
-// write, so they have no place in this page.
+// Categories are registered, not hard-coded: `registerCategory` adds one with its
+// sections and items, described as data (toggles, choices, ranges, folders, or a
+// custom element), so widgets and plugins can add their own. Built-in categories
+// register themselves at the end of this file.
+//
+// Only interface and browsing preferences belong here. Security settings (sandbox,
+// process flags, the startup guard) are never read from the profile, which other
+// programs can write.
 
-import { createSignal, For, type JSX, Show } from "solid-js";
+import { createMemo, createSignal, For, type JSX, Match, onMount, Show, Switch } from "solid-js";
 import type { SearchEngine } from "./bindings/SearchEngine";
 import { send } from "./bridge";
-import { BackIcon } from "./icons";
+import { BackIcon, DownloadIcon, LayersIcon, LockIcon, SearchIcon, SunIcon } from "./icons";
 import { ui } from "./store";
 
-const ENGINES: { id: SearchEngine; name: string; note: string }[] = [
-  { id: "duck_duck_go", name: "DuckDuckGo", note: "No search history kept" },
-  { id: "brave", name: "Brave Search", note: "Own independent index" },
-  { id: "startpage", name: "Startpage", note: "Google results without tracking" },
-  { id: "ecosia", name: "Ecosia", note: "Bing results, funds tree planting" },
-  { id: "google", name: "Google", note: "Tracks searches to your account" },
-  { id: "bing", name: "Bing", note: "Microsoft" },
-];
+// ------------------------------------------------------------------ registry
 
-/** Smallest memory budget, in MiB; matches `settings::MIN_MEMORY_BUDGET_MB`. */
-const MIN_BUDGET_MB = 128;
+interface Base {
+  id: string;
+  label: string;
+  note?: string | (() => string);
+}
+
+export type SettingItem =
+  | (Base & { kind: "toggle"; value: () => boolean; set: (on: boolean) => void })
+  | (Base & {
+      kind: "choice";
+      /** `list` shows one row per option with its note; `segmented` a compact control. */
+      layout: "list" | "segmented";
+      options: { value: string; label: string; note?: string }[];
+      value: () => string;
+      set: (value: string) => void;
+    })
+  | (Base & {
+      kind: "range";
+      min: number;
+      max: number;
+      step: number;
+      format: (value: number) => string;
+      value: () => number;
+      set: (value: number) => void;
+      reset?: () => void;
+    })
+  | (Base & {
+      kind: "folder";
+      value: () => string;
+      /** Whether the folder was chosen here (else it is the system's). */
+      chosen: () => boolean;
+      set: (path: string | null) => void;
+    })
+  | (Base & { kind: "custom"; render: () => JSX.Element });
+
+export interface SettingsSection {
+  title?: string;
+  items: SettingItem[];
+}
+
+export interface SettingsCategory {
+  id: string;
+  title: string;
+  description?: string;
+  icon: () => JSX.Element;
+  /** Position in the list; built-in categories use multiples of 10. */
+  order: number;
+  /** Read on every render, so items can depend on state; a category without any is hidden. */
+  sections: () => SettingsSection[];
+}
+
+const [registry, setRegistry] = createSignal<SettingsCategory[]>([]);
+
+/** Adds (or replaces, by id) a settings category. Returns a function that removes it. */
+export function registerCategory(category: SettingsCategory): () => void {
+  setRegistry((all) => [...all.filter((c) => c.id !== category.id), category].sort((a, b) => a.order - b.order));
+  return () => setRegistry((all) => all.filter((c) => c.id !== category.id));
+}
+
+// ------------------------------------------------------------------ view
+
+const noteOf = (item: Base) => (typeof item.note === "function" ? item.note() : item.note);
+
+const [query, setQuery] = createSignal("");
+const [selected, setSelected] = createSignal<string | null>(null);
+
+/** Categories with something to show, filtered by the search field. */
+const visible = createMemo(() => {
+  const q = query().trim().toLowerCase();
+  return registry()
+    .map((c) => {
+      const sections = c.sections()
+        .map((s) => ({
+          ...s,
+          items: q
+            ? s.items.filter((i) => `${c.title} ${s.title ?? ""} ${i.label} ${noteOf(i) ?? ""}`.toLowerCase().includes(q))
+            : s.items,
+        }))
+        .filter((s) => s.items.length > 0);
+      return { category: c, sections };
+    })
+    .filter((c) => c.sections.length > 0);
+});
+
+const current = createMemo(() => visible().find((c) => c.category.id === selected()) ?? visible()[0]);
 
 export const closeSettings = () => send({ cmd: "set_settings_open", open: false });
 
-function Section(props: { title: string; children: JSX.Element }) {
-  return (
-    <section class="settings-section">
-      <h2>{props.title}</h2>
-      {props.children}
-    </section>
-  );
-}
+/** Sets `--i` on an element, which styles.css uses to stagger entrance animations. */
+const stagger = (el: HTMLElement, i: number) => el.style.setProperty("--i", String(i));
 
-function Toggle(props: { label: string; note?: string; checked: boolean; onChange: (on: boolean) => void }) {
+function ToggleItem(props: { item: Extract<SettingItem, { kind: "toggle" }> }) {
   return (
     <label class="setting">
-      <span class="setting-text">
-        <span class="setting-label">{props.label}</span>
-        <Show when={props.note}>
-          <span class="setting-note">{props.note}</span>
-        </Show>
-      </span>
-      <input type="checkbox" class="switch-input" checked={props.checked} onChange={(e) => props.onChange(e.currentTarget.checked)} />
+      <ItemText item={props.item} />
+      <input
+        type="checkbox"
+        class="switch-input"
+        checked={props.item.value()}
+        onChange={(e) => props.item.set(e.currentTarget.checked)}
+      />
     </label>
   );
 }
 
-const THEMES = ["dark", "light", "system"] as const;
-const THEME_NAMES: Record<(typeof THEMES)[number], string> = { dark: "Dark", light: "Light", system: "System" };
-
-function ThemePicker() {
-  const current = () => (ui.settings.followSystem ? "system" : ui.light ? "light" : "dark");
-  const choose = (theme: "dark" | "light" | "system") => {
-    if (theme === "system") {
-      send({ cmd: "set_follow_system_theme", follow: true });
-      send({ cmd: "set_theme", light: !matchMedia("(prefers-color-scheme: dark)").matches });
-    } else {
-      send({ cmd: "set_follow_system_theme", follow: false });
-      send({ cmd: "set_theme", light: theme === "light" });
-    }
-  };
+function ItemText(props: { item: Base }) {
   return (
-    <div class="setting">
-      <span class="setting-text">
-        <span class="setting-label">Theme</span>
-      </span>
-      <div class="segmented" role="radiogroup" aria-label="Theme">
-        <For each={THEMES}>
-          {(theme) => (
+    <span class="setting-text">
+      <span class="setting-label">{props.item.label}</span>
+      <Show when={noteOf(props.item)}>{(note) => <span class="setting-note">{note()}</span>}</Show>
+    </span>
+  );
+}
+
+function ChoiceItem(props: { item: Extract<SettingItem, { kind: "choice" }> }) {
+  return (
+    <Show
+      when={props.item.layout === "list"}
+      fallback={
+        <div class="setting">
+          <ItemText item={props.item} />
+          <div class="segmented" role="radiogroup" aria-label={props.item.label}>
+            <For each={props.item.options}>
+              {(o) => (
+                <button
+                  class="segment"
+                  classList={{ selected: props.item.value() === o.value }}
+                  role="radio"
+                  aria-checked={props.item.value() === o.value}
+                  onClick={() => props.item.set(o.value)}
+                >
+                  {o.label}
+                </button>
+              )}
+            </For>
+          </div>
+        </div>
+      }
+    >
+      <div class="choices" role="radiogroup" aria-label={props.item.label}>
+        <For each={props.item.options}>
+          {(o) => (
             <button
-              class="segment"
-              classList={{ selected: current() === theme }}
+              class="choice"
+              classList={{ selected: props.item.value() === o.value }}
               role="radio"
-              aria-checked={current() === theme}
-              onClick={() => choose(theme)}
+              aria-checked={props.item.value() === o.value}
+              onClick={() => props.item.set(o.value)}
             >
-              {THEME_NAMES[theme]}
+              <span class="choice-dot" />
+              <span class="setting-text">
+                <span class="setting-label">{o.label}</span>
+                <Show when={o.note}>
+                  <span class="setting-note">{o.note}</span>
+                </Show>
+              </span>
             </button>
           )}
         </For>
+      </div>
+    </Show>
+  );
+}
+
+function RangeItem(props: { item: Extract<SettingItem, { kind: "range" }> }) {
+  const [draft, setDraft] = createSignal(props.item.value());
+  return (
+    <div class="setting column">
+      <ItemText item={props.item} />
+      <div class="setting-row">
+        <input
+          type="range"
+          class="range"
+          min={props.item.min}
+          max={props.item.max}
+          step={props.item.step}
+          value={draft()}
+          aria-label={props.item.label}
+          onInput={(e) => setDraft(Number(e.currentTarget.value))}
+          onChange={() => props.item.set(draft())}
+        />
+        <span class="range-value">{props.item.format(draft())}</span>
+        <Show when={props.item.reset}>
+          {(reset) => (
+            <button
+              class="button"
+              onClick={() => {
+                reset()();
+                queueMicrotask(() => setDraft(props.item.value()));
+              }}
+            >
+              Default
+            </button>
+          )}
+        </Show>
       </div>
     </div>
   );
 }
 
-function DownloadFolder() {
+function FolderItem(props: { item: Extract<SettingItem, { kind: "folder" }> }) {
   const [editing, setEditing] = createSignal(false);
   const [error, setError] = createSignal("");
   let input!: HTMLInputElement;
@@ -98,27 +231,24 @@ function DownloadFolder() {
     if (!/^(\/|[A-Za-z]:[\\/]|\\\\)/.test(path)) return setError("Use an absolute path");
     setError("");
     setEditing(false);
-    send({ cmd: "set_download_dir", path });
+    props.item.set(path);
   };
   return (
     <div class="setting column">
-      <span class="setting-text">
-        <span class="setting-label">Download folder</span>
-        <span class="setting-note">{ui.settings.customDownloadDir ? "Chosen here" : "The system's download folder"}</span>
-      </span>
+      <ItemText item={props.item} />
       <Show
         when={editing()}
         fallback={
           <div class="setting-row">
-            <code class="path" title={ui.settings.downloadDir}>
-              {ui.settings.downloadDir || "No download folder"}
+            <code class="path" title={props.item.value()}>
+              {props.item.value() || "None"}
             </code>
             <button class="button" onClick={() => setEditing(true)}>
               Change
             </button>
-            <Show when={ui.settings.customDownloadDir}>
-              <button class="button" onClick={() => send({ cmd: "set_download_dir", path: null })}>
-                Use system folder
+            <Show when={props.item.chosen()}>
+              <button class="button" onClick={() => props.item.set(null)}>
+                Reset
               </button>
             </Show>
           </div>
@@ -131,9 +261,10 @@ function DownloadFolder() {
               queueMicrotask(() => el.focus());
             }}
             class="text-input"
-            value={ui.settings.downloadDir}
-            aria-label="Download folder"
+            value={props.item.value()}
+            aria-label={props.item.label}
             onKeyDown={(e) => {
+              e.stopPropagation();
               if (e.key === "Enter") save();
               else if (e.key === "Escape") setEditing(false);
             }}
@@ -150,91 +281,294 @@ function DownloadFolder() {
   );
 }
 
-function MemoryBudget(props: { mib: number }) {
-  const [draft, setDraft] = createSignal(props.mib);
-  const commit = () => {
-    const value = Math.max(MIN_BUDGET_MB, Math.round(draft()));
-    send({ cmd: "set_memory_budget", mib: value });
-  };
+function Item(props: { item: SettingItem }) {
   return (
-    <div class="setting column">
-      <span class="setting-text">
-        <span class="setting-label">Memory budget</span>
-        <span class="setting-note">
-          Above it, background tabs are compressed in memory and then unloaded, least recently used first.
-        </span>
-      </span>
-      <div class="setting-row">
-        <input
-          type="range"
-          class="range"
-          min={MIN_BUDGET_MB}
-          max={8192}
-          step={128}
-          value={draft()}
-          aria-label="Memory budget in MiB"
-          onInput={(e) => setDraft(Number(e.currentTarget.value))}
-          onChange={commit}
-        />
-        <span class="range-value">{draft() >= 1024 ? `${(draft() / 1024).toFixed(1)} GiB` : `${draft()} MiB`}</span>
-        <button class="button" onClick={() => send({ cmd: "set_memory_budget", mib: null })}>
-          Default
-        </button>
-      </div>
+    <Switch>
+      <Match when={props.item.kind === "toggle" && props.item}>{(i) => <ToggleItem item={i() as Extract<SettingItem, { kind: "toggle" }>} />}</Match>
+      <Match when={props.item.kind === "choice" && props.item}>{(i) => <ChoiceItem item={i() as Extract<SettingItem, { kind: "choice" }>} />}</Match>
+      <Match when={props.item.kind === "range" && props.item}>{(i) => <RangeItem item={i() as Extract<SettingItem, { kind: "range" }>} />}</Match>
+      <Match when={props.item.kind === "folder" && props.item}>{(i) => <FolderItem item={i() as Extract<SettingItem, { kind: "folder" }>} />}</Match>
+      <Match when={props.item.kind === "custom" && props.item}>{(i) => (i() as Extract<SettingItem, { kind: "custom" }>).render()}</Match>
+    </Switch>
+  );
+}
+
+/** The settings of one category, entering with a staggered animation. */
+function Page(props: { category: SettingsCategory; sections: SettingsSection[] }) {
+  let n = 0;
+  return (
+    <div class="settings-content">
+      <header class="settings-title" ref={(el) => stagger(el, n++)}>
+        <span class="settings-title-icon">{props.category.icon()}</span>
+        <div>
+          <h1>{props.category.title}</h1>
+          <Show when={props.category.description}>
+            <p>{props.category.description}</p>
+          </Show>
+        </div>
+      </header>
+      <For each={props.sections}>
+        {(section) => (
+          <section class="settings-section" ref={(el) => stagger(el, n++)}>
+            <Show when={section.title}>
+              <h2>{section.title}</h2>
+            </Show>
+            <div class="settings-card">
+              <For each={section.items}>{(item) => <Item item={item} />}</For>
+            </div>
+          </section>
+        )}
+      </For>
     </div>
   );
 }
 
 export function SettingsView() {
+  let list!: HTMLDivElement;
+  let highlight!: HTMLSpanElement;
+  let search!: HTMLInputElement;
+  // The selected category's background springs from row to row, like the active tab's.
+  const place = () => {
+    const row = list.querySelector<HTMLElement>(".settings-category.active");
+    highlight.classList.toggle("visible", !!row);
+    if (!row) return;
+    highlight.style.setProperty("--y", `${row.offsetTop}px`);
+    highlight.style.setProperty("--h", `${row.offsetHeight}px`);
+  };
+  onMount(() => {
+    queueMicrotask(place);
+    search.focus();
+  });
+  const choose = (id: string) => {
+    setSelected(id);
+    queueMicrotask(place);
+  };
+  const step = (delta: number) => {
+    const all = visible();
+    const index = all.findIndex((c) => c.category.id === current()?.category.id);
+    const next = all[(index + delta + all.length) % all.length];
+    if (next) choose(next.category.id);
+  };
   return (
-    <div class="settings" role="dialog" aria-label="Settings" onKeyDown={(e) => e.key === "Escape" && closeSettings()}>
-      <header class="settings-header">
-        <button class="icon" title="Back to the pages (Esc)" aria-label="Close settings" onClick={closeSettings}>
-          <BackIcon />
-        </button>
-        <h1>Settings</h1>
-      </header>
-      <div class="settings-body">
-        <Section title="Appearance">
-          <ThemePicker />
-          <Toggle label="Compact sidebar" note="Icons only" checked={ui.compact} onChange={(on) => send({ cmd: "set_compact", compact: on })} />
-        </Section>
-        <Section title="Search">
-          <div class="choices" role="radiogroup" aria-label="Search engine">
-            <For each={ENGINES}>
-              {(engine) => (
-                <button
-                  class="choice"
-                  classList={{ selected: ui.settings.search === engine.id }}
-                  role="radio"
-                  aria-checked={ui.settings.search === engine.id}
-                  onClick={() => send({ cmd: "set_search_engine", engine: engine.id })}
-                >
-                  <span class="choice-dot" />
-                  <span class="setting-text">
-                    <span class="setting-label">{engine.name}</span>
-                    <span class="setting-note">{engine.note}</span>
-                  </span>
-                </button>
-              )}
-            </For>
-          </div>
-        </Section>
-        <Section title="Downloads">
-          <DownloadFolder />
-        </Section>
-        <Section title={ui.settings.memoryBudgetMb === null ? "Blocking" : "Blocking and memory"}>
-          <Toggle
-            label="Block ads and trackers"
-            note="EasyList and EasyPrivacy, at the network level"
-            checked={ui.settings.adBlocking}
-            onChange={(on) => send({ cmd: "set_ad_blocking", enabled: on })}
+    <div
+      class="settings"
+      role="dialog"
+      aria-label="Settings"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") closeSettings();
+        else if (e.key === "ArrowDown" && e.altKey) step(1);
+        else if (e.key === "ArrowUp" && e.altKey) step(-1);
+      }}
+    >
+      <aside class="settings-nav">
+        <nav class="nav">
+          <button class="icon" title="Back to the pages (Esc)" aria-label="Close settings" onClick={closeSettings}>
+            <BackIcon />
+          </button>
+          <span class="settings-nav-title">Settings</span>
+        </nav>
+        <label class="omnibox settings-search">
+          <SearchIcon />
+          <input
+            ref={search}
+            placeholder="Search settings"
+            aria-label="Search settings"
+            value={query()}
+            onInput={(e) => {
+              setQuery(e.currentTarget.value);
+              queueMicrotask(place);
+            }}
           />
-          <Show when={ui.settings.memoryBudgetMb} keyed>
-            {(mib) => <MemoryBudget mib={mib} />}
-          </Show>
-        </Section>
-      </div>
+        </label>
+        <div class="list settings-categories" ref={list} role="tablist" aria-label="Setting categories">
+          <span ref={highlight} class="highlight" aria-hidden="true" />
+          <For each={visible()} fallback={<div class="empty">No setting matches</div>}>
+            {(entry, i) => (
+              <button
+                ref={(el) => stagger(el, i())}
+                class="row settings-category"
+                classList={{ active: current()?.category.id === entry.category.id }}
+                role="tab"
+                aria-selected={current()?.category.id === entry.category.id}
+                onClick={() => choose(entry.category.id)}
+              >
+                <span class="settings-category-icon">{entry.category.icon()}</span>
+                <span class="title">{entry.category.title}</span>
+                <Show when={query().trim()}>
+                  <span class="group-count">{entry.sections.reduce((n, s) => n + s.items.length, 0)}</span>
+                </Show>
+              </button>
+            )}
+          </For>
+        </div>
+        <footer class="footer settings-footer">
+          <span class="setting-note">Changes apply at once</span>
+        </footer>
+      </aside>
+      <main class="settings-page">
+        <Show when={current()} keyed>
+          {(entry) => <Page category={entry.category} sections={entry.sections} />}
+        </Show>
+      </main>
     </div>
   );
 }
+
+// ------------------------------------------------------------------ built-in categories
+
+const ENGINES: { value: SearchEngine; label: string; note: string }[] = [
+  { value: "duck_duck_go", label: "DuckDuckGo", note: "No search history kept" },
+  { value: "brave", label: "Brave Search", note: "Own independent index" },
+  { value: "startpage", label: "Startpage", note: "Google results without tracking" },
+  { value: "ecosia", label: "Ecosia", note: "Bing results, funds tree planting" },
+  { value: "google", label: "Google", note: "Tracks searches to your account" },
+  { value: "bing", label: "Bing", note: "Microsoft" },
+];
+
+/** Smallest memory budget, in MiB; matches `settings::MIN_MEMORY_BUDGET_MB`. */
+const MIN_BUDGET_MB = 128;
+
+registerCategory({
+  id: "appearance",
+  title: "Appearance",
+  description: "How the browser looks.",
+  icon: SunIcon,
+  order: 10,
+  sections: () => [
+    {
+      items: [
+        {
+          kind: "choice",
+          id: "theme",
+          label: "Theme",
+          layout: "segmented",
+          options: [
+            { value: "dark", label: "Dark" },
+            { value: "light", label: "Light" },
+            { value: "system", label: "System" },
+          ],
+          value: () => (ui.settings.followSystem ? "system" : ui.light ? "light" : "dark"),
+          set: (theme) => {
+            const system = theme === "system";
+            send({ cmd: "set_follow_system_theme", follow: system });
+            const light = system ? !matchMedia("(prefers-color-scheme: dark)").matches : theme === "light";
+            send({ cmd: "set_theme", light });
+          },
+        },
+      ],
+    },
+    {
+      title: "Sidebar",
+      items: [
+        {
+          kind: "toggle",
+          id: "compact",
+          label: "Compact sidebar",
+          note: "Icons only; it widens when the address bar or a sheet needs room",
+          value: () => ui.compact,
+          set: (compact) => send({ cmd: "set_compact", compact }),
+        },
+      ],
+    },
+  ],
+});
+
+registerCategory({
+  id: "search",
+  title: "Search",
+  description: "Where the address bar sends what is not an address.",
+  icon: SearchIcon,
+  order: 20,
+  sections: () => [
+    {
+      items: [
+        {
+          kind: "choice",
+          id: "engine",
+          label: "Search engine",
+          layout: "list",
+          options: ENGINES,
+          value: () => ui.settings.search,
+          set: (engine) => send({ cmd: "set_search_engine", engine: engine as SearchEngine }),
+        },
+      ],
+    },
+  ],
+});
+
+registerCategory({
+  id: "downloads",
+  title: "Downloads",
+  description: "Where downloaded files are saved.",
+  icon: DownloadIcon,
+  order: 30,
+  sections: () => [
+    {
+      items: [
+        {
+          kind: "folder",
+          id: "download-dir",
+          label: "Download folder",
+          note: () => (ui.settings.customDownloadDir ? "Chosen here" : "The system's download folder"),
+          value: () => ui.settings.downloadDir,
+          chosen: () => ui.settings.customDownloadDir,
+          set: (path) => send({ cmd: "set_download_dir", path }),
+        },
+      ],
+    },
+  ],
+});
+
+registerCategory({
+  id: "privacy",
+  title: "Privacy",
+  description: "What pages and trackers can do.",
+  icon: LockIcon,
+  order: 40,
+  sections: () => [
+    {
+      title: "Blocking",
+      items: [
+        {
+          kind: "toggle",
+          id: "ad-blocking",
+          label: "Block ads and trackers",
+          note: "EasyList and EasyPrivacy, at the network level",
+          value: () => ui.settings.adBlocking,
+          set: (enabled) => send({ cmd: "set_ad_blocking", enabled }),
+        },
+      ],
+    },
+  ],
+});
+
+registerCategory({
+  id: "memory",
+  title: "Memory",
+  description: "How background tabs are kept within a budget.",
+  icon: LayersIcon,
+  order: 50,
+  // The memory budget exists only where the browser can measure and compress memory.
+  sections: () =>
+    ui.settings.memoryBudgetMb === null
+      ? []
+      : [
+          {
+            items: [
+              {
+                kind: "range",
+                id: "memory-budget",
+                label: "Memory budget",
+                note: "Above it, background tabs are compressed in memory and then unloaded, least recently used first",
+                min: MIN_BUDGET_MB,
+                max: 8192,
+                step: 128,
+                format: (mib) => (mib >= 1024 ? `${(mib / 1024).toFixed(1)} GiB` : `${mib} MiB`),
+                value: () => ui.settings.memoryBudgetMb ?? 1024,
+                set: (mib) => send({ cmd: "set_memory_budget", mib: Math.max(MIN_BUDGET_MB, Math.round(mib)) }),
+                reset: () => send({ cmd: "set_memory_budget", mib: null }),
+              },
+            ],
+          },
+        ],
+});

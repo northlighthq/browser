@@ -603,8 +603,11 @@ try {
 
   // Groups and workspaces, driven through commands and real pointer drags.
   const shownIn = (st, w) => st.tabs.filter((t) => t.workspace === w && !t.pinned);
+  // The element is scrolled into view first: DevTools only delivers input inside the
+  // viewport, and a tiling compositor may give the window little room.
   const rectOf = (selector) => ui.eval(`(() => { const e = document.querySelector(${JSON.stringify(selector)});
-    if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, h: r.height }; })()`);
+    if (!e) return null; e.scrollIntoView({ block: "nearest" });
+    const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, h: r.height }; })()`);
 
   await check("tabs can be grouped, renamed, collapsed and ungrouped", async () => {
     let st = await uiState();
