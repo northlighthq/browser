@@ -272,6 +272,35 @@ try {
     await waitFor("previous tab active", async () => (await uiState()).active === start.active);
   });
 
+  await check("rows hold still while a dragged tab rests over them", async () => {
+    // The landing place comes from the layout, not from the element under the pointer,
+    // so the row that makes room does not slide away and back (flicker) on every event.
+    const startActive = (await uiState()).active;
+    const rows = await tabRows();
+    const [first, last] = [rows[0], rows.at(-1)];
+    if (rows.length < 2) throw new Error("needs two tabs");
+    await ui.send("Input.setInterceptDrags", { enabled: true });
+    const intercepted = ui.once("Input.dragIntercepted");
+    await mouse("mousePressed", first.x, first.y);
+    for (let i = 1; i <= 4; i++) await mouse("mouseMoved", first.x, first.y + i * 3);
+    const { data } = await intercepted;
+    const point = { x: last.x, y: last.y - last.h * 0.25 };
+    const seen = [];
+    await ui.send("Input.dispatchDragEvent", { type: "dragEnter", x: first.x, y: first.y, data });
+    for (let i = 0; i < 6; i++) {
+      await ui.send("Input.dispatchDragEvent", { type: "dragOver", x: point.x, y: point.y, data });
+      await sleep(60);
+      seen.push(await ui.eval(`[...document.querySelectorAll(".tabs > .row.shift-down")].map((e) => e.dataset.id ?? e.dataset.group).join()`));
+    }
+    await ui.send("Input.dispatchDragEvent", { type: "dragCancel", x: point.x, y: point.y, data });
+    await mouse("mouseReleased", point.x, point.y);
+    await ui.send("Input.setInterceptDrags", { enabled: false });
+    // Later checks rely on the previously active tab (the press activated the dragged one).
+    await command({ cmd: "activate", id: startActive, focus: true });
+    await waitFor("previous tab active", async () => (await uiState()).active === startActive);
+    if (new Set(seen).size !== 1 || seen[0] === "") throw new Error(`rows moved between events: ${JSON.stringify(seen)}`);
+  });
+
   await check("a tab can be pinned and unpinned", async () => {
     const id = (await uiState()).active;
     const pinned = (want) => async () => (await uiState()).tabs.find((t) => t.id === id)?.pinned === want;

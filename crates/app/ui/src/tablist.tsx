@@ -11,7 +11,7 @@ import type { Group } from "./bindings/Group";
 import type { UiTab } from "./bindings/UiTab";
 import { send } from "./bridge";
 import { ChevronDownIcon, CloseIcon, MutedIcon, PinIcon, PlusIcon, SpeakerIcon } from "./icons";
-import { drag, draggable, lowerHalf, onShiftAdd, type Payload, target } from "./interact";
+import { drag, draggable, onShiftAdd, type Payload, target } from "./interact";
 import { closeTab, closing, FAVICON_PREFIX, openTabMenu, ui } from "./store";
 
 /** How long dragged tabs rest on a collapsed group before it opens, in ms. */
@@ -127,18 +127,40 @@ function nextTab(id: number): number | null {
   return tabs[index + 1]?.id ?? null;
 }
 
-/** The landing place for a drop on `item` (a row of the list) at height `y`. */
-function slotAt(item: Item, el: HTMLElement, y: number): Slot {
-  const index = items().indexOf(item);
-  const lower = lowerHalf(el, y);
-  if (isGroup(item)) {
-    const first = membersOf(item.id)[0]?.id ?? null;
-    // Upper half: just above the group. Lower half: first tab of the group.
-    return lower ? { index: index + 1, before: first, group: item.id } : { index, before: first, group: null };
+/**
+ * The landing place for dragged tabs with the pointer at height `clientY`.
+ *
+ * It is found from where the rows are in the layout (`offsetTop`, which ignores
+ * transforms), not from the element under the pointer: rows slide to make room, and a
+ * row sliding away from the pointer would change the place, slide back and so on, so
+ * the rows would flicker. The lifted rows (folded to no height) are skipped.
+ */
+function slotFromY(clientY: number): Slot {
+  const end: Slot = { index: items().length, before: null, group: null };
+  const list = document.querySelector<HTMLElement>(".list");
+  const container = list?.querySelector<HTMLElement>(".tabs");
+  if (!list || !container) return end;
+  const rows = items();
+  const els = [...container.children].filter((el): el is HTMLElement => el.classList.contains("row"));
+  if (els.length !== rows.length) return end;
+  // The pointer in the list's content coordinates, the ones `offsetTop` uses.
+  const y = clientY - list.getBoundingClientRect().top + list.scrollTop;
+  for (let k = 0; k < rows.length; k++) {
+    const item = rows[k];
+    const el = els[k];
+    if (!item || !el || el.classList.contains("drag-source")) continue;
+    const top = el.offsetTop;
+    const mid = top + el.offsetHeight / 2;
+    if (isGroup(item)) {
+      const first = membersOf(item.id)[0]?.id ?? null;
+      // Upper half of a header: just above the group. Lower half: its first tab.
+      if (y < mid) return { index: k, before: first, group: null };
+      if (y < top + el.offsetHeight) return { index: k + 1, before: first, group: item.id };
+      continue;
+    }
+    if (y < mid) return { index: k, before: item.id, group: item.group };
   }
-  return lower
-    ? { index: index + 1, before: nextTab(item.id), group: item.group }
-    : { index, before: item.id, group: item.group };
+  return end;
 }
 
 /**
@@ -425,14 +447,8 @@ function Tab(props: { tab: UiTab }) {
   const stop = (e: Event) => e.stopPropagation();
   return (
     <div
-      ref={(el) => {
-        draggable(el, tabSource(props.tab.id));
-        target(el, {
-          accepts: acceptsTabs,
-          over: (_p, _x, y) => setSlot(slotAt(props.tab, el, y)),
-          drop: (p, _x, y) => p.kind === "tab" && moveTabs(p.ids, slotAt(props.tab, el, y)),
-        });
-      }}
+      // Not a drop target itself: the list finds the place from the layout (slotFromY).
+      ref={(el) => draggable(el, tabSource(props.tab.id))}
       draggable="true"
       class="row tab"
       classList={{
@@ -506,12 +522,12 @@ function GroupHeader(props: { group: Group }) {
       ref={(el) =>
         target(el, {
           accepts: acceptsTabs,
-          over: (_p, _x, y) => setSlot(slotAt(props.group, el, y)),
+          over: (_p, _x, y) => setSlot(slotFromY(y)),
           dwell: {
             ms: EXPAND_DWELL_MS,
             run: () => props.group.collapsed && toggle(),
           },
-          drop: (p, _x, y) => p.kind === "tab" && moveTabs(p.ids, slotAt(props.group, el, y)),
+          drop: (p, _x, y) => p.kind === "tab" && moveTabs(p.ids, slotFromY(y)),
         })
       }
       class="row group-header"
@@ -556,8 +572,8 @@ export function TabRows() {
       ref={(el) =>
         target(el, {
           accepts: acceptsTabs,
-          over: () => setSlot({ index: items().length, before: null, group: null }),
-          drop: (p) => p.kind === "tab" && moveTabs(p.ids, { before: null, group: null }),
+          over: (_p, _x, y) => setSlot(slotFromY(y)),
+          drop: (p, _x, y) => p.kind === "tab" && moveTabs(p.ids, slotFromY(y)),
         })
       }
       class="tabs"

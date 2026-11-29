@@ -201,9 +201,3 @@ export function draggable(el: HTMLElement, source: DragSource) {
     setCurrent({ payload, over: null });
   });
 }
-
-/** Whether `y` is in the lower half of `el`. */
-export function lowerHalf(el: HTMLElement, y: number): boolean {
-  const r = el.getBoundingClientRect();
-  return y > r.top + r.height / 2;
-}
