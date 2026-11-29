@@ -36,7 +36,10 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --fast: 120ms;
   /* The springy curve the downloads sheet uses, shared by every moving part. */
-  --spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  /* The browser's spring: a quick settle with a slight overshoot. Every moving part
+     uses it with a short duration, so the interface keeps up with what changes at once
+     (the page, the window) instead of arriving late. */
+  --spring: cubic-bezier(0.22, 1.18, 0.36, 1);
 }
 
 * {
@@ -90,7 +93,7 @@ svg {
   transition:
     background-color var(--fast) ease,
     color var(--fast) ease,
-    transform 260ms var(--spring);
+    transform 180ms var(--spring);
 }
 
 .icon:hover:not(:disabled) {
@@ -260,7 +263,7 @@ svg {
 
 .tab {
   position: relative;
-  animation: tab-in 380ms var(--spring);
+  animation: tab-in 230ms var(--spring);
 }
 
 @keyframes tab-in {
@@ -286,8 +289,8 @@ svg {
   pointer-events: none;
   transform: translateY(var(--y, 0));
   transition:
-    transform 420ms var(--spring),
-    height 420ms var(--spring),
+    transform 240ms var(--spring),
+    height 240ms var(--spring),
     opacity 160ms ease;
 }
 
@@ -296,7 +299,7 @@ svg {
 }
 
 .new-tab svg {
-  transition: transform 380ms var(--spring);
+  transition: transform 230ms var(--spring);
 }
 
 .new-tab:hover svg {
@@ -563,9 +566,9 @@ body.dragging * {
   transition:
     background-color var(--fast) ease,
     color var(--fast) ease,
-    transform 260ms var(--spring),
-    height 220ms var(--spring),
-    margin 220ms var(--spring),
+    transform 180ms var(--spring),
+    height 170ms var(--spring),
+    margin 170ms var(--spring),
     opacity 160ms ease;
 }
 
@@ -636,8 +639,8 @@ body.dragging * {
 
 .badge {
   animation:
-    badge-in 420ms var(--spring),
-    pulse 1.4s 420ms ease-in-out infinite;
+    badge-in 240ms var(--spring),
+    pulse 1.4s 240ms ease-in-out infinite;
 }
 
 @keyframes badge-in {
@@ -647,7 +650,7 @@ body.dragging * {
 }
 
 .omnibox:focus-within {
-  animation: focus-pop 360ms var(--spring);
+  animation: focus-pop 220ms var(--spring);
 }
 
 @keyframes focus-pop {
@@ -668,7 +671,7 @@ body.dragging * {
   border-radius: 9px;
   background: var(--fill);
   box-shadow: inset 0 0 0 1px var(--hairline);
-  animation: tab-in 320ms var(--spring);
+  animation: tab-in 210ms var(--spring);
 }
 
 .find:focus-within {
@@ -708,7 +711,7 @@ body.dragging * {
   color: var(--text-2);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  animation: badge-in 360ms var(--spring);
+  animation: badge-in 220ms var(--spring);
 }
 
 .zoom:hover {
@@ -731,7 +734,7 @@ body.dragging * {
   transform: translateY(4px);
   transition:
     opacity 140ms ease,
-    transform 260ms var(--spring);
+    transform 180ms var(--spring);
 }
 
 .status.visible {
@@ -822,7 +825,7 @@ body.dragging * {
   color: var(--text);
   transition:
     background-color var(--fast) ease,
-    transform 260ms var(--spring);
+    transform 180ms var(--spring);
 }
 
 .button:hover {
@@ -1022,7 +1025,7 @@ body.light .button.primary:hover {
   box-shadow:
     inset 0 0 0 1px var(--hairline),
     0 8px 24px rgba(0, 0, 0, 0.3);
-  animation: tab-in 280ms var(--spring);
+  animation: tab-in 190ms var(--spring);
 }
 
 .suggestion {
@@ -1082,12 +1085,12 @@ body.compact .omnibox-wrap {
   outline-offset: -2px;
   color: var(--text-3);
   opacity: 0.6;
-  animation: pin-zone-in 420ms var(--spring);
+  animation: pin-zone-in 240ms var(--spring);
   transition:
     opacity 200ms ease,
     outline-color 200ms ease,
     background-color 200ms ease,
-    transform 260ms var(--spring);
+    transform 180ms var(--spring);
 }
 
 .new-tab.pin-zone svg {
@@ -1124,11 +1127,11 @@ body.compact .omnibox-wrap {
   border-radius: 10px;
   background: var(--fill);
   box-shadow: inset 0 0 0 1px var(--hairline);
-  animation: tab-in 380ms var(--spring);
+  animation: tab-in 230ms var(--spring);
   transition:
     background-color var(--fast) ease,
     box-shadow var(--fast) ease,
-    transform 260ms var(--spring);
+    transform 180ms var(--spring);
 }
 
 .tile:hover {
@@ -1181,7 +1184,7 @@ body.compact .omnibox-wrap {
     inset 0 0 0 1px var(--hairline),
     0 12px 32px rgba(0, 0, 0, 0.4);
   transform-origin: top left;
-  animation: menu-in 220ms var(--spring);
+  animation: menu-in 170ms var(--spring);
 }
 
 @keyframes menu-in {
@@ -1269,7 +1272,7 @@ body.compact .omnibox-wrap {
   background: var(--fill);
   color: var(--text-2);
   font-size: 11.5px;
-  animation: badge-in 320ms var(--spring);
+  animation: badge-in 210ms var(--spring);
 }
 
 .chip:hover {
@@ -1307,7 +1310,7 @@ body.compact .widget {
   box-shadow:
     inset 0 0 0 1px var(--hairline),
     0 1px 2px rgba(0, 0, 0, 0.2);
-  animation: tab-in 420ms var(--spring);
+  animation: tab-in 240ms var(--spring);
 }
 
 .widget-icon {
@@ -1403,7 +1406,7 @@ body.compact .widget {
   stroke: #8fb8ff;
   stroke-dasharray: var(--dash, 0 100);
   stroke-linecap: round;
-  transition: stroke-dasharray 600ms var(--spring);
+  transition: stroke-dasharray 320ms var(--spring);
 }
 
 .ring-text {
@@ -1554,10 +1557,10 @@ body.compact .widgets {
   border-radius: 9px;
   color: var(--text-3);
   transition:
-    flex-grow 380ms var(--spring),
+    flex-grow 230ms var(--spring),
     background-color 200ms ease,
     color 200ms ease,
-    transform 260ms var(--spring);
+    transform 180ms var(--spring);
 }
 
 .switch:hover {
@@ -1593,7 +1596,7 @@ body.compact .widgets {
   font-weight: 600;
   white-space: nowrap;
   text-overflow: ellipsis;
-  animation: badge-in 320ms var(--spring);
+  animation: badge-in 210ms var(--spring);
 }
 
 /* Colours of workspaces and groups (spaces::Color), set through data-color. */
@@ -1658,7 +1661,7 @@ body.compact .switch-label {
 .group-header .chevron {
   display: flex;
   color: var(--text-3);
-  transition: transform 260ms var(--spring);
+  transition: transform 180ms var(--spring);
 }
 
 .group-header.collapsed .chevron {
@@ -1689,7 +1692,7 @@ body.compact .switch-label {
   color: var(--text-3);
   font-size: 11px;
   text-align: center;
-  animation: badge-in 260ms var(--spring);
+  animation: badge-in 180ms var(--spring);
 }
 
 .group-header.drag-over {
@@ -1731,13 +1734,13 @@ body.compact .group-header .chevron {
   min-height: 38px;
   transition:
     background-color var(--fast) ease,
-    transform 260ms var(--spring);
+    transform 180ms var(--spring);
 }
 
 .space-icon {
   border: 0;
   cursor: pointer;
-  transition: transform 260ms var(--spring);
+  transition: transform 180ms var(--spring);
 }
 
 .space-icon:hover {
@@ -1768,7 +1771,7 @@ body.compact .group-header .chevron {
   flex-direction: column;
   gap: 6px;
   padding: 4px 0 8px 34px;
-  animation: tab-in 260ms var(--spring);
+  animation: tab-in 180ms var(--spring);
 }
 
 .swatches,
@@ -1794,7 +1797,7 @@ body.compact .group-header .chevron {
   background: var(--fill);
   color: var(--text-2);
   cursor: pointer;
-  transition: transform 200ms var(--spring);
+  transition: transform 160ms var(--spring);
 }
 
 .swatch:hover {
@@ -1854,7 +1857,7 @@ body:has(.settings) {
   gap: 8px;
   min-height: 0;
   padding: 8px;
-  animation: nav-in 360ms var(--spring);
+  animation: nav-in 220ms var(--spring);
 }
 
 @keyframes nav-in {
@@ -1887,8 +1890,8 @@ body:has(.settings) {
   font: inherit;
   text-align: left;
   cursor: pointer;
-  animation: row-in 420ms var(--spring) backwards;
-  animation-delay: calc(var(--i, 0) * 28ms);
+  animation: row-in 240ms var(--spring) backwards;
+  animation-delay: calc(var(--i, 0) * 16ms);
 }
 
 @keyframes row-in {
@@ -1905,7 +1908,7 @@ body:has(.settings) {
   color: var(--text-3);
   transition:
     color 200ms ease,
-    transform 300ms var(--spring);
+    transform 200ms var(--spring);
 }
 
 .settings-category.active .settings-category-icon {
@@ -1927,7 +1930,7 @@ body:has(.settings) {
   border-radius: 10px;
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--hairline);
-  animation: page-in 420ms var(--spring);
+  animation: page-in 240ms var(--spring);
 }
 
 @keyframes page-in {
@@ -1957,8 +1960,8 @@ body:has(.settings) {
 
 /* A category's title and sections enter one after another. */
 .settings-content > * {
-  animation: section-in 460ms var(--spring) backwards;
-  animation-delay: calc(var(--i, 0) * 45ms);
+  animation: section-in 260ms var(--spring) backwards;
+  animation-delay: calc(var(--i, 0) * 24ms);
 }
 
 @keyframes section-in {
@@ -2070,7 +2073,7 @@ label.setting:hover {
 .setting-error {
   color: #e2716c;
   font-size: 11.5px;
-  animation: row-in 300ms var(--spring);
+  animation: row-in 200ms var(--spring);
 }
 
 .path {
@@ -2099,7 +2102,7 @@ label.setting:hover {
   box-shadow: inset 0 0 0 1px var(--focus);
   color: var(--text);
   font: inherit;
-  animation: focus-pop 360ms var(--spring);
+  animation: focus-pop 220ms var(--spring);
 }
 
 /* An on/off switch drawn from a checkbox. */
@@ -2127,7 +2130,7 @@ label.setting:hover {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
   content: "";
   transition:
-    transform 320ms var(--spring),
+    transform 210ms var(--spring),
     width 160ms ease;
 }
 
@@ -2169,7 +2172,7 @@ label.setting:hover {
     background-color 200ms ease,
     color 200ms ease,
     box-shadow 200ms ease,
-    transform 260ms var(--spring);
+    transform 180ms var(--spring);
 }
 
 .segment:active {
@@ -2202,7 +2205,7 @@ label.setting:hover {
   cursor: pointer;
   transition:
     background-color var(--fast) ease,
-    transform 260ms var(--spring);
+    transform 180ms var(--spring);
 }
 
 .choice:hover {
@@ -2223,7 +2226,7 @@ label.setting:hover {
   height: 15px;
   border-radius: 50%;
   box-shadow: inset 0 0 0 1.5px var(--text-3);
-  transition: box-shadow 320ms var(--spring);
+  transition: box-shadow 210ms var(--spring);
 }
 
 .choice.selected .choice-dot {

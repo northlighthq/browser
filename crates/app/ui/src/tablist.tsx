@@ -198,8 +198,8 @@ const unpinnedIn = (p: Payload) => (p.kind === "tab" ? p.ids.filter((id) => !tab
 // ------------------------------------------------------------------ smooth layout changes
 
 /** Duration and curve of the active tab's highlight (styles.css), shared by moving rows. */
-const MOVE_MS = 420;
-const SPRING = "cubic-bezier(0.34, 1.4, 0.64, 1)";
+const MOVE_MS = 240;
+const SPRING = "cubic-bezier(0.22, 1.18, 0.36, 1)";
 /** How long a row that leaves the list takes to fade where it was. */
 const FADE_MS = 140;
 /** Marks this module's animations, so only they are cancelled when a row moves again. */
