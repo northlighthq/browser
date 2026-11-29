@@ -1,0 +1,63 @@
+//! Chromium switches applied by the browser process to reduce memory and CPU use.
+//!
+//! Each entry was measured with `tools/bench/memory.mjs`; none weakens the sandbox or
+//! site isolation.
+//!
+//! Measured and rejected: `--process-per-site` halves memory while every tab is alive,
+//! but a renderer shared by same-site tabs keeps the memory of discarded tabs for as
+//! long as one of them stays open, which defeats the tab governor.
+//! `--enable-low-end-device-mode`, `--js-flags=--optimize-for-size` and the
+//! `MemoryPurgeOnFreeze` feature made no measurable difference.
+
+/// Switches added to the browser process command line.
+pub const SWITCHES: &[&str] = &[
+    // No extension system beyond the built-in PDF viewer (which keeps working). Removes
+    // a component extension whose service worker kept a renderer alive at all times:
+    // 56 MB less PSS and two fewer processes with one blank tab, and less attack
+    // surface. Third-party extensions are not supported.
+    "disable-extensions",
+];
+
+/// Chromium features disabled by the browser process.
+pub const DISABLED_FEATURES: &[&str] = &[
+    // Pre-launched renderer kept warm for the next navigation: one idle process.
+    "SpareRendererForSitePerProcess",
+    // Keeps the previous page of every tab alive in memory for instant back navigation.
+    "BackForwardCache",
+];
+
+/// Merges `ours` into a comma-separated feature list, keeping existing entries.
+pub fn merge_features(existing: &str, ours: &[&str]) -> String {
+    let mut features: Vec<&str> = existing
+        .split(',')
+        .map(str::trim)
+        .filter(|f| !f.is_empty())
+        .collect();
+    for feature in ours {
+        if !features.contains(feature) {
+            features.push(feature);
+        }
+    }
+    features.join(",")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adds_features_to_empty_value() {
+        assert_eq!(
+            merge_features("", DISABLED_FEATURES),
+            "SpareRendererForSitePerProcess,BackForwardCache"
+        );
+    }
+
+    #[test]
+    fn keeps_existing_features_and_avoids_duplicates() {
+        assert_eq!(
+            merge_features("Foo, BackForwardCache", DISABLED_FEATURES),
+            "Foo,BackForwardCache,SpareRendererForSitePerProcess"
+        );
+    }
+}

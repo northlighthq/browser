@@ -11,6 +11,7 @@ mod omnibox;
 mod profile;
 mod shell;
 mod tabs;
+mod tuning;
 
 use cef::{args::Args, *};
 use std::process::ExitCode;
