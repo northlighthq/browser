@@ -228,3 +228,11 @@ browser processes") while the new build compressed a background renderer (104 Mi
 `os-memthread-cpu` measured the memory
 thread at 2.9-3.6 % of a core before and 0.85-0.9 % after, almost all of it kernel time
 spent walking page tables for `smaps_rollup`.
+
+### glibc heap tuning
+
+CEF's processes use glibc malloc, which keeps freed memory (`memprofile-2026-11-29`).
+With a fixed 128 KiB `mmap` threshold and `malloc_trim(0)` every 5 s in the browser and
+renderer processes, the `heap-*-mixed5` runs (five live tabs, governor inactive) went
+from 1041 / 1058 to 797 / 803 MiB governed, with no measurable change in idle CPU. See
+`heap-tuned-1-mixed5-2026-11-29/README.md`.
