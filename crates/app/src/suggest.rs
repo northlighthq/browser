@@ -12,6 +12,7 @@
 //! The rules and the response parser are pure; the request itself (`fetch`) runs on the
 //! CEF UI thread through CEF's asynchronous URL requests, so nothing blocks.
 
+use crate::search::{self, CustomEngine, Engine, Template};
 use cef::*;
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
@@ -139,6 +140,37 @@ fn is_invisible(c: char) -> bool {
                 | '\u{2060}'..='\u{2069}'
                 | '\u{FEFF}'
         )
+}
+
+/// A suggestion request to make: the endpoint URL with the query in it, the query, and
+/// the search template that suggestions open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Request<'a> {
+    pub url: String,
+    pub query: &'a str,
+    pub search_url: &'a str,
+}
+
+/// What to ask for suggestions about `input`, or `None` when nothing may be sent.
+/// `keyword query` input asks that keyword's engine about the query alone, and only the
+/// query is checked, since only it is sent; it never falls back to `default`, so an
+/// engine without a suggestion URL gets nothing. Other input asks `default` about the
+/// whole input.
+pub fn request<'a>(
+    input: &'a str,
+    private: bool,
+    default: Engine<'a>,
+    custom: &'a [CustomEngine],
+) -> Option<Request<'a>> {
+    let (engine, query) =
+        search::by_keyword(input, custom).unwrap_or_else(|| (default, input.trim()));
+    check(query, private).ok()?;
+    let template = Template::parse(engine.suggest_url?).ok()?;
+    Some(Request {
+        url: template.expand(query),
+        query,
+        search_url: engine.search_url,
+    })
 }
 
 /// Reads an OpenSearch suggestions answer: a JSON array whose first element is a string
@@ -346,6 +378,51 @@ mod tests {
         ] {
             assert_eq!(check(input, false), Ok(()), "{input:?}");
         }
+    }
+
+    fn wiki(keyword: &str, suggest_url: Option<&str>) -> CustomEngine {
+        CustomEngine {
+            id: 1,
+            name: "Wiki".to_string(),
+            search_url: "https://wiki.example/w?q=%s".to_string(),
+            suggest_url: suggest_url.map(str::to_string),
+            keyword: Some(keyword.to_string()),
+        }
+    }
+
+    #[test]
+    fn keyword_input_asks_that_engine_about_the_query_only() {
+        let ddg = search::builtin(crate::omnibox::SearchEngine::DuckDuckGo);
+        let custom = [wiki("@wiki", Some("https://wiki.example/s?q=%s"))];
+        // The keyword itself would fail the checks (`@`); only the query is sent.
+        assert_eq!(
+            request("@wiki rust lang", false, ddg, &custom),
+            Some(Request {
+                url: "https://wiki.example/s?q=rust+lang".to_string(),
+                query: "rust lang",
+                search_url: "https://wiki.example/w?q=%s",
+            })
+        );
+        assert_eq!(request("@wiki example.org", false, ddg, &custom), None);
+        assert_eq!(request("@wiki rust", true, ddg, &custom), None);
+        // An engine without a suggestion URL gets nothing, and the default is not asked.
+        let silent = [wiki("w", None)];
+        assert_eq!(request("w rust", false, ddg, &silent), None);
+    }
+
+    #[test]
+    fn other_input_asks_the_default_engine_about_all_of_it() {
+        let ddg = search::builtin(crate::omnibox::SearchEngine::DuckDuckGo);
+        let custom = [wiki("w", Some("https://wiki.example/s?q=%s"))];
+        let found = request("  x rust ", false, ddg, &custom).unwrap();
+        assert_eq!(found.url, "https://duckduckgo.com/ac/?q=x+rust&type=list");
+        assert_eq!(found.query, "x rust");
+        assert_eq!(found.search_url, "https://duckduckgo.com/?q=%s");
+        assert_eq!(request("x alice@example.org", false, ddg, &custom), None);
+        assert_eq!(request("w", false, ddg, &custom).unwrap().query, "w");
+        let mut no_suggestions = ddg;
+        no_suggestions.suggest_url = None;
+        assert_eq!(request("rust", false, no_suggestions, &custom), None);
     }
 
     #[test]

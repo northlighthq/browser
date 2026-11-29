@@ -53,10 +53,14 @@ Shipped behaviour (`suggest.rs`, `shell.rs`):
   a `name:value` prefix, a local path, a `name=value` pair, a word longer than 32
   characters or a 16-character mix of letters and digits, and not mostly digits (card,
   phone or account numbers). For `keyword query` input only the query goes, to that
-  keyword's engine, and it must pass the checks on its own.
+  keyword's engine and never to the default one, so only the query is checked.
 - Requests are debounced (200 ms), superseded requests are cancelled, and a request
   still unanswered after 2.5 s is given up. Only https templates are accepted; the
   request follows no redirects, uses no cache and sends a fixed `Accept` header.
+  Chromium's `User-Agent` and `Accept-Language` are left as the tabs send them: a
+  User-Agent of its own would single these requests out, the engine needs the language
+  to suggest in it, and the search that follows sends both from the same address
+  anyway, so fixed values would hide little.
 - Answers larger than 64 KiB are cancelled as they arrive. The body must be UTF-8 JSON
   shaped `[string, [string...]]`; anything else is rejected. Suggestions lose control
   and invisible formatting characters, are deduplicated, capped at four and 100

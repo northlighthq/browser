@@ -2228,36 +2228,28 @@ fn active_tab_is_private(_s: &Shell) -> bool {
 }
 
 /// Supersedes any remote suggestion request and, when remote suggestions are on and
-/// `input` may be sent (`suggest::check`), schedules a request for it after the
-/// debounce delay. Typing `keyword query` asks that engine about the query only.
+/// `input` may be sent (`suggest::request`), schedules a request for it after the
+/// debounce delay.
 fn ask_for_suggestions(input: &str) {
     let (superseded, scheduled) = with_shell(|s| {
         s.suggest_generation += 1;
         let superseded = s.suggest_pending.take().and_then(|p| p.request);
+        if !s.remote_suggestions {
+            return (superseded, None);
+        }
         let private = active_tab_is_private(s);
-        if !s.remote_suggestions || suggest::check(input, private).is_err() {
-            return (superseded, None);
-        }
-        let (engine, query) = search::by_keyword(input, &s.custom_engines)
-            .unwrap_or_else(|| (default_engine(s), input.trim()));
-        // The query alone must pass too: `w example.org` sends nothing.
-        if suggest::check(query, private).is_err() {
-            return (superseded, None);
-        }
-        let Some(url) = engine
-            .suggest_url
-            .and_then(|t| Template::parse(t).ok())
-            .map(|t| t.expand(query))
+        let Some(ask) = suggest::request(input, private, default_engine(s), &s.custom_engines)
         else {
             return (superseded, None);
         };
-        s.suggest_pending = Some(PendingSuggest {
+        let pending = PendingSuggest {
             generation: s.suggest_generation,
-            url,
-            query: query.to_string(),
-            search_url: engine.search_url.to_string(),
+            url: ask.url,
+            query: ask.query.to_string(),
+            search_url: ask.search_url.to_string(),
             request: None,
-        });
+        };
+        s.suggest_pending = Some(pending);
         (superseded, Some(s.suggest_generation))
     });
     // Cancelled outside the borrow: cancelling completes the request at once.
