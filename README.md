@@ -51,14 +51,19 @@ history UI or settings; Linux only.
 - Rust, installed through [rustup](https://rustup.rs); the toolchain version is pinned in
   `rust-toolchain.toml`.
 - About 2 GB of free disk space for the CEF binaries downloaded by the first build.
-- Node.js 22 or newer, only for the end-to-end test.
+- Node.js 22.12 or newer, to build the UI and run the end-to-end tests.
 
 ## Build and run
 
 ```sh
+npm --prefix crates/app/ui ci
+npm --prefix crates/app/ui run build
 cargo build
 cargo run -p app -- https://example.org
 ```
+
+The UI is written in TypeScript with SolidJS and built by Vite into a single HTML file
+that the binary embeds; rebuild it after changing anything under `crates/app/ui/`.
 
 The first build downloads the CEF distribution (about 340 MB). The browser stores its
 profile in `$XDG_DATA_HOME/northlight-browser` (default `~/.local/share/northlight-browser`).

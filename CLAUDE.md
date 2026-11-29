@@ -12,7 +12,8 @@ Reply to the user in the user's language. Everything that goes into the reposito
   with many open tabs, and resistance to automated infostealers.
 - Engine: Chromium through CEF, using the `cef` crate (tauri-apps/cef-rs), pinned exactly in
   the workspace `Cargo.toml`. No Chrome or Google UI: the window is built with CEF Views, the
-  browser UI is our own HTML page (`crates/app/ui/index.html`) in one browser view, and each
+  browser UI is our own page (SolidJS and TypeScript in `crates/app/ui/`, built into one HTML
+  file) in one browser view, and each
   tab is another browser view. All views use CEF's Alloy style (minimal runtime, none of
   Chrome's UI).
 - One executable runs the browser process and every CEF subprocess (renderer, GPU,
@@ -41,7 +42,10 @@ crates/app/           binary `browser` (package `app`)
   src/profile.rs      XDG profile location (pure, tested)
   src/scope.rs        own systemd scope, one cgroup per renderer (Linux)
   src/argv.rs         original argv handed to CEF, so process titles name each process
-  ui/index.html       the browser UI, embedded at build time
+  build.rs            refuses a missing or stale UI build
+  ui/                 the browser UI: SolidJS + TypeScript (TSX), built by Vite into
+                      ui/dist/index.html, which is embedded at build time
+  ui/src/bindings/    TypeScript types generated from the Rust types by `cargo test`
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools
 docs/adr/             architecture decision records, NNNN-title.md
 docs/security/        threat model and the register of public security claims
@@ -61,6 +65,8 @@ not exist yet are created by the first change that needs them.
 The toolchain is selected automatically from `rust-toolchain.toml`.
 
 ```sh
+npm --prefix crates/app/ui ci                 # UI dependencies (once, and after lockfile changes)
+npm --prefix crates/app/ui run build          # type-check and build the UI page (before cargo)
 cargo build                                   # debug build of the whole workspace
 cargo test                                    # all unit and integration tests
 cargo fmt --all -- --check                    # formatting
@@ -463,6 +469,15 @@ let a human decide (for example a separate `style:` commit).
   `mmap` threshold in `main` and trims the heaps on a timer. Never start a thread
   before `execute_process` returns in a zygote: it must stay single-threaded to fork
   renderers; renderers start their trimming thread in `on_web_kit_initialized`.
+- **UI page:** `cargo build` fails until `npm --prefix crates/app/ui run build` has run
+  on the current sources: `build.rs` compares a fingerprint of `ui/` with the one Vite
+  wrote into `ui/dist/inputs.hash`. The commands and the state the UI exchanges with the
+  browser are Rust types (`commands::Command`, `shell::UiState`); `cargo test` regenerates
+  their TypeScript in `ui/src/bindings/`, which is committed, so changing them makes the UI
+  fail to type-check until it is adapted. The page's scripts and styles are inlined and
+  allowed by hash in its Content-Security-Policy; never add `'unsafe-inline'`, inline
+  `style` attributes or remote resources. npm packages never run install scripts
+  (`ui/.npmrc`), versions are exact and locked, and runtime dependencies stay minimal.
 - **Link order:** libcef replaces `close()` and looks up libc's with
   `dlsym(RTLD_NEXT)`, so `libcef.so` must precede `libc.so.6` in the binary's `NEEDED`
   list (`readelf -d target/debug/browser | grep NEEDED`). The `#[link(name = "cef")]`

@@ -62,6 +62,10 @@ All notable changes to this project are documented in this file. The format is b
 - Process listings (`ps`, `top`) show each browser process's type, as in Chrome.
 - Memory measurement uses less CPU: inside its own scope the browser lists its processes
   from its cgroups and skips walking their page tables while its memory does not change.
+- The browser UI is written in TypeScript with SolidJS and built into one self-contained
+  HTML page. Only the parts of the bar that change are updated, instead of rebuilding
+  every tab on each state change. The commands and state it exchanges with the browser
+  are typed from the Rust definitions.
 
 ### Fixed
 
@@ -73,6 +77,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- The UI page's Content-Security-Policy allows only its own inlined script and styles,
+  by hash, instead of any inline code.
 - The Chromium sandbox is always on; `--no-sandbox` and `--single-process` are refused.
 - Remote debugging is disabled. Switches that open debugging channels, load extensions,
   weaken site isolation or TLS are refused unless the browser runs on a throwaway profile

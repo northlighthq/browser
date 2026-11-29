@@ -32,6 +32,11 @@ unsafe extern "C" {}
 
 const DEFAULT_START_URL: &str = "about:blank";
 
+/// Where `cargo test` writes the UI page's TypeScript types, relative to `bindings/` in
+/// this crate.
+#[cfg(test)]
+const UI_BINDINGS: &str = "../ui/src/bindings/";
+
 fn main() -> ExitCode {
     // Before anything allocates much, in every process type (see `heap`).
     heap::configure();

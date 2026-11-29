@@ -1,0 +1,40 @@
+// The UI page's only channel to the browser: CEF's message router (`cefQuery`), which
+// the browser injects into this page and never into web content.
+
+import type { Command } from "./bindings/Command";
+import type { UiState } from "./bindings/UiState";
+
+/** Messages the browser pushes through the subscription. */
+export type UiMessage = UiState | { type: "focus-address-bar" };
+
+interface QueryOptions {
+  request: string;
+  persistent?: boolean;
+  onSuccess: (response: string) => void;
+  onFailure: (code: number, message: string) => void;
+}
+
+declare global {
+  interface Window {
+    cefQuery(options: QueryOptions): number;
+  }
+}
+
+export function send(command: Command): void {
+  window.cefQuery({
+    request: JSON.stringify(command),
+    onSuccess: () => {},
+    onFailure: (code, message) => console.error(`command failed (${code}): ${message}`),
+  });
+}
+
+/** Receives every message the browser pushes, starting with the current state. */
+export function subscribe(onMessage: (message: UiMessage) => void): void {
+  const command: Command = { cmd: "subscribe" };
+  window.cefQuery({
+    request: JSON.stringify(command),
+    persistent: true,
+    onSuccess: (response) => onMessage(JSON.parse(response) as UiMessage),
+    onFailure: (code, message) => console.error(`subscription failed (${code}): ${message}`),
+  });
+}

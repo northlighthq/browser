@@ -39,7 +39,7 @@ const WINDOW_SIZE: Size = Size {
     height: 800,
 };
 const NEW_TAB_URL: &str = "about:blank";
-const UI_HTML: &str = include_str!("../ui/index.html");
+const UI_HTML: &str = include_str!("../ui/dist/index.html");
 
 /// Key in the browser's `extra_info` that marks the UI browser for the renderer process.
 const UI_BROWSER_KEY: &str = "browser_ui";
@@ -131,9 +131,11 @@ impl TabEntry {
 
 /// State pushed to the UI page as JSON.
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(rename_all = "camelCase")]
 struct UiState<'a> {
     #[serde(rename = "type")]
+    #[cfg_attr(test, ts(type = "\"state\""))]
     kind: &'static str,
     tabs: Vec<UiTab<'a>>,
     active: Option<TabId>,
@@ -144,6 +146,7 @@ struct UiState<'a> {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 struct UiTab<'a> {
     id: TabId,
     title: &'a str,

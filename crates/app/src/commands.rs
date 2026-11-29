@@ -4,6 +4,7 @@ use crate::tabs::TabId;
 use serde::Deserialize;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum Command {
     /// Persistent query: the UI receives every state change through it.
