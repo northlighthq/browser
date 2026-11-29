@@ -74,6 +74,10 @@ All notable changes to this project are documented in this file. The format is b
 - Tab groups: a tab's context menu puts it in a new group; groups have a name and a
   colour, collapse to their header and are dissolved or closed as a whole. Tabs join a
   group by dropping them on its header or among its tabs.
+- Tab groups move as a whole: drag a group's header to put it, with all its tabs,
+  elsewhere in the list (between ungrouped tabs or other groups, never inside one) or
+  drop it on a workspace to move it there, collapsed or not; resting on a workspace
+  shows its list to drop the group at an exact place.
 - Workspaces can be deleted (closing their tabs, after a confirmation), reordered by
   dragging and given an icon and a colour; their names, icons and colours are kept
   between sessions (their tabs are not).

@@ -1695,8 +1695,14 @@ body.compact .switch-label {
   animation: badge-in 180ms var(--spring);
 }
 
-.group-header.drag-over {
+/* Tabs dropped on a header join its group; a dragged group only passes it. */
+body[data-drag="tab"] .group-header.drag-over {
   background: var(--fill-active);
+}
+
+/* A dragged group's image counts its tabs in the drag badge instead. */
+.drag-image .group-count {
+  display: none;
 }
 
 /* A grouped tab is indented behind a line in its group's colour. */

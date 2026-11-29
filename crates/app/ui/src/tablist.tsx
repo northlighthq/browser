@@ -3,7 +3,8 @@
 //
 // Tabs are moved by dragging (see interact.ts). Shift+click selects several tabs, in
 // order, and dragging one of them takes them all; during a drag, Shift over another tab
-// adds it. While tabs are dragged over the list, rows slide apart where they would land.
+// adds it. A group is dragged by its header and moves with all its tabs. While tabs or a
+// group are dragged over the list, rows slide apart where they would land.
 
 import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import { shownAddress } from "./address";
@@ -31,14 +32,22 @@ createEffect(() => {
   if (!drag()) setPeek(null);
 });
 
+/** The tabs `payload` carries: the dragged tabs, or every tab of the dragged group. */
+const carried = (payload: Payload) => {
+  if (payload.kind === "tab") return payload.ids;
+  if (payload.kind === "group") return ui.tabs.filter((t) => t.group === payload.id).map((t) => t.id);
+  return [];
+};
+
 /**
  * Tabs of the workspace the sidebar lists, in list order (pinned first), plus the tabs
- * being dragged: they travel with the drag into a peeked workspace. Their rows must also
- * stay in the document, as Chromium ends a drag whose source node is removed.
+ * being dragged: they travel with the drag into a peeked workspace. Their rows (and a
+ * dragged group's header) must also stay in the document, as Chromium ends a drag whose
+ * source node is removed.
  */
 export const shownTabs = () => {
   const d = drag();
-  const travelling = d?.payload.kind === "tab" ? d.payload.ids : [];
+  const travelling = d ? carried(d.payload) : [];
   return ui.tabs.filter((t) => t.workspace === viewedWorkspace() || travelling.includes(t.id));
 };
 export const pinnedTabs = () => shownTabs().filter((t) => t.pinned);
@@ -73,10 +82,31 @@ function dragged(id: number): Payload {
   return { kind: "tab", ids: s.includes(id) ? s : [id] };
 }
 
+/** Web addresses of the tabs a drag carries, handed to other applications. */
+const urlsOf = (p: Payload) =>
+  carried(p)
+    .map((t) => tabById(t)?.url ?? "")
+    .filter((u) => /^(https?|file):/.test(u));
+
+/** The rows (and tiles) of the tabs a drag carries. */
+const carriedRows = (p: Payload) =>
+  carried(p)
+    .map((t) => document.querySelector<HTMLElement>(`[data-id="${t}"]`))
+    .filter((x): x is HTMLElement => !!x);
+
 const tabSource = (id: number) => ({
   payload: () => dragged(id),
-  urls: (p: Payload) => (p.kind === "tab" ? p.ids.map((t) => tabById(t)?.url ?? "").filter((u) => /^(https?|file):/.test(u)) : []),
+  urls: urlsOf,
   extra: (p: Payload) => (p.kind === "tab" ? p.ids.length - 1 : 0),
+  lifted: carriedRows,
+});
+
+/** A group dragged by its header takes its header and all its tabs; the image counts them. */
+const groupSource = (id: number) => ({
+  payload: (): Payload => ({ kind: "group", id }),
+  urls: urlsOf,
+  extra: (p: Payload) => carried(p).length,
+  lifted: (p: Payload) => [...document.querySelectorAll<HTMLElement>(`.tabs > [data-group="${id}"]`), ...carriedRows(p)],
 });
 
 // Shift over a tab during a drag adds it (see interact.ts).
@@ -128,14 +158,17 @@ function nextTab(id: number): number | null {
 }
 
 /**
- * The landing place for dragged tabs with the pointer at height `clientY`.
+ * The landing place for what `payload` carries with the pointer at height `clientY`.
  *
  * It is found from where the rows are in the layout (`offsetTop`, which ignores
  * transforms), not from the element under the pointer: rows slide to make room, and a
  * row sliding away from the pointer would change the place, slide back and so on, so
  * the rows would flicker. The lifted rows (folded to no height) are skipped.
+ *
+ * A group lands only between blocks, so another group counts as one block: the pointer
+ * in its upper half lands before it, in its lower half after it.
  */
-function slotFromY(clientY: number): Slot {
+function slotFromY(clientY: number, payload: Payload): Slot {
   const end: Slot = { index: items().length, before: null, group: null };
   const list = document.querySelector<HTMLElement>(".list");
   const container = list?.querySelector<HTMLElement>(".tabs");
@@ -151,6 +184,15 @@ function slotFromY(clientY: number): Slot {
     if (!item || !el || el.classList.contains("drag-source")) continue;
     const top = el.offsetTop;
     const mid = top + el.offsetHeight / 2;
+    if (payload.kind === "group") {
+      let last = k;
+      while (isGroup(item) && last + 1 < rows.length && (rows[last + 1] as UiTab).group === item.id) last++;
+      const bottom = (els[last]?.offsetTop ?? top) + (els[last]?.offsetHeight ?? 0);
+      const before = isGroup(item) ? (membersOf(item.id)[0]?.id ?? null) : item.id;
+      if (y < (top + bottom) / 2) return { index: k, before, group: null };
+      k = last;
+      continue;
+    }
     if (isGroup(item)) {
       const first = membersOf(item.id)[0]?.id ?? null;
       // Upper half of a header: just above the group. Lower half: its first tab.
@@ -179,20 +221,47 @@ export function moveTabs(ids: number[], place: { before: number | null; group: n
 }
 
 /**
- * Whether the row `item` slides down to open the gap where the dragged tabs would land.
- * The dragged rows themselves fold away while they are lifted (styles.css), so the gap
- * is the only space they take.
+ * Moves group `id` with all its tabs to just before tab `before` (`null`: the end) in
+ * `workspace` (by default the one listed). A drop in a peeked workspace then switches
+ * to it.
+ */
+export function moveGroup(id: number, before: number | null, workspace = viewedWorkspace()) {
+  // The group cannot be its own landmark: land before the first tab after it.
+  while (before !== null && tabById(before)?.group === id) before = nextTab(before);
+  send({ cmd: "move_group", id, before, workspace });
+  if (peek() === workspace && workspace !== ui.activeWorkspace) send({ cmd: "switch_workspace", id: workspace, focus: true });
+}
+
+/** Whether the row `item` is lifted out of the list by a drag carrying `payload`. */
+function liftedBy(payload: Payload, item: Item): boolean {
+  if (payload.kind === "tab") return !isGroup(item) && payload.ids.includes(item.id);
+  if (payload.kind === "group") return isGroup(item) ? item.id === payload.id : item.group === payload.id;
+  return false;
+}
+
+/**
+ * Whether the row `item` slides down to open the gap where the dragged tabs or group
+ * would land. The dragged rows themselves fold away while they are lifted (styles.css),
+ * so the gap is the only space they take.
  */
 function shiftOf(item: Item): "up" | "down" | null {
   const d = drag();
   const s = slot();
-  if (!d || d.payload.kind !== "tab" || !s) return null;
+  if (!d || d.payload.kind === "workspace" || !s) return null;
   const k = items().indexOf(item);
-  if (k < 0 || (!isGroup(item) && d.payload.ids.includes(item.id))) return null;
+  if (k < 0 || liftedBy(d.payload, item)) return null;
   return k >= s.index ? "down" : null;
 }
 
+/** Drops a drag carrying tabs or a group at height `y` of the list. */
+function dropInList(p: Payload, y: number) {
+  const place = slotFromY(y, p);
+  if (p.kind === "tab") moveTabs(p.ids, place);
+  else if (p.kind === "group") moveGroup(p.id, place.before);
+}
+
 const acceptsTabs = (p: Payload) => p.kind === "tab";
+const acceptsRows = (p: Payload) => p.kind === "tab" || p.kind === "group";
 const unpinnedIn = (p: Payload) => (p.kind === "tab" ? p.ids.filter((id) => !tabById(id)?.pinned) : []);
 
 // ------------------------------------------------------------------ smooth layout changes
@@ -519,17 +588,20 @@ function GroupHeader(props: { group: Group }) {
   let name!: HTMLSpanElement;
   return (
     <div
-      ref={(el) =>
+      ref={(el) => {
+        draggable(el, groupSource(props.group.id));
         target(el, {
-          accepts: acceptsTabs,
-          over: (_p, _x, y) => setSlot(slotFromY(y)),
+          accepts: acceptsRows,
+          over: (p, _x, y) => setSlot(slotFromY(y, p)),
+          // Only tabs open a collapsed group: a group never lands inside another.
           dwell: {
             ms: EXPAND_DWELL_MS,
-            run: () => props.group.collapsed && toggle(),
+            run: (p) => p.kind === "tab" && props.group.collapsed && toggle(),
           },
-          drop: (p, _x, y) => p.kind === "tab" && moveTabs(p.ids, slotFromY(y)),
-        })
-      }
+          drop: (p, _x, y) => dropInList(p, y),
+        });
+      }}
+      draggable="true"
       class="row group-header"
       classList={{
         collapsed: props.group.collapsed,
@@ -540,7 +612,7 @@ function GroupHeader(props: { group: Group }) {
       data-group={props.group.id}
       role="button"
       aria-expanded={!props.group.collapsed}
-      title={`${props.group.name}: ${count()} tab${count() === 1 ? "" : "s"}\nClick to ${props.group.collapsed ? "expand" : "collapse"}, double-click to rename`}
+      title={`${props.group.name}: ${count()} tab${count() === 1 ? "" : "s"}\nClick to ${props.group.collapsed ? "expand" : "collapse"}, double-click to rename, drag to move`}
       onClick={toggle}
       onDblClick={(e) => {
         e.stopPropagation();
@@ -565,15 +637,15 @@ function GroupHeader(props: { group: Group }) {
   );
 }
 
-/** The rows of the list; dropping on empty space below them puts tabs at the end. */
+/** The rows of the list; dropping on empty space below them puts tabs or a group at the end. */
 export function TabRows() {
   return (
     <div
       ref={(el) =>
         target(el, {
-          accepts: acceptsTabs,
-          over: (_p, _x, y) => setSlot(slotFromY(y)),
-          drop: (p, _x, y) => p.kind === "tab" && moveTabs(p.ids, slotFromY(y)),
+          accepts: acceptsRows,
+          over: (p, _x, y) => setSlot(slotFromY(y, p)),
+          drop: (p, _x, y) => dropInList(p, y),
         })
       }
       class="tabs"

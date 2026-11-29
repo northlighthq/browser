@@ -700,6 +700,79 @@ try {
     await waitFor("ungrouped", async () => { const x = await uiState(); return x.groups.length === 0 && x.tabs.every((t) => t.group === null); });
   });
 
+  // Makes a group of the last two unpinned tabs of the workspace on screen (opening tabs
+  // until it has `count`) and returns the group with the workspace's tab ids before it.
+  const groupOfLastTwo = async (count) => {
+    let st = await uiState();
+    for (let n = shownIn(st, st.activeWorkspace).length; n < count; n++) await command({ cmd: "open_tab", url: `${origin}/two.html` });
+    st = await waitFor(`${count} tabs`, async () => { const x = await uiState(); return shownIn(x, x.activeWorkspace).length >= count ? x : null; });
+    const ids = shownIn(st, st.activeWorkspace).map((t) => t.id);
+    const [x, y] = ids.slice(-2);
+    await command({ cmd: "new_group", tab: x });
+    const g = await waitFor("group", async () => (await uiState()).tabs.find((t) => t.id === x)?.group);
+    await command({ cmd: "move_tab", id: y, before: null, workspace: null, group: g });
+    await waitFor("two tabs in the group", async () => (await uiState()).tabs.filter((t) => t.group === g).length === 2);
+    await waitFor("header drawn", () => ui.eval(`!!document.querySelector('.group-header[data-group="${g}"]')`));
+    return { g, ids };
+  };
+  const shownOrder = async () => { const x = await uiState(); return shownIn(x, x.activeWorkspace).map((t) => t.id).join(","); };
+
+  await check("a group is dragged by its header and lands whole between ungrouped tabs", async () => {
+    const { g, ids } = await groupOfLastTwo(4);
+    const [t0, t1, x, y] = ids.slice(-4);
+    const rest = ids.slice(0, -4);
+    const header = () => rectOf(`.group-header[data-group="${g}"]`);
+    // The upper half of a tab's row where the layout puts it once the drag has folded
+    // the group's rows, without the transform of a row making room.
+    const upperHalf = (id) => () => ui.eval(`(() => { const e = document.querySelector('.tab[data-id="${id}"]');
+      const r = e.getBoundingClientRect(); const dy = new DOMMatrix(getComputedStyle(e).transform).m42;
+      return { x: r.x + r.width / 2, y: r.y - dy + r.height * 0.25 }; })()`);
+    const drag = async (to) => { const from = await header(); await nativeDrag(from, upperHalf(to), { via: [{ ...from, rest: 300 }] }); };
+    // To the start of these four: above the first tab.
+    await drag(t0);
+    let want = [...rest, x, y, t0, t1].join(",");
+    await waitFor(`order ${want}`, async () => (await shownOrder()) === want);
+    // The moved rows glide to their new places (captureRows).
+    await waitFor("rows glide", () => ui.eval(`document.getAnimations().some((a) => a.id === "glide")`), 2000);
+    // Between two ungrouped tabs.
+    await sleep(400);
+    await drag(t1);
+    want = [...rest, t0, x, y, t1].join(",");
+    await waitFor(`order ${want}`, async () => (await shownOrder()) === want);
+    const st = await uiState();
+    if (st.tabs.find((t) => t.id === x)?.group !== g || st.tabs.find((t) => t.id === y)?.group !== g) throw new Error("the group lost a tab");
+    if (st.groups.find((gr) => gr.id === g)?.collapsed) throw new Error("dragging the header toggled the group");
+    await command({ cmd: "ungroup", id: g });
+    await waitFor("ungrouped", async () => !(await uiState()).groups.some((gr) => gr.id === g));
+  });
+
+  await check("rows hold still while a dragged group rests over them", async () => {
+    const { g, ids } = await groupOfLastTwo(4);
+    const first = await rectOf(`.tab[data-id="${ids.at(-4)}"]`);
+    const from = await rectOf(`.group-header[data-group="${g}"]`);
+    await ui.send("Input.setInterceptDrags", { enabled: true });
+    const intercepted = ui.once("Input.dragIntercepted");
+    await mouse("mousePressed", from.x, from.y);
+    for (let i = 1; i <= 4; i++) await mouse("mouseMoved", from.x, from.y + i * 3);
+    const { data } = await Promise.race([intercepted, sleep(3000).then(() => { throw new Error("no drag started"); })]);
+    const point = { x: first.x, y: first.y + first.h * 0.25 };
+    const seen = [];
+    await ui.send("Input.dispatchDragEvent", { type: "dragEnter", x: from.x, y: from.y, data });
+    for (let i = 0; i < 6; i++) {
+      await ui.send("Input.dispatchDragEvent", { type: "dragOver", x: point.x, y: point.y, data });
+      await sleep(60);
+      seen.push(await ui.eval(`[...document.querySelectorAll(".tabs > .row.shift-down")].map((e) => e.dataset.id ?? e.dataset.group).join()`));
+    }
+    const lifted = await ui.eval(`[...document.querySelectorAll(".tabs > .row.drag-source")].length`);
+    await ui.send("Input.dispatchDragEvent", { type: "dragCancel", x: point.x, y: point.y, data });
+    await mouse("mouseReleased", point.x, point.y);
+    await ui.send("Input.setInterceptDrags", { enabled: false });
+    await command({ cmd: "ungroup", id: g });
+    await waitFor("ungrouped", async () => !(await uiState()).groups.some((gr) => gr.id === g));
+    if (lifted !== 3) throw new Error(`expected the header and both tabs lifted, got ${lifted} rows`);
+    if (new Set(seen).size !== 1 || seen[0] === "") throw new Error(`rows moved between events: ${JSON.stringify(seen)}`);
+  });
+
   let reading;
   await check("workspaces can be created, restyled, renamed and reordered, and are kept on disk", async () => {
     const before = await uiState();
@@ -743,6 +816,24 @@ try {
     await waitFor("landed in the list, and the workspace opened", async () => {
       const x = await uiState();
       return x.tabs.find((t) => t.id === second.id)?.workspace === reading.id && x.activeWorkspace === reading.id;
+    });
+  });
+
+  await check("a dragged group moves with its tabs to the workspace it is dropped on", async () => {
+    if (!reading) throw new Error("needs the workspace from the previous checks");
+    const main = (await uiState()).workspaces.find((w) => w.id !== reading.id);
+    await command({ cmd: "switch_workspace", id: main.id, focus: true });
+    await waitFor("main shown", async () => (await uiState()).activeWorkspace === main.id);
+    const { g } = await groupOfLastTwo(3);
+    await command({ cmd: "set_group_collapsed", id: g, collapsed: true });
+    await waitFor("collapsed", async () => (await uiState()).groups.find((x) => x.id === g)?.collapsed === true);
+    await nativeDrag(await rectOf(`.group-header[data-group="${g}"]`), await rectOf(`.switch[aria-label="Reading"]`));
+    await waitFor("group and tabs in Reading, Main still shown, still collapsed", async () => {
+      const x = await uiState();
+      const group = x.groups.find((gr) => gr.id === g);
+      const members = x.tabs.filter((t) => t.group === g);
+      return group?.workspace === reading.id && group.collapsed && members.length === 2
+        && members.every((t) => t.workspace === reading.id) && x.activeWorkspace === main.id;
     });
   });
 

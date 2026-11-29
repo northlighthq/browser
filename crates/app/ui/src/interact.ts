@@ -19,7 +19,7 @@
 
 import { createSignal } from "solid-js";
 
-export type Payload = { kind: "tab"; ids: number[] } | { kind: "workspace"; id: number };
+export type Payload = { kind: "tab"; ids: number[] } | { kind: "group"; id: number } | { kind: "workspace"; id: number };
 
 export interface Target {
   accepts(payload: Payload): boolean;
@@ -39,6 +39,12 @@ export interface Drag {
 
 /** Media type of the browser's own tab drags, for drops between its windows. */
 export const TAB_MIME = "application/x-northlight-tabs";
+/** Media types of the browser's own drags, by payload kind. */
+const MIME: Record<Payload["kind"], string> = {
+  tab: TAB_MIME,
+  group: "application/x-northlight-group",
+  workspace: "application/x-northlight-workspace",
+};
 
 const [current, setCurrent] = createSignal<Drag | null>(null);
 /** The drag in progress inside this window, or `null`. */
@@ -101,6 +107,7 @@ function finish() {
   sources = [];
   document.querySelectorAll(".drag-source").forEach((el) => el.classList.remove("drag-source"));
   document.body.classList.remove("dragging");
+  delete document.body.dataset.drag;
   setCurrent(null);
 }
 
@@ -154,6 +161,8 @@ export interface DragSource {
   urls?(payload: Payload): string[];
   /** How many items the drag carries beyond the one grabbed (shown as "+N"). */
   extra?(payload: Payload): number;
+  /** The elements the drag takes along (marked `drag-source`); by default the grabbed one. */
+  lifted?(payload: Payload): HTMLElement[];
 }
 
 /**
@@ -170,7 +179,7 @@ export function draggable(el: HTMLElement, source: DragSource) {
       dt.setData("text/uri-list", urls.join("\r\n"));
       dt.setData("text/plain", urls.join("\n"));
     }
-    dt.setData(payload.kind === "tab" ? TAB_MIME : "application/x-northlight-workspace", JSON.stringify(payload));
+    dt.setData(MIME[payload.kind], JSON.stringify(payload));
     dt.effectAllowed = "copyMove";
     // The drag image is a copy of the grabbed element itself, held where it was grabbed,
     // so what moves under the pointer is the tab (or workspace), not a label. Several
@@ -193,11 +202,11 @@ export function draggable(el: HTMLElement, source: DragSource) {
     dt.setDragImage(image, e.clientX - rect.left, e.clientY - rect.top);
     setTimeout(() => image.remove(), 0);
     shiftWasDown = e.shiftKey;
-    sources = payload.kind === "tab"
-      ? payload.ids.map((id) => document.querySelector<HTMLElement>(`[data-id="${id}"]`)).filter((x): x is HTMLElement => !!x)
-      : [el];
+    sources = source.lifted?.(payload) ?? [el];
     for (const s of sources) s.classList.add("drag-source");
     document.body.classList.add("dragging");
+    // What is dragged, for styles that differ by kind (`body[data-drag="tab"]`).
+    document.body.dataset.drag = payload.kind;
     setCurrent({ payload, over: null });
   });
 }
