@@ -1,0 +1,433 @@
+# CLAUDE.md
+
+Guidelines for AI coding agents working in this repository. Humans are welcome to read
+them too; they describe how the project is built, tested and documented.
+
+Reply to the user in the user's language. Everything that goes into the repository
+(code, identifiers, comments, logs, error messages, docs, commits) is in English.
+
+## Project overview
+
+- Open-source, Linux-first desktop web browser with two goals: very low resident memory
+  with many open tabs, and resistance to automated infostealers.
+- Engine: Chromium through CEF, using the `cef` crate (tauri-apps/cef-rs), pinned exactly in
+  the workspace `Cargo.toml`. No Chrome or Google UI: the window is built with CEF Views, the
+  browser UI is our own HTML page (`crates/app/ui/index.html`) in one browser view, and each
+  tab is another browser view. All views use CEF's Alloy style (minimal runtime, none of
+  Chrome's UI).
+- One executable runs the browser process and every CEF subprocess (renderer, GPU,
+  utility); the `--type=` switch tells them apart.
+- Memory strategy: freeze background tabs and reclaim their renderer memory through per-tab
+  cgroups (`memory.reclaim`) into zram/swap. Reclaimed memory is moved, not freed; claims are
+  about resident memory only.
+- Security strategy: never weaken Chromium's protections, harden startup, make stolen data
+  worthless and theft noisy. Defending against root/admin malware is out of scope.
+- Team: two developers, with most implementation done by agents under their review.
+
+## Repository map
+
+```
+Cargo.toml            workspace; exact pin for `cef`; shared dependency versions
+rust-toolchain.toml   pinned toolchain (1.99.1) with rustfmt and clippy
+crates/app/           binary `browser` (package `app`)
+  src/main.rs         entry point, browser-process preflight, CEF init and message loop
+  src/app.rs          CEF App shared by all processes; hands off to `shell`
+  src/shell.rs        window, UI view, tab views, CEF handlers, UI <-> Rust bridge
+  src/commands.rs     browser commands from the UI and keyboard shortcuts (pure, tested)
+  src/tabs.rs         tab order and selection (pure, tested)
+  src/omnibox.rs      address-bar input to URL (pure, tested)
+  src/error_page.rs   page shown for failed navigations (pure, tested)
+  src/guard.rs        startup hardening: switch and environment checks (pure, tested)
+  src/profile.rs      XDG profile location (pure, tested)
+  ui/index.html       the browser UI, embedded at build time
+tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools
+docs/adr/             architecture decision records, NNNN-title.md
+docs/security/        threat model and the register of public security claims
+results/              measurement runs: JSON plus a README per run
+tools/                benchmark harness, usage-logger WebExtension (TypeScript),
+                      replay simulator, Python model exploration
+```
+
+Planned crates, created only when a task needs them: `helper` (CEF subprocess logic),
+`memmgr` (cgroups, freeze, reclaim), `policy` and `predict` (pure logic, no I/O), `shield`
+(Brave `adblock` crate), `vault` (key broker, encrypted stores), `guard` (startup hardening,
+currently a module in `app`), `ipc` (shared message types). Directories listed above that do
+not exist yet are created by the first change that needs them.
+
+## Setup and commands
+
+The toolchain is selected automatically from `rust-toolchain.toml`.
+
+```sh
+cargo build                                   # debug build of the whole workspace
+cargo test                                    # all unit and integration tests
+cargo fmt --all -- --check                    # formatting
+cargo clippy --all-targets -- -D warnings     # lints, warnings are errors
+cargo test -p app guard::                     # one crate, filtered by test path
+node tools/e2e/smoke.mjs                      # end-to-end test (needs a display; Node >= 22)
+```
+
+The end-to-end test launches `target/debug/browser` on a throwaway profile with a DevTools
+port, serves fixture pages locally, drives the UI page and the tabs, and checks tab
+handling, navigation, popups, the error page, bridge isolation and clean exit. Run it after
+any change to `shell.rs`, `ui/` or startup code.
+
+Run the browser on a throwaway profile (never on your real profile while developing):
+
+```sh
+cargo run -p app -- --user-data-dir="$(mktemp -d /tmp/browser-dev-XXXX)" https://example.org
+LD_LIBRARY_PATH=target/debug ./target/debug/browser --user-data-dir=/tmp/browser-dev-1 https://example.org
+```
+
+- `cargo run` adds `target/debug` to the library search path. The build script sets no
+  rpath, so launching the binary directly needs `LD_LIBRARY_PATH` to find `libcef.so`.
+
+- The first positional argument is the start URL; without one the browser opens `about:blank`.
+- Without `--user-data-dir` the browser uses the real profile:
+  `$XDG_DATA_HOME/northlight-browser` (only if `XDG_DATA_HOME` is absolute), otherwise
+  `~/.local/share/northlight-browser`. `northlight-browser` is a working name. Tests and
+  automation must never touch the real profile.
+
+CEF binaries (from the `cef-dll-sys` build script):
+
+- The first build downloads the CEF "minimal" distribution (about 340 MB archive, about
+  1.6 GB extracted, plus a copy of the runtime files) into the build script's `OUT_DIR`
+  under `target/`. `cargo clean`, a new
+  worktree or a new profile (`--release`) downloads it again.
+- To reuse one download, export `CEF_PATH` to a directory outside the repo
+  (e.g. `~/.cache/cef`); the build script downloads into `$CEF_PATH/<cef-version>` if the
+  version is missing and checks the version of what it finds.
+- On Linux the build script copies the CEF runtime files (`libcef.so`, `*.pak`,
+  `icudtl.dat`, `v8_context_snapshot.bin`, SwiftShader/Vulkan libraries, `chrome-sandbox`,
+  `locales/`) next to the executable in `target/<profile>/`, and links `libcef` dynamically.
+  If you run the binary from elsewhere, keep those files next to it and make `libcef.so`
+  findable (library path or rpath), or CEF fails at startup.
+- `chrome-sandbox` is copied as an ordinary user-owned file, not setuid root. Whether the
+  sandbox then starts depends on unprivileged user namespaces being available on the machine.
+  If the sandbox fails to start, stop and report it; never work around it (see Security).
+
+### Before every commit
+
+1. `cargo fmt --all -- --check`
+2. `cargo clippy --all-targets -- -D warnings`
+3. `cargo test`
+4. For changes that affect startup, the UI or CEF behaviour: `node tools/e2e/smoke.mjs`
+   passes, and a manual launch on a throwaway profile looks right.
+5. Docs, ADR and `CHANGELOG.md` updated if behaviour, architecture or user-visible output changed.
+6. `git diff --staged` reviewed: no unrelated changes, no secrets, no AI references, no
+   local files (see Git).
+
+If a check fails on code you did not touch, do not fix it inside your change: report it and
+let a human decide (for example a separate `style:` commit).
+
+## Working rules
+
+**Before coding**
+- State your assumptions. If a request has several interpretations, list them instead of
+  picking one silently. If something is unclear and a wrong guess is costly, ask.
+- If there is a simpler approach or the request rests on a mistaken premise, say so before
+  implementing.
+- Read before writing: the affected code, its callers and the shared utilities. Reuse what
+  exists before creating anything new.
+
+**While coding**
+- Minimal code: nothing that was not requested, no single-use abstractions, no speculative
+  configurability, no new dependencies without justification (see Dependency policy).
+- Surgical changes: do not touch adjacent code, comments or formatting. Remove only what your
+  change made unused. Mention pre-existing dead code; do not delete it.
+- Respect existing conventions. If one looks harmful, say so instead of changing it. If two
+  patterns conflict, pick one, explain why, and do not mix them.
+- Fail visibly: no silenced errors, no default values, invented data or mocks that make
+  something look like it works. If a capability is missing (no swap, no cgroup delegation,
+  no presence-gated key), the browser says so in logs and UI and disables the feature.
+
+**Verification**
+- Turn every task into a verifiable goal. Bug: write a test that reproduces it, watch it
+  fail, then fix it.
+- Never weaken, delete, skip or `#[ignore]` a test to make it pass. If you believe a test is
+  wrong, say so and explain why.
+- Never claim success if something was skipped, could not be run or could not be verified.
+  Say exactly what was and was not checked.
+
+## Rust guidelines
+
+**Errors**
+- No `unwrap`, `expect` or `panic!` in production paths. The only exception is a documented
+  invariant, with a comment explaining why it cannot fail. Tests may use `unwrap`.
+- Return `Result` from fallible functions. Error types are small structs or enums
+  implementing `Display` (see `profile::NoHomeError`, `guard::Refusal`); adding `thiserror`
+  or `anyhow` is a dependency decision.
+- Error messages: lowercase, specific, include the failing value and the OS error, and say
+  what to do when that is useful: `cannot create profile directory {path}: {err}`.
+- Fatal errors in the browser process are printed to stderr with an `error:` prefix and the
+  process exits with a non-zero code. Warnings use a `warning:` prefix.
+- No silent fallbacks: never replace a failed lookup with a default without telling the user.
+
+**`unsafe`**
+- Only inside FFI wrappers (CEF, libc, kernel interfaces), kept as small as possible behind
+  a safe API.
+- Every `unsafe` block has a `// SAFETY:` comment stating the invariants that make it sound.
+- Prefer what the `cef` crate already wraps over raw `cef::sys` calls.
+
+**CEF threading**
+- CEF callbacks run on specific CEF threads. Browser creation and window work happen on the
+  UI thread (`currently_on(ThreadId::UI)`, see `on_context_initialized`); resource-request
+  callbacks such as `OnBeforeResourceLoad` run on the IO thread.
+- Never block the UI or IO thread: no file or network I/O, no waits, no locks held across
+  slow work. Post work to a worker thread and post results back with CEF tasks.
+- `memory.reclaim` writes block for a long time and run only on dedicated worker threads,
+  never on UI, IO or devtools-protocol threads.
+- Shared state between CEF threads uses atomics or `Mutex`es with short critical sections.
+
+**Testability**
+- Keep decision logic in small pure functions; keep I/O at the edges.
+- Inject environment, clock and filesystem access instead of reading them inside logic:
+  pass `impl Fn(&str) -> Option<String>` for environment lookups (see `profile::resolve`,
+  `guard::injection_env_vars`), a timestamp or clock parameter for time, paths or readers
+  for files.
+- `policy`, `predict` and `ipc` stay free of I/O so the replay simulator and production run
+  the same code.
+
+**Platform code**
+- Linux-specific code (cgroups, `prctl`, `/proc`, D-Bus) lives behind
+  `#[cfg(target_os = "linux")]`. Other platforms get an explicit error such as
+  `memory reclaim is not supported on {os}`, never a silent no-op.
+
+**Naming and structure**
+- Crate names are short lowercase single words. Modules are named after the concept
+  (`profile`, `guard`), not after patterns (`utils`, `manager`, `helpers`).
+- Functions describe what they return or do: `user_data_dir`, `check_switches`, `is_subprocess`.
+- Constants for fixed lists and names (`DANGEROUS_SWITCHES`, `APP_DIR_NAME`), with a comment
+  explaining why each entry is there.
+
+**Logging**
+- Until a logging crate is chosen in an ADR, use `eprintln!` with the `error:` and `warning:`
+  prefixes.
+- Never log secrets, keys, cookies, credentials, page contents or full URLs with query
+  strings.
+
+## Testing guidelines
+
+- **Unit tests** live next to the code in `#[cfg(test)] mod tests` and cover pure logic. They
+  use no network, no real profile, no real home directory and no real clock; inject what
+  they need.
+- **Integration tests** (`crates/<name>/tests/`) exercise real CEF, cgroups or the filesystem.
+  They use temporary directories and say clearly when the environment lacks what they need
+  (fail with a message, never pass silently).
+- **Benchmarks and measurements** are not tests. They run through the benchmark harness in
+  `tools/` and write to `results/` (see Measurements).
+- **Golden tests** compare against hand-written fixtures with known expected output (for
+  example a short event trace and the ticks and labels it must produce). Expected values are
+  computed by hand or from the specification, never by copying the code's current output.
+- A meaningful test fails if the business logic changes. Test behaviour and edge cases (last
+  occurrence wins, empty values, paths inside the protected directory), not that a mock was
+  called.
+- Iterate over the full list when a rule applies to a list (see
+  `refuses_every_dangerous_switch_on_real_profile`) so new entries are covered automatically.
+- Test names are sentences describing the behaviour: `empty_user_data_dir_means_real_profile`,
+  `fails_without_home`. No `test_` prefix.
+- Security-relevant code (switch parsing, path comparison, IPC decoding, manifest parsing)
+  gets tests for hostile input: odd casing, repeated switches, `--` separators, symlinks.
+
+## Documentation guidelines
+
+**Rustdoc**
+- Every module starts with `//!` docs that explain why the module exists and the main design
+  constraint, not only what it contains (see `guard.rs`).
+- Every public item has `///` docs: what it does, what it returns on failure, and any
+  invariant the caller must uphold (`ProfilePaths`: "CEF requires `cache` to be inside `root`").
+- Add examples where usage is not obvious; in pure crates write them as doc tests so
+  `cargo test` runs them.
+- Comments explain why, in self-contained terms: name the external behaviour or source
+  (a Chromium switch, a kernel version, a CEF limitation). No references to tasks, plans,
+  tickets or conversations.
+
+**README.md** (keep these sections current)
+- What the browser is and its current status; supported platforms and prerequisites (kernel,
+  cgroup v2, swap or zram); build and run commands; how to report security issues (points
+  to `SECURITY.md`); license.
+
+**ADRs** (`docs/adr/NNNN-title.md`, four-digit sequence, kebab-case title)
+- Write one for decisions that are expensive to reverse: a new crate or dependency with wide
+  reach, process model, engine or windowing changes, security architecture, storage formats,
+  platform scope, the license.
+- Template:
+
+  ```markdown
+  # NNNN. Title
+
+  Status: Proposed | Accepted | Superseded by NNNN | Deprecated
+  Date: YYYY-MM-DD
+
+  ## Context
+  The forces at play, facts with sources, measurements with links to results/.
+
+  ## Decision
+  What we do, stated in one or two sentences, then details.
+
+  ## Consequences
+  What becomes easier or harder, risks, and the observation that would make us revisit it.
+  ```
+
+- Accepted ADRs are not edited except for their status; a new ADR supersedes an old one.
+
+**docs/ layout**
+- `docs/adr/` decisions; `docs/security/threat-model.md` threat model;
+  `docs/security/claims.md` every public security claim mapped to the test that proves it;
+  other topic documents in kebab-case at the top of `docs/`.
+
+**CHANGELOG.md**
+- Keep a Changelog format with an `Unreleased` section and `Added`, `Changed`, `Deprecated`,
+  `Removed`, `Fixed`, `Security` headings. Add an entry for every user-visible change.
+  Entries describe effects for users, not implementation steps.
+
+**Style**
+- Professional, concise, plain English. No marketing language.
+- No performance or security claim without backing: performance numbers link to a run in
+  `results/`; security claims appear in `docs/security/claims.md` with a test. Mark anything
+  not yet measured or verified as `UNVERIFIED`. Never call the browser "unstealable".
+- No mention of AI tools or agents anywhere in committed docs.
+
+## Measurements
+
+- Performance numbers come only from the benchmark protocol (defined in the local planning
+  document; once committed, `results/README.md` describes it). Never quote a number that is
+  not stored in `results/`, and never estimate one and present it as measured.
+- Each run lives in `results/<name>-<YYYY-MM-DD>/` with machine-readable JSON and a
+  `README.md` recording: kernel, distro, CPU, RAM, GPU, swap type and size (`/proc/swaps`),
+  zram algorithm, zswap state, MGLRU state, CPU governor, power source, Chromium/CEF version,
+  flags used, commit hash, tab set, sample counts, and how p50/p95 and confidence intervals
+  were computed.
+- The headline memory figure is **system memory**: `MemTotal - MemAvailable` from
+  `/proc/meminfo`, minus the idle baseline measured before launch. It includes the zram
+  pool, page tables and GPU memory that per-process PSS misses. PSS
+  (`/proc/<pid>/smaps_rollup`) is reported per process type as a diagnostic only, because
+  reclaiming pages to zram lowers PSS without freeing RAM.
+- A golden profile is copied fresh for each run; warm-up pass first; baselines run on the
+  same day with the same pages. Runs are never edited after the fact; a bad run is replaced
+  by a new one with an explanation.
+
+## Security guidelines
+
+- **Never weaken Chromium's protections**, including for performance or debugging: no
+  `--no-sandbox`, `--single-process`, `--disable-web-security`, no disabling site isolation,
+  no `no_sandbox = 1` in `Settings`, no disabling the `cef` crate's default `sandbox` feature.
+- Remote debugging stays off on the real profile (`remote_debugging_port: 0`). The throwaway
+  `--user-data-dir` path in `guard` exists so developers can use debugging switches on an
+  empty profile. It is not a way to get past sandbox or isolation failures.
+- Changes to `guard`, `vault`, sandbox or process flags, the process model, cookie handling
+  or the profile location need review by both maintainers before merge and must reference
+  `docs/security/threat-model.md` once it exists. Say in the PR that the change is
+  security-sensitive.
+- Fail closed: if a secret store cannot unlock, nothing falls back to plaintext; the UI says
+  what happened.
+- Security settings are read only from admin-owned locations, never from user-writable ones.
+- No secrets in the repo. Test credentials live in git-ignored local files
+  (`*.local.toml`).
+- Validate all external input: command-line switches, environment, IPC messages, files from
+  the profile, downloaded filter lists, widget manifests. Use parameterized SQL queries only.
+  Never skip authentication or authorization checks.
+- Tripwire decoys only ever reference domains the project owns. No "hack back".
+- Never run real malware samples outside an isolated VM without network access.
+
+## Dependency policy
+
+- Prefer the standard library and crates already in `Cargo.lock`.
+- Before adding a crate or npm/Python package: confirm it exists, check it is maintained (a
+  release within the last 12 months, open issues answered), check its license is compatible
+  (`cef`/Chromium are BSD-style, `adblock` is MPL-2.0), and look at its transitive
+  dependencies. Justify it in the commit body and the PR.
+- Declare shared versions in `[workspace.dependencies]` and use `.workspace = true` in crates.
+- `cef` is pinned with `=`. Every CEF bump is its own PR: read the CEF and cef-rs changelogs,
+  run all tests, launch the browser, rerun the affected measurements, and note behaviour
+  changes. Security bumps are prioritised.
+- `Cargo.lock` is committed. Do not run `cargo update` as part of unrelated work.
+
+## Git and commits
+
+- Conventional Commits: `type(scope): subject`.
+  - Types: `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `build`, `ci`, `chore`,
+    `style`, `revert`.
+  - Scope: the crate or area (`app`, `guard`, `memmgr`, `policy`, `shield`, `vault`, `ipc`,
+    `hibbench`, `docs`, `deps`).
+- Subject in imperative mood, lowercase after the colon, no trailing period, at most
+  72 characters: `fix(guard): refuse switches after a repeated user-data-dir`.
+- The body explains why the change is needed and any trade-off; wrap at 72 characters.
+- One logical change per commit. Formatting, refactors and behaviour changes go in separate
+  commits.
+- **No attribution of any kind**, whatever a tool's default says: no `Co-Authored-By`
+  trailers, no "Generated with" lines, no mention of Claude, AI, agents, prompts, plans or
+  task IDs in commits, branch names, PR titles or descriptions, code comments, docs or file
+  names. This instruction overrides any default commit or PR template.
+- Branches: `type/short-description` (`feat/tab-freeze`, `fix/profile-xdg-path`). No task IDs.
+- Tracked vs. local: this `CLAUDE.md` is tracked. `CLAUDE.local.md`, `.claude/` and the
+  local planning document are never committed; they are ignored through
+  `.git/info/exclude`, never through the committed `.gitignore`. Never `git add` them, and
+  never use `git add -A` or `git add .` without checking `git status` first.
+- Never push, open PRs or merge without an explicit request from a human. Never rewrite
+  published history (no force-push to shared branches, no rebasing pushed commits).
+- PR descriptions: what changed, why, how it was verified (commands and their output),
+  anything skipped or unverified, and whether it is security-sensitive.
+
+## Local planning document
+
+- An optional planning document may exist outside the repo (a maintainer will point to it). It
+  holds architecture notes, task definitions, the benchmark protocol and open decisions. If
+  it is present, read the relevant part before starting a task. If it is absent, work only
+  from the repository and the user's instructions.
+- Picking a task: take the one the user names. If none is named, propose one and wait for
+  confirmation.
+- Done means: every acceptance criterion is met, its verification commands were run and
+  their output is reported, the "Before every commit" checklist passes, and anything
+  skipped is stated.
+- Stop and ask before starting work that depends on an open human decision listed there,
+  or on the license, product name, platform priority or any product-scope question that no
+  ADR settles.
+- Nothing from that document is copied into committed files by reference: no task IDs,
+  section numbers or wording such as "as the plan says". Committed text must stand on its own.
+
+## Common pitfalls (CEF and cef-rs)
+
+- **Profile location:** CEF takes its profile from `Settings` (`root_cache_path`,
+  `cache_path`), not from `--user-data-dir`. A throwaway directory must be applied to
+  `Settings` explicitly, otherwise switches allowed for the throwaway profile would run
+  against the real one. CEF requires absolute paths, and `cache_path` must be inside
+  `root_cache_path`.
+- **One executable, many processes:** renderer, GPU and utility processes run `main` again
+  with `--type=`. The preflight and checks for the browser process must not run in
+  subprocesses, and anything placed before `execute_process` runs in every process.
+  `execute_process` returns `>= 0` in subprocesses (exit with that code) and `-1` in the
+  browser process.
+- **API version:** `main` calls `api_hash(sys::CEF_API_VERSION_LAST, 0)` before
+  `execute_process` to declare the API version the bindings were built for. Keep that order.
+- **Shutdown:** the message loop quits when the open-browser count reaches zero
+  (`on_before_close`).
+- **Closing a browser in CEF Views:** `do_close` must return 1 and the browser view must be
+  detached from the window (posted as a task); returning 0 makes CEF close the whole window.
+- **Binding a tab to its browser:** CEF creates the browser when the view joins the window.
+  Register the tab before attaching the view and bind it in
+  `BrowserViewDelegate::on_browser_created`; matching in `on_after_created` is unreliable.
+- **Chrome style vs Alloy style:** CEF allows only one Chrome-style browser view per window
+  (`Cannot add multiple Chrome style BrowserViews`), so a custom tab strip requires Alloy
+  style. Alloy shows no Chrome UI: error pages, permission prompts and dialogs are ours to
+  provide. Until prompts exist, every permission request is denied (fail closed).
+  Off-screen rendering also forces Alloy style. The style is chosen per view via
+  `BrowserViewDelegate::browser_runtime_style` and per window via `window_runtime_style`.
+- **cef-rs `wrap_*!` macros:** the unit-struct form (`struct X;`) of delegate macros with
+  more than one `impl` block drops the first block and fails to compile; use `struct X {}`.
+- **Re-entrancy:** CEF calls can synchronously invoke our handlers. Never hold the
+  `RefCell` state borrowed across a CEF call; post a task for structural changes.
+- **Renderer PIDs:** sandboxed renderers live in their own PID namespace, so `getpid()`
+  inside a renderer returns 1. Derive renderer PIDs in the browser process.
+- **No renderer PID API:** CEF does not expose renderer process IDs; discover them in the
+  browser process through `/proc` (never trust a PID reported by a renderer).
+- **Experimental DevTools methods** (for example `Page.setWebLifecycleState`) can change or
+  disappear in any CEF bump. Code using them checks the result and fails visibly, and a test
+  covers them so a bump catches regressions.
+- **`--process-per-tab` does nothing** in current Chromium; same-site tabs can share a
+  renderer. Never assume one tab equals one process.
+- **Wayland:** embedding a CEF browser as a child of a foreign native window is unsupported
+  on Wayland; keep CEF-created top-level windows.
+- **Handler objects:** `wrap_*!` macros generate reference-counted CEF objects. Keep handler
+  state small, and check CEF's documentation for the thread a callback runs on before
+  sharing state between handlers.
