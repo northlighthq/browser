@@ -81,6 +81,20 @@ impl TabList {
         self.order.insert(index, id);
         true
     }
+
+    /// Replaces the order with `order`, which must hold exactly the same tabs. The
+    /// active tab does not change. Returns `false`, changing nothing, otherwise.
+    pub fn reorder(&mut self, order: Vec<TabId>) -> bool {
+        let mut old = self.order.clone();
+        let mut new = order.clone();
+        old.sort_unstable();
+        new.sort_unstable();
+        if old != new {
+            return false;
+        }
+        self.order = order;
+        true
+    }
 }
 
 /// The tab `step` places after (`1`) or before (`-1`) `current` in `ids`, wrapping
@@ -243,6 +257,18 @@ mod tests {
         let mut l = list(&[1, 2, 3], 1);
         assert!(l.move_before(1, Some(2)));
         assert_eq!(l.ids(), &[1, 2, 3]);
+    }
+
+    #[test]
+    fn reordering_takes_only_the_same_tabs_and_keeps_the_active_one() {
+        let mut l = list(&[1, 2, 3], 2);
+        assert!(l.reorder(vec![3, 1, 2]));
+        assert_eq!(l.ids(), &[3, 1, 2]);
+        assert_eq!(l.active(), Some(2));
+        assert!(!l.reorder(vec![3, 1]), "a tab missing");
+        assert!(!l.reorder(vec![3, 1, 2, 4]), "an unknown tab");
+        assert!(!l.reorder(vec![3, 3, 1]), "a tab twice");
+        assert_eq!(l.ids(), &[3, 1, 2]);
     }
 
     #[test]

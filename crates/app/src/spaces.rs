@@ -359,6 +359,90 @@ impl Spaces {
             None => Err(format!("no group {group}")),
         }
     }
+
+    /// Moves group `id` with all its tabs to just before `before` (`None`: the end of
+    /// the list) in `workspace` (`None`: the group's own). `tabs` lists every tab in
+    /// list order; the result is that list after the move (see `move_group`), and the
+    /// group then belongs to the target workspace. On error nothing changes.
+    pub fn move_group(
+        &mut self,
+        id: GroupId,
+        before: Option<TabId>,
+        workspace: Option<WorkspaceId>,
+        tabs: &[Placement],
+    ) -> Result<Vec<Placement>, String> {
+        let group = self.group(id).ok_or_else(|| format!("no group {id}"))?;
+        let to = workspace.unwrap_or(group.workspace);
+        if !self.has_workspace(to) {
+            return Err(format!("no workspace {to}"));
+        }
+        let moved = move_group(tabs, id, before, to)?;
+        self.group_mut(id)?.workspace = to;
+        Ok(moved)
+    }
+}
+
+/// Where a tab is, as the placement rules see it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Placement {
+    pub tab: TabId,
+    pub workspace: WorkspaceId,
+    pub group: Option<GroupId>,
+    pub pinned: bool,
+}
+
+/// The tabs `tabs` (every tab, in list order) after moving the tabs of `group`, in their
+/// order, to just before `before` (`None`: the end of the list) in workspace `to`.
+///
+/// A group lands only between blocks: before an ungrouped tab, before another group's
+/// first tab or at the end, never among pinned tabs or inside another group (hidden tabs
+/// of a collapsed group count). Landing before one of its own tabs changes nothing.
+/// Fails when the group has no tabs or `before` is not a tab of `to`.
+pub fn move_group(
+    tabs: &[Placement],
+    group: GroupId,
+    before: Option<TabId>,
+    to: WorkspaceId,
+) -> Result<Vec<Placement>, String> {
+    let (mut members, mut rest): (Vec<Placement>, Vec<Placement>) =
+        tabs.iter().partition(|t| t.group == Some(group));
+    let Some(from) = members.first().map(|t| t.workspace) else {
+        return Err(format!("group {group} has no tabs"));
+    };
+    let at = match before {
+        None => rest.len(),
+        Some(b) => match rest.iter().position(|t| t.tab == b) {
+            Some(i) if rest[i].workspace == to => i,
+            Some(_) => return Err(format!("tab {b} is not in workspace {to}")),
+            None if members.iter().any(|t| t.tab == b) && from == to => {
+                return Ok(tabs.to_vec());
+            }
+            None if members.iter().any(|t| t.tab == b) => {
+                return Err(format!("tab {b} is not in workspace {to}"));
+            }
+            None => return Err(format!("no tab {b}")),
+        },
+    };
+    for member in &mut members {
+        member.workspace = to;
+    }
+    rest.splice(at..at, members);
+    if !tabs::pinned_first(&rest.iter().map(|t| t.pinned).collect::<Vec<_>>()) {
+        return Err("pinned tabs stay first".to_string());
+    }
+    let blocks_ok = [from, to].iter().all(|&w| {
+        groups_contiguous(
+            &rest
+                .iter()
+                .filter(|t| t.workspace == w)
+                .map(|t| t.group)
+                .collect::<Vec<_>>(),
+        )
+    });
+    if !blocks_ok {
+        return Err("a group's tabs stay together".to_string());
+    }
+    Ok(rest)
 }
 
 /// The `before` target that puts a tab at the end of a group: the tab that follows the
@@ -545,6 +629,184 @@ mod tests {
         assert_eq!(group_end(&order, &[3, 2]), Some(4));
         assert_eq!(group_end(&order, &[5]), None);
         assert_eq!(group_end(&order, &[]), None);
+    }
+
+    /// Workspaces `a` and `b` (and an empty `c`), groups `g1` and `g2` in `a`, and tabs:
+    /// 1 pinned, 2, 3 and 4 in g1, 5, 6 and 7 in g2 (all in `a`), then 8 in `b`.
+    struct Fixture {
+        spaces: Spaces,
+        a: WorkspaceId,
+        b: WorkspaceId,
+        c: WorkspaceId,
+        g1: GroupId,
+        g2: GroupId,
+        tabs: Vec<Placement>,
+    }
+
+    fn fixture() -> Fixture {
+        let mut spaces = Spaces::default();
+        let a = spaces.first();
+        let b = spaces.add_workspace().unwrap();
+        let c = spaces.add_workspace().unwrap();
+        let g1 = spaces.add_group(a).unwrap();
+        let g2 = spaces.add_group(a).unwrap();
+        let tab = |tab, workspace, group, pinned| Placement {
+            tab,
+            workspace,
+            group,
+            pinned,
+        };
+        let tabs = vec![
+            tab(1, a, None, true),
+            tab(2, a, None, false),
+            tab(3, a, Some(g1), false),
+            tab(4, a, Some(g1), false),
+            tab(5, a, None, false),
+            tab(6, a, Some(g2), false),
+            tab(7, a, Some(g2), false),
+            tab(8, b, None, false),
+        ];
+        Fixture {
+            spaces,
+            a,
+            b,
+            c,
+            g1,
+            g2,
+            tabs,
+        }
+    }
+
+    fn order(tabs: &[Placement]) -> Vec<TabId> {
+        tabs.iter().map(|t| t.tab).collect()
+    }
+
+    #[test]
+    fn a_group_moves_to_the_start_after_the_pinned_tabs() {
+        let f = fixture();
+        let moved = move_group(&f.tabs, f.g2, Some(2), f.a).unwrap();
+        assert_eq!(order(&moved), vec![1, 6, 7, 2, 3, 4, 5, 8]);
+        assert!(move_group(&f.tabs, f.g2, Some(1), f.a).is_err(), "pinned");
+    }
+
+    #[test]
+    fn a_group_moves_to_the_end_of_the_list() {
+        let f = fixture();
+        let moved = move_group(&f.tabs, f.g1, None, f.a).unwrap();
+        assert_eq!(order(&moved), vec![1, 2, 5, 6, 7, 8, 3, 4]);
+        assert!(
+            moved
+                .iter()
+                .all(|t| t.workspace == f.tabs[t.tab as usize - 1].workspace)
+        );
+    }
+
+    #[test]
+    fn a_group_lands_between_ungrouped_tabs_or_just_before_another_group() {
+        let f = fixture();
+        let moved = move_group(&f.tabs, f.g1, Some(6), f.a).unwrap();
+        assert_eq!(order(&moved), vec![1, 2, 5, 3, 4, 6, 7, 8]);
+        let moved = move_group(&f.tabs, f.g2, Some(3), f.a).unwrap();
+        assert_eq!(order(&moved), vec![1, 2, 6, 7, 3, 4, 5, 8]);
+        let moved = move_group(&f.tabs, f.g2, Some(5), f.a).unwrap();
+        assert_eq!(order(&moved), vec![1, 2, 3, 4, 6, 7, 5, 8]);
+    }
+
+    #[test]
+    fn a_group_never_lands_inside_another_even_a_collapsed_one() {
+        let mut f = fixture();
+        assert!(move_group(&f.tabs, f.g2, Some(4), f.a).is_err());
+        // Collapsed, g1 shows one row, but its hidden tab 4 still splits it.
+        f.spaces.collapse_group(f.g1, true).unwrap();
+        let before = f.spaces.clone();
+        assert!(f.spaces.move_group(f.g2, Some(4), None, &f.tabs).is_err());
+        assert_eq!(f.spaces, before, "nothing changes on error");
+    }
+
+    #[test]
+    fn landing_on_itself_changes_nothing() {
+        let f = fixture();
+        for target in [Some(3), Some(4), Some(5)] {
+            let moved = move_group(&f.tabs, f.g1, target, f.a).unwrap();
+            assert_eq!(moved, f.tabs, "before {target:?}");
+        }
+        // Already last in `a`: the order of `a` stays (the list's end is after `b`'s tab).
+        let moved = move_group(&f.tabs, f.g2, None, f.a).unwrap();
+        assert_eq!(order(&moved), vec![1, 2, 3, 4, 5, 8, 6, 7]);
+    }
+
+    #[test]
+    fn a_group_moves_to_another_workspace_even_an_empty_one() {
+        let mut f = fixture();
+        let moved = f.spaces.move_group(f.g1, None, Some(f.c), &f.tabs).unwrap();
+        assert_eq!(order(&moved), vec![1, 2, 5, 6, 7, 8, 3, 4]);
+        assert!(
+            moved[6..]
+                .iter()
+                .all(|t| t.workspace == f.c && t.group == Some(f.g1))
+        );
+        assert_eq!(f.spaces.group(f.g1).unwrap().workspace, f.c);
+        // Before a tab of another workspace that holds tabs.
+        let moved = f
+            .spaces
+            .move_group(f.g2, Some(8), Some(f.b), &f.tabs)
+            .unwrap();
+        assert_eq!(order(&moved), vec![1, 2, 3, 4, 5, 6, 7, 8]);
+        assert!(moved[5..7].iter().all(|t| t.workspace == f.b));
+        assert_eq!(f.spaces.group(f.g2).unwrap().workspace, f.b);
+    }
+
+    #[test]
+    fn a_collapsed_group_stays_collapsed_and_takes_its_hidden_tabs() {
+        let mut f = fixture();
+        f.spaces.collapse_group(f.g2, true).unwrap();
+        let moved = f.spaces.move_group(f.g2, None, Some(f.b), &f.tabs).unwrap();
+        let members: Vec<&Placement> = moved.iter().filter(|t| t.group == Some(f.g2)).collect();
+        assert_eq!(
+            members.iter().map(|t| t.tab).collect::<Vec<_>>(),
+            vec![6, 7]
+        );
+        assert!(members.iter().all(|t| t.workspace == f.b));
+        assert!(f.spaces.group(f.g2).unwrap().collapsed);
+    }
+
+    #[test]
+    fn group_moves_with_unknown_or_foreign_targets_are_refused() {
+        let mut f = fixture();
+        let before = f.spaces.clone();
+        let tabs = f.tabs.clone();
+        assert!(f.spaces.move_group(99, None, None, &tabs).is_err(), "group");
+        assert!(
+            f.spaces.move_group(f.g1, None, Some(99), &tabs).is_err(),
+            "workspace"
+        );
+        assert!(
+            f.spaces.move_group(f.g1, Some(99), None, &tabs).is_err(),
+            "tab"
+        );
+        assert!(
+            f.spaces.move_group(f.g1, Some(8), None, &tabs).is_err(),
+            "tab of b"
+        );
+        assert!(
+            f.spaces
+                .move_group(f.g1, Some(2), Some(f.b), &tabs)
+                .is_err(),
+            "tab of a"
+        );
+        assert!(
+            f.spaces
+                .move_group(f.g1, Some(3), Some(f.b), &tabs)
+                .is_err(),
+            "own tab, b"
+        );
+        let empty = f.spaces.add_group(f.a).unwrap();
+        assert!(
+            f.spaces.move_group(empty, None, None, &tabs).is_err(),
+            "no tabs"
+        );
+        f.spaces.remove_group(empty).unwrap();
+        assert_eq!(f.spaces.groups(), before.groups());
     }
 
     #[test]
