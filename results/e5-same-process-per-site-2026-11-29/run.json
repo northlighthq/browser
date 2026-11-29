@@ -1,0 +1,354 @@
+{
+  "label": "e5-same-process-per-site",
+  "date": "2026-11-29T00:45:03.729Z",
+  "tabset": "tools/bench/tabsets/same-20.txt",
+  "tabs": 20,
+  "extraSwitches": [
+    "--memory-budget-mb=100000",
+    "--process-per-site"
+  ],
+  "settleSec": 60,
+  "idleSec": 30,
+  "activeTab": "first",
+  "binary": "target/debug/browser",
+  "loadSeconds": 29.522,
+  "cgroups": [
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-2466138.scope",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/browser-bench-1795913103707.scope"
+  ],
+  "cgroup": {
+    "memoryCurrent": 2860900352,
+    "anon": 2496516096,
+    "file": 330420224,
+    "kernel": 33959936,
+    "swapCurrent": 0,
+    "zswap": 0
+  },
+  "systemDelta": 1802678272,
+  "processCount": 13,
+  "pssTotal": 2829128704,
+  "byKind": {
+    "browser": {
+      "count": 2,
+      "pss": 378329088,
+      "pssAnon": 252375040
+    },
+    "zygote(unsandboxed)": {
+      "count": 1,
+      "pss": 17937408,
+      "pssAnon": 8138752
+    },
+    "zygote": {
+      "count": 1,
+      "pss": 11831296,
+      "pssAnon": 2208768
+    },
+    "renderer": {
+      "count": 7,
+      "pss": 2167480320,
+      "pssAnon": 2055433216
+    },
+    "utility(zygote-child)": {
+      "count": 1,
+      "pss": 110919680,
+      "pssAnon": 61509632
+    },
+    "utility:network.mojom.NetworkService": {
+      "count": 1,
+      "pss": 142630912,
+      "pssAnon": 116846592
+    }
+  },
+  "processes": [
+    {
+      "pid": 2466138,
+      "kind": "browser",
+      "pss": 330831872,
+      "pssAnon": 238891008,
+      "pssFile": 84063232,
+      "rss": 466345984,
+      "swap": 0
+    },
+    {
+      "pid": 2466220,
+      "kind": "zygote(unsandboxed)",
+      "pss": 17937408,
+      "pssAnon": 8138752,
+      "pssFile": 9798656,
+      "rss": 73285632,
+      "swap": 0
+    },
+    {
+      "pid": 2466221,
+      "kind": "zygote",
+      "pss": 11831296,
+      "pssAnon": 2208768,
+      "pssFile": 9621504,
+      "rss": 72949760,
+      "swap": 0
+    },
+    {
+      "pid": 2466233,
+      "kind": "renderer",
+      "pss": 2659328,
+      "pssAnon": 2304000,
+      "pssFile": 355328,
+      "rss": 20090880,
+      "swap": 0
+    },
+    {
+      "pid": 2466351,
+      "kind": "utility(zygote-child)",
+      "pss": 110919680,
+      "pssAnon": 61509632,
+      "pssFile": 48787456,
+      "rss": 211324928,
+      "swap": 0
+    },
+    {
+      "pid": 2466354,
+      "kind": "utility:network.mojom.NetworkService",
+      "pss": 142630912,
+      "pssAnon": 116846592,
+      "pssFile": 20601856,
+      "rss": 223154176,
+      "swap": 0
+    },
+    {
+      "pid": 2466413,
+      "kind": "renderer",
+      "pss": 7263232,
+      "pssAnon": 3591168,
+      "pssFile": 3549184,
+      "rss": 47534080,
+      "swap": 0
+    },
+    {
+      "pid": 2466473,
+      "kind": "renderer",
+      "pss": 34814976,
+      "pssAnon": 11192320,
+      "pssFile": 23183360,
+      "rss": 135049216,
+      "swap": 0
+    },
+    {
+      "pid": 2466498,
+      "kind": "renderer",
+      "pss": 1349870592,
+      "pssAnon": 1309159424,
+      "pssFile": 39429120,
+      "rss": 1461043200,
+      "swap": 0
+    },
+    {
+      "pid": 2467508,
+      "kind": "renderer",
+      "pss": 734132224,
+      "pssAnon": 710769664,
+      "pssFile": 22598656,
+      "rss": 833089536,
+      "swap": 0
+    },
+    {
+      "pid": 2468385,
+      "kind": "renderer",
+      "pss": 23969792,
+      "pssAnon": 11491328,
+      "pssFile": 12273664,
+      "rss": 100818944,
+      "swap": 0
+    },
+    {
+      "pid": 2468414,
+      "kind": "browser",
+      "pss": 47497216,
+      "pssAnon": 13484032,
+      "pssFile": 34013184,
+      "rss": 83472384,
+      "swap": 0
+    },
+    {
+      "pid": 2492275,
+      "kind": "renderer",
+      "pss": 14770176,
+      "pssAnon": 6925312,
+      "pssFile": 7683072,
+      "rss": 79015936,
+      "swap": 0
+    }
+  ],
+  "idleCpuPercent": 3.766666666666666,
+  "finalState": {
+    "type": "state",
+    "tabs": [
+      {
+        "id": 1,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 2,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 3,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 4,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 5,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 6,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 7,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 8,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 9,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 10,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 11,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 12,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 13,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 14,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 15,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 16,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 17,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 18,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 19,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 20,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": false
+      }
+    ],
+    "active": 1,
+    "url": "https://vscode.dev/",
+    "loading": false,
+    "canGoBack": false,
+    "canGoForward": false
+  },
+  "environment": {
+    "kernel": "7.1.9-arch1-2",
+    "memTotal": 32602787840,
+    "swaps": [
+      "/dev/zram0                              partition\t15919100\t14610136\t100"
+    ],
+    "zswapEnabled": "N",
+    "mglru": "0x0007",
+    "commit": "e53ac79",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M"
+  },
+  "stderrErrors": [
+    "[2466138:2466138:1129/014703.442379:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2466138:2466138:1129/014703.447624:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2466138:2466138:1129/014703.448620:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2466138:2466138:1129/014703.481851:ERROR:content/browser/network_service_instance_impl.cc:656] Network service crashed or was terminated, restarting service.",
+    "[2466138:2466138:1129/014703.495092:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2466138:2466138:1129/014703.511504:ERROR:content/browser/gpu/gpu_process_host.cc:1036] GPU process launch failed: error_code=1002",
+    "[2466138:2466138:1129/014703.534339:ERROR:content/browser/gpu/gpu_process_host.cc:1036] GPU process launch failed: error_code=1002",
+    "[2466138:2466138:1129/014703.547569:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2466138:2466138:1129/014703.562975:ERROR:content/browser/gpu/gpu_process_host.cc:1036] GPU process launch failed: error_code=1002"
+  ]
+}

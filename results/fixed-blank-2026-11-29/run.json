@@ -1,0 +1,216 @@
+{
+  "label": "fixed-blank",
+  "date": "2026-11-29T01:16:48.322Z",
+  "tabset": "tools/bench/tabsets/blank-1.txt",
+  "tabs": 1,
+  "extraSwitches": [],
+  "settleSec": 20,
+  "idleSec": 20,
+  "activeTab": "first",
+  "binary": "target/debug/browser",
+  "loadSeconds": 0.682,
+  "cgroups": [
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-2983993.scope",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/browser-bench-1795915008318.scope"
+  ],
+  "cgroup": {
+    "memoryCurrent": 202350592,
+    "anon": 172498944,
+    "file": 14336000,
+    "kernel": 15249408,
+    "swapCurrent": 0,
+    "zswap": 0
+  },
+  "systemDelta": -660529152,
+  "processCount": 11,
+  "pssTotal": 439067648,
+  "byKind": {
+    "browser": {
+      "count": 2,
+      "pss": 185237504,
+      "pssAnon": 66359296
+    },
+    "zygote(unsandboxed)": {
+      "count": 1,
+      "pss": 18219008,
+      "pssAnon": 8138752
+    },
+    "zygote": {
+      "count": 1,
+      "pss": 12833792,
+      "pssAnon": 2827264
+    },
+    "renderer": {
+      "count": 5,
+      "pss": 113863680,
+      "pssAnon": 37673984
+    },
+    "utility(zygote-child)": {
+      "count": 1,
+      "pss": 69910528,
+      "pssAnon": 39755776
+    },
+    "utility:network.mojom.NetworkService": {
+      "count": 1,
+      "pss": 39003136,
+      "pssAnon": 17739776
+    }
+  },
+  "processes": [
+    {
+      "pid": 2983993,
+      "kind": "browser",
+      "pss": 141537280,
+      "pssAnon": 52871168,
+      "pssFile": 86090752,
+      "rss": 267526144,
+      "swap": 0
+    },
+    {
+      "pid": 2984001,
+      "kind": "zygote(unsandboxed)",
+      "pss": 18219008,
+      "pssAnon": 8138752,
+      "pssFile": 10080256,
+      "rss": 72200192,
+      "swap": 0
+    },
+    {
+      "pid": 2984002,
+      "kind": "zygote",
+      "pss": 12833792,
+      "pssAnon": 2827264,
+      "pssFile": 10005504,
+      "rss": 71733248,
+      "swap": 0
+    },
+    {
+      "pid": 2984004,
+      "kind": "renderer",
+      "pss": 3349504,
+      "pssAnon": 2915328,
+      "pssFile": 433152,
+      "rss": 20090880,
+      "swap": 0
+    },
+    {
+      "pid": 2984041,
+      "kind": "utility(zygote-child)",
+      "pss": 69910528,
+      "pssAnon": 39755776,
+      "pssFile": 29751296,
+      "rss": 187998208,
+      "swap": 0
+    },
+    {
+      "pid": 2984043,
+      "kind": "utility:network.mojom.NetworkService",
+      "pss": 39003136,
+      "pssAnon": 17739776,
+      "pssFile": 20948992,
+      "rss": 109744128,
+      "swap": 0
+    },
+    {
+      "pid": 2984061,
+      "kind": "renderer",
+      "pss": 7474176,
+      "pssAnon": 3642368,
+      "pssFile": 3789824,
+      "rss": 44843008,
+      "swap": 0
+    },
+    {
+      "pid": 2984104,
+      "kind": "renderer",
+      "pss": 40762368,
+      "pssAnon": 10048512,
+      "pssFile": 30323712,
+      "rss": 125739008,
+      "swap": 0
+    },
+    {
+      "pid": 2984112,
+      "kind": "renderer",
+      "pss": 31507456,
+      "pssAnon": 8947712,
+      "pssFile": 22168576,
+      "rss": 111128576,
+      "swap": 0
+    },
+    {
+      "pid": 2984287,
+      "kind": "renderer",
+      "pss": 30770176,
+      "pssAnon": 12120064,
+      "pssFile": 18450432,
+      "rss": 100753408,
+      "swap": 0
+    },
+    {
+      "pid": 2984300,
+      "kind": "browser",
+      "pss": 43700224,
+      "pssAnon": 13488128,
+      "pssFile": 30212096,
+      "rss": 83734528,
+      "swap": 0
+    }
+  ],
+  "idleCpuPercent": 1.45,
+  "finalState": {
+    "type": "state",
+    "tabs": [
+      {
+        "id": 1,
+        "title": "about:blank",
+        "url": "about:blank",
+        "loading": false,
+        "sleeping": false
+      }
+    ],
+    "active": 1,
+    "url": "about:blank",
+    "loading": false,
+    "canGoBack": false,
+    "canGoForward": false
+  },
+  "targets": [
+    {
+      "type": "page",
+      "url": "about:blank"
+    },
+    {
+      "type": "page",
+      "url": "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+CjxodG1sIGxhbmc9ImVuIj4KPGhlYWQ+CjxtZXRhIGNoYXJzZXQ9InV0Zi04Ij4K"
+    },
+    {
+      "type": "service_worker",
+      "url": "chrome-extension://cimiefiiaegbelhefglklhhakcgmhkai/service-worker.js"
+    }
+  ],
+  "tabStates": {
+    "live": 1,
+    "discarded": 0,
+    "frozen": 0
+  },
+  "environment": {
+    "kernel": "7.1.9-arch1-2",
+    "memTotal": 32602787840,
+    "swaps": [
+      "/dev/zram0                              partition\t15919100\t14392304\t100"
+    ],
+    "zswapEnabled": "N",
+    "mglru": "0x0007",
+    "commit": "e53ac79",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M"
+  },
+  "stderrErrors": [
+    "[2983993:2983993:1129/021729.218780:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2983993:2983993:1129/021729.219736:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2983993:2983993:1129/021729.220449:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2983993:2983993:1129/021729.226971:ERROR:content/browser/network_service_instance_impl.cc:656] Network service crashed or was terminated, restarting service.",
+    "[2983993:2983993:1129/021729.233245:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2983993:2983993:1129/021729.236049:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)"
+  ]
+}

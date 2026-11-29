@@ -1,0 +1,623 @@
+{
+  "label": "e7-pps-nospare-nobfcache",
+  "date": "2026-11-29T00:50:56.476Z",
+  "tabset": "tools/bench/tabsets/mixed-20.txt",
+  "tabs": 20,
+  "extraSwitches": [
+    "--memory-budget-mb=100000",
+    "--process-per-site",
+    "--disable-features=SpareRendererForSitePerProcess,BackForwardCache"
+  ],
+  "settleSec": 60,
+  "idleSec": 30,
+  "activeTab": "first",
+  "binary": "target/debug/browser",
+  "loadSeconds": 29.166,
+  "cgroups": [
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-2740723.scope",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/browser-bench-1795913456473.scope"
+  ],
+  "cgroup": {
+    "memoryCurrent": 3738128384,
+    "anon": 3131490304,
+    "file": 507129856,
+    "kernel": 97599488,
+    "swapCurrent": 0,
+    "zswap": 0
+  },
+  "systemDelta": 3311689728,
+  "processCount": 41,
+  "pssTotal": 3502734336,
+  "byKind": {
+    "browser": {
+      "count": 2,
+      "pss": 324249600,
+      "pssAnon": 218030080
+    },
+    "zygote(unsandboxed)": {
+      "count": 1,
+      "pss": 14865408,
+      "pssAnon": 8146944
+    },
+    "zygote": {
+      "count": 1,
+      "pss": 7508992,
+      "pssAnon": 783360
+    },
+    "renderer": {
+      "count": 34,
+      "pss": 2841575424,
+      "pssAnon": 2645755904
+    },
+    "utility(zygote-child)": {
+      "count": 1,
+      "pss": 154590208,
+      "pssAnon": 123371520
+    },
+    "utility:network.mojom.NetworkService": {
+      "count": 1,
+      "pss": 135277568,
+      "pssAnon": 118988800
+    },
+    "utility:audio.mojom.AudioService": {
+      "count": 1,
+      "pss": 24667136,
+      "pssAnon": 16400384
+    }
+  },
+  "processes": [
+    {
+      "pid": 2740723,
+      "kind": "browser",
+      "pss": 279277568,
+      "pssAnon": 204541952,
+      "pssFile": 65931264,
+      "rss": 438022144,
+      "swap": 0
+    },
+    {
+      "pid": 2740731,
+      "kind": "zygote(unsandboxed)",
+      "pss": 14865408,
+      "pssAnon": 8146944,
+      "pssFile": 6718464,
+      "rss": 72650752,
+      "swap": 0
+    },
+    {
+      "pid": 2740732,
+      "kind": "zygote",
+      "pss": 7508992,
+      "pssAnon": 783360,
+      "pssFile": 6724608,
+      "rss": 72908800,
+      "swap": 0
+    },
+    {
+      "pid": 2740734,
+      "kind": "renderer",
+      "pss": 983040,
+      "pssAnon": 877568,
+      "pssFile": 104448,
+      "rss": 20074496,
+      "swap": 0
+    },
+    {
+      "pid": 2740767,
+      "kind": "utility(zygote-child)",
+      "pss": 154590208,
+      "pssAnon": 123371520,
+      "pssFile": 28433408,
+      "rss": 281632768,
+      "swap": 0
+    },
+    {
+      "pid": 2740769,
+      "kind": "utility:network.mojom.NetworkService",
+      "pss": 135277568,
+      "pssAnon": 118988800,
+      "pssFile": 14212096,
+      "rss": 222187520,
+      "swap": 0
+    },
+    {
+      "pid": 2740787,
+      "kind": "renderer",
+      "pss": 15096832,
+      "pssAnon": 12528640,
+      "pssFile": 1507328,
+      "rss": 60342272,
+      "swap": 0
+    },
+    {
+      "pid": 2740824,
+      "kind": "renderer",
+      "pss": 16760832,
+      "pssAnon": 12060672,
+      "pssFile": 4259840,
+      "rss": 137924608,
+      "swap": 0
+    },
+    {
+      "pid": 2740898,
+      "kind": "renderer",
+      "pss": 68934656,
+      "pssAnon": 62415872,
+      "pssFile": 5383168,
+      "rss": 213352448,
+      "swap": 0
+    },
+    {
+      "pid": 2740917,
+      "kind": "renderer",
+      "pss": 313920512,
+      "pssAnon": 307188736,
+      "pssFile": 5724160,
+      "rss": 461807616,
+      "swap": 0
+    },
+    {
+      "pid": 2740991,
+      "kind": "renderer",
+      "pss": 15853568,
+      "pssAnon": 11999232,
+      "pssFile": 3196928,
+      "rss": 133140480,
+      "swap": 0
+    },
+    {
+      "pid": 2741002,
+      "kind": "renderer",
+      "pss": 108025856,
+      "pssAnon": 102282240,
+      "pssFile": 4417536,
+      "rss": 241364992,
+      "swap": 0
+    },
+    {
+      "pid": 2741085,
+      "kind": "utility:audio.mojom.AudioService",
+      "pss": 24667136,
+      "pssAnon": 16400384,
+      "pssFile": 8225792,
+      "rss": 85446656,
+      "swap": 0
+    },
+    {
+      "pid": 2741111,
+      "kind": "renderer",
+      "pss": 13430784,
+      "pssAnon": 10281984,
+      "pssFile": 2965504,
+      "rss": 101408768,
+      "swap": 0
+    },
+    {
+      "pid": 2741124,
+      "kind": "browser",
+      "pss": 44972032,
+      "pssAnon": 13488128,
+      "pssFile": 31483904,
+      "rss": 83955712,
+      "swap": 0
+    },
+    {
+      "pid": 2741139,
+      "kind": "renderer",
+      "pss": 204577792,
+      "pssAnon": 194737152,
+      "pssFile": 8365056,
+      "rss": 362356736,
+      "swap": 0
+    },
+    {
+      "pid": 2741179,
+      "kind": "renderer",
+      "pss": 11959296,
+      "pssAnon": 8481792,
+      "pssFile": 2886656,
+      "rss": 121106432,
+      "swap": 0
+    },
+    {
+      "pid": 2741232,
+      "kind": "renderer",
+      "pss": 126029824,
+      "pssAnon": 118854656,
+      "pssFile": 6172672,
+      "rss": 275496960,
+      "swap": 0
+    },
+    {
+      "pid": 2741313,
+      "kind": "renderer",
+      "pss": 13182976,
+      "pssAnon": 9837568,
+      "pssFile": 2784256,
+      "rss": 121110528,
+      "swap": 0
+    },
+    {
+      "pid": 2741324,
+      "kind": "renderer",
+      "pss": 92270592,
+      "pssAnon": 86713344,
+      "pssFile": 4544512,
+      "rss": 231399424,
+      "swap": 0
+    },
+    {
+      "pid": 2741343,
+      "kind": "renderer",
+      "pss": 132265984,
+      "pssAnon": 125727744,
+      "pssFile": 5478400,
+      "rss": 281591808,
+      "swap": 0
+    },
+    {
+      "pid": 2741439,
+      "kind": "renderer",
+      "pss": 93853696,
+      "pssAnon": 85976064,
+      "pssFile": 6879232,
+      "rss": 248569856,
+      "swap": 0
+    },
+    {
+      "pid": 2741486,
+      "kind": "renderer",
+      "pss": 11778048,
+      "pssAnon": 8552448,
+      "pssFile": 2795520,
+      "rss": 119926784,
+      "swap": 0
+    },
+    {
+      "pid": 2741498,
+      "kind": "renderer",
+      "pss": 17176576,
+      "pssAnon": 13179904,
+      "pssFile": 3359744,
+      "rss": 135335936,
+      "swap": 0
+    },
+    {
+      "pid": 2741588,
+      "kind": "renderer",
+      "pss": 13640704,
+      "pssAnon": 10289152,
+      "pssFile": 3002368,
+      "rss": 123867136,
+      "swap": 0
+    },
+    {
+      "pid": 2741688,
+      "kind": "renderer",
+      "pss": 74643456,
+      "pssAnon": 68858880,
+      "pssFile": 4832256,
+      "rss": 214622208,
+      "swap": 0
+    },
+    {
+      "pid": 2741721,
+      "kind": "renderer",
+      "pss": 34084864,
+      "pssAnon": 27739136,
+      "pssFile": 4937728,
+      "rss": 174030848,
+      "swap": 0
+    },
+    {
+      "pid": 2742006,
+      "kind": "renderer",
+      "pss": 218969088,
+      "pssAnon": 211833856,
+      "pssFile": 6147072,
+      "rss": 365166592,
+      "swap": 0
+    },
+    {
+      "pid": 2742120,
+      "kind": "renderer",
+      "pss": 61569024,
+      "pssAnon": 57374720,
+      "pssFile": 3643392,
+      "rss": 178790400,
+      "swap": 0
+    },
+    {
+      "pid": 2742166,
+      "kind": "renderer",
+      "pss": 58671104,
+      "pssAnon": 53384192,
+      "pssFile": 4547584,
+      "rss": 198475776,
+      "swap": 0
+    },
+    {
+      "pid": 2742287,
+      "kind": "renderer",
+      "pss": 132071424,
+      "pssAnon": 126530560,
+      "pssFile": 4685824,
+      "rss": 271757312,
+      "swap": 0
+    },
+    {
+      "pid": 2742454,
+      "kind": "renderer",
+      "pss": 107227136,
+      "pssAnon": 97428480,
+      "pssFile": 8248320,
+      "rss": 258277376,
+      "swap": 0
+    },
+    {
+      "pid": 2742613,
+      "kind": "renderer",
+      "pss": 83502080,
+      "pssAnon": 74765312,
+      "pssFile": 5566464,
+      "rss": 231686144,
+      "swap": 0
+    },
+    {
+      "pid": 2742738,
+      "kind": "renderer",
+      "pss": 58187776,
+      "pssAnon": 50099200,
+      "pssFile": 7211008,
+      "rss": 204652544,
+      "swap": 0
+    },
+    {
+      "pid": 2742805,
+      "kind": "renderer",
+      "pss": 18692096,
+      "pssAnon": 14546944,
+      "pssFile": 3530752,
+      "rss": 143851520,
+      "swap": 0
+    },
+    {
+      "pid": 2742825,
+      "kind": "renderer",
+      "pss": 47379456,
+      "pssAnon": 42903552,
+      "pssFile": 3977216,
+      "rss": 174227456,
+      "swap": 0
+    },
+    {
+      "pid": 2742923,
+      "kind": "renderer",
+      "pss": 73804800,
+      "pssAnon": 68383744,
+      "pssFile": 4520960,
+      "rss": 214392832,
+      "swap": 0
+    },
+    {
+      "pid": 2743026,
+      "kind": "renderer",
+      "pss": 213169152,
+      "pssAnon": 206923776,
+      "pssFile": 5332992,
+      "rss": 350986240,
+      "swap": 0
+    },
+    {
+      "pid": 2743075,
+      "kind": "renderer",
+      "pss": 225869824,
+      "pssAnon": 212300800,
+      "pssFile": 6551552,
+      "rss": 376172544,
+      "swap": 0
+    },
+    {
+      "pid": 2743182,
+      "kind": "renderer",
+      "pss": 76242944,
+      "pssAnon": 70382592,
+      "pssFile": 4885504,
+      "rss": 219119616,
+      "swap": 0
+    },
+    {
+      "pid": 2743295,
+      "kind": "renderer",
+      "pss": 87749632,
+      "pssAnon": 80315392,
+      "pssFile": 5458944,
+      "rss": 236163072,
+      "swap": 0
+    }
+  ],
+  "idleCpuPercent": 6.966666666666667,
+  "finalState": {
+    "type": "state",
+    "tabs": [
+      {
+        "id": 1,
+        "title": "YouTube",
+        "url": "https://www.youtube.com/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 2,
+        "title": "GitHub - torvalds/linux: Linux kernel source tree · GitHub",
+        "url": "https://github.com/torvalds/linux",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 3,
+        "title": "United States - Wikipedia",
+        "url": "https://en.wikipedia.org/wiki/United_States",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 4,
+        "title": "The New York Times - Breaking News, US News, World News and Videos",
+        "url": "https://www.nytimes.com/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 5,
+        "title": "The Verge",
+        "url": "https://www.theverge.com/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 6,
+        "title": "Breaking News, Latest News and Videos | CNN",
+        "url": "https://edition.cnn.com/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 7,
+        "title": "Amazon.com. Spend less. Smile more.",
+        "url": "https://www.amazon.com/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 8,
+        "title": "Newest Questions - Stack Overflow",
+        "url": "https://stackoverflow.com/questions",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 9,
+        "title": "JavaScript | MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 10,
+        "title": "Antes de ir a Google Maps",
+        "url": "https://consent.google.com/m?continue=https://www.google.com/maps&gl=ES&m=0&pc=m&uxe=eomtm&cm=2&hl=es&src=1",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 11,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 12,
+        "title": "Excalidraw Whiteboard",
+        "url": "https://excalidraw.com/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 13,
+        "title": "Untitled Diagram - draw.io",
+        "url": "https://app.diagrams.net/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 14,
+        "title": "Twitch",
+        "url": "https://www.twitch.tv/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 15,
+        "title": "IMDb: Ratings, Reviews, and Where to Watch the Best Movies & TV Shows",
+        "url": "https://www.imdb.com/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 16,
+        "title": "BBC News - Breaking news, video and the latest top stories from the U.S. and around the world",
+        "url": "https://www.bbc.com/news",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 17,
+        "title": "Figma: The collaborative canvas for design, code, and AI",
+        "url": "https://www.figma.com/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 18,
+        "title": "Discord - Group Chat That’s All Fun & Games",
+        "url": "https://discord.com/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 19,
+        "title": "Medium: Read and write stories.",
+        "url": "https://medium.com/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 20,
+        "title": "programming",
+        "url": "https://www.reddit.com/r/programming/?solution=21ca1e12c3d003a821ca1e12c3d003a8&js_challenge=1&jsc_token=2824be10929bdc604753c70a67a1c331818dba406d2e59cc085226f694ea58c8&jsc_orig_r=",
+        "loading": false,
+        "sleeping": true
+      }
+    ],
+    "active": 1,
+    "url": "https://www.youtube.com/",
+    "loading": false,
+    "canGoBack": false,
+    "canGoForward": false
+  },
+  "environment": {
+    "kernel": "7.1.9-arch1-2",
+    "memTotal": 32602787840,
+    "swaps": [
+      "/dev/zram0                              partition\t15919100\t14358308\t100"
+    ],
+    "zswapEnabled": "N",
+    "mglru": "0x0007",
+    "commit": "e53ac79",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M"
+  },
+  "stderrErrors": [
+    "[2740769:2740777:1129/015108.271436:ERROR:net/socket/ssl_client_socket_impl.cc:946] handshake failed; returned -1, SSL error code 1, net_error -101",
+    "[2740769:2740777:1129/015108.276731:ERROR:net/socket/ssl_client_socket_impl.cc:946] handshake failed; returned -1, SSL error code 1, net_error -100",
+    "[2740723:2740723:1129/015255.941800:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2740723:2740723:1129/015255.951819:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2740723:2740723:1129/015255.955414:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2740723:2740723:1129/015255.957781:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2740723:2740723:1129/015255.960609:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2740723:2740723:1129/015255.962624:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2740723:2740723:1129/015255.974060:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2740723:2740723:1129/015255.975600:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2740723:2740723:1129/015255.978510:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2740723:2740723:1129/015256.025005:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2740723:2740723:1129/015256.027433:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2740723:2740723:1129/015256.028909:ERROR:content/browser/network_service_instance_impl.cc:656] Network service crashed or was terminated, restarting service.",
+    "[2740723:2740723:1129/015256.035667:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2740723:2740723:1129/015256.039095:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2740723:2740723:1129/015256.042549:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2740723:2740723:1129/015256.043422:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2740723:2740723:1129/015256.046124:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)",
+    "[2740723:2740723:1129/015256.067282:ERROR:content/common/zygote/zygote_communication_linux.cc:318] Failed to send GetTerminationStatus message to zygote: Broken pipe (32)"
+  ]
+}
