@@ -458,6 +458,11 @@ let a human decide (for example a separate `style:` commit).
   `--disable-extensions` alone does not stop component extensions with a background
   service worker: CEF 158 still starts Chrome's "Gemini in Chrome" extension until
   `--disable-component-extensions-with-background-pages` is added too.
+- **Allocator:** `libcef.so` does not route `malloc` to PartitionAlloc as Chrome does,
+  so every process uses glibc malloc, which keeps freed memory. `heap.rs` sets a fixed
+  `mmap` threshold in `main` and trims the heaps on a timer. Never start a thread
+  before `execute_process` returns in a zygote: it must stay single-threaded to fork
+  renderers; renderers start their trimming thread in `on_web_kit_initialized`.
 - **Link order:** libcef replaces `close()` and looks up libc's with
   `dlsym(RTLD_NEXT)`, so `libcef.so` must precede `libc.so.6` in the binary's `NEEDED`
   list (`readelf -d target/debug/browser | grep NEEDED`). The `#[link(name = "cef")]`

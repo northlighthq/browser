@@ -44,6 +44,10 @@ All notable changes to this project are documented in this file. The format is b
 - The extension system is disabled (`--disable-extensions`); the built-in PDF viewer
   keeps working. This removes a background service worker process.
 - The spare pre-launched renderer and the back/forward cache are disabled.
+- Freed memory goes back to the system: CEF's processes use glibc malloc, which kept
+  it. Large allocations get mappings of their own, and the browser and renderer
+  processes trim their heaps every 5 seconds. Five heavy tabs use about a quarter less
+  memory.
 - Chromium's built-in "Gemini in Chrome" component extension no longer starts. It ran
   a background worker in its own process that google.com pages could message.
 - On Linux with a systemd user session, the browser runs in a systemd scope of its own

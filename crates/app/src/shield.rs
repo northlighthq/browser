@@ -45,6 +45,8 @@ pub fn start(cache_dir: PathBuf) {
                         eprintln!("warning: cannot cache the filter lists: {e}");
                     }
                     install(engine);
+                    // Compiling the lists leaves megabytes of freed memory in the heap.
+                    crate::heap::trim();
                 }
                 Err(e) if is_installed() => {
                     eprintln!(

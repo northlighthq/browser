@@ -8,6 +8,7 @@ mod downloads;
 mod error_page;
 mod governor;
 mod guard;
+mod heap;
 mod memstat;
 mod omnibox;
 mod profile;
@@ -32,6 +33,8 @@ unsafe extern "C" {}
 const DEFAULT_START_URL: &str = "about:blank";
 
 fn main() -> ExitCode {
+    // Before anything allocates much, in every process type (see `heap`).
+    heap::configure();
     let raw_args: Vec<String> = std::env::args().collect();
     let switches = guard::parse_switches(raw_args.iter().skip(1));
     let is_browser_process = !guard::is_subprocess(&switches);

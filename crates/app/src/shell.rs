@@ -1528,6 +1528,11 @@ wrap_render_process_handler! {
     pub struct AppRenderProcessHandler;
 
     impl RenderProcessHandler {
+        fn on_web_kit_initialized(&self) {
+            // Once per renderer, after its sandbox is up (see `heap`).
+            crate::heap::spawn_trimmer();
+        }
+
         fn on_browser_created(&self, browser: Option<&mut Browser>, extra_info: Option<&mut DictionaryValue>) {
             let is_ui = extra_info.is_some_and(|d| d.bool(Some(&CefString::from(UI_BROWSER_KEY))) == 1);
             if let (true, Some(browser)) = (is_ui, browser)

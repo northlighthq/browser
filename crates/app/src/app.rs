@@ -56,6 +56,7 @@ wrap_browser_process_handler! {
 
     impl BrowserProcessHandler {
         fn on_context_initialized(&self) {
+            crate::heap::spawn_trimmer();
             shell::open(&self.start_url, self.policy, &self.data_dir);
         }
 
