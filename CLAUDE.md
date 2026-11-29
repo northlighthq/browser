@@ -460,7 +460,24 @@ let a human decide (for example a separate `style:` commit).
   `--process-per-site` keeps discarded tabs' memory in the shared renderer;
   `MemoryPurgeOnFreeze`, `--enable-low-end-device-mode`, `--js-flags=--optimize-for-size`,
   `--disable-quic`, `--force-gpu-mem-available-mb`, Skia cache limits and a GC before
-  freezing made no measurable difference. KSM (`PR_SET_MEMORY_MERGE`) is excluded for
+  freezing made no measurable difference. mimalloc in place of glibc malloc (exported
+  from the executable, which libcef's `__libc_*` imports bind to) held 14-60 % more
+  memory than the tuned glibc heap (`results/alloc-mi3-1-mixed5-2026-11-29`); it also
+  crashed until `dlsym` was replaced, because libcef looks up `malloc_usable_size` with
+  `dlsym(RTLD_NEXT)` and gets glibc's.
+  Retested after the heap tuning
+  (`results/tabpurge-screen-2026-11-29`, `results/tp-*`): `MemoryPurgeOnFreeze`,
+  `HeapProfiler.collectGarbage` and `Memory.simulatePressureNotification` (which acts
+  on all processes, not one tab) before freezing free no measurable memory and keep
+  no more tabs alive; Chromium already halves a hidden renderer 13-20 s after hiding
+  it, before the freeze. Pressure plus collection had fewer anonymous refaults in four
+  mixed-20 pairs (unexplained, not adopted, `results/tp-base-1-mixed20-2026-11-29`).
+  `Memory.prepareForLeakDetection` terminates the page's workers (protocol description,
+  not tried); never use it.
+  This V8 does not know `--bytecode-old-age` or `--flush-code-based-on-time`, which
+  Chromium's `V8FlushBytecode` and `V8FlushCodeBasedOnTime` features still pass
+  (`results/jsflags-saver-1-mixed5-2026-11-29`); check `strings libcef.so` for the
+  underscored name before relying on a V8 flag. KSM (`PR_SET_MEMORY_MERGE`) is excluded for
   security: page deduplication across renderers enables cross-site timing side channels.
   Reporting a low-end device to sites (Save-Data, `deviceMemory`, `hardwareConcurrency`)
   saved no memory on 30 heavy sites, and the per-tab DevTools overrides give workers
@@ -473,7 +490,11 @@ let a human decide (for example a separate `style:` commit).
   so every process uses glibc malloc, which keeps freed memory. `heap.rs` sets a fixed
   `mmap` threshold in `main` and trims the heaps on a timer. Never start a thread
   before `execute_process` returns in a zygote: it must stay single-threaded to fork
-  renderers; renderers start their trimming thread in `on_web_kit_initialized`.
+  renderers; renderers start their trimming thread in `on_web_kit_initialized`. The
+  other processes (GPU, network, storage, audio) trim from inside `free`: the
+  executable defines `__libc_free`, which libcef's allocator shim imports instead of
+  `free`. On every CEF bump check `nm -D --undefined-only libcef.so | grep __libc_free`;
+  if the import disappears, those processes silently stop trimming.
 - **UI page:** `cargo build` fails until `npm --prefix crates/app/ui run build` has run
   on the current sources: `build.rs` compares a fingerprint of `ui/` with the one Vite
   wrote into `ui/dist/inputs.hash`. The commands and the state the UI exchanges with the

@@ -48,6 +48,9 @@ All notable changes to this project are documented in this file. The format is b
   it. Large allocations get mappings of their own, and the browser and renderer
   processes trim their heaps every 5 seconds. Five heavy tabs use about a quarter less
   memory.
+- The processes without a trimming thread (network, GPU, storage, audio) now also
+  trim their heaps, at most every 5 seconds while they are active. The network service
+  held about 65 MB less with twenty live tabs; the others did not change measurably.
 - Chromium's built-in "Gemini in Chrome" component extension no longer starts. It ran
   a background worker in its own process that google.com pages could message.
 - On Linux with a systemd user session, the browser runs in a systemd scope of its own

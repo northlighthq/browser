@@ -44,6 +44,10 @@ fn main() -> ExitCode {
     let raw_args: Vec<String> = std::env::args().collect();
     let switches = guard::parse_switches(raw_args.iter().skip(1));
     let is_browser_process = !guard::is_subprocess(&switches);
+    if is_browser_process {
+        heap::no_trim_in_free();
+        heap::check_free_hook();
+    }
 
     // Resolve the profile and run startup checks before CEF touches anything.
     let paths = if is_browser_process {
