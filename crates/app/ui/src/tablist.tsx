@@ -173,6 +173,88 @@ function shiftOf(item: Item): "up" | "down" | null {
 const acceptsTabs = (p: Payload) => p.kind === "tab";
 const unpinnedIn = (p: Payload) => (p.kind === "tab" ? p.ids.filter((id) => !tabById(id)?.pinned) : []);
 
+// ------------------------------------------------------------------ smooth layout changes
+
+/** Duration and curve of the active tab's highlight (styles.css), shared by moving rows. */
+const MOVE_MS = 420;
+const SPRING = "cubic-bezier(0.34, 1.4, 0.64, 1)";
+/** How long a row that leaves the list takes to fade where it was. */
+const FADE_MS = 140;
+/** Marks this module's animations, so only they are cancelled when a row moves again. */
+const GLIDE = "glide";
+
+const ROWS = ".tabs > .row, .pinned-grid > .tile";
+const rowKey = (el: HTMLElement) => (el.dataset.group ? `g${el.dataset.group}` : `t${el.dataset.id}`);
+
+interface Place {
+  /** Position in the layout, without transforms (`offsetLeft`/`offsetTop`). */
+  layoutX: number;
+  layoutY: number;
+  /** Where the row is seen now, transforms included (mid-glide it differs). */
+  seen: DOMRect;
+  el: HTMLElement;
+}
+
+/**
+ * Remembers where the rows of the tab list are, and returns a function that, once the
+ * list has changed, glides every row whose place in the layout changed from where it
+ * was seen to its new place, with the highlight's duration and curve. Rows that left
+ * the list fade where they were.
+ *
+ * A row is only animated when its layout place changed: the browser pushes state often
+ * (titles, loading), and restarting a glide on each push would keep rows from settling.
+ * A new glide replaces the row's previous one and starts from where the row is seen,
+ * so an interrupted move continues instead of jumping back. Nothing is measured while
+ * rows are dragged (they make room by themselves) or while a closing tab folds away
+ * (the layout is animating already). Uses the Web Animations API, which the page's
+ * Content-Security-Policy allows.
+ */
+export function captureRows(): () => void {
+  if (drag() || document.querySelector(".tab.closing")) return () => {};
+  const before = new Map<string, Place>();
+  for (const el of document.querySelectorAll<HTMLElement>(ROWS)) {
+    before.set(rowKey(el), { layoutX: el.offsetLeft, layoutY: el.offsetTop, seen: el.getBoundingClientRect(), el });
+  }
+  return () => {
+    const after = new Set<string>();
+    for (const el of document.querySelectorAll<HTMLElement>(ROWS)) {
+      const key = rowKey(el);
+      after.add(key);
+      const old = before.get(key);
+      if (!old || (old.layoutX === el.offsetLeft && old.layoutY === el.offsetTop)) continue;
+      for (const a of el.getAnimations()) if (a.id === GLIDE) a.cancel();
+      const now = el.getBoundingClientRect();
+      const dx = old.seen.left - now.left;
+      const dy = old.seen.top - now.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+      const glide = el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }], {
+        duration: MOVE_MS,
+        easing: SPRING,
+      });
+      glide.id = GLIDE;
+    }
+    // Rows that left (a group folded, a tab moved to another workspace) fade in place.
+    const list = document.querySelector<HTMLElement>(".list");
+    if (!list) return;
+    const box = list.getBoundingClientRect();
+    for (const [key, old] of before) {
+      if (after.has(key) || old.el.isConnected || !old.el.classList.contains("row")) continue;
+      const ghost = old.el.cloneNode(true) as HTMLElement;
+      ghost.classList.add("row-ghost");
+      ghost.classList.remove("active");
+      ghost.style.setProperty("--x", `${old.seen.left - box.left}px`);
+      ghost.style.setProperty("--y", `${old.seen.top - box.top + list.scrollTop}px`);
+      ghost.style.setProperty("--w", `${old.seen.width}px`);
+      list.append(ghost);
+      ghost.animate([{ opacity: 1 }, { opacity: 0, transform: "translate(var(--x), var(--y)) scale(0.97)" }], {
+        duration: FADE_MS,
+        easing: "ease-in",
+        fill: "forwards",
+      }).onfinish = () => ghost.remove();
+    }
+  };
+}
+
 /** Turns `el` into a text field to edit `value`; Enter or leaving saves, Escape cancels. */
 export function editInline(el: HTMLElement, value: string, label: string, save: (value: string) => void) {
   const input = document.createElement("input");

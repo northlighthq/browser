@@ -29,7 +29,7 @@ import { SettingsView } from "./settings";
 import { SpacesList, Switcher, COLOR_NAMES } from "./spaces";
 import { closeTab, setTabMenu, setUi, tabMenu, ui } from "./store";
 import "./styles.css";
-import { groupMenu, NewTabRow, PinnedGrid, setGroupMenu, shownTabs, TabRows } from "./tablist";
+import { captureRows, groupMenu, NewTabRow, PinnedGrid, setGroupMenu, shownTabs, TabRows } from "./tablist";
 import { ClockWidget, MediaWidget, SessionWidget } from "./widgets";
 
 declare global {
@@ -50,7 +50,10 @@ subscribe((message) => {
   if (message.type === "state") {
     globalThis.state = message;
     // Keyed by id: unchanged tabs keep their DOM nodes, changed fields update in place.
+    const glide = captureRows();
     setUi(reconcile(message, { key: "id" }));
+    // Solid updates the DOM synchronously; measure the new layout and animate from the old.
+    glide();
   } else if (message.type === "focus-find") {
     setFindOpen(true);
     setFocusFind((n) => n + 1);

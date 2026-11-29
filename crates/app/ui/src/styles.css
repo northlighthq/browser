@@ -2241,3 +2241,14 @@ label.setting:hover {
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+
+/* A row that left the list, fading where it was (captureRows in tablist.tsx). */
+.row-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--w);
+  pointer-events: none;
+  transform: translate(var(--x), var(--y));
+  animation: none;
+}

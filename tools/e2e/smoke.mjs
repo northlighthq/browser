@@ -624,8 +624,13 @@ try {
     const row = await rectOf(`.tab[data-id="${b.id}"]`);
     await nativeDrag(row, { x: header.x, y: header.y + header.h * 0.3 });
     await waitFor("joined by drag", async () => (await uiState()).tabs.find((t) => t.id === b.id)?.group === g.id);
+    // Rows below a group glide when it collapses instead of jumping (captureRows).
+    await command({ cmd: "open_tab", url: `${origin}/one.html` });
+    await waitFor("a tab below the group", async () => shownIn(await uiState(), st.activeWorkspace).length >= 3);
+    await sleep(500);
     await command({ cmd: "set_group_collapsed", id: g.id, collapsed: true });
     await waitFor("collapsed", async () => (await uiState()).groups.find((x) => x.id === g.id)?.collapsed === true);
+    await waitFor("rows glide", () => ui.eval(`document.getAnimations().some((a) => a.effect?.target?.matches?.(".tabs > .row"))`), 2000);
     await command({ cmd: "ungroup", id: g.id });
     await waitFor("ungrouped", async () => { const x = await uiState(); return x.groups.length === 0 && x.tabs.every((t) => t.group === null); });
   });

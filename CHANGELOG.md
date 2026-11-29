@@ -87,6 +87,9 @@ All notable changes to this project are documented in this file. The format is b
   sidebar, search engine, download folder, ad blocking and, on Linux, the memory
   budget. Changes apply at once.
 
+- Tab rows glide to their new place when a group opens or closes, a tab moves or
+  closes, in step with the active tab's highlight, instead of jumping.
+
 ### Changed
 
 - The browser UI is a sidebar on the left (navigation, address bar, tabs, downloads)
