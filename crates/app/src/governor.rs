@@ -83,7 +83,10 @@ pub fn decide(
     since_last_discard: Option<Duration>,
     can_compress: bool,
 ) -> Vec<Action> {
-    let over = used_bytes.map_or(0, |used| used.saturating_sub(policy.budget_bytes));
+    // Act at 95 % of the budget: measurements lag the effect of compressing and
+    // discarding, so acting only above the budget lets samples land over it.
+    let threshold = policy.budget_bytes / 20 * 19;
+    let over = used_bytes.map_or(0, |used| used.saturating_sub(threshold));
     // Over budget, background tabs are frozen sooner so that their memory becomes cold
     // and can be compressed instead of being discarded.
     let freeze_after = if over > 0 {
@@ -309,7 +312,29 @@ mod tests {
             },
         ];
         let actions = decide(&p, &tabs, Some(GIB + 100), None, true);
-        assert_eq!(actions, vec![Action::Compress(100 + COMPRESS_MARGIN)]);
+        assert_eq!(
+            actions,
+            vec![Action::Compress(
+                GIB - GIB / 20 * 19 + 100 + COMPRESS_MARGIN
+            )]
+        );
+    }
+
+    #[test]
+    fn acts_from_ninety_five_percent_of_the_budget() {
+        let p = Policy::default();
+        let tabs = [
+            active(1),
+            TabFacts {
+                frozen: true,
+                ..tab(2, 900)
+            },
+        ];
+        assert!(decide(&p, &tabs, Some(GIB / 20 * 19), None, true).is_empty());
+        assert_eq!(
+            decide(&p, &tabs, Some(GIB / 20 * 19 + 1), None, true),
+            vec![Action::Compress(1 + COMPRESS_MARGIN)]
+        );
     }
 
     #[test]
@@ -338,7 +363,7 @@ mod tests {
                 ..tab(2, 900)
             },
         ];
-        assert!(decide(&p, &tabs, Some(GIB), None, true).is_empty());
+        assert!(decide(&p, &tabs, Some(GIB / 2), None, true).is_empty());
     }
 
     #[test]
