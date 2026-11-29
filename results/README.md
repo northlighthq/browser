@@ -22,6 +22,7 @@ Every run directory (`<label>-<date>/`) contains `run.json`, written by
 | `cgroup.anon` / `file` / `kernel` | Split from `memory.stat`. `anon` is the memory the browser actually owns. |
 | `pssTotal` | Sum of PSS over all browser processes; shared pages are divided between the processes that map them. |
 | `governedTotal` | Sum of `Pss_Anon + Pss_Shmem` over all browser processes: the browser's own memory without clean file cache. This is the figure the tab governor keeps under its budget. |
+| `honestTotal` | `governedTotal + swapPssTotal / zramRatio`: memory the browser occupies including the compressed size of what it swapped to zram. Same formula as the governor. |
 | `systemDelta` | `MemTotal - MemAvailable` at measurement minus the same value before launch. Noisy: it includes every other program on the machine. |
 | `byKind` | PSS and process count per process type. Renderers forked from the zygote keep the zygote's command line and are classified by their parent. |
 | `idleCpuPercent` | CPU time used by all browser processes during the idle window, as a percentage of one core. |
@@ -42,7 +43,10 @@ MGLRU on. Two tab sets of twenty heavy pages: `mixed-20` (different public sites
 runs, 40-60 s for earlier ones. Figures in MiB.
 
 "Governed" is `Pss_Anon + Pss_Shmem`; the honest total adds the zram share of swapped
-memory (`cgroup.swapCurrent` / 2.5, the measured ratio).
+memory. Runs from `v8-shield-governor-same` on record it directly (`honestTotal` =
+governed + `SwapPss` / measured zram ratio, the governor's own formula); earlier rows
+estimate it as `cgroup.swapCurrent` / 2.5, which overstates it because `Swap` counts
+shared pages in full.
 
 | Run | Set | Total PSS | Governed | In zram | Honest total | Processes | Idle CPU | Live / discarded |
 |---|---|---|---|---|---|---|---|---|
@@ -54,6 +58,7 @@ memory (`cgroup.swapCurrent` / 2.5, the measured ratio).
 | `v6-compress-same` | same | 980 | 733 | 675 | ~1003 | 12 | 2.4 % | 3 / 17 |
 | `v8-shield-nodiscard` | mixed | 2962 | 2683 | 0 | 2683 | 37 | 7.7 % | 20 / 0 |
 | `v8-shield-governor` | mixed | 1112 | 845 | 288 | ~960 | 15 | 2.3 % | 4 / 16 |
+| `v8-shield-governor-same` | same | 887 | 632 | 1248 | 1067 (measured) | 13 | 2.1 % | 4 / 16 |
 
 Ad blocking (`v8-shield-nodiscard` against `e8-tuned-nodiscard`, both without
 discarding) saves about 400 MiB of PSS, four processes and a quarter of idle CPU on
