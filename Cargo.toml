@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+members = ["crates/app"]
+
+[workspace.package]
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+# Pinned exactly: every CEF bump is a deliberate, tested change. Versions that
+# differ only in build metadata are identical on crates.io, so "=158.0.0"
+# selects the 158.0.0+158.0.6 release (CEF 158.0.6), as recorded in Cargo.lock.
+# Default features keep the sandbox on.
+cef = "=158.0.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,0 +1,153 @@
+//! Browser entry point. The same executable runs the browser process and all
+//! CEF subprocesses (renderer, GPU, utility); `--type=` tells them apart.
+
+mod app;
+mod guard;
+mod profile;
+
+use cef::{args::Args, *};
+use std::process::ExitCode;
+
+const DEFAULT_START_URL: &str = "about:blank";
+
+fn main() -> ExitCode {
+    let raw_args: Vec<String> = std::env::args().collect();
+    let switches = guard::parse_switches(raw_args.iter().skip(1));
+    let is_browser_process = !guard::is_subprocess(&switches);
+
+    // Resolve the profile and run startup checks before CEF touches anything.
+    let paths = if is_browser_process {
+        match browser_process_preflight(&switches) {
+            Ok(paths) => Some(paths),
+            Err(message) => {
+                eprintln!("{message}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        None
+    };
+
+    let args = Args::new();
+    let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
+
+    let mut app = app::BrowserApp::new(start_url(&raw_args));
+
+    // Subprocesses run to completion here; the browser process gets -1.
+    let code = execute_process(
+        Some(args.as_main_args()),
+        Some(&mut app),
+        std::ptr::null_mut(),
+    );
+    if code >= 0 {
+        return ExitCode::from(u8::try_from(code).unwrap_or(1));
+    }
+    let Some(paths) = paths else {
+        eprintln!("error: CEF treated a subprocess as the browser process");
+        return ExitCode::FAILURE;
+    };
+
+    let settings = Settings {
+        // The sandbox must stay on: never weaken Chromium's protections.
+        no_sandbox: 0,
+        remote_debugging_port: 0,
+        root_cache_path: CefString::from(paths.root.to_string_lossy().as_ref()),
+        cache_path: CefString::from(paths.cache.to_string_lossy().as_ref()),
+        ..Default::default()
+    };
+
+    if initialize(
+        Some(args.as_main_args()),
+        Some(&settings),
+        Some(&mut app),
+        std::ptr::null_mut(),
+    ) != 1
+    {
+        eprintln!("error: CEF failed to initialize (see the CEF log for details)");
+        return ExitCode::FAILURE;
+    }
+    run_message_loop();
+    shutdown();
+    ExitCode::SUCCESS
+}
+
+/// Profile resolution and startup checks for the browser process.
+fn browser_process_preflight(switches: &[guard::Switch]) -> Result<profile::ProfilePaths, String> {
+    let env = |k: &str| std::env::var(k).ok();
+    let real = profile::resolve(env).map_err(|e| format!("error: {e}"))?;
+    guard::check_switches(switches, &real.root).map_err(|e| format!("error: {e}"))?;
+
+    // CEF takes its profile location from Settings, not from --user-data-dir, so a
+    // throwaway directory must be applied explicitly; otherwise switches allowed for
+    // the throwaway profile would run against the real one.
+    let paths = match guard::user_data_dir(switches) {
+        Some(dir) => {
+            // CEF requires absolute cache paths.
+            let dir = std::path::absolute(&dir)
+                .map_err(|e| format!("error: invalid --user-data-dir {}: {e}", dir.display()))?;
+            profile::ProfilePaths {
+                cache: dir.join("profile"),
+                root: dir,
+            }
+        }
+        None => real,
+    };
+
+    let injected = guard::injection_env_vars(env);
+    if !injected.is_empty() {
+        // No secrets store exists yet, so this is a loud warning rather than a reduced mode.
+        eprintln!(
+            "warning: {} is set; another program may be injecting code into the browser",
+            injected.join(", ")
+        );
+    }
+    std::fs::create_dir_all(&paths.cache).map_err(|e| {
+        format!(
+            "error: cannot create profile directory {}: {e}",
+            paths.cache.display()
+        )
+    })?;
+    Ok(paths)
+}
+
+/// First positional argument (a URL from a launcher or `xdg-open`), else the default.
+fn start_url(raw_args: &[String]) -> String {
+    raw_args
+        .iter()
+        .skip(1)
+        .take_while(|a| a.as_str() != "--")
+        .find(|a| !a.starts_with('-'))
+        .or_else(|| raw_args.iter().skip_while(|a| a.as_str() != "--").nth(1))
+        .cloned()
+        .unwrap_or_else(|| DEFAULT_START_URL.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn start_url_takes_first_positional() {
+        assert_eq!(
+            start_url(&args(&["browser", "--x", "https://a.b", "https://c.d"])),
+            "https://a.b"
+        );
+    }
+
+    #[test]
+    fn start_url_after_double_dash() {
+        assert_eq!(
+            start_url(&args(&["browser", "--", "-weird-but-a-url"])),
+            "-weird-but-a-url"
+        );
+    }
+
+    #[test]
+    fn start_url_defaults() {
+        assert_eq!(start_url(&args(&["browser", "--x=1"])), DEFAULT_START_URL);
+    }
+}
