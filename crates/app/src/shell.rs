@@ -23,9 +23,11 @@ use crate::omnibox::{self, SearchEngine};
 use crate::prompts;
 #[cfg(target_os = "linux")]
 use crate::scope;
+use crate::search::{self, CustomEngine, CustomRef, EngineId, Template};
 use crate::settings::{self, Settings};
 use crate::shield;
 use crate::spaces::{self, Group, GroupId, Spaces, Workspace, WorkspaceId};
+use crate::suggest;
 use crate::tabs::{self, TabId, TabList};
 use crate::workers::Workers;
 use crate::zoom;
@@ -56,8 +58,10 @@ const LIGHT_BACKGROUND: u32 = 0xFFF2_F0EC;
 const PAGE_RADIUS: i32 = 10;
 /// Largest favicon edge requested from a page, in pixels (16 DIP at 2x scale).
 const FAVICON_SIZE: u32 = 32;
-/// Most address-bar suggestions shown at once.
+/// Most address-bar suggestions from open tabs and history shown at once.
 const MAX_SUGGESTIONS: usize = 6;
+/// Most address-bar suggestions shown at once, including the search engine's.
+const MAX_ALL_SUGGESTIONS: usize = 8;
 const WINDOW_SIZE: Size = Size {
     width: 1280,
     height: 800,
@@ -153,8 +157,14 @@ struct Shell {
     history: Vec<Visit>,
     /// Address-bar suggestions for the input the UI last asked about.
     suggestions: Vec<UiSuggestion>,
+    /// Counts address-bar inputs, so an answer for older input is recognised and dropped.
+    suggest_generation: u64,
+    /// The remote suggestion request for the current input, waiting or running.
+    suggest_pending: Option<PendingSuggest>,
     /// Settings the UI shows and changes (see `settings::Settings`).
-    search: SearchEngine,
+    search: EngineId,
+    custom_engines: Vec<CustomEngine>,
+    remote_suggestions: bool,
     follow_system: bool,
     ad_blocking: bool,
     /// The download folder chosen in the settings, if any (`download_dir` is the one used).
@@ -172,6 +182,19 @@ struct Shell {
     worker_observer: Option<Registration>,
     /// Tabs being discarded whose service workers are stopped once the tab is closed.
     worker_stops: Vec<TabId>,
+}
+
+/// A remote suggestion request (see `suggest`): debounced, then running.
+struct PendingSuggest {
+    /// The `suggest_generation` it belongs to.
+    generation: u64,
+    /// The suggestion endpoint URL with the query in it.
+    url: String,
+    /// The query sent, and the engine's search template that suggestions open.
+    query: String,
+    search_url: String,
+    /// `None` until the debounce delay is over.
+    request: Option<Urlrequest>,
 }
 
 /// One rounded corner of a page, an image in the window colour drawn over the page.
@@ -356,7 +379,9 @@ struct UiState<'a> {
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(rename_all = "camelCase")]
 struct UiSettings<'a> {
-    search: SearchEngine,
+    search: EngineId,
+    custom_engines: &'a [CustomEngine],
+    remote_suggestions: bool,
     follow_system: bool,
     ad_blocking: bool,
     /// The folder downloads go to, and whether it was chosen in the settings.
@@ -371,9 +396,26 @@ struct UiSettings<'a> {
 #[derive(Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 struct UiSuggestion {
+    kind: SuggestionKind,
+    /// The page to open. For a search suggestion, the engine's search URL for it, so
+    /// that choosing what an engine suggested always searches and never opens an
+    /// address the engine chose.
     url: String,
+    /// The page title, or the suggested query.
     title: String,
     tab: Option<TabId>,
+}
+
+#[derive(Serialize, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+enum SuggestionKind {
+    /// An open tab.
+    Tab,
+    /// A page visited in this session.
+    History,
+    /// A query suggested by the search engine.
+    Search,
 }
 
 /// Matches of the current search in the active tab.
@@ -442,6 +484,8 @@ pub fn open(start_url: &str, policy: Policy, data_dir: &std::path::Path, prefs: 
         s.download_dir = download_dir;
         s.compact = prefs.compact;
         s.search = prefs.search;
+        s.custom_engines = prefs.custom_engines.clone();
+        s.remote_suggestions = prefs.remote_suggestions;
         s.follow_system = prefs.follow_system;
         s.ad_blocking = prefs.ad_blocking;
         s.custom_download_dir = prefs.download_dir.clone();
@@ -960,8 +1004,11 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
     // A blank tab shows the new tab page. It is a data: URL, which `on_address_change`
     // never records, so the tab keeps `about:blank` as its address and the bar stays empty.
     let load = if url == NEW_TAB_URL {
+        let search_url = with_shell(|s| default_engine(s).search_url.to_string());
+        let template = Template::parse(&search_url)
+            .map_err(|e| format!("cannot show the new tab page: the search URL {e}"))?;
         data_url(&error_page::new_tab(
-            with_shell(|s| s.search).search_url(),
+            template,
             LIGHT_THEME.load(Ordering::Relaxed),
         ))
     } else {
@@ -1827,8 +1874,14 @@ fn run(command: Command) {
             }
             Ok(())
         }
-        Command::Navigate { input } => {
-            if let Some(url) = omnibox::resolve(&input, with_shell(|s| s.search)) {
+        Command::Navigate { input } => with_shell(|s| {
+            let engine = default_engine(s);
+            Template::parse(engine.search_url)
+                .map(|t| omnibox::resolve(&input, t, &s.custom_engines))
+                .map_err(|e| format!("cannot search with {}: the search URL {e}", engine.name))
+        })
+        .map(|resolved| {
+            if let Some(url) = resolved {
                 with_active_browser(|b| {
                     if let Some(frame) = b.main_frame() {
                         frame.load_url(Some(&CefString::from(url.as_str())));
@@ -1836,8 +1889,7 @@ fn run(command: Command) {
                 });
                 focus_active_tab();
             }
-            Ok(())
-        }
+        }),
         Command::Back => {
             with_active_browser(|b| b.go_back());
             Ok(())
@@ -1970,12 +2022,18 @@ fn run(command: Command) {
                 s.suggestions = found
                     .into_iter()
                     .map(|f| UiSuggestion {
+                        kind: if f.tab.is_some() {
+                            SuggestionKind::Tab
+                        } else {
+                            SuggestionKind::History
+                        },
                         url: f.url,
                         title: f.title,
                         tab: f.tab,
                     })
                     .collect();
             });
+            ask_for_suggestions(&input);
             push_state();
             Ok(())
         }
@@ -2008,7 +2066,63 @@ fn run(command: Command) {
             Ok(())
         }
         Command::SetSearchEngine { engine } => {
-            with_shell(|s| s.search = engine);
+            if with_shell(|s| search::engine(engine, &s.custom_engines).is_some()) {
+                with_shell(|s| s.search = engine);
+                settings_changed()
+            } else {
+                Err(format!(
+                    "cannot search with {engine:?}: there is no such engine"
+                ))
+            }
+        }
+        Command::SaveSearchEngine {
+            id,
+            name,
+            search_url,
+            suggest_url,
+            keyword,
+        } => with_shell(|s| {
+            search::saved(
+                &s.custom_engines,
+                id,
+                name,
+                search_url,
+                suggest_url,
+                keyword,
+            )
+            .map(|engines| s.custom_engines = engines)
+            .map_err(|e| format!("cannot save the search engine: {e}"))
+        })
+        .and_then(|()| settings_changed()),
+        Command::RemoveSearchEngine { id } => {
+            let removed = with_shell(|s| {
+                let before = s.custom_engines.len();
+                s.custom_engines.retain(|e| e.id != id);
+                if s.search == EngineId::Custom(CustomRef { custom: id }) {
+                    s.search = EngineId::default();
+                }
+                s.custom_engines.len() < before
+            });
+            if removed {
+                settings_changed()
+            } else {
+                Err(format!(
+                    "cannot remove search engine {id}: there is no such engine"
+                ))
+            }
+        }
+        Command::SetRemoteSuggestions { enabled } => {
+            let request = with_shell(|s| {
+                s.remote_suggestions = enabled;
+                if enabled {
+                    return None;
+                }
+                s.suggestions.retain(|x| x.kind != SuggestionKind::Search);
+                s.suggest_pending.take().and_then(|p| p.request)
+            });
+            if let Some(request) = request {
+                request.cancel();
+            }
             settings_changed()
         }
         Command::SetAdBlocking { enabled } => {
@@ -2059,16 +2173,28 @@ fn run(command: Command) {
             Some(dir) => open_directory(&dir),
             None => Err("cannot show downloads: no download directory".to_string()),
         },
-        Command::Home => {
-            let home = with_shell(|s| s.search).home_url();
+        Command::Home => with_shell(|s| match s.search {
+            EngineId::Builtin(engine) => Ok(engine.home_url().to_string()),
+            EngineId::Custom(_) => {
+                let engine = default_engine(s);
+                Template::parse(engine.search_url)
+                    .map(|t| format!("{}/", t.origin()))
+                    .map_err(|e| {
+                        format!(
+                            "cannot open the start page of {}: the search URL {e}",
+                            engine.name
+                        )
+                    })
+            }
+        })
+        .map(|home| {
             with_active_browser(|b| {
                 if let Some(frame) = b.main_frame() {
-                    frame.load_url(Some(&CefString::from(home)));
+                    frame.load_url(Some(&CefString::from(home.as_str())));
                 }
             });
             focus_active_tab();
-            Ok(())
-        }
+        }),
         Command::FocusAddressBar => {
             focus_address_bar();
             Ok(())
@@ -2076,6 +2202,181 @@ fn run(command: Command) {
     };
     if let Err(e) = result {
         eprintln!("error: {e}");
+    }
+}
+
+/// The default search engine. Settings are sanitized when loaded and removing the
+/// default engine resets it, so the lookup fails only on a bug; that is reported and
+/// the built-in default is used.
+fn default_engine(s: &Shell) -> search::Engine<'_> {
+    search::engine(s.search, &s.custom_engines).unwrap_or_else(|| {
+        eprintln!(
+            "error: the default search engine {:?} is missing; searching with {}",
+            s.search,
+            SearchEngine::default().name()
+        );
+        search::builtin(SearchEngine::default())
+    })
+}
+
+/// Whether the active tab belongs to a private session, where nothing typed is ever
+/// sent for remote suggestions. The browser has no private tabs yet, so this is always
+/// false. When they exist, this is the one place that must learn about them: it is
+/// checked before every remote suggestion request (see `ask_for_suggestions`).
+fn active_tab_is_private(_s: &Shell) -> bool {
+    false
+}
+
+/// Supersedes any remote suggestion request and, when remote suggestions are on and
+/// `input` may be sent (`suggest::check`), schedules a request for it after the
+/// debounce delay. Typing `keyword query` asks that engine about the query only.
+fn ask_for_suggestions(input: &str) {
+    let (superseded, scheduled) = with_shell(|s| {
+        s.suggest_generation += 1;
+        let superseded = s.suggest_pending.take().and_then(|p| p.request);
+        let private = active_tab_is_private(s);
+        if !s.remote_suggestions || suggest::check(input, private).is_err() {
+            return (superseded, None);
+        }
+        let (engine, query) = search::by_keyword(input, &s.custom_engines)
+            .unwrap_or_else(|| (default_engine(s), input.trim()));
+        // The query alone must pass too: `w example.org` sends nothing.
+        if suggest::check(query, private).is_err() {
+            return (superseded, None);
+        }
+        let Some(url) = engine
+            .suggest_url
+            .and_then(|t| Template::parse(t).ok())
+            .map(|t| t.expand(query))
+        else {
+            return (superseded, None);
+        };
+        s.suggest_pending = Some(PendingSuggest {
+            generation: s.suggest_generation,
+            url,
+            query: query.to_string(),
+            search_url: engine.search_url.to_string(),
+            request: None,
+        });
+        (superseded, Some(s.suggest_generation))
+    });
+    // Cancelled outside the borrow: cancelling completes the request at once.
+    if let Some(request) = superseded {
+        request.cancel();
+    }
+    if let Some(generation) = scheduled {
+        let mut task = SuggestTask::new(generation, false);
+        if post_delayed_task(ThreadId::UI, Some(&mut task), suggest::DEBOUNCE_MS) != 1 {
+            eprintln!("error: cannot schedule a search suggestion request");
+        }
+    }
+}
+
+/// Sends the request for `generation` once the debounce delay is over, unless newer
+/// input superseded it.
+fn send_suggestion_request(generation: u64) {
+    let url = with_shell(|s| {
+        s.suggest_pending
+            .as_ref()
+            .filter(|p| p.generation == generation && p.request.is_none())
+            .map(|p| p.url.clone())
+    });
+    let Some(url) = url else { return };
+    match suggest::fetch(&url, generation, suggestions_arrived) {
+        Ok(request) => {
+            let finished = with_shell(|s| match s.suggest_pending.as_mut() {
+                Some(p) if p.generation == generation => {
+                    p.request = Some(request);
+                    None
+                }
+                _ => Some(request),
+            });
+            // Already answered or superseded while starting.
+            if let Some(request) = finished {
+                request.cancel();
+                return;
+            }
+            let mut task = SuggestTask::new(generation, true);
+            if post_delayed_task(ThreadId::UI, Some(&mut task), suggest::TIMEOUT_MS) != 1 {
+                eprintln!("error: cannot schedule the search suggestion timeout");
+            }
+        }
+        Err(e) => {
+            with_shell(|s| s.suggest_pending = None);
+            eprintln!("warning: no search suggestions: {e}");
+        }
+    }
+}
+
+/// Gives up the request for `generation` if it is still running.
+fn suggestion_timeout(generation: u64) {
+    let request = with_shell(|s| {
+        if s.suggest_pending
+            .as_ref()
+            .is_some_and(|p| p.generation == generation)
+        {
+            s.suggest_pending.take().and_then(|p| p.request)
+        } else {
+            None
+        }
+    });
+    if let Some(request) = request {
+        eprintln!(
+            "warning: the search engine did not suggest anything within {} ms",
+            suggest::TIMEOUT_MS
+        );
+        request.cancel();
+    }
+}
+
+/// Shows the engine's suggestions after the local ones, if they answer the current input.
+fn suggestions_arrived(generation: u64, outcome: suggest::Outcome) {
+    let pending = with_shell(|s| {
+        if s.suggest_pending
+            .as_ref()
+            .is_some_and(|p| p.generation == generation)
+        {
+            s.suggest_pending.take()
+        } else {
+            None
+        }
+    });
+    // Superseded, timed out or turned off: nobody waits for this answer.
+    let Some(pending) = pending else { return };
+    let found = outcome.and_then(|body| suggest::parse(&body, &pending.query));
+    let template = Template::parse(&pending.search_url).map_err(|e| format!("the search URL {e}"));
+    match found.and_then(|found| template.map(|t| (found, t))) {
+        Ok((found, template)) => {
+            with_shell(|s| {
+                let room = MAX_ALL_SUGGESTIONS.saturating_sub(s.suggestions.len());
+                s.suggestions
+                    .extend(found.into_iter().take(room).map(|text| UiSuggestion {
+                        kind: SuggestionKind::Search,
+                        url: template.expand(&text),
+                        title: text,
+                        tab: None,
+                    }));
+            });
+            push_state();
+        }
+        Err(e) => eprintln!("warning: no search suggestions: {e}"),
+    }
+}
+
+wrap_task! {
+    struct SuggestTask {
+        generation: u64,
+        timeout: bool,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            if self.timeout {
+                suggestion_timeout(self.generation);
+            } else {
+                send_suggestion_request(self.generation);
+            }
+        }
     }
 }
 
@@ -2159,6 +2460,8 @@ fn push_state() {
             groups: s.spaces.groups(),
             settings: UiSettings {
                 search: s.search,
+                custom_engines: &s.custom_engines,
+                remote_suggestions: s.remote_suggestions,
                 follow_system: s.follow_system,
                 ad_blocking: s.ad_blocking,
                 download_dir: s
@@ -2282,13 +2585,16 @@ impl BrowserSideHandler for UiQueryHandler {
                 push_state();
             }
             Ok(Command::Subscribe) => fail(400, "subscribe must be a persistent query"),
-            Ok(command) => {
-                post(command);
-                match callback.lock() {
-                    Ok(cb) => cb.success_str("ok"),
-                    Err(_) => eprintln!("error: UI query callback lock is poisoned"),
+            Ok(command) => match refusal(&command) {
+                Some(reason) => fail(400, &reason),
+                None => {
+                    post(command);
+                    match callback.lock() {
+                        Ok(cb) => cb.success_str("ok"),
+                        Err(_) => eprintln!("error: UI query callback lock is poisoned"),
+                    }
                 }
-            }
+            },
             Err(e) => {
                 eprintln!("error: {e}");
                 fail(400, &e);
@@ -2300,6 +2606,33 @@ impl BrowserSideHandler for UiQueryHandler {
     fn on_query_canceled(&self, _browser: Option<Browser>, _frame: Option<Frame>, _query_id: i64) {
         with_shell(|s| s.subscriber = None);
     }
+}
+
+/// Why a command from the UI is refused before it runs, so the UI can show it. Only
+/// saving a search engine is checked here (the settings page shows the problem next to
+/// the form); `run` checks it again against the engines as they are by then.
+fn refusal(command: &Command) -> Option<String> {
+    let Command::SaveSearchEngine {
+        id,
+        name,
+        search_url,
+        suggest_url,
+        keyword,
+    } = command
+    else {
+        return None;
+    };
+    with_shell(|s| {
+        search::saved(
+            &s.custom_engines,
+            *id,
+            name.clone(),
+            search_url.clone(),
+            suggest_url.clone(),
+            keyword.clone(),
+        )
+        .err()
+    })
 }
 
 wrap_task! {
@@ -3158,6 +3491,8 @@ fn save_settings() {
                 follow_system: s.follow_system,
                 compact: s.compact,
                 search: s.search,
+                custom_engines: s.custom_engines.clone(),
+                remote_suggestions: s.remote_suggestions,
                 ad_blocking: s.ad_blocking,
                 download_dir: s.custom_download_dir.clone(),
                 memory_budget_mb: s.memory_budget_mb,

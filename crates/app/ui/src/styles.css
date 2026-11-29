@@ -2255,3 +2255,186 @@ label.setting:hover {
   transform: translate(var(--x), var(--y));
   animation: none;
 }
+
+/* Search engines (engines.tsx) and the search engine's suggestions in the address bar. */
+
+.engines .engine {
+  animation: row-in 220ms var(--spring) backwards;
+}
+
+.engine:focus-visible,
+.engine-add:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+
+.engine .setting-text {
+  flex: 1;
+}
+
+.engine-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.engine-keyword {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--fill-active);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text-2);
+  font: 500 11px/1.4 ui-monospace, monospace;
+}
+
+/* Edit and remove appear on hover or focus, like a tab's close button. */
+.engine-actions {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transform: translateX(4px);
+  transition:
+    opacity var(--fast) ease,
+    transform 200ms var(--spring);
+}
+
+.engine:hover .engine-actions,
+.engine:focus-within .engine-actions {
+  opacity: 1;
+  transform: none;
+}
+
+/* Duration matches REMOVE_MS in engines.tsx. */
+.engine.removing {
+  pointer-events: none;
+  animation: engine-out 180ms ease-in forwards;
+}
+
+@keyframes engine-out {
+  to {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+
+.engine-add {
+  color: var(--text-3);
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    transform 180ms var(--spring);
+}
+
+.engine-add:hover {
+  color: var(--text);
+}
+
+.engine-add svg {
+  margin: 0 1px;
+}
+
+.engine-add .setting-label {
+  color: inherit;
+}
+
+.engine-form {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 10px 12px;
+  margin: 2px 0;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--fill-hover);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  animation: form-in 240ms var(--spring);
+  transform-origin: top center;
+}
+
+@keyframes form-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+.engine-form .wide {
+  grid-column: 1 / -1;
+}
+
+.engine-form .setting-note {
+  margin: 0;
+}
+
+.engine-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.engine-field span {
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 550;
+}
+
+.engine-field input {
+  height: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  outline: none;
+  background: var(--fill-active);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text);
+  font: inherit;
+  user-select: text;
+  transition: box-shadow 160ms ease;
+}
+
+.engine-field.wide input {
+  font: 11.5px/1.2 ui-monospace, monospace;
+}
+
+.engine-field input::placeholder {
+  color: var(--text-4);
+}
+
+.engine-field input:focus {
+  box-shadow:
+    inset 0 0 0 1px var(--focus),
+    0 0 0 3px var(--fill);
+}
+
+.engine-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.engine-form-actions .button:disabled {
+  opacity: 0.6;
+}
+
+.engine-suggest {
+  flex-wrap: nowrap;
+}
+
+.engine-suggest .setting-text {
+  flex: 1 1 0;
+}
+
+/* Suggestions from the search engine arrive after the local ones and slide in below. */
+.suggestion.search {
+  animation: row-in 200ms var(--spring) backwards;
+}
+
+.suggestion-query {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.suggestion-query svg {
+  color: var(--text-4);
+}

@@ -37,6 +37,8 @@ crates/app/           binary `browser` (package `app`)
   src/commands.rs     browser commands from the UI and keyboard shortcuts (pure, tested)
   src/tabs.rs         tab order and selection (pure, tested)
   src/omnibox.rs      address-bar input to URL (pure, tested)
+  src/search.rs       custom search engines, URL templates, keywords (pure, tested)
+  src/suggest.rs      remote search suggestions: send rules, parsing (tested), request
   src/error_page.rs   browser pages: error and new tab (pure, tested)
   src/corners.rs      rounded page corners: one overlay image each (pure pixels, tested)
   src/prompts.rs      words for permission requests; unknown ones are denied (pure, tested)
@@ -57,6 +59,7 @@ crates/app/           binary `browser` (package `app`)
   ui/src/interact.ts  drag and drop: native drags, declared drop targets with dwell
   ui/src/tablist.tsx  tab list, groups, selection; ui/src/spaces.tsx workspaces
   ui/src/settings.tsx settings view shown over the whole window
+  ui/src/engines.tsx  search engine list and editor in the settings
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools
 docs/adr/             architecture decision records, NNNN-title.md
 docs/security/        threat model and the register of public security claims

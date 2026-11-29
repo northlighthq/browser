@@ -20,10 +20,12 @@ mod profile;
 mod prompts;
 #[cfg(target_os = "linux")]
 mod scope;
+mod search;
 mod settings;
 mod shell;
 mod shield;
 mod spaces;
+mod suggest;
 mod tabs;
 mod tuning;
 mod workers;

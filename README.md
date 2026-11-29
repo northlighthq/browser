@@ -20,6 +20,9 @@ Chrome's or Google's user interface.
 - Tabs: open, close, switch, cycle; popups and `target=_blank` links open as tabs.
 - Address bar: URLs, bare host names and search queries. `javascript:` and `data:` input
   is treated as a search.
+- Search engines: six built in, plus your own (https URL with `%s`, optional keyword
+  such as `w query`). Suggestions from the search engine are off unless turned on; see
+  `docs/adr/0005-private-search-suggestions.md` for what they send.
 - An error page for failed navigations.
 - A tab governor that keeps memory and CPU low. Background tabs are frozen after 30 s
   (no CPU use, state kept). When the browser exceeds its memory budget

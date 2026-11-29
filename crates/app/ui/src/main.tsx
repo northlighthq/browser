@@ -376,7 +376,7 @@ function Omnibox() {
             {(s, i) => (
               <li
                 class="suggestion"
-                classList={{ selected: i() === selected() }}
+                classList={{ selected: i() === selected(), search: s.kind === "search" }}
                 role="option"
                 aria-selected={i() === selected()}
                 // Keep focus in the address bar until the choice is made.
@@ -386,8 +386,21 @@ function Omnibox() {
                 }}
                 onMouseEnter={() => setSelected(i())}
               >
-                <span class="suggestion-title">{s.title || shownAddress(s.url, false)}</span>
-                <span class="suggestion-url">{s.tab !== null ? "Switch to tab" : shownAddress(s.url, true).replace(/^https?:\/\//, "")}</span>
+                <Show
+                  when={s.kind === "search"}
+                  fallback={
+                    <>
+                      <span class="suggestion-title">{s.title || shownAddress(s.url, false)}</span>
+                      <span class="suggestion-url">{s.tab !== null ? "Switch to tab" : shownAddress(s.url, true).replace(/^https?:\/\//, "")}</span>
+                    </>
+                  }
+                >
+                  <span class="suggestion-title suggestion-query">
+                    <SearchIcon />
+                    {s.title}
+                  </span>
+                  <span class="suggestion-url">Search on {shownAddress(s.url, false)}</span>
+                </Show>
               </li>
             )}
           </For>

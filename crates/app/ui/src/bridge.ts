@@ -28,6 +28,17 @@ export function send(command: Command): void {
   });
 }
 
+/** Sends a command; resolves once the browser accepted it, rejects with its reason when it refused. */
+export function ask(command: Command): Promise<void> {
+  return new Promise((resolve, reject) => {
+    window.cefQuery({
+      request: JSON.stringify(command),
+      onSuccess: () => resolve(),
+      onFailure: (_code, message) => reject(new Error(message)),
+    });
+  });
+}
+
 /** Receives every message the browser pushes, starting with the current state. */
 export function subscribe(onMessage: (message: UiMessage) => void): void {
   const command: Command = { cmd: "subscribe" };

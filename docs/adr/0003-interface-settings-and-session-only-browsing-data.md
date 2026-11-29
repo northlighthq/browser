@@ -20,12 +20,22 @@ Only preferences that say nothing about what the user browses are stored on disk
 in `<profile root>/settings.json` (`settings.rs`); browsing data stays in memory for the
 session until it can be kept in an encrypted store.
 
-- `settings.json` holds the theme (`light`, `follow_system`), `compact`, the search engine
-  (one of a fixed list, never a URL), `ad_blocking`, `download_dir`, `memory_budget_mb`
+- `settings.json` holds the theme (`light`, `follow_system`), `compact`, the default
+  search engine (a built-in engine's name or the id of a custom engine, never a URL),
+  the custom search engines (name, https search and suggestion URL templates, keyword),
+  whether remote suggestions are on, `ad_blocking`, `download_dir`, `memory_budget_mb`
   and the workspaces' names, icons and colours, but not their tabs. Unknown fields are
   rejected, so the file cannot silently grow into a store for something else, and
   values are validated on load (absolute download folder, budget floor, workspace name
-  length and count).
+  length and count, search URL templates as described in `search.rs`). An invalid
+  custom engine is dropped with a warning; a default that points at a missing engine
+  falls back to the built-in default with a warning.
+- Custom search engines mean that a program able to write `settings.json` can send the
+  user's searches, and remote suggestions if they are on, to a server of its choosing.
+  Templates must be https and printable ASCII, and the settings page shows the host each
+  engine sends searches to, but nothing stops a local program from adding an engine and
+  making it the default. That is the cost of user-defined engines; a program with that
+  access can already read the profile.
 - Workspace names are written in plain text, so an infostealer that reads the profile
   learns them. The maintainers accepted this so that workspaces survive restarts; tab
   lists and groups stay in memory. It is read in `main` before CEF
