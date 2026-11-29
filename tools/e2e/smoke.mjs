@@ -661,10 +661,18 @@ try {
   // Groups and workspaces, driven through commands and real pointer drags.
   const shownIn = (st, w) => st.tabs.filter((t) => t.workspace === w && !t.pinned);
   // The element is scrolled into view first: DevTools only delivers input inside the
-  // viewport, and a tiling compositor may give the window little room.
-  const rectOf = (selector) => ui.eval(`(() => { const e = document.querySelector(${JSON.stringify(selector)});
-    if (!e) return null; e.scrollIntoView({ block: "nearest" });
-    const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, h: r.height }; })()`);
+  // viewport, and a tiling compositor may give the window little room. Rows glide after
+  // every change, so the point is only taken once the element itself is under it (a row
+  // gliding past would otherwise take the press).
+  const rectOf = async (selector) => {
+    const found = await waitFor(`${selector} under its own centre`, () => ui.eval(`(() => {
+      const e = document.querySelector(${JSON.stringify(selector)});
+      if (!e) return { missing: true };
+      e.scrollIntoView({ block: "nearest" });
+      const r = e.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      return e.contains(document.elementFromPoint(x, y)) && { x, y, h: r.height }; })()`), 3000);
+    return found.missing ? null : found;
+  };
 
   await check("tabs can be grouped, renamed, collapsed and ungrouped", async () => {
     let st = await uiState();
