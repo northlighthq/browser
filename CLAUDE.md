@@ -65,7 +65,14 @@ cargo fmt --all -- --check                    # formatting
 cargo clippy --all-targets -- -D warnings     # lints, warnings are errors
 cargo test -p app guard::                     # one crate, filtered by test path
 node tools/e2e/smoke.mjs                      # end-to-end test (needs a display; Node >= 22)
+node tools/e2e/governor.mjs                   # freeze/discard end-to-end test (~1 minute)
+node tools/bench/memory.mjs --tabset tools/bench/tabsets/mixed-20.txt --label <name> [-- <switches>]
 ```
+
+The benchmark launches the browser in a systemd user scope, opens a tab set, settles and
+writes `results/<label>-<date>/run.json`. Chromium moves its browser process into its own
+`app-org.chromium.Chromium-*.scope`, so the harness measures every cgroup holding a
+descendant of the launched process. Do not compile or run heavy jobs while it measures.
 
 The end-to-end test launches `target/debug/browser` on a throwaway profile with a DevTools
 port, serves fixture pages locally, drives the UI page and the tabs, and checks tab
