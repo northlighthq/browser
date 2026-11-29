@@ -66,22 +66,44 @@ impl std::fmt::Display for Refusal {
     }
 }
 
-/// Parses Chromium-style switches (`--name`, `--name=value`, `-name`).
+/// Switch prefixes Chromium accepts, longest first (`kSwitchPrefixes` in
+/// `base/command_line.cc`).
+const SWITCH_PREFIXES: &[&str] = &["--", "-"];
+/// On Windows Chromium also accepts `/`, so `/remote-debugging-port=9222` is a switch.
+const WINDOWS_SWITCH_PREFIXES: &[&str] = &["--", "-", "/"];
+
+/// Parses Chromium-style switches (`--name`, `--name=value`, `-name`, and on Windows
+/// `/name`). Names are lowercased, as Chromium does on Windows.
 ///
 /// Parsing stops at a bare `--`, after which everything is positional, matching
-/// Chromium's `base::CommandLine` on POSIX.
+/// Chromium's `base::CommandLine`.
 pub fn parse_switches<I, S>(args: I) -> Vec<Switch>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
 {
+    parse_switches_for(args, cfg!(windows))
+}
+
+/// [`parse_switches`] with or without the Windows prefixes, so that both are tested on
+/// every platform.
+fn parse_switches_for<I, S>(args: I, windows: bool) -> Vec<Switch>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let prefixes = if windows {
+        WINDOWS_SWITCH_PREFIXES
+    } else {
+        SWITCH_PREFIXES
+    };
     let mut switches = Vec::new();
     for arg in args {
         let arg = arg.as_ref();
         if arg == "--" {
             break;
         }
-        let Some(body) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) else {
+        let Some(body) = prefixes.iter().find_map(|p| arg.strip_prefix(p)) else {
             continue;
         };
         if body.is_empty() {
@@ -117,8 +139,17 @@ pub fn user_data_dir(switches: &[Switch]) -> Option<PathBuf> {
 
 /// Checks the browser-process switches against the real profile location.
 pub fn check_switches(switches: &[Switch], real_profile_root: &Path) -> Result<(), Refusal> {
+    check_switches_for(switches, real_profile_root, cfg!(windows))
+}
+
+/// [`check_switches`] with or without the Windows path rules.
+fn check_switches_for(
+    switches: &[Switch],
+    real_profile_root: &Path,
+    windows: bool,
+) -> Result<(), Refusal> {
     let throwaway =
-        user_data_dir(switches).is_some_and(|dir| !same_location(&dir, real_profile_root));
+        user_data_dir(switches).is_some_and(|dir| !same_location(&dir, real_profile_root, windows));
 
     let mut refused: Vec<String> = switches
         .iter()
@@ -147,12 +178,45 @@ pub fn injection_env_vars(lookup: impl Fn(&str) -> Option<String>) -> Vec<&'stat
         .collect()
 }
 
-/// Compares two paths, resolving symlinks and `..` when both exist.
-fn same_location(a: &Path, b: &Path) -> bool {
+/// Whether `a` is `b` or inside it, resolving symlinks and `..` when both exist.
+///
+/// When they do not (the real profile before the first start), Windows paths are
+/// compared the way Windows resolves them: without regard to case, with `/` and `\`
+/// alike, `.` and `..` applied, and trailing dots and spaces of each component dropped
+/// (`northlight-browser.` opens `northlight-browser`).
+fn same_location(a: &Path, b: &Path, windows: bool) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(a), Ok(b)) => a == b || a.starts_with(&b),
+        _ if windows => {
+            let (a, b) = (
+                windows_components(&a.to_string_lossy()),
+                windows_components(&b.to_string_lossy()),
+            );
+            a.starts_with(&b)
+        }
         _ => a == b || a.starts_with(b),
     }
+}
+
+/// The components of a Windows path as Windows resolves them (see [`same_location`]).
+/// `..` never climbs above the first component (the drive), as `C:\..` is `C:\`.
+fn windows_components(path: &str) -> Vec<String> {
+    let path = path.strip_prefix(r"\\?\").unwrap_or(path);
+    let mut parts: Vec<String> = Vec::new();
+    for raw in path.split(['\\', '/']) {
+        if raw == ".." {
+            if parts.len() > 1 {
+                parts.pop();
+            }
+            continue;
+        }
+        // "", "." and runs of dots or spaces name the current directory.
+        let part = raw.trim_end_matches(['.', ' ']);
+        if !part.is_empty() {
+            parts.push(part.to_lowercase());
+        }
+    }
+    parts
 }
 
 #[cfg(test)]
@@ -279,6 +343,92 @@ mod tests {
     fn harmless_switches_are_allowed() {
         let switches = parse_switches(["--url=https://example.org", "--ozone-platform=wayland"]);
         assert_eq!(check_switches(&switches, &real_root()), Ok(()));
+    }
+
+    fn windows_root() -> PathBuf {
+        PathBuf::from(r"C:\Users\u\AppData\Local\northlight-browser")
+    }
+
+    #[test]
+    fn windows_accepts_slash_prefixed_switches_in_any_case() {
+        for name in DANGEROUS_SWITCHES {
+            for arg in [
+                format!("/{name}=1"),
+                format!("/{}=1", name.to_uppercase()),
+                format!("-{name}=1"),
+                format!("--{}", name.to_uppercase()),
+            ] {
+                let switches = parse_switches_for([arg.as_str()], true);
+                assert_eq!(
+                    check_switches_for(&switches, &windows_root(), true),
+                    Err(Refusal {
+                        switches: vec![(*name).to_string()]
+                    }),
+                    "{arg} must be refused on Windows"
+                );
+            }
+        }
+        for name in SANDBOX_SWITCHES {
+            let switches = parse_switches_for([format!("/{name}")], true);
+            assert!(check_switches_for(&switches, &windows_root(), true).is_err());
+        }
+    }
+
+    #[test]
+    fn slash_is_not_a_prefix_outside_windows() {
+        assert!(parse_switches_for(["/remote-debugging-port=9222"], false).is_empty());
+        assert!(parse_switches_for(["--", "/no-sandbox"], true).is_empty());
+    }
+
+    #[test]
+    fn windows_spellings_of_the_real_profile_are_the_real_profile() {
+        for dir in [
+            r"C:\Users\u\AppData\Local\northlight-browser",
+            r"c:\users\U\appdata\local\NORTHLIGHT-BROWSER",
+            "C:/Users/u/AppData/Local/northlight-browser",
+            r"C:\Users\u\AppData\Local\northlight-browser\",
+            r"C:\Users\u\AppData\Local\northlight-browser. .",
+            r"C:\Users\u\AppData\Local\.\northlight-browser",
+            r"C:\Users\u\AppData\Local\x\..\northlight-browser",
+            r"C:\..\Users\u\AppData\Local\northlight-browser",
+            r"C:\\Users\\u\AppData\Local\northlight-browser",
+            r"\\?\C:\Users\u\AppData\Local\northlight-browser",
+            r"C:\Users\u\AppData\Local\northlight-browser\profile",
+        ] {
+            let switches = parse_switches_for(
+                [
+                    format!("--user-data-dir={dir}"),
+                    "/remote-debugging-port=1".into(),
+                ],
+                true,
+            );
+            assert!(
+                check_switches_for(&switches, &windows_root(), true).is_err(),
+                "{dir} must count as the real profile"
+            );
+        }
+    }
+
+    #[test]
+    fn windows_other_directories_are_throwaway() {
+        for dir in [
+            r"C:\Users\u\AppData\Local\northlight-browser-dev",
+            r"C:\Users\u\AppData\Local\Temp\northlight-browser",
+            r"D:\Users\u\AppData\Local\northlight-browser",
+        ] {
+            let switches = parse_switches_for(
+                [
+                    format!("--user-data-dir={dir}"),
+                    "/remote-debugging-port=1".into(),
+                ],
+                true,
+            );
+            assert_eq!(
+                check_switches_for(&switches, &windows_root(), true),
+                Ok(()),
+                "{dir}"
+            );
+        }
     }
 
     #[test]
