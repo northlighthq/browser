@@ -5,4 +5,8 @@ import type { Icon } from "./Icon";
 /**
  * A named set of tabs; the sidebar shows one workspace at a time.
  */
-export type Workspace = { id: number, name: string, icon: Icon, color: Color, };
+export type Workspace = { id: number, name: string, icon: Icon, color: Color, 
+/**
+ * The container new tabs of this workspace open in; `None`: the default session.
+ */
+container: number | null, };

@@ -201,3 +201,11 @@ export const IncognitoIcon = (props: { size?: number }) => (
     <path d="M10.25 16c1.1-.7 2.4-.7 3.5 0" />
   </Icon>
 );
+
+/** Containers: a box. */
+export const BoxIcon = () => (
+  <Icon size={15}>
+    <path d="M12 3.5 4 7.5v9l8 4 8-4v-9z" />
+    <path d="M4 7.5l8 4 8-4M12 11.5v9" />
+  </Icon>
+);

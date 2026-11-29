@@ -102,6 +102,15 @@ All notable changes to this project are documented in this file. The format is b
   be reopened once closed. A private tab shows glasses where the close button is, which
   turn into the close button on hover; a private group shows them in its header.
 - A group's context menu opens a new tab in the group.
+- Containers: named, coloured sessions with their own cookies, storage and cache, kept
+  in the profile under `containers/<id>/` (Settings, Containers). A tab opens in one from
+  the new-tab row's right-click menu, shows the container's colour as a dot on its
+  favicon, and its links and popups stay in it. A workspace can open all its new tabs
+  in a container (workspace sheet, icon and colour). Deleting a container closes its
+  tabs; its data is removed the next time the browser starts. A container protected by
+  a passphrase cannot be opened yet: the browser says so instead of opening it
+  unprotected.
+- Reopening a closed tab puts it back in the container it was in.
 
 ### Changed
 

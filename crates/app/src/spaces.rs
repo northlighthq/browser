@@ -6,7 +6,7 @@
 //! file and therefore external input. Groups are not kept between sessions: they only
 //! exist through their tabs, and tabs are browsing data (see ADR 0003).
 
-use crate::session::{self, PrivateId, Session};
+use crate::session::{self, ContainerId, PrivateId, Session};
 use crate::tabs::{self, TabId};
 use serde::{Deserialize, Serialize};
 
@@ -76,6 +76,8 @@ pub struct Workspace {
     pub name: String,
     pub icon: Icon,
     pub color: Color,
+    /// The container new tabs of this workspace open in; `None`: the default session.
+    pub container: Option<ContainerId>,
 }
 
 /// Tabs of one workspace shown together under a header that can be collapsed.
@@ -98,6 +100,10 @@ pub struct SavedWorkspace {
     pub name: String,
     pub icon: Icon,
     pub color: Color,
+    /// See `Workspace::container`; checked against the containers by
+    /// `settings::Settings::sanitized`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<ContainerId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,6 +138,7 @@ impl Spaces {
                     name,
                     icon: entry.icon,
                     color: entry.color,
+                    container: entry.container,
                 });
             }
         }
@@ -142,6 +149,7 @@ impl Spaces {
                 name: "Main".to_string(),
                 icon: ICONS[0],
                 color: COLORS[0],
+                container: None,
             });
         }
         spaces
@@ -155,6 +163,7 @@ impl Spaces {
                 name: w.name.clone(),
                 icon: w.icon,
                 color: w.color,
+                container: w.container,
             })
             .collect()
     }
@@ -218,8 +227,39 @@ impl Spaces {
             name: format!("Space {}", n + 1),
             icon: unused_icon.unwrap_or(ICONS[n % ICONS.len()]),
             color: unused_color.unwrap_or(COLORS[n % COLORS.len()]),
+            container: None,
         });
         Ok(id)
+    }
+
+    /// The container new tabs of `id` open in, if any.
+    pub fn container_of(&self, id: WorkspaceId) -> Option<ContainerId> {
+        self.workspaces
+            .iter()
+            .find(|w| w.id == id)
+            .and_then(|w| w.container)
+    }
+
+    /// Makes new tabs of `id` open in `container` (`None`: the default session). The
+    /// caller checks that the container may be a default (`session::Containers::bindable`).
+    pub fn set_container(
+        &mut self,
+        id: WorkspaceId,
+        container: Option<ContainerId>,
+    ) -> Result<(), String> {
+        self.workspace_mut(id)?.container = container;
+        Ok(())
+    }
+
+    /// Unbinds every workspace from a container that was deleted.
+    pub fn forget_container(&mut self, container: ContainerId) {
+        for w in self
+            .workspaces
+            .iter_mut()
+            .filter(|w| w.container == Some(container))
+        {
+            w.container = None;
+        }
     }
 
     pub fn rename_workspace(&mut self, id: WorkspaceId, name: &str) -> Result<(), String> {
@@ -414,6 +454,7 @@ mod tests {
             name: name.to_string(),
             icon: Icon::Code,
             color: Color::Red,
+            container: None,
         }
     }
 
@@ -458,6 +499,36 @@ mod tests {
         assert!(
             serde_json::from_str::<Vec<SavedWorkspace>>(
                 r#"[{"name":"a","icon":"rocket","color":"blue"}]"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn workspaces_keep_their_container_and_lose_it_when_it_is_deleted() {
+        let mut bound = saved("Work");
+        bound.container = Some(3);
+        let mut spaces = Spaces::restore(&[bound, saved("Home")]);
+        let (work, home) = (spaces.workspaces()[0].id, spaces.workspaces()[1].id);
+        assert_eq!(spaces.container_of(work), Some(3));
+        assert_eq!(spaces.container_of(home), None);
+        spaces.set_container(home, Some(3)).unwrap();
+        assert!(spaces.set_container(99, Some(3)).is_err());
+        let json = serde_json::to_string(&spaces.saved()).unwrap();
+        let back: Vec<SavedWorkspace> = serde_json::from_str(&json).unwrap();
+        assert_eq!(back[1].container, Some(3));
+        spaces.forget_container(3);
+        assert_eq!(spaces.container_of(work), None);
+        assert_eq!(spaces.container_of(home), None);
+        // Unbound workspaces are written as before, so older files stay valid.
+        assert!(
+            !serde_json::to_string(&spaces.saved())
+                .unwrap()
+                .contains("container")
+        );
+        assert!(
+            serde_json::from_str::<Vec<SavedWorkspace>>(
+                r#"[{"name":"a","icon":"home","color":"blue","container":"../x"}]"#
             )
             .is_err()
         );

@@ -3,4 +3,4 @@
 /**
  * The storage partition of a tab.
  */
-export type Session = { "kind": "default" } | { "kind": "private", id: number, };
+export type Session = { "kind": "default" } | { "kind": "private", id: number, } | { "kind": "container", id: number, };

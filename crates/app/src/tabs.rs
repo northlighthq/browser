@@ -121,13 +121,14 @@ pub fn workspace_name(input: &str) -> Option<String> {
 /// How many closed tabs Ctrl+Shift+T can bring back.
 pub const MAX_CLOSED: usize = 25;
 
-/// Records the URL of a closed tab for reopening. Blank tabs and internal pages are not
-/// worth reopening; the oldest entry is dropped beyond `MAX_CLOSED`.
-pub fn remember_closed(closed: &mut Vec<String>, url: &str) {
+/// Records the URL of a closed tab for reopening, with what else reopening needs
+/// (`extra`, the tab's session). Blank tabs and internal pages are not worth reopening;
+/// the oldest entry is dropped beyond `MAX_CLOSED`.
+pub fn remember_closed<T>(closed: &mut Vec<(String, T)>, url: &str, extra: T) {
     if !(url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file://")) {
         return;
     }
-    closed.push(url.to_string());
+    closed.push((url.to_string(), extra));
     if closed.len() > MAX_CLOSED {
         closed.remove(0);
     }
@@ -249,17 +250,17 @@ mod tests {
     fn closed_tabs_keep_web_pages_only_and_drop_the_oldest() {
         let mut closed = Vec::new();
         for url in ["about:blank", "data:text/html,x", "javascript:1", ""] {
-            remember_closed(&mut closed, url);
+            remember_closed(&mut closed, url, 0);
         }
         assert!(closed.is_empty());
         for i in 0..=MAX_CLOSED {
-            remember_closed(&mut closed, &format!("https://example.org/{i}"));
+            remember_closed(&mut closed, &format!("https://example.org/{i}"), i);
         }
         assert_eq!(closed.len(), MAX_CLOSED);
-        assert_eq!(closed[0], "https://example.org/1");
+        assert_eq!(closed[0], ("https://example.org/1".to_string(), 1));
         assert_eq!(
-            closed.last().map(String::as_str),
-            Some(&*format!("https://example.org/{MAX_CLOSED}"))
+            closed.last(),
+            Some(&(format!("https://example.org/{MAX_CLOSED}"), MAX_CLOSED))
         );
     }
 

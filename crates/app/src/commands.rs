@@ -1,6 +1,7 @@
 //! Browser commands, as sent by the UI page or produced by keyboard shortcuts.
 
 use crate::omnibox::SearchEngine;
+use crate::session::ContainerId;
 use crate::spaces::{Color, GroupId, Icon, WorkspaceId};
 use crate::tabs::TabId;
 use serde::Deserialize;
@@ -20,6 +21,32 @@ pub enum Command {
     NewTabInGroup {
         group: GroupId,
     },
+    /// Opens a new tab in a container. A protected container is refused (see
+    /// `session::Containers::unlock`) and the UI shows why.
+    NewContainerTab {
+        container: ContainerId,
+    },
+    /// Adds a container with a default name and colour.
+    NewContainer,
+    RenameContainer {
+        id: ContainerId,
+        name: String,
+    },
+    SetContainerColor {
+        id: ContainerId,
+        color: Color,
+    },
+    /// Forgets a container and closes its tabs; its data is removed at the next start.
+    DeleteContainer {
+        id: ContainerId,
+    },
+    /// Makes new tabs of a workspace open in `container` (`None`: the default session).
+    SetWorkspaceContainer {
+        id: WorkspaceId,
+        container: Option<ContainerId>,
+    },
+    /// Hides the message the UI shows (see `UiState::notice`).
+    DismissNotice,
     /// Opens `url` (already a URL, not address-bar input) in a new tab.
     OpenTab {
         url: String,

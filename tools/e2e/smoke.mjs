@@ -6,7 +6,7 @@
 // Requires Node.js >= 22 (built-in WebSocket and fetch).
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -63,6 +63,14 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 
 // ---------------------------------------------------------------- browser
 const profile = mkdtempSync(join(tmpdir(), "browser-e2e-"));
+// A protected container, which must stay locked, and the data of a deleted container
+// (id 99), which the browser must remove at start; "notes" is not the browser's.
+const lockedKeyring = "0123456789abcdef0123456789abcdef";
+writeFileSync(join(profile, "settings.json"),
+  JSON.stringify({ containers: [{ id: 7, name: "Bank", color: "green", keyring: lockedKeyring }] }));
+mkdirSync(join(profile, "containers", "99"), { recursive: true });
+writeFileSync(join(profile, "containers", "99", "Cookies"), "cookies of a deleted container");
+mkdirSync(join(profile, "containers", "notes"));
 // On Windows the browser saves to the user's Downloads known folder, which no environment
 // variable redirects; the test then uses that folder and removes only what it downloaded.
 const windows = process.platform === "win32";
@@ -859,6 +867,96 @@ try {
     await closeAndWait((await activeTab()).id);
     await command({ cmd: "close_group", id: group.id });
     await waitFor("group closed", async () => !(await uiState()).groups.some((g) => g.id === group.id));
+  });
+
+  await check("data of deleted containers is removed at start, other files are left", async () => {
+    if (existsSync(join(profile, "containers", "99"))) throw new Error("containers/99 is still there");
+    if (!existsSync(join(profile, "containers", "notes"))) throw new Error("containers/notes was removed");
+    const bank = (await uiState()).containers.find((c) => c.id === 7);
+    if (bank?.keyring !== lockedKeyring) throw new Error(`protected container ${JSON.stringify(bank)}`);
+  });
+
+  let work;
+  await check("containers keep separate cookies, reopen in place and are kept in the profile", async () => {
+    await command({ cmd: "new_container" });
+    await command({ cmd: "new_container" });
+    const [a, b] = await waitFor("two containers", async () => {
+      const c = (await uiState()).containers.filter((c) => c.id !== 7);
+      return c.length === 2 && c;
+    });
+    if (a.id <= 7 || b.id <= a.id) throw new Error(`ids ${a.id}, ${b.id} reuse an earlier one`);
+    work = a;
+    await command({ cmd: "rename_container", id: a.id, name: "  Work\n" });
+    await waitFor("renamed", async () => (await uiState()).containers.find((c) => c.id === a.id)?.name === "Work");
+    await command({ cmd: "new_container_tab", container: a.id });
+    const tab = await waitFor("container tab", async () => { const t = await activeTab(); return t?.session.kind === "container" && t.session.id === a.id && t; });
+    await command({ cmd: "navigate", input: `${origin}/set-cookie?work=1` });
+    await waitFor("container cookie", async () => (await activeTab())?.title === "set work=1");
+    await command({ cmd: "navigate", input: `${origin}/echo?worka` });
+    const inside = await echoed("echo?worka");
+    if (inside !== "echo worka: work=1") throw new Error(`the container tab sees ${inside}`);
+    await waitFor("container colour on the tab", () =>
+      ui.eval(`!!document.querySelector('.tab[data-id="${tab.id}"] .container-mark[data-color="${a.color}"]')`));
+    await command({ cmd: "new_container_tab", container: b.id });
+    await waitFor("second container tab", async () => (await activeTab())?.session.id === b.id);
+    await command({ cmd: "navigate", input: `${origin}/echo?workb` });
+    const other = await echoed("echo?workb");
+    if (other.trim() !== "echo workb:") throw new Error(`another container sees ${other}`);
+    await command({ cmd: "open_tab", url: `${origin}/echo?plain` });
+    const plain = await echoed("echo?plain");
+    if (plain.includes("work=1")) throw new Error(`the default session sees ${plain}`);
+    // A closed container tab reopens in its container.
+    await closeAndWait(tab.id);
+    await command({ cmd: "reopen_closed_tab" });
+    const back = await waitFor("reopened", async () => tabWith(await uiState(), "echo?worka"));
+    if (back.session.kind !== "container" || back.session.id !== a.id) throw new Error(`reopened in ${JSON.stringify(back.session)}`);
+    const saved = JSON.parse(readFileSync(join(profile, "settings.json"), "utf8"));
+    const names = saved.containers?.map((c) => `${c.id}:${c.name}:${c.keyring ?? ""}`).sort();
+    const expected = [`${a.id}:Work:`, `${b.id}:${b.name}:`, `7:Bank:${lockedKeyring}`].sort();
+    if (JSON.stringify(names) !== JSON.stringify(expected)) throw new Error(`settings.json containers ${JSON.stringify(saved.containers)}`);
+    if (!existsSync(join(profile, "containers", String(a.id)))) throw new Error("no data directory for the container");
+    for (const t of (await uiState()).tabs.filter((t) => /echo\?(worka|workb|plain)/.test(t.url))) await closeAndWait(t.id);
+  });
+
+  await check("a workspace can open its new tabs in a container, never a locked one", async () => {
+    if (!work) throw new Error("needs the container from the previous check");
+    const ws = (await uiState()).activeWorkspace;
+    const bound = async () => (await uiState()).workspaces.find((w) => w.id === ws).container;
+    await command({ cmd: "set_workspace_container", id: ws, container: work.id });
+    await waitFor("bound", async () => (await bound()) === work.id);
+    await command({ cmd: "new_tab" });
+    const t = await waitFor("new tab in the container", async () => { const t = await activeTab(); return t?.session.kind === "container" && t; });
+    if (t.session.id !== work.id) throw new Error(`opened in ${JSON.stringify(t.session)}`);
+    await closeAndWait(t.id);
+    await command({ cmd: "set_workspace_container", id: ws, container: 7 });
+    await sleep(300);
+    if ((await bound()) !== work.id) throw new Error("bound to a locked container");
+    await command({ cmd: "set_workspace_container", id: ws, container: null });
+    await waitFor("unbound", async () => (await bound()) === null);
+  });
+
+  await check("a protected container is not opened, and the UI says why", async () => {
+    const before = (await uiState()).tabs.length;
+    await command({ cmd: "new_container_tab", container: 7 });
+    const notice = await waitFor("notice", async () => (await uiState()).notice);
+    if (!notice.includes("Bank") || !notice.includes("passphrase")) throw new Error(`notice: ${notice}`);
+    await waitFor("notice shown", () => ui.eval(`!!document.querySelector('.notice')`));
+    if ((await uiState()).tabs.length !== before) throw new Error("a tab was opened");
+    if (existsSync(join(profile, "containers", "7"))) throw new Error("the locked container got a directory");
+    await command({ cmd: "dismiss_notice" });
+    await waitFor("notice dismissed", async () => (await uiState()).notice === null);
+  });
+
+  await check("deleting a container closes its tabs and forgets it", async () => {
+    if (!work) throw new Error("needs the container from the earlier check");
+    await command({ cmd: "new_container_tab", container: work.id });
+    await waitFor("container tab", async () => (await activeTab())?.session.id === work.id);
+    await command({ cmd: "delete_container", id: work.id });
+    await waitFor("gone with its tabs", async () => {
+      const s = await uiState();
+      return !s.containers.some((c) => c.id === work.id) && !s.tabs.some((t) => t.session.kind === "container" && t.session.id === work.id);
+    });
+    await waitFor("forgotten on disk", () => !JSON.parse(readFileSync(join(profile, "settings.json"), "utf8")).containers.some((c) => c.id === work.id));
   });
 
   await check("closing every tab exits the browser cleanly", async () => {

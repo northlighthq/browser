@@ -12,10 +12,13 @@
 // programs can write.
 
 import { createMemo, createSignal, For, type JSX, Match, onMount, Show, Switch } from "solid-js";
+import type { Container } from "./bindings/Container";
 import type { SearchEngine } from "./bindings/SearchEngine";
 import { send } from "./bridge";
-import { BackIcon, DownloadIcon, LayersIcon, LockIcon, SearchIcon, SunIcon } from "./icons";
+import { BackIcon, BoxIcon, DownloadIcon, LayersIcon, LockIcon, PlusIcon, SearchIcon, SunIcon } from "./icons";
+import { COLOR_NAMES } from "./spaces";
 import { ui } from "./store";
+import { editInline } from "./tablist";
 
 // ------------------------------------------------------------------ registry
 
@@ -536,6 +539,101 @@ registerCategory({
           note: "EasyList and EasyPrivacy, at the network level",
           value: () => ui.settings.adBlocking,
           set: (enabled) => send({ cmd: "set_ad_blocking", enabled }),
+        },
+      ],
+    },
+  ],
+});
+
+/** The container whose delete waits for a second click. */
+const [deleting, setDeleting] = createSignal<number | null>(null);
+
+/** One container: name (double-click to rename), colour, and delete. */
+function ContainerSetting(props: { container: Container }) {
+  const c = () => props.container;
+  const locked = () => !!c().keyring;
+  const tabs = () => ui.tabs.filter((t) => t.session.kind === "container" && t.session.id === c().id).length;
+  let name!: HTMLSpanElement;
+  return (
+    <div class="setting column container-setting" data-color={c().color}>
+      <div class="setting-row">
+        <span class="container-dot" />
+        <span class="setting-text">
+          <span
+            ref={name}
+            class="setting-label"
+            title="Double-click to rename"
+            onDblClick={() => editInline(name, c().name, "Container name", (value) => send({ cmd: "rename_container", id: c().id, name: value }))}
+          >
+            {c().name}
+          </span>
+          <span class="setting-note">
+            {locked()
+              ? "Protected by a passphrase: it stays locked until the key vault is available"
+              : `Own cookies and site data${tabs() ? `, ${tabs()} open tab${tabs() === 1 ? "" : "s"}` : ""}`}
+          </span>
+        </span>
+        <Show when={locked()}>
+          <span class="container-lock" title="Locked">
+            <LockIcon />
+          </span>
+        </Show>
+        <button
+          class="button"
+          classList={{ danger: deleting() === c().id }}
+          title={deleting() === c().id ? "Closes its tabs; its data is removed when the browser next starts" : "Delete container"}
+          onClick={() => {
+            if (deleting() !== c().id) return setDeleting(c().id);
+            setDeleting(null);
+            send({ cmd: "delete_container", id: c().id });
+          }}
+          onBlur={() => deleting() === c().id && setDeleting(null)}
+        >
+          {deleting() === c().id ? "Delete?" : "Delete"}
+        </button>
+      </div>
+      <div class="swatches" role="radiogroup" aria-label="Colour">
+        <For each={COLOR_NAMES}>
+          {(color) => (
+            <button
+              class="swatch color-swatch"
+              classList={{ selected: c().color === color }}
+              data-color={color}
+              role="radio"
+              aria-checked={c().color === color}
+              aria-label={color}
+              onClick={() => send({ cmd: "set_container_color", id: c().id, color })}
+            />
+          )}
+        </For>
+      </div>
+    </div>
+  );
+}
+
+registerCategory({
+  id: "containers",
+  title: "Containers",
+  description:
+    "Each container keeps its own cookies and site data in the profile, so sites see separate identities. Open one from the new tab row's right-click menu, or make it a workspace's default.",
+  icon: BoxIcon,
+  order: 45,
+  sections: () => [
+    {
+      items: [
+        ...ui.containers.map(
+          (c): SettingItem => ({ kind: "custom", id: `container-${c.id}`, label: c.name, render: () => <ContainerSetting container={c} /> }),
+        ),
+        {
+          kind: "custom",
+          id: "new-container",
+          label: "New container",
+          render: () => (
+            <button class="setting container-add" onClick={() => send({ cmd: "new_container" })}>
+              <PlusIcon />
+              <span class="setting-label">New container</span>
+            </button>
+          ),
         },
       ],
     },

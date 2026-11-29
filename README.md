@@ -31,8 +31,9 @@ Chrome's or Google's user interface.
 - Keyboard shortcuts: `Ctrl+T`, `Ctrl+Shift+N`, `Ctrl+W`, `Ctrl+L`, `Ctrl+Tab`,
   `Ctrl+Shift+Tab`, `Ctrl+R`/`F5`, `Alt+Left`, `Alt+Right`.
 - Private tabs and private groups: cookies, storage and cache kept in memory, apart
-  from other tabs, and discarded when the session's last tab closes
-  (`docs/adr/0007-session-isolation.md`).
+  from other tabs, and discarded when the session's last tab closes. Containers: named
+  sessions with their own cookies and storage in the profile, optionally the default of
+  a workspace (`docs/adr/0007-session-isolation.md`).
 - Startup hardening: the Chromium sandbox is always on, remote debugging is off, and
   switches that open debugging channels, load extensions or weaken isolation are refused on
   the real profile.

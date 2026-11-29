@@ -246,6 +246,28 @@ function NewTabMenu(props: { menu: { x: number; y: number } }) {
       <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "new_private_group" }))}>
         New private group
       </button>
+      <Show when={ui.containers.length > 0}>
+        <div class="menu-separator" />
+        <div class="menu-label">New tab in container</div>
+        <For each={ui.containers}>
+          {(c) => (
+            <button
+              class="menu-item"
+              role="menuitem"
+              data-color={c.color}
+              onClick={() => run(() => send({ cmd: "new_container_tab", container: c.id }))}
+            >
+              <span class="menu-dot" />
+              {c.name}
+              <Show when={c.keyring}>
+                <span class="menu-lock" title="Protected by a passphrase">
+                  <LockIcon />
+                </span>
+              </Show>
+            </button>
+          )}
+        </For>
+      </Show>
     </div>
   );
 }
@@ -677,6 +699,19 @@ function Sidebar() {
       </Show>
       <Show when={ui.prompt} keyed>
         {(prompt) => <PromptSheet prompt={prompt} />}
+      </Show>
+      <Show when={!ui.prompt && ui.notice}>
+        {(notice) => (
+          <section class="sheet prompt notice" role="alert">
+            <span class="grabber" aria-hidden="true" />
+            <p class="prompt-message">{notice()}</p>
+            <div class="prompt-actions">
+              <button class="button primary" onClick={() => send({ cmd: "dismiss_notice" })}>
+                OK
+              </button>
+            </div>
+          </section>
+        )}
       </Show>
       <Show when={tabMenu()} keyed>
         {(menu) => <TabMenu menu={menu} />}

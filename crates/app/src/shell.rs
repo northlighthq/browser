@@ -23,7 +23,7 @@ use crate::omnibox::{self, SearchEngine};
 use crate::prompts;
 #[cfg(target_os = "linux")]
 use crate::scope;
-use crate::session::{self, Open, PrivateId, Session};
+use crate::session::{self, Container, ContainerId, Containers, Open, PrivateId, Session};
 use crate::settings::{self, Settings};
 use crate::shield;
 use crate::spaces::{self, Group, GroupId, Spaces, Workspace, WorkspaceId};
@@ -139,8 +139,8 @@ struct Shell {
     downloads: Vec<DownloadEntry>,
     /// The sidebar shows icons only.
     compact: bool,
-    /// URLs of closed tabs, most recent last, for Ctrl+Shift+T.
-    closed: Vec<String>,
+    /// URLs of closed tabs and their sessions, most recent last, for Ctrl+Shift+T.
+    closed: Vec<(String, Session)>,
     /// Result of the search in the active tab while the find bar is open.
     find: Option<UiFind>,
     /// Target of the link under the pointer in the active tab (empty: none).
@@ -179,6 +179,12 @@ struct Shell {
     contexts: HashMap<Session, RequestContext>,
     /// Last private session id handed out; ids are never reused.
     last_private: PrivateId,
+    /// The profile's containers (see `session::Containers`).
+    containers: Containers,
+    /// Root of the profile, where containers keep their data.
+    data_dir: std::path::PathBuf,
+    /// A message for the user that the UI shows until it is dismissed.
+    notice: Option<String>,
 }
 
 /// One rounded corner of a page, an image in the window colour drawn over the page.
@@ -359,6 +365,10 @@ struct UiState<'a> {
     settings_open: bool,
     active_workspace: WorkspaceId,
     split: Option<TabId>,
+    containers: &'a [Container],
+    /// A message for the user, such as why a container cannot be opened; shown until
+    /// the UI dismisses it.
+    notice: Option<&'a str>,
 }
 
 /// The settings as the UI shows them.
@@ -432,7 +442,13 @@ fn renderer_router() -> &'static Arc<RendererSideRouter> {
 }
 
 /// Creates the main window with one tab. Must run on the UI thread.
-pub fn open(start_url: &str, policy: Policy, data_dir: &std::path::Path, prefs: Settings) {
+pub fn open(
+    start_url: &str,
+    policy: Policy,
+    data_dir: &std::path::Path,
+    prefs: Settings,
+    reserved_containers: &[ContainerId],
+) {
     debug_assert_ne!(currently_on(ThreadId::UI), 0);
     LIGHT_THEME.store(prefs.light, Ordering::Relaxed);
     browser_router();
@@ -459,6 +475,12 @@ pub fn open(start_url: &str, policy: Policy, data_dir: &std::path::Path, prefs: 
         s.memory_budget_mb = prefs.memory_budget_mb;
         s.spaces = Spaces::restore(&prefs.workspaces);
         s.active_workspace = s.spaces.first();
+        let (containers, warnings) = Containers::restore(&prefs.containers, reserved_containers);
+        for w in warnings {
+            eprintln!("warning: {w}");
+        }
+        s.containers = containers;
+        s.data_dir = data_dir.to_path_buf();
         s.settings_file = Some(settings::path(data_dir));
     });
     schedule_governor();
@@ -946,16 +968,23 @@ fn drag_split(screen_x: Option<i32>) -> Result<(), String> {
 /// workspace; otherwise next to the active tab, or after the active tab's group so that
 /// every group stays in one block.
 fn new_tab(url: &str, open: Open, group: Option<GroupId>) -> Result<(), String> {
-    let id = with_shell(|s| {
-        let mut last = s.last_private;
-        let session = session::session_for(open, || {
-            last += 1;
-            last
-        });
+    let opened = with_shell(|s| {
         let workspace = match group {
             Some(g) => s.spaces.group(g).ok_or("no such group")?.workspace,
             None => s.active_workspace,
         };
+        let mut last = s.last_private;
+        let session = session::session_for(open, s.spaces.container_of(workspace), || {
+            last += 1;
+            last
+        });
+        if let Session::Container { id } = session
+            && let Err(e) = s.containers.unlock(id)
+        {
+            // Shown to the user: a locked container must not fail silently.
+            s.notice = Some(format!("Cannot open a tab: {e}."));
+            return Err(e);
+        }
         s.spaces.check_placement(workspace, group, false, session)?;
         s.last_private = last;
         s.next_id += 1;
@@ -984,8 +1013,14 @@ fn new_tab(url: &str, open: Open, group: Option<GroupId>) -> Result<(), String> 
             }
         }
         Ok::<_, String>(id)
-    })
-    .map_err(|e| format!("cannot open a tab for {url}: {e}"))?;
+    });
+    let id = match opened {
+        Ok(id) => id,
+        Err(e) => {
+            push_state();
+            return Err(format!("cannot open a tab for {url}: {e}"));
+        }
+    };
     if let Err(e) = create_view(id, url) {
         remove_tab(id);
         return Err(e);
@@ -1053,13 +1088,31 @@ fn request_context(session: Session) -> Result<Option<RequestContext>, String> {
     if session == Session::Default {
         return Ok(None);
     }
-    if let Some(context) = with_shell(|s| s.contexts.get(&session).cloned()) {
+    let (existing, cache_path) = with_shell(|s| {
+        let cache_path = match session {
+            Session::Container { id } => s
+                .containers
+                .unlock(id)
+                .map(|()| Some(session::container_dir(&s.data_dir, id))),
+            _ => Ok(None),
+        };
+        (s.contexts.get(&session).cloned(), cache_path)
+    });
+    // The gate applies to every browser of a container, also when a tab is recreated.
+    let cache_path = cache_path?;
+    if let Some(context) = existing {
         return Ok(Some(context));
     }
     // An empty `cache_path` makes CEF keep the context's cookies, storage and cache in
     // memory only (`cef_request_context_settings_t`, "incognito mode"); every context
-    // created this way is a separate one.
-    let settings = RequestContextSettings::default();
+    // created this way is a separate one. A container's path is inside the profile root,
+    // as CEF requires, and CEF creates the directory.
+    let settings = RequestContextSettings {
+        cache_path: cache_path
+            .map(|p| CefString::from(p.to_string_lossy().as_ref()))
+            .unwrap_or_default(),
+        ..Default::default()
+    };
     let context = request_context_create_context(Some(&settings), None)
         .ok_or_else(|| format!("cannot create the request context of {session:?}"))?;
     with_shell(|s| s.contexts.insert(session, context.clone()));
@@ -1074,6 +1127,43 @@ fn spaces_changed(result: Result<(), String>, save: bool) -> Result<(), String> 
     }
     push_state();
     result
+}
+
+/// Pushes the state after a change to the containers and saves them.
+fn containers_changed(result: Result<(), String>) -> Result<(), String> {
+    if result.is_ok() {
+        save_settings();
+    }
+    push_state();
+    result
+}
+
+/// Forgets a container and closes its tabs. Its data stays on disk until the next start
+/// removes it (see `session::remove_leftovers`): CEF may still be writing to it.
+fn delete_container(id: ContainerId) -> Result<(), String> {
+    let session = Session::Container { id };
+    let removed = with_shell(|s| {
+        s.containers.remove(id)?;
+        s.spaces.forget_container(id);
+        let tabs: Vec<TabId> = s
+            .tabs
+            .ids()
+            .iter()
+            .copied()
+            .filter(|t| s.entries.get(t).is_some_and(|e| e.session == session))
+            .collect();
+        Ok::<_, String>((tabs, s.contexts.remove(&session)))
+    });
+    match removed {
+        Ok((tabs, context)) => {
+            drop(context);
+            for tab in tabs {
+                close_tab(Some(tab));
+            }
+            containers_changed(Ok(()))
+        }
+        Err(e) => Err(format!("cannot delete container {id}: {e}")),
+    }
 }
 
 /// Shows the first tab of `workspace`, or a new tab when it has none, so the window
@@ -1370,7 +1460,7 @@ fn remove_tab(id: TabId) {
     let removed = with_shell(|s| {
         let entry = s.entries.remove(&id)?;
         if !s.closing && entry.session.records_history() {
-            tabs::remember_closed(&mut s.closed, &entry.url);
+            tabs::remember_closed(&mut s.closed, &entry.url, entry.session);
         }
         // The last tab of a private session: release its context, which discards the
         // session's data once CEF has destroyed the tab's browser.
@@ -1721,6 +1811,35 @@ fn run(command: Command) {
             }
         }
         Command::OpenTab { url } => new_tab(&url, Open::Normal, None),
+        Command::NewContainerTab { container } => {
+            new_tab(NEW_TAB_URL, Open::InContainer(container), None).map(|()| focus_address_bar())
+        }
+        Command::NewContainer => containers_changed(with_shell(|s| s.containers.add().map(|_| ())))
+            .map_err(|e| format!("cannot add a container: {e}")),
+        Command::RenameContainer { id, name } => {
+            containers_changed(with_shell(|s| s.containers.rename(id, &name)))
+                .map_err(|e| format!("cannot rename container {id}: {e}"))
+        }
+        Command::SetContainerColor { id, color } => {
+            containers_changed(with_shell(|s| s.containers.recolor(id, color)))
+                .map_err(|e| format!("cannot recolor container {id}: {e}"))
+        }
+        Command::DeleteContainer { id } => delete_container(id),
+        Command::SetWorkspaceContainer { id, container } => {
+            let bound = with_shell(|s| {
+                if let Some(c) = container {
+                    s.containers.bindable(c)?;
+                }
+                s.spaces.set_container(id, container)
+            });
+            spaces_changed(bound, true)
+                .map_err(|e| format!("cannot set the container of workspace {id}: {e}"))
+        }
+        Command::DismissNotice => {
+            with_shell(|s| s.notice = None);
+            push_state();
+            Ok(())
+        }
         Command::CloseTab { id } => {
             close_tab(id);
             Ok(())
@@ -2031,8 +2150,9 @@ fn run(command: Command) {
             }
             Ok(())
         }
+        // In the session it was closed in: a container tab goes back to its container.
         Command::ReopenClosedTab => match with_shell(|s| s.closed.pop()) {
-            Some(url) => new_tab(&url, Open::Normal, None),
+            Some((url, session)) => new_tab(&url, Open::FromOpener(session), None),
             None => Ok(()),
         },
         Command::SetMuted { id, muted } => {
@@ -2291,6 +2411,8 @@ fn push_state() {
             settings_open: s.settings_open,
             active_workspace: s.active_workspace,
             split: s.split,
+            containers: s.containers.list(),
+            notice: s.notice.as_deref(),
             prompt: s
                 .prompts
                 .iter()
@@ -3280,6 +3402,7 @@ fn save_settings() {
                 download_dir: s.custom_download_dir.clone(),
                 memory_budget_mb: s.memory_budget_mb,
                 workspaces: s.spaces.saved(),
+                containers: s.containers.saved(),
             },
         )
     });
