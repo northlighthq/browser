@@ -1,0 +1,1258 @@
+{
+  "label": "alloc-base-2-mixed20",
+  "date": "2026-11-29T13:48:53.714Z",
+  "tabset": "tools/bench/tabsets/mixed-20.txt",
+  "tabs": 20,
+  "extraSwitches": [
+    "--memory-budget-mb=100000"
+  ],
+  "settleSec": 45,
+  "idleSec": 30,
+  "activeTab": "first",
+  "binary": "target/debug/browser-base",
+  "loadSeconds": 29.122,
+  "cgroups": [
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/browser",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3714093",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3714161",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3714179",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3714283",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3714328",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3714451",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3714490",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3714524",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3714581",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3714603",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3714671",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3714719",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3714732",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3714899",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3714927",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3715014",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3715069",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3715132",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3715168",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3715199",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3715311",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3715386",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3715693",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3715792",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3715906",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3716009",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3716115",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3716236",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-3713969.scope/renderers/3716575"
+  ],
+  "cgroup": {
+    "memoryCurrent": 2621452288,
+    "anon": 2069684224,
+    "file": 463048704,
+    "kernel": 87945216,
+    "swapCurrent": 0,
+    "zswap": 0,
+    "refaultAnon": 0,
+    "pswpin": 0
+  },
+  "systemDelta": 8205168640,
+  "processCount": 37,
+  "pssTotal": 2406194176,
+  "governedTotal": 2136982528,
+  "swapPssTotal": 0,
+  "zramRatio": 2.3509618778679844,
+  "byKind": {
+    "browser": {
+      "count": 1,
+      "pss": 225851392,
+      "pssAnon": 152961024
+    },
+    "zygote(unsandboxed)": {
+      "count": 1,
+      "pss": 15250432,
+      "pssAnon": 8425472
+    },
+    "zygote": {
+      "count": 1,
+      "pss": 7668736,
+      "pssAnon": 861184
+    },
+    "renderer": {
+      "count": 30,
+      "pss": 1858456576,
+      "pssAnon": 1673321472
+    },
+    "gpu-process": {
+      "count": 1,
+      "pss": 137732096,
+      "pssAnon": 114839552
+    },
+    "utility:network.mojom.NetworkService": {
+      "count": 1,
+      "pss": 128431104,
+      "pssAnon": 111767552
+    },
+    "utility:storage.mojom.StorageService": {
+      "count": 1,
+      "pss": 8009728,
+      "pssAnon": 5444608
+    },
+    "utility:audio.mojom.AudioService": {
+      "count": 1,
+      "pss": 24794112,
+      "pssAnon": 16953344
+    }
+  },
+  "processes": [
+    {
+      "pid": 3713969,
+      "kind": "browser",
+      "threads": [
+        "browser-base",
+        "sandbox_ipc_thr",
+        "HangWatcher",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio"
+      ],
+      "pss": 225851392,
+      "pssAnon": 152961024,
+      "pssFile": 64930816,
+      "pssShmem": 7958528,
+      "rss": 391745536,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3713978,
+      "kind": "zygote(unsandboxed)",
+      "threads": [
+        "browser-base"
+      ],
+      "pss": 15250432,
+      "pssAnon": 8425472,
+      "pssFile": 6824960,
+      "pssShmem": 0,
+      "rss": 75436032,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3713979,
+      "kind": "zygote",
+      "threads": [
+        "browser-base"
+      ],
+      "pss": 7668736,
+      "pssAnon": 861184,
+      "pssFile": 6806528,
+      "pssShmem": 0,
+      "rss": 75718656,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3713981,
+      "kind": "renderer",
+      "threads": [
+        "browser-base"
+      ],
+      "pss": 1064960,
+      "pssAnon": 955392,
+      "pssFile": 108544,
+      "pssShmem": 0,
+      "rss": 20627456,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3714030,
+      "kind": "gpu-process",
+      "threads": [
+        "browser-base",
+        "browser-ba:cs0",
+        "browser:disk$0",
+        "browser-ba:sh0",
+        "browse:sh_opt0",
+        "browse:traceq0",
+        "browser-:gdrv0",
+        "browser-ba:gl0"
+      ],
+      "pss": 137732096,
+      "pssAnon": 114839552,
+      "pssFile": 19948544,
+      "pssShmem": 2942976,
+      "rss": 273137664,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3714032,
+      "kind": "utility:network.mojom.NetworkService",
+      "threads": [
+        "browser-base",
+        "HangWatcher",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT"
+      ],
+      "pss": 128431104,
+      "pssAnon": 111767552,
+      "pssFile": 14490624,
+      "pssShmem": 2172928,
+      "rss": 217083904,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3714050,
+      "kind": "utility:storage.mojom.StorageService",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "HangWatcher",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT"
+      ],
+      "pss": 8009728,
+      "pssAnon": 5444608,
+      "pssFile": 1577984,
+      "pssShmem": 987136,
+      "rss": 53407744,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3714093,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 16649216,
+      "pssAnon": 12071936,
+      "pssFile": 4156416,
+      "pssShmem": 419840,
+      "rss": 139546624,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3714161,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 60683264,
+      "pssAnon": 54107136,
+      "pssFile": 5501952,
+      "pssShmem": 1073152,
+      "rss": 205832192,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3714179,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 143255552,
+      "pssAnon": 135909376,
+      "pssFile": 6374400,
+      "pssShmem": 970752,
+      "rss": 292032512,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3714283,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 10028032,
+      "pssAnon": 6966272,
+      "pssFile": 2667520,
+      "pssShmem": 393216,
+      "rss": 109080576,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3714328,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 100161536,
+      "pssAnon": 94366720,
+      "pssFile": 4488192,
+      "pssShmem": 1304576,
+      "rss": 234393600,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3714370,
+      "kind": "utility:audio.mojom.AudioService",
+      "threads": [
+        "browser-base",
+        "HangWatcher",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT"
+      ],
+      "pss": 24794112,
+      "pssAnon": 16953344,
+      "pssFile": 7803904,
+      "pssShmem": 36864,
+      "rss": 88674304,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3714451,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 151111680,
+      "pssAnon": 143539200,
+      "pssFile": 6519808,
+      "pssShmem": 1050624,
+      "rss": 307163136,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3714490,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 10521600,
+      "pssAnon": 7055360,
+      "pssFile": 2922496,
+      "pssShmem": 542720,
+      "rss": 114425856,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3714524,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 85124096,
+      "pssAnon": 78412800,
+      "pssFile": 5707776,
+      "pssShmem": 1001472,
+      "rss": 234598400,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3714581,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 29457408,
+      "pssAnon": 24584192,
+      "pssFile": 4041728,
+      "pssShmem": 830464,
+      "rss": 155934720,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3714603,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 96541696,
+      "pssAnon": 88267776,
+      "pssFile": 5520384,
+      "pssShmem": 2752512,
+      "rss": 244215808,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3714671,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 64998400,
+      "pssAnon": 56519680,
+      "pssFile": 7536640,
+      "pssShmem": 940032,
+      "rss": 219054080,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3714719,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 10883072,
+      "pssAnon": 7519232,
+      "pssFile": 2946048,
+      "pssShmem": 417792,
+      "rss": 117145600,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3714732,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 16242688,
+      "pssAnon": 12108800,
+      "pssFile": 3514368,
+      "pssShmem": 618496,
+      "rss": 133660672,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3714899,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 50561024,
+      "pssAnon": 43850752,
+      "pssFile": 5428224,
+      "pssShmem": 1280000,
+      "rss": 193937408,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3714927,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 29851648,
+      "pssAnon": 24268800,
+      "pssFile": 4842496,
+      "pssShmem": 739328,
+      "rss": 168861696,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3715014,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 56096768,
+      "pssAnon": 50379776,
+      "pssFile": 4718592,
+      "pssShmem": 996352,
+      "rss": 195293184,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3715069,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 114958336,
+      "pssAnon": 108493824,
+      "pssFile": 5574656,
+      "pssShmem": 888832,
+      "rss": 261906432,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3715132,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 31130624,
+      "pssAnon": 25750528,
+      "pssFile": 4588544,
+      "pssShmem": 790528,
+      "rss": 167456768,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3715168,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 61403136,
+      "pssAnon": 57021440,
+      "pssFile": 3860480,
+      "pssShmem": 520192,
+      "rss": 177332224,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3715199,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 97297408,
+      "pssAnon": 91520000,
+      "pssFile": 4968448,
+      "pssShmem": 807936,
+      "rss": 237084672,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3715311,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 99001344,
+      "pssAnon": 89005056,
+      "pssFile": 8387584,
+      "pssShmem": 1607680,
+      "rss": 250650624,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3715386,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 69157888,
+      "pssAnon": 62614528,
+      "pssFile": 5703680,
+      "pssShmem": 837632,
+      "rss": 214036480,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3715693,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 50597888,
+      "pssAnon": 44071936,
+      "pssFile": 5705728,
+      "pssShmem": 819200,
+      "rss": 198696960,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3715792,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 15982592,
+      "pssAnon": 11632640,
+      "pssFile": 3746816,
+      "pssShmem": 602112,
+      "rss": 139935744,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3715906,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 72596480,
+      "pssAnon": 66960384,
+      "pssFile": 4790272,
+      "pssShmem": 843776,
+      "rss": 213037056,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3716009,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 134901760,
+      "pssAnon": 127906816,
+      "pssFile": 6124544,
+      "pssShmem": 870400,
+      "rss": 277315584,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3716115,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 103803904,
+      "pssAnon": 89996288,
+      "pssFile": 6806528,
+      "pssShmem": 7000064,
+      "rss": 254283776,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3716236,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 47368192,
+      "pssAnon": 41303040,
+      "pssFile": 5139456,
+      "pssShmem": 923648,
+      "rss": 190140416,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 3716575,
+      "kind": "renderer",
+      "threads": [
+        "browser-base",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 27024384,
+      "pssAnon": 16161792,
+      "pssFile": 4393984,
+      "pssShmem": 6466560,
+      "rss": 162652160,
+      "swap": 0,
+      "swapPss": 0
+    }
+  ],
+  "idleCpuPercent": 6.833333333333333,
+  "finalState": {
+    "type": "state",
+    "tabs": [
+      {
+        "id": 1,
+        "title": "YouTube",
+        "url": "https://www.youtube.com/",
+        "loading": false,
+        "sleeping": false
+      },
+      {
+        "id": 2,
+        "title": "GitHub - torvalds/linux: Linux kernel source tree · GitHub",
+        "url": "https://github.com/torvalds/linux",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 3,
+        "title": "United States - Wikipedia",
+        "url": "https://en.wikipedia.org/wiki/United_States",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 4,
+        "title": "The New York Times - Breaking News, US News, World News and Videos",
+        "url": "https://www.nytimes.com/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 5,
+        "title": "The Verge",
+        "url": "https://www.theverge.com/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 6,
+        "title": "Breaking News, Latest News and Videos | CNN",
+        "url": "https://edition.cnn.com/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 7,
+        "title": "Amazon.com. Spend less. Smile more.",
+        "url": "https://www.amazon.com/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 8,
+        "title": "Newest Questions - Stack Overflow",
+        "url": "https://stackoverflow.com/questions",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 9,
+        "title": "JavaScript | MDN",
+        "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 10,
+        "title": "Antes de ir a Google Maps",
+        "url": "https://consent.google.com/m?continue=https://www.google.com/maps&gl=ES&m=0&pc=m&uxe=eomtm&cm=2&hl=es&src=1",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 11,
+        "title": "Welcome - Workspace - Visual Studio Code",
+        "url": "https://vscode.dev/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 12,
+        "title": "Excalidraw Whiteboard",
+        "url": "https://excalidraw.com/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 13,
+        "title": "Untitled Diagram - draw.io",
+        "url": "https://app.diagrams.net/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 14,
+        "title": "Twitch",
+        "url": "https://www.twitch.tv/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 15,
+        "title": "IMDb: Ratings, Reviews, and Where to Watch the Best Movies & TV Shows",
+        "url": "https://www.imdb.com/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 16,
+        "title": "BBC News - Breaking news, video and the latest top stories from the U.S. and around the world",
+        "url": "https://www.bbc.com/news",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 17,
+        "title": "Figma: The collaborative canvas for design, code, and AI",
+        "url": "https://www.figma.com/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 18,
+        "title": "Discord - Group Chat That’s All Fun & Games",
+        "url": "https://discord.com/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 19,
+        "title": "Medium: Read and write stories.",
+        "url": "https://medium.com/",
+        "loading": false,
+        "sleeping": true
+      },
+      {
+        "id": 20,
+        "title": "Reddit - Prove your humanity",
+        "url": "https://www.reddit.com/r/programming/",
+        "loading": false,
+        "sleeping": true
+      }
+    ],
+    "active": 1,
+    "url": "https://www.youtube.com/",
+    "loading": false,
+    "canGoBack": false,
+    "canGoForward": false
+  },
+  "honestTotal": 2136982528,
+  "targets": [
+    {
+      "type": "iframe",
+      "url": "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fs"
+    },
+    {
+      "type": "page",
+      "url": "https://www.youtube.com/"
+    },
+    {
+      "type": "page",
+      "url": "https://www.reddit.com/r/programming/"
+    },
+    {
+      "type": "iframe",
+      "url": "https://www.google.com/recaptcha/api2/anchor?ar=1&k=6LeTlV4oAAAAAGioktuFt-KvUtwKRJRfc8A7UJws&co=aHR0cHM6Ly93d3cucmVkZGl0"
+    },
+    {
+      "type": "iframe",
+      "url": "https://www.google.com/recaptcha/api2/bframe?hl=en&v=DqDoLJqJmjhqr0vRwNZ2MCHA&k=6LeTlV4oAAAAAGioktuFt-KvUtwKRJRfc8A7UJws"
+    },
+    {
+      "type": "iframe",
+      "url": "https://www.google.com/recaptcha/enterprise/anchor?ar=1&k=6Le-uGgpAAAAAPprRaokM8AKthQ9KNGdoxaGUvVp&co=aHR0cHM6Ly9tZWRpdW"
+    },
+    {
+      "type": "page",
+      "url": "https://medium.com/"
+    },
+    {
+      "type": "page",
+      "url": "https://discord.com/"
+    },
+    {
+      "type": "iframe",
+      "url": "https://player.vimeo.com/video/1202189217?controls=0&loop=1&muted=1&playsinline=1&preload=auto&transparent=1&autopause=0"
+    },
+    {
+      "type": "iframe",
+      "url": "https://player.vimeo.com/video/1202189216?controls=0&loop=1&muted=1&playsinline=1&preload=auto&transparent=1&autopause=0"
+    },
+    {
+      "type": "iframe",
+      "url": "https://player.vimeo.com/video/1202189219?controls=0&loop=1&muted=1&playsinline=1&preload=auto&transparent=1&autopause=0"
+    },
+    {
+      "type": "iframe",
+      "url": "https://player.vimeo.com/video/1202195955?controls=0&loop=1&muted=1&playsinline=1&preload=auto&transparent=1&autopause=0"
+    },
+    {
+      "type": "iframe",
+      "url": "https://player.vimeo.com/video/1202189218?controls=0&loop=1&muted=1&playsinline=1&preload=auto&transparent=1&autopause=0"
+    },
+    {
+      "type": "iframe",
+      "url": "https://player.vimeo.com/video/1103862294?controls=0&loop=1&muted=1&playsinline=1&preload=auto&transparent=1&autopause=0"
+    },
+    {
+      "type": "iframe",
+      "url": "https://player.vimeo.com/video/1103822624?controls=0&loop=1&muted=1&playsinline=1&preload=auto&transparent=1&autopause=0"
+    },
+    {
+      "type": "iframe",
+      "url": "https://player.vimeo.com/video/1103822125?controls=0&loop=1&muted=1&playsinline=1&preload=auto&transparent=1&autopause=0"
+    },
+    {
+      "type": "iframe",
+      "url": "https://player.vimeo.com/video/1202194414?controls=0&loop=1&muted=1&playsinline=1&preload=auto&transparent=1&autopause=0"
+    },
+    {
+      "type": "iframe",
+      "url": "https://player.vimeo.com/video/1203604825?controls=0&loop=1&muted=1&playsinline=1&preload=auto&transparent=1&autopause=0"
+    },
+    {
+      "type": "iframe",
+      "url": "https://player.vimeo.com/video/1103822703?controls=0&loop=1&muted=1&playsinline=1&preload=auto&transparent=1&autopause=0"
+    },
+    {
+      "type": "iframe",
+      "url": "https://player.vimeo.com/video/1103822749?controls=0&loop=1&muted=1&playsinline=1&preload=auto&transparent=1&autopause=0"
+    },
+    {
+      "type": "iframe",
+      "url": "https://player.vimeo.com/video/1103822384?controls=0&loop=1&muted=1&playsinline=1&preload=auto&transparent=1&autopause=0"
+    },
+    {
+      "type": "iframe",
+      "url": "https://player.vimeo.com/video/1204234347?controls=0&loop=1&muted=1&playsinline=1&preload=auto&transparent=1&autopause=0"
+    },
+    {
+      "type": "iframe",
+      "url": "https://player.vimeo.com/video/1106141156?controls=0&loop=1&muted=1&playsinline=1&preload=auto&transparent=1&autopause=0"
+    },
+    {
+      "type": "iframe",
+      "url": "https://player.vimeo.com/video/1106141794?controls=0&loop=1&muted=1&playsinline=1&preload=auto&transparent=1&autopause=0"
+    },
+    {
+      "type": "page",
+      "url": "https://www.figma.com/"
+    },
+    {
+      "type": "iframe",
+      "url": "https://player.vimeo.com/video/1202195324?controls=0&loop=1&muted=1&playsinline=1&preload=auto&transparent=1&autopause=0"
+    },
+    {
+      "type": "page",
+      "url": "https://www.bbc.com/news"
+    },
+    {
+      "type": "iframe",
+      "url": "https://cdn.privacy-mgmt.com/index.html?hasCsp=true&message_id=1489022&consentUUID=null&consent_origin=https%3A%2F%2Fcdn"
+    },
+    {
+      "type": "page",
+      "url": "https://www.imdb.com/"
+    },
+    {
+      "type": "page",
+      "url": "https://www.twitch.tv/"
+    },
+    {
+      "type": "page",
+      "url": "https://app.diagrams.net/"
+    },
+    {
+      "type": "page",
+      "url": "https://excalidraw.com/"
+    },
+    {
+      "type": "iframe",
+      "url": "https://v--0eb3orq70a4oln5vpgd9s46nbff39dev6erscn45bdf17dkqi7qt.vscode-cdn.net/stable/661626d0e72f97806550790a98fb87116c"
+    },
+    {
+      "type": "page",
+      "url": "https://vscode.dev/"
+    },
+    {
+      "type": "page",
+      "url": "https://consent.google.com/m?continue=https://www.google.com/maps&gl=ES&m=0&pc=m&uxe=eomtm&cm=2&hl=es&src=1"
+    },
+    {
+      "type": "page",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript"
+    },
+    {
+      "type": "page",
+      "url": "https://stackoverflow.com/questions"
+    },
+    {
+      "type": "page",
+      "url": "https://www.amazon.com/"
+    },
+    {
+      "type": "page",
+      "url": "https://edition.cnn.com/"
+    },
+    {
+      "type": "iframe",
+      "url": "https://js.stripe.com/v3/m-outer-0edadf75b42c6ef7240c043f3272f3f9.html#url=https%3A%2F%2Fedition.cnn.com%2F&title=Breaki"
+    },
+    {
+      "type": "iframe",
+      "url": "https://m.stripe.network/inner.html#url=https%3A%2F%2Fedition.cnn.com%2F&title=Breaking%20News%2C%20Latest%20News%20and%"
+    },
+    {
+      "type": "iframe",
+      "url": "https://www.google.com/recaptcha/api2/anchor?ar=1&k=6LeCFmwfAAAAAA4qBtkgg3WVJWVYGkt05yKT6gi1&co=aHR0cHM6Ly93d3cudGhldmVy"
+    },
+    {
+      "type": "page",
+      "url": "https://www.theverge.com/"
+    },
+    {
+      "type": "iframe",
+      "url": "https://pay.google.com/gp/p/ui/payframe?origin=https%3A%2F%2Fwww.nytimes.com&mid=&expids=106894904%2C106943270%2C1070124"
+    },
+    {
+      "type": "iframe",
+      "url": "https://static01.nyt.com/ads/tpc-check.html"
+    },
+    {
+      "type": "page",
+      "url": "https://www.nytimes.com/"
+    },
+    {
+      "type": "page",
+      "url": "https://en.wikipedia.org/wiki/United_States"
+    },
+    {
+      "type": "page",
+      "url": "https://github.com/torvalds/linux"
+    },
+    {
+      "type": "page",
+      "url": "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+CjxodG1sIGxhbmc9ImVuIj4KPGhlYWQ+PG1ldGEgaHR0cC1lcXVpdj0iQ29udGVu"
+    },
+    {
+      "type": "worker",
+      "url": ""
+    },
+    {
+      "type": "worker",
+      "url": ""
+    },
+    {
+      "type": "worker",
+      "url": ""
+    },
+    {
+      "type": "worker",
+      "url": ""
+    },
+    {
+      "type": "worker",
+      "url": ""
+    },
+    {
+      "type": "worker",
+      "url": ""
+    }
+  ],
+  "tabStates": {
+    "live": 20,
+    "discarded": 0,
+    "frozen": 19
+  },
+  "environment": {
+    "kernel": "7.1.9-arch1-2",
+    "memTotal": 32602787840,
+    "swapsBefore": [
+      "/dev/zram0                              partition\t15919100\t10301504\t100"
+    ],
+    "swaps": [
+      "/dev/zram0                              partition\t15919100\t10377560\t100"
+    ],
+    "zswapEnabled": "N",
+    "mglru": "0x0007",
+    "commit": "c5d252f",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M"
+  },
+  "stderrErrors": [
+    "[3713969:3713969:1129/144853.938700:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.systemd1.Manager.StartTransientUnit: object_path= /org/freedesktop/systemd1: org.freedesktop.systemd1.UnitExists: Unit app-org.chromium.Chromium-3713969.scope was already loaded or has a fragment file."
+  ]
+}

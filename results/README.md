@@ -257,6 +257,20 @@ renderer processes, the `heap-*-mixed5` runs (five live tabs, governor inactive)
 from 1041 / 1058 to 797 / 803 MiB governed, with no measurable change in idle CPU. See
 `heap-tuned-1-mixed5-2026-11-29/README.md`.
 
+The GPU, network, storage and audio processes have no trimming thread; from the
+`alloc-hook-*` runs on they trim from inside libcef's `free` (`__libc_free`), at most
+every 5 s. With twenty live tabs the network service went from 104 / 109 to 41 / 41
+MiB and the total from 2016 / 2038 to 1949 / 1970 MiB governed. See
+`alloc-hook-1-mixed20-2026-11-29/README.md`.
+
+Replacing glibc malloc with mimalloc (3.3.2 and 2.3.2, interposed from the executable)
+held 14-60 % more memory than the tuned glibc heap on the mixed-5 set
+(`alloc-mi3-1-mixed5-2026-11-29/README.md`).
+
+`--js-flags=--memory-saver-mode` (accepted by CEF 158's V8) lowered renderer memory
+by 14-37 MiB with five live tabs; its CPU cost under load is not measured yet, so it is
+not enabled (`jsflags-saver-1-mixed5-2026-11-29/README.md`).
+
 ### Reporting a low-end device to sites
 
 `capability-signals-2026-11-29` loaded 33 heavy sites with and without per-tab
@@ -272,3 +286,16 @@ time.
 - On `mixed-20` (`rm-*-mixed-2026-11-29`), forcing reduced motion for the whole
   browser left the governed total unchanged (2035 / 2025 against 2033 / 2019 MiB),
   because those tabs are in the background.
+
+### Purging background tabs before freezing
+
+Retested after the heap tuning (`tabpurge-screen-2026-11-29`, screening;
+`tp-base-1-mixed5-2026-11-29` and `tp-base-1-mixed20-2026-11-29`, benchmark runs with
+their own READMEs). `Memory.simulatePressureNotification`, `HeapProfiler.collectGarbage`
+and the `MemoryPurgeOnFreeze` feature freed no measurable memory: on `mixed-5` (four
+frozen tabs, no discarding), governed totals were 794 / 767 (base), 800 / 783
+(`MemoryPurgeOnFreeze`) and 790 / 794 MiB (pressure plus collection 2 s before
+freezing). Chromium already halves a hidden renderer 13-20 s after the tab is hidden,
+before the 30 s freeze. Under the default budget the purge kept no more tabs alive
+(5, 5, 4, 5 live against 5 in every base run); anonymous refaults were lower in all
+four pairs (median 9623 against 14248 pages), which is not yet enough to adopt it.

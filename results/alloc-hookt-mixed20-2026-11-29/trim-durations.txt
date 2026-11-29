@@ -1,0 +1,2 @@
+trimstat 2248 us
+trimstat 1386 us

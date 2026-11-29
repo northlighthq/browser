@@ -1,0 +1,106 @@
+{
+  "treatment": "none",
+  "extra": [],
+  "pages": [
+    {
+      "url": "https://www.youtube.com/",
+      "tabId": 2,
+      "targetId": "EB0FEE645592090D93CB8A45D869E581",
+      "mark": "0.6015516653490119",
+      "renderers": [
+        3574952,
+        3575067
+      ],
+      "replies": [],
+      "mine0": 220.9,
+      "mine1": 134,
+      "others0": 203.7,
+      "others1": 203.9,
+      "total0": 424.6,
+      "total1": 338,
+      "mineFrozen": 86.9,
+      "alive": "kept"
+    },
+    {
+      "url": "https://www.nytimes.com/",
+      "tabId": 4,
+      "targetId": "944477F87A3D24BE4ACC6658AE75E09F",
+      "mark": "0.3885900040561133",
+      "renderers": [
+        3575557,
+        3575604,
+        3575702
+      ],
+      "replies": [],
+      "mine0": 334.6,
+      "mine1": 217.8,
+      "others0": 403.7,
+      "others1": 403.7,
+      "total0": 738.4,
+      "total1": 621.4,
+      "mineFrozen": 173.2,
+      "alive": "kept"
+    },
+    {
+      "url": "https://vscode.dev/",
+      "tabId": 6,
+      "targetId": "2257B111B15C943C63E52AA0EB043F4C",
+      "mark": "0.22189585099306663",
+      "renderers": [
+        3577361,
+        3577394,
+        3577417
+      ],
+      "replies": [],
+      "mine0": 381.4,
+      "mine1": 163.2,
+      "others0": 638.6,
+      "others1": 630.7,
+      "total0": 1020,
+      "total1": 793.9,
+      "mineFrozen": 136,
+      "alive": "kept"
+    },
+    {
+      "url": "https://en.wikipedia.org/wiki/United_States",
+      "tabId": 8,
+      "targetId": "46A18B9C7657C7BEA6EA342643A6B095",
+      "mark": "0.5180482485749287",
+      "renderers": [
+        3577812
+      ],
+      "replies": [],
+      "mine0": 119.3,
+      "mine1": 93,
+      "others0": 799.5,
+      "others1": 797.1,
+      "total0": 918.8,
+      "total1": 890.2,
+      "mineFrozen": 90.3,
+      "alive": "kept"
+    },
+    {
+      "url": "https://www.theverge.com/",
+      "tabId": 10,
+      "targetId": "22711C5EDA1F876FEAF1B8DA83976BB6",
+      "mark": "0.648472746034363",
+      "renderers": [
+        3578877
+      ],
+      "replies": [],
+      "mine0": 171,
+      "mine1": 90.1,
+      "others0": 927.1,
+      "others1": 892.1,
+      "total0": 1098.1,
+      "total1": 982.1,
+      "mineFrozen": 89.2,
+      "alive": "kept"
+    }
+  ],
+  "final": {
+    "total": 952.1,
+    "sleeping": 10
+  },
+  "stderr": []
+}

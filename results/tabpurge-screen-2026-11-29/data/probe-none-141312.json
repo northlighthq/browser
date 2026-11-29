@@ -1,0 +1,110 @@
+{
+  "treatment": "none",
+  "extra": [],
+  "pages": [
+    {
+      "url": "https://www.youtube.com/",
+      "tabId": 2,
+      "targetId": "619A9E551C0F5ED09EEFFE29B7C26A9A",
+      "mark": "0.20315937869096912",
+      "renderers": [
+        3614338,
+        3614395
+      ],
+      "replies": [],
+      "mine0": 207.8,
+      "mine1": 135.8,
+      "others0": 204.2,
+      "others1": 204.5,
+      "total0": 412,
+      "total1": 340.4,
+      "mineFrozen": 36.9,
+      "alive": "kept"
+    },
+    {
+      "url": "https://www.nytimes.com/",
+      "tabId": 4,
+      "targetId": "B12C7F233E64FACABBDE880A06B4B838",
+      "mark": "0.34414159347719",
+      "renderers": [
+        3616531,
+        3616573,
+        3616665
+      ],
+      "replies": [],
+      "mine0": 333.5,
+      "mine1": 217.3,
+      "others0": 383.7,
+      "others1": 405.3,
+      "total0": 717.2,
+      "total1": 622.6,
+      "mineFrozen": 165,
+      "alive": "kept"
+    },
+    {
+      "url": "https://vscode.dev/",
+      "tabId": 6,
+      "targetId": "B3FE0681FE36F0EBC6548D50F8201B3A",
+      "mark": "0.08255160554978835",
+      "renderers": [
+        3618495,
+        3618570,
+        3618611
+      ],
+      "replies": [],
+      "mine0": 378.4,
+      "mine1": 165.8,
+      "others0": 625,
+      "others1": 617.1,
+      "total0": 1003.5,
+      "total1": 783,
+      "mineFrozen": 138,
+      "alive": "kept"
+    },
+    {
+      "url": "https://en.wikipedia.org/wiki/United_States",
+      "tabId": 8,
+      "targetId": "1C569F3A79B78AAB21E1D6954DF780FF",
+      "mark": "0.12206702203461461",
+      "renderers": [
+        3620682
+      ],
+      "replies": [],
+      "mine0": 121.7,
+      "mine1": 93.9,
+      "others0": 776.2,
+      "others1": 753.8,
+      "total0": 897.9,
+      "total1": 847.7,
+      "mineFrozen": 91.8,
+      "alive": "kept"
+    },
+    {
+      "url": "https://www.theverge.com/",
+      "tabId": 10,
+      "targetId": "890ED934E2CC07138F91BB6AA16AF12A",
+      "mark": "0.034251216262434436",
+      "renderers": [
+        3622328
+      ],
+      "replies": [],
+      "mine0": 153.1,
+      "mine1": 89.9,
+      "others0": 788.7,
+      "others1": 741.7,
+      "total0": 941.8,
+      "total1": 831.6,
+      "mineFrozen": 80.3,
+      "alive": "kept"
+    }
+  ],
+  "final": {
+    "total": 816.8,
+    "sleeping": 10
+  },
+  "stderr": [
+    "warning: zram swap is full (0 MiB free); tabs are discarded instead of compressed",
+    "warning: zram swap has room again; compressing tabs resumes",
+    "warning: zram swap is full (0 MiB free); tabs are discarded instead of compressed"
+  ]
+}
