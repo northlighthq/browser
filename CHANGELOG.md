@@ -121,6 +121,9 @@ All notable changes to this project are documented in this file. The format is b
   such as Hyprland floated it. It now resizes like any other window and carries the
   app id `northlight-browser` (Wayland) and WM class (X11), so window rules and
   desktop files can match it.
+- Dragging a tab to reorder it was cancelled as soon as it started: pressing the tab
+  moved the keyboard focus to the page, which released the press. The tab is now
+  shown on press and the page gets the focus on release.
 
 ### Security
 

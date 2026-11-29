@@ -113,7 +113,7 @@ const c = await serve("Page C");
     await check("activating a frozen tab resumes it without reloading", async () => {
       const ticksBefore = await sa.eval("window.ticks", 1000);
       const s = await br.state();
-      await br.command({ cmd: "activate", id: s.tabs.find((t) => t.title === "Page A").id });
+      await br.command({ cmd: "activate", id: s.tabs.find((t) => t.title === "Page A").id, focus: true });
       await waitFor("awake", async () => (await br.state()).tabs.find((t) => t.title === "Page A")?.sleeping === false);
       const t1 = await waitFor("ticks readable", async () => (await sa.eval("window.ticks")) ?? null);
       await sleep(600);
@@ -154,7 +154,7 @@ const c = await serve("Page C");
     await check("activating a discarded tab reloads it", async () => {
       const s = await br.state();
       const victim = s.tabs.find((t) => t.sleeping && t.id !== s.active);
-      await br.command({ cmd: "activate", id: victim.id });
+      await br.command({ cmd: "activate", id: victim.id, focus: true });
       await waitFor("reloaded", async () => (await br.targets()).some((t) => t.title === victim.title));
       await waitFor("awake", async () => (await br.state()).tabs.find((t) => t.id === victim.id)?.sleeping === false);
     });

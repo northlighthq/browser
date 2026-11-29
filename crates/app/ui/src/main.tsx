@@ -195,7 +195,7 @@ function PinnedTile(props: { tab: UiTab }) {
       onMouseDown={(e) => {
         if (e.button === 1) closeTab(props.tab.id);
         else if (e.button === 0 && e.ctrlKey) send({ cmd: "split_with", id: props.tab.id });
-        else if (e.button === 0) send({ cmd: "activate", id: props.tab.id });
+        else if (e.button === 0) send({ cmd: "activate", id: props.tab.id, focus: true });
       }}
       onContextMenu={(e) => openTabMenu(e, props.tab.id)}
     >
@@ -245,6 +245,7 @@ function Tab(props: { tab: UiTab }) {
   const onPointerUp = () => {
     const d = drag();
     setDrag(null);
+    if (d && !d.moving) send({ cmd: "activate", id: d.id, focus: true });
     if (!d?.moving || d.before === undefined || isNoop(ui.tabs, d.id, d.before)) return;
     send({ cmd: "move_tab", id: d.id, before: d.before });
   };
@@ -271,7 +272,9 @@ function Tab(props: { tab: UiTab }) {
       onMouseDown={(e) => {
         if (e.button === 1) closeTab(props.tab.id);
         else if (e.button === 0 && e.ctrlKey) send({ cmd: "split_with", id: props.tab.id });
-        else if (e.button === 0) send({ cmd: "activate", id: props.tab.id });
+        // Shown at once; the focus moves to the page on release, as moving it now would
+        // cancel a drag that starts with this press (see `Command::Activate`).
+        else if (e.button === 0) send({ cmd: "activate", id: props.tab.id, focus: false });
       }}
       onPointerDown={(e) => {
         if (e.button !== 0 || e.ctrlKey) return;
@@ -370,7 +373,7 @@ function Omnibox() {
     send({ cmd: "suggest", input: "" });
   };
   const choose = (s: UiSuggestion) => {
-    if (s.tab !== null) send({ cmd: "activate", id: s.tab });
+    if (s.tab !== null) send({ cmd: "activate", id: s.tab, focus: true });
     else send({ cmd: "navigate", input: s.url });
     setEditing(false);
     clearSuggestions();

@@ -17,8 +17,12 @@ pub enum Command {
     CloseTab {
         id: Option<TabId>,
     },
+    /// Shows a tab. With `focus` false the keyboard focus stays where it is: a press on
+    /// a tab row activates it at once, and moving the focus to the page then would
+    /// release the mouse capture of the press and cancel a drag that starts with it.
     Activate {
         id: TabId,
+        focus: bool,
     },
     /// Moves a tab to just before `before`, or to the end of the list when it is `None`.
     MoveTab {
@@ -173,8 +177,11 @@ mod tests {
     fn parses_ui_commands() {
         assert_eq!(parse(r#"{"cmd":"subscribe"}"#), Ok(Command::Subscribe));
         assert_eq!(
-            parse(r#"{"cmd":"activate","id":3}"#),
-            Ok(Command::Activate { id: 3 })
+            parse(r#"{"cmd":"activate","id":3,"focus":false}"#),
+            Ok(Command::Activate {
+                id: 3,
+                focus: false
+            })
         );
         assert_eq!(
             parse(r#"{"cmd":"close_tab","id":null}"#),

@@ -178,7 +178,7 @@ try {
   const state = () => ui.eval("JSON.stringify(state)").then(JSON.parse);
   const s = await state();
   const target = activeTab === "last" ? s.tabs.at(-1) : s.tabs[0];
-  await command({ cmd: "activate", id: target.id });
+  await command({ cmd: "activate", id: target.id, focus: true });
   await waitFor("all tabs loaded", async () => (await state()).tabs.every((t) => !t.loading), 120000).catch(() => {
     result.warning = "some tabs were still loading when measurement started";
   });

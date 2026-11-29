@@ -104,7 +104,7 @@ export function MediaWidget(props: { tabs: readonly UiTab[]; active: number | nu
     <Show when={playing()}>
       {(tab) => (
         <Widget label="Now playing" class="media">
-          <button class="media-main" title="Go to this tab" onClick={() => send({ cmd: "activate", id: tab().id })}>
+          <button class="media-main" title="Go to this tab" onClick={() => send({ cmd: "activate", id: tab().id, focus: true })}>
             <span class="media-art">
               <Show when={tab().favicon?.startsWith("data:image/png;base64,") && tab().favicon} fallback={<SpeakerIcon />}>
                 {(src) => <img alt="" src={src()} />}

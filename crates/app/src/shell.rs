@@ -727,7 +727,7 @@ fn new_tab(url: &str) -> Result<(), String> {
         remove_tab(id);
         return Err(e);
     }
-    activate(id);
+    activate(id, true);
     Ok(())
 }
 
@@ -809,7 +809,7 @@ fn wake(id: TabId) {
 
 /// Shows the given tab, hides the others and focuses its content. A discarded tab is
 /// recreated; a frozen tab is resumed.
-fn activate(id: TabId) {
+fn activate(id: TabId, focus: bool) {
     let now = Instant::now();
     let found = with_shell(|s| {
         let previous = s.tabs.active();
@@ -876,7 +876,7 @@ fn activate(id: TabId) {
     if let Some(content) = content {
         content.layout();
     }
-    if let Some((view, _)) = views.iter().find(|(_, visible)| *visible) {
+    if let Some((view, _)) = views.iter().find(|(_, visible)| *visible).filter(|_| focus) {
         View::from(view).request_focus();
     }
     if window.is_some() {
@@ -1001,7 +1001,7 @@ fn remove_tab(id: TabId) {
             window.close();
         }
     } else if let Some(next) = next {
-        activate(next);
+        activate(next, true);
     } else {
         push_state();
     }
@@ -1199,8 +1199,8 @@ fn run(command: Command) {
             close_tab(id);
             Ok(())
         }
-        Command::Activate { id } => {
-            activate(id);
+        Command::Activate { id, focus } => {
+            activate(id, focus);
             Ok(())
         }
         Command::SetPinned { id, pinned } => {
@@ -1256,7 +1256,7 @@ fn run(command: Command) {
                 tabs::step_in(&ids, s.tabs.active(), step)
             });
             if let Some(id) = next {
-                activate(id);
+                activate(id, true);
             }
             Ok(())
         }
@@ -1286,7 +1286,7 @@ fn run(command: Command) {
             match target {
                 Err(e) => Err(e),
                 Ok(Some(tab)) => {
-                    activate(tab);
+                    activate(tab, true);
                     Ok(())
                 }
                 // An empty workspace gets a tab, so the window never shows nothing.
@@ -1332,7 +1332,7 @@ fn run(command: Command) {
                     if let Some(active) = active {
                         // The split tab may be frozen or discarded: bring it back first.
                         wake(id);
-                        activate(active);
+                        activate(active, true);
                     }
                     Ok(())
                 }
@@ -1345,7 +1345,7 @@ fn run(command: Command) {
                 s.tabs.active()
             });
             if let Some(active) = active {
-                activate(active);
+                activate(active, true);
             }
             Ok(())
         }

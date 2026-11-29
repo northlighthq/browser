@@ -180,10 +180,60 @@ try {
   await check("switching tabs", async () => {
     const s = await uiState();
     const other = s.tabs.find((t) => t.id !== s.active);
-    await command({ cmd: "activate", id: other.id });
+    await command({ cmd: "activate", id: other.id, focus: true });
     await waitFor("activation", async () => (await uiState()).active === other.id);
     await command({ cmd: "next_tab" });
     await waitFor("cycled", async () => (await uiState()).active === s.active);
+  });
+
+  // A press on a tab row activates it at once but must not move the keyboard focus to
+  // the page until the button is released: moving it releases the press's mouse capture
+  // and cancels a drag that starts with it. (DevTools input bypasses native capture, so
+  // the drag check below passes either way; this check catches the focus change.)
+  const tabRows = () => ui.eval(`[...document.querySelectorAll(".tab")].map((e) => {
+    const r = e.getBoundingClientRect(); return { id: +e.dataset.id, x: r.x + r.width / 2, y: r.y + r.height / 2, h: r.height }; })`);
+  const mouse = (type, x, y) => ui.send("Input.dispatchMouseEvent",
+    { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+
+  await check("pressing a tab keeps the focus in the UI until release", async () => {
+    const s = await uiState();
+    const other = (await tabRows()).find((r) => r.id !== s.active);
+    // Focus changes requested by earlier checks are applied asynchronously; start from a
+    // UI focus that has held for a while.
+    await command({ cmd: "focus_address_bar" });
+    await waitFor("UI focused", () => ui.eval("document.hasFocus()"));
+    await sleep(500);
+    await waitFor("UI still focused", () => ui.eval("document.hasFocus()"));
+    await mouse("mousePressed", other.x, other.y);
+    await waitFor("activated on press", async () => (await uiState()).active === other.id);
+    await sleep(300);
+    const focusedWhilePressed = await ui.eval("document.hasFocus()");
+    await mouse("mouseReleased", other.x, other.y);
+    if (!focusedWhilePressed) throw new Error("the page took the focus while the button was still down");
+    await waitFor("page focused after release", async () => !(await ui.eval("document.hasFocus()")));
+    // Later checks rely on the previously active tab.
+    await command({ cmd: "activate", id: s.active, focus: true });
+    await waitFor("previous tab active", async () => (await uiState()).active === s.active);
+  });
+
+  await check("dragging a tab reorders it", async () => {
+    const start = await uiState();
+    const before = start.tabs.map((t) => t.id);
+    const rows = await tabRows();
+    const [first, last] = [rows[0], rows.at(-1)];
+    if (rows.length < 2) throw new Error("needs two tabs");
+    const endY = last.y + last.h * 0.3;
+    await mouse("mousePressed", first.x, first.y);
+    for (let i = 1; i <= 8; i++) await mouse("mouseMoved", first.x, first.y + ((endY - first.y) * i) / 8);
+    await mouse("mouseReleased", first.x, endY);
+    const want = [...before.slice(1), before[0]].join(",");
+    await waitFor(`order ${want}`, async () => (await uiState()).tabs.map((t) => t.id).join(",") === want);
+    // Later checks rely on the original order and active tab (the press activated the
+    // dragged one).
+    await command({ cmd: "move_tab", id: before[0], before: before[1] });
+    await waitFor("order restored", async () => (await uiState()).tabs.map((t) => t.id).join(",") === before.join(","));
+    await command({ cmd: "activate", id: start.active, focus: true });
+    await waitFor("previous tab active", async () => (await uiState()).active === start.active);
   });
 
   await check("a tab can be pinned and unpinned", async () => {
@@ -417,7 +467,7 @@ try {
     await command({ cmd: "open_tab", url });
     const other = await waitFor("second tab", async () => (await uiState()).tabs.find((t) => t.url === url));
     const main = (await uiState()).tabs.find((t) => t.id !== other.id && t.workspace === other.workspace);
-    await command({ cmd: "activate", id: main.id });
+    await command({ cmd: "activate", id: main.id, focus: true });
     await command({ cmd: "split_with", id: other.id });
     await waitFor("split", async () => {
       const st = await uiState();
