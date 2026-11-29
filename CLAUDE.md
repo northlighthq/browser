@@ -67,6 +67,7 @@ cargo test -p app guard::                     # one crate, filtered by test path
 node tools/e2e/smoke.mjs                      # end-to-end test (needs a display; Node >= 22)
 node tools/e2e/governor.mjs                   # freeze/discard end-to-end test (~1 minute)
 node tools/bench/memory.mjs --tabset tools/bench/tabsets/mixed-20.txt --label <name> [-- <switches>]
+node tools/bench/run.mjs --suite speedometer --browser release,chromium --runs 5 --name <name>
 ```
 
 The benchmark launches the browser in a systemd user scope, opens a tab set, settles and

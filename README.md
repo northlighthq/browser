@@ -75,7 +75,10 @@ node tools/e2e/governor.mjs   # end-to-end test of freezing and discarding (abou
 
 `tools/bench/memory.mjs` launches the browser in its own systemd user scope, opens a tab
 set from `tools/bench/tabsets/`, lets it settle and records memory (cgroup totals and PSS
-per process type) and idle CPU into `results/`. See `results/README.md`.
+per process type) and idle CPU into `results/`. `tools/bench/run.mjs` runs Speedometer 3.0,
+JetStream 2.2, a startup and idle test and the memory benchmark over repeated launches of
+our debug and release builds and stock Chromium, and summarizes them with medians and
+spreads. See `results/README.md`.
 
 ## Security
 

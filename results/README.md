@@ -1,9 +1,10 @@
 # Measurements
 
 Every run directory (`<label>-<date>/`) contains `run.json`, written by
-`tools/bench/memory.mjs`. Runs are never edited; a bad run is replaced by a new one.
+`tools/bench/memory.mjs` (memory with a tab set) or `tools/bench/run.mjs` (browser
+benchmarks, see below). Runs are never edited; a bad run is replaced by a new one.
 
-## Protocol
+## Protocol (memory.mjs)
 
 1. The browser is launched on a fresh throwaway profile inside its own systemd user scope,
    with a DevTools port so the harness can drive the UI.
@@ -34,6 +35,111 @@ Every run directory (`<label>-<date>/`) contains `run.json`, written by
   made close together.
 - Results depend on the machine's memory pressure: when the system swaps, `swapCurrent`
   grows and resident figures shrink. Check `cgroup.swapCurrent` before comparing runs.
+
+## Browser benchmarks (run.mjs)
+
+`tools/bench/run.mjs` compares builds of our browser with each other and with stock
+Chromium over repeated launches:
+
+```sh
+node tools/bench/run.mjs --suite speedometer --browser debug,release,chromium --runs 5 --name sp3
+node tools/bench/run.mjs --suite startup --browser release,chromium --runs 10 --name startup
+node tools/bench/run.mjs --suite jetstream --browser release,chromium --runs 3 --name js2
+node tools/bench/run.mjs --suite memory --browser release --runs 3 --tabset tools/bench/tabsets/mixed-20.txt --name mem
+```
+
+Suites:
+
+| Suite | What it measures | Headline |
+|---|---|---|
+| `speedometer` | Speedometer 3.0 (`WebKit/Speedometer` branch `release/3.0`, commit `8d67f28d`; its `resources/main.mjs` is identical to the one served at browserbench.org/Speedometer3.0), 10 iterations per launch. Started through DevTools once the browser is quiet (see below); the harness then only polls the target list and the browser's CPU time, so it adds no work to the page. A run fails if the viewport is below Speedometer's minimum or if the browser uses under 25 % of a core for 90 s (stalled: a running Speedometer keeps a core busy). | `score` (higher is better), per-suite mean times in ms |
+| `jetstream` | JetStream 2.2 (`WebKit/JetStream` tag `JetStream2.2`, commit `332d8ee1`), opened once the browser is quiet and started by its own `?report=true` mode; results arrive as its `POST /report`. | `score`, the geometric mean of the benchmark scores |
+| `startup` | Process launch to first contentful paint of a local page (`performance.timeOrigin` + FCP minus the launch time, both on the system clock), then `--idle` seconds of idle CPU and memory with that page open (`honest total`: `Pss_Anon + Pss_Shmem` plus `SwapPss` over the zram ratio, as in `memory.mjs`). Fresh profile, warm page cache: a truly cold start needs `drop_caches`, which needs root. | `launch to first contentful paint (ms)` |
+| `memory` | `tools/bench/memory.mjs` per run; its `run.json` is kept under `memory/<target>-<n>/`. Our browser only, because it drives our UI. | `honest total (MiB)` |
+
+Targets: `debug` and `release` (`target/<profile>/browser`), `chromium` (`/usr/bin/chromium`
+or `--chromium <path>`), and `chromium-tuned` (stock Chromium with the switches our browser
+adds, read from `crates/app/src/tuning.rs`, to isolate their effect). Chromium runs with
+`--no-first-run --no-default-browser-check --password-store=basic --window-size=1280,850`;
+our window is fixed at 1280x800 with a 40 px UI bar, and the taller Chromium window gives
+a similar viewport (about 1245x687 each under Weston). Every launch uses a fresh throwaway
+profile and a DevTools port; teardown uses `Browser.close` and kills only processes the
+harness started. Switches after `--` go to every target.
+
+Display (`--display`, default `headless`): the harness starts a private Weston compositor
+(`weston --backend=headless --renderer=gl`, 1920x1080 at 60 Hz) and runs every browser on
+it through Wayland. A window that is covered, minimised or on another workspace of a
+desktop session gets no frame callbacks, so animation frames stop and Speedometer stalls;
+the private compositor avoids that and leaves the desktop untouched. `--display desktop`
+uses the current session instead (needed to compare with a manual run there; keep the
+window visible). The browsers render on the GPU Weston renders on: on a hybrid-GPU machine
+pick it with `__EGL_VENDOR_LIBRARY_FILENAMES`, for example
+`__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json` for the
+integrated AMD GPU. `display` in `run.json` records the compositor, its GL renderer, the
+refresh rate and that variable; a browser whose GPU vendor differs from Weston's is flagged.
+
+Benchmark sources are downloaded from GitHub at the pinned commits into `target/bench/`
+(git-ignored) on first use and served from `127.0.0.1`; nothing is vendored. Speedometer's
+`LICENSE` and JetStream's driver (`JetStreamDriver.js`; the repository has no top-level
+license file) are BSD-2-Clause; the bundled workloads keep their own licenses.
+`sources.archiveSha256` records the archive used.
+
+Protocol:
+
+1. `--warmup` launches per target (default 1) run first and are excluded from the summary.
+2. `--runs` rounds follow; each round runs every target once and the start target rotates
+   each round, so drift (heat, background load) spreads over all targets.
+3. Before each launch the harness waits `--cooldown` seconds (default 10) and records the
+   conditions: load average, power source, CPU governors, energy preference, platform
+   profile, available memory, swap use and processes using more than 20 % of a core
+   (name and CPU only; review the names before publishing a run). Load average is
+   recorded again after the run.
+4. Speedometer and JetStream start only once the browser is quiet: after `--settle`
+   seconds (default 5), as soon as all its processes together use under 10 % of a core
+   over 2 s, or after 60 s more (`settle.quiet` is then false). Startup work (profile
+   creation, filter lists, component updates) otherwise competes with the first
+   iterations. The `startup` suite waits a fixed `--settle` before its idle window.
+5. Warnings are printed and stored when a run starts on battery, with a governor or
+   platform profile other than `performance`, with a load average above a quarter of
+   the usable CPUs, with other processes using half a core or more, with less than 20 %
+   of memory available, with a restricted CPU affinity (fewer usable CPUs than online
+   ones; the browsers inherit it), or with a CPU quota (`cpu.max`) on the harness cgroup.
+   A quota is inherited by our browser but not by Chromium, which moves itself into its
+   own systemd scope, so it skews comparisons; `browser.cpuQuotas` records the quotas of
+   each browser's processes. After the series, targets that differ in viewport, device
+   pixel ratio, display backend, GPU renderer or CPU quota are flagged.
+6. `run.json` is rewritten after every launch (`complete: false` until the end) and
+   `README.md` is generated at the end. An existing directory is never overwritten.
+
+Statistics, per target and metric over the non-warm-up runs: median, quartiles (linear
+interpolation), min, max, mean and sample standard deviation. A metric is flagged
+`highVariance` when `(max - min) / median` exceeds 5 %. Failed runs are counted and
+excluded.
+
+Fields in `run.json`: `settings`, `targets` (binary relative to the repository, build
+profile, extra switches, Chromium `--version`), `sources`, `display`, `environment`
+(kernel, distro, CPU, usable and online CPUs, RAM, swap, zram algorithm, zswap, MGLRU,
+session type, GPUs from sysfs, commit and whether `crates/` or the Cargo files had
+uncommitted changes), `runs[]` (one entry per launch: `conditions`, `browser` with the
+version from DevTools, display backend (`wayland`/`x11`, from the browser's connections to
+the display server), CPU quotas and GPU renderer, `settle`, `viewport`, `metrics`, suite
+details such as Speedometer's per-iteration `score.values` and all `subtests`), `summary`
+and `warnings`.
+
+Caveats:
+
+- Stock Chromium and CEF are different Chromium versions (see `browser.version`), so a
+  difference between them mixes engine changes with ours. `chromium-tuned` against
+  `chromium` isolates our switches on the same engine.
+- The Speedometer workload runs in an 800x600 frame, so window size matters little above
+  Speedometer's minimum. `visibilityAtEnd` records the page visibility after the run, but
+  on Wayland a covered window still reports `visible`; the stall check catches it.
+- `debug` and `release` share the same `libcef.so`; only our Rust code differs.
+- `durationSec` has a resolution of 5 s (the polling interval).
+- Scores under Weston and on the desktop are not interchangeable: the display path,
+  refresh rate and GPU differ. Compare runs made in the same mode.
+- On a shared or busy machine the numbers only prove that the harness works. Use runs
+  with warnings for development, not for published comparisons.
 
 ## Summary (2026-11-29)
 
