@@ -12,6 +12,7 @@ const MAX_NAME_BYTES: usize = 200;
 
 /// The download directory: `XDG_DOWNLOAD_DIR` from the environment or from
 /// `user-dirs.dirs` (the xdg-user-dirs configuration), else `$HOME/Downloads`.
+#[cfg(any(not(windows), test))]
 pub fn directory(
     lookup: impl Fn(&str) -> Option<String>,
     user_dirs: Option<&str>,
@@ -26,6 +27,7 @@ pub fn directory(
 }
 
 /// The `XDG_DOWNLOAD_DIR="..."` value from a `user-dirs.dirs` file.
+#[cfg(any(not(windows), test))]
 fn parse_user_dirs(contents: &str) -> Option<String> {
     contents.lines().find_map(|line| {
         let value = line.trim().strip_prefix("XDG_DOWNLOAD_DIR=")?;
@@ -35,25 +37,140 @@ fn parse_user_dirs(contents: &str) -> Option<String> {
 
 /// Turns a suggested file name into one safe path component.
 pub fn sanitize(suggested: &str) -> String {
+    sanitize_for(suggested, cfg!(windows))
+}
+
+/// Characters Windows does not allow in file names. `:` would otherwise name an
+/// alternate data stream (`a.txt:payload` writes a hidden stream of `a.txt`).
+const WINDOWS_FORBIDDEN: &[char] = &['<', '>', ':', '"', '|', '?', '*'];
+
+/// Device names that Windows resolves to devices instead of files, whatever the
+/// extension (`nul.txt` is the null device). The superscript digits are reserved too.
+const WINDOWS_DEVICES: &[&str] = &[
+    "con",
+    "prn",
+    "aux",
+    "nul",
+    "com1",
+    "com2",
+    "com3",
+    "com4",
+    "com5",
+    "com6",
+    "com7",
+    "com8",
+    "com9",
+    "com\u{b9}",
+    "com\u{b2}",
+    "com\u{b3}",
+    "lpt1",
+    "lpt2",
+    "lpt3",
+    "lpt4",
+    "lpt5",
+    "lpt6",
+    "lpt7",
+    "lpt8",
+    "lpt9",
+    "lpt\u{b9}",
+    "lpt\u{b2}",
+    "lpt\u{b3}",
+];
+
+/// [`sanitize`] with or without the Windows file name rules, so that both are tested on
+/// every platform.
+fn sanitize_for(suggested: &str, windows: bool) -> String {
     let cleaned: String = suggested
         .chars()
         .map(|c| match c {
             '/' | '\\' | '\0' => '_',
             c if c.is_control() => '_',
+            c if windows && WINDOWS_FORBIDDEN.contains(&c) => '_',
             c => c,
         })
         .collect();
     // No hidden files and no "." or "..".
-    let cleaned = cleaned.trim().trim_start_matches('.').trim();
-    let mut name = if cleaned.is_empty() {
-        FALLBACK_NAME.to_string()
-    } else {
-        cleaned.to_string()
-    };
+    let mut name = cleaned.trim().trim_start_matches('.').trim().to_string();
     while name.len() > MAX_NAME_BYTES {
         name.pop();
     }
+    if windows {
+        // Windows drops trailing dots and spaces, so "a.exe." would become "a.exe".
+        name.truncate(name.trim_end_matches(['.', ' ']).len());
+    }
+    if name.is_empty() {
+        return FALLBACK_NAME.to_string();
+    }
+    if windows && is_windows_device(&name) {
+        name.insert(0, '_');
+    }
     name
+}
+
+fn is_windows_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim_end();
+    WINDOWS_DEVICES
+        .iter()
+        .any(|device| stem.to_lowercase() == *device)
+}
+
+/// The user's Downloads folder (`FOLDERID_Downloads`), which the user may have moved
+/// away from `%USERPROFILE%\Downloads`.
+#[cfg(windows)]
+pub fn windows_downloads_folder() -> Result<PathBuf, String> {
+    use std::ffi::{OsString, c_void};
+    use std::os::windows::ffi::OsStringExt;
+
+    #[repr(C)]
+    struct Guid {
+        data1: u32,
+        data2: u16,
+        data3: u16,
+        data4: [u8; 8],
+    }
+    /// `FOLDERID_Downloads`, {374DE290-123F-4565-9164-39C4925E467B} in `KnownFolders.h`.
+    const FOLDERID_DOWNLOADS: Guid = Guid {
+        data1: 0x374D_E290,
+        data2: 0x123F,
+        data3: 0x4565,
+        data4: [0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B],
+    };
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn SHGetKnownFolderPath(
+            id: *const Guid,
+            flags: u32,
+            token: *mut c_void,
+            path: *mut *mut u16,
+        ) -> i32;
+    }
+    #[link(name = "ole32")]
+    unsafe extern "system" {
+        fn CoTaskMemFree(memory: *mut c_void);
+    }
+
+    let mut raw: *mut u16 = std::ptr::null_mut();
+    // SAFETY: the GUID and the out pointer are valid for the call; a null token means
+    // the current user.
+    let hr =
+        unsafe { SHGetKnownFolderPath(&FOLDERID_DOWNLOADS, 0, std::ptr::null_mut(), &mut raw) };
+    let result = if hr >= 0 && !raw.is_null() {
+        // SAFETY: on success `raw` is a NUL-terminated UTF-16 string owned by us until
+        // it is freed below.
+        let wide = unsafe {
+            let len = (0..).take_while(|&i| *raw.add(i) != 0).count();
+            std::slice::from_raw_parts(raw, len)
+        };
+        Ok(PathBuf::from(OsString::from_wide(wide)))
+    } else {
+        Err(format!(
+            "cannot locate the Downloads folder (HRESULT {hr:#010x})"
+        ))
+    };
+    // SAFETY: the shell allocates the buffer with the COM allocator and documents that
+    // the caller frees it, even when the call fails; freeing null is allowed.
+    unsafe { CoTaskMemFree(raw.cast()) };
+    result
 }
 
 /// A path in `dir` for `name` that does not exist yet: `name`, then `stem (1).ext`, ...
@@ -123,6 +240,37 @@ mod tests {
         assert_eq!(sanitize("a\\b\0c\nd"), "a_b_c_d");
         assert_eq!(sanitize("   "), FALLBACK_NAME);
         assert_eq!(sanitize("report.pdf"), "report.pdf");
+    }
+
+    #[test]
+    fn windows_rules_remove_streams_devices_and_trailing_dots() {
+        let w = |s: &str| sanitize_for(s, true);
+        assert_eq!(w("a.txt:payload.exe"), "a.txt_payload.exe");
+        assert_eq!(w(r#"x<y>z"q|r?s*t"#), "x_y_z_q_r_s_t");
+        assert_eq!(w("invoice.pdf.exe. . "), "invoice.pdf.exe");
+        assert_eq!(w("..."), FALLBACK_NAME);
+        assert_eq!(w(". . ."), FALLBACK_NAME);
+        for device in WINDOWS_DEVICES {
+            for name in [
+                device.to_string(),
+                device.to_uppercase(),
+                format!("{device}.txt"),
+            ] {
+                assert!(w(&name).starts_with('_'), "{name} -> {}", w(&name));
+            }
+        }
+        assert_eq!(w("CON .txt"), "_CON .txt");
+        assert_eq!(w("nUl.tar.gz"), "_nUl.tar.gz");
+        assert_eq!(w("console.txt"), "console.txt");
+        assert_eq!(w("com10"), "com10");
+        assert_eq!(w("report.pdf"), "report.pdf");
+    }
+
+    #[test]
+    fn unix_rules_keep_characters_windows_forbids() {
+        assert_eq!(sanitize_for("a:b?.txt", false), "a:b?.txt");
+        assert_eq!(sanitize_for("con", false), "con");
+        assert_eq!(sanitize_for("a.", false), "a.");
     }
 
     #[test]

@@ -374,10 +374,9 @@ pub fn open(start_url: &str, policy: Policy, data_dir: &std::path::Path, prefs: 
     shield::start(data_dir.join("filter-lists"));
     let ui_url = data_url(UI_HTML);
     let memory = memory_monitor();
-    let download_dir = download_directory();
-    if download_dir.is_none() {
-        eprintln!("warning: no download directory (HOME is not set); downloads are disabled");
-    }
+    let download_dir = download_directory()
+        .map_err(|e| eprintln!("warning: no download directory ({e}); downloads are disabled"))
+        .ok();
     with_shell(|s| {
         s.ui_url = ui_url;
         s.policy = policy;
@@ -441,7 +440,19 @@ fn open_directory(dir: &std::path::Path) -> Result<(), String> {
         .map_err(|e| format!("cannot open {} with xdg-open: {e}", dir.display()))
 }
 
-#[cfg(not(target_os = "linux"))]
+/// Opens `dir` in Explorer. Only directories the browser owns are passed here, never a
+/// downloaded file, so nothing downloaded is ever executed.
+#[cfg(windows)]
+fn open_directory(dir: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    std::process::Command::new("explorer.exe")
+        .arg(dir)
+        .spawn()
+        .map(drop)
+        .map_err(|e| format!("cannot open {} with explorer.exe: {e}", dir.display()))
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 fn open_directory(_dir: &std::path::Path) -> Result<(), String> {
     Err(format!(
         "showing downloads is not supported on {}",
@@ -450,7 +461,8 @@ fn open_directory(_dir: &std::path::Path) -> Result<(), String> {
 }
 
 /// The XDG download directory, reading the xdg-user-dirs configuration if present.
-fn download_directory() -> Option<std::path::PathBuf> {
+#[cfg(not(windows))]
+fn download_directory() -> Result<std::path::PathBuf, String> {
     let env = |k: &str| std::env::var(k).ok();
     let config_home = env("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
@@ -458,7 +470,13 @@ fn download_directory() -> Option<std::path::PathBuf> {
         .or_else(|| env("HOME").map(|h| std::path::PathBuf::from(h).join(".config")));
     let user_dirs =
         config_home.and_then(|c| std::fs::read_to_string(c.join("user-dirs.dirs")).ok());
-    downloads::directory(env, user_dirs.as_deref())
+    downloads::directory(env, user_dirs.as_deref()).ok_or_else(|| "HOME is not set".to_string())
+}
+
+/// The user's Downloads folder.
+#[cfg(windows)]
+fn download_directory() -> Result<std::path::PathBuf, String> {
+    downloads::windows_downloads_folder()
 }
 
 fn data_url(html: &str) -> String {
