@@ -1,0 +1,22 @@
+# Twenty tabs of the same heavy single-page application, as with many
+# tabs of one web mail or office suite.
+https://vscode.dev/
+https://vscode.dev/
+https://vscode.dev/
+https://vscode.dev/
+https://vscode.dev/
+https://vscode.dev/
+https://vscode.dev/
+https://vscode.dev/
+https://vscode.dev/
+https://vscode.dev/
+https://vscode.dev/
+https://vscode.dev/
+https://vscode.dev/
+https://vscode.dev/
+https://vscode.dev/
+https://vscode.dev/
+https://vscode.dev/
+https://vscode.dev/
+https://vscode.dev/
+https://vscode.dev/
