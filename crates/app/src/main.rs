@@ -3,6 +3,7 @@
 
 mod app;
 mod commands;
+mod downloads;
 mod error_page;
 mod governor;
 mod guard;

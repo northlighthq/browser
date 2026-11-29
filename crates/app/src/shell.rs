@@ -11,6 +11,7 @@
 //! post a [`Command`] to run as a separate UI-thread task.
 
 use crate::commands::{self, Command};
+use crate::downloads;
 use crate::error_page;
 use crate::governor::{self, Action, Policy, TabFacts};
 use crate::memstat::{self, Monitor};
@@ -81,6 +82,7 @@ struct Shell {
     /// Last compression: when, the governed memory before it, and the bytes requested.
     last_compress: Option<(Instant, u64, u64)>,
     compress_backoff_until: Option<Instant>,
+    download_dir: Option<std::path::PathBuf>,
 }
 
 struct TabEntry {
@@ -177,10 +179,15 @@ pub fn open(start_url: &str, policy: Policy) {
             None
         }
     };
+    let download_dir = download_directory();
+    if download_dir.is_none() {
+        eprintln!("warning: no download directory (HOME is not set); downloads are disabled");
+    }
     with_shell(|s| {
         s.ui_url = ui_url;
         s.policy = policy;
         s.memory = memory;
+        s.download_dir = download_dir;
     });
     schedule_governor();
     let mut delegate = MainWindowDelegate::new(start_url.to_string());
@@ -188,6 +195,18 @@ pub fn open(start_url: &str, policy: Policy) {
         eprintln!("error: CEF failed to create the main window");
         quit_message_loop();
     }
+}
+
+/// The XDG download directory, reading the xdg-user-dirs configuration if present.
+fn download_directory() -> Option<std::path::PathBuf> {
+    let env = |k: &str| std::env::var(k).ok();
+    let config_home = env("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| env("HOME").map(|h| std::path::PathBuf::from(h).join(".config")));
+    let user_dirs =
+        config_home.and_then(|c| std::fs::read_to_string(c.join("user-dirs.dirs")).ok());
+    downloads::directory(env, user_dirs.as_deref())
 }
 
 fn data_url(html: &str) -> String {
@@ -1086,6 +1105,42 @@ wrap_client! {
 
         fn audio_handler(&self) -> Option<AudioHandler> {
             Some(AudioActivityHandler::new())
+        }
+
+        fn download_handler(&self) -> Option<DownloadHandler> {
+            Some(SaveDownloadHandler::new())
+        }
+    }
+}
+
+wrap_download_handler! {
+    struct SaveDownloadHandler;
+
+    impl DownloadHandler {
+        // The cef crate's default answer cancels every download.
+        fn can_download(&self, _browser: Option<&mut Browser>, _url: Option<&CefString>, _request_method: Option<&CefString>) -> i32 {
+            1
+        }
+
+        fn on_before_download(
+            &self,
+            _browser: Option<&mut Browser>,
+            _download_item: Option<&mut DownloadItem>,
+            suggested_name: Option<&CefString>,
+            callback: Option<&mut BeforeDownloadCallback>,
+        ) -> i32 {
+            let (Some(callback), Some(dir)) = (callback, with_shell(|s| s.download_dir.clone())) else {
+                eprintln!("error: download cancelled: no download directory");
+                return 0;
+            };
+            if let Err(e) = std::fs::create_dir_all(&dir) {
+                eprintln!("error: download cancelled: cannot create {}: {e}", dir.display());
+                return 0;
+            }
+            let name = downloads::sanitize(&suggested_name.map(|n| n.to_string()).unwrap_or_default());
+            let path = downloads::unique_path(&dir, &name, std::path::Path::exists);
+            callback.cont(Some(&CefString::from(path.to_string_lossy().as_ref())), 0);
+            1
         }
     }
 }

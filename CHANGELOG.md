@@ -28,6 +28,12 @@ All notable changes to this project are documented in this file. The format is b
   is disabled when any swap device is not zram, so tab memory never reaches a disk.
 - Over budget, background tabs are frozen after 10 seconds instead of 30.
 
+### Fixed
+
+- Downloads were cancelled: the cef crate's default download handler refuses every
+  download. Files are now saved to the XDG download directory (`XDG_DOWNLOAD_DIR`,
+  `user-dirs.dirs`, or `~/Downloads`) under a sanitized, unique name.
+
 ### Changed
 
 - The memory budget counts anonymous and shared memory plus the compressed size of

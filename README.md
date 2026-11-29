@@ -32,9 +32,11 @@ Chrome's or Google's user interface.
   switches that open debugging channels, load extensions or weaken isolation are refused on
   the real profile.
 
+- Downloads are saved to the XDG download directory under a sanitized, unique name.
+
 Known gaps: permission requests (camera, microphone, location, notifications) are denied
-because there is no permission prompt yet; no bookmarks, history UI, downloads UI or
-settings; Linux only.
+because there is no permission prompt yet; there is no download progress UI, bookmarks,
+history UI or settings; Linux only.
 
 ## Requirements
 

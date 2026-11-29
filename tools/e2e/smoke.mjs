@@ -5,7 +5,7 @@
 // Requires Node.js >= 22 (built-in WebSocket and fetch).
 
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -21,6 +21,11 @@ const pages = {
   "/form.html": "<!doctype html><title>Fixture Form</title><input id=f>",
 };
 const server = createServer((req, res) => {
+  if (req.url === "/report.txt") {
+    res.writeHead(200, { "content-type": "text/plain", "content-disposition": 'attachment; filename="../report.txt"' });
+    res.end("downloaded content");
+    return;
+  }
   const body = pages[req.url];
   res.writeHead(body ? 200 : 404, { "content-type": "text/html" });
   res.end(body ?? "not found");
@@ -30,10 +35,11 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 
 // ---------------------------------------------------------------- browser
 const profile = mkdtempSync(join(tmpdir(), "browser-e2e-"));
+const downloads = mkdtempSync(join(tmpdir(), "browser-e2e-downloads-"));
 const child = spawn(
   binary,
   [`--user-data-dir=${profile}`, `--remote-debugging-port=${devtoolsPort}`, `${origin}/one.html`],
-  { env: { ...process.env, LD_LIBRARY_PATH: dirname(binary) }, stdio: ["ignore", "ignore", "pipe"] },
+  { env: { ...process.env, LD_LIBRARY_PATH: dirname(binary), XDG_DOWNLOAD_DIR: downloads }, stdio: ["ignore", "ignore", "pipe"] },
 );
 let stderr = "";
 child.stderr.on("data", (d) => { stderr += d; });
@@ -192,6 +198,17 @@ try {
     await waitFor("search url", async () => (await uiState()).url.includes("duckduckgo.com/?q=javascript"));
   });
 
+  await check("downloads are saved with a sanitized name", async () => {
+    await command({ cmd: "navigate", input: `${origin}/report.txt` });
+    const file = await waitFor("downloaded file", async () => {
+      const done = readdirSync(downloads).filter((f) => !f.endsWith(".crdownload"));
+      return done.length ? join(downloads, done[0]) : null;
+    });
+    if (!file.endsWith("_report.txt") && !file.endsWith("report.txt")) throw new Error(`unexpected name ${file}`);
+    if (existsSync(join(downloads, "..", "report.txt"))) throw new Error("file escaped the download directory");
+    if (readFileSync(file, "utf8") !== "downloaded content") throw new Error("wrong content");
+  });
+
   await check("closing every tab exits the browser cleanly", async () => {
     for (const tab of (await uiState()).tabs) await command({ cmd: "close_tab", id: tab.id });
     const { code, signal } = await Promise.race([exited, sleep(8000).then(() => ({ code: "timeout" }))]);
@@ -204,6 +221,7 @@ try {
   if (child.exitCode === null) child.kill("SIGTERM");
   server.close();
   rmSync(profile, { recursive: true, force: true });
+  rmSync(downloads, { recursive: true, force: true });
 }
 
 let failed = 0;
