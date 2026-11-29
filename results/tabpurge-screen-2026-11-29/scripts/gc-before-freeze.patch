@@ -1,0 +1,44 @@
+diff --git a/crates/app/src/shell.rs b/crates/app/src/shell.rs
+index c98a918..77af19c 100644
+--- a/crates/app/src/shell.rs
++++ b/crates/app/src/shell.rs
+@@ -104,6 +104,7 @@ struct TabEntry {
+     /// The user typed into an editable field since the page last navigated.
+     user_input: bool,
+     background_since: Option<Instant>,
++    purge_sent: bool,
+ }
+ 
+ impl TabEntry {
+@@ -121,6 +122,7 @@ impl TabEntry {
+             played_audio: false,
+             user_input: false,
+             background_since: None,
++            purge_sent: false,
+         }
+     }
+ 
+@@ -618,6 +620,11 @@ fn govern() {
+                 continue;
+             };
+             match action {
++                Action::Freeze(_) if !entry.purge_sent => {
++                    entry.purge_sent = true;
++                    work.push((Action::Compress(0), browser));
++                    continue;
++                }
+                 Action::Freeze(_) => entry.frozen = true,
+                 Action::Discard(_) => {
+                     entry.discarding = true;
+@@ -642,7 +649,10 @@ fn govern() {
+                         host.close_browser(1);
+                     }
+                 }
+-                Action::Compress(_) => {}
++                Action::Compress(_) => {
++                    devtools(&browser, "Memory.simulatePressureNotification", &[("level", "critical")]);
++                    devtools(&browser, "HeapProfiler.collectGarbage", &[]);
++                }
+             }
+         }
+         if changed {

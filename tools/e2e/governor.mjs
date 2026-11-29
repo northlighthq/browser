@@ -1,5 +1,5 @@
-// End-to-end test for the tab governor: freezing of background tabs and discarding
-// under a memory budget.
+// End-to-end test for the tab governor: freezing of background tabs, discarding under a
+// memory budget, and stopping the service worker of a discarded tab.
 //
 // Usage: node tools/e2e/governor.mjs [path/to/browser]
 // Requires Node.js >= 22. Takes about a minute (the freeze delay is 30 s).
@@ -16,8 +16,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // A page with a ticking counter, served from two ports (= two origins).
 const page = (name) => `<!doctype html><title>${name}</title>
 <script>window.ticks = 0; setInterval(() => window.ticks++, 100);</script><p>${name}</p>`;
-async function serve(name) {
-  const server = createServer((req, res) => { res.writeHead(200, { "content-type": "text/html" }); res.end(page(name)); });
+// A page whose service worker answers /ping, and which keeps the worker busy (running)
+// by fetching /ping every 2 s and once more while it closes.
+const workerScript = `self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(clients.claim()));
+self.addEventListener("fetch", (e) => { if (new URL(e.request.url).pathname === "/ping") e.respondWith(new Response("from worker")); });`;
+const workerPage = (name) => `<!doctype html><title>${name}</title><p>${name}</p>
+<script>navigator.serviceWorker.register("/sw.js"); setInterval(() => fetch("/ping").catch(() => {}), 2000);
+addEventListener("pagehide", () => fetch("/ping", { keepalive: true }));</script>`;
+async function serve(name, withWorker = false) {
+  const server = createServer((req, res) => {
+    if (withWorker && req.url === "/sw.js") { res.writeHead(200, { "content-type": "text/javascript" }); res.end(workerScript); return; }
+    if (req.url === "/ping") { res.writeHead(200, { "content-type": "text/plain" }); res.end("from network"); return; }
+    res.writeHead(200, { "content-type": "text/html" }); res.end(withWorker ? workerPage(name) : page(name));
+  });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   return { server, url: `http://127.0.0.1:${server.address().port}/` };
 }
@@ -62,7 +74,8 @@ async function launch(extraArgs, startUrl) {
     { env: { ...process.env, LD_LIBRARY_PATH: dirname(binary) }, stdio: ["ignore", "ignore", "pipe"] });
   let stderr = ""; child.stderr.on("data", (d) => { stderr += d; });
   const exited = new Promise((r) => child.on("exit", r));
-  const targets = async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).filter((t) => t.type === "page");
+  const allTargets = async () => (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  const targets = async () => (await allTargets()).filter((t) => t.type === "page");
   const uiTarget = await waitFor("UI target", async () => (await targets()).find((t) => t.title === "Browser UI"));
   const ui = new Session(uiTarget.webSocketDebuggerUrl);
   const state = async () => JSON.parse(await ui.eval("JSON.stringify(state)"));
@@ -74,7 +87,7 @@ async function launch(extraArgs, startUrl) {
     await Promise.race([exited, sleep(5000)]);
     rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   };
-  return { targets, state, command, stop, stderr: () => stderr };
+  return { targets, allTargets, state, command, stop, stderr: () => stderr };
 }
 
 const results = [];
@@ -173,6 +186,52 @@ const c = await serve("Page C");
     const errors = br.stderr().split("\n").filter((l) => /^error:/.test(l));
     if (errors.length) results.push(["no error output", `FAIL: ${errors.join(" | ")}`]);
     await br.stop();
+  }
+}
+
+// ------------------------------------------------------------ service workers
+// Chromium stops an idle worker only 30 s after its last event, and a running worker
+// keeps the renderer of its discarded page alive until then.
+{
+  const w = await serve("Worker page", true);
+  const br = await launch(["--memory-budget-mb=128"], w.url);
+  const workerRunning = async () => (await br.allTargets()).some((t) => t.type === "service_worker" && t.url.startsWith(w.url));
+  try {
+    await waitFor("first tab", async () => (await br.state()).tabs[0]?.title === "Worker page");
+    await waitFor("worker running", workerRunning);
+    await br.command({ cmd: "open_tab", url: b.url });
+
+    await check("discarding a tab stops its running service worker", async () => {
+      await waitFor("worker page discarded", async () => {
+        const s = await br.state();
+        const tab = s.tabs.find((t) => t.title === "Worker page");
+        return tab?.sleeping && !(await br.targets()).some((t) => t.title === "Worker page");
+      }, 30000);
+      if (!(await waitFor("worker stopped", async () => !(await workerRunning()), 5000).catch(() => false))) {
+        throw new Error("the worker was still running 5 s after the discard");
+      }
+    });
+
+    await check("a reloaded tab is served by its restarted service worker", async () => {
+      const s = await br.state();
+      await br.command({ cmd: "activate", id: s.tabs.find((t) => t.title === "Worker page").id, focus: true });
+      const target = await waitFor("reloaded", async () => (await br.targets()).find((t) => t.title === "Worker page"));
+      const session = new Session(target.webSocketDebuggerUrl);
+      try {
+        const body = await waitFor("controlled fetch", async () => {
+          const text = await session.eval(`navigator.serviceWorker.controller ? fetch("/ping").then((r) => r.text()) : ""`);
+          return text || null;
+        });
+        if (body !== "from worker") throw new Error(`/ping answered "${body}"`);
+      } finally {
+        session.close();
+      }
+    });
+  } finally {
+    const errors = br.stderr().split("\n").filter((l) => /^error:/.test(l));
+    if (errors.length) results.push(["no error output with service workers", `FAIL: ${errors.join(" | ")}`]);
+    await br.stop();
+    w.server.close();
   }
 }
 

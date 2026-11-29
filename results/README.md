@@ -229,6 +229,26 @@ browser processes") while the new build compressed a background renderer (104 Mi
 thread at 2.9-3.6 % of a core before and 0.85-0.9 % after, almost all of it kernel time
 spent walking page tables for `smaps_rollup`.
 
+### Service workers
+
+`sw-lifetime-2026-11-29`: 9 of the 20 sites in `sw-20` registered a service worker on a
+first visit. Chromium stopped each about 30 s after its last event; from 88 s on none
+was running, so stopping all workers then saved nothing (1964 → 1962 MiB). Workers ran
+in their pages' renderers (8 of 9 sites). Shared workers (6, from two sites) live as
+long as their pages. That is why `/json/list` in the runs above shows no
+`service_worker` targets. `sw-capabilities-2026-11-29`: notifications, push and
+periodic background sync are denied (no permission prompt); background sync and fetch
+interception work, and a stopped worker restarts on demand (first fetch 3.6-6.7 ms
+instead of 0.5-1.3 ms with the fixture's tiny worker).
+
+A discarded tab whose worker was still running kept its renderer for up to 29 s
+(`sw-discard-probe-2026-11-29`: 2-3 of 15-16 discards per run on `mixed-20` and
+`sw-20`; `sw-discard-fixture-2026-11-29`). The browser now stops such a worker once
+the tab has closed: the worker stopped within 1 s of the discard on real sites and
+the fixture's renderer exited 2.1 s after the discard instead of 25 s. The `memory.mjs`
+pairs (`sw-before-*`, `sw-after-*`) show no difference in steady state, where no
+worker runs in either build.
+
 ### glibc heap tuning
 
 CEF's processes use glibc malloc, which keeps freed memory (`memprofile-2026-11-29`).
@@ -236,3 +256,46 @@ With a fixed 128 KiB `mmap` threshold and `malloc_trim(0)` every 5 s in the brow
 renderer processes, the `heap-*-mixed5` runs (five live tabs, governor inactive) went
 from 1041 / 1058 to 797 / 803 MiB governed, with no measurable change in idle CPU. See
 `heap-tuned-1-mixed5-2026-11-29/README.md`.
+
+The GPU, network, storage and audio processes have no trimming thread; from the
+`alloc-hook-*` runs on they trim from inside libcef's `free` (`__libc_free`), at most
+every 5 s. With twenty live tabs the network service went from 104 / 109 to 41 / 41
+MiB and the total from 2016 / 2038 to 1949 / 1970 MiB governed. See
+`alloc-hook-1-mixed20-2026-11-29/README.md`.
+
+Replacing glibc malloc with mimalloc (3.3.2 and 2.3.2, interposed from the executable)
+held 14-60 % more memory than the tuned glibc heap on the mixed-5 set
+(`alloc-mi3-1-mixed5-2026-11-29/README.md`).
+
+`--js-flags=--memory-saver-mode` (accepted by CEF 158's V8) lowered renderer memory
+by 14-37 MiB with five live tabs; its CPU cost under load is not measured yet, so it is
+not enabled (`jsflags-saver-1-mixed5-2026-11-29/README.md`).
+
+### Reporting a low-end device to sites
+
+`capability-signals-2026-11-29` loaded 33 heavy sites with and without per-tab
+low-end signals: `Save-Data: on`, `navigator.connection.saveData`, `deviceMemory` 2,
+`hardwareConcurrency` 2 and `prefers-reduced-motion: reduce`. The runs were an A/A
+pass and two A/B repetitions, with both browsers loading the same site at the same
+time.
+
+- Save-Data, `deviceMemory` and `hardwareConcurrency` lowered renderer memory on none
+  of the 30 usable sites.
+- Reduced motion lowered it on Figma (-28 %) and Discord (-49 %) while they were the
+  visible tab.
+- On `mixed-20` (`rm-*-mixed-2026-11-29`), forcing reduced motion for the whole
+  browser left the governed total unchanged (2035 / 2025 against 2033 / 2019 MiB),
+  because those tabs are in the background.
+
+### Purging background tabs before freezing
+
+Retested after the heap tuning (`tabpurge-screen-2026-11-29`, screening;
+`tp-base-1-mixed5-2026-11-29` and `tp-base-1-mixed20-2026-11-29`, benchmark runs with
+their own READMEs). `Memory.simulatePressureNotification`, `HeapProfiler.collectGarbage`
+and the `MemoryPurgeOnFreeze` feature freed no measurable memory: on `mixed-5` (four
+frozen tabs, no discarding), governed totals were 794 / 767 (base), 800 / 783
+(`MemoryPurgeOnFreeze`) and 790 / 794 MiB (pressure plus collection 2 s before
+freezing). Chromium already halves a hidden renderer 13-20 s after the tab is hidden,
+before the 30 s freeze. Under the default budget the purge kept no more tabs alive
+(5, 5, 4, 5 live against 5 in every base run); anonymous refaults were lower in all
+four pairs (median 9623 against 14248 pages), which is not yet enough to adopt it.

@@ -1,0 +1,138 @@
+{
+  "treatment": "moderate",
+  "extra": [],
+  "pages": [
+    {
+      "url": "https://www.youtube.com/",
+      "tabId": 2,
+      "targetId": "207FFEA346A1C10CAAB0A440E5776748",
+      "mark": "0.8829340291519309",
+      "renderers": [
+        3604642,
+        3604699
+      ],
+      "replies": [
+        [
+          "Memory.simulatePressureNotification",
+          "ok",
+          2
+        ]
+      ],
+      "mine0": 250.9,
+      "mine1": 136.9,
+      "others0": 193.9,
+      "others1": 194.2,
+      "total0": 444.8,
+      "total1": 331.1,
+      "mineFrozen": 87.8,
+      "alive": "kept"
+    },
+    {
+      "url": "https://www.nytimes.com/",
+      "tabId": 4,
+      "targetId": "2A223FE8CF39A397E1E85D46A6DB0A64",
+      "mark": "0.4611493654794846",
+      "renderers": [
+        3605721,
+        3605762,
+        3605858
+      ],
+      "replies": [
+        [
+          "Memory.simulatePressureNotification",
+          "ok",
+          1
+        ]
+      ],
+      "mine0": 331.2,
+      "mine1": 217.2,
+      "others0": 391.9,
+      "others1": 392.9,
+      "total0": 723,
+      "total1": 610.1,
+      "mineFrozen": 167.9,
+      "alive": "kept"
+    },
+    {
+      "url": "https://vscode.dev/",
+      "tabId": 6,
+      "targetId": "BD9092B47A9FF5CABA59D0852EDB08B2",
+      "mark": "0.9954679519054592",
+      "renderers": [
+        3607780,
+        3607855,
+        3607883
+      ],
+      "replies": [
+        [
+          "Memory.simulatePressureNotification",
+          "ok",
+          1
+        ]
+      ],
+      "mine0": 376.1,
+      "mine1": 163.4,
+      "others0": 631.3,
+      "others1": 621.7,
+      "total0": 1007.4,
+      "total1": 785.1,
+      "mineFrozen": 136.3,
+      "alive": "kept"
+    },
+    {
+      "url": "https://en.wikipedia.org/wiki/United_States",
+      "tabId": 8,
+      "targetId": "2A25FE073E9C20D209F18D1CDBFB9635",
+      "mark": "0.7852874695103538",
+      "renderers": [
+        3609675
+      ],
+      "replies": [
+        [
+          "Memory.simulatePressureNotification",
+          "ok",
+          1
+        ]
+      ],
+      "mine0": 118.3,
+      "mine1": 93.7,
+      "others0": 788.1,
+      "others1": 786.1,
+      "total0": 906.4,
+      "total1": 879.8,
+      "mineFrozen": 92.2,
+      "alive": "kept"
+    },
+    {
+      "url": "https://www.theverge.com/",
+      "tabId": 10,
+      "targetId": "6D6EF342D3679F7F2842203FD30DE294",
+      "mark": "0.9857639306309294",
+      "renderers": [
+        3610666
+      ],
+      "replies": [
+        [
+          "Memory.simulatePressureNotification",
+          "ok",
+          1
+        ]
+      ],
+      "mine0": 168.6,
+      "mine1": 90.8,
+      "others0": 916.1,
+      "others1": 882.2,
+      "total0": 1084.6,
+      "total1": 973,
+      "mineFrozen": 89.6,
+      "alive": "kept"
+    }
+  ],
+  "final": {
+    "total": 940.3,
+    "sleeping": 10
+  },
+  "stderr": [
+    "warning: zram swap is full (1 MiB free); tabs are discarded instead of compressed"
+  ]
+}

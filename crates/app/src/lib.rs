@@ -26,6 +26,7 @@ mod shield;
 mod spaces;
 mod tabs;
 mod tuning;
+mod workers;
 mod zoom;
 
 use cef::{args::Args, *};
@@ -57,6 +58,10 @@ pub fn configure_heap() {
 pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mut u8) -> u8 {
     let switches = guard::parse_switches(raw_args.iter().skip(1));
     let is_browser_process = !guard::is_subprocess(&switches);
+    if is_browser_process {
+        heap::no_trim_in_free();
+        heap::check_free_hook();
+    }
 
     // Resolve the profile and run startup checks before CEF touches anything.
     let paths = if is_browser_process {

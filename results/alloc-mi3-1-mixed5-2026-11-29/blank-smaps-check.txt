@@ -1,0 +1,40 @@
+Manual check, 2026-11-29: one launch per build on a throwaway profile with about:blank,
+read 15 s after start from /proc/<pid>/smaps and /proc/<pid>/smaps_rollup. One sample
+each; diagnostic only. RSS figures in KiB. "mimalloc" = mappings named [anon:mimalloc];
+"heap" = [heap]; "unnamed" = unnamed anonymous mappings.
+
+glibc build (browser-base, commit c5d252f):
+process                      heap    unnamed  Pss_Anon
+browser                     14552    21652    54436
+zygote                        256      356     8220
+gpu-process                 12104    10116    38708
+utility:NetworkService        388     2172    17576
+utility:StorageService        424      772     4184
+renderer                     2312     1720    10767
+renderer                     1952     1288     9272
+
+mimalloc 3.3.2 override, default options (browser-mi3). The THP column was read a few
+seconds after the other columns; only the browser's mimalloc RSS changed in between
+(94248 -> 92032 KiB):
+process                  mimalloc  of it THP  Pss_Anon
+browser                     94248     32768   114736
+zygote                       4420         0    10966
+gpu-process                 72104     57344    90422
+utility:NetworkService      24964     24576    40624
+utility:StorageService      14788     10240    15222
+renderer                    34800     26624    39609
+renderer                    24916     16384    28881
+
+mimalloc 3.3.2 override, built with MI_NO_THP (browser-mi3n):
+process                  mimalloc  of it THP  Pss_Anon
+browser                     44412         0    64936
+zygote                        596         0     8506
+gpu-process                 26968         0    46622
+utility:NetworkService       3496         0    19148
+utility:StorageService       1728         0     5028
+renderer                     5728         0    13103
+renderer                     3936         0    10563
+
+System setting during the check: /sys/kernel/mm/transparent_hugepage/enabled = madvise.
+mimalloc calls madvise(MADV_HUGEPAGE) on its OS allocations unless built with MI_NO_THP,
+so its arenas were backed by 2 MiB pages that a few small allocations keep resident.

@@ -1,0 +1,23 @@
+# Twenty public sites known to register service workers or shared workers (web mail,
+# chat, social, media, offline-capable web apps, news). Sites behind a login show their
+# sign-in page, which on most of them still registers the worker.
+https://www.youtube.com/
+https://web.whatsapp.com/
+https://web.telegram.org/k/
+https://discord.com/app
+https://x.com/
+https://www.reddit.com/
+https://open.spotify.com/
+https://excalidraw.com/
+https://app.diagrams.net/
+https://squoosh.app/
+https://developer.mozilla.org/en-US/docs/Web/JavaScript
+https://www.pinterest.com/
+https://www.instagram.com/
+https://www.facebook.com/
+https://outlook.live.com/mail/
+https://mail.google.com/
+https://www.theguardian.com/international
+https://www.nytimes.com/
+https://vscode.dev/
+https://www.twitch.tv/

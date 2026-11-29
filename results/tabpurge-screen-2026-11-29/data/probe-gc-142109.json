@@ -1,0 +1,136 @@
+{
+  "treatment": "gc",
+  "extra": [],
+  "pages": [
+    {
+      "url": "https://www.youtube.com/",
+      "tabId": 2,
+      "targetId": "38B90194F07A52FAD965180D98794D9B",
+      "mark": "0.9964186783521966",
+      "renderers": [
+        3638488,
+        3638595
+      ],
+      "replies": [
+        [
+          "HeapProfiler.collectGarbage",
+          "ok",
+          56
+        ]
+      ],
+      "mine0": 232.1,
+      "mine1": 111.9,
+      "others0": 203.5,
+      "others1": 203.7,
+      "total0": 435.5,
+      "total1": 315.6,
+      "mineFrozen": 89.6,
+      "alive": "kept"
+    },
+    {
+      "url": "https://www.nytimes.com/",
+      "tabId": 4,
+      "targetId": "759C64252ACEDDC2FED2D4882B3147E5",
+      "mark": "0.9303754348230937",
+      "renderers": [
+        3641184,
+        3641252,
+        3641321
+      ],
+      "replies": [
+        [
+          "HeapProfiler.collectGarbage",
+          "ok",
+          112
+        ]
+      ],
+      "mine0": 335.9,
+      "mine1": 219.2,
+      "others0": 375.2,
+      "others1": 373.6,
+      "total0": 711.1,
+      "total1": 592.8,
+      "mineFrozen": 166,
+      "alive": "kept"
+    },
+    {
+      "url": "https://vscode.dev/",
+      "tabId": 6,
+      "targetId": "0EDD5C1393A8BD1F5CD7A88B0CFE616D",
+      "mark": "0.8741671960191489",
+      "renderers": [
+        3643789,
+        3643827,
+        3643845
+      ],
+      "replies": [
+        [
+          "HeapProfiler.collectGarbage",
+          "ok",
+          80
+        ]
+      ],
+      "mine0": 375.4,
+      "mine1": 163.9,
+      "others0": 617.3,
+      "others1": 611.7,
+      "total0": 992.7,
+      "total1": 775.6,
+      "mineFrozen": 131.2,
+      "alive": "kept"
+    },
+    {
+      "url": "https://en.wikipedia.org/wiki/United_States",
+      "tabId": 8,
+      "targetId": "A9680078F58D852660CB33FFEF34BEF2",
+      "mark": "0.7138380086431031",
+      "renderers": [
+        3645275
+      ],
+      "replies": [
+        [
+          "HeapProfiler.collectGarbage",
+          "ok",
+          85
+        ]
+      ],
+      "mine0": 116.7,
+      "mine1": 92.7,
+      "others0": 780,
+      "others1": 777.7,
+      "total0": 896.6,
+      "total1": 870.4,
+      "mineFrozen": 88.1,
+      "alive": "kept"
+    },
+    {
+      "url": "https://www.theverge.com/",
+      "tabId": 10,
+      "targetId": "DCE4869AA1EEDE8DF39D5BC85A523EAA",
+      "mark": "0.9148037379123799",
+      "renderers": [
+        3647106
+      ],
+      "replies": [
+        [
+          "HeapProfiler.collectGarbage",
+          "ok",
+          50
+        ]
+      ],
+      "mine0": 169.3,
+      "mine1": 89.7,
+      "others0": 908,
+      "others1": 875,
+      "total0": 1077.3,
+      "total1": 964.7,
+      "mineFrozen": 85.9,
+      "alive": "kept"
+    }
+  ],
+  "final": {
+    "total": 935.8,
+    "sleeping": 10
+  },
+  "stderr": []
+}

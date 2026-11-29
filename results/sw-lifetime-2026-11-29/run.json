@@ -1,0 +1,2163 @@
+{
+  "description": "20 worker-heavy sites (tools/bench/tabsets/sw-20.txt), budget 20000 MiB (no discards), one tab every 2.5 s, worker and target events from DevTools discovery, then ServiceWorker.stopAllWorkers",
+  "binary": "target/debug/browser-before (commit build)",
+  "probe": {
+    "urls": [
+      "https://www.youtube.com/",
+      "https://web.whatsapp.com/",
+      "https://web.telegram.org/k/",
+      "https://discord.com/app",
+      "https://x.com/",
+      "https://www.reddit.com/",
+      "https://open.spotify.com/",
+      "https://excalidraw.com/",
+      "https://app.diagrams.net/",
+      "https://squoosh.app/",
+      "https://developer.mozilla.org/en-US/docs/Web/JavaScript",
+      "https://www.pinterest.com/",
+      "https://www.instagram.com/",
+      "https://www.facebook.com/",
+      "https://outlook.live.com/mail/",
+      "https://mail.google.com/",
+      "https://www.theguardian.com/international",
+      "https://www.nytimes.com/",
+      "https://vscode.dev/",
+      "https://www.twitch.tv/"
+    ],
+    "events": [
+      {
+        "t": 0.6,
+        "ev": "created",
+        "type": "tab",
+        "url": "https://www.youtube.com/"
+      },
+      {
+        "t": 0.6,
+        "ev": "created",
+        "type": "tab",
+        "url": "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+CjxodG1sIGxhbmc9ImVuIj4KPGhlYWQ+PG1ldGEgaHR0"
+      },
+      {
+        "t": 0.6,
+        "ev": "created",
+        "type": "browser",
+        "url": ""
+      },
+      {
+        "t": 0.6,
+        "ev": "created",
+        "type": "tab",
+        "url": ""
+      },
+      {
+        "t": 1,
+        "ev": "created",
+        "type": "service_worker",
+        "url": "https://web.whatsapp.com/sw.js"
+      },
+      {
+        "t": 1,
+        "ev": "sw",
+        "script": "https://web.whatsapp.com/sw.js",
+        "running": "stopped",
+        "status": "new",
+        "clients": 0
+      },
+      {
+        "t": 1.1,
+        "ev": "created",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 1.1,
+        "ev": "created",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 1.2,
+        "ev": "created",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 1.2,
+        "ev": "sw",
+        "script": "https://web.whatsapp.com/sw.js",
+        "running": "starting",
+        "status": "new",
+        "clients": 0
+      },
+      {
+        "t": 1.6,
+        "ev": "sw",
+        "script": "https://web.whatsapp.com/sw.js",
+        "running": "starting",
+        "status": "installing",
+        "clients": 0
+      },
+      {
+        "t": 1.6,
+        "ev": "sw",
+        "script": "https://web.whatsapp.com/sw.js",
+        "running": "running",
+        "status": "installing",
+        "clients": 0
+      },
+      {
+        "t": 1.7,
+        "ev": "sw",
+        "script": "https://web.whatsapp.com/sw.js",
+        "running": "running",
+        "status": "installed",
+        "clients": 0
+      },
+      {
+        "t": 1.7,
+        "ev": "sw",
+        "script": "https://web.whatsapp.com/sw.js",
+        "running": "running",
+        "status": "activating",
+        "clients": 0
+      },
+      {
+        "t": 1.7,
+        "ev": "sw",
+        "script": "https://web.whatsapp.com/sw.js",
+        "running": "running",
+        "status": "activated",
+        "clients": 1
+      },
+      {
+        "t": 3.1,
+        "ev": "created",
+        "type": "tab",
+        "url": ""
+      },
+      {
+        "t": 3.1,
+        "ev": "created",
+        "type": "service_worker",
+        "url": "https://www.youtube.com/sw.js"
+      },
+      {
+        "t": 3.1,
+        "ev": "sw",
+        "script": "https://www.youtube.com/sw.js",
+        "running": "stopped",
+        "status": "new",
+        "clients": 0
+      },
+      {
+        "t": 3.2,
+        "ev": "sw",
+        "script": "https://www.youtube.com/sw.js",
+        "running": "starting",
+        "status": "new",
+        "clients": 0
+      },
+      {
+        "t": 3.2,
+        "ev": "sw",
+        "script": "https://www.youtube.com/sw.js",
+        "running": "starting",
+        "status": "installing",
+        "clients": 0
+      },
+      {
+        "t": 3.2,
+        "ev": "sw",
+        "script": "https://www.youtube.com/sw.js",
+        "running": "running",
+        "status": "installing",
+        "clients": 0
+      },
+      {
+        "t": 3.2,
+        "ev": "sw",
+        "script": "https://www.youtube.com/sw.js",
+        "running": "running",
+        "status": "installed",
+        "clients": 0
+      },
+      {
+        "t": 3.2,
+        "ev": "sw",
+        "script": "https://www.youtube.com/sw.js",
+        "running": "running",
+        "status": "activating",
+        "clients": 0
+      },
+      {
+        "t": 3.2,
+        "ev": "sw",
+        "script": "https://www.youtube.com/sw.js",
+        "running": "running",
+        "status": "activated",
+        "clients": 1
+      },
+      {
+        "t": 3.4,
+        "ev": "created",
+        "type": "shared_worker",
+        "url": "https://web.telegram.org/k/index.worker-CAQPBjMz.js?__tweb_threaded_worker_protocol=4"
+      },
+      {
+        "t": 3.4,
+        "ev": "created",
+        "type": "shared_worker",
+        "url": "https://web.telegram.org/k/crypto.worker-DYlH9Plm.js"
+      },
+      {
+        "t": 3.4,
+        "ev": "created",
+        "type": "service_worker",
+        "url": "https://web.telegram.org/k/sw-DJvSA5mt.js"
+      },
+      {
+        "t": 3.4,
+        "ev": "sw",
+        "script": "https://web.telegram.org/k/sw-DJvSA5mt.js",
+        "running": "stopped",
+        "status": "new",
+        "clients": 0
+      },
+      {
+        "t": 3.5,
+        "ev": "created",
+        "type": "shared_worker",
+        "url": "blob:https://web.telegram.org/6f01b70c-7889-4a23-b2b9-9c278201186e"
+      },
+      {
+        "t": 3.5,
+        "ev": "created",
+        "type": "shared_worker",
+        "url": "blob:https://web.telegram.org/e3cadc3e-ab44-49cd-923c-a15b4d459673"
+      },
+      {
+        "t": 3.5,
+        "ev": "created",
+        "type": "shared_worker",
+        "url": "blob:https://web.telegram.org/ac08151c-fc19-400a-9171-df11596e7ba7"
+      },
+      {
+        "t": 3.7,
+        "ev": "sw",
+        "script": "https://web.telegram.org/k/sw-DJvSA5mt.js",
+        "running": "starting",
+        "status": "new",
+        "clients": 0
+      },
+      {
+        "t": 3.8,
+        "ev": "sw",
+        "script": "https://web.telegram.org/k/sw-DJvSA5mt.js",
+        "running": "starting",
+        "status": "installing",
+        "clients": 0
+      },
+      {
+        "t": 3.8,
+        "ev": "sw",
+        "script": "https://web.telegram.org/k/sw-DJvSA5mt.js",
+        "running": "running",
+        "status": "installing",
+        "clients": 0
+      },
+      {
+        "t": 3.8,
+        "ev": "sw",
+        "script": "https://web.telegram.org/k/sw-DJvSA5mt.js",
+        "running": "running",
+        "status": "installed",
+        "clients": 0
+      },
+      {
+        "t": 3.8,
+        "ev": "sw",
+        "script": "https://web.telegram.org/k/sw-DJvSA5mt.js",
+        "running": "running",
+        "status": "activating",
+        "clients": 0
+      },
+      {
+        "t": 3.8,
+        "ev": "sw",
+        "script": "https://web.telegram.org/k/sw-DJvSA5mt.js",
+        "running": "running",
+        "status": "activated",
+        "clients": 1
+      },
+      {
+        "t": 5.6,
+        "ev": "created",
+        "type": "tab",
+        "url": ""
+      },
+      {
+        "t": 6.4,
+        "ev": "created",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 8.1,
+        "ev": "created",
+        "type": "tab",
+        "url": ""
+      },
+      {
+        "t": 8.6,
+        "ev": "created",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 8.6,
+        "ev": "created",
+        "type": "shared_worker",
+        "url": "blob:https://x.com/fc1c0d6f-e6b4-4bd9-bcbf-cff7dc314dfb"
+      },
+      {
+        "t": 8.7,
+        "ev": "created",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 8.9,
+        "ev": "destroyed",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 8.9,
+        "ev": "destroyed",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 10.6,
+        "ev": "created",
+        "type": "tab",
+        "url": ""
+      },
+      {
+        "t": 10.9,
+        "ev": "created",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 13.1,
+        "ev": "created",
+        "type": "tab",
+        "url": ""
+      },
+      {
+        "t": 13.6,
+        "ev": "created",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 13.6,
+        "ev": "created",
+        "type": "service_worker",
+        "url": "https://open.spotify.com/service-worker.js"
+      },
+      {
+        "t": 13.6,
+        "ev": "sw",
+        "script": "https://open.spotify.com/service-worker.js",
+        "running": "stopped",
+        "status": "new",
+        "clients": 0
+      },
+      {
+        "t": 13.6,
+        "ev": "sw",
+        "script": "https://open.spotify.com/service-worker.js",
+        "running": "starting",
+        "status": "new",
+        "clients": 0
+      },
+      {
+        "t": 13.6,
+        "ev": "sw",
+        "script": "https://open.spotify.com/service-worker.js",
+        "running": "starting",
+        "status": "installing",
+        "clients": 0
+      },
+      {
+        "t": 13.6,
+        "ev": "sw",
+        "script": "https://open.spotify.com/service-worker.js",
+        "running": "running",
+        "status": "installing",
+        "clients": 0
+      },
+      {
+        "t": 15.6,
+        "ev": "created",
+        "type": "tab",
+        "url": ""
+      },
+      {
+        "t": 16,
+        "ev": "created",
+        "type": "service_worker",
+        "url": "https://excalidraw.com/sw.js"
+      },
+      {
+        "t": 16,
+        "ev": "sw",
+        "script": "https://excalidraw.com/sw.js",
+        "running": "stopped",
+        "status": "new",
+        "clients": 0
+      },
+      {
+        "t": 16,
+        "ev": "sw",
+        "script": "https://excalidraw.com/sw.js",
+        "running": "starting",
+        "status": "new",
+        "clients": 0
+      },
+      {
+        "t": 16,
+        "ev": "sw",
+        "script": "https://open.spotify.com/service-worker.js",
+        "running": "running",
+        "status": "installed",
+        "clients": 0
+      },
+      {
+        "t": 16,
+        "ev": "sw",
+        "script": "https://open.spotify.com/service-worker.js",
+        "running": "running",
+        "status": "activating",
+        "clients": 0
+      },
+      {
+        "t": 16,
+        "ev": "sw",
+        "script": "https://open.spotify.com/service-worker.js",
+        "running": "running",
+        "status": "activated",
+        "clients": 0
+      },
+      {
+        "t": 16.1,
+        "ev": "sw",
+        "script": "https://excalidraw.com/sw.js",
+        "running": "starting",
+        "status": "installing",
+        "clients": 0
+      },
+      {
+        "t": 16.1,
+        "ev": "sw",
+        "script": "https://excalidraw.com/sw.js",
+        "running": "running",
+        "status": "installing",
+        "clients": 0
+      },
+      {
+        "t": 16.5,
+        "ev": "sw",
+        "script": "https://excalidraw.com/sw.js",
+        "running": "running",
+        "status": "installed",
+        "clients": 0
+      },
+      {
+        "t": 16.5,
+        "ev": "sw",
+        "script": "https://excalidraw.com/sw.js",
+        "running": "running",
+        "status": "activating",
+        "clients": 0
+      },
+      {
+        "t": 16.5,
+        "ev": "sw",
+        "script": "https://excalidraw.com/sw.js",
+        "running": "running",
+        "status": "activated",
+        "clients": 1
+      },
+      {
+        "t": 18.2,
+        "ev": "created",
+        "type": "tab",
+        "url": ""
+      },
+      {
+        "t": 20.7,
+        "ev": "created",
+        "type": "tab",
+        "url": ""
+      },
+      {
+        "t": 20.9,
+        "ev": "created",
+        "type": "service_worker",
+        "url": "https://squoosh.app/serviceworker.js"
+      },
+      {
+        "t": 20.9,
+        "ev": "sw",
+        "script": "https://squoosh.app/serviceworker.js",
+        "running": "stopped",
+        "status": "new",
+        "clients": 0
+      },
+      {
+        "t": 21,
+        "ev": "sw",
+        "script": "https://squoosh.app/serviceworker.js",
+        "running": "starting",
+        "status": "new",
+        "clients": 0
+      },
+      {
+        "t": 21,
+        "ev": "sw",
+        "script": "https://squoosh.app/serviceworker.js",
+        "running": "starting",
+        "status": "installing",
+        "clients": 0
+      },
+      {
+        "t": 21,
+        "ev": "sw",
+        "script": "https://squoosh.app/serviceworker.js",
+        "running": "running",
+        "status": "installing",
+        "clients": 0
+      },
+      {
+        "t": 21.2,
+        "ev": "sw",
+        "script": "https://squoosh.app/serviceworker.js",
+        "running": "running",
+        "status": "installed",
+        "clients": 0
+      },
+      {
+        "t": 21.2,
+        "ev": "sw",
+        "script": "https://squoosh.app/serviceworker.js",
+        "running": "running",
+        "status": "activating",
+        "clients": 0
+      },
+      {
+        "t": 21.2,
+        "ev": "sw",
+        "script": "https://squoosh.app/serviceworker.js",
+        "running": "running",
+        "status": "activated",
+        "clients": 1
+      },
+      {
+        "t": 23.2,
+        "ev": "created",
+        "type": "tab",
+        "url": ""
+      },
+      {
+        "t": 25.7,
+        "ev": "created",
+        "type": "tab",
+        "url": ""
+      },
+      {
+        "t": 26.8,
+        "ev": "created",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 28.2,
+        "ev": "created",
+        "type": "tab",
+        "url": ""
+      },
+      {
+        "t": 30.7,
+        "ev": "created",
+        "type": "tab",
+        "url": ""
+      },
+      {
+        "t": 33.2,
+        "ev": "sw",
+        "script": "https://www.youtube.com/sw.js",
+        "running": "stopping",
+        "status": "activated",
+        "clients": 1
+      },
+      {
+        "t": 33.2,
+        "ev": "destroyed",
+        "type": "service_worker",
+        "url": "https://www.youtube.com/sw.js"
+      },
+      {
+        "t": 33.2,
+        "ev": "sw",
+        "script": "https://www.youtube.com/sw.js",
+        "running": "stopped",
+        "status": "activated",
+        "clients": 1
+      },
+      {
+        "t": 33.3,
+        "ev": "created",
+        "type": "tab",
+        "url": ""
+      },
+      {
+        "t": 33.4,
+        "ev": "created",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 35.2,
+        "ev": "destroyed",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 35.8,
+        "ev": "created",
+        "type": "tab",
+        "url": ""
+      },
+      {
+        "t": 36.7,
+        "ev": "sw",
+        "script": "https://web.telegram.org/k/sw-DJvSA5mt.js",
+        "running": "stopping",
+        "status": "activated",
+        "clients": 1
+      },
+      {
+        "t": 36.7,
+        "ev": "destroyed",
+        "type": "service_worker",
+        "url": "https://web.telegram.org/k/sw-DJvSA5mt.js"
+      },
+      {
+        "t": 36.7,
+        "ev": "sw",
+        "script": "https://web.telegram.org/k/sw-DJvSA5mt.js",
+        "running": "stopped",
+        "status": "activated",
+        "clients": 1
+      },
+      {
+        "t": 38.3,
+        "ev": "created",
+        "type": "tab",
+        "url": ""
+      },
+      {
+        "t": 40.8,
+        "ev": "created",
+        "type": "tab",
+        "url": ""
+      },
+      {
+        "t": 43.3,
+        "ev": "created",
+        "type": "tab",
+        "url": ""
+      },
+      {
+        "t": 44.1,
+        "ev": "created",
+        "type": "service_worker",
+        "url": "https://vscode.dev/sw.js"
+      },
+      {
+        "t": 44.1,
+        "ev": "sw",
+        "script": "https://vscode.dev/sw.js",
+        "running": "stopped",
+        "status": "new",
+        "clients": 0
+      },
+      {
+        "t": 44.1,
+        "ev": "sw",
+        "script": "https://vscode.dev/sw.js",
+        "running": "starting",
+        "status": "new",
+        "clients": 0
+      },
+      {
+        "t": 44.1,
+        "ev": "sw",
+        "script": "https://vscode.dev/sw.js",
+        "running": "starting",
+        "status": "installing",
+        "clients": 0
+      },
+      {
+        "t": 44.1,
+        "ev": "sw",
+        "script": "https://vscode.dev/sw.js",
+        "running": "running",
+        "status": "installing",
+        "clients": 0
+      },
+      {
+        "t": 44.1,
+        "ev": "sw",
+        "script": "https://vscode.dev/sw.js",
+        "running": "running",
+        "status": "installed",
+        "clients": 0
+      },
+      {
+        "t": 44.1,
+        "ev": "sw",
+        "script": "https://vscode.dev/sw.js",
+        "running": "running",
+        "status": "activating",
+        "clients": 0
+      },
+      {
+        "t": 44.1,
+        "ev": "sw",
+        "script": "https://vscode.dev/sw.js",
+        "running": "running",
+        "status": "activated",
+        "clients": 0
+      },
+      {
+        "t": 44.6,
+        "ev": "created",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 45.8,
+        "ev": "created",
+        "type": "tab",
+        "url": ""
+      },
+      {
+        "t": 46,
+        "ev": "sw",
+        "script": "https://open.spotify.com/service-worker.js",
+        "running": "stopping",
+        "status": "activated",
+        "clients": 0
+      },
+      {
+        "t": 46,
+        "ev": "destroyed",
+        "type": "service_worker",
+        "url": "https://open.spotify.com/service-worker.js"
+      },
+      {
+        "t": 46,
+        "ev": "sw",
+        "script": "https://open.spotify.com/service-worker.js",
+        "running": "stopped",
+        "status": "activated",
+        "clients": 0
+      },
+      {
+        "t": 46.1,
+        "ev": "created",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 46.3,
+        "ev": "created",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 47.3,
+        "ev": "created",
+        "type": "service_worker",
+        "url": "https://www.twitch.tv/service-worker.js"
+      },
+      {
+        "t": 47.3,
+        "ev": "sw",
+        "script": "https://www.twitch.tv/service-worker.js",
+        "running": "stopped",
+        "status": "new",
+        "clients": 0
+      },
+      {
+        "t": 47.4,
+        "ev": "sw",
+        "script": "https://www.twitch.tv/service-worker.js",
+        "running": "starting",
+        "status": "new",
+        "clients": 0
+      },
+      {
+        "t": 47.4,
+        "ev": "sw",
+        "script": "https://www.twitch.tv/service-worker.js",
+        "running": "starting",
+        "status": "installing",
+        "clients": 0
+      },
+      {
+        "t": 47.4,
+        "ev": "sw",
+        "script": "https://www.twitch.tv/service-worker.js",
+        "running": "running",
+        "status": "installing",
+        "clients": 0
+      },
+      {
+        "t": 47.4,
+        "ev": "sw",
+        "script": "https://www.twitch.tv/service-worker.js",
+        "running": "running",
+        "status": "installed",
+        "clients": 0
+      },
+      {
+        "t": 47.4,
+        "ev": "sw",
+        "script": "https://www.twitch.tv/service-worker.js",
+        "running": "running",
+        "status": "activating",
+        "clients": 0
+      },
+      {
+        "t": 47.4,
+        "ev": "sw",
+        "script": "https://www.twitch.tv/service-worker.js",
+        "running": "running",
+        "status": "activated",
+        "clients": 1
+      },
+      {
+        "t": 48.1,
+        "ev": "created",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 48.2,
+        "ev": "destroyed",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 48.2,
+        "ev": "sw",
+        "script": "https://excalidraw.com/sw.js",
+        "running": "stopping",
+        "status": "activated",
+        "clients": 1
+      },
+      {
+        "t": 48.2,
+        "ev": "destroyed",
+        "type": "service_worker",
+        "url": "https://excalidraw.com/sw.js"
+      },
+      {
+        "t": 48.2,
+        "ev": "sw",
+        "script": "https://excalidraw.com/sw.js",
+        "running": "stopped",
+        "status": "activated",
+        "clients": 1
+      },
+      {
+        "t": 48.7,
+        "ev": "created",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 48.8,
+        "ev": "destroyed",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 50.1,
+        "ev": "created",
+        "type": "service_worker",
+        "url": "https://www.nytimes.com/vi-assets/static-assets/sw.js"
+      },
+      {
+        "t": 50.1,
+        "ev": "sw",
+        "script": "https://www.nytimes.com/vi-assets/static-assets/sw.js",
+        "running": "stopped",
+        "status": "new",
+        "clients": 0
+      },
+      {
+        "t": 50.1,
+        "ev": "sw",
+        "script": "https://www.nytimes.com/vi-assets/static-assets/sw.js",
+        "running": "starting",
+        "status": "new",
+        "clients": 0
+      },
+      {
+        "t": 50.1,
+        "ev": "created",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 50.2,
+        "ev": "sw",
+        "script": "https://www.nytimes.com/vi-assets/static-assets/sw.js",
+        "running": "starting",
+        "status": "installing",
+        "clients": 0
+      },
+      {
+        "t": 50.2,
+        "ev": "sw",
+        "script": "https://www.nytimes.com/vi-assets/static-assets/sw.js",
+        "running": "running",
+        "status": "installing",
+        "clients": 0
+      },
+      {
+        "t": 50.2,
+        "ev": "created",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 50.2,
+        "ev": "destroyed",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 50.2,
+        "ev": "destroyed",
+        "type": "worker",
+        "url": ""
+      },
+      {
+        "t": 51.2,
+        "ev": "sw",
+        "script": "https://squoosh.app/serviceworker.js",
+        "running": "stopping",
+        "status": "activated",
+        "clients": 1
+      },
+      {
+        "t": 51.2,
+        "ev": "destroyed",
+        "type": "service_worker",
+        "url": "https://squoosh.app/serviceworker.js"
+      },
+      {
+        "t": 51.2,
+        "ev": "sw",
+        "script": "https://squoosh.app/serviceworker.js",
+        "running": "stopped",
+        "status": "activated",
+        "clients": 1
+      },
+      {
+        "t": 55.9,
+        "ev": "sw",
+        "script": "https://www.nytimes.com/vi-assets/static-assets/sw.js",
+        "running": "running",
+        "status": "installed",
+        "clients": 0
+      },
+      {
+        "t": 55.9,
+        "ev": "sw",
+        "script": "https://www.nytimes.com/vi-assets/static-assets/sw.js",
+        "running": "running",
+        "status": "activating",
+        "clients": 0
+      },
+      {
+        "t": 56,
+        "ev": "sw",
+        "script": "https://www.nytimes.com/vi-assets/static-assets/sw.js",
+        "running": "running",
+        "status": "activated",
+        "clients": 0
+      },
+      {
+        "t": 64.1,
+        "ev": "sw",
+        "script": "https://web.whatsapp.com/sw.js",
+        "running": "stopping",
+        "status": "activated",
+        "clients": 1
+      },
+      {
+        "t": 64.1,
+        "ev": "destroyed",
+        "type": "service_worker",
+        "url": "https://web.whatsapp.com/sw.js"
+      },
+      {
+        "t": 64.1,
+        "ev": "sw",
+        "script": "https://web.whatsapp.com/sw.js",
+        "running": "stopped",
+        "status": "activated",
+        "clients": 1
+      },
+      {
+        "t": 77.1,
+        "ev": "sw",
+        "script": "https://vscode.dev/sw.js",
+        "running": "stopping",
+        "status": "activated",
+        "clients": 0
+      },
+      {
+        "t": 77.1,
+        "ev": "destroyed",
+        "type": "service_worker",
+        "url": "https://vscode.dev/sw.js"
+      },
+      {
+        "t": 77.1,
+        "ev": "sw",
+        "script": "https://vscode.dev/sw.js",
+        "running": "stopped",
+        "status": "activated",
+        "clients": 0
+      },
+      {
+        "t": 77.5,
+        "ev": "sw",
+        "script": "https://www.twitch.tv/service-worker.js",
+        "running": "stopping",
+        "status": "activated",
+        "clients": 1
+      },
+      {
+        "t": 77.5,
+        "ev": "destroyed",
+        "type": "service_worker",
+        "url": "https://www.twitch.tv/service-worker.js"
+      },
+      {
+        "t": 77.5,
+        "ev": "sw",
+        "script": "https://www.twitch.tv/service-worker.js",
+        "running": "stopped",
+        "status": "activated",
+        "clients": 1
+      },
+      {
+        "t": 86,
+        "ev": "sw",
+        "script": "https://www.nytimes.com/vi-assets/static-assets/sw.js",
+        "running": "stopping",
+        "status": "activated",
+        "clients": 0
+      },
+      {
+        "t": 86,
+        "ev": "destroyed",
+        "type": "service_worker",
+        "url": "https://www.nytimes.com/vi-assets/static-assets/sw.js"
+      },
+      {
+        "t": 86,
+        "ev": "sw",
+        "script": "https://www.nytimes.com/vi-assets/static-assets/sw.js",
+        "running": "stopped",
+        "status": "activated",
+        "clients": 0
+      }
+    ],
+    "swVersions": {
+      "0": {
+        "scriptURL": "https://web.whatsapp.com/sw.js",
+        "runningStatus": "stopped",
+        "status": "activated"
+      },
+      "1": {
+        "scriptURL": "https://www.youtube.com/sw.js",
+        "runningStatus": "stopped",
+        "status": "activated"
+      },
+      "2": {
+        "scriptURL": "https://web.telegram.org/k/sw-DJvSA5mt.js",
+        "runningStatus": "stopped",
+        "status": "activated"
+      },
+      "3": {
+        "scriptURL": "https://open.spotify.com/service-worker.js",
+        "runningStatus": "stopped",
+        "status": "activated"
+      },
+      "4": {
+        "scriptURL": "https://excalidraw.com/sw.js",
+        "runningStatus": "stopped",
+        "status": "activated"
+      },
+      "5": {
+        "scriptURL": "https://squoosh.app/serviceworker.js",
+        "runningStatus": "stopped",
+        "status": "activated"
+      },
+      "6": {
+        "scriptURL": "https://vscode.dev/sw.js",
+        "runningStatus": "stopped",
+        "status": "activated"
+      },
+      "7": {
+        "scriptURL": "https://www.twitch.tv/service-worker.js",
+        "runningStatus": "stopped",
+        "status": "activated"
+      },
+      "8": {
+        "scriptURL": "https://www.nytimes.com/vi-assets/static-assets/sw.js",
+        "runningStatus": "stopped",
+        "status": "activated"
+      }
+    },
+    "registrations": {
+      "0": {
+        "scope": "https://web.whatsapp.com/",
+        "deleted": false
+      },
+      "1": {
+        "scope": "https://www.youtube.com/",
+        "deleted": true
+      },
+      "2": {
+        "scope": "https://web.telegram.org/k/",
+        "deleted": false
+      },
+      "3": {
+        "scope": "https://open.spotify.com/",
+        "deleted": false
+      },
+      "4": {
+        "scope": "https://excalidraw.com/",
+        "deleted": false
+      },
+      "5": {
+        "scope": "https://squoosh.app/",
+        "deleted": false
+      },
+      "6": {
+        "scope": "https://vscode.dev/",
+        "deleted": false
+      },
+      "7": {
+        "scope": "https://www.twitch.tv/",
+        "deleted": false
+      },
+      "8": {
+        "scope": "https://www.nytimes.com/",
+        "deleted": false
+      }
+    },
+    "snapshots": [
+      {
+        "t": 48.4,
+        "processes": 37,
+        "renderers": 30,
+        "governed": 3037491200,
+        "honest": 3037491200,
+        "runningSW": 4,
+        "targets": {
+          "tab": 21,
+          "page": 21,
+          "browser": 1,
+          "service_worker": 4,
+          "worker": 10,
+          "iframe": 12,
+          "shared_worker": 6
+        },
+        "tabs": {
+          "sleeping": 7,
+          "total": 20
+        }
+      },
+      {
+        "t": 58.5,
+        "processes": 36,
+        "renderers": 29,
+        "governed": 2825178112,
+        "honest": 2825178112,
+        "runningSW": 4,
+        "targets": {
+          "tab": 21,
+          "page": 21,
+          "browser": 1,
+          "service_worker": 4,
+          "worker": 10,
+          "iframe": 11,
+          "shared_worker": 6
+        },
+        "tabs": {
+          "sleeping": 11,
+          "total": 20
+        }
+      },
+      {
+        "t": 68.6,
+        "processes": 35,
+        "renderers": 28,
+        "governed": 2703062016,
+        "honest": 2703062016,
+        "runningSW": 3,
+        "targets": {
+          "tab": 21,
+          "page": 21,
+          "browser": 1,
+          "worker": 10,
+          "iframe": 11,
+          "shared_worker": 6,
+          "service_worker": 3
+        },
+        "tabs": {
+          "sleeping": 15,
+          "total": 20
+        }
+      },
+      {
+        "t": 78.7,
+        "processes": 34,
+        "renderers": 27,
+        "governed": 2325430272,
+        "honest": 2325430272,
+        "runningSW": 1,
+        "targets": {
+          "tab": 21,
+          "page": 21,
+          "browser": 1,
+          "worker": 10,
+          "iframe": 11,
+          "shared_worker": 6,
+          "service_worker": 1
+        },
+        "tabs": {
+          "sleeping": 19,
+          "total": 20
+        }
+      },
+      {
+        "t": 88.7,
+        "processes": 34,
+        "renderers": 27,
+        "governed": 2262388736,
+        "honest": 2262388736,
+        "runningSW": 0,
+        "targets": {
+          "tab": 21,
+          "page": 21,
+          "browser": 1,
+          "worker": 10,
+          "iframe": 11,
+          "shared_worker": 6
+        },
+        "tabs": {
+          "sleeping": 19,
+          "total": 20
+        }
+      },
+      {
+        "t": 98.8,
+        "processes": 34,
+        "renderers": 27,
+        "governed": 2193911808,
+        "honest": 2193911808,
+        "runningSW": 0,
+        "targets": {
+          "tab": 21,
+          "page": 21,
+          "browser": 1,
+          "worker": 10,
+          "iframe": 11,
+          "shared_worker": 6
+        },
+        "tabs": {
+          "sleeping": 19,
+          "total": 20
+        }
+      },
+      {
+        "t": 108.9,
+        "processes": 34,
+        "renderers": 27,
+        "governed": 2169372672,
+        "honest": 2169372672,
+        "runningSW": 0,
+        "targets": {
+          "tab": 21,
+          "page": 21,
+          "browser": 1,
+          "worker": 10,
+          "iframe": 11,
+          "shared_worker": 6
+        },
+        "tabs": {
+          "sleeping": 19,
+          "total": 20
+        }
+      },
+      {
+        "t": 119,
+        "processes": 34,
+        "renderers": 27,
+        "governed": 2100142080,
+        "honest": 2100142080,
+        "runningSW": 0,
+        "targets": {
+          "tab": 21,
+          "page": 21,
+          "browser": 1,
+          "worker": 10,
+          "iframe": 11,
+          "shared_worker": 6
+        },
+        "tabs": {
+          "sleeping": 19,
+          "total": 20
+        }
+      },
+      {
+        "t": 129.1,
+        "processes": 34,
+        "renderers": 27,
+        "governed": 2090934272,
+        "honest": 2090934272,
+        "runningSW": 0,
+        "targets": {
+          "tab": 21,
+          "page": 21,
+          "browser": 1,
+          "worker": 10,
+          "iframe": 11,
+          "shared_worker": 6
+        },
+        "tabs": {
+          "sleeping": 19,
+          "total": 20
+        }
+      },
+      {
+        "t": 139.2,
+        "processes": 34,
+        "renderers": 27,
+        "governed": 2063998976,
+        "honest": 2063998976,
+        "runningSW": 0,
+        "targets": {
+          "tab": 21,
+          "page": 21,
+          "browser": 1,
+          "worker": 10,
+          "iframe": 11,
+          "shared_worker": 6
+        },
+        "tabs": {
+          "sleeping": 19,
+          "total": 20
+        }
+      },
+      {
+        "t": 149.3,
+        "processes": 34,
+        "renderers": 27,
+        "governed": 2065772544,
+        "honest": 2065772544,
+        "runningSW": 0,
+        "targets": {
+          "tab": 21,
+          "page": 21,
+          "browser": 1,
+          "worker": 10,
+          "iframe": 11,
+          "shared_worker": 6
+        },
+        "tabs": {
+          "sleeping": 19,
+          "total": 20
+        }
+      },
+      {
+        "t": 159.4,
+        "processes": 34,
+        "renderers": 27,
+        "governed": 2063335424,
+        "honest": 2063335424,
+        "runningSW": 0,
+        "targets": {
+          "tab": 21,
+          "page": 21,
+          "browser": 1,
+          "worker": 10,
+          "iframe": 11,
+          "shared_worker": 6
+        },
+        "tabs": {
+          "sleeping": 19,
+          "total": 20
+        }
+      },
+      {
+        "t": 169.5,
+        "processes": 34,
+        "renderers": 27,
+        "governed": 2052882432,
+        "honest": 2052882432,
+        "runningSW": 0,
+        "targets": {
+          "tab": 21,
+          "page": 21,
+          "browser": 1,
+          "worker": 10,
+          "iframe": 11,
+          "shared_worker": 6
+        },
+        "tabs": {
+          "sleeping": 19,
+          "total": 20
+        }
+      },
+      {
+        "t": 179.6,
+        "processes": 34,
+        "renderers": 27,
+        "governed": 2051600384,
+        "honest": 2051600384,
+        "runningSW": 0,
+        "targets": {
+          "tab": 21,
+          "page": 21,
+          "browser": 1,
+          "worker": 10,
+          "iframe": 11,
+          "shared_worker": 6
+        },
+        "tabs": {
+          "sleeping": 19,
+          "total": 20
+        }
+      },
+      {
+        "t": 189.7,
+        "processes": 34,
+        "renderers": 27,
+        "governed": 2050797568,
+        "honest": 2050797568,
+        "runningSW": 0,
+        "targets": {
+          "tab": 21,
+          "page": 21,
+          "browser": 1,
+          "worker": 10,
+          "iframe": 11,
+          "shared_worker": 6
+        },
+        "tabs": {
+          "sleeping": 19,
+          "total": 20
+        }
+      }
+    ],
+    "loadedAt": 48.3,
+    "runningAtEnd": [],
+    "swHeaps": [
+      {
+        "type": "shared_worker",
+        "url": "https://web.telegram.org/k/index.worker-CAQPBjMz.js?__tweb_threaded_worker_protocol=4",
+        "used": 7573620,
+        "total": 9269248,
+        "embedder": 2914432,
+        "backingStorage": 2183177
+      },
+      {
+        "type": "shared_worker",
+        "url": "https://web.telegram.org/k/crypto.worker-DYlH9Plm.js",
+        "used": 3218236,
+        "total": 4194304,
+        "embedder": 2882872,
+        "backingStorage": 628935
+      },
+      {
+        "type": "shared_worker",
+        "url": "blob:https://web.telegram.org/6f01b70c-7889-4a23-b2b9-9c278201186e",
+        "used": 1352276,
+        "total": 2359296,
+        "embedder": 765560,
+        "backingStorage": 197852
+      },
+      {
+        "type": "shared_worker",
+        "url": "blob:https://web.telegram.org/e3cadc3e-ab44-49cd-923c-a15b4d459673",
+        "used": 1247224,
+        "total": 2097152,
+        "embedder": 765560,
+        "backingStorage": 171771
+      },
+      {
+        "type": "shared_worker",
+        "url": "blob:https://web.telegram.org/ac08151c-fc19-400a-9171-df11596e7ba7",
+        "used": 1342260,
+        "total": 2359296,
+        "embedder": 765560,
+        "backingStorage": 189803
+      },
+      {
+        "type": "shared_worker",
+        "url": "blob:https://x.com/fc1c0d6f-e6b4-4bd9-bcbf-cff7dc314dfb",
+        "used": 323884,
+        "total": 1048576,
+        "embedder": 773712,
+        "backingStorage": 2134
+      }
+    ],
+    "stopAll": {
+      "result": "ok",
+      "before": {
+        "t": 204.8,
+        "processes": 34,
+        "renderers": 27,
+        "governed": 2059747328,
+        "honest": 2059747328,
+        "rendererList": [
+          {
+            "pid": 3569484,
+            "client": null,
+            "gov": 1000448,
+            "swapPss": 0
+          },
+          {
+            "pid": 3569587,
+            "client": 5,
+            "gov": 11511808,
+            "swapPss": 0
+          },
+          {
+            "pid": 3569650,
+            "client": 8,
+            "gov": 145497088,
+            "swapPss": 0
+          },
+          {
+            "pid": 3569668,
+            "client": 9,
+            "gov": 96081920,
+            "swapPss": 0
+          },
+          {
+            "pid": 3569784,
+            "client": 15,
+            "gov": 12961792,
+            "swapPss": 0
+          },
+          {
+            "pid": 3569838,
+            "client": 19,
+            "gov": 89167872,
+            "swapPss": 0
+          },
+          {
+            "pid": 3569934,
+            "client": 21,
+            "gov": 113858560,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570027,
+            "client": 24,
+            "gov": 52145152,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570094,
+            "client": 26,
+            "gov": 16386048,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570128,
+            "client": 27,
+            "gov": 43134976,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570160,
+            "client": 28,
+            "gov": 89967616,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570325,
+            "client": 30,
+            "gov": 25907200,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570379,
+            "client": 31,
+            "gov": 82932736,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570555,
+            "client": 33,
+            "gov": 14767104,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570607,
+            "client": 34,
+            "gov": 24809472,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570682,
+            "client": 35,
+            "gov": 69100544,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570736,
+            "client": 37,
+            "gov": 21243904,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570779,
+            "client": 38,
+            "gov": 44872704,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570836,
+            "client": 39,
+            "gov": 52849664,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570982,
+            "client": 44,
+            "gov": 131812352,
+            "swapPss": 0
+          },
+          {
+            "pid": 3571050,
+            "client": 46,
+            "gov": 34048000,
+            "swapPss": 0
+          },
+          {
+            "pid": 3571107,
+            "client": 49,
+            "gov": 53201920,
+            "swapPss": 0
+          },
+          {
+            "pid": 3571194,
+            "client": 52,
+            "gov": 144364544,
+            "swapPss": 0
+          },
+          {
+            "pid": 3571243,
+            "client": 53,
+            "gov": 8069120,
+            "swapPss": 0
+          },
+          {
+            "pid": 3571524,
+            "client": 55,
+            "gov": 103488512,
+            "swapPss": 0
+          },
+          {
+            "pid": 3571584,
+            "client": 57,
+            "gov": 39680000,
+            "swapPss": 0
+          },
+          {
+            "pid": 3571648,
+            "client": 58,
+            "gov": 88484864,
+            "swapPss": 0
+          }
+        ],
+        "runningSW": 0
+      },
+      "after": {
+        "t": 219.9,
+        "processes": 34,
+        "renderers": 27,
+        "governed": 2058051584,
+        "honest": 2058051584,
+        "rendererList": [
+          {
+            "pid": 3569484,
+            "client": null,
+            "gov": 1000448,
+            "swapPss": 0
+          },
+          {
+            "pid": 3569587,
+            "client": 5,
+            "gov": 11511808,
+            "swapPss": 0
+          },
+          {
+            "pid": 3569650,
+            "client": 8,
+            "gov": 145910784,
+            "swapPss": 0
+          },
+          {
+            "pid": 3569668,
+            "client": 9,
+            "gov": 96081920,
+            "swapPss": 0
+          },
+          {
+            "pid": 3569784,
+            "client": 15,
+            "gov": 12904448,
+            "swapPss": 0
+          },
+          {
+            "pid": 3569838,
+            "client": 19,
+            "gov": 91179008,
+            "swapPss": 0
+          },
+          {
+            "pid": 3569934,
+            "client": 21,
+            "gov": 113858560,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570027,
+            "client": 24,
+            "gov": 50512896,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570094,
+            "client": 26,
+            "gov": 16386048,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570128,
+            "client": 27,
+            "gov": 43134976,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570160,
+            "client": 28,
+            "gov": 89967616,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570325,
+            "client": 30,
+            "gov": 25907200,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570379,
+            "client": 31,
+            "gov": 82932736,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570555,
+            "client": 33,
+            "gov": 14767104,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570607,
+            "client": 34,
+            "gov": 24809472,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570682,
+            "client": 35,
+            "gov": 69100544,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570736,
+            "client": 37,
+            "gov": 21243904,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570779,
+            "client": 38,
+            "gov": 44872704,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570836,
+            "client": 39,
+            "gov": 52849664,
+            "swapPss": 0
+          },
+          {
+            "pid": 3570982,
+            "client": 44,
+            "gov": 131812352,
+            "swapPss": 0
+          },
+          {
+            "pid": 3571050,
+            "client": 46,
+            "gov": 34048000,
+            "swapPss": 0
+          },
+          {
+            "pid": 3571107,
+            "client": 49,
+            "gov": 53201920,
+            "swapPss": 0
+          },
+          {
+            "pid": 3571194,
+            "client": 52,
+            "gov": 144372736,
+            "swapPss": 0
+          },
+          {
+            "pid": 3571243,
+            "client": 53,
+            "gov": 8069120,
+            "swapPss": 0
+          },
+          {
+            "pid": 3571524,
+            "client": 55,
+            "gov": 101049344,
+            "swapPss": 0
+          },
+          {
+            "pid": 3571584,
+            "client": 57,
+            "gov": 39680000,
+            "swapPss": 0
+          },
+          {
+            "pid": 3571648,
+            "client": 58,
+            "gov": 88484864,
+            "swapPss": 0
+          }
+        ],
+        "runningSW": 0
+      }
+    },
+    "finalState": {
+      "type": "state",
+      "tabs": [
+        {
+          "id": 1,
+          "title": "YouTube",
+          "url": "https://www.youtube.com/",
+          "loading": false,
+          "sleeping": false
+        },
+        {
+          "id": 2,
+          "title": "WhatsApp",
+          "url": "https://web.whatsapp.com/",
+          "loading": false,
+          "sleeping": true
+        },
+        {
+          "id": 3,
+          "title": "Telegram Web",
+          "url": "https://web.telegram.org/k/",
+          "loading": false,
+          "sleeping": true
+        },
+        {
+          "id": 4,
+          "title": "Discord",
+          "url": "https://discord.com/login",
+          "loading": false,
+          "sleeping": true
+        },
+        {
+          "id": 5,
+          "title": "X. It’s what’s happening / X",
+          "url": "https://x.com/",
+          "loading": false,
+          "sleeping": true
+        },
+        {
+          "id": 6,
+          "title": "Reddit - Prove your humanity",
+          "url": "https://www.reddit.com/",
+          "loading": false,
+          "sleeping": true
+        },
+        {
+          "id": 7,
+          "title": "Spotify - Web Player: Listen to Music, Podcasts, and Audiobooks Online",
+          "url": "https://open.spotify.com/",
+          "loading": false,
+          "sleeping": true
+        },
+        {
+          "id": 8,
+          "title": "Excalidraw Whiteboard",
+          "url": "https://excalidraw.com/",
+          "loading": false,
+          "sleeping": true
+        },
+        {
+          "id": 9,
+          "title": "Untitled Diagram - draw.io",
+          "url": "https://app.diagrams.net/",
+          "loading": false,
+          "sleeping": true
+        },
+        {
+          "id": 10,
+          "title": "Squoosh",
+          "url": "https://squoosh.app/",
+          "loading": false,
+          "sleeping": true
+        },
+        {
+          "id": 11,
+          "title": "JavaScript | MDN",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript",
+          "loading": false,
+          "sleeping": true
+        },
+        {
+          "id": 12,
+          "title": "Pinterest",
+          "url": "https://www.pinterest.com/",
+          "loading": false,
+          "sleeping": true
+        },
+        {
+          "id": 13,
+          "title": "Instagram",
+          "url": "https://www.instagram.com/",
+          "loading": false,
+          "sleeping": true
+        },
+        {
+          "id": 14,
+          "title": "Facebook",
+          "url": "https://www.facebook.com/",
+          "loading": false,
+          "sleeping": true
+        },
+        {
+          "id": 15,
+          "title": "Microsoft Outlook: AI Email & Free Calendar App",
+          "url": "https://www.microsoft.com/en-us/microsoft-365/outlook/email-and-calendar-software-microsoft-outlook?deeplink=%2Fmail%2F&sdf=0&sessionId=ff61916b-5e5a-40df-9441-671d88631c20",
+          "loading": false,
+          "sleeping": true
+        },
+        {
+          "id": 16,
+          "title": "Gmail",
+          "url": "https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com/mail/u/0/&emr=1&followup=https://mail.google.com/mail/u/0/&osid=1&passive=1209600&service=mail&flowName=GlifWebSignIn&flowEntry=ServiceLogin&dsh=S1930328427:1795956863743382",
+          "loading": false,
+          "sleeping": true
+        },
+        {
+          "id": 17,
+          "title": "Latest news, sport and opinion from the Guardian",
+          "url": "https://www.theguardian.com/international",
+          "loading": false,
+          "sleeping": true
+        },
+        {
+          "id": 18,
+          "title": "The New York Times - Breaking News, US News, World News and Videos",
+          "url": "https://www.nytimes.com/",
+          "loading": false,
+          "sleeping": true
+        },
+        {
+          "id": 19,
+          "title": "Welcome - Workspace - Visual Studio Code",
+          "url": "https://vscode.dev/",
+          "loading": false,
+          "sleeping": true
+        },
+        {
+          "id": 20,
+          "title": "Twitch",
+          "url": "https://www.twitch.tv/",
+          "loading": false,
+          "sleeping": true
+        }
+      ],
+      "active": 1,
+      "url": "https://www.youtube.com/",
+      "loading": false,
+      "canGoBack": false,
+      "canGoForward": false
+    },
+    "stderrInteresting": []
+  },
+  "perSiteStop": [
+    {
+      "site": "https://www.youtube.com/",
+      "scripts": [
+        "https://www.youtube.com/sw.js"
+      ],
+      "honestWithMiB": 411,
+      "honestWithoutMiB": 409,
+      "renderersWith": 4,
+      "renderersWithout": 4,
+      "deltaMiB": 2,
+      "deltaRenderers": 0
+    },
+    {
+      "site": "https://web.telegram.org/k/",
+      "scripts": [
+        "https://web.telegram.org/k/sw-DJvSA5mt.js"
+      ],
+      "honestWithMiB": 266,
+      "honestWithoutMiB": 262,
+      "renderersWith": 3,
+      "renderersWithout": 3,
+      "deltaMiB": 3,
+      "deltaRenderers": 0
+    },
+    {
+      "site": "https://web.whatsapp.com/",
+      "scripts": [
+        "https://web.whatsapp.com/sw.js"
+      ],
+      "honestWithMiB": 370,
+      "honestWithoutMiB": 364,
+      "renderersWith": 4,
+      "renderersWithout": 4,
+      "deltaMiB": 6,
+      "deltaRenderers": 0
+    },
+    {
+      "site": "https://open.spotify.com/",
+      "scripts": [
+        "https://open.spotify.com/service-worker.js"
+      ],
+      "honestWithMiB": 481,
+      "honestWithoutMiB": 416,
+      "renderersWith": 4,
+      "renderersWithout": 4,
+      "deltaMiB": 65,
+      "deltaRenderers": 0
+    },
+    {
+      "site": "https://excalidraw.com/",
+      "scripts": [
+        "https://excalidraw.com/sw.js"
+      ],
+      "honestWithMiB": 205,
+      "honestWithoutMiB": 195,
+      "renderersWith": 3,
+      "renderersWithout": 3,
+      "deltaMiB": 10,
+      "deltaRenderers": 0
+    },
+    {
+      "site": "https://www.nytimes.com/",
+      "scripts": [
+        "https://www.nytimes.com/vi-assets/static-assets/sw.js"
+      ],
+      "honestWithMiB": 541,
+      "honestWithoutMiB": 482,
+      "renderersWith": 5,
+      "renderersWithout": 5,
+      "deltaMiB": 59,
+      "deltaRenderers": 0
+    },
+    {
+      "site": "https://vscode.dev/",
+      "scripts": [
+        "https://vscode.dev/sw.js"
+      ],
+      "honestWithMiB": 618,
+      "honestWithoutMiB": 546,
+      "renderersWith": 5,
+      "renderersWithout": 4,
+      "deltaMiB": 72,
+      "deltaRenderers": 1
+    },
+    {
+      "site": "https://www.twitch.tv/",
+      "scripts": [
+        "https://www.twitch.tv/service-worker.js"
+      ],
+      "honestWithMiB": 392,
+      "honestWithoutMiB": 373,
+      "renderersWith": 3,
+      "renderersWithout": 3,
+      "deltaMiB": 18,
+      "deltaRenderers": 0
+    },
+    {
+      "site": "https://squoosh.app/",
+      "scripts": [
+        "https://squoosh.app/serviceworker.js"
+      ],
+      "honestWithMiB": 183,
+      "honestWithoutMiB": 190,
+      "renderersWith": 3,
+      "renderersWithout": 3,
+      "deltaMiB": -7,
+      "deltaRenderers": 0
+    }
+  ],
+  "environment": {
+    "kernel": "7.1.9-arch1-2",
+    "distro": "Arch Linux",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M",
+    "memTotalKiB": 31838660,
+    "swap": "zram0 15.2 GiB, zstd",
+    "zswapEnabled": "N",
+    "mglru": "0x0007",
+    "cpuGovernor": "performance",
+    "cef": "158.0.6 (Chromium 158.0.8127.89)",
+    "commit": "c5d252f",
+    "uncommittedChanges": "crates/app (service worker change); 'before' binary built from the commit itself",
+    "cpuQuota": "harness under cpu.max 150000/100000 (1.5 CPUs), shared machine"
+  }
+}

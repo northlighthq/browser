@@ -27,6 +27,7 @@ use crate::settings::{self, Settings};
 use crate::shield;
 use crate::spaces::{self, Group, GroupId, Spaces, Workspace, WorkspaceId};
 use crate::tabs::{self, TabId, TabList};
+use crate::workers::Workers;
 use crate::zoom;
 use cef::wrapper::message_router::{
     BrowserSideCallback, BrowserSideHandler, BrowserSideRouter, MessageRouterBrowserSide,
@@ -155,6 +156,11 @@ struct Shell {
     active_workspace: WorkspaceId,
     /// Tab shown next to the active one in split view.
     split: Option<TabId>,
+    /// Service worker versions, followed through DevTools on the UI browser.
+    workers: Workers,
+    worker_observer: Option<Registration>,
+    /// Tabs being discarded whose service workers are stopped once the tab is closed.
+    worker_stops: Vec<TabId>,
 }
 
 /// A question waiting for the user: a page dialog or a permission request. Its CEF
@@ -1173,6 +1179,55 @@ fn devtools(browser: &Browser, method: &str, params: &[(&str, &str)]) {
     }
 }
 
+/// Follows service worker versions through the DevTools `ServiceWorker` domain on the
+/// UI browser, which reports the workers of every origin in the profile (see
+/// `workers`). Without it, discarding a tab leaves its running worker to Chromium's
+/// idle timeout.
+fn follow_service_workers(ui: &Browser) {
+    let Some(host) = ui.host() else {
+        eprintln!(
+            "warning: no host for the browser UI; service workers of discarded tabs are left running"
+        );
+        return;
+    };
+    let mut observer = WorkerObserver::new();
+    let Some(registration) = host.add_dev_tools_message_observer(Some(&mut observer)) else {
+        eprintln!(
+            "warning: cannot observe DevTools events; service workers of discarded tabs are left running"
+        );
+        return;
+    };
+    with_shell(|s| s.worker_observer = Some(registration));
+    devtools(ui, "ServiceWorker.enable", &[]);
+}
+
+wrap_dev_tools_message_observer! {
+    struct WorkerObserver {}
+
+    impl DevToolsMessageObserver {
+        fn on_dev_tools_method_result(
+            &self,
+            _browser: Option<&mut Browser>,
+            _message_id: i32,
+            success: i32,
+            result: Option<&[u8]>,
+        ) {
+            if success == 0 {
+                let detail = String::from_utf8_lossy(result.unwrap_or_default());
+                eprintln!("error: DevTools command on the browser UI failed: {detail}");
+            }
+        }
+
+        fn on_dev_tools_event(&self, _browser: Option<&mut Browser>, method: Option<&CefString>, params: Option<&[u8]>) {
+            if method.is_some_and(|m| m.to_string() == "ServiceWorker.workerVersionUpdated")
+                && let Err(e) = with_shell(|s| s.workers.update(params.unwrap_or_default()))
+            {
+                eprintln!("error: {e}");
+            }
+        }
+    }
+}
+
 /// Whether compressing memory may be tried now: zram is available, some tab may be
 /// compressed (see `governor::compressible`; frozen tabs are coldest, but throttled
 /// background tabs of a multi-tab site qualify too), the previous request had time to
@@ -1258,6 +1313,27 @@ fn govern() {
         let can_compress = can_compress(s, &facts, used, now);
         let actions = governor::decide(&s.policy, &facts, used, since_last_discard, can_compress);
         let mut work = Vec::new();
+        // Workers are stopped only once their discarded page is gone: a page that is
+        // still closing can send one more request and restart its worker.
+        let mut stop_workers = Vec::new();
+        let mut waiting = Vec::new();
+        for id in std::mem::take(&mut s.worker_stops) {
+            match s.entries.get(&id) {
+                Some(e) if e.discarding => waiting.push(id),
+                Some(e) if e.discarded() => {
+                    let live: Vec<&str> = s
+                        .entries
+                        .values()
+                        .filter(|other| other.browser.is_some() && !other.discarding)
+                        .map(|other| other.url.as_str())
+                        .collect();
+                    stop_workers.extend(s.workers.to_stop_on_discard(&e.url, &live));
+                }
+                // Closed, or reopened by the user in the meantime.
+                _ => {}
+            }
+        }
+        s.worker_stops = waiting;
         for action in actions {
             let id = match action {
                 Action::Freeze(id) | Action::Discard(id) => id,
@@ -1293,15 +1369,16 @@ fn govern() {
                 Action::Discard(_) => {
                     entry.discarding = true;
                     s.last_discard = Some(now);
+                    s.worker_stops.push(id);
                 }
                 Action::Compress(_) => {}
             }
             work.push((action, browser));
         }
-        Some(work)
+        Some((work, stop_workers, s.ui_browser.clone()))
     });
 
-    if let Some(work) = decided {
+    if let Some((work, stop_workers, ui_browser)) = decided {
         let changed = !work.is_empty();
         for (action, browser) in work {
             match action {
@@ -1314,6 +1391,11 @@ fn govern() {
                     }
                 }
                 Action::Compress(_) => {}
+            }
+        }
+        if let Some(ui) = &ui_browser {
+            for version in &stop_workers {
+                devtools(ui, "ServiceWorker.stopWorker", &[("versionId", version)]);
             }
         }
         if changed {
@@ -2280,7 +2362,11 @@ wrap_life_span_handler! {
 
         fn on_after_created(&self, browser: Option<&mut Browser>) {
             OPEN_BROWSERS.fetch_add(1, Ordering::SeqCst);
-            with_shell(|s| s.ui_browser = browser.cloned());
+            let browser = browser.cloned();
+            with_shell(|s| s.ui_browser = browser.clone());
+            if let Some(browser) = &browser {
+                follow_service_workers(browser);
+            }
         }
 
         fn do_close(&self, _browser: Option<&mut Browser>) -> i32 {
@@ -2296,6 +2382,7 @@ wrap_life_span_handler! {
             with_shell(|s| {
                 s.ui_browser = None;
                 s.subscriber = None;
+                s.worker_observer = None;
             });
             browser_closed();
         }

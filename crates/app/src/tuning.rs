@@ -8,9 +8,12 @@
 //! long as one of them stays open, which defeats the tab governor.
 //! `--enable-low-end-device-mode`, `--js-flags=--optimize-for-size`, Skia cache limits
 //! (`--skia-font-cache-limit-mb`, `--skia-resource-cache-limit-mb`) and the
-//! `MemoryPurgeOnFreeze` feature made no measurable difference. Kernel samepage merging
-//! was not tried: merging pages across renderers enables timing side channels between
-//! sites.
+//! `MemoryPurgeOnFreeze` feature made no measurable difference; retested after the glibc
+//! heap tuning, `MemoryPurgeOnFreeze` still changes nothing, because Chromium already
+//! shrinks a hidden renderer before the governor freezes it
+//! (`results/tabpurge-screen-2026-11-29`, `results/tp-base-1-mixed5-2026-11-29`).
+//! Kernel samepage merging was not tried: merging pages across renderers enables
+//! timing side channels between sites.
 
 /// Switches added to the browser process command line.
 pub const SWITCHES: &[&str] = &[

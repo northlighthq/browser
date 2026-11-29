@@ -1,0 +1,94 @@
+{
+  "description": "local fixture page with a service worker; checks notification, push, background sync and periodic sync support, warm and cold fetch interception, idle timeout, effect of an attached DevTools session",
+  "binary": "target/debug/browser (with the change)",
+  "result": {
+    "register": "ok",
+    "notificationPermission": "default",
+    "requestPermission": "denied",
+    "permQuery": "notifications=denied, push=denied, background-sync=granted, periodic-background-sync=denied",
+    "pushSubscribe": "ERR NotAllowedError: Registration failed - permission denied",
+    "syncRegister": "ok",
+    "syncFired": true,
+    "periodicRegister": "ERR NotAllowedError: Permission denied.",
+    "warmFetch": [
+      [
+        "from-sw 1795960069270",
+        1.3
+      ],
+      [
+        "from-sw 1795960069270",
+        0.9
+      ],
+      [
+        "from-sw 1795960069270",
+        0.5
+      ],
+      [
+        "from-sw 1795960069270",
+        0.6
+      ],
+      [
+        "from-sw 1795960069270",
+        0.6
+      ]
+    ],
+    "runningBeforeStop": 1,
+    "procsRunning": {
+      "procs": 9,
+      "renderers": 2,
+      "governedMiB": 156,
+      "rendererMiB": [
+        11,
+        13
+      ]
+    },
+    "stopWorker": "ok",
+    "statusAfterStop": "stopped",
+    "procsStopped": {
+      "procs": 9,
+      "renderers": 2,
+      "governedMiB": 155,
+      "rendererMiB": [
+        11,
+        12
+      ]
+    },
+    "coldFetch": [
+      [
+        "from-sw 1795960077571",
+        6.7
+      ],
+      [
+        "from-sw 1795960077778",
+        4.1
+      ],
+      [
+        "from-sw 1795960077985",
+        3.6
+      ]
+    ],
+    "syncRegister2": "ok",
+    "sync2Fired": true,
+    "statusAfterSync": "running",
+    "idleStopSeconds": 30.142,
+    "idleStopWhileAttached": "not stopped within 60 s",
+    "idleStopAfterDetach": 29.945,
+    "stderr": [
+      "warning: denied a permission request from http://127.0.0.1:41229/ (permission prompts are not implemented)"
+    ]
+  },
+  "environment": {
+    "kernel": "7.1.9-arch1-2",
+    "distro": "Arch Linux",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M",
+    "memTotalKiB": 31838660,
+    "swap": "zram0 15.2 GiB, zstd",
+    "zswapEnabled": "N",
+    "mglru": "0x0007",
+    "cpuGovernor": "performance",
+    "cef": "158.0.6 (Chromium 158.0.8127.89)",
+    "commit": "c5d252f",
+    "uncommittedChanges": "crates/app (service worker change); 'before' binary built from the commit itself",
+    "cpuQuota": "harness under cpu.max 150000/100000 (1.5 CPUs), shared machine"
+  }
+}
