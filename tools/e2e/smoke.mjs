@@ -542,17 +542,27 @@ try {
     const tab = await waitFor("layout tab active", async () => { const x = await uiState(); return x.tabs.find((t) => t.id === x.active && t.url === url); });
     const pageTarget = await waitFor("layout tab target", async () => (await targets()).find((t) => t.url === url));
     const page = new Session(pageTarget.webSocketDebuggerUrl);
-    const size = async () => page.eval("[innerWidth, innerHeight]");
-    const [width, height] = await size();
+    // Sizes are compared with the sidebar's height (the window's) and the top bar's width
+    // read at the same moment, as a tiling compositor may resize the window at any time.
+    // Without the bar the page has a margin of 8 above and below it; the bar
+    // (TOP_BAR_HEIGHT, 50) replaces the top margin, and the page spans the bar's width
+    // less the margin on the side away from the sidebar, so its corners sit at its edges.
+    let bar;
+    const layout = async () => {
+      const [[w, h], uiHeight, barWidth] = await Promise.all([
+        page.eval("[innerWidth, innerHeight]"), ui.eval("innerHeight"), bar ? bar.eval("innerWidth") : null]);
+      return { w, h, uiHeight, barWidth };
+    };
+    const inSidebar = async () => { const l = await layout(); return l.h === l.uiHeight - 16; };
+    const belowBar = async () => { const l = await layout(); return l.h === l.uiHeight - 58 && l.w === Math.max(0, l.barWidth - 8); };
+    await waitFor("page with margins", inSidebar);
     const before = windows ? 0 : renderers();
     await command({ cmd: "set_address_bar", position: "top" });
     const barTarget = await waitFor("top bar", async () => (await targets()).find((t) => t.title === "Browser top bar"));
-    const bar = new Session(barTarget.webSocketDebuggerUrl);
+    bar = new Session(barTarget.webSocketDebuggerUrl);
     await waitFor("address bar in the top bar only", async () =>
       (await bar.eval("!!document.querySelector('.topbar-row .omnibox')")) && !(await ui.eval("!!document.querySelector('.omnibox')")));
-    // The bar (TOP_BAR_HEIGHT, 50) replaces the page's top margin (8): the page loses
-    // 42 DIP of height and keeps its width, so its corners stay where its edges are.
-    await waitFor("page below the bar", async () => { const [w, h] = await size(); return w === width && h === height - 42; });
+    await waitFor("page below the bar", belowBar);
     // The bar is a popup of the UI page: no renderer process of its own, and no bridge.
     if (!windows && renderers() !== before) throw new Error(`renderers: ${before} before, ${renderers()} with the top bar`);
     if ((await bar.eval("typeof window.cefQuery")) !== "undefined") throw new Error("the top bar has the bridge");
@@ -562,13 +572,13 @@ try {
     // Suggestions cannot be drawn over the page: the bar grows while they show.
     await bar.eval(`(() => { const i = document.querySelector(".omnibox input"); i.focus(); i.value = "fixture";
       i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
-    await waitFor("bar grown for suggestions", async () => (await bar.eval("document.querySelectorAll('.suggestion').length")) > 0 && (await size())[1] < height - 42);
+    await waitFor("bar grown for suggestions", async () => (await bar.eval("document.querySelectorAll('.suggestion').length")) > 0 && (await layout()).h < (await layout()).uiHeight - 58);
     await bar.eval(`document.querySelector(".omnibox input").blur()`);
-    await waitFor("bar back to its height", async () => (await size())[1] === height - 42);
+    await waitFor("bar back to its height", belowBar);
     // The sidebar moves to the other side: the page keeps its size.
     await command({ cmd: "set_sidebar_side", side: "right" });
     await waitFor("right", async () => (await uiState()).settings.sidebarSide === "right" && (await ui.eval("document.body.classList.contains('right')")));
-    await waitFor("same page size", async () => { const [w, h] = await size(); return w === width && h === height - 42; });
+    await waitFor("page below the bar, sidebar on the right", belowBar);
     const saved = await waitFor("layout saved", () => {
       try { const j = JSON.parse(readFileSync(join(profile, "settings.json"), "utf8")); return j.address_bar === "top" && j.sidebar_side === "right" && j; } catch { return null; }
     });
@@ -576,14 +586,14 @@ try {
     // Back to the sidebar: the bar is hidden, kept for the next time, and the page grows back.
     await command({ cmd: "set_address_bar", position: "sidebar" });
     await command({ cmd: "set_sidebar_side", side: "left" });
-    await waitFor("page back", async () => { const [w, h] = await size(); return w === width && h === height; });
+    await waitFor("page back", inSidebar);
     await waitFor("address bar back in the sidebar", async () => (await ui.eval("!!document.querySelector('.omnibox')")) && !(await bar.eval("!!document.querySelector('.omnibox')")));
     await command({ cmd: "set_address_bar", position: "top" });
-    await waitFor("shown again", async () => (await size())[1] === height - 42);
+    await waitFor("shown again", belowBar);
     const bars = (await targets()).filter((t) => t.title === "Browser top bar").length;
     if (bars !== 1) throw new Error(`${bars} top bars`);
     await command({ cmd: "set_address_bar", position: "sidebar" });
-    await waitFor("page back again", async () => (await size())[1] === height);
+    await waitFor("page back again", inSidebar);
     bar.close();
     page.close();
     await command({ cmd: "close_tab", id: tab.id });
