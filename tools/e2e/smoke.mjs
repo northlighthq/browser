@@ -186,6 +186,14 @@ try {
     if (type !== "undefined") throw new Error(`cefQuery is ${type} in web content`);
   });
 
+  await check("federated sign-in (FedCM) is not exposed to pages", async () => {
+    const page = (await targets()).find((t) => t.url.startsWith(origin));
+    const s = new Session(page.webSocketDebuggerUrl);
+    const type = await s.eval("typeof window.IdentityCredential");
+    s.close();
+    if (type !== "undefined") throw new Error(`IdentityCredential is ${type}`);
+  });
+
   await check("the UI page cannot be navigated away", async () => {
     await ui.eval(`location.href = "${origin}/one.html"; true`);
     await sleep(800);

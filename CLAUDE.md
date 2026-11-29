@@ -440,6 +440,14 @@ let a human decide (for example a separate `style:` commit).
   `--disable-quic`, `--force-gpu-mem-available-mb` and a GC before freezing made no
   measurable difference. `--disable-component-extensions-with-background-pages` does not
   stop CEF's component extension service worker; `--disable-extensions` does.
+- **Known CEF Alloy crashes:** `RequestContext::CloseAllConnections` while tabs are
+  being discarded crashed the browser (SIGSEGV in an `AlloyBrowserHostImpl` cookie-flush
+  callback); do not call it. FedCM shows a Chrome dialog Alloy lacks and crashed the
+  browser, so the `FedCm` feature is disabled. When a check fails, look at
+  `coredumpctl list browser` for crashes the test did not report.
+- **Benchmark shutdown noise:** stopping the benchmark's systemd scope kills the zygote
+  before the browser, which then logs `GPU process launch failed` and aborts with
+  `GPU process isn't usable`. That is an artifact of the harness, not a runtime bug.
 - **Renderer PIDs:** sandboxed renderers live in their own PID namespace, so `getpid()`
   inside a renderer returns 1. Derive renderer PIDs in the browser process.
 - **No renderer PID API:** CEF does not expose renderer process IDs; discover them in the

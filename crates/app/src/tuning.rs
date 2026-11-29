@@ -24,6 +24,9 @@ pub const DISABLED_FEATURES: &[&str] = &[
     "SpareRendererForSitePerProcess",
     // Keeps the previous page of every tab alive in memory for instant back navigation.
     "BackForwardCache",
+    // Federated sign-in (FedCM) shows a Chrome dialog that the Alloy runtime does not
+    // provide; a site calling the API crashed the browser in IdentityDialogController.
+    "FedCm",
 ];
 
 /// Merges `ours` into a comma-separated feature list, keeping existing entries.
@@ -49,7 +52,7 @@ mod tests {
     fn adds_features_to_empty_value() {
         assert_eq!(
             merge_features("", DISABLED_FEATURES),
-            "SpareRendererForSitePerProcess,BackForwardCache"
+            "SpareRendererForSitePerProcess,BackForwardCache,FedCm"
         );
     }
 
@@ -57,7 +60,7 @@ mod tests {
     fn keeps_existing_features_and_avoids_duplicates() {
         assert_eq!(
             merge_features("Foo, BackForwardCache", DISABLED_FEATURES),
-            "Foo,BackForwardCache,SpareRendererForSitePerProcess"
+            "Foo,BackForwardCache,SpareRendererForSitePerProcess,FedCm"
         );
     }
 }

@@ -30,6 +30,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- A page using federated sign-in (FedCM) could crash the browser, because Alloy lacks
+  the dialog it opens. FedCM is disabled.
+
 - Downloads were cancelled: the cef crate's default download handler refuses every
   download. Files are now saved to the XDG download directory (`XDG_DOWNLOAD_DIR`,
   `user-dirs.dirs`, or `~/Downloads`) under a sanitized, unique name.
