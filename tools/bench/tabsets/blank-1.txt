@@ -1,0 +1,2 @@
+# One blank tab: the fixed cost of the browser itself.
+about:blank

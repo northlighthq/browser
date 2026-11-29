@@ -73,7 +73,7 @@ function procInfo(pid) {
     const sub = cmd.find((a) => a.startsWith("--utility-sub-type="))?.slice(19);
     const noZygoteSandbox = cmd.includes("--no-zygote-sandbox");
     return { pid, ppid, type, sub, noZygoteSandbox, pss: field("Pss"), pssAnon: field("Pss_Anon"),
-             pssFile: field("Pss_File"), rss: field("Rss"), swap: field("Swap"), cpuTicks };
+             pssFile: field("Pss_File"), pssShmem: field("Pss_Shmem"), rss: field("Rss"), swap: field("Swap"), cpuTicks };
   } catch {
     return null; // process exited
   }
@@ -202,11 +202,20 @@ try {
     systemDelta: usedSystem() - idleBaseline,
     processCount: after.length,
     pssTotal: after.reduce((s, p) => s + p.pss, 0),
+    // What the tab governor budgets: anonymous plus shared memory, without file cache.
+    governedTotal: after.reduce((s, p) => s + p.pssAnon + p.pssShmem, 0),
     byKind,
-    processes: after.map(({ pid, kind, pss, pssAnon, pssFile, rss, swap }) => ({ pid, kind, pss, pssAnon, pssFile, rss, swap })),
+    processes: after.map(({ pid, kind, pss, pssAnon, pssFile, pssShmem, rss, swap }) => ({ pid, kind, pss, pssAnon, pssFile, pssShmem, rss, swap })),
     idleCpuPercent: (cpuTicks / CLK_TCK) / idleSec * 100,
     finalState: await state(),
   });
+  // Live tabs have a page target; discarded ones do not (the UI page is excluded).
+  const allTargets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  result.targets = allTargets.map((t) => ({ type: t.type, url: t.url.slice(0, 120) }));
+  const pages = allTargets.filter((t) => t.type === "page" && t.title !== "Browser UI");
+  const sleeping = result.finalState.tabs.filter((t) => t.sleeping).length;
+  result.tabStates = { live: pages.length, discarded: urls.length - pages.length,
+                       frozen: sleeping - (urls.length - pages.length) };
 } catch (e) {
   result.error = e.message;
 } finally {
@@ -226,7 +235,7 @@ result.environment = {
   commit: (() => { try { return execFileSync("git", ["rev-parse", "--short", "HEAD"]).toString().trim(); } catch { return "n/a"; } })(),
   cpu: readFileSync("/proc/cpuinfo", "utf8").match(/model name\s+:\s+(.*)/)?.[1],
 };
-result.stderrErrors = stderr.split("\n").filter((l) => /^error:|:ERROR:|:FATAL:/.test(l) && !/portal\.Secret/.test(l)).slice(0, 20);
+result.stderrErrors = stderr.split("\n").filter((l) => /^error:|^warning:|:ERROR:|:FATAL:/.test(l) && !/portal\.Secret/.test(l)).slice(0, 20);
 
 const day = new Date().toISOString().slice(0, 10);
 const dir = join("results", `${label}-${day}`);
@@ -238,7 +247,11 @@ console.log(`${label}: ${urls.length} tabs (${tabsetPath}) ${extra.join(" ")}`);
 if (result.error) console.log(`  ERROR: ${result.error}`);
 if (result.cgroup) {
   console.log(`  cgroup memory.current ${mb(result.cgroup.memoryCurrent)}  anon ${mb(result.cgroup.anon)}  file ${mb(result.cgroup.file)}  kernel ${mb(result.cgroup.kernel)}  swap ${mb(result.cgroup.swapCurrent)}`);
-  console.log(`  system delta          ${mb(result.systemDelta)}   PSS total ${mb(result.pssTotal)}   processes ${result.processCount}   idle CPU ${result.idleCpuPercent.toFixed(1)}%`);
+  console.log(`  system delta          ${mb(result.systemDelta)}   PSS total ${mb(result.pssTotal)}   anon+shmem ${mb(result.governedTotal)}   processes ${result.processCount}   idle CPU ${result.idleCpuPercent.toFixed(1)}%`);
+  console.log(`  tabs: ${result.tabStates.live} live (${result.tabStates.frozen} of them frozen), ${result.tabStates.discarded} discarded`);
+  const byType = {};
+  for (const t of result.targets) byType[t.type] = (byType[t.type] ?? 0) + 1;
+  console.log(`  devtools targets: ${JSON.stringify(byType)}`);
   for (const [k, v] of Object.entries(result.byKind).sort((a, b) => b[1].pss - a[1].pss)) {
     console.log(`    ${k.padEnd(28)} x${String(v.count).padEnd(3)} PSS ${mb(v.pss)}`);
   }
