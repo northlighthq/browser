@@ -11,7 +11,7 @@
 //! post a [`Command`] to run as a separate UI-thread task.
 
 use crate::commands::{self, Command};
-use crate::corners;
+use crate::corners::{self, Corner};
 use crate::downloads;
 use crate::error_page;
 use crate::governor::{self, Action, Policy, TabFacts};
@@ -112,7 +112,7 @@ struct Shell {
     window: Option<Window>,
     content: Option<Panel>,
     content_layout: Option<BoxLayout>,
-    /// Corner mask strips, one set per page (two in split view).
+    /// Corner masks, one set per page (two in split view).
     corner_masks: Vec<CornerMask>,
     /// Share of the page area the left page takes in split view; `None`: half.
     split_ratio: Option<f64>,
@@ -174,16 +174,16 @@ struct Shell {
     worker_stops: Vec<TabId>,
 }
 
-/// One strip of a page's rounded corner, drawn in the window colour over the page.
+/// One rounded corner of a page, an image in the window colour drawn over the page.
 #[derive(Clone)]
 struct CornerMask {
     /// Which page it rounds: 0 the left (or only) one, 1 the right one in split view.
     page: usize,
     corner: Corner,
-    /// Position and size inside the corner square.
-    offset: Rect,
+    /// Its contents are the label button showing the image. The button is not kept here:
+    /// the view tree owns it, and a reference released after CEF shut down would
+    /// destroy the view then and crash in Chromium's accessibility code.
     overlay: OverlayController,
-    alpha: u8,
 }
 
 /// A question waiting for the user: a page dialog or a permission request. Its CEF
@@ -659,20 +659,55 @@ fn set_app_icon(window: &Window) {
     window.set_window_app_icon(Some(&mut image));
 }
 
-/// One corner of the page area.
-#[derive(Clone, Copy)]
-enum Corner {
-    TopLeft,
-    TopRight,
-    BottomLeft,
-    BottomRight,
+/// Scale factors the corner images are drawn for; CEF picks the closest one.
+const MASK_SCALES: [f32; 2] = [1.0, 2.0];
+
+/// The corner image for `corner` in the current window colour, at every scale in
+/// `MASK_SCALES`, or `None` if CEF cannot build it.
+fn corner_image(corner: Corner) -> Option<Image> {
+    let image = image_create()?;
+    for scale in MASK_SCALES {
+        // PAGE_RADIUS is a small positive constant, so the scaled size fits in usize.
+        let size = (PAGE_RADIUS as f32 * scale).round() as usize;
+        let pixels = corners::mask_pixels(size, corner, background());
+        // `size` is at most 2 * PAGE_RADIUS, so it fits in i32.
+        let side = size as i32;
+        if image.add_bitmap(
+            scale,
+            side,
+            side,
+            ColorType::RGBA_8888,
+            AlphaType::POSTMULTIPLIED,
+            Some(&pixels),
+        ) == 0
+        {
+            return None;
+        }
+    }
+    Some(image)
 }
 
-/// Covers the page corners with overlay strips in the window colour (see `corners`).
-/// Each strip is its own overlay: CEF overlays cannot be partly transparent, and a
-/// panel's children do not keep manually set bounds.
+/// Shows `corner`'s image in the current window colour in every state of `button`, so
+/// hovering or pressing the mask does not change it.
+fn paint_corner(button: &LabelButton, corner: Corner) {
+    let Some(mut image) = corner_image(corner) else {
+        eprintln!("warning: cannot build a page corner image; the corner stays as it was");
+        return;
+    };
+    for state in [
+        ButtonState::NORMAL,
+        ButtonState::HOVERED,
+        ButtonState::PRESSED,
+        ButtonState::DISABLED,
+    ] {
+        button.set_image(state, Some(&mut image));
+    }
+}
+
+/// Covers each page corner with one overlay showing a corner image in the window colour
+/// (see `corners`). A label button is the only CEF view that shows an image. Its
+/// transparent part still takes the clicks on those few page pixels.
 fn add_corner_masks(window: &mut Window) -> Result<(), String> {
-    let rows = corners::mask_rows(PAGE_RADIUS);
     let mut masks = Vec::new();
     // One set per page: split view shows two.
     for (page, corner) in (0..2).flat_map(|page| {
@@ -684,53 +719,29 @@ fn add_corner_masks(window: &mut Window) -> Result<(), String> {
         ]
         .map(|corner| (page, corner))
     }) {
-        for (i, mask_row) in rows.iter().enumerate() {
-            // `rows` has PAGE_RADIUS entries, so the index fits in i32.
-            let row = i as i32;
-            let y = match corner {
-                Corner::TopLeft | Corner::TopRight => row,
-                Corner::BottomLeft | Corner::BottomRight => PAGE_RADIUS - 1 - row,
-            };
-            let left = matches!(corner, Corner::TopLeft | Corner::BottomLeft);
-            // The opaque strip from the outer edge, then the anti-aliasing pixel.
-            let pieces = [
-                (mask_row.solid, u8::MAX),
-                (i32::from(mask_row.edge_alpha > 0), mask_row.edge_alpha),
-            ];
-            let mut start = 0;
-            for (width, alpha) in pieces {
-                if width == 0 {
-                    continue;
-                }
-                let x = if left {
-                    start
-                } else {
-                    PAGE_RADIUS - start - width
-                };
-                start += width;
-                let mut delegate = ColorPanelDelegate::new(alpha);
-                let strip =
-                    panel_create(Some(&mut delegate)).ok_or("cannot create a corner mask")?;
-                let mut strip_view = View::from(&strip);
-                strip_view.set_background_color(corners::with_alpha(background(), alpha));
-                let overlay = window
-                    .add_overlay_view(Some(&mut strip_view), DockingMode::CUSTOM, 0)
-                    .ok_or("cannot add a corner overlay")?;
-                let offset = Rect {
-                    x,
-                    y,
-                    width,
-                    height: 1,
-                };
-                masks.push(CornerMask {
-                    page,
-                    corner,
-                    offset,
-                    overlay,
-                    alpha,
-                });
-            }
-        }
+        let mut delegate = CornerButtonDelegate::new(corner);
+        let button =
+            label_button_create(Some(&mut delegate), None).ok_or("cannot create a corner mask")?;
+        let side = Size {
+            width: PAGE_RADIUS,
+            height: PAGE_RADIUS,
+        };
+        button.set_minimum_size(Some(&side));
+        button.set_maximum_size(Some(&side));
+        button.set_ink_drop_enabled(0);
+        let mut view = View::from(&button);
+        // No border: the image must fill the overlay exactly.
+        view.set_insets(Some(&Insets::default()));
+        view.set_focusable(0);
+        paint_corner(&button, corner);
+        let overlay = window
+            .add_overlay_view(Some(&mut view), DockingMode::CUSTOM, 0)
+            .ok_or("cannot add a corner overlay")?;
+        masks.push(CornerMask {
+            page,
+            corner,
+            overlay,
+        });
     }
     let content = with_shell(|s| {
         s.corner_masks = masks;
@@ -778,9 +789,10 @@ fn place_corner_masks() {
             Corner::BottomRight => (right, bottom),
         };
         mask.overlay.set_bounds(Some(&Rect {
-            x: x + mask.offset.x,
-            y: y + mask.offset.y,
-            ..mask.offset
+            x,
+            y,
+            width: PAGE_RADIUS,
+            height: PAGE_RADIUS,
         }));
         mask.overlay.set_visible(1);
     }
@@ -1978,8 +1990,9 @@ fn run(command: Command) {
                 View::from(&content).set_background_color(background());
             }
             for mask in masks {
-                if let Some(view) = mask.overlay.contents_view() {
-                    view.set_background_color(corners::with_alpha(background(), mask.alpha));
+                let button = mask.overlay.contents_view().and_then(|v| v.as_button());
+                if let Some(button) = button.and_then(|b| b.as_label_button()) {
+                    paint_corner(&button, mask.corner);
                 }
             }
             push_state();
@@ -2433,23 +2446,22 @@ wrap_panel_delegate! {
     impl PanelDelegate {}
 }
 
-// A panel painted in the window background at a fixed opacity, kept across CEF theme
-// changes.
-wrap_panel_delegate! {
-    struct ColorPanelDelegate {
-        alpha: u8,
+// A page corner mask; its image is redrawn in the window colour on CEF theme changes.
+wrap_button_delegate! {
+    struct CornerButtonDelegate {
+        corner: Corner,
     }
 
     impl ViewDelegate {
         // See `MainWindowDelegate::on_theme_changed`.
         fn on_theme_changed(&self, view: Option<&mut View>) {
-            if let Some(view) = view {
-                view.set_background_color(corners::with_alpha(background(), self.alpha));
+            if let Some(button) = view.and_then(|v| v.as_button()).and_then(|b| b.as_label_button()) {
+                paint_corner(&button, self.corner);
             }
         }
     }
 
-    impl PanelDelegate {}
+    impl ButtonDelegate {}
 }
 
 wrap_browser_view_delegate! {

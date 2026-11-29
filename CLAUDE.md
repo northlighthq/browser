@@ -38,7 +38,7 @@ crates/app/           binary `browser` (package `app`)
   src/tabs.rs         tab order and selection (pure, tested)
   src/omnibox.rs      address-bar input to URL (pure, tested)
   src/error_page.rs   browser pages: error and new tab (pure, tested)
-  src/corners.rs      rounded page corners drawn by native overlays (pure rows, tested)
+  src/corners.rs      rounded page corners: one overlay image each (pure pixels, tested)
   src/prompts.rs      words for permission requests; unknown ones are denied (pure, tested)
   src/zoom.rs         page zoom steps and CEF zoom levels (pure, tested)
   src/history.rs      session history and address-bar suggestions, memory only (pure, tested)
@@ -550,6 +550,14 @@ let a human decide (for example a separate `style:` commit).
   renderer. Never assume one tab equals one process.
 - **Wayland:** embedding a CEF browser as a child of a foreign native window is unsupported
   on Wayland; keep CEF-created top-level windows.
+- **Overlay views are hit-tested on every pointer motion:** for each motion event,
+  Chromium walks the window's view tree once per overlay (`add_overlay_view`) to find
+  the target, and on Wayland every motion event is dispatched (X11 coalesces them).
+  Corner masks made of one overlay per pixel row saturated the UI thread and delayed
+  input and frames by up to seconds. Keep overlays few; draw shapes as one image in a
+  label button (`corners.rs`). Do not keep views such as that button in `Shell`: a
+  reference dropped after CEF shut down destroys the view then, and Chromium's
+  accessibility code aborts (`AXPlatform::GetInstance`).
 - **Handler objects:** `wrap_*!` macros generate reference-counted CEF objects. Keep handler
   state small, and check CEF's documentation for the thread a callback runs on before
   sharing state between handlers.

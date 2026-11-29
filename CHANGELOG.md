@@ -143,6 +143,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Moving the pointer over the window made the whole browser lag, the sidebar and pages
+  alike, and on Wayland input and animations fell behind by up to seconds. The rounded
+  page corners were drawn with over a hundred tiny native views, each examined for every
+  pointer movement; each corner is now a single image.
 - A page using federated sign-in (FedCM) could crash the browser, because Alloy lacks
   the dialog it opens. FedCM is disabled.
 - Downloads were cancelled: the cef crate's default download handler refuses every
