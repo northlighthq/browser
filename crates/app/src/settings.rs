@@ -7,6 +7,7 @@
 
 use crate::omnibox::SearchEngine;
 use crate::spaces::SavedWorkspace;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -33,6 +34,36 @@ pub struct Settings {
     /// Names, icons and colours of the workspaces, but not their tabs (see
     /// `spaces::SavedWorkspace`). Validated by `spaces::Spaces::restore` when loaded.
     pub workspaces: Vec<SavedWorkspace>,
+    /// Where the address bar and the navigation buttons sit.
+    pub address_bar: AddressBar,
+    /// Which side of the window the sidebar is on.
+    pub sidebar_side: SidebarSide,
+    /// Choices `parse` dropped because the file held unknown values, as warnings for
+    /// `sanitized` to report; never written back.
+    #[serde(skip)]
+    pub rejected: Vec<String>,
+}
+
+/// Where the address bar and the navigation buttons sit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum AddressBar {
+    /// At the top of the sidebar, above the tabs.
+    #[default]
+    Sidebar,
+    /// In a bar above the pages.
+    Top,
+}
+
+/// Which side of the window the sidebar is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum SidebarSide {
+    #[default]
+    Left,
+    Right,
 }
 
 impl Default for Settings {
@@ -46,6 +77,9 @@ impl Default for Settings {
             download_dir: None,
             memory_budget_mb: None,
             workspaces: Vec::new(),
+            address_bar: AddressBar::default(),
+            sidebar_side: SidebarSide::default(),
+            rejected: Vec::new(),
         }
     }
 }
@@ -57,7 +91,7 @@ impl Settings {
     /// Drops values that cannot be used, with a warning for each: the file is in the
     /// profile, which other programs can write.
     pub fn sanitized(mut self) -> (Self, Vec<String>) {
-        let mut warnings = Vec::new();
+        let mut warnings = std::mem::take(&mut self.rejected);
         if let Some(dir) = &self.download_dir
             && !dir.is_absolute()
         {
@@ -85,9 +119,43 @@ pub fn path(root: &Path) -> PathBuf {
 }
 
 /// Parses stored preferences. Fields missing from the file take their defaults; unknown
-/// fields or malformed JSON are errors.
+/// fields, values of the wrong type or malformed JSON are errors. An unknown value of a
+/// layout choice drops only that choice, recorded in `Settings::rejected`: a layout
+/// written by a newer version must not cost the user the rest of the file.
 pub fn parse(text: &str) -> Result<Settings, String> {
-    serde_json::from_str(text).map_err(|e| format!("invalid settings: {e}"))
+    let invalid = |e: serde_json::Error| format!("invalid settings: {e}");
+    let mut value: serde_json::Value = serde_json::from_str(text).map_err(invalid)?;
+    let mut rejected = Vec::new();
+    if let Some(fields) = value.as_object_mut() {
+        drop_unknown::<AddressBar>(fields, "address_bar", "address bar position", &mut rejected);
+        drop_unknown::<SidebarSide>(fields, "sidebar_side", "sidebar side", &mut rejected);
+    }
+    let mut settings: Settings = if rejected.is_empty() {
+        // From the text, so errors keep their line and column.
+        serde_json::from_str(text)
+    } else {
+        serde_json::from_value(value)
+    }
+    .map_err(invalid)?;
+    settings.rejected = rejected;
+    Ok(settings)
+}
+
+/// Removes `key` from `fields` if it holds a string that is not a value of `T`, with a
+/// warning in `rejected`. Other types stay, so the typed parse reports them as errors.
+fn drop_unknown<T: DeserializeOwned>(
+    fields: &mut serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    what: &str,
+    rejected: &mut Vec<String>,
+) {
+    let Some(value) = fields.get(key) else { return };
+    if value.is_string() && serde_json::from_value::<T>(value.clone()).is_err() {
+        rejected.push(format!(
+            "ignoring the {what} {value}: it is not one of the known values"
+        ));
+        fields.remove(key);
+    }
 }
 
 /// Reads the preferences at `file`. A missing file means first run and yields the
@@ -183,10 +251,75 @@ mod tests {
             download_dir: Some(PathBuf::from("/home/u/dl")),
             memory_budget_mb: Some(2048),
             follow_system: true,
+            address_bar: AddressBar::Top,
+            sidebar_side: SidebarSide::Right,
+            rejected: Vec::new(),
         };
         save(&file, &saved).unwrap();
         assert_eq!(load(&file), Ok(saved));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn layout_defaults_to_the_address_bar_in_a_left_sidebar() {
+        let defaults = parse("{}").unwrap();
+        assert_eq!(defaults.address_bar, AddressBar::Sidebar);
+        assert_eq!(defaults.sidebar_side, SidebarSide::Left);
+        let chosen = parse(r#"{"address_bar":"top","sidebar_side":"right"}"#).unwrap();
+        assert_eq!(chosen.address_bar, AddressBar::Top);
+        assert_eq!(chosen.sidebar_side, SidebarSide::Right);
+        assert!(chosen.rejected.is_empty());
+    }
+
+    #[test]
+    fn unknown_layout_values_are_dropped_with_a_warning_and_the_rest_is_kept() {
+        let text = r#"{"light":true,"compact":true,"address_bar":"bottom","sidebar_side":"Right"}"#;
+        let (clean, warnings) = parse(text).unwrap().sanitized();
+        assert_eq!(clean.address_bar, AddressBar::Sidebar);
+        // Values are matched exactly: "Right" is not "right".
+        assert_eq!(clean.sidebar_side, SidebarSide::Left);
+        assert!(clean.light && clean.compact, "other fields lost: {clean:?}");
+        assert!(clean.rejected.is_empty());
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(warnings[0].contains("\"bottom\""), "{warnings:?}");
+        assert!(warnings[1].contains("\"Right\""), "{warnings:?}");
+        // One bad choice leaves the other one alone.
+        let (one, warnings) = parse(r#"{"address_bar":"top","sidebar_side":"middle"}"#)
+            .unwrap()
+            .sanitized();
+        assert_eq!(one.address_bar, AddressBar::Top);
+        assert_eq!(one.sidebar_side, SidebarSide::Left);
+        assert_eq!(warnings.len(), 1);
+    }
+
+    #[test]
+    fn layout_values_of_the_wrong_type_are_errors() {
+        for text in [
+            r#"{"address_bar":1}"#,
+            r#"{"address_bar":null}"#,
+            r#"{"address_bar":{"top":true}}"#,
+            r#"{"sidebar_side":["left"]}"#,
+            r#"{"sidebar_side":true}"#,
+        ] {
+            assert!(parse(text).is_err(), "accepted {text}");
+        }
+    }
+
+    #[test]
+    fn dropped_layout_values_do_not_hide_other_errors() {
+        assert!(parse(r#"{"address_bar":"bottom","light":"yes"}"#).is_err());
+        assert!(parse(r#"{"address_bar":"bottom","history":[]}"#).is_err());
+    }
+
+    #[test]
+    fn rejected_values_are_never_saved() {
+        let settings = parse(r#"{"address_bar":"bottom"}"#).unwrap();
+        let json = serde_json::to_string(&settings).unwrap();
+        assert!(
+            !json.contains("rejected") && !json.contains("bottom"),
+            "{json}"
+        );
+        assert!(json.contains(r#""address_bar":"sidebar""#), "{json}");
     }
 
     #[test]

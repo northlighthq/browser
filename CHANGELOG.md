@@ -94,6 +94,13 @@ All notable changes to this project are documented in this file. The format is b
   differently (each page keeps at least a fifth), double-click it to go back to
   halves. Both pages now have rounded corners on every side.
 
+- Layout settings (Settings, Appearance): the address bar and the navigation buttons
+  can sit in a bar above the page instead of the sidebar, and the sidebar can be on the
+  right. A preview shows the chosen layout, changes apply at once and are kept in
+  `settings.json`; an unknown layout value there is ignored with a warning and the
+  other settings are kept. The top bar uses no extra process. While it lists
+  address-bar suggestions it grows, moving the page down until the search ends.
+
 ### Changed
 
 - The browser UI is a sidebar on the left (navigation, address bar, tabs, downloads)

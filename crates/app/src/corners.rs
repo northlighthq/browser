@@ -19,6 +19,28 @@ pub enum Corner {
     BottomRight,
 }
 
+/// A page's place in the window, in DIP.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Area {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// Top-left point of the mask of `size` that rounds `corner` of `page`: the mask lies
+/// inside the page, flush with both edges that meet at the corner.
+pub fn mask_origin(corner: Corner, page: Area, size: i32) -> (i32, i32) {
+    let right = page.x + page.width - size;
+    let bottom = page.y + page.height - size;
+    match corner {
+        Corner::TopLeft => (page.x, page.y),
+        Corner::TopRight => (right, page.y),
+        Corner::BottomLeft => (page.x, bottom),
+        Corner::BottomRight => (right, bottom),
+    }
+}
+
 /// Samples per pixel edge when measuring how much of a pixel lies outside the curve.
 const SAMPLES: usize = 4;
 
@@ -70,6 +92,31 @@ mod tests {
 
     fn alphas(pixels: &[u8]) -> Vec<u8> {
         pixels.chunks(4).map(|p| p[3]).collect()
+    }
+
+    #[test]
+    fn masks_sit_flush_in_the_corners_of_the_page() {
+        // A page below a 48 DIP top bar, right of a 248 DIP sidebar: x 248, y 48,
+        // 1024 x 744, so its right edge is at 1272 and its bottom edge at 792.
+        let page = Area {
+            x: 248,
+            y: 48,
+            width: 1024,
+            height: 744,
+        };
+        assert_eq!(mask_origin(Corner::TopLeft, page, 10), (248, 48));
+        assert_eq!(mask_origin(Corner::TopRight, page, 10), (1262, 48));
+        assert_eq!(mask_origin(Corner::BottomLeft, page, 10), (248, 782));
+        assert_eq!(mask_origin(Corner::BottomRight, page, 10), (1262, 782));
+        // With the sidebar on the right the page starts at the window's margin.
+        let page = Area {
+            x: 8,
+            y: 8,
+            width: 1016,
+            height: 784,
+        };
+        assert_eq!(mask_origin(Corner::TopLeft, page, 10), (8, 8));
+        assert_eq!(mask_origin(Corner::BottomRight, page, 10), (1014, 782));
     }
 
     #[test]

@@ -30,6 +30,7 @@ import { SpacesList, Switcher, COLOR_NAMES } from "./spaces";
 import { closeTab, setTabMenu, setUi, tabMenu, ui } from "./store";
 import "./styles.css";
 import { captureRows, groupMenu, NewTabRow, PinnedGrid, setGroupMenu, shownTabs, TabRows } from "./tablist";
+import { mountTopBar, TOP_BAR_HEIGHT, topBarShown } from "./topbar";
 import { ClockWidget, MediaWidget, SessionWidget } from "./widgets";
 
 declare global {
@@ -501,6 +502,83 @@ function PromptSheet(props: { prompt: UiPrompt }) {
   );
 }
 
+/** Back, forward, reload or stop, and home: in the sidebar or the top bar. */
+function Nav() {
+  return (
+    <nav class="nav">
+      <button class="icon" title="Back (Alt+Left)" aria-label="Back" disabled={!ui.canGoBack} onClick={() => send({ cmd: "back" })}>
+        <BackIcon />
+      </button>
+      <button class="icon" title="Forward (Alt+Right)" aria-label="Forward" disabled={!ui.canGoForward} onClick={() => send({ cmd: "forward" })}>
+        <ForwardIcon />
+      </button>
+      <button
+        class="icon"
+        title={ui.loading ? "Stop" : "Reload (Ctrl+R)"}
+        aria-label={ui.loading ? "Stop" : "Reload"}
+        onClick={() => send({ cmd: ui.loading ? "stop" : "reload" })}
+      >
+        <Show when={ui.loading} fallback={<ReloadIcon />}>
+          <CloseIcon size={13} />
+        </Show>
+      </button>
+      <button class="icon" title="Home" aria-label="Home" onClick={() => send({ cmd: "home" })}>
+        <HomeIcon />
+      </button>
+    </nav>
+  );
+}
+
+/**
+ * The top bar's contents. The browser hides the bar while the settings are open, so
+ * they mount when it shows and enter with their animation then.
+ */
+function TopBar(props: { doc: Document }) {
+  createEffect(() => props.doc.body.classList.toggle("light", ui.light));
+  createEffect(() => props.doc.body.classList.toggle("right", ui.settings.sidebarSide === "right"));
+  return (
+    <Show when={topBarShown() && !ui.settingsOpen}>
+      <TopBarRow />
+    </Show>
+  );
+}
+
+function TopBarRow() {
+  let row!: HTMLDivElement;
+  // The bar cannot draw over the page, so it grows to show the suggestions, and keeps
+  // its largest height while the address bar has the focus: the page then moves once
+  // per search, not on every keystroke.
+  let requested = TOP_BAR_HEIGHT;
+  let focused = false;
+  const fit = () => {
+    const natural = Math.max(TOP_BAR_HEIGHT, Math.ceil(row.getBoundingClientRect().height));
+    const height = focused ? Math.max(requested, natural) : natural;
+    if (height === requested) return;
+    requested = height;
+    send({ cmd: "set_top_bar_height", height });
+  };
+  const resize = new ResizeObserver(fit);
+  onMount(() => resize.observe(row));
+  onCleanup(() => {
+    resize.disconnect();
+    if (requested !== TOP_BAR_HEIGHT) send({ cmd: "set_top_bar_height", height: TOP_BAR_HEIGHT });
+  });
+  return (
+    <div
+      ref={row}
+      class="topbar-row"
+      onFocusIn={() => (focused = true)}
+      onFocusOut={() => {
+        focused = false;
+        queueMicrotask(fit);
+      }}
+    >
+      <Nav />
+      <Omnibox />
+    </div>
+  );
+}
+
 function Sidebar() {
   const downloads = createSheet();
   let panel: HTMLElement | undefined;
@@ -511,8 +589,8 @@ function Sidebar() {
   createEffect(() => document.body.classList.toggle("compact", ui.compact));
   createEffect(() => document.body.classList.toggle("light", ui.light));
   // The compact sidebar is too narrow for the address bar, the find bar, sheets and
-  // prompts: anything that needs them widens it first.
-  createEffect(on(focusAddress, () => ui.compact && setCompact(false), { defer: true }));
+  // prompts: anything that needs them widens it first (the top bar has its own room).
+  createEffect(on(focusAddress, () => ui.compact && !topBarShown() && setCompact(false), { defer: true }));
   createEffect(() => {
     if (ui.compact && (findOpen() || ui.prompt)) setCompact(false);
   });
@@ -582,31 +660,13 @@ function Sidebar() {
         <SessionWidget tabs={ui.tabs} />
         <MediaWidget tabs={ui.tabs} active={ui.active} />
       </div>
-      <nav class="nav">
-        <button class="icon" title="Back (Alt+Left)" aria-label="Back" disabled={!ui.canGoBack} onClick={() => send({ cmd: "back" })}>
-          <BackIcon />
+      <Show when={!topBarShown()}>
+        <Nav />
+        <Omnibox />
+        <button class="icon compact-only" title="Search or type a URL (Ctrl+L)" aria-label="Search or type a URL" onClick={() => setFocusAddress((n) => n + 1)}>
+          <SearchIcon />
         </button>
-        <button class="icon" title="Forward (Alt+Right)" aria-label="Forward" disabled={!ui.canGoForward} onClick={() => send({ cmd: "forward" })}>
-          <ForwardIcon />
-        </button>
-        <button
-          class="icon"
-          title={ui.loading ? "Stop" : "Reload (Ctrl+R)"}
-          aria-label={ui.loading ? "Stop" : "Reload"}
-          onClick={() => send({ cmd: ui.loading ? "stop" : "reload" })}
-        >
-          <Show when={ui.loading} fallback={<ReloadIcon />}>
-            <CloseIcon size={13} />
-          </Show>
-        </button>
-        <button class="icon" title="Home" aria-label="Home" onClick={() => send({ cmd: "home" })}>
-          <HomeIcon />
-        </button>
-      </nav>
-      <Omnibox />
-      <button class="icon compact-only" title="Search or type a URL (Ctrl+L)" aria-label="Search or type a URL" onClick={() => setFocusAddress((n) => n + 1)}>
-        <SearchIcon />
-      </button>
+      </Show>
       <Show when={findOpen()}>
         <FindBar />
       </Show>
@@ -737,6 +797,12 @@ createRoot(() =>
   }),
 );
 
+// Layout classes for the styles; set here, as the settings follow the sidebar's side too.
+createRoot(() => {
+  createEffect(() => document.body.classList.toggle("right", ui.settings.sidebarSide === "right"));
+  createEffect(() => document.body.classList.toggle("top-bar", topBarShown()));
+});
+
 render(
   () => (
     <Show when={ui.settingsOpen} fallback={<Sidebar />}>
@@ -745,3 +811,5 @@ render(
   ),
   document.body,
 );
+
+mountTopBar((doc) => <TopBar doc={doc} />);
