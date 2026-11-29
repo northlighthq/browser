@@ -437,8 +437,9 @@ let a human decide (for example a separate `style:` commit).
   `Memory.forciblyPurgeJavaScriptMemory` destroys the page's JavaScript context;
   `--process-per-site` keeps discarded tabs' memory in the shared renderer;
   `MemoryPurgeOnFreeze`, `--enable-low-end-device-mode`, `--js-flags=--optimize-for-size`,
-  `--disable-quic`, `--force-gpu-mem-available-mb` and a GC before freezing made no
-  measurable difference. `--disable-component-extensions-with-background-pages` does not
+  `--disable-quic`, `--force-gpu-mem-available-mb`, Skia cache limits and a GC before
+  freezing made no measurable difference. KSM (`PR_SET_MEMORY_MERGE`) is excluded for
+  security: page deduplication across renderers enables cross-site timing side channels. `--disable-component-extensions-with-background-pages` does not
   stop CEF's component extension service worker; `--disable-extensions` does.
 - **Link order:** libcef replaces `close()` and looks up libc's with
   `dlsym(RTLD_NEXT)`, so `libcef.so` must precede `libc.so.6` in the binary's `NEEDED`

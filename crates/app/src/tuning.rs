@@ -6,8 +6,11 @@
 //! Measured and rejected: `--process-per-site` halves memory while every tab is alive,
 //! but a renderer shared by same-site tabs keeps the memory of discarded tabs for as
 //! long as one of them stays open, which defeats the tab governor.
-//! `--enable-low-end-device-mode`, `--js-flags=--optimize-for-size` and the
-//! `MemoryPurgeOnFreeze` feature made no measurable difference.
+//! `--enable-low-end-device-mode`, `--js-flags=--optimize-for-size`, Skia cache limits
+//! (`--skia-font-cache-limit-mb`, `--skia-resource-cache-limit-mb`) and the
+//! `MemoryPurgeOnFreeze` feature made no measurable difference. Kernel samepage merging
+//! was not tried: merging pages across renderers enables timing side channels between
+//! sites.
 
 /// Switches added to the browser process command line.
 pub const SWITCHES: &[&str] = &[
