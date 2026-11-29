@@ -1,0 +1,31 @@
+{
+  "label": "os-terminal",
+  "date": "2026-11-29",
+  "tabs": "the five pages of tools/bench/tabsets/mixed-5.txt, twice (10 tabs)",
+  "budgetMiB": 400,
+  "waitSec": 45,
+  "launch": "directly from a shell whose cgroup (a session scope) holds 24 other processes",
+  "swapsBefore": "/dev/zram0 15919100 KiB, 10369080 KiB used",
+  "runs": [
+    {
+      "variant": "baseline (602a89d)",
+      "renderersCgroup": "the shell's session scope (shared)",
+      "browserProcessCgroup": "app-org.chromium.Chromium-<pid>.scope",
+      "pssAnonTotalMiB": 776,
+      "swapPssTotalMiB": 0,
+      "rendererSwapPssMiB": 0,
+      "tabs": { "total": 10, "sleeping": 9, "livePageTargets": 1 },
+      "stderr": ["warning: memory compression failed: no cgroup contains only browser processes"]
+    },
+    {
+      "variant": "browser-owned scope, renderer-only compression",
+      "renderersCgroup": "app-org.chromium.Chromium-<pid>.scope/renderers/<pid>",
+      "browserProcessCgroup": "app-org.chromium.Chromium-<pid>.scope/browser",
+      "pssAnonTotalMiB": 600,
+      "swapPssTotalMiB": 104,
+      "rendererSwapPssMiB": 104,
+      "tabs": { "total": 10, "sleeping": 9, "livePageTargets": 1 },
+      "stderr": []
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "label": "os-memthread-cpu",
+  "date": "2026-11-29",
+  "tabset": "tools/bench/tabsets/mixed-5.txt",
+  "budgetMiB": 4096,
+  "settleSec": 30,
+  "windowSec": 60,
+  "clockTicksPerSec": 100,
+  "processesOnSystem": "662-702",
+  "note": "CPU ticks used by the browser's memory thread and by all browser processes during a 60 s window. Debug builds. 'baseline' is commit 602a89d; 'scope' adds the browser-owned scope (processes listed from cgroup.procs); 'scope+skip' also skips smaps_rollup walks while the scope's cgroup counters are unchanged.",
+  "runs": [
+    { "variant": "baseline", "pair": 1, "memoryThreadTicks": 190, "allProcessTicks": 747 },
+    { "variant": "scope", "pair": 1, "memoryThreadTicks": 138, "allProcessTicks": 603 },
+    { "variant": "baseline", "pair": 2, "memoryThreadTicks": 192, "allProcessTicks": 683 },
+    { "variant": "scope", "pair": 2, "memoryThreadTicks": 151, "allProcessTicks": 722 },
+    { "variant": "baseline", "pair": 3, "memoryThreadTicks": 218, "allProcessTicks": 1195 },
+    { "variant": "scope+skip", "pair": 3, "memoryThreadTicks": 54, "allProcessTicks": 566 },
+    { "variant": "baseline", "pair": 4, "memoryThreadTicks": 176, "allProcessTicks": 820 },
+    { "variant": "scope+skip", "pair": 4, "memoryThreadTicks": 51, "allProcessTicks": 668 }
+  ],
+  "memoryThreadSplit": { "variant": "scope", "windowSec": 30, "userTicks": 1, "systemTicks": 77 }
+}

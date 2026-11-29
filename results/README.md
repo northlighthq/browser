@@ -19,15 +19,16 @@ benchmarks, see below). Runs are never edited; a bad run is replaced by a new on
 
 | Field | Meaning |
 |---|---|
-| `cgroup.memoryCurrent` | Sum of `memory.current` over every cgroup holding a browser process. Chromium moves its browser process into its own `app-org.chromium.Chromium-*.scope`, so there can be two. Includes page cache of the CEF binaries (`file`), which is shared and reclaimable. |
+| `cgroup.memoryCurrent` | Sum of `memory.current` over every cgroup holding a browser process. Chromium moves its browser process into its own `app-org.chromium.Chromium-*.scope`, so there can be two; from the `os-*` runs on, the browser creates that scope itself with one cgroup per renderer, and the figure sums those leaf cgroups. Includes page cache of the CEF binaries (`file`), which is shared and reclaimable. |
 | `cgroup.anon` / `file` / `kernel` | Split from `memory.stat`. `anon` is the memory the browser actually owns. |
+| `cgroup.refaultAnon` / `pswpin` | `workingset_refault_anon` and `pswpin` from `memory.stat`, summed over the cgroups: anonymous pages read back from swap since the cgroups were created, the cost of having compressed memory that was still in use. Recorded from the `os-*` runs on. |
 | `pssTotal` | Sum of PSS over all browser processes; shared pages are divided between the processes that map them. |
 | `governedTotal` | Sum of `Pss_Anon + Pss_Shmem` over all browser processes: the browser's own memory without clean file cache. This is the figure the tab governor keeps under its budget. |
 | `honestTotal` | `governedTotal + swapPssTotal / zramRatio`: memory the browser occupies including the compressed size of what it swapped to zram. Same formula as the governor. |
 | `systemDelta` | `MemTotal - MemAvailable` at measurement minus the same value before launch. Noisy: it includes every other program on the machine. |
 | `byKind` | PSS and process count per process type. Renderers forked from the zygote keep the zygote's command line and are classified by their parent. |
 | `idleCpuPercent` | CPU time used by all browser processes during the idle window, as a percentage of one core. |
-| `environment` | Kernel, CPU, RAM, swap devices, zswap and MGLRU state, commit. |
+| `environment` | Kernel, CPU, RAM, swap devices before (`swapsBefore`, from the `os-*` runs on) and after the run, zswap and MGLRU state, commit. |
 
 ## Notes
 
@@ -200,3 +201,30 @@ discarded tabs, so `--process-per-site` is not used.
 
 Runs before `v3` measured total PSS for the budget, and early runs (`governor-mixed`,
 `e9`, `e10`) used a governor without discard cooldown; they are kept for the record.
+
+### Browser-owned scope and per-renderer cgroups (preliminary)
+
+From the `os-*` runs on, the browser runs in its own delegated systemd scope with one
+cgroup per renderer and compresses only renderers of background tabs (see
+`docs/adr/0001-own-systemd-scope-and-renderer-cgroups.md`). Pairs run back to back
+against the build of `602a89d`, one run each, on a machine shared with other workloads;
+each run directory has a README with the details.
+
+| Pair | Variant (first / second value) | Honest total | Refaults (pages) | Idle CPU | Live tabs of 20 |
+|---|---|---|---|---|---|
+| `os-a` | baseline / scope (zram full, nothing compressed) | 808 / 832 | n/a | 4.2 % / 4.5 % | 3 / 3 |
+| `os-b` | baseline / renderer-only | 922 / 931 | 44459 / 21472 | 6.3 % / 2.0 % | 8 / 4 |
+| `os-c` | baseline / renderers then browser cgroup (not kept) | 858 / 879 | 34086 / 17120 | 3.3 % / 2.5 % | 4 / 4 |
+| `os-d` | baseline / renderer-only | 926 / 968 | 74935 / 20468 | 3.2 % / 1.7 % | 4 / 4 |
+
+Compressing only renderers of background tabs read a half to a quarter as many pages
+back from swap and used less idle CPU in every pair. Live tabs were equal in `os-d` and
+halved in `os-b`, whose baseline gained 2.2 GB of free zram while it ran; more pairs are
+needed before claiming anything about live tabs. In `os-d`, all 287 MiB of `SwapPss`
+of the new build was in renderers; the baseline's 305 MiB was mostly in the browser,
+GPU and network processes (234 MiB), which explains its refaults. `os-terminal` shows
+that, started from a terminal, the baseline compressed nothing ("no cgroup contains only
+browser processes") while the new build compressed a background renderer (104 MiB).
+`os-memthread-cpu` measured the memory
+thread at 2.9-3.6 % of a core before and 0.85-0.9 % after, almost all of it kernel time
+spent walking page tables for `smaps_rollup`.
