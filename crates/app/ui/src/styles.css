@@ -2255,3 +2255,79 @@ label.setting:hover {
   transform: translate(var(--x), var(--y));
   animation: none;
 }
+
+/* Private tabs and groups. A private tab's glyph sits where the close button is and
+   cross-fades into the cross while the tab is hovered, with the browser's spring. */
+
+.tab .icon.private-close {
+  display: grid;
+  place-items: center;
+  opacity: 1;
+}
+
+.private-close .glyph {
+  display: flex;
+  grid-area: 1 / 1;
+  transition:
+    opacity var(--fast) ease,
+    transform 180ms var(--spring);
+}
+
+.private-close .cross {
+  opacity: 0;
+  transform: scale(0.6) rotate(-45deg);
+}
+
+.tab:hover .private-close .incognito,
+.private-close:focus-visible .incognito {
+  opacity: 0;
+  transform: scale(0.6);
+}
+
+.tab:hover .private-close .cross,
+.private-close:focus-visible .cross {
+  opacity: 1;
+  transform: none;
+}
+
+/* The compact sidebar hides the close button: the glyph marks the favicon instead. */
+.private-badge {
+  display: none;
+}
+
+body.compact .tab.private .private-badge {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  display: flex;
+  padding: 1px;
+  border-radius: 4px;
+  background: var(--ground);
+  color: var(--text-2);
+}
+
+.group-glyph {
+  display: flex;
+  flex: none;
+  color: var(--tint);
+}
+
+.new-tab-row {
+  position: relative;
+  flex: none;
+}
+
+.new-tab-row .new-private {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  color: var(--text-4);
+}
+
+.new-tab-row:hover .new-private {
+  color: var(--text-2);
+}
+
+body.compact .new-tab-row .new-private {
+  display: none;
+}

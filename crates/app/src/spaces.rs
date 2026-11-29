@@ -6,6 +6,7 @@
 //! file and therefore external input. Groups are not kept between sessions: they only
 //! exist through their tabs, and tabs are browsing data (see ADR 0003).
 
+use crate::session::{self, PrivateId, Session};
 use crate::tabs::{self, TabId};
 use serde::{Deserialize, Serialize};
 
@@ -86,6 +87,8 @@ pub struct Group {
     pub name: String,
     pub color: Color,
     pub collapsed: bool,
+    /// The private session all the group's tabs share; `None` for an ordinary group.
+    pub private: Option<PrivateId>,
 }
 
 /// A workspace as kept between sessions: no id (ids last one session) and no tabs.
@@ -277,8 +280,13 @@ impl Spaces {
     }
 
     /// Adds an empty group to `workspace`, with the first colour no other group of that
-    /// workspace uses. The caller puts a tab in it.
-    pub fn add_group(&mut self, workspace: WorkspaceId) -> Result<GroupId, String> {
+    /// workspace uses; `private` is the private session its tabs will share. The caller
+    /// puts a tab in it.
+    pub fn add_group(
+        &mut self,
+        workspace: WorkspaceId,
+        private: Option<PrivateId>,
+    ) -> Result<GroupId, String> {
         if !self.has_workspace(workspace) {
             return Err(format!("no workspace {workspace}"));
         }
@@ -299,9 +307,15 @@ impl Spaces {
         self.groups.push(Group {
             id,
             workspace,
-            name: "Group".to_string(),
+            name: if private.is_some() {
+                "Private"
+            } else {
+                "Group"
+            }
+            .to_string(),
             color,
             collapsed: false,
+            private,
         });
         Ok(id)
     }
@@ -336,13 +350,15 @@ impl Spaces {
         self.groups.retain(|g| in_use(g.id));
     }
 
-    /// Whether a tab may be placed in `group` of `workspace`: the group exists and belongs
-    /// to that workspace, and the tab is not pinned (pinned tabs are listed apart).
+    /// Whether a tab of `session` may be placed in `group` of `workspace`: the group exists
+    /// and belongs to that workspace, the tab is not pinned (pinned tabs are listed apart)
+    /// and its session may join the group (see `session::may_join`).
     pub fn check_placement(
         &self,
         workspace: WorkspaceId,
         group: Option<GroupId>,
         pinned: bool,
+        session: Session,
     ) -> Result<(), String> {
         if !self.has_workspace(workspace) {
             return Err(format!("no workspace {workspace}"));
@@ -354,7 +370,7 @@ impl Spaces {
             return Err("pinned tabs cannot be in a group".to_string());
         }
         match self.group(group) {
-            Some(g) if g.workspace == workspace => Ok(()),
+            Some(g) if g.workspace == workspace => session::may_join(session, g.private),
             Some(_) => Err(format!("group {group} belongs to another workspace")),
             None => Err(format!("no group {group}")),
         }
@@ -468,7 +484,7 @@ mod tests {
         let main = spaces.first();
         assert!(spaces.remove_workspace(main).is_err());
         let other = spaces.add_workspace().unwrap();
-        let group = spaces.add_group(other).unwrap();
+        let group = spaces.add_group(other, None).unwrap();
         spaces.remove_workspace(other).unwrap();
         assert!(spaces.group(group).is_none());
         assert!(spaces.remove_workspace(other).is_err());
@@ -496,8 +512,8 @@ mod tests {
     fn groups_get_distinct_colors_and_clean_names() {
         let mut spaces = Spaces::default();
         let w = spaces.first();
-        let g1 = spaces.add_group(w).unwrap();
-        let g2 = spaces.add_group(w).unwrap();
+        let g1 = spaces.add_group(w, None).unwrap();
+        let g2 = spaces.add_group(w, None).unwrap();
         assert_ne!(
             spaces.group(g1).unwrap().color,
             spaces.group(g2).unwrap().color
@@ -507,15 +523,15 @@ mod tests {
         assert!(spaces.rename_group(g1, "\n").is_err());
         spaces.collapse_group(g1, true).unwrap();
         assert!(spaces.group(g1).unwrap().collapsed);
-        assert!(spaces.add_group(99).is_err());
+        assert!(spaces.add_group(99, None).is_err());
     }
 
     #[test]
     fn empty_groups_are_pruned() {
         let mut spaces = Spaces::default();
         let w = spaces.first();
-        let kept = spaces.add_group(w).unwrap();
-        let empty = spaces.add_group(w).unwrap();
+        let kept = spaces.add_group(w, None).unwrap();
+        let empty = spaces.add_group(w, None).unwrap();
         spaces.prune_groups(|g| g == kept);
         assert!(spaces.group(kept).is_some());
         assert!(spaces.group(empty).is_none());
@@ -523,19 +539,53 @@ mod tests {
 
     #[test]
     fn placement_rules() {
+        let normal = Session::Default;
         let mut spaces = Spaces::default();
         let a = spaces.first();
         let b = spaces.add_workspace().unwrap();
-        let ga = spaces.add_group(a).unwrap();
-        assert!(spaces.check_placement(a, None, true).is_ok());
-        assert!(spaces.check_placement(a, Some(ga), false).is_ok());
-        assert!(spaces.check_placement(a, Some(ga), true).is_err(), "pinned");
+        let ga = spaces.add_group(a, None).unwrap();
+        assert!(spaces.check_placement(a, None, true, normal).is_ok());
+        assert!(spaces.check_placement(a, Some(ga), false, normal).is_ok());
         assert!(
-            spaces.check_placement(b, Some(ga), false).is_err(),
+            spaces.check_placement(a, Some(ga), true, normal).is_err(),
+            "pinned"
+        );
+        assert!(
+            spaces.check_placement(b, Some(ga), false, normal).is_err(),
             "other workspace"
         );
-        assert!(spaces.check_placement(a, Some(99), false).is_err());
-        assert!(spaces.check_placement(99, None, false).is_err());
+        assert!(spaces.check_placement(a, Some(99), false, normal).is_err());
+        assert!(spaces.check_placement(99, None, false, normal).is_err());
+    }
+
+    #[test]
+    fn private_groups_take_only_tabs_of_their_session() {
+        let mut spaces = Spaces::default();
+        let w = spaces.first();
+        let private = spaces.add_group(w, Some(7)).unwrap();
+        let ordinary = spaces.add_group(w, None).unwrap();
+        assert_eq!(spaces.group(private).unwrap().private, Some(7));
+        assert_eq!(spaces.group(private).unwrap().name, "Private");
+        let own = Session::Private { id: 7 };
+        let other = Session::Private { id: 8 };
+        assert!(spaces.check_placement(w, Some(private), false, own).is_ok());
+        assert!(
+            spaces
+                .check_placement(w, Some(private), false, other)
+                .is_err()
+        );
+        assert!(
+            spaces
+                .check_placement(w, Some(private), false, Session::Default)
+                .is_err()
+        );
+        assert!(
+            spaces
+                .check_placement(w, Some(ordinary), false, own)
+                .is_err()
+        );
+        // Out of any group, every session is fine.
+        assert!(spaces.check_placement(w, None, false, own).is_ok());
     }
 
     #[test]

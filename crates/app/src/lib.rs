@@ -20,6 +20,7 @@ mod profile;
 mod prompts;
 #[cfg(target_os = "linux")]
 mod scope;
+mod session;
 mod settings;
 mod shell;
 mod shield;

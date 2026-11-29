@@ -4,4 +4,8 @@ import type { Color } from "./Color";
 /**
  * Tabs of one workspace shown together under a header that can be collapsed.
  */
-export type Group = { id: number, workspace: number, name: string, color: Color, collapsed: boolean, };
+export type Group = { id: number, workspace: number, name: string, color: Color, collapsed: boolean, 
+/**
+ * The private session all the group's tabs share; `None` for an ordinary group.
+ */
+private: number | null, };

@@ -27,7 +27,7 @@ import {
 } from "./icons";
 import { SettingsView } from "./settings";
 import { SpacesList, Switcher, COLOR_NAMES } from "./spaces";
-import { closeTab, setTabMenu, setUi, tabMenu, ui } from "./store";
+import { closeTab, newTabMenu, setNewTabMenu, setTabMenu, setUi, tabMenu, ui } from "./store";
 import "./styles.css";
 import { captureRows, groupMenu, NewTabRow, PinnedGrid, setGroupMenu, shownTabs, TabRows } from "./tablist";
 import { ClockWidget, MediaWidget, SessionWidget } from "./widgets";
@@ -110,7 +110,7 @@ function TabMenu(props: { menu: { id: number; x: number; y: number } }) {
           </button>
           <Show when={!t().pinned}>
             <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "new_group", tab: t().id }))}>
-              Add to new group
+              {t().session.kind === "private" ? "Add to new private group" : "Add to new group"}
             </button>
           </Show>
           <Show when={t().group !== null}>
@@ -184,6 +184,9 @@ function GroupMenu(props: { menu: { id: number; x: number; y: number } }) {
           >
             {g().collapsed ? "Expand group" : "Collapse group"}
           </button>
+          <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "new_tab_in_group", group: g().id }))}>
+            {g().private !== null ? "New private tab in group" : "New tab in group"}
+          </button>
           <button
             class="menu-item"
             role="menuitem"
@@ -221,6 +224,29 @@ function GroupMenu(props: { menu: { id: number; x: number; y: number } }) {
         </div>
       )}
     </Show>
+  );
+}
+
+/** The new-tab row's menu: a tab, a private tab, or a private group. */
+function NewTabMenu(props: { menu: { x: number; y: number } }) {
+  let menu!: HTMLDivElement;
+  const run = (action: () => void) => {
+    action();
+    setNewTabMenu(null);
+  };
+  onMount(() => placeMenu(menu, props.menu.x, props.menu.y));
+  return (
+    <div ref={menu} class="menu" role="menu" aria-label="New tab" onKeyDown={(e) => e.key === "Escape" && setNewTabMenu(null)}>
+      <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "new_tab" }))}>
+        New tab
+      </button>
+      <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "new_private_tab" }))}>
+        New private tab
+      </button>
+      <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "new_private_group" }))}>
+        New private group
+      </button>
+    </div>
   );
 }
 
@@ -550,6 +576,7 @@ function Sidebar() {
     spaces.hide();
     setTabMenu(null);
     setGroupMenu(null);
+    setNewTabMenu(null);
   };
 
   // Close sheets and menus on any click outside them. Clicks on the page never reach
@@ -561,6 +588,7 @@ function Sidebar() {
     if (!target.closest(".menu")) {
       setTabMenu(null);
       setGroupMenu(null);
+      setNewTabMenu(null);
     }
   };
   const onKeyDown = (e: KeyboardEvent) => {
@@ -655,6 +683,9 @@ function Sidebar() {
       </Show>
       <Show when={groupMenu()} keyed>
         {(menu) => <GroupMenu menu={menu} />}
+      </Show>
+      <Show when={newTabMenu()} keyed>
+        {(menu) => <NewTabMenu menu={menu} />}
       </Show>
       <Show when={ui.split !== null}>
         <button class="chip" title="Show one page" onClick={() => send({ cmd: "close_split" })}>

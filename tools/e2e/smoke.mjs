@@ -13,6 +13,8 @@ import { basename, dirname, join, resolve } from "node:path";
 
 const binary = resolve(process.argv[2] ?? "target/debug/browser");
 const devtoolsPort = 9300 + Math.floor(Math.random() * 500);
+// Marks what only private tabs see; the profile is searched for it after exit.
+const privateToken = `private${Math.random().toString(16).slice(2, 12)}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------------------------------------------------------------- fixtures
@@ -28,6 +30,19 @@ const pages = {
       .then(() => { window.adState = "loaded"; }, () => { window.adState = "blocked"; });</script>`,
 };
 const server = createServer((req, res) => {
+  // Sessions: /set-cookie?k=v sets cookie k=v; /echo?tag shows the cookies it was sent
+  // in its title, so each tab's cookie jar can be read from the UI state.
+  const [path, query = ""] = req.url.split("?");
+  if (path === "/set-cookie") {
+    res.writeHead(200, { "content-type": "text/html", "set-cookie": `${query}; Path=/` });
+    res.end(`<!doctype html><title>set ${query}</title>`);
+    return;
+  }
+  if (path === "/echo") {
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    res.end(`<!doctype html><title>echo ${query}: ${req.headers.cookie ?? ""}</title>`);
+    return;
+  }
   if (req.url === "/report.txt") {
     res.writeHead(200, { "content-type": "text/plain", "content-disposition": 'attachment; filename="../report.txt"' });
     res.end("downloaded content");
@@ -747,10 +762,125 @@ try {
     });
   });
 
+  // Sessions. Cookie jars are read through /echo titles in the UI state, which works
+  // whatever DevTools lists for other request contexts.
+  const tabWith = (st, part) => st.tabs.find((t) => t.url.includes(part));
+  const echoed = (part) => waitFor(`echo ${part}`, async () => {
+    const title = tabWith(await uiState(), part)?.title;
+    return title?.startsWith("echo ") && title;
+  });
+  const activeTab = async () => { const s = await uiState(); return s.tabs.find((t) => t.id === s.active); };
+  const closeAndWait = async (id) => {
+    await command({ cmd: "close_tab", id });
+    await waitFor(`tab ${id} closed`, async () => !(await uiState()).tabs.some((t) => t.id === id));
+  };
+
+  await check("a private tab keeps its cookies from other tabs, and they end with its session", async () => {
+    await command({ cmd: "open_tab", url: `${origin}/set-cookie?normal=1` });
+    await waitFor("normal cookie", async () => tabWith(await uiState(), "set-cookie?normal=1")?.title === "set normal=1");
+    await command({ cmd: "new_private_tab" });
+    const priv = await waitFor("private tab active", async () => { const t = await activeTab(); return t?.session.kind === "private" && t; });
+    await command({ cmd: "navigate", input: `${origin}/set-cookie?secret=${privateToken}` });
+    await waitFor("private cookie", async () => (await activeTab())?.title === `set secret=${privateToken}`);
+    await command({ cmd: "navigate", input: `${origin}/echo?private` });
+    const inside = await echoed("echo?private");
+    if (inside !== `echo private: secret=${privateToken}`) throw new Error(`the private tab sees ${inside}`);
+    await waitFor("private glyph where the close button is", () =>
+      ui.eval(`!!document.querySelector('.tab[data-id="${priv.id}"] .private-close .incognito')`));
+    await command({ cmd: "open_tab", url: `${origin}/echo?normal` });
+    const outside = await echoed("echo?normal");
+    if (outside !== "echo normal: normal=1") throw new Error(`a normal tab sees ${outside}`);
+    if (await ui.eval(`!!document.querySelector('.tab[data-id="${(await activeTab()).id}"] .private-close')`)) {
+      throw new Error("a normal tab shows the private glyph");
+    }
+    // Private pages leave no suggestions, and closing the tab leaves nothing to reopen.
+    await command({ cmd: "suggest", input: privateToken });
+    await sleep(300);
+    if ((await uiState()).suggestions.length) throw new Error("a private page is suggested");
+    await command({ cmd: "suggest", input: "" });
+    await closeAndWait(priv.id);
+    const before = new Set((await uiState()).tabs.map((t) => t.id));
+    await command({ cmd: "reopen_closed_tab" });
+    await sleep(500);
+    for (const t of (await uiState()).tabs.filter((t) => !before.has(t.id))) {
+      if (t.url.includes("echo?private") || t.session.kind !== "default") throw new Error(`reopened ${t.url}`);
+      await closeAndWait(t.id);
+    }
+    // A new private session starts empty: the closed one's cookie is gone.
+    await command({ cmd: "new_private_tab" });
+    await waitFor("second private tab", async () => (await activeTab())?.session.kind === "private");
+    await command({ cmd: "navigate", input: `${origin}/echo?fresh` });
+    const fresh = await echoed("echo?fresh");
+    if (fresh.trim() !== "echo fresh:") throw new Error(`a new private session sees ${fresh}`);
+    await closeAndWait((await activeTab()).id);
+  });
+
+  await check("a private group shares one session that other tabs do not see", async () => {
+    await command({ cmd: "new_private_group" });
+    const first = await waitFor("private group tab", async () => {
+      const t = await activeTab();
+      return t?.session.kind === "private" && t.group !== null && t;
+    });
+    const group = (await uiState()).groups.find((g) => g.id === first.group);
+    if (group?.private !== first.session.id) throw new Error(`group ${JSON.stringify(group)} for ${JSON.stringify(first.session)}`);
+    await waitFor("glyph in the group header", () =>
+      ui.eval(`!!document.querySelector('.group-header[data-group="${group.id}"] .group-glyph')`));
+    await command({ cmd: "navigate", input: `${origin}/set-cookie?grp=1` });
+    await waitFor("group cookie", async () => (await activeTab())?.title === "set grp=1");
+    await command({ cmd: "new_tab_in_group", group: group.id });
+    const second = await waitFor("second group tab", async () => { const t = await activeTab(); return t?.id !== first.id && t; });
+    if (second.group !== group.id || second.session.id !== first.session.id) throw new Error(`joined as ${JSON.stringify(second)}`);
+    await command({ cmd: "navigate", input: `${origin}/echo?group` });
+    const shared = await echoed("echo?group");
+    if (shared !== "echo group: grp=1") throw new Error(`the group's second tab sees ${shared}`);
+    // A page opened from the group stays in its session and group.
+    const page = await waitFor("group tab target", async () => (await targets()).find((t) => t.url.includes("/echo?group")));
+    const s = new Session(page.webSocketDebuggerUrl);
+    await s.eval(`window.open("${origin}/echo?popup"); true`, true);
+    s.close();
+    const popupTitle = await echoed("echo?popup");
+    const popup = tabWith(await uiState(), "echo?popup");
+    if (popupTitle !== "echo popup: grp=1" || popup.session.id !== first.session.id || popup.group !== group.id) {
+      throw new Error(`popup ${JSON.stringify(popup)}`);
+    }
+    // A tab of another session cannot join the group.
+    const normal = (await uiState()).tabs.find((t) => t.session.kind === "default" && !t.pinned);
+    await command({ cmd: "move_tab", id: normal.id, before: null, workspace: null, group: group.id });
+    await sleep(300);
+    if ((await uiState()).tabs.find((t) => t.id === normal.id)?.group === group.id) {
+      throw new Error("a normal tab joined a private group");
+    }
+    // A standalone private tab is a session of its own.
+    await command({ cmd: "new_private_tab" });
+    await waitFor("standalone private tab", async () => { const t = await activeTab(); return t?.session.kind === "private" && t.group === null; });
+    await command({ cmd: "navigate", input: `${origin}/echo?alone` });
+    const alone = await echoed("echo?alone");
+    if (alone.trim() !== "echo alone:") throw new Error(`a standalone private tab sees ${alone}`);
+    await closeAndWait((await activeTab()).id);
+    await command({ cmd: "close_group", id: group.id });
+    await waitFor("group closed", async () => !(await uiState()).groups.some((g) => g.id === group.id));
+  });
+
   await check("closing every tab exits the browser cleanly", async () => {
     for (const tab of (await uiState()).tabs) await command({ cmd: "close_tab", id: tab.id });
     const { code, signal } = await Promise.race([exited, sleep(8000).then(() => ({ code: "timeout" }))]);
     if (code !== 0) throw new Error(`exit code ${code} signal ${signal}`);
+  });
+
+  await check("nothing a private tab saw was written to the profile", async () => {
+    if (child.exitCode === null) throw new Error("the browser is still running");
+    // The token was only ever in private tabs: in a URL, a cookie and page titles.
+    const needles = [Buffer.from(privateToken), Buffer.from(privateToken, "utf16le")];
+    const hits = [];
+    const walk = (dir) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, e.name);
+        if (e.isDirectory()) walk(path);
+        else if (e.isFile() && needles.some((n) => readFileSync(path).includes(n))) hits.push(path.slice(profile.length + 1));
+      }
+    };
+    walk(profile);
+    if (hits.length) throw new Error(`found in ${hits.join(", ")}`);
   });
 } catch (e) {
   results.push(["harness", `FAIL: ${e.message}`]);

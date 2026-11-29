@@ -23,6 +23,7 @@ use crate::omnibox::{self, SearchEngine};
 use crate::prompts;
 #[cfg(target_os = "linux")]
 use crate::scope;
+use crate::session::{self, Open, PrivateId, Session};
 use crate::settings::{self, Settings};
 use crate::shield;
 use crate::spaces::{self, Group, GroupId, Spaces, Workspace, WorkspaceId};
@@ -172,6 +173,12 @@ struct Shell {
     worker_observer: Option<Registration>,
     /// Tabs being discarded whose service workers are stopped once the tab is closed.
     worker_stops: Vec<TabId>,
+    /// Request contexts of the sessions other than the default one, kept while any tab
+    /// (discarded ones included) belongs to the session. Dropping a private session's
+    /// context, once its browsers are gone, is what discards its data.
+    contexts: HashMap<Session, RequestContext>,
+    /// Last private session id handed out; ids are never reused.
+    last_private: PrivateId,
 }
 
 /// One rounded corner of a page, an image in the window colour drawn over the page.
@@ -286,11 +293,14 @@ struct TabEntry {
     /// The user typed into an editable field since the page last navigated.
     user_input: bool,
     background_since: Option<Instant>,
+    /// Cookie jar and storage of the tab, fixed for its life (see `session`).
+    session: Session,
 }
 
 impl TabEntry {
-    fn new(url: &str) -> Self {
+    fn new(url: &str, session: Session) -> Self {
         Self {
+            session,
             view: None,
             browser: None,
             title: String::new(),
@@ -402,6 +412,7 @@ struct UiTab<'a> {
     waiting: bool,
     workspace: WorkspaceId,
     group: Option<GroupId>,
+    session: Session,
 }
 
 fn with_shell<R>(f: impl FnOnce(&mut Shell) -> R) -> R {
@@ -630,7 +641,7 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
         s.ui_view = Some(ui_view);
     });
 
-    new_tab(start_url)
+    new_tab(start_url, Open::Normal, None)
 }
 
 /// Gives the window the placeholder icon (see `icon`). Without it the desktop shows a
@@ -930,17 +941,51 @@ fn drag_split(screen_x: Option<i32>) -> Result<(), String> {
     Ok(())
 }
 
-/// Opens a tab next to the active one and activates it.
-fn new_tab(url: &str) -> Result<(), String> {
+/// Opens a tab and activates it, in the session `open` calls for (see
+/// `session::session_for`). In `group` it goes to the end of that group, in the group's
+/// workspace; otherwise next to the active tab, or after the active tab's group so that
+/// every group stays in one block.
+fn new_tab(url: &str, open: Open, group: Option<GroupId>) -> Result<(), String> {
     let id = with_shell(|s| {
+        let mut last = s.last_private;
+        let session = session::session_for(open, || {
+            last += 1;
+            last
+        });
+        let workspace = match group {
+            Some(g) => s.spaces.group(g).ok_or("no such group")?.workspace,
+            None => s.active_workspace,
+        };
+        s.spaces.check_placement(workspace, group, false, session)?;
+        s.last_private = last;
         s.next_id += 1;
         let id = s.next_id;
-        let mut entry = TabEntry::new(url);
-        entry.workspace = s.active_workspace;
+        let mut entry = TabEntry::new(url, session);
+        entry.workspace = workspace;
+        entry.group = group;
+        let beside = group.or_else(|| {
+            let active = s.tabs.active()?;
+            s.entries.get(&active).and_then(|e| e.group)
+        });
         s.entries.insert(id, entry);
         s.tabs.add(id);
-        id
-    });
+        if let Some(beside) = beside {
+            let in_group = |t: &TabId| s.entries.get(t).is_some_and(|e| e.group == Some(beside));
+            let members: Vec<TabId> = s
+                .tabs
+                .ids()
+                .iter()
+                .copied()
+                .filter(|t| *t != id && in_group(t))
+                .collect();
+            let before = spaces::group_end(s.tabs.ids(), &members);
+            if !members.is_empty() && before != Some(id) {
+                s.tabs.move_before(id, before);
+            }
+        }
+        Ok::<_, String>(id)
+    })
+    .map_err(|e| format!("cannot open a tab for {url}: {e}"))?;
     if let Err(e) = create_view(id, url) {
         remove_tab(id);
         return Err(e);
@@ -951,10 +996,19 @@ fn new_tab(url: &str) -> Result<(), String> {
 
 /// Creates the browser view for a tab (new or discarded) and attaches it, hidden.
 fn create_view(id: TabId, url: &str) -> Result<(), String> {
-    let (content, layout) = with_shell(|s| (s.content.clone(), s.content_layout.clone()));
+    let (content, layout, session) = with_shell(|s| {
+        (
+            s.content.clone(),
+            s.content_layout.clone(),
+            s.entries.get(&id).map(|e| e.session),
+        )
+    });
     let (Some(content), Some(layout)) = (content, layout) else {
         return Err("the window is not ready".to_string());
     };
+    let session = session.ok_or_else(|| format!("no tab {id}"))?;
+    // A tab of another session must never fall back to the default context.
+    let mut context = request_context(session)?;
     let mut client = TabClient::new();
     let mut delegate = TabViewDelegate::new(id);
     // A blank tab shows the new tab page. It is a data: URL, which `on_address_change`
@@ -972,7 +1026,7 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
         Some(&CefString::from(load.as_str())),
         Some(&BrowserSettings::default()),
         None,
-        None,
+        context.as_mut(),
         Some(&mut delegate),
     )
     .ok_or_else(|| format!("cannot create a tab for {url}"))?;
@@ -990,6 +1044,26 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
     content.add_child_view(Some(&mut as_view));
     layout.set_flex_for_view(Some(&mut as_view), 1);
     Ok(())
+}
+
+/// The request context of `session`: `None` for the default session (CEF's global
+/// context), else the session's own, created on first use and kept in `Shell::contexts`
+/// while the session has tabs.
+fn request_context(session: Session) -> Result<Option<RequestContext>, String> {
+    if session == Session::Default {
+        return Ok(None);
+    }
+    if let Some(context) = with_shell(|s| s.contexts.get(&session).cloned()) {
+        return Ok(Some(context));
+    }
+    // An empty `cache_path` makes CEF keep the context's cookies, storage and cache in
+    // memory only (`cef_request_context_settings_t`, "incognito mode"); every context
+    // created this way is a separate one.
+    let settings = RequestContextSettings::default();
+    let context = request_context_create_context(Some(&settings), None)
+        .ok_or_else(|| format!("cannot create the request context of {session:?}"))?;
+    with_shell(|s| s.contexts.insert(session, context.clone()));
+    Ok(Some(context))
 }
 
 /// Pushes the state after a change to workspaces or groups, and saves the workspaces
@@ -1010,7 +1084,7 @@ fn show_workspace(workspace: WorkspaceId, focus: bool) -> Result<(), String> {
             activate(tab, focus);
             Ok(())
         }
-        None => new_tab(NEW_TAB_URL),
+        None => new_tab(NEW_TAB_URL, Open::Normal, None),
     }
 }
 
@@ -1026,7 +1100,7 @@ fn move_tab(
     let entry = s.entries.get(&id).ok_or("no such tab")?;
     let (from, old_group, pinned) = (entry.workspace, entry.group, entry.pinned);
     let to = workspace.unwrap_or(from);
-    s.spaces.check_placement(to, group, pinned)?;
+    s.spaces.check_placement(to, group, pinned, entry.session)?;
     if before.is_some_and(|b| s.entries.get(&b).is_none_or(|e| e.workspace != to)) {
         return Err(format!("tab {before:?} is not in workspace {to}"));
     }
@@ -1082,7 +1156,8 @@ fn new_group(s: &mut Shell, tab: TabId) -> Result<(), String> {
         return Err("pinned tabs cannot be in a group".to_string());
     }
     let (workspace, old_group) = (entry.workspace, entry.group);
-    let group = s.spaces.add_group(workspace)?;
+    // A group made from a private tab is a private group of that tab's session.
+    let group = s.spaces.add_group(workspace, entry.session.private_id())?;
     if let Some(old) = old_group {
         let members: Vec<TabId> = s
             .tabs
@@ -1294,9 +1369,14 @@ fn remove_tab(id: TabId) {
     drop_prompts(|p| p.tab == id);
     let removed = with_shell(|s| {
         let entry = s.entries.remove(&id)?;
-        if !s.closing {
+        if !s.closing && entry.session.records_history() {
             tabs::remember_closed(&mut s.closed, &entry.url);
         }
+        // The last tab of a private session: release its context, which discards the
+        // session's data once CEF has destroyed the tab's browser.
+        let ended = session::ends_with(entry.session, s.entries.values().map(|e| e.session))
+            .then(|| s.contexts.remove(&entry.session))
+            .flatten();
         if s.split == Some(id) {
             s.split = None;
         }
@@ -1322,11 +1402,14 @@ fn remove_tab(id: TabId) {
             s.tabs.is_empty(),
             s.closing,
             s.window.clone(),
+            ended,
         ))
     });
-    let Some((view, content, next, empty, closing, window)) = removed else {
+    let Some((view, content, next, empty, closing, window, ended)) = removed else {
         return;
     };
+    // Released outside the shell borrow: CEF objects may call back when they go.
+    drop(ended);
     if let (Some(content), Some(view)) = (content, view) {
         content.remove_child_view(Some(&mut View::from(&view)));
     }
@@ -1466,10 +1549,11 @@ fn govern() {
         if s.closing {
             return None;
         }
-        let mut origins: HashMap<&str, usize> = HashMap::new();
+        // Pages share locks and storage only within one session.
+        let mut origins: HashMap<(Session, &str), usize> = HashMap::new();
         for entry in s.entries.values() {
             if let Some(origin) = governor::origin(&entry.url) {
-                *origins.entry(origin).or_default() += 1;
+                *origins.entry((entry.session, origin)).or_default() += 1;
             }
         }
         let active = s.tabs.active();
@@ -1486,7 +1570,7 @@ fn govern() {
                 loading: e.loading || e.browser.is_none(),
                 user_input: e.user_input,
                 same_origin_tabs: governor::origin(&e.url)
-                    .and_then(|o| origins.get(o).copied())
+                    .and_then(|o| origins.get(&(e.session, o)).copied())
                     .unwrap_or(1),
                 background_for: e
                     .background_since
@@ -1509,7 +1593,11 @@ fn govern() {
                     let live: Vec<&str> = s
                         .entries
                         .values()
-                        .filter(|other| other.browser.is_some() && !other.discarding)
+                        .filter(|other| {
+                            other.browser.is_some()
+                                && !other.discarding
+                                && other.session == Session::Default
+                        })
                         .map(|other| other.url.as_str())
                         .collect();
                     stop_workers.extend(s.workers.to_stop_on_discard(&e.url, &live));
@@ -1554,7 +1642,13 @@ fn govern() {
                 Action::Discard(_) => {
                     entry.discarding = true;
                     s.last_discard = Some(now);
-                    s.worker_stops.push(id);
+                    // The DevTools session on the UI browser sees the workers of the
+                    // default session only; stopping by origin there would hit that
+                    // session's worker, not this tab's. Other sessions' workers are
+                    // left to Chromium's idle timeout.
+                    if entry.session == Session::Default {
+                        s.worker_stops.push(id);
+                    }
                 }
                 Action::Compress(_) => {}
             }
@@ -1604,8 +1698,29 @@ fn with_active_browser(f: impl FnOnce(&Browser)) {
 fn run(command: Command) {
     let result = match command {
         Command::Subscribe => Ok(()),
-        Command::NewTab => new_tab(NEW_TAB_URL).map(|()| focus_address_bar()),
-        Command::OpenTab { url } => new_tab(&url),
+        Command::NewTab => new_tab(NEW_TAB_URL, Open::Normal, None).map(|()| focus_address_bar()),
+        Command::NewPrivateTab => {
+            new_tab(NEW_TAB_URL, Open::Private, None).map(|()| focus_address_bar())
+        }
+        Command::NewPrivateGroup => new_tab(NEW_TAB_URL, Open::Private, None).and_then(|()| {
+            let grouped = with_shell(|s| {
+                let tab = s.tabs.active().ok_or("no active tab")?;
+                new_group(s, tab)
+            });
+            spaces_changed(grouped, false)
+                .map(|()| focus_address_bar())
+                .map_err(|e| format!("cannot make a private group: {e}"))
+        }),
+        Command::NewTabInGroup { group } => {
+            match with_shell(|s| s.spaces.group(group).map(|g| g.private)) {
+                Some(private) => {
+                    let open = private.map_or(Open::Normal, Open::InPrivateGroup);
+                    new_tab(NEW_TAB_URL, open, Some(group)).map(|()| focus_address_bar())
+                }
+                None => Err(format!("cannot add a tab to group {group}: no such group")),
+            }
+        }
+        Command::OpenTab { url } => new_tab(&url, Open::Normal, None),
         Command::CloseTab { id } => {
             close_tab(id);
             Ok(())
@@ -1685,7 +1800,7 @@ fn run(command: Command) {
             match added {
                 Ok(_) => {
                     save_settings();
-                    new_tab(NEW_TAB_URL).map(|()| focus_address_bar())
+                    new_tab(NEW_TAB_URL, Open::Normal, None).map(|()| focus_address_bar())
                 }
                 Err(e) => Err(format!("cannot add a workspace: {e}")),
             }
@@ -1917,7 +2032,7 @@ fn run(command: Command) {
             Ok(())
         }
         Command::ReopenClosedTab => match with_shell(|s| s.closed.pop()) {
-            Some(url) => new_tab(&url),
+            Some(url) => new_tab(&url, Open::Normal, None),
             None => Ok(()),
         },
         Command::SetMuted { id, muted } => {
@@ -1961,8 +2076,10 @@ fn run(command: Command) {
                     .ids()
                     .iter()
                     .filter_map(|id| {
+                        // Private pages are never suggested, not even as open tabs.
                         s.entries
                             .get(id)
+                            .filter(|e| e.session.records_history())
                             .map(|e| (*id, e.url.as_str(), e.title.as_str()))
                     })
                     .collect();
@@ -2139,6 +2256,7 @@ fn push_state() {
                         waiting: s.prompts.iter().any(|p| p.tab == *id),
                         workspace: e.workspace,
                         group: e.group,
+                        session: e.session,
                     })
                 })
                 .collect(),
@@ -3195,6 +3313,41 @@ fn tab_of(browser: &Browser) -> Option<TabId> {
     })
 }
 
+/// Opens `url`, which the page in `opener` asked for, in a new tab of the opener's
+/// session and group. Refused when the opener is not a known tab: guessing a session
+/// could carry a private page's cookies into the default one. Runs on the UI thread.
+fn open_from(opener: Option<&Browser>, url: String) {
+    let place = opener
+        .and_then(tab_of)
+        .and_then(|tab| with_shell(|s| s.entries.get(&tab).map(|e| (e.session, e.group))));
+    let Some((session, group)) = place else {
+        eprintln!("error: refused to open a page from an unknown tab");
+        return;
+    };
+    let mut task = OpenTabTask::new(url, session, group);
+    if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+        eprintln!("error: cannot post opening a tab to the UI thread");
+    }
+}
+
+wrap_task! {
+    struct OpenTabTask {
+        url: String,
+        session: Session,
+        group: Option<GroupId>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            // The opener's group may have gone meanwhile; the session stays the same.
+            let group = self.group.filter(|&g| with_shell(|s| s.spaces.group(g).is_some()));
+            if let Err(e) = new_tab(&self.url, Open::FromOpener(self.session), group) {
+                eprintln!("error: {e}");
+            }
+        }
+    }
+}
+
 /// Queues a question for the user; the UI shows it when its tab is active.
 fn queue_prompt(
     tab: TabId,
@@ -3291,7 +3444,7 @@ wrap_context_menu_handler! {
 
         fn on_context_menu_command(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             _frame: Option<&mut Frame>,
             params: Option<&mut ContextMenuParams>,
             command_id: i32,
@@ -3303,7 +3456,7 @@ wrap_context_menu_handler! {
             if let Some(params) = params {
                 let url = CefString::from(&params.link_url()).to_string();
                 if url.starts_with("http://") || url.starts_with("https://") {
-                    post(Command::OpenTab { url });
+                    open_from(browser.as_deref(), url);
                 }
             }
             1
@@ -3387,7 +3540,7 @@ wrap_life_span_handler! {
     impl LifeSpanHandler {
         fn on_before_popup(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             _frame: Option<&mut Frame>,
             _popup_id: i32,
             target_url: Option<&CefString>,
@@ -3401,10 +3554,11 @@ wrap_life_span_handler! {
             _extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut i32>,
         ) -> i32 {
-            // Popups and target=_blank links open as tabs in this window.
+            // Popups and target=_blank links open as tabs in this window, in the
+            // opener's session.
             let url = target_url.map(|u| u.to_string()).unwrap_or_default();
             if !url.is_empty() {
-                post(Command::OpenTab { url });
+                open_from(browser.as_deref(), url);
             }
             1
         }
@@ -3470,6 +3624,10 @@ wrap_task! {
 
 fn browser_closed() {
     if OPEN_BROWSERS.fetch_sub(1, Ordering::SeqCst) == 1 {
+        // Request contexts are CEF objects: released after CEF shut down (with the
+        // thread-local shell), they would crash.
+        let contexts = with_shell(|s| std::mem::take(&mut s.contexts));
+        drop(contexts);
         quit_message_loop();
     }
 }
@@ -3481,11 +3639,15 @@ wrap_display_handler! {
         fn on_title_change(&self, browser: Option<&mut Browser>, title: Option<&CefString>) {
             let title = title.map(|t| t.to_string()).unwrap_or_default();
             let mut url = String::new();
+            let mut recorded = false;
             let active = update_tab(browser, |e| {
                 e.title = title.clone();
                 url = e.url.clone();
+                recorded = e.session.records_history();
             });
-            with_shell(|s| history::retitle(&mut s.history, &url, &title));
+            if recorded {
+                with_shell(|s| history::retitle(&mut s.history, &url, &title));
+            }
             if active == Some(true) {
                 set_window_title(&title);
             }
@@ -3496,8 +3658,15 @@ wrap_display_handler! {
                 let url = url.map(|u| u.to_string()).unwrap_or_default();
                 // Error pages are data: URLs; keep showing the address that failed.
                 if !url.starts_with("data:") {
-                    with_shell(|s| history::record(&mut s.history, &url, ""));
-                    update_tab(browser, |e| e.url = url);
+                    let mut recorded = false;
+                    update_tab(browser, |e| {
+                        e.url = url.clone();
+                        recorded = e.session.records_history();
+                    });
+                    // Private pages never reach the address bar's suggestions.
+                    if recorded {
+                        with_shell(|s| history::record(&mut s.history, &url, ""));
+                    }
                 }
             }
         }
