@@ -297,9 +297,9 @@ let a human decide (for example a separate `style:` commit).
 
 ## Measurements
 
-- Performance numbers come only from the benchmark protocol (defined in the local planning
-  document; once committed, `results/README.md` describes it). Never quote a number that is
-  not stored in `results/`, and never estimate one and present it as measured.
+- Performance numbers come only from the benchmark protocol described in
+  `results/README.md`. Never quote a number that is not stored in `results/`, and never
+  estimate one and present it as measured.
 - Each run lives in `results/<name>-<YYYY-MM-DD>/` with machine-readable JSON and a
   `README.md` recording: kernel, distro, CPU, RAM, GPU, swap type and size (`/proc/swaps`),
   zram algorithm, zswap state, MGLRU state, CPU governor, power source, Chromium/CEF version,
@@ -380,7 +380,7 @@ let a human decide (for example a separate `style:` commit).
 ## Local planning document
 
 - An optional planning document may exist outside the repo (a maintainer will point to it). It
-  holds architecture notes, task definitions, the benchmark protocol and open decisions. If
+  holds architecture notes, task definitions and open decisions. If
   it is present, read the relevant part before starting a task. If it is absent, work only
   from the repository and the user's instructions.
 - Picking a task: take the one the user names. If none is named, propose one and wait for

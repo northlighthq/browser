@@ -9,7 +9,8 @@ Chrome's or Google's user interface.
 
 ## Goals
 
-- Low memory use with many open tabs, without reloading tabs when the user returns to them.
+- Low memory use with many open tabs, reloading as few of them as possible when the user
+  returns.
 - Hardening against automated credential and cookie stealers.
 - A small, keyboard-friendly interface of its own.
 
@@ -31,7 +32,6 @@ Chrome's or Google's user interface.
 - Startup hardening: the Chromium sandbox is always on, remote debugging is off, and
   switches that open debugging channels, load extensions or weaken isolation are refused on
   the real profile.
-
 - Downloads are saved to the XDG download directory under a sanitized, unique name.
 - Ad and tracker blocking (EasyList and EasyPrivacy, Brave's adblock engine). The lists
   are downloaded from easylist.to on first start and refreshed daily.

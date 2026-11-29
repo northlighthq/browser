@@ -34,15 +34,6 @@ All notable changes to this project are documented in this file. The format is b
   once and cached in the profile, and refreshed daily. Page navigations are never
   blocked. Cosmetic filtering (hiding empty ad slots) is not implemented yet.
 
-### Fixed
-
-- A page using federated sign-in (FedCM) could crash the browser, because Alloy lacks
-  the dialog it opens. FedCM is disabled.
-
-- Downloads were cancelled: the cef crate's default download handler refuses every
-  download. Files are now saved to the XDG download directory (`XDG_DOWNLOAD_DIR`,
-  `user-dirs.dirs`, or `~/Downloads`) under a sanitized, unique name.
-
 ### Changed
 
 - The memory budget counts anonymous and shared memory plus the compressed size of
@@ -52,8 +43,15 @@ All notable changes to this project are documented in this file. The format is b
   measured before discarding more.
 - The extension system is disabled (`--disable-extensions`); the built-in PDF viewer
   keeps working. This removes a background service worker process.
-
 - The spare pre-launched renderer and the back/forward cache are disabled.
+
+### Fixed
+
+- A page using federated sign-in (FedCM) could crash the browser, because Alloy lacks
+  the dialog it opens. FedCM is disabled.
+- Downloads were cancelled: the cef crate's default download handler refuses every
+  download. Files are now saved to the XDG download directory (`XDG_DOWNLOAD_DIR`,
+  `user-dirs.dirs`, or `~/Downloads`) under a sanitized, unique name.
 
 ### Security
 
