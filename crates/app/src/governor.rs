@@ -159,6 +159,16 @@ pub fn compressible_renderers(tabs: &[(bool, Vec<u32>)]) -> HashSet<u32> {
     cold
 }
 
+/// The renderer client id at the start of a CEF frame identifier
+/// (`<client id in hex>-<token>`, `libcef/common/frame_util.cc`).
+pub fn frame_client_id(frame_id: &str) -> Option<u32> {
+    let (hex, token) = frame_id.split_once('-')?;
+    if token.is_empty() {
+        return None;
+    }
+    u32::from_str_radix(hex, 16).ok()
+}
+
 fn sleeping_allowed(t: &TabFacts) -> bool {
     !t.active && !t.discarded && !t.audible && !t.loading
 }
@@ -461,6 +471,19 @@ mod tests {
         assert_eq!(compressible_renderers(&tabs), HashSet::from([10, 12]));
         assert!(compressible_renderers(&[(false, vec![1])]).is_empty());
         assert!(compressible_renderers(&[]).is_empty());
+    }
+
+    #[test]
+    fn frame_identifiers_carry_the_client_id_in_hex() {
+        assert_eq!(
+            frame_client_id("A-90003848EDE92CFCFD0C1F63800B303D"),
+            Some(10)
+        );
+        assert_eq!(frame_client_id("1F-C73F"), Some(31));
+        assert_eq!(frame_client_id("6"), None);
+        assert_eq!(frame_client_id("6-"), None);
+        assert_eq!(frame_client_id("-C73F"), None);
+        assert_eq!(frame_client_id("Z-C73F"), None);
     }
 
     #[test]

@@ -1,0 +1,6 @@
+# CEF's wrapper library is built against the static MSVC runtime
+# (CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded in the cef-dll-sys build script). Rust code
+# links the same runtime, so the DLL does not mix two C runtimes and does not need the
+# Visual C++ redistributable on the target machine.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

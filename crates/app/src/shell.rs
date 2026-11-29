@@ -17,9 +17,11 @@ use crate::error_page;
 use crate::governor::{self, Action, Policy, TabFacts};
 use crate::history::{self, Visit};
 use crate::icon;
+#[cfg(target_os = "linux")]
 use crate::memstat::{self, Monitor};
 use crate::omnibox;
 use crate::prompts;
+#[cfg(target_os = "linux")]
 use crate::scope;
 use crate::settings::{self, Settings};
 use crate::shield;
@@ -69,6 +71,7 @@ const UI_BROWSER_KEY: &str = "browser_ui";
 /// How often the governor re-evaluates background tabs.
 const GOVERNOR_INTERVAL_MS: i64 = 2000;
 /// How often the memory thread measures the browser's processes.
+#[cfg(target_os = "linux")]
 const MEMORY_SAMPLE_INTERVAL: Duration = Duration::from_secs(2);
 /// Time for a compression request to show up in the measurement before judging it.
 const COMPRESS_COOLDOWN: Duration = Duration::from_secs(6);
@@ -422,6 +425,26 @@ fn memory_monitor() -> Option<Monitor> {
 #[cfg(not(target_os = "linux"))]
 fn memory_monitor() -> Option<Monitor> {
     None
+}
+
+/// Stands in for `memstat::Monitor` where there is no memory budget. It has no values,
+/// so the compiler knows the code that uses a monitor never runs there.
+#[cfg(not(target_os = "linux"))]
+enum Monitor {}
+
+#[cfg(not(target_os = "linux"))]
+impl Monitor {
+    fn request_reclaim(&self, _bytes: u64, _renderers: HashSet<u32>) {
+        match *self {}
+    }
+
+    fn governed(&self) -> Option<u64> {
+        match *self {}
+    }
+
+    fn reclaim_available(&self) -> bool {
+        match *self {}
+    }
 }
 
 /// Opens `dir` in the desktop's file manager. Only directories the browser owns are
@@ -1036,12 +1059,12 @@ fn can_compress(s: &mut Shell, facts: &[TabFacts], used: Option<u64>, now: Insta
     true
 }
 
-/// Renderer client ids of every frame of a browser (see `scope::frame_client_id`).
+/// Renderer client ids of every frame of a browser (see `governor::frame_client_id`).
 fn frame_renderers(browser: &Browser) -> Vec<u32> {
     let mut ids = CefStringList::new();
     browser.frame_identifiers(Some(&mut ids));
     ids.into_iter()
-        .filter_map(|id| scope::frame_client_id(&id))
+        .filter_map(|id| governor::frame_client_id(&id))
         .collect()
 }
 
@@ -2782,6 +2805,12 @@ wrap_load_handler! {
     }
 }
 
+/// The native event CEF passes along with a key event.
+#[cfg(target_os = "linux")]
+type OsEvent = sys::XEvent;
+#[cfg(windows)]
+type OsEvent = sys::MSG;
+
 wrap_keyboard_handler! {
     struct ShortcutHandler;
 
@@ -2790,7 +2819,7 @@ wrap_keyboard_handler! {
             &self,
             browser: Option<&mut Browser>,
             event: Option<&KeyEvent>,
-            _os_event: Option<&mut sys::XEvent>,
+            _os_event: Option<&mut OsEvent>,
             _is_keyboard_shortcut: Option<&mut i32>,
         ) -> i32 {
             let Some(event) = event else {

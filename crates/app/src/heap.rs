@@ -12,11 +12,14 @@
 //!
 //! The memory freed this way is also memory the governor no longer compresses into zram.
 
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 use std::time::Duration;
 
 /// Allocations of at least this size get a mapping of their own.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 const MMAP_THRESHOLD: i32 = 128 * 1024;
 /// How often free heap pages are returned to the system.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 const TRIM_INTERVAL: Duration = Duration::from_secs(5);
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -58,10 +61,8 @@ pub fn trim() {}
 /// Starts a thread that trims the heaps every few seconds. Must not run in a zygote,
 /// which has to stay single-threaded to fork renderers; renderers start it once their
 /// sandbox is up.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub fn spawn_trimmer() {
-    if !cfg!(all(target_os = "linux", target_env = "gnu")) {
-        return;
-    }
     let spawned = std::thread::Builder::new()
         .name("heap-trim".to_string())
         .spawn(|| {
@@ -74,3 +75,7 @@ pub fn spawn_trimmer() {
         eprintln!("warning: cannot start the heap trimming thread: {e}");
     }
 }
+
+/// Only glibc's heap keeps freed memory this way; elsewhere there is nothing to trim.
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+pub fn spawn_trimmer() {}

@@ -1,0 +1,15 @@
+[package]
+name = "winmain"
+version = "0.0.1"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+# CEF's bootstrap.exe, installed as browser.exe, loads browser.dll from its own
+# directory (see docs/adr/0004-windows-build-through-cef-bootstrap.md).
+name = "browser"
+crate-type = ["cdylib"]
+
+[target.'cfg(windows)'.dependencies]
+app = { path = "../app" }
+cef.workspace = true

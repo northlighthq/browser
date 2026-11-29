@@ -18,13 +18,19 @@
 //! Reading `smaps_rollup` walks page tables and writing `memory.reclaim` blocks, so
 //! both run on a dedicated thread.
 
+#[cfg(target_os = "linux")]
 use crate::scope::{self, Scope};
 use std::collections::{HashMap, HashSet};
+#[cfg(target_os = "linux")]
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::time::{Duration, Instant};
+use std::sync::mpsc::Sender;
+#[cfg(target_os = "linux")]
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::Duration;
+#[cfg(target_os = "linux")]
+use std::time::Instant;
 
 /// `EAGAIN`: `memory.reclaim` reclaimed less than requested.
 const EAGAIN: i32 = 11;

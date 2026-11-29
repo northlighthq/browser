@@ -1,6 +1,7 @@
 //! CEF application object, shared by the browser process and all subprocesses.
 
 use crate::governor::Policy;
+#[cfg(target_os = "linux")]
 use crate::scope;
 use crate::settings::Settings;
 use crate::shell;
@@ -67,13 +68,18 @@ wrap_browser_process_handler! {
         fn on_before_child_process_launch(&self, command_line: Option<&mut CommandLine>) {
             // Called on the UI thread for renderers; the placement thread then moves the
             // new process into a cgroup of its own (see `scope`).
-            let name = CefString::from("type");
-            let is_renderer = command_line.is_some_and(|c| {
-                CefString::from(&c.switch_value(Some(&name))).to_string() == "renderer"
-            });
-            if is_renderer {
-                scope::renderer_launching();
+            #[cfg(target_os = "linux")]
+            {
+                let name = CefString::from("type");
+                let is_renderer = command_line.is_some_and(|c| {
+                    CefString::from(&c.switch_value(Some(&name))).to_string() == "renderer"
+                });
+                if is_renderer {
+                    scope::renderer_launching();
+                }
             }
+            #[cfg(not(target_os = "linux"))]
+            let _ = command_line;
         }
     }
 }
