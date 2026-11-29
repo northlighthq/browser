@@ -117,6 +117,10 @@ All notable changes to this project are documented in this file. The format is b
 - Downloads were cancelled: the cef crate's default download handler refuses every
   download. Files are now saved to the XDG download directory (`XDG_DOWNLOAD_DIR`,
   `user-dirs.dirs`, or `~/Downloads`) under a sanitized, unique name.
+- The window could not be resized, maximized or minimized, and tiling window managers
+  such as Hyprland floated it. It now resizes like any other window and carries the
+  app id `northlight-browser` (Wayland) and WM class (X11), so window rules and
+  desktop files can match it.
 
 ### Security
 

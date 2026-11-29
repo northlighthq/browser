@@ -1816,7 +1816,51 @@ wrap_window_delegate! {
         fn window_runtime_style(&self) -> RuntimeStyle {
             RuntimeStyle::ALLOY
         }
+
+        // The cef crate's defaults return 0 for these, which made the window fixed-size:
+        // no resizing, no maximize, and tiling compositors floated it.
+        fn can_resize(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+
+        fn can_maximize(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+
+        fn can_minimize(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+
+        // The Wayland app id and X11 class, which compositors use for window rules,
+        // icons and .desktop file matching; without them the window has none.
+        fn linux_window_properties(
+            &self,
+            _window: Option<&mut Window>,
+            properties: Option<&mut LinuxWindowProperties>,
+        ) -> i32 {
+            let Some(properties) = properties else {
+                return 0;
+            };
+            properties.wayland_app_id = string_for_cef(crate::profile::APP_DIR_NAME);
+            properties.wm_class_class = string_for_cef(crate::profile::APP_DIR_NAME);
+            properties.wm_class_name = string_for_cef(crate::profile::APP_DIR_NAME);
+            1
+        }
     }
+}
+
+/// A string to write into a structure CEF owns (an out parameter), which CEF frees.
+///
+/// The cef crate copies only borrowed strings back into such structures: a string made
+/// with `CefString::from(&str)` arrives empty, and a clone of it is freed twice. This one
+/// is allocated by CEF's string functions with a destructor CEF calls itself.
+fn string_for_cef(value: &str) -> CefString {
+    // SAFETY: an all-zero `cef_string_t` is the empty string with no buffer.
+    let mut raw: sys::cef_string_t = unsafe { std::mem::zeroed() };
+    // SAFETY: `value` is valid UTF-8 of the given length and `raw` an empty string; on
+    // failure `raw` stays empty, which CEF treats as unset.
+    unsafe { sys::cef_string_utf8_to_utf16(value.as_ptr().cast(), value.len(), &mut raw) };
+    CefString::from(raw)
 }
 
 wrap_panel_delegate! {
