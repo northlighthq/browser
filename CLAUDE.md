@@ -42,6 +42,7 @@ crates/app/           binary `browser` (package `app`)
   src/profile.rs      XDG profile location (pure, tested)
   src/scope.rs        own systemd scope, one cgroup per renderer (Linux)
   src/argv.rs         original argv handed to CEF, so process titles name each process
+  src/workers.rs      service workers of discarded tabs (pure, tested)
   build.rs            refuses a missing or stale UI build
   ui/                 the browser UI: SolidJS + TypeScript (TSX), built by Vite into
                       ui/dist/index.html, which is embedded at build time
@@ -505,6 +506,14 @@ let a human decide (for example a separate `style:` commit).
 - **Experimental DevTools methods** (for example `Page.setWebLifecycleState`) can change or
   disappear in any CEF bump. Code using them checks the result and fails visibly, and a test
   covers them so a bump catches regressions.
+- **Service workers:** Chromium stops an idle worker 30 s after its last event and
+  restarts it on demand, and a worker is a DevTools target (`service_worker` in
+  `/json/list`) only while it runs, so a list taken after a settle shows none. A
+  DevTools session attached to a worker target disables its idle timeout: measure
+  with target discovery, not by attaching. A running worker keeps its page's renderer
+  alive after a discard (`workers.rs` stops it). Notifications, push and periodic
+  background sync are denied by the fail-closed permission handler; background sync
+  works (`results/sw-capabilities-2026-11-29`).
 - **`--process-per-tab` does nothing** in current Chromium; same-site tabs can share a
   renderer. Never assume one tab equals one process.
 - **Wayland:** embedding a CEF browser as a child of a foreign native window is unsupported

@@ -229,6 +229,26 @@ browser processes") while the new build compressed a background renderer (104 Mi
 thread at 2.9-3.6 % of a core before and 0.85-0.9 % after, almost all of it kernel time
 spent walking page tables for `smaps_rollup`.
 
+### Service workers
+
+`sw-lifetime-2026-11-29`: 9 of the 20 sites in `sw-20` registered a service worker on a
+first visit. Chromium stopped each about 30 s after its last event; from 88 s on none
+was running, so stopping all workers then saved nothing (1964 → 1962 MiB). Workers ran
+in their pages' renderers (8 of 9 sites). Shared workers (6, from two sites) live as
+long as their pages. That is why `/json/list` in the runs above shows no
+`service_worker` targets. `sw-capabilities-2026-11-29`: notifications, push and
+periodic background sync are denied (no permission prompt); background sync and fetch
+interception work, and a stopped worker restarts on demand (first fetch 3.6-6.7 ms
+instead of 0.5-1.3 ms with the fixture's tiny worker).
+
+A discarded tab whose worker was still running kept its renderer for up to 29 s
+(`sw-discard-probe-2026-11-29`: 2-3 of 15-16 discards per run on `mixed-20` and
+`sw-20`; `sw-discard-fixture-2026-11-29`). The browser now stops such a worker once
+the tab has closed: the worker stopped within 1 s of the discard on real sites and
+the fixture's renderer exited 2.1 s after the discard instead of 25 s. The `memory.mjs`
+pairs (`sw-before-*`, `sw-after-*`) show no difference in steady state, where no
+worker runs in either build.
+
 ### glibc heap tuning
 
 CEF's processes use glibc malloc, which keeps freed memory (`memprofile-2026-11-29`).

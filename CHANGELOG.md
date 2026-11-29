@@ -60,6 +60,11 @@ All notable changes to this project are documented in this file. The format is b
 - Memory compression pauses while zram swap is full, and the browser says so; over
   budget, tabs are discarded instead.
 - Process listings (`ps`, `top`) show each browser process's type, as in Chrome.
+- When the governor discards a tab whose service worker is still running, the worker is
+  stopped once the tab has closed, unless another open tab shows the same site. The
+  tab's renderer and its memory are released within a few seconds instead of after
+  Chromium's 30-second idle timeout. The worker restarts by itself the next time the
+  site needs it.
 - Memory measurement uses less CPU: inside its own scope the browser lists its processes
   from its cgroups and skips walking their page tables while its memory does not change.
 - The browser UI is written in TypeScript with SolidJS and built into one self-contained

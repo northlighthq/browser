@@ -26,7 +26,8 @@ Chrome's or Google's user interface.
   (`--memory-budget-mb`, default 1024 MiB), the memory of background tabs is compressed
   into zram (Linux, zram swap only) and, if that is not enough, the least recently used
   tabs are discarded and reload when you return to them. Tabs playing audio, loading or holding
-  typed input are protected.
+  typed input are protected. A discarded tab's running service worker is stopped, so its
+  process exits within seconds; it restarts when the site is used again.
 - Keyboard shortcuts: `Ctrl+T`, `Ctrl+W`, `Ctrl+L`, `Ctrl+Tab`, `Ctrl+Shift+Tab`,
   `Ctrl+R`/`F5`, `Alt+Left`, `Alt+Right`.
 - Startup hardening: the Chromium sandbox is always on, remote debugging is off, and
@@ -37,7 +38,8 @@ Chrome's or Google's user interface.
   are downloaded from easylist.to on first start and refreshed daily.
 
 Known gaps: permission requests (camera, microphone, location, notifications) are denied
-because there is no permission prompt yet; there is no download progress UI, bookmarks,
+because there is no permission prompt yet, so web push and periodic background sync do
+not work either (background sync does); there is no download progress UI, bookmarks,
 history UI or settings; Linux only.
 
 ## Requirements
@@ -78,7 +80,7 @@ cargo run -p app -- --user-data-dir="$(mktemp -d)" https://example.org
 ```sh
 cargo test                    # unit tests
 node tools/e2e/smoke.mjs      # end-to-end test against the real browser (needs a display)
-node tools/e2e/governor.mjs   # end-to-end test of freezing and discarding (about a minute)
+node tools/e2e/governor.mjs   # end-to-end test of freezing, discarding and service workers (about a minute)
 ```
 
 ## Benchmarks

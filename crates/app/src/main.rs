@@ -17,6 +17,7 @@ mod shell;
 mod shield;
 mod tabs;
 mod tuning;
+mod workers;
 
 use cef::{args::Args, *};
 use std::process::ExitCode;
