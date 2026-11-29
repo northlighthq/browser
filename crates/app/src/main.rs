@@ -2,8 +2,13 @@
 //! CEF subprocesses (renderer, GPU, utility); `--type=` tells them apart.
 
 mod app;
+mod commands;
+mod error_page;
 mod guard;
+mod omnibox;
 mod profile;
+mod shell;
+mod tabs;
 
 use cef::{args::Args, *};
 use std::process::ExitCode;
