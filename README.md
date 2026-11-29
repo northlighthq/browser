@@ -1,0 +1,69 @@
+# Browser
+
+A minimal, Linux-first desktop web browser built on Chromium through the
+[Chromium Embedded Framework](https://bitbucket.org/chromiumembedded/cef) (CEF). It
+uses Chromium's engine for compatibility and its sandbox for security, and none of
+Chrome's or Google's user interface.
+
+**Status:** early development. Not ready for daily use.
+
+## Goals
+
+- Low memory use with many open tabs, without reloading tabs when the user returns to them.
+- Hardening against automated credential and cookie stealers.
+- A small, keyboard-friendly interface of its own.
+
+## What works today
+
+- A single slim bar: back, forward, reload/stop, address bar and tabs.
+- Tabs: open, close, switch, cycle; popups and `target=_blank` links open as tabs.
+- Address bar: URLs, bare host names and search queries. `javascript:` and `data:` input
+  is treated as a search.
+- An error page for failed navigations.
+- Keyboard shortcuts: `Ctrl+T`, `Ctrl+W`, `Ctrl+L`, `Ctrl+Tab`, `Ctrl+Shift+Tab`,
+  `Ctrl+R`/`F5`, `Alt+Left`, `Alt+Right`.
+- Startup hardening: the Chromium sandbox is always on, remote debugging is off, and
+  switches that open debugging channels, load extensions or weaken isolation are refused on
+  the real profile.
+
+Known gaps: permission requests (camera, microphone, location, notifications) are denied
+because there is no permission prompt yet; no bookmarks, history UI, downloads UI or
+settings; Linux only.
+
+## Requirements
+
+- Linux with unprivileged user namespaces enabled (needed by Chromium's sandbox).
+- Rust, installed through [rustup](https://rustup.rs); the toolchain version is pinned in
+  `rust-toolchain.toml`.
+- About 2 GB of free disk space for the CEF binaries downloaded by the first build.
+- Node.js 22 or newer, only for the end-to-end test.
+
+## Build and run
+
+```sh
+cargo build
+cargo run -p app -- https://example.org
+```
+
+The first build downloads the CEF distribution (about 340 MB). The browser stores its
+profile in `$XDG_DATA_HOME/northlight-browser` (default `~/.local/share/northlight-browser`).
+To try it without touching that profile:
+
+```sh
+cargo run -p app -- --user-data-dir="$(mktemp -d)" https://example.org
+```
+
+## Tests
+
+```sh
+cargo test                 # unit tests
+node tools/e2e/smoke.mjs   # end-to-end test against the real browser (needs a display)
+```
+
+## Security
+
+Please report security issues privately to the maintainers rather than in a public issue.
+
+## License
+
+Not yet decided.
