@@ -440,6 +440,14 @@ let a human decide (for example a separate `style:` commit).
   `--disable-quic`, `--force-gpu-mem-available-mb` and a GC before freezing made no
   measurable difference. `--disable-component-extensions-with-background-pages` does not
   stop CEF's component extension service worker; `--disable-extensions` does.
+- **Link order:** libcef replaces `close()` and looks up libc's with
+  `dlsym(RTLD_NEXT)`, so `libcef.so` must precede `libc.so.6` in the binary's `NEEDED`
+  list (`readelf -d target/debug/browser | grep NEEDED`). The `#[link(name = "cef")]`
+  block in `main.rs` guarantees it; without it, any dependency on the `libc` crate makes
+  the browser abort at startup with "close symbol missing".
+- **cef-rs defaults are not CEF's defaults:** trait methods return `Default::default()`.
+  `can_download` then cancels every download and `on_before_resource_load` returns
+  `ReturnValue` 0, which is `CANCEL`. Return explicit values.
 - **Known CEF Alloy crashes:** `RequestContext::CloseAllConnections` while tabs are
   being discarded crashed the browser (SIGSEGV in an `AlloyBrowserHostImpl` cookie-flush
   callback); do not call it. FedCM shows a Chrome dialog Alloy lacks and crashed the

@@ -19,6 +19,11 @@ const pages = {
   "/one.html": "<!doctype html><title>Fixture One</title><p>one</p>",
   "/two.html": "<!doctype html><title>Fixture Two</title><p>two</p>",
   "/form.html": "<!doctype html><title>Fixture Form</title><input id=f>",
+  // An ad-network ping that EasyList blocks (adsbygoogle.js itself has an exception).
+  // A blocked request rejects at once; an allowed one resolves with an opaque response.
+  "/ads.html": `<!doctype html><title>Fixture Ads</title><script>window.adState = "pending";
+    fetch("https://pagead2.googlesyndication.com/pagead/ping?e=1", { method: "POST", mode: "no-cors" })
+      .then(() => { window.adState = "loaded"; }, () => { window.adState = "blocked"; });</script>`,
 };
 const server = createServer((req, res) => {
   if (req.url === "/report.txt") {
@@ -105,6 +110,7 @@ async function check(name, fn) {
 }
 
 let ui;
+let adDiagnostic = "";
 const uiState = async () => JSON.parse(await ui.eval("JSON.stringify(state)"));
 const command = (cmd) =>
   ui.eval(`new Promise((r) => cefQuery({ request: ${JSON.stringify(JSON.stringify(cmd))},
@@ -186,6 +192,24 @@ try {
     if (type !== "undefined") throw new Error(`cefQuery is ${type} in web content`);
   });
 
+  await check("known ad scripts are blocked (downloads EasyList)", async () => {
+    // The filter lists are fetched on first start; reload until the engine is ready.
+    await waitFor("ad script blocked", async () => {
+      await command({ cmd: "navigate", input: `${origin}/ads.html` });
+      await sleep(1500);
+      const page = (await targets()).find((t) => t.url === `${origin}/ads.html`);
+      if (!page) return false;
+      const s = new Session(page.webSocketDebuggerUrl);
+      const state = await s.eval("window.adState");
+      s.close();
+      if (state !== "blocked") {
+        adDiagnostic = `adState=${state}, engine cache ${
+          existsSync(join(profile, "filter-lists", "engine.dat")) ? "present" : "missing"}`;
+      }
+      return state === "blocked";
+    }, 45000).catch((e) => { throw new Error(`${e.message}; ${adDiagnostic}`); });
+  });
+
   await check("federated sign-in (FedCM) is not exposed to pages", async () => {
     const page = (await targets()).find((t) => t.url.startsWith(origin));
     const s = new Session(page.webSocketDebuggerUrl);
@@ -237,7 +261,7 @@ for (const [name, status] of results) {
   if (status !== "PASS") failed++;
   console.log(`${status.padEnd(6).slice(0, 4)}  ${name}${status === "PASS" ? "" : `\n      ${status}`}`);
 }
-const errors = stderr.split("\n").filter((l) => /^error:|:ERROR:/.test(l) && !/portal\.Secret/.test(l));
+const errors = stderr.split("\n").filter((l) => /^error:|^warning:|:ERROR:/.test(l) && !/portal\.Secret/.test(l));
 if (errors.length) console.log(`\nstderr errors:\n  ${errors.join("\n  ")}`);
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

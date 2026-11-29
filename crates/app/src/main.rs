@@ -11,11 +11,21 @@ mod memstat;
 mod omnibox;
 mod profile;
 mod shell;
+mod shield;
 mod tabs;
 mod tuning;
 
 use cef::{args::Args, *};
 use std::process::ExitCode;
+
+// libcef replaces close() and finds libc's version with dlsym(RTLD_NEXT, "close"),
+// which only works when libcef precedes libc in the executable's library order. Any
+// dependency on the `libc` crate puts `-lc` early on the link line; naming libcef in
+// the top-level crate puts `-lcef` first. Without this the browser aborts at startup
+// with "close symbol missing".
+#[cfg(target_os = "linux")]
+#[link(name = "cef")]
+unsafe extern "C" {}
 
 const DEFAULT_START_URL: &str = "about:blank";
 
@@ -47,7 +57,9 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut app = app::BrowserApp::new(start_url(&raw_args), policy);
+    // Subprocesses never use the data directory; they get an empty path.
+    let data_dir = paths.as_ref().map(|p| p.root.clone()).unwrap_or_default();
+    let mut app = app::BrowserApp::new(start_url(&raw_args), policy, data_dir);
 
     // Subprocesses run to completion here; the browser process gets -1.
     let code = execute_process(

@@ -9,6 +9,7 @@ wrap_app! {
     pub struct BrowserApp {
         start_url: String,
         policy: Policy,
+        data_dir: std::path::PathBuf,
     }
 
     impl App {
@@ -32,7 +33,11 @@ wrap_app! {
         }
 
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
-            Some(AppBrowserProcessHandler::new(self.start_url.clone(), self.policy))
+            Some(AppBrowserProcessHandler::new(
+                self.start_url.clone(),
+                self.policy,
+                self.data_dir.clone(),
+            ))
         }
 
         fn render_process_handler(&self) -> Option<RenderProcessHandler> {
@@ -45,11 +50,12 @@ wrap_browser_process_handler! {
     struct AppBrowserProcessHandler {
         start_url: String,
         policy: Policy,
+        data_dir: std::path::PathBuf,
     }
 
     impl BrowserProcessHandler {
         fn on_context_initialized(&self) {
-            shell::open(&self.start_url, self.policy);
+            shell::open(&self.start_url, self.policy, &self.data_dir);
         }
     }
 }

@@ -14,6 +14,11 @@ publish = false
 cef = "=158.0.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Brave's filter-list engine (MPL-2.0). Without the default `single-thread` feature the
+# engine is Send + Sync and can be queried from CEF's IO thread.
+adblock = { version = "0.13.6", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+# Small blocking HTTP client (with rustls) to download filter lists on a background thread.
+ureq = "3.5.2"
 
 [profile.release]
 # The browser binary is small next to CEF; favour smaller, faster code and abort on

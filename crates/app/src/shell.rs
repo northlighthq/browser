@@ -16,6 +16,7 @@ use crate::error_page;
 use crate::governor::{self, Action, Policy, TabFacts};
 use crate::memstat::{self, Monitor};
 use crate::omnibox;
+use crate::shield;
 use crate::tabs::{TabId, TabList};
 use cef::wrapper::message_router::{
     BrowserSideCallback, BrowserSideHandler, BrowserSideRouter, MessageRouterBrowserSide,
@@ -168,9 +169,10 @@ fn renderer_router() -> &'static Arc<RendererSideRouter> {
 }
 
 /// Creates the main window with one tab. Must run on the UI thread.
-pub fn open(start_url: &str, policy: Policy) {
+pub fn open(start_url: &str, policy: Policy, data_dir: &std::path::Path) {
     debug_assert_ne!(currently_on(ThreadId::UI), 0);
     browser_router();
+    shield::start(data_dir.join("filter-lists"));
     let ui_url = data_url(UI_HTML);
     let memory = match memstat::spawn(MEMORY_SAMPLE_INTERVAL) {
         Ok(monitor) => Some(monitor),
@@ -1109,6 +1111,67 @@ wrap_client! {
 
         fn download_handler(&self) -> Option<DownloadHandler> {
             Some(SaveDownloadHandler::new())
+        }
+
+        fn request_handler(&self) -> Option<RequestHandler> {
+            Some(TabRequestHandler::new())
+        }
+    }
+}
+
+wrap_request_handler! {
+    struct TabRequestHandler;
+
+    impl RequestHandler {
+        // Called on the IO thread for every request of a tab.
+        fn resource_request_handler(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _request: Option<&mut Request>,
+            _is_navigation: i32,
+            _is_download: i32,
+            request_initiator: Option<&CefString>,
+            _disable_default_handling: Option<&mut i32>,
+        ) -> Option<ResourceRequestHandler> {
+            let initiator = request_initiator.map(|i| i.to_string()).unwrap_or_default();
+            Some(BlockingResourceHandler::new(initiator))
+        }
+    }
+}
+
+wrap_resource_request_handler! {
+    struct BlockingResourceHandler {
+        initiator: String,
+    }
+
+    impl ResourceRequestHandler {
+        // Every path returns explicitly: the cef crate's default value means cancel.
+        fn on_before_resource_load(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+            _callback: Option<&mut Callback>,
+        ) -> ReturnValue {
+            let Some(request) = request else {
+                return ReturnValue::CONTINUE;
+            };
+            let Some(kind) = shield::request_type(request.resource_type()) else {
+                return ReturnValue::CONTINUE;
+            };
+            let url = CefString::from(&request.url()).to_string();
+            let source = if self.initiator.is_empty() {
+                frame.map(|f| CefString::from(&f.url()).to_string()).unwrap_or_default()
+            } else {
+                self.initiator.clone()
+            };
+            let method = CefString::from(&request.method()).to_string();
+            if shield::should_block(&url, &source, kind, &method) {
+                ReturnValue::CANCEL
+            } else {
+                ReturnValue::CONTINUE
+            }
         }
     }
 }

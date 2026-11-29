@@ -27,6 +27,10 @@ All notable changes to this project are documented in this file. The format is b
   their state. It acts only on cgroups that contain nothing but browser processes and
   is disabled when any swap device is not zram, so tab memory never reaches a disk.
 - Over budget, background tabs are frozen after 10 seconds instead of 30.
+- Ad and tracker blocking at the network level with Brave's adblock engine and the
+  EasyList and EasyPrivacy lists. The lists are downloaded in the background, compiled
+  once and cached in the profile, and refreshed daily. Page navigations are never
+  blocked. Cosmetic filtering (hiding empty ad slots) is not implemented yet.
 
 ### Fixed
 
