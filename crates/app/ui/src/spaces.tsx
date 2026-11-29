@@ -1,0 +1,225 @@
+// Workspaces: the switcher at the bottom of the sidebar and the sheet that manages them.
+//
+// Dropping a tab on a workspace in the switcher moves it there; resting on one with a
+// dragged tab switches to it, so the tab can be dropped at an exact place in its list.
+// Workspaces are reordered by dragging them in the switcher or in the sheet.
+
+import { createSignal, For, type JSX, Show } from "solid-js";
+import type { Color } from "./bindings/Color";
+import type { Icon } from "./bindings/Icon";
+import type { Workspace } from "./bindings/Workspace";
+import { send } from "./bridge";
+import { BookIcon, BriefcaseIcon, CloseIcon, CodeIcon, HeartIcon, HomeIcon, PlusIcon, StarIcon } from "./icons";
+import { drag, draggable, type Payload, target } from "./interact";
+import { ui } from "./store";
+import { editInline, moveTabs, peekWorkspace, viewedWorkspace } from "./tablist";
+
+/** How long a dragged tab rests on a workspace before it is shown, in ms. */
+const SWITCH_DWELL_MS = 600;
+
+const ICONS: Record<Icon, () => JSX.Element> = {
+  home: HomeIcon,
+  briefcase: BriefcaseIcon,
+  book: BookIcon,
+  code: CodeIcon,
+  star: StarIcon,
+  heart: HeartIcon,
+};
+/** In the order of `spaces::ICONS` and `spaces::COLORS`. */
+const ICON_NAMES: Icon[] = ["home", "briefcase", "book", "code", "star", "heart"];
+export const COLOR_NAMES: Color[] = ["blue", "green", "yellow", "orange", "red", "pink", "purple", "gray"];
+
+export function WorkspaceIcon(props: { icon: Icon }) {
+  return ICONS[props.icon]();
+}
+
+const tabsIn = (workspace: number) => ui.tabs.filter((t) => t.workspace === workspace).length;
+
+/** A drop target that moves a dragged tab to `w`, or reorders a dragged workspace. */
+function workspaceTarget(el: HTMLElement, w: () => Workspace, horizontal: boolean) {
+  target(el, {
+    accepts: (p: Payload) => (p.kind === "tab" && w().id !== viewedWorkspace()) || (p.kind === "workspace" && p.id !== w().id),
+    dwell: {
+      ms: SWITCH_DWELL_MS,
+      run: (p) => p.kind === "tab" && peekWorkspace(w().id),
+    },
+    drop: (p, x, y) => {
+      if (p.kind === "tab") {
+        moveTabs(p.ids, { before: null, group: null }, w().id);
+      } else if (p.kind === "workspace") {
+        const r = el.getBoundingClientRect();
+        const after = horizontal ? x > r.left + r.width / 2 : y > r.top + r.height / 2;
+        const list = ui.workspaces;
+        const index = list.findIndex((s) => s.id === w().id);
+        const before = after ? (list[index + 1]?.id ?? null) : w().id;
+        if (before !== p.id) send({ cmd: "move_workspace", id: p.id, before });
+      }
+    },
+  });
+}
+
+/** A workspace dragged to reorder it; outside the browser it carries its name. */
+const workspaceSource = (w: () => Workspace) => ({
+  payload: (): Payload => ({ kind: "workspace", id: w().id }),
+});
+
+/** One click to change workspace (or Alt+1..9); the active one shows its name. */
+export function Switcher(props: { onManage: () => void; manageOpen: boolean; manageRef: (el: HTMLButtonElement) => void }) {
+  return (
+    <div class="switcher" classList={{ armed: drag()?.payload.kind === "tab" }} role="tablist" aria-label="Workspaces">
+      <For each={ui.workspaces}>
+        {(w, i) => (
+          <button
+            ref={(el) => {
+              workspaceTarget(el, () => w, true);
+              draggable(el, workspaceSource(() => w));
+            }}
+            draggable="true"
+            class="switch"
+            classList={{ active: w.id === viewedWorkspace() }}
+            data-color={w.color}
+            role="tab"
+            aria-selected={w.id === ui.activeWorkspace}
+            aria-label={w.name}
+            title={`${w.name}${i() < 9 ? ` (Alt+${i() + 1})` : ""}\nDrop a tab here to move it`}
+            onClick={() => send({ cmd: "switch_workspace", id: w.id, focus: true })}
+          >
+            <WorkspaceIcon icon={w.icon} />
+            <Show when={w.id === viewedWorkspace()}>
+              <span class="switch-label">{w.name}</span>
+            </Show>
+          </button>
+        )}
+      </For>
+      <button
+        ref={props.manageRef}
+        class="switch more"
+        classList={{ open: props.manageOpen }}
+        title="Manage workspaces"
+        aria-label="Manage workspaces"
+        aria-expanded={props.manageOpen}
+        onClick={props.onManage}
+      >
+        <PlusIcon />
+      </button>
+    </div>
+  );
+}
+
+/** The workspace whose delete is waiting for confirmation (it still has tabs). */
+const [confirming, setConfirming] = createSignal<number | null>(null);
+
+function SpaceRow(props: { workspace: Workspace; onDone: () => void }) {
+  const w = () => props.workspace;
+  const [editing, setEditing] = createSignal(false);
+  let label!: HTMLSpanElement;
+  const remove = () => {
+    if (tabsIn(w().id) > 0 && confirming() !== w().id) return setConfirming(w().id);
+    setConfirming(null);
+    send({ cmd: "delete_workspace", id: w().id });
+  };
+  return (
+    <div
+      ref={(el) => {
+        workspaceTarget(el, w, false);
+        draggable(el, workspaceSource(w));
+      }}
+      draggable="true"
+      class="space-row"
+      classList={{ active: w().id === ui.activeWorkspace, editing: editing() }}
+      data-color={w().color}
+      role="tab"
+      aria-selected={w().id === ui.activeWorkspace}
+      onClick={(e) => {
+        if ((e.target as Element).closest("button, input, .space-style")) return;
+        send({ cmd: "switch_workspace", id: w().id, focus: true });
+        props.onDone();
+      }}
+      onDblClick={() =>
+        editInline(label, w().name, "Workspace name", (name) => send({ cmd: "rename_workspace", id: w().id, name }))
+      }
+    >
+      <button
+        class="space-icon"
+        title="Icon and colour"
+        aria-label="Change icon and colour"
+        aria-expanded={editing()}
+        onClick={() => setEditing(!editing())}
+      >
+        <WorkspaceIcon icon={w().icon} />
+      </button>
+      <span ref={label} class="space-label" title="Double-click to rename">
+        {w().name}
+      </span>
+      <span class="space-count">{tabsIn(w().id)}</span>
+      <Show when={ui.workspaces.length > 1}>
+        <button
+          class="icon small space-delete"
+          classList={{ confirm: confirming() === w().id }}
+          title={confirming() === w().id ? `Click again to close its ${tabsIn(w().id)} tabs and delete it` : "Delete workspace"}
+          aria-label="Delete workspace"
+          onClick={remove}
+          onBlur={() => confirming() === w().id && setConfirming(null)}
+        >
+          <Show when={confirming() === w().id} fallback={<CloseIcon size={12} />}>
+            <span class="confirm-label">Delete?</span>
+          </Show>
+        </button>
+      </Show>
+      <Show when={editing()}>
+        <div class="space-style">
+          <div class="swatches" role="radiogroup" aria-label="Icon">
+            <For each={ICON_NAMES}>
+              {(icon) => (
+                <button
+                  class="swatch icon-swatch"
+                  classList={{ selected: w().icon === icon }}
+                  role="radio"
+                  aria-checked={w().icon === icon}
+                  aria-label={icon}
+                  onClick={() => send({ cmd: "style_workspace", id: w().id, icon, color: w().color })}
+                >
+                  <WorkspaceIcon icon={icon} />
+                </button>
+              )}
+            </For>
+          </div>
+          <div class="swatches" role="radiogroup" aria-label="Colour">
+            <For each={COLOR_NAMES}>
+              {(color) => (
+                <button
+                  class="swatch color-swatch"
+                  classList={{ selected: w().color === color }}
+                  data-color={color}
+                  role="radio"
+                  aria-checked={w().color === color}
+                  aria-label={color}
+                  onClick={() => send({ cmd: "style_workspace", id: w().id, icon: w().icon, color })}
+                />
+              )}
+            </For>
+          </div>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
+/** Workspace rows (rename, restyle, delete, reorder) and a button to add one. */
+export function SpacesList(props: { onDone: () => void }) {
+  return (
+    <div class="sheet-list" role="tablist" aria-label="Workspaces">
+      <For each={ui.workspaces}>{(w) => <SpaceRow workspace={w} onDone={props.onDone} />}</For>
+      <button
+        class="space-row add"
+        onClick={() => {
+          send({ cmd: "new_workspace" });
+          props.onDone();
+        }}
+      >
+        <PlusIcon />
+        <span class="space-label">New workspace</span>
+      </button>
+    </div>
+  );
+}

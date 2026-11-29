@@ -214,10 +214,12 @@ svg {
   background: rgba(255, 255, 255, 0.12);
 }
 
-.group {
+.tabs {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 2px;
+  min-height: 24px;
 }
 
 .divider {
@@ -494,20 +496,84 @@ svg {
   transition: background-color var(--fast) ease;
 }
 
-/* Dragging tabs */
+/* Dragging (see interact.ts) */
 
-.tab.dragging {
-  opacity: 0.55;
-  transform: scale(0.98);
+body.dragging,
+body.dragging * {
+  cursor: grabbing !important;
 }
 
-.tab.drop-before {
-  box-shadow: inset 0 2px 0 var(--text-2);
+/* The drag image (interact.ts): a copy of the grabbed tab, drawn by the system over the
+   page and outside the window. It is laid out off screen for the snapshot. */
+.drag-image {
+  position: fixed;
+  top: -200px;
+  left: 0;
+  width: var(--w);
+  height: var(--h);
+  margin: 0;
+  background: var(--surface);
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px var(--hairline);
+  color: var(--text);
 }
 
-.group.drop-end {
-  box-shadow: 0 2px 0 var(--text-2);
+/* Several tabs: a second card peeks out behind the first. */
+.drag-image.stacked {
+  box-shadow:
+    4px 4px 0 -1px var(--surface),
+    4px 4px 0 0 var(--hairline),
+    0 8px 22px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px var(--hairline);
 }
+
+.drag-count {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: #4f7fd9;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+/* Tabs selected with Shift+click; dragging one of them takes them all. */
+.tab.selected,
+.tile.selected {
+  box-shadow: inset 0 0 0 1.5px var(--focus);
+}
+
+/* A dragged tab is lifted out of the list: its row folds away while the drag lasts. */
+.tabs > .row.drag-source {
+  height: 0;
+  margin-top: -2px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Other dragged elements (pinned tiles, workspaces) keep their place and fade. */
+.drag-source {
+  opacity: 0.3;
+}
+
+/* Rows slide apart to make room for the dragged tab; the distance is one row. */
+.tabs > .row {
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    transform 260ms var(--spring),
+    height 220ms var(--spring),
+    margin 220ms var(--spring),
+    opacity 160ms ease;
+}
+
+.tabs > .row.shift-down {
+  transform: translateY(34px);
+}
+
+
 .download {
   display: flex;
   flex-direction: column;
@@ -578,12 +644,6 @@ svg {
   from {
     transform: scale(0);
   }
-}
-
-.tab.dragging {
-  transition:
-    opacity var(--fast) ease,
-    transform 260ms var(--spring);
 }
 
 .omnibox:focus-within {
@@ -1005,6 +1065,54 @@ body.compact .omnibox-wrap {
   flex: none;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
+  border-radius: 10px;
+  transition:
+    background-color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+.pinned-grid.drag-over {
+  background: var(--fill-active);
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+
+/* While unpinned tabs are dragged, the new-tab row is where they get pinned. */
+.new-tab.pin-zone {
+  outline: 1.5px dashed var(--text-4);
+  outline-offset: -2px;
+  color: var(--text-3);
+  opacity: 0.6;
+  animation: pin-zone-in 420ms var(--spring);
+  transition:
+    opacity 200ms ease,
+    outline-color 200ms ease,
+    background-color 200ms ease,
+    transform 260ms var(--spring);
+}
+
+.new-tab.pin-zone svg {
+  animation: pin-bob 1.4s ease-in-out infinite;
+}
+
+@keyframes pin-zone-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+@keyframes pin-bob {
+  50% {
+    transform: translateY(-2px) rotate(-8deg);
+  }
+}
+
+.new-tab.pin-zone.drag-over {
+  outline-color: var(--text-2);
+  background: var(--fill-active);
+  color: var(--text);
+  opacity: 1;
+  transform: scale(1.02);
 }
 
 .tile {
@@ -1137,7 +1245,7 @@ body.compact .omnibox-wrap {
   text-overflow: ellipsis;
 }
 
-.space-rename {
+.inline-edit {
   flex: 1;
   min-width: 0;
   height: 26px;
@@ -1488,13 +1596,27 @@ body.compact .widgets {
   animation: badge-in 320ms var(--spring);
 }
 
-/* Workspace tints, one per icon in main.tsx (WORKSPACE_ICONS). */
-.space-0 { --tint: #4f7fd9; }
-.space-1 { --tint: #c4703d; }
-.space-2 { --tint: #4a9a72; }
-.space-3 { --tint: #8a63c9; }
-.space-4 { --tint: #c4a13d; }
-.space-5 { --tint: #c65377; }
+/* Colours of workspaces and groups (spaces::Color), set through data-color. */
+[data-color="blue"] { --tint: #4f7fd9; }
+[data-color="green"] { --tint: #4a9a72; }
+[data-color="yellow"] { --tint: #c4a13d; }
+[data-color="orange"] { --tint: #c4703d; }
+[data-color="red"] { --tint: #c9524d; }
+[data-color="pink"] { --tint: #c65377; }
+[data-color="purple"] { --tint: #8a63c9; }
+[data-color="gray"] { --tint: #7d838d; }
+
+/* While a tab is dragged, workspaces show they accept it. */
+.switcher.armed .switch:not(.active):not(.more) {
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.switch.drag-over,
+.space-row.drag-over {
+  background: var(--tint);
+  color: #fff;
+  transform: scale(1.06);
+}
 
 /* Workspace rows in the sheet carry the same icon and tint. */
 .space-icon {
@@ -1520,4 +1642,439 @@ body.compact .switcher {
 
 body.compact .switch-label {
   display: none;
+}
+
+/* Tab groups */
+
+.group-header {
+  gap: 8px;
+  height: 28px;
+  padding-left: 6px;
+  color: var(--text-2);
+  font-weight: 600;
+  cursor: default;
+}
+
+.group-header .chevron {
+  display: flex;
+  color: var(--text-3);
+  transition: transform 260ms var(--spring);
+}
+
+.group-header.collapsed .chevron {
+  transform: rotate(-90deg);
+}
+
+.group-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tint);
+}
+
+.group-header .title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.group-count {
+  min-width: 18px;
+  padding: 1px 6px;
+  border-radius: 9px;
+  background: var(--fill-active);
+  color: var(--text-3);
+  font-size: 11px;
+  text-align: center;
+  animation: badge-in 260ms var(--spring);
+}
+
+.group-header.drag-over {
+  background: var(--fill-active);
+}
+
+/* A grouped tab is indented behind a line in its group's colour. */
+.tab.in-group {
+  margin-left: 12px;
+}
+
+.tab.in-group::before {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: -7px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--tint);
+  content: "";
+  opacity: 0.8;
+}
+
+body.compact .tab.in-group {
+  margin-left: 0;
+}
+
+body.compact .group-header .title,
+body.compact .group-header .chevron {
+  display: none;
+}
+
+/* Workspace rows: icon (opens icon and colour choice), name, tab count, delete */
+
+.space-row {
+  position: relative;
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 38px;
+  transition:
+    background-color var(--fast) ease,
+    transform 260ms var(--spring);
+}
+
+.space-icon {
+  border: 0;
+  cursor: pointer;
+  transition: transform 260ms var(--spring);
+}
+
+.space-icon:hover {
+  transform: scale(1.1);
+}
+
+.space-count {
+  color: var(--text-4);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.space-delete.confirm {
+  width: auto;
+  padding: 0 8px;
+  background: #c9524d;
+  color: #fff;
+}
+
+.confirm-label {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.space-style {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0 8px 34px;
+  animation: tab-in 260ms var(--spring);
+}
+
+.swatches,
+.menu-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.menu-swatches {
+  padding: 4px 10px;
+}
+
+.swatch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--text-2);
+  cursor: pointer;
+  transition: transform 200ms var(--spring);
+}
+
+.swatch:hover {
+  transform: scale(1.12);
+}
+
+.color-swatch {
+  border-radius: 50%;
+  background: var(--tint);
+}
+
+.swatch.selected {
+  box-shadow:
+    0 0 0 2px var(--ground),
+    0 0 0 3.5px var(--text-2);
+}
+
+.icon-swatch.selected {
+  background: var(--fill-active);
+  color: var(--text);
+}
+
+.menu-label {
+  padding: 6px 10px 2px;
+  color: var(--text-4);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.menu-item .menu-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--tint);
+}
+
+/* Settings (settings.tsx): the whole window while open */
+
+.settings {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  animation: settings-in 320ms var(--spring);
+}
+
+@keyframes settings-in {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+
+.settings-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 4px 14px;
+}
+
+.settings-header h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.settings-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 18px;
+  width: min(640px, 100%);
+  min-height: 0;
+  margin: 0 auto;
+  padding: 0 12px 24px;
+  overflow-y: auto;
+}
+
+.settings-section h2 {
+  margin: 0 0 8px 4px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--fill);
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+
+.setting.column {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.setting-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.setting-label {
+  color: var(--text);
+  font-weight: 550;
+}
+
+.setting-note {
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.setting-error {
+  color: #e2716c;
+  font-size: 11.5px;
+}
+
+.path {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--text-2);
+  font: 11.5px/1.2 ui-monospace, monospace;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  user-select: text;
+}
+
+.text-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  outline: none;
+  background: var(--fill-active);
+  box-shadow: inset 0 0 0 1px var(--focus);
+  color: var(--text);
+  font: inherit;
+}
+
+/* An on/off switch drawn from a checkbox. */
+.switch-input {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  border-radius: 10px;
+  appearance: none;
+  background: var(--fill-active);
+  cursor: pointer;
+  transition: background-color 200ms ease;
+}
+
+.switch-input::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  content: "";
+  transition: transform 260ms var(--spring);
+}
+
+.switch-input:checked {
+  background: #4f7fd9;
+}
+
+.switch-input:checked::after {
+  transform: translateX(16px);
+}
+
+.segmented {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--fill-active);
+}
+
+.segment {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+.segment.selected {
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  color: var(--text);
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.choice:hover {
+  background: var(--fill-hover);
+}
+
+.choice-dot {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+  transition: box-shadow 200ms var(--spring);
+}
+
+.choice.selected .choice-dot {
+  box-shadow: inset 0 0 0 4.5px #4f7fd9;
+}
+
+.range {
+  flex: 1;
+  accent-color: #4f7fd9;
+}
+
+.range-value {
+  min-width: 64px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }

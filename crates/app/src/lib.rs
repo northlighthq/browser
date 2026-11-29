@@ -23,6 +23,7 @@ mod scope;
 mod settings;
 mod shell;
 mod shield;
+mod spaces;
 mod tabs;
 mod tuning;
 mod zoom;
@@ -98,9 +99,22 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
             eprintln!("warning: {e}; using the default interface settings");
             settings::Settings::default()
         }
-        Some(Ok(s)) => s,
+        Some(Ok(s)) => {
+            let (s, warnings) = s.sanitized();
+            for w in warnings {
+                eprintln!("warning: {w}");
+            }
+            s
+        }
         None => settings::Settings::default(),
     };
+    // The switch wins over the setting, so a test or a user can override it per launch.
+    let mut policy = policy;
+    if !switches.iter().any(|s| s.name == "memory-budget-mb")
+        && let Some(mb) = settings.memory_budget_mb
+    {
+        policy.budget_bytes = mb * 1024 * 1024;
+    }
     let mut app = app::BrowserApp::new(start_url(&raw_args), policy, data_dir, settings);
 
     // Subprocesses run to completion here; the browser process gets -1.

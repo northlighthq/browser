@@ -1,0 +1,488 @@
+// The tab list: pinned tiles, then the tabs of the workspace on screen, with each group
+// shown as a header followed by its tabs.
+//
+// Tabs are moved by dragging (see interact.ts). Shift+click selects several tabs, in
+// order, and dragging one of them takes them all; during a drag, Shift over another tab
+// adds it. While tabs are dragged over the list, rows slide apart where they would land.
+
+import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
+import { shownAddress } from "./address";
+import type { Group } from "./bindings/Group";
+import type { UiTab } from "./bindings/UiTab";
+import { send } from "./bridge";
+import { ChevronDownIcon, CloseIcon, MutedIcon, PinIcon, PlusIcon, SpeakerIcon } from "./icons";
+import { drag, draggable, lowerHalf, onShiftAdd, type Payload, target } from "./interact";
+import { closeTab, closing, FAVICON_PREFIX, openTabMenu, ui } from "./store";
+
+/** How long dragged tabs rest on a collapsed group before it opens, in ms. */
+const EXPAND_DWELL_MS = 550;
+
+/**
+ * A workspace shown in the sidebar while tabs are dragged over its button, without
+ * switching to it: switching swaps the page views, which ends the drag. Dropping in its
+ * list then moves the tabs there and switches for real; ending the drag elsewhere goes
+ * back to the workspace on screen.
+ */
+const [peek, setPeek] = createSignal<number | null>(null);
+export const peekWorkspace = setPeek;
+/** The workspace whose tabs the sidebar lists. */
+export const viewedWorkspace = () => peek() ?? ui.activeWorkspace;
+createEffect(() => {
+  if (!drag()) setPeek(null);
+});
+
+/**
+ * Tabs of the workspace the sidebar lists, in list order (pinned first), plus the tabs
+ * being dragged: they travel with the drag into a peeked workspace. Their rows must also
+ * stay in the document, as Chromium ends a drag whose source node is removed.
+ */
+export const shownTabs = () => {
+  const d = drag();
+  const travelling = d?.payload.kind === "tab" ? d.payload.ids : [];
+  return ui.tabs.filter((t) => t.workspace === viewedWorkspace() || travelling.includes(t.id));
+};
+export const pinnedTabs = () => shownTabs().filter((t) => t.pinned);
+const unpinnedTabs = () => shownTabs().filter((t) => !t.pinned);
+const groupById = (id: number | null) => (id === null ? undefined : ui.groups.find((g) => g.id === id));
+export const tabById = (id: number) => ui.tabs.find((t) => t.id === id);
+const membersOf = (group: number) => unpinnedTabs().filter((t) => t.group === group);
+
+// ------------------------------------------------------------------ selection
+
+/** Tabs selected with Shift+click, in the order they were selected. */
+const [selected, setSelected] = createSignal<number[]>([]);
+export const selection = selected;
+export const clearSelection = () => setSelected([]);
+// Tabs that closed or left the workspace on screen drop out of the selection.
+createEffect(() => {
+  const shown = new Set(shownTabs().map((t) => t.id));
+  if (selected().some((id) => !shown.has(id))) setSelected((s) => s.filter((id) => shown.has(id)));
+});
+
+/** Shift+click: the first one also selects the active tab, so it starts the order. */
+function toggleSelected(id: number) {
+  setSelected((s) => {
+    const start = s.length === 0 && ui.active !== null && ui.active !== id ? [ui.active] : s;
+    return start.includes(id) ? start.filter((x) => x !== id) : [...start, id];
+  });
+}
+
+/** The tabs a drag that starts on `id` takes: the selection if `id` is in it. */
+function dragged(id: number): Payload {
+  const s = selected();
+  return { kind: "tab", ids: s.includes(id) ? s : [id] };
+}
+
+const tabSource = (id: number) => ({
+  payload: () => dragged(id),
+  urls: (p: Payload) => (p.kind === "tab" ? p.ids.map((t) => tabById(t)?.url ?? "").filter((u) => /^(https?|file):/.test(u)) : []),
+  extra: (p: Payload) => (p.kind === "tab" ? p.ids.length - 1 : 0),
+});
+
+// Shift over a tab during a drag adds it (see interact.ts).
+onShiftAdd((el) => {
+  const id = Number(el.closest<HTMLElement>(".tab, .tile")?.dataset.id);
+  return Number.isFinite(id) && id > 0 ? id : null;
+});
+
+// ------------------------------------------------------------------ rows and slots
+
+/** A row of the list: a tab, or a group's header. */
+type Item = UiTab | Group;
+const isGroup = (item: Item): item is Group => "collapsed" in item;
+
+/**
+ * The rows in order: ungrouped tabs, and each group's header followed by its tabs (only
+ * the active one while the group is collapsed). Store objects keep their identity across
+ * pushes, so `<For>` keeps the DOM nodes.
+ */
+const items = createMemo<Item[]>(() => {
+  const out: Item[] = [];
+  let previous: number | null = null;
+  for (const tab of unpinnedTabs()) {
+    const group = groupById(tab.group);
+    if (group && tab.group !== previous) out.push(group);
+    previous = tab.group;
+    if (!group?.collapsed || tab.id === ui.active) out.push(tab);
+  }
+  return out;
+});
+
+/** Where dragged tabs would land: before tab `before` (`null`: the end), in `group`;
+ * `index` is the row they would take, used to make room. */
+interface Slot {
+  index: number;
+  before: number | null;
+  group: number | null;
+}
+const [slot, setSlot] = createSignal<Slot | null>(null);
+createEffect(() => {
+  if (!drag()) setSlot(null);
+});
+
+/** The unpinned tab after `id` in list order (hidden ones in collapsed groups count). */
+function nextTab(id: number): number | null {
+  const tabs = unpinnedTabs();
+  const index = tabs.findIndex((t) => t.id === id);
+  return tabs[index + 1]?.id ?? null;
+}
+
+/** The landing place for a drop on `item` (a row of the list) at height `y`. */
+function slotAt(item: Item, el: HTMLElement, y: number): Slot {
+  const index = items().indexOf(item);
+  const lower = lowerHalf(el, y);
+  if (isGroup(item)) {
+    const first = membersOf(item.id)[0]?.id ?? null;
+    // Upper half: just above the group. Lower half: first tab of the group.
+    return lower ? { index: index + 1, before: first, group: item.id } : { index, before: first, group: null };
+  }
+  return lower
+    ? { index: index + 1, before: nextTab(item.id), group: item.group }
+    : { index, before: item.id, group: item.group };
+}
+
+/**
+ * Moves tabs `ids`, in order, to `place` in `workspace` (by default the one listed),
+ * unpinning them first. A drop in a peeked workspace then switches to it.
+ */
+export function moveTabs(ids: number[], place: { before: number | null; group: number | null }, workspace = viewedWorkspace()) {
+  // A dragged tab cannot be its own landmark: land before the next tab not dragged.
+  let before = place.before;
+  while (before !== null && ids.includes(before)) before = nextTab(before);
+  for (const id of ids) {
+    if (tabById(id)?.pinned) send({ cmd: "set_pinned", id, pinned: false });
+    send({ cmd: "move_tab", id, before, workspace, group: place.group });
+  }
+  if (peek() === workspace && workspace !== ui.activeWorkspace) send({ cmd: "switch_workspace", id: workspace, focus: true });
+}
+
+/**
+ * Whether the row `item` slides down to open the gap where the dragged tabs would land.
+ * The dragged rows themselves fold away while they are lifted (styles.css), so the gap
+ * is the only space they take.
+ */
+function shiftOf(item: Item): "up" | "down" | null {
+  const d = drag();
+  const s = slot();
+  if (!d || d.payload.kind !== "tab" || !s) return null;
+  const k = items().indexOf(item);
+  if (k < 0 || (!isGroup(item) && d.payload.ids.includes(item.id))) return null;
+  return k >= s.index ? "down" : null;
+}
+
+const acceptsTabs = (p: Payload) => p.kind === "tab";
+const unpinnedIn = (p: Payload) => (p.kind === "tab" ? p.ids.filter((id) => !tabById(id)?.pinned) : []);
+
+/** Turns `el` into a text field to edit `value`; Enter or leaving saves, Escape cancels. */
+export function editInline(el: HTMLElement, value: string, label: string, save: (value: string) => void) {
+  const input = document.createElement("input");
+  input.className = "inline-edit";
+  input.value = value;
+  input.setAttribute("aria-label", label);
+  let done = false;
+  const finish = (keep: boolean) => {
+    if (done) return;
+    done = true;
+    const next = input.value.trim();
+    input.replaceWith(el);
+    if (keep && next && next !== value) save(next);
+  };
+  input.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") finish(true);
+    else if (e.key === "Escape") finish(false);
+  });
+  input.addEventListener("pointerdown", (e) => e.stopPropagation());
+  input.addEventListener("blur", () => finish(true));
+  el.replaceWith(input);
+  input.focus();
+  input.select();
+}
+
+export function TabIcon(props: { tab: UiTab }) {
+  const favicon = () => props.tab.favicon;
+  return (
+    <Switch fallback={<span class="favicon blank" />}>
+      <Match when={props.tab.loading}>
+        <span class="spinner" role="img" aria-label="Loading" />
+      </Match>
+      <Match when={favicon()?.startsWith(FAVICON_PREFIX) && favicon()}>
+        {(src) => <img class="favicon" alt="" src={src()} />}
+      </Match>
+    </Switch>
+  );
+}
+
+/**
+ * A press on a tab shows it at once without moving the keyboard focus (which would
+ * release the press, see `Command::Activate`); a click gives the page the focus. Shift
+ * selects instead, middle-click closes, Ctrl+click opens side by side.
+ */
+const tabPointer = (id: number) => ({
+  onPointerDown: (e: PointerEvent) => {
+    if (e.button === 0 && !e.ctrlKey && !e.shiftKey) send({ cmd: "activate", id, focus: false });
+  },
+  onClick: (e: MouseEvent) => {
+    if (e.shiftKey) return toggleSelected(id);
+    if (e.ctrlKey) return send({ cmd: "split_with", id });
+    clearSelection();
+    send({ cmd: "activate", id, focus: true });
+  },
+  onMouseDown: (e: MouseEvent) => {
+    if (e.button === 1) closeTab(id);
+  },
+});
+
+/** A pinned tab: a favicon tile in the grid above the tab list. */
+function PinnedTile(props: { tab: UiTab }) {
+  const active = () => props.tab.id === ui.active || props.tab.id === ui.split;
+  const label = () => props.tab.title || shownAddress(props.tab.url, false) || "New tab";
+  const pointer = tabPointer(props.tab.id);
+  return (
+    <button
+      ref={(el) => {
+        draggable(el, tabSource(props.tab.id));
+        target(el, {
+          accepts: acceptsTabs,
+          drop: (p, x) => {
+            if (p.kind !== "tab") return;
+            const r = el.getBoundingClientRect();
+            const pinned = pinnedTabs();
+            const after = (i: number) => pinned[i + 1]?.id ?? unpinnedTabs()[0]?.id ?? null;
+            const index = pinned.findIndex((t) => t.id === props.tab.id);
+            let before = x > r.left + r.width / 2 ? after(index) : props.tab.id;
+            while (before !== null && p.ids.includes(before)) before = after(pinned.findIndex((t) => t.id === before));
+            for (const id of p.ids) {
+              if (!tabById(id)?.pinned) send({ cmd: "set_pinned", id, pinned: true });
+              send({ cmd: "move_tab", id, before, workspace: viewedWorkspace(), group: null });
+            }
+          },
+        });
+      }}
+      draggable="true"
+      class="tile"
+      classList={{
+        active: active(),
+        sleeping: props.tab.sleeping,
+        selected: selected().includes(props.tab.id),
+        waiting: props.tab.waiting && !active(),
+      }}
+      data-id={props.tab.id}
+      role="tab"
+      aria-selected={props.tab.id === ui.active}
+      aria-label={label()}
+      title={`${label()}\nShift+click to select, right-click for more`}
+      onPointerDown={pointer.onPointerDown}
+      onClick={pointer.onClick}
+      onMouseDown={pointer.onMouseDown}
+      onContextMenu={(e) => openTabMenu(e, props.tab.id)}
+    >
+      <TabIcon tab={props.tab} />
+    </button>
+  );
+}
+
+/** Pinned tiles; dropping unpinned tabs on the grid pins them. */
+export function PinnedGrid() {
+  return (
+    <Show when={pinnedTabs().length > 0}>
+      <div
+        ref={(el) =>
+          target(el, {
+            accepts: (p) => unpinnedIn(p).length > 0,
+            drop: (p) => unpinnedIn(p).forEach((id) => send({ cmd: "set_pinned", id, pinned: true })),
+          })
+        }
+        class="pinned-grid"
+        role="tablist"
+        aria-label="Pinned tabs"
+      >
+        <For each={pinnedTabs()}>{(tab) => <PinnedTile tab={tab} />}</For>
+      </div>
+    </Show>
+  );
+}
+
+/**
+ * Opens a new tab. While unpinned tabs are dragged it becomes the place to drop them to
+ * pin them: same size and place, so nothing moves under the pointer when a drag starts.
+ */
+export function NewTabRow() {
+  const pinning = () => {
+    const d = drag();
+    return !!d && unpinnedIn(d.payload).length > 0;
+  };
+  return (
+    <button
+      ref={(el) =>
+        target(el, {
+          accepts: (p) => unpinnedIn(p).length > 0,
+          drop: (p) => unpinnedIn(p).forEach((id) => send({ cmd: "set_pinned", id, pinned: true })),
+        })
+      }
+      class="row new-tab"
+      classList={{ "pin-zone": pinning() }}
+      title="New tab (Ctrl+T)"
+      aria-label="New tab"
+      onClick={() => send({ cmd: "new_tab" })}
+    >
+      <Show when={pinning()} fallback={<PlusIcon />}>
+        <PinIcon />
+      </Show>
+      <span class="title">{pinning() ? "Drop here to pin" : "New tab"}</span>
+    </button>
+  );
+}
+
+function Tab(props: { tab: UiTab }) {
+  const active = () => props.tab.id === ui.active;
+  const host = () => shownAddress(props.tab.url, false);
+  const label = () => props.tab.title || host() || "New tab";
+  const group = () => groupById(props.tab.group);
+  const pointer = tabPointer(props.tab.id);
+  const stop = (e: Event) => e.stopPropagation();
+  return (
+    <div
+      ref={(el) => {
+        draggable(el, tabSource(props.tab.id));
+        target(el, {
+          accepts: acceptsTabs,
+          over: (_p, _x, y) => setSlot(slotAt(props.tab, el, y)),
+          drop: (p, _x, y) => p.kind === "tab" && moveTabs(p.ids, slotAt(props.tab, el, y)),
+        });
+      }}
+      draggable="true"
+      class="row tab"
+      classList={{
+        active: active(),
+        sleeping: props.tab.sleeping,
+        selected: selected().includes(props.tab.id),
+        "in-group": group() !== undefined,
+        waiting: props.tab.waiting && !active(),
+        closing: closing().has(props.tab.id),
+        split: ui.split === props.tab.id,
+        "shift-up": shiftOf(props.tab) === "up",
+        "shift-down": shiftOf(props.tab) === "down",
+      }}
+      data-id={props.tab.id}
+      data-color={group()?.color}
+      role="tab"
+      aria-selected={active()}
+      title={`${props.tab.title ? `${props.tab.title}\n${host()}` : host()}\nShift+click to select, right-click for more`}
+      onPointerDown={pointer.onPointerDown}
+      onClick={pointer.onClick}
+      onMouseDown={pointer.onMouseDown}
+      onContextMenu={(e) => openTabMenu(e, props.tab.id)}
+    >
+      <TabIcon tab={props.tab} />
+      <span class="title">{label()}</span>
+      <Show when={props.tab.audible || props.tab.muted}>
+        <button
+          class="icon small audio"
+          classList={{ muted: props.tab.muted }}
+          title={props.tab.muted ? "Unmute tab" : "Mute tab"}
+          aria-label={props.tab.muted ? "Unmute tab" : "Mute tab"}
+          aria-pressed={props.tab.muted}
+          draggable="false"
+          onPointerDown={stop}
+          onClick={(e) => {
+            stop(e);
+            send({ cmd: "set_muted", id: props.tab.id, muted: !props.tab.muted });
+          }}
+        >
+          <Show when={props.tab.muted} fallback={<SpeakerIcon />}>
+            <MutedIcon />
+          </Show>
+        </button>
+      </Show>
+      <button
+        class="icon small"
+        title="Close tab (Ctrl+W)"
+        aria-label="Close tab"
+        draggable="false"
+        onPointerDown={stop}
+        onClick={(e) => {
+          stop(e);
+          closeTab(props.tab.id);
+        }}
+      >
+        <CloseIcon size={12} />
+      </button>
+    </div>
+  );
+}
+
+/** The group whose context menu is open, and where the pointer was. */
+export const [groupMenu, setGroupMenu] = createSignal<{ id: number; x: number; y: number } | null>(null);
+
+function GroupHeader(props: { group: Group }) {
+  const count = () => membersOf(props.group.id).length;
+  const toggle = () => send({ cmd: "set_group_collapsed", id: props.group.id, collapsed: !props.group.collapsed });
+  let name!: HTMLSpanElement;
+  return (
+    <div
+      ref={(el) =>
+        target(el, {
+          accepts: acceptsTabs,
+          over: (_p, _x, y) => setSlot(slotAt(props.group, el, y)),
+          dwell: {
+            ms: EXPAND_DWELL_MS,
+            run: () => props.group.collapsed && toggle(),
+          },
+          drop: (p, _x, y) => p.kind === "tab" && moveTabs(p.ids, slotAt(props.group, el, y)),
+        })
+      }
+      class="row group-header"
+      classList={{
+        collapsed: props.group.collapsed,
+        "shift-up": shiftOf(props.group) === "up",
+        "shift-down": shiftOf(props.group) === "down",
+      }}
+      data-color={props.group.color}
+      data-group={props.group.id}
+      role="button"
+      aria-expanded={!props.group.collapsed}
+      title={`${props.group.name}: ${count()} tab${count() === 1 ? "" : "s"}\nClick to ${props.group.collapsed ? "expand" : "collapse"}, double-click to rename`}
+      onClick={toggle}
+      onDblClick={(e) => {
+        e.stopPropagation();
+        editInline(name, props.group.name, "Group name", (value) => send({ cmd: "rename_group", id: props.group.id, name: value }));
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setGroupMenu({ id: props.group.id, x: e.clientX, y: e.clientY });
+      }}
+    >
+      <span class="chevron">
+        <ChevronDownIcon />
+      </span>
+      <span class="group-dot" />
+      <span ref={name} class="title">
+        {props.group.name}
+      </span>
+      <Show when={props.group.collapsed}>
+        <span class="group-count">{count()}</span>
+      </Show>
+    </div>
+  );
+}
+
+/** The rows of the list; dropping on empty space below them puts tabs at the end. */
+export function TabRows() {
+  return (
+    <div
+      ref={(el) =>
+        target(el, {
+          accepts: acceptsTabs,
+          over: () => setSlot({ index: items().length, before: null, group: null }),
+          drop: (p) => p.kind === "tab" && moveTabs(p.ids, { before: null, group: null }),
+        })
+      }
+      class="tabs"
+      role="tablist"
+      aria-label="Tabs"
+    >
+      <For each={items()}>{(item) => (isGroup(item) ? <GroupHeader group={item} /> : <Tab tab={item} />)}</For>
+    </div>
+  );
+}

@@ -10,6 +10,7 @@ use adblock::Engine;
 use adblock::lists::{FilterSet, ParseOptions};
 use adblock::request::Request;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime};
 
@@ -23,6 +24,13 @@ const MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
 
 static ENGINE: RwLock<Option<Arc<Engine>>> = RwLock::new(None);
+/// Whether blocking is on (a setting); the engine stays loaded while it is off.
+static ENABLED: AtomicBool = AtomicBool::new(true);
+
+/// Turns blocking on or off; it applies to the next request.
+pub fn set_enabled(enabled: bool) {
+    ENABLED.store(enabled, Ordering::Relaxed);
+}
 
 /// Loads the cached engine and refreshes it from the network if needed, in the
 /// background. `cache_dir` holds the serialized engine.
@@ -65,6 +73,9 @@ pub fn start(cache_dir: PathBuf) {
 /// adblock request types (see [`request_type`]); `source_url` is the document that
 /// makes the request.
 pub fn should_block(url: &str, source_url: &str, request_type: &str, method: &str) -> bool {
+    if !ENABLED.load(Ordering::Relaxed) {
+        return false;
+    }
     let engine = match ENGINE.read() {
         Ok(guard) => guard.clone(),
         Err(_) => return false,

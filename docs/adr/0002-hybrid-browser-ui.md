@@ -38,6 +38,14 @@ page area is a native CEF Views overlay (`Window::add_overlay_view`).
 - Page dialogs and permission requests are answered in the UI page (a sheet in the
   sidebar), naming the requesting origin; requests the browser cannot describe are
   denied without asking (`prompts.rs`).
+- Drag and drop in the sidebar uses the system's native drag and drop, so the dragged
+  image shows over the page and outside the window and dropped tabs give their URLs to
+  text fields and other applications. Targets are declared in the page (`interact.ts`).
+  CEF offers no way to start a native drag from code in windowed mode, so a drag is
+  native from its first move. Switching workspace during a drag only shows the other
+  workspace's tabs (changing the page views would end the drag).
+- The settings are shown in the UI view laid out over the whole window, with the content
+  panel and the corner overlays hidden, so no web content can reach them.
 - The window keeps the system frame: CEF offers no resize handles for frameless windows
   on Linux, and a custom title bar would remove resizing.
 

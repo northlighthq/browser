@@ -20,8 +20,15 @@ Only preferences that say nothing about what the user browses are stored on disk
 in `<profile root>/settings.json` (`settings.rs`); browsing data stays in memory for the
 session until it can be kept in an encrypted store.
 
-- `settings.json` holds `light` and `compact`. Unknown fields are rejected, so the file
-  cannot silently grow into a store for something else. It is read in `main` before CEF
+- `settings.json` holds the theme (`light`, `follow_system`), `compact`, the search engine
+  (one of a fixed list, never a URL), `ad_blocking`, `download_dir`, `memory_budget_mb`
+  and the workspaces' names, icons and colours, but not their tabs. Unknown fields are
+  rejected, so the file cannot silently grow into a store for something else, and
+  values are validated on load (absolute download folder, budget floor, workspace name
+  length and count).
+- Workspace names are written in plain text, so an infostealer that reads the profile
+  learns them. The maintainers accepted this so that workspaces survive restarts; tab
+  lists and groups stay in memory. It is read in `main` before CEF
   starts and written from a worker thread through a temporary file and a rename.
 - A missing file means first run. A corrupt or unreadable file is reported as a warning
   and the defaults are used; the browser does not stop.

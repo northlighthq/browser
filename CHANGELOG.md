@@ -71,6 +71,22 @@ All notable changes to this project are documented in this file. The format is b
 - Placeholder window icon (an empty square).
 - Split view: Ctrl+click a tab to show it next to the active one.
 
+- Tab groups: a tab's context menu puts it in a new group; groups have a name and a
+  colour, collapse to their header and are dissolved or closed as a whole. Tabs join a
+  group by dropping them on its header or among its tabs.
+- Workspaces can be deleted (closing their tabs, after a confirmation), reordered by
+  dragging and given an icon and a colour; their names, icons and colours are kept
+  between sessions (their tabs are not).
+- Drag and drop: tabs are dragged with the system's drag and drop, so the dragged tab
+  shows over the page and outside the window; dropping tabs on a text field or another
+  application gives their URLs. Shift+click selects several tabs, and dragging one of
+  them takes them all; during a drag, Shift over another tab adds it. Dropping on a
+  workspace moves the tabs there; resting on it shows its tabs to drop at an exact
+  place. Dropping on the pinned tiles or on the new-tab row pins tabs.
+- Settings page (gear icon): theme (dark, light or following the system), compact
+  sidebar, search engine, download folder, ad blocking and, on Linux, the memory
+  budget. Changes apply at once.
+
 ### Changed
 
 - The browser UI is a sidebar on the left (navigation, address bar, tabs, downloads)

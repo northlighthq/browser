@@ -8,4 +8,4 @@ sleeping: boolean, pinned: boolean, favicon: string | null, audible: boolean, mu
 /**
  * A question from this tab is waiting for the user.
  */
-waiting: boolean, workspace: number, };
+waiting: boolean, workspace: number, group: number | null, };

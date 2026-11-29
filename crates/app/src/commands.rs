@@ -1,5 +1,7 @@
 //! Browser commands, as sent by the UI page or produced by keyboard shortcuts.
 
+use crate::omnibox::SearchEngine;
+use crate::spaces::{Color, GroupId, Icon, WorkspaceId};
 use crate::tabs::TabId;
 use serde::Deserialize;
 
@@ -24,10 +26,14 @@ pub enum Command {
         id: TabId,
         focus: bool,
     },
-    /// Moves a tab to just before `before`, or to the end of the list when it is `None`.
+    /// Places a tab just before `before` (`None`: at the end of the list), in
+    /// `workspace` (`None`: the one it is in) and in `group` (`None`: in no group). One
+    /// command covers reordering, grouping and moving tabs between workspaces.
     MoveTab {
         id: TabId,
         before: Option<TabId>,
+        workspace: Option<WorkspaceId>,
+        group: Option<GroupId>,
     },
     /// Pins a tab (listed above the other tabs) or unpins it.
     SetPinned {
@@ -38,8 +44,11 @@ pub enum Command {
     PreviousTab,
     /// Creates a workspace with one new tab and shows it.
     NewWorkspace,
+    /// Shows a workspace. With `focus` false the keyboard focus stays in the UI, as when
+    /// a dragged tab rests on the workspace (see `Activate`).
     SwitchWorkspace {
         id: u32,
+        focus: bool,
     },
     /// Switches to the workspace at `index` (0-based, in creation order), if it exists.
     SwitchWorkspaceAt {
@@ -48,6 +57,44 @@ pub enum Command {
     RenameWorkspace {
         id: u32,
         name: String,
+    },
+    /// Removes a workspace and closes its tabs. The last workspace cannot be removed.
+    DeleteWorkspace {
+        id: WorkspaceId,
+    },
+    /// Moves a workspace just before `before`, or to the end when it is `None`.
+    MoveWorkspace {
+        id: WorkspaceId,
+        before: Option<WorkspaceId>,
+    },
+    StyleWorkspace {
+        id: WorkspaceId,
+        icon: Icon,
+        color: Color,
+    },
+    /// Puts a tab in a new group of its own.
+    NewGroup {
+        tab: TabId,
+    },
+    RenameGroup {
+        id: GroupId,
+        name: String,
+    },
+    SetGroupColor {
+        id: GroupId,
+        color: Color,
+    },
+    SetGroupCollapsed {
+        id: GroupId,
+        collapsed: bool,
+    },
+    /// Dissolves a group; its tabs stay where they are.
+    Ungroup {
+        id: GroupId,
+    },
+    /// Closes every tab of a group.
+    CloseGroup {
+        id: GroupId,
     },
     /// Shows tab `id` next to the active tab.
     SplitWith {
@@ -97,6 +144,30 @@ pub enum Command {
     /// Switches between the dark and the light theme.
     SetTheme {
         light: bool,
+    },
+    /// Follows the system's light or dark preference (the UI page reports it with
+    /// `SetTheme`), or keeps the chosen theme.
+    SetFollowSystemTheme {
+        follow: bool,
+    },
+    /// Opens the settings over the page area, or closes them.
+    SetSettingsOpen {
+        open: bool,
+    },
+    SetSearchEngine {
+        engine: SearchEngine,
+    },
+    SetAdBlocking {
+        enabled: bool,
+    },
+    /// Saves downloads in `path` (absolute), or in the system's folder when `None`.
+    SetDownloadDir {
+        path: Option<String>,
+    },
+    /// Memory budget of the tab governor in MiB (Linux), or the default when `None`.
+    SetMemoryBudget {
+        #[cfg_attr(test, ts(type = "number | null"))]
+        mib: Option<u64>,
     },
     CancelDownload {
         id: u32,

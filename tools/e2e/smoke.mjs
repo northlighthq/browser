@@ -92,8 +92,10 @@ class Session {
     this.ws = new WebSocket(url);
     this.id = 0;
     this.pending = new Map();
+    this.listeners = new Map();
     this.ws.onmessage = (e) => {
       const msg = JSON.parse(e.data);
+      if (msg.method) for (const f of [...(this.listeners.get(msg.method) ?? [])]) f(msg.params);
       const p = this.pending.get(msg.id);
       if (p) {
         this.pending.delete(msg.id);
@@ -112,6 +114,15 @@ class Session {
     const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
     return r.result.value;
+  }
+  /** The next event `method`. */
+  once(method) {
+    return new Promise((resolve) => {
+      const list = this.listeners.get(method) ?? new Set();
+      const f = (params) => { list.delete(f); resolve(params); };
+      list.add(f);
+      this.listeners.set(method, list);
+    });
   }
   close() { this.ws.close(); }
 }
@@ -195,15 +206,43 @@ try {
   const mouse = (type, x, y) => ui.send("Input.dispatchMouseEvent",
     { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
 
+  // Tab drags are native (HTML drag and drop). DevTools intercepts the drag the press
+  // starts and replays it as drag events, so no system drag session is needed.
+  // A point may carry `rest` (ms) to stay there, for actions that run on resting, or be
+  // a function that finds it when the drag gets there (after such an action).
+  const nativeDrag = async (from, to, { via = [] } = {}) => {
+    await ui.send("Input.setInterceptDrags", { enabled: true });
+    const intercepted = ui.once("Input.dragIntercepted");
+    await mouse("mousePressed", from.x, from.y);
+    for (let i = 1; i <= 4; i++) await mouse("mouseMoved", from.x, from.y + i * 3);
+    const { data } = await Promise.race([intercepted, sleep(3000).then(() => { throw new Error("no drag started"); })]);
+    const dragEvent = (type, p) => ui.send("Input.dispatchDragEvent", { type, x: p.x, y: p.y, data });
+    await dragEvent("dragEnter", from);
+    let last = from;
+    for (const step of [...via, to]) {
+      last = typeof step === "function" ? await step() : step;
+      await dragEvent("dragOver", last);
+      if (last.rest) await sleep(last.rest);
+    }
+    await dragEvent("dragOver", last);
+    await dragEvent("drop", last);
+    await mouse("mouseReleased", last.x, last.y);
+    await ui.send("Input.setInterceptDrags", { enabled: false });
+  };
+
   await check("pressing a tab keeps the focus in the UI until release", async () => {
     const s = await uiState();
     const other = (await tabRows()).find((r) => r.id !== s.active);
     // Focus changes requested by earlier checks are applied asynchronously; start from a
     // UI focus that has held for a while.
-    await command({ cmd: "focus_address_bar" });
-    await waitFor("UI focused", () => ui.eval("document.hasFocus()"));
-    await sleep(500);
-    await waitFor("UI still focused", () => ui.eval("document.hasFocus()"));
+    let settled = false;
+    for (let attempt = 0; attempt < 5 && !settled; attempt++) {
+      await command({ cmd: "focus_address_bar" });
+      await waitFor("UI focused", () => ui.eval("document.hasFocus()"));
+      await sleep(500);
+      settled = await ui.eval("document.hasFocus()");
+    }
+    if (!settled) throw new Error("the UI never kept the focus for 500 ms");
     await mouse("mousePressed", other.x, other.y);
     await waitFor("activated on press", async () => (await uiState()).active === other.id);
     await sleep(300);
@@ -222,15 +261,12 @@ try {
     const rows = await tabRows();
     const [first, last] = [rows[0], rows.at(-1)];
     if (rows.length < 2) throw new Error("needs two tabs");
-    const endY = last.y + last.h * 0.3;
-    await mouse("mousePressed", first.x, first.y);
-    for (let i = 1; i <= 8; i++) await mouse("mouseMoved", first.x, first.y + ((endY - first.y) * i) / 8);
-    await mouse("mouseReleased", first.x, endY);
+    await nativeDrag(first, { x: last.x, y: last.y + last.h * 0.3 });
     const want = [...before.slice(1), before[0]].join(",");
     await waitFor(`order ${want}`, async () => (await uiState()).tabs.map((t) => t.id).join(",") === want);
     // Later checks rely on the original order and active tab (the press activated the
     // dragged one).
-    await command({ cmd: "move_tab", id: before[0], before: before[1] });
+    await command({ cmd: "move_tab", id: before[0], before: before[1], workspace: null, group: null });
     await waitFor("order restored", async () => (await uiState()).tabs.map((t) => t.id).join(",") === before.join(","));
     await command({ cmd: "activate", id: start.active, focus: true });
     await waitFor("previous tab active", async () => (await uiState()).active === start.active);
@@ -248,14 +284,14 @@ try {
   await check("tabs can be reordered and pinned tabs stay first", async () => {
     const ids = async () => (await uiState()).tabs.map((t) => t.id);
     const [a, b] = await ids();
-    await command({ cmd: "move_tab", id: b, before: a });
+    await command({ cmd: "move_tab", id: b, before: a, workspace: null, group: null });
     await waitFor("b before a", async () => (await ids()).join() === [b, a].join());
-    await command({ cmd: "move_tab", id: b, before: null });
+    await command({ cmd: "move_tab", id: b, before: null, workspace: null, group: null });
     await waitFor("b last", async () => (await ids()).join() === [a, b].join());
     // Pinning the last tab moves it to the front; it cannot be moved behind unpinned tabs.
     await command({ cmd: "set_pinned", id: b, pinned: true });
     await waitFor("pinned b first", async () => (await ids()).join() === [b, a].join());
-    await command({ cmd: "move_tab", id: b, before: null });
+    await command({ cmd: "move_tab", id: b, before: null, workspace: null, group: null });
     await sleep(300);
     if ((await ids()).join() !== [b, a].join()) throw new Error("a pinned tab moved behind an unpinned one");
     await command({ cmd: "set_pinned", id: b, pinned: false });
@@ -308,6 +344,48 @@ try {
       }
       return state === "blocked";
     }, 45000).catch((e) => { throw new Error(`${e.message}; ${adDiagnostic}`); });
+  });
+
+  const adState = async () => {
+    await command({ cmd: "navigate", input: `${origin}/ads.html` });
+    await sleep(1500);
+    const page = (await targets()).find((t) => t.url === `${origin}/ads.html`);
+    const s = new Session(page.webSocketDebuggerUrl);
+    const state = await s.eval("window.adState");
+    s.close();
+    return state;
+  };
+
+  await check("turning ad blocking off lets the ad through, and on blocks it again", async () => {
+    await command({ cmd: "set_ad_blocking", enabled: false });
+    await waitFor("loaded with blocking off", async () => (await adState()) === "loaded", 15000);
+    await command({ cmd: "set_ad_blocking", enabled: true });
+    await waitFor("blocked again", async () => (await adState()) === "blocked", 15000);
+  });
+
+  await check("settings open over the window, change the search engine and the download folder", async () => {
+    await command({ cmd: "set_settings_open", open: true });
+    await waitFor("settings shown", async () => (await uiState()).settingsOpen && (await ui.eval("!!document.querySelector('.settings')")));
+    await command({ cmd: "set_search_engine", engine: "startpage" });
+    await waitFor("engine", async () => (await uiState()).settings.search === "startpage");
+    const dir = join(profile, "my-downloads");
+    await command({ cmd: "set_download_dir", path: dir });
+    await waitFor("folder", async () => { const st = (await uiState()).settings; return st.customDownloadDir && st.downloadDir === dir; });
+    // A relative folder is refused (commands run asynchronously; the refusal is logged).
+    await command({ cmd: "set_download_dir", path: "relative/dir" });
+    await waitFor("refusal logged", () => stderr.includes("cannot save downloads in relative/dir"));
+    if ((await uiState()).settings.downloadDir !== dir) throw new Error("folder changed after a refusal");
+    const saved = await waitFor("saved", () => {
+      try { const j = JSON.parse(readFileSync(join(profile, "settings.json"), "utf8")); return j.search === "startpage" && j.download_dir === dir && j; } catch { return null; }
+    });
+    if (!saved.ad_blocking) throw new Error("ad blocking saved as off");
+    await command({ cmd: "set_settings_open", open: false });
+    await waitFor("settings closed", async () => !(await uiState()).settingsOpen && (await ui.eval("!!document.querySelector('.tabs')")));
+    await command({ cmd: "navigate", input: "settings test" });
+    await waitFor("searched with the chosen engine", async () => (await uiState()).url.startsWith("https://www.startpage.com/do/search?q=settings+test"));
+    await command({ cmd: "set_download_dir", path: null });
+    await command({ cmd: "set_search_engine", engine: "duck_duck_go" });
+    await waitFor("restored", async () => { const st = (await uiState()).settings; return st.search === "duck_duck_go" && !st.customDownloadDir; });
   });
 
   await check("federated sign-in (FedCM) is not exposed to pages", async () => {
@@ -521,6 +599,87 @@ try {
     const name = basename(file);
     await waitFor("download listed in the UI", async () =>
       (await uiState()).downloads.some((d) => d.name === name && d.state === "done"));
+  });
+
+  // Groups and workspaces, driven through commands and real pointer drags.
+  const shownIn = (st, w) => st.tabs.filter((t) => t.workspace === w && !t.pinned);
+  const rectOf = (selector) => ui.eval(`(() => { const e = document.querySelector(${JSON.stringify(selector)});
+    if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, h: r.height }; })()`);
+
+  await check("tabs can be grouped, renamed, collapsed and ungrouped", async () => {
+    let st = await uiState();
+    if (shownIn(st, st.activeWorkspace).length < 2) await command({ cmd: "open_tab", url: `${origin}/two.html` });
+    st = await waitFor("two tabs", async () => { const x = await uiState(); return shownIn(x, x.activeWorkspace).length >= 2 ? x : null; });
+    const [a, b] = shownIn(st, st.activeWorkspace);
+    await command({ cmd: "new_group", tab: a.id });
+    const g = await waitFor("group", async () => { const x = await uiState(); const t = x.tabs.find((t) => t.id === a.id); return t.group !== null && x.groups.find((gr) => gr.id === t.group); });
+    await command({ cmd: "rename_group", id: g.id, name: "  Research\n\t notes " });
+    await waitFor("cleaned name", async () => (await uiState()).groups.find((x) => x.id === g.id)?.name === "Research notes");
+    await waitFor("header drawn", () => ui.eval(`!!document.querySelector('.group-header[data-group="${g.id}"]')`));
+    // Drag the other tab onto the lower half of the header: it joins the group.
+    const header = await rectOf(`.group-header[data-group="${g.id}"]`);
+    const row = await rectOf(`.tab[data-id="${b.id}"]`);
+    await nativeDrag(row, { x: header.x, y: header.y + header.h * 0.3 });
+    await waitFor("joined by drag", async () => (await uiState()).tabs.find((t) => t.id === b.id)?.group === g.id);
+    await command({ cmd: "set_group_collapsed", id: g.id, collapsed: true });
+    await waitFor("collapsed", async () => (await uiState()).groups.find((x) => x.id === g.id)?.collapsed === true);
+    await command({ cmd: "ungroup", id: g.id });
+    await waitFor("ungrouped", async () => { const x = await uiState(); return x.groups.length === 0 && x.tabs.every((t) => t.group === null); });
+  });
+
+  let reading;
+  await check("workspaces can be created, restyled, renamed and reordered, and are kept on disk", async () => {
+    const before = await uiState();
+    await command({ cmd: "new_workspace" });
+    const id = await waitFor("new workspace", async () => { const x = await uiState(); return x.workspaces.length === before.workspaces.length + 1 && x.activeWorkspace; });
+    await command({ cmd: "style_workspace", id, icon: "code", color: "purple" });
+    await command({ cmd: "rename_workspace", id, name: "Reading" });
+    await command({ cmd: "move_workspace", id, before: before.workspaces[0].id });
+    reading = await waitFor("styled, renamed, first", async () => {
+      const w = (await uiState()).workspaces;
+      return w[0].id === id && w[0].name === "Reading" && w[0].icon === "code" && w[0].color === "purple" && w[0];
+    });
+    const saved = await waitFor("settings.json", () => {
+      try { return JSON.parse(readFileSync(join(profile, "settings.json"), "utf8")); } catch { return null; }
+    });
+    const kept = saved.workspaces?.find((w) => w.name === "Reading");
+    if (!kept || kept.icon !== "code" || kept.color !== "purple") throw new Error(`not kept: ${JSON.stringify(saved)}`);
+    if (JSON.stringify(saved).includes("http")) throw new Error("settings.json holds browsing data");
+  });
+
+  await check("a dragged tab moves to the workspace it is dropped on, or the one it rests on", async () => {
+    if (!reading) throw new Error("needs the workspace from the previous check");
+    const main = (await uiState()).workspaces.find((w) => w.id !== reading.id);
+    await command({ cmd: "switch_workspace", id: main.id, focus: true });
+    let st = await waitFor("main shown", async () => { const x = await uiState(); return x.activeWorkspace === main.id && shownIn(x, main.id).length >= 2 ? x : null; });
+    const [first, second] = shownIn(st, main.id);
+    // Drop on the workspace button: the tab moves there and the workspace stays.
+    await nativeDrag(await rectOf(`.tab[data-id="${first.id}"]`), await rectOf(`.switch[aria-label="Reading"]`));
+    await waitFor("moved by drop", async () => { const x = await uiState(); return x.tabs.find((t) => t.id === first.id)?.workspace === reading.id && x.activeWorkspace === main.id; });
+    // Rest on it: the workspace opens during the drag, then the tab lands in its list.
+    const from = await rectOf(`.tab[data-id="${second.id}"]`);
+    const sw = await rectOf(`.switch[aria-label="Reading"]`);
+    // Resting shows Reading's tabs in the sidebar; the tab lands on one of its rows.
+    const readingRow = async () => {
+      const ids = (await uiState()).tabs.filter((t) => t.workspace === reading.id).map((t) => t.id);
+      const row = await rectOf(`.tab[data-id="${ids[0]}"]`);
+      if (!row) throw new Error("resting on the workspace did not show its tabs");
+      return { x: row.x, y: row.y + row.h * 0.3 };
+    };
+    await nativeDrag(from, readingRow, { via: [{ ...sw, rest: 900 }] });
+    await waitFor("landed in the list, and the workspace opened", async () => {
+      const x = await uiState();
+      return x.tabs.find((t) => t.id === second.id)?.workspace === reading.id && x.activeWorkspace === reading.id;
+    });
+  });
+
+  await check("deleting a workspace closes its tabs", async () => {
+    if (!reading) throw new Error("needs the workspace from the previous checks");
+    await command({ cmd: "delete_workspace", id: reading.id });
+    await waitFor("gone with its tabs", async () => {
+      const x = await uiState();
+      return !x.workspaces.some((w) => w.id === reading.id) && !x.tabs.some((t) => t.workspace === reading.id) && x.active !== null;
+    });
   });
 
   await check("closing every tab exits the browser cleanly", async () => {

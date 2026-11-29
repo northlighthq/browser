@@ -1,41 +1,35 @@
-import { createEffect, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
-import { createStore, reconcile } from "solid-js/store";
+import { createEffect, createRoot, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
+import { reconcile } from "solid-js/store";
 import { render } from "solid-js/web";
 import { addressKind, formatBytes, shownAddress } from "./address";
 import type { DownloadEntry } from "./bindings/DownloadEntry";
 import type { UiPrompt } from "./bindings/UiPrompt";
 import type { UiState } from "./bindings/UiState";
 import type { UiSuggestion } from "./bindings/UiSuggestion";
-import type { UiTab } from "./bindings/UiTab";
 import { send, subscribe } from "./bridge";
-import { DRAG_THRESHOLD, drag, dropTarget, type Group, groupEnd, groupOf, isNoop, setDrag } from "./drag";
 import {
   BackIcon,
-  BookIcon,
-  BriefcaseIcon,
-  CodeIcon,
-  HeartIcon,
-  StarIcon,
   ChevronDownIcon,
   ChevronUpIcon,
   CloseIcon,
   DownloadIcon,
   FolderIcon,
   ForwardIcon,
+  GearIcon,
   HomeIcon,
   InsecureIcon,
-  LayersIcon,
   LockIcon,
-  MutedIcon,
-  PlusIcon,
   ReloadIcon,
   SearchIcon,
   MoonIcon,
   SidebarIcon,
-  SpeakerIcon,
   SunIcon,
 } from "./icons";
+import { SettingsView } from "./settings";
+import { SpacesList, Switcher, COLOR_NAMES } from "./spaces";
+import { closeTab, setTabMenu, setUi, tabMenu, ui } from "./store";
 import "./styles.css";
+import { groupMenu, NewTabRow, PinnedGrid, setGroupMenu, shownTabs, TabRows } from "./tablist";
 import { ClockWidget, MediaWidget, SessionWidget } from "./widgets";
 
 declare global {
@@ -44,51 +38,8 @@ declare global {
   var state: UiState;
 }
 
-/** Favicons arrive as PNGs re-encoded by the browser process; nothing else is shown. */
-const FAVICON_PREFIX = "data:image/png;base64,";
-
 /** How long a sheet's closing animation runs, in ms; matches styles.css. */
 const SHEET_CLOSE_MS = 180;
-
-/** How long a closing tab collapses before it is closed, in ms; matches styles.css. */
-const TAB_CLOSE_MS = 160;
-
-// Tabs collapsing before they close. The browser closes them after the animation.
-const [closing, setClosing] = createSignal<ReadonlySet<number>>(new Set());
-
-function closeTab(id: number) {
-  if (closing().has(id)) return;
-  setClosing((s) => new Set(s).add(id));
-  setTimeout(() => {
-    send({ cmd: "close_tab", id });
-    setClosing((s) => {
-      const next = new Set(s);
-      next.delete(id);
-      return next;
-    });
-  }, TAB_CLOSE_MS);
-}
-
-const [ui, setUi] = createStore<UiState>({
-  type: "state",
-  tabs: [],
-  active: null,
-  url: "",
-  loading: false,
-  canGoBack: false,
-  canGoForward: false,
-  downloads: [],
-  find: null,
-  zoom: 100,
-  status: "",
-  compact: false,
-  prompt: null,
-  light: false,
-  suggestions: [],
-  workspaces: [],
-  activeWorkspace: 1,
-  split: null,
-});
 
 // Requests from the browser to focus a field; each bump re-runs the effect that focuses.
 const [focusAddress, setFocusAddress] = createSignal(0);
@@ -129,30 +80,24 @@ function createSheet() {
   };
 }
 
-/** The tab whose context menu is open, and where the pointer was. */
-const [tabMenu, setTabMenu] = createSignal<{ id: number; x: number; y: number } | null>(null);
-
-function openTabMenu(e: MouseEvent, id: number) {
-  e.preventDefault();
-  setTabMenu({ id, x: e.clientX, y: e.clientY });
+/** Keeps a menu inside the sidebar and focuses its first item. */
+function placeMenu(menu: HTMLElement, x: number, y: number) {
+  // CSSOM properties are allowed by the Content-Security-Policy.
+  menu.style.setProperty("--x", `${Math.max(6, Math.min(x, window.innerWidth - menu.offsetWidth - 6))}px`);
+  menu.style.setProperty("--y", `${Math.max(6, Math.min(y, window.innerHeight - menu.offsetHeight - 6))}px`);
+  menu.querySelector<HTMLButtonElement>("button")?.focus();
 }
 
-/** Pin, split, mute and close for one tab, opened by right-clicking it. */
+/** Actions for one tab, opened by right-clicking it. */
 function TabMenu(props: { menu: { id: number; x: number; y: number } }) {
   let menu!: HTMLDivElement;
   const tab = () => ui.tabs.find((t) => t.id === props.menu.id);
+  const others = () => ui.workspaces.filter((w) => w.id !== tab()?.workspace);
   const run = (action: () => void) => {
     action();
     setTabMenu(null);
   };
-  onMount(() => {
-    // Keep the menu inside the sidebar; CSSOM properties are allowed by the CSP.
-    const width = menu.offsetWidth;
-    const height = menu.offsetHeight;
-    menu.style.setProperty("--x", `${Math.min(props.menu.x, window.innerWidth - width - 6)}px`);
-    menu.style.setProperty("--y", `${Math.min(props.menu.y, window.innerHeight - height - 6)}px`);
-    menu.querySelector<HTMLButtonElement>("button")?.focus();
-  });
+  onMount(() => placeMenu(menu, props.menu.x, props.menu.y));
   return (
     <Show when={tab()}>
       {(t) => (
@@ -160,6 +105,20 @@ function TabMenu(props: { menu: { id: number; x: number; y: number } }) {
           <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "set_pinned", id: t().id, pinned: !t().pinned }))}>
             {t().pinned ? "Unpin tab" : "Pin tab"}
           </button>
+          <Show when={!t().pinned}>
+            <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "new_group", tab: t().id }))}>
+              Add to new group
+            </button>
+          </Show>
+          <Show when={t().group !== null}>
+            <button
+              class="menu-item"
+              role="menuitem"
+              onClick={() => run(() => send({ cmd: "move_tab", id: t().id, before: null, workspace: null, group: null }))}
+            >
+              Remove from group
+            </button>
+          </Show>
           <Show when={t().id !== ui.active}>
             <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "split_with", id: t().id }))}>
               Open side by side
@@ -169,6 +128,28 @@ function TabMenu(props: { menu: { id: number; x: number; y: number } }) {
             <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "set_muted", id: t().id, muted: !t().muted }))}>
               {t().muted ? "Unmute tab" : "Mute tab"}
             </button>
+          </Show>
+          <Show when={others().length > 0}>
+            <div class="menu-separator" />
+            <div class="menu-label">Move to workspace</div>
+            <For each={others()}>
+              {(w) => (
+                <button
+                  class="menu-item"
+                  role="menuitem"
+                  data-color={w.color}
+                  onClick={() =>
+                    run(() => {
+                      if (t().pinned) send({ cmd: "set_pinned", id: t().id, pinned: false });
+                      send({ cmd: "move_tab", id: t().id, before: null, workspace: w.id, group: null });
+                    })
+                  }
+                >
+                  <span class="menu-dot" />
+                  {w.name}
+                </button>
+              )}
+            </For>
           </Show>
           <div class="menu-separator" />
           <button class="menu-item" role="menuitem" onClick={() => run(() => closeTab(t().id))}>
@@ -180,141 +161,63 @@ function TabMenu(props: { menu: { id: number; x: number; y: number } }) {
   );
 }
 
-/** A pinned tab: a favicon tile in the grid above the tab list. */
-function PinnedTile(props: { tab: UiTab }) {
-  const active = () => props.tab.id === ui.active || props.tab.id === ui.split;
-  const label = () => props.tab.title || shownAddress(props.tab.url, false) || "New tab";
-  return (
-    <button
-      class="tile"
-      classList={{ active: active(), sleeping: props.tab.sleeping, waiting: props.tab.waiting && !active() }}
-      role="tab"
-      aria-selected={props.tab.id === ui.active}
-      aria-label={label()}
-      title={`${label()}\nRight-click for more`}
-      onMouseDown={(e) => {
-        if (e.button === 1) closeTab(props.tab.id);
-        else if (e.button === 0 && e.ctrlKey) send({ cmd: "split_with", id: props.tab.id });
-        else if (e.button === 0) send({ cmd: "activate", id: props.tab.id, focus: true });
-      }}
-      onContextMenu={(e) => openTabMenu(e, props.tab.id)}
-    >
-      <TabIcon tab={props.tab} />
-    </button>
-  );
-}
-
-function TabIcon(props: { tab: UiTab }) {
-  const favicon = () => props.tab.favicon;
-  return (
-    <Switch fallback={<span class="favicon blank" />}>
-      <Match when={props.tab.loading}>
-        <span class="spinner" role="img" aria-label="Loading" />
-      </Match>
-      <Match when={favicon()?.startsWith(FAVICON_PREFIX) && favicon()}>
-        {(src) => <img class="favicon" alt="" src={src()} />}
-      </Match>
-    </Switch>
-  );
-}
-
-function Tab(props: { tab: UiTab }) {
-  const active = () => props.tab.id === ui.active;
-  const host = () => shownAddress(props.tab.url, false);
-  const label = () => props.tab.title || host() || "New tab";
-  const dragging = () => drag()?.moving === true && drag()?.id === props.tab.id;
-  const dropBefore = () => {
-    const d = drag();
-    return !!d?.moving && d.id !== props.tab.id && d.group === groupOf(props.tab) && d.before === props.tab.id;
+/** Actions for one group, opened by right-clicking its header. */
+function GroupMenu(props: { menu: { id: number; x: number; y: number } }) {
+  let menu!: HTMLDivElement;
+  const group = () => ui.groups.find((g) => g.id === props.menu.id);
+  const run = (action: () => void) => {
+    action();
+    setGroupMenu(null);
   };
-
-  const onPointerMove = (e: PointerEvent) => {
-    const d = drag();
-    if (!d || d.id !== props.tab.id) return;
-    if (!d.moving && Math.abs(e.clientY - d.startY) < DRAG_THRESHOLD) return;
-    const row = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>(".tab");
-    const over = row && ui.tabs.find((t) => t.id === Number(row.dataset.id));
-    let before: number | null | undefined;
-    if (over && groupOf(over) === d.group && row) {
-      const rect = row.getBoundingClientRect();
-      before = dropTarget(ui.tabs, over, e.clientY > rect.top + rect.height / 2);
-    }
-    setDrag({ ...d, moving: true, before });
-  };
-
-  const onPointerUp = () => {
-    const d = drag();
-    setDrag(null);
-    if (d && !d.moving) send({ cmd: "activate", id: d.id, focus: true });
-    if (!d?.moving || d.before === undefined || isNoop(ui.tabs, d.id, d.before)) return;
-    send({ cmd: "move_tab", id: d.id, before: d.before });
-  };
-
-  const stop = (e: Event) => e.stopPropagation();
-
+  onMount(() => placeMenu(menu, props.menu.x, props.menu.y));
   return (
-    <div
-      class="row tab"
-      classList={{
-        active: active(),
-        sleeping: props.tab.sleeping,
-        pinned: props.tab.pinned,
-        dragging: dragging(),
-        "drop-before": dropBefore(),
-        waiting: props.tab.waiting && !active(),
-        closing: closing().has(props.tab.id),
-        split: ui.split === props.tab.id,
-      }}
-      data-id={props.tab.id}
-      role="tab"
-      aria-selected={active()}
-      title={`${props.tab.title ? `${props.tab.title}\n${host()}` : host()}\nRight-click for more`}
-      onMouseDown={(e) => {
-        if (e.button === 1) closeTab(props.tab.id);
-        else if (e.button === 0 && e.ctrlKey) send({ cmd: "split_with", id: props.tab.id });
-        // Shown at once; the focus moves to the page on release, as moving it now would
-        // cancel a drag that starts with this press (see `Command::Activate`).
-        else if (e.button === 0) send({ cmd: "activate", id: props.tab.id, focus: false });
-      }}
-      onPointerDown={(e) => {
-        if (e.button !== 0 || e.ctrlKey) return;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        setDrag({ id: props.tab.id, group: groupOf(props.tab), startY: e.clientY, moving: false, before: undefined });
-      }}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={() => setDrag(null)}
-      onContextMenu={(e) => openTabMenu(e, props.tab.id)}
-    >
-      <TabIcon tab={props.tab} />
-      <span class="title">{label()}</span>
-      <Show when={props.tab.audible || props.tab.muted}>
-        <button
-          class="icon small audio"
-          classList={{ muted: props.tab.muted }}
-          title={props.tab.muted ? "Unmute tab" : "Mute tab"}
-          aria-label={props.tab.muted ? "Unmute tab" : "Mute tab"}
-          aria-pressed={props.tab.muted}
-          onMouseDown={stop}
-          onPointerDown={stop}
-          onClick={() => send({ cmd: "set_muted", id: props.tab.id, muted: !props.tab.muted })}
-        >
-          <Show when={props.tab.muted} fallback={<SpeakerIcon />}>
-            <MutedIcon />
-          </Show>
-        </button>
-      </Show>
-      <button
-        class="icon small"
-        title="Close tab (Ctrl+W)"
-        aria-label="Close tab"
-        onMouseDown={stop}
-        onPointerDown={stop}
-        onClick={() => closeTab(props.tab.id)}
-      >
-        <CloseIcon size={12} />
-      </button>
-    </div>
+    <Show when={group()}>
+      {(g) => (
+        <div ref={menu} class="menu" role="menu" aria-label="Group actions" onKeyDown={(e) => e.key === "Escape" && setGroupMenu(null)}>
+          <button
+            class="menu-item"
+            role="menuitem"
+            onClick={() => run(() => send({ cmd: "set_group_collapsed", id: g().id, collapsed: !g().collapsed }))}
+          >
+            {g().collapsed ? "Expand group" : "Collapse group"}
+          </button>
+          <button
+            class="menu-item"
+            role="menuitem"
+            onClick={() =>
+              run(() => {
+                const header = document.querySelector<HTMLElement>(`.group-header[data-group="${g().id}"] .title`);
+                header?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+              })
+            }
+          >
+            Rename group
+          </button>
+          <div class="menu-swatches" role="radiogroup" aria-label="Group colour">
+            <For each={COLOR_NAMES}>
+              {(color) => (
+                <button
+                  class="swatch color-swatch"
+                  classList={{ selected: g().color === color }}
+                  data-color={color}
+                  role="radio"
+                  aria-checked={g().color === color}
+                  aria-label={color}
+                  onClick={() => run(() => send({ cmd: "set_group_color", id: g().id, color }))}
+                />
+              )}
+            </For>
+          </div>
+          <div class="menu-separator" />
+          <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "ungroup", id: g().id }))}>
+            Ungroup
+          </button>
+          <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "close_group", id: g().id }))}>
+            Close group
+          </button>
+        </div>
+      )}
+    </Show>
   );
 }
 
@@ -595,54 +498,10 @@ function PromptSheet(props: { prompt: UiPrompt }) {
   );
 }
 
-/** Each workspace gets an icon and a tint by its position; styles.css has one
- *  `.space-N` tint per entry. */
-const WORKSPACE_ICONS: readonly (() => JSX.Element)[] = [HomeIcon, BriefcaseIcon, BookIcon, CodeIcon, StarIcon, HeartIcon];
-const WORKSPACE_STYLES = WORKSPACE_ICONS.length;
-
-function WorkspaceIcon(props: { index: number }) {
-  const glyph = WORKSPACE_ICONS[props.index % WORKSPACE_STYLES] ?? HomeIcon;
-  return glyph();
-}
-
-/** Turns a workspace pill into a text field to rename it; Enter saves, Escape cancels. */
-function renameWorkspace(pill: HTMLElement, id: number, name: string) {
-  const input = document.createElement("input");
-  input.className = "space-rename";
-  input.value = name;
-  input.setAttribute("aria-label", "Workspace name");
-  let done = false;
-  const finish = (save: boolean) => {
-    if (done) return;
-    done = true;
-    const value = input.value.trim();
-    input.replaceWith(pill);
-    if (save && value && value !== name) send({ cmd: "rename_workspace", id, name: value });
-  };
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") finish(true);
-    else if (e.key === "Escape") finish(false);
-  });
-  input.addEventListener("blur", () => finish(true));
-  pill.replaceWith(input);
-  input.focus();
-  input.select();
-}
-
-/** Whether the tab being dragged would drop after the last tab of `group`. */
-function dropAtEnd(group: Group): boolean {
-  const d = drag();
-  if (!d?.moving || d.group !== group || d.before === undefined) return false;
-  return d.before === groupEnd(ui.tabs, group) && !ui.tabs.some((t) => t.id === d.before && groupOf(t) === group);
-}
-
 function Sidebar() {
   const downloads = createSheet();
   let panel: HTMLElement | undefined;
   let downloadsButton!: HTMLButtonElement;
-  const shown = () => ui.tabs.filter((t) => t.workspace === ui.activeWorkspace);
-  const pinned = () => shown().filter((t) => t.pinned);
-  const others = () => shown().filter((t) => !t.pinned);
   const downloading = () => ui.downloads.some((d) => d.state === "running");
   const setCompact = (compact: boolean) => send({ cmd: "set_compact", compact });
 
@@ -672,7 +531,8 @@ function Sidebar() {
     void ui.active;
     void ui.compact;
     void findOpen();
-    void ui.tabs.map((t) => `${t.id}:${t.pinned}`).join();
+    void shownTabs().map((t) => `${t.id}:${t.pinned}:${t.group}`).join();
+    void ui.groups.map((g) => `${g.id}:${g.collapsed}`).join();
     queueMicrotask(placeHighlight);
   });
   const resize = new ResizeObserver(placeHighlight);
@@ -686,6 +546,7 @@ function Sidebar() {
     downloads.hide();
     spaces.hide();
     setTabMenu(null);
+    setGroupMenu(null);
   };
 
   // Close sheets and menus on any click outside them. Clicks on the page never reach
@@ -694,7 +555,10 @@ function Sidebar() {
     const target = e.target as Element;
     if (!(panel?.contains(target) || downloadsButton.contains(target))) downloads.hide();
     if (!(spacesPanel?.contains(target) || spacesButton.contains(target))) spaces.hide();
-    if (!target.closest(".menu")) setTabMenu(null);
+    if (!target.closest(".menu")) {
+      setTabMenu(null);
+      setGroupMenu(null);
+    }
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") hideAll();
@@ -743,20 +607,11 @@ function Sidebar() {
       <Show when={findOpen()}>
         <FindBar />
       </Show>
-      <Show when={pinned().length > 0}>
-        <div class="pinned-grid" role="tablist" aria-label="Pinned tabs">
-          <For each={pinned()}>{(tab) => <PinnedTile tab={tab} />}</For>
-        </div>
-      </Show>
-      <div class="list" ref={list}>
+      <PinnedGrid />
+      <div class="list" ref={list} data-autoscroll>
         <span ref={highlight} class="highlight" aria-hidden="true" />
-        <button class="row new-tab" title="New tab (Ctrl+T)" aria-label="New tab" onClick={() => send({ cmd: "new_tab" })}>
-          <PlusIcon />
-          <span class="title">New tab</span>
-        </button>
-        <div class="group" classList={{ "drop-end": dropAtEnd("others") }} role="tablist" aria-label="Tabs">
-          <For each={others()}>{(tab) => <Tab tab={tab} />}</For>
-        </div>
+        <NewTabRow />
+        <TabRows />
       </div>
       <Show when={downloads.mounted()}>
         <section ref={panel} class="sheet downloads" classList={{ closing: !downloads.open() }} aria-label="Downloads">
@@ -786,39 +641,7 @@ function Sidebar() {
               <CloseIcon size={12} />
             </button>
           </header>
-          <div class="sheet-list" role="tablist" aria-label="Workspaces">
-            <For each={ui.workspaces}>
-              {(w, i) => (
-                <button
-                  class="space-row"
-                  classList={{ active: w.id === ui.activeWorkspace }}
-                  role="tab"
-                  aria-selected={w.id === ui.activeWorkspace}
-                  title="Double-click to rename"
-                  onClick={() => {
-                    send({ cmd: "switch_workspace", id: w.id });
-                    spaces.hide();
-                  }}
-                  onDblClick={(e) => renameWorkspace(e.currentTarget.querySelector(".space-label") ?? e.currentTarget, w.id, w.name)}
-                >
-                  <span class={`space-icon space-${i() % WORKSPACE_STYLES}`}>
-                    <WorkspaceIcon index={i()} />
-                  </span>
-                  <span class="space-label">{w.name}</span>
-                </button>
-              )}
-            </For>
-            <button
-              class="space-row add"
-              onClick={() => {
-                send({ cmd: "new_workspace" });
-                spaces.hide();
-              }}
-            >
-              <PlusIcon />
-              <span class="space-label">New workspace</span>
-            </button>
-          </div>
+          <SpacesList onDone={spaces.hide} />
         </section>
       </Show>
       <Show when={ui.prompt} keyed>
@@ -827,49 +650,24 @@ function Sidebar() {
       <Show when={tabMenu()} keyed>
         {(menu) => <TabMenu menu={menu} />}
       </Show>
+      <Show when={groupMenu()} keyed>
+        {(menu) => <GroupMenu menu={menu} />}
+      </Show>
       <Show when={ui.split !== null}>
         <button class="chip" title="Show one page" onClick={() => send({ cmd: "close_split" })}>
           Close split view
         </button>
       </Show>
-      {/* One click to change workspace (or Alt+1..9). The active one shows its name;
-          the last button opens the sheet to create and rename. */}
-      <div class="switcher" role="tablist" aria-label="Workspaces">
-        <For each={ui.workspaces}>
-          {(w, i) => (
-            <button
-              class={`switch space-${i() % WORKSPACE_STYLES}`}
-              classList={{ active: w.id === ui.activeWorkspace }}
-              role="tab"
-              aria-selected={w.id === ui.activeWorkspace}
-              aria-label={w.name}
-              title={i() < 9 ? `${w.name} (Alt+${i() + 1})` : w.name}
-              onClick={() => send({ cmd: "switch_workspace", id: w.id })}
-            >
-              <WorkspaceIcon index={i()} />
-              <Show when={w.id === ui.activeWorkspace}>
-                <span class="switch-label">{w.name}</span>
-              </Show>
-            </button>
-          )}
-        </For>
-        <button
-          ref={spacesButton}
-          class="switch more"
-          classList={{ open: spaces.open() }}
-          title="Manage workspaces"
-          aria-label="Manage workspaces"
-          aria-expanded={spaces.open()}
-          onClick={() => {
-            if (spaces.open()) return spaces.hide();
-            if (ui.compact) setCompact(false);
-            downloads.hide();
-            spaces.show();
-          }}
-        >
-          <LayersIcon />
-        </button>
-      </div>
+      <Switcher
+        manageOpen={spaces.open()}
+        manageRef={(el) => (spacesButton = el)}
+        onManage={() => {
+          if (spaces.open()) return spaces.hide();
+          if (ui.compact) setCompact(false);
+          downloads.hide();
+          spaces.show();
+        }}
+      />
       <footer class="footer">
         <button
           ref={downloadsButton}
@@ -893,6 +691,9 @@ function Sidebar() {
         <span class="status" classList={{ visible: ui.status !== "" }} title={ui.status}>
           {ui.status}
         </span>
+        <button class="icon" title="Settings" aria-label="Settings" onClick={() => send({ cmd: "set_settings_open", open: true })}>
+          <GearIcon />
+        </button>
         <button
           class="icon"
           title={ui.light ? "Dark theme" : "Light theme"}
@@ -917,4 +718,27 @@ function Sidebar() {
   );
 }
 
-render(() => <Sidebar />, document.body);
+// With "follow the system" on, the theme tracks the system's colour scheme, which
+// Chromium reports to this page through prefers-color-scheme.
+createRoot(() =>
+  createEffect(() => {
+    if (!ui.settings.followSystem) return;
+    const dark = matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => {
+      const light = !dark.matches;
+      if (light !== ui.light) send({ cmd: "set_theme", light });
+    };
+    apply();
+    dark.addEventListener("change", apply);
+    onCleanup(() => dark.removeEventListener("change", apply));
+  }),
+);
+
+render(
+  () => (
+    <Show when={ui.settingsOpen} fallback={<Sidebar />}>
+      <SettingsView />
+    </Show>
+  ),
+  document.body,
+);

@@ -41,7 +41,7 @@ wrap_app! {
                 self.start_url.clone(),
                 self.policy,
                 self.data_dir.clone(),
-                self.settings,
+                self.settings.clone(),
             ))
         }
 
@@ -62,7 +62,7 @@ wrap_browser_process_handler! {
     impl BrowserProcessHandler {
         fn on_context_initialized(&self) {
             crate::heap::spawn_trimmer();
-            shell::open(&self.start_url, self.policy, &self.data_dir, self.settings);
+            shell::open(&self.start_url, self.policy, &self.data_dir, self.settings.clone());
         }
 
         fn on_before_child_process_launch(&self, command_line: Option<&mut CommandLine>) {

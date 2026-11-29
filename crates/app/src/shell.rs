@@ -19,12 +19,13 @@ use crate::history::{self, Visit};
 use crate::icon;
 #[cfg(target_os = "linux")]
 use crate::memstat::{self, Monitor};
-use crate::omnibox;
+use crate::omnibox::{self, SearchEngine};
 use crate::prompts;
 #[cfg(target_os = "linux")]
 use crate::scope;
 use crate::settings::{self, Settings};
 use crate::shield;
+use crate::spaces::{self, Group, GroupId, Spaces, Workspace, WorkspaceId};
 use crate::tabs::{self, TabId, TabList};
 use crate::zoom;
 use cef::wrapper::message_router::{
@@ -56,8 +57,6 @@ const PAGE_RADIUS: i32 = 10;
 const FAVICON_SIZE: u32 = 32;
 /// Most address-bar suggestions shown at once.
 const MAX_SUGGESTIONS: usize = 6;
-/// Id of the workspace every session starts with.
-const FIRST_WORKSPACE: u32 = 1;
 const WINDOW_SIZE: Size = Size {
     width: 1280,
     height: 800,
@@ -142,10 +141,18 @@ struct Shell {
     history: Vec<Visit>,
     /// Address-bar suggestions for the input the UI last asked about.
     suggestions: Vec<UiSuggestion>,
-    /// Workspaces in creation order, and the one whose tabs the sidebar shows (memory
-    /// only, like the history).
-    workspaces: Vec<UiWorkspace>,
-    active_workspace: u32,
+    /// Settings the UI shows and changes (see `settings::Settings`).
+    search: SearchEngine,
+    follow_system: bool,
+    ad_blocking: bool,
+    /// The download folder chosen in the settings, if any (`download_dir` is the one used).
+    custom_download_dir: Option<std::path::PathBuf>,
+    memory_budget_mb: Option<u64>,
+    /// The settings cover the page area.
+    settings_open: bool,
+    /// Workspaces and tab groups (see `spaces`), and the workspace on screen.
+    spaces: Spaces,
+    active_workspace: WorkspaceId,
     /// Tab shown next to the active one in split view.
     split: Option<TabId>,
 }
@@ -244,7 +251,9 @@ struct TabEntry {
     /// Zoom level requested for this tab (see `zoom`).
     zoom: f64,
     /// Workspace the tab belongs to.
-    workspace: u32,
+    workspace: WorkspaceId,
+    /// Group the tab belongs to, always one of its workspace.
+    group: Option<GroupId>,
     /// The user typed into an editable field since the page last navigated.
     user_input: bool,
     background_since: Option<Instant>,
@@ -269,6 +278,7 @@ impl TabEntry {
             muted: false,
             zoom: 0.0,
             workspace: 0,
+            group: None,
             user_input: false,
             background_since: None,
         }
@@ -304,17 +314,28 @@ struct UiState<'a> {
     prompt: Option<UiPrompt<'a>>,
     light: bool,
     suggestions: &'a [UiSuggestion],
-    workspaces: &'a [UiWorkspace],
-    active_workspace: u32,
+    workspaces: &'a [Workspace],
+    groups: &'a [Group],
+    settings: UiSettings<'a>,
+    settings_open: bool,
+    active_workspace: WorkspaceId,
     split: Option<TabId>,
 }
 
-/// A named group of tabs; the sidebar shows one workspace at a time.
-#[derive(Serialize, Clone)]
+/// The settings as the UI shows them.
+#[derive(Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
-struct UiWorkspace {
-    id: u32,
-    name: String,
+#[serde(rename_all = "camelCase")]
+struct UiSettings<'a> {
+    search: SearchEngine,
+    follow_system: bool,
+    ad_blocking: bool,
+    /// The folder downloads go to, and whether it was chosen in the settings.
+    download_dir: &'a str,
+    custom_download_dir: bool,
+    /// The memory budget in MiB; `None` where the platform has no memory budget.
+    #[cfg_attr(test, ts(type = "number | null"))]
+    memory_budget_mb: Option<u64>,
 }
 
 /// An address-bar suggestion; `tab` is set when the page is already open there.
@@ -350,7 +371,8 @@ struct UiTab<'a> {
     muted: bool,
     /// A question from this tab is waiting for the user.
     waiting: bool,
-    workspace: u32,
+    workspace: WorkspaceId,
+    group: Option<GroupId>,
 }
 
 fn with_shell<R>(f: impl FnOnce(&mut Shell) -> R) -> R {
@@ -377,20 +399,26 @@ pub fn open(start_url: &str, policy: Policy, data_dir: &std::path::Path, prefs: 
     shield::start(data_dir.join("filter-lists"));
     let ui_url = data_url(UI_HTML);
     let memory = memory_monitor();
-    let download_dir = download_directory()
-        .map_err(|e| eprintln!("warning: no download directory ({e}); downloads are disabled"))
-        .ok();
+    shield::set_enabled(prefs.ad_blocking);
+    let download_dir = match &prefs.download_dir {
+        Some(dir) => Some(dir.clone()),
+        None => download_directory()
+            .map_err(|e| eprintln!("warning: no download directory ({e}); downloads are disabled"))
+            .ok(),
+    };
     with_shell(|s| {
         s.ui_url = ui_url;
         s.policy = policy;
         s.memory = memory;
         s.download_dir = download_dir;
         s.compact = prefs.compact;
-        s.workspaces = vec![UiWorkspace {
-            id: FIRST_WORKSPACE,
-            name: "Main".to_string(),
-        }];
-        s.active_workspace = FIRST_WORKSPACE;
+        s.search = prefs.search;
+        s.follow_system = prefs.follow_system;
+        s.ad_blocking = prefs.ad_blocking;
+        s.custom_download_dir = prefs.download_dir.clone();
+        s.memory_budget_mb = prefs.memory_budget_mb;
+        s.spaces = Spaces::restore(&prefs.workspaces);
+        s.active_workspace = s.spaces.first();
         s.settings_file = Some(settings::path(data_dir));
     });
     schedule_governor();
@@ -743,7 +771,7 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
     // never records, so the tab keeps `about:blank` as its address and the bar stays empty.
     let load = if url == NEW_TAB_URL {
         data_url(&error_page::new_tab(
-            omnibox::SEARCH_URL,
+            with_shell(|s| s.search).search_url(),
             LIGHT_THEME.load(Ordering::Relaxed),
         ))
     } else {
@@ -771,6 +799,119 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
     as_view.set_visible(0);
     content.add_child_view(Some(&mut as_view));
     layout.set_flex_for_view(Some(&mut as_view), 1);
+    Ok(())
+}
+
+/// Pushes the state after a change to workspaces or groups, and saves the workspaces
+/// when `save` (groups are not kept between sessions).
+fn spaces_changed(result: Result<(), String>, save: bool) -> Result<(), String> {
+    if result.is_ok() && save {
+        save_settings();
+    }
+    push_state();
+    result
+}
+
+/// Shows the first tab of `workspace`, or a new tab when it has none, so the window
+/// never shows nothing. `focus` gives the page the keyboard focus (see `Command::Activate`).
+fn show_workspace(workspace: WorkspaceId, focus: bool) -> Result<(), String> {
+    match with_shell(|s| workspace_tabs(s, workspace).first().copied()) {
+        Some(tab) => {
+            activate(tab, focus);
+            Ok(())
+        }
+        None => new_tab(NEW_TAB_URL),
+    }
+}
+
+/// Places tab `id` (see `Command::MoveTab`). Returns whether the active tab left the
+/// workspace on screen. On error nothing changes.
+fn move_tab(
+    s: &mut Shell,
+    id: TabId,
+    before: Option<TabId>,
+    workspace: Option<WorkspaceId>,
+    group: Option<GroupId>,
+) -> Result<bool, String> {
+    let entry = s.entries.get(&id).ok_or("no such tab")?;
+    let (from, old_group, pinned) = (entry.workspace, entry.group, entry.pinned);
+    let to = workspace.unwrap_or(from);
+    s.spaces.check_placement(to, group, pinned)?;
+    if before.is_some_and(|b| s.entries.get(&b).is_none_or(|e| e.workspace != to)) {
+        return Err(format!("tab {before:?} is not in workspace {to}"));
+    }
+    let previous = s.tabs.clone();
+    if !s.tabs.move_before(id, before) {
+        return Err(format!("cannot place it before {before:?}"));
+    }
+    if let Some(entry) = s.entries.get_mut(&id) {
+        entry.workspace = to;
+        entry.group = group;
+    }
+    let pinned_ok = tabs::pinned_first(
+        &s.tabs
+            .ids()
+            .iter()
+            .map(|t| s.entries.get(t).is_some_and(|e| e.pinned))
+            .collect::<Vec<_>>(),
+    );
+    let blocks_ok = [from, to].iter().all(|&w| {
+        spaces::groups_contiguous(
+            &workspace_tabs(s, w)
+                .iter()
+                .map(|t| s.entries.get(t).and_then(|e| e.group))
+                .collect::<Vec<_>>(),
+        )
+    });
+    if !pinned_ok || !blocks_ok {
+        s.tabs = previous;
+        if let Some(entry) = s.entries.get_mut(&id) {
+            entry.workspace = from;
+            entry.group = old_group;
+        }
+        return Err(if pinned_ok {
+            "a group's tabs stay together".to_string()
+        } else {
+            "pinned tabs stay first".to_string()
+        });
+    }
+    let entries = &s.entries;
+    s.spaces
+        .prune_groups(|g| entries.values().any(|e| e.group == Some(g)));
+    if to != from && s.split == Some(id) {
+        s.split = None;
+    }
+    Ok(to != s.active_workspace && s.tabs.active() == Some(id))
+}
+
+/// Puts `tab` in a new group of its own. A tab taken from the middle of another group is
+/// first moved after that group, so both groups stay in one block.
+fn new_group(s: &mut Shell, tab: TabId) -> Result<(), String> {
+    let entry = s.entries.get(&tab).ok_or("no such tab")?;
+    if entry.pinned {
+        return Err("pinned tabs cannot be in a group".to_string());
+    }
+    let (workspace, old_group) = (entry.workspace, entry.group);
+    let group = s.spaces.add_group(workspace)?;
+    if let Some(old) = old_group {
+        let members: Vec<TabId> = s
+            .tabs
+            .ids()
+            .iter()
+            .copied()
+            .filter(|t| *t != tab && s.entries.get(t).is_some_and(|e| e.group == Some(old)))
+            .collect();
+        let before = spaces::group_end(s.tabs.ids(), &members);
+        if before != Some(tab) {
+            s.tabs.move_before(tab, before);
+        }
+    }
+    if let Some(entry) = s.entries.get_mut(&tab) {
+        entry.group = Some(group);
+    }
+    let entries = &s.entries;
+    s.spaces
+        .prune_groups(|g| entries.values().any(|e| e.group == Some(g)));
     Ok(())
 }
 
@@ -970,6 +1111,9 @@ fn remove_tab(id: TabId) {
         }
         let was_active = s.tabs.active() == Some(id);
         s.tabs.remove(id);
+        let entries = &s.entries;
+        s.spaces
+            .prune_groups(|g| entries.values().any(|e| e.group == Some(g)));
         // The next tab comes from the same workspace while it has any left.
         let mut next = s.tabs.active();
         if was_active {
@@ -1207,7 +1351,15 @@ fn run(command: Command) {
             // Pinned tabs stay at the start of the list: a newly pinned tab joins the
             // end of that block, an unpinned one leads the rest.
             let found = with_shell(|s| {
-                s.entries.get_mut(&id)?.pinned = pinned;
+                let entry = s.entries.get_mut(&id)?;
+                entry.pinned = pinned;
+                // Pinned tabs are listed apart, never in a group.
+                if pinned {
+                    entry.group = None;
+                }
+                let entries = &s.entries;
+                s.spaces
+                    .prune_groups(|g| entries.values().any(|e| e.group == Some(g)));
                 let first_unpinned = s
                     .tabs
                     .ids()
@@ -1225,29 +1377,26 @@ fn run(command: Command) {
                 None => Err(format!("cannot pin tab {id}: no such tab")),
             }
         }
-        Command::MoveTab { id, before } => {
-            let moved = with_shell(|s| {
-                let previous = s.tabs.clone();
-                if !s.tabs.move_before(id, before) {
-                    return Err(format!(
-                        "cannot move tab {id} before {before:?}: no such tab"
-                    ));
+        Command::MoveTab {
+            id,
+            before,
+            workspace,
+            group,
+        } => match with_shell(|s| move_tab(s, id, before, workspace, group)) {
+            Ok(left_screen) => {
+                // The active tab went to another workspace: show one of this workspace.
+                if left_screen {
+                    show_workspace(with_shell(|s| s.active_workspace), true)
+                } else {
+                    push_state();
+                    Ok(())
                 }
-                let pinned: Vec<bool> = s
-                    .tabs
-                    .ids()
-                    .iter()
-                    .map(|t| s.entries.get(t).is_some_and(|e| e.pinned))
-                    .collect();
-                if !tabs::pinned_first(&pinned) {
-                    s.tabs = previous;
-                    return Err(format!("cannot move tab {id}: pinned tabs stay first"));
-                }
-                Ok(())
-            });
-            push_state();
-            moved
-        }
+            }
+            Err(e) => {
+                push_state();
+                Err(format!("cannot move tab {id}: {e}"))
+            }
+        },
         Command::NextTab | Command::PreviousTab => {
             let step = if command == Command::NextTab { 1 } else { -1 };
             // Cycle through the tabs of the workspace on screen only.
@@ -1261,66 +1410,127 @@ fn run(command: Command) {
             Ok(())
         }
         Command::NewWorkspace => {
-            let id = with_shell(|s| {
-                let id = s.workspaces.iter().map(|w| w.id).max().unwrap_or(0) + 1;
-                s.workspaces.push(UiWorkspace {
-                    id,
-                    name: format!("Space {}", s.workspaces.len() + 1),
-                });
+            let added = with_shell(|s| {
+                let id = s.spaces.add_workspace()?;
                 s.active_workspace = id;
-                id
+                Ok::<_, String>(id)
             });
-            debug_assert!(id > FIRST_WORKSPACE);
-            new_tab(NEW_TAB_URL).map(|()| focus_address_bar())
+            match added {
+                Ok(_) => {
+                    save_settings();
+                    new_tab(NEW_TAB_URL).map(|()| focus_address_bar())
+                }
+                Err(e) => Err(format!("cannot add a workspace: {e}")),
+            }
         }
-        Command::SwitchWorkspace { id } => {
-            let target = with_shell(|s| {
-                if !s.workspaces.iter().any(|w| w.id == id) {
-                    return Err(format!(
-                        "cannot switch to workspace {id}: no such workspace"
-                    ));
+        Command::SwitchWorkspace { id, focus } => {
+            let known = with_shell(|s| {
+                let known = s.spaces.has_workspace(id);
+                if known {
+                    s.active_workspace = id;
                 }
-                s.active_workspace = id;
-                Ok(workspace_tabs(s, id).first().copied())
+                known
             });
-            match target {
-                Err(e) => Err(e),
-                Ok(Some(tab)) => {
-                    activate(tab, true);
-                    Ok(())
-                }
-                // An empty workspace gets a tab, so the window never shows nothing.
-                Ok(None) => new_tab(NEW_TAB_URL),
+            if known {
+                show_workspace(id, focus)
+            } else {
+                Err(format!(
+                    "cannot switch to workspace {id}: no such workspace"
+                ))
             }
         }
         Command::SwitchWorkspaceAt { index } => {
-            match with_shell(|s| s.workspaces.get(index).map(|w| w.id)) {
+            match with_shell(|s| s.spaces.workspaces().get(index).map(|w| w.id)) {
                 Some(id) => {
-                    post(Command::SwitchWorkspace { id });
+                    post(Command::SwitchWorkspace { id, focus: true });
                     Ok(())
                 }
                 // Alt+digit beyond the last workspace does nothing, like Ctrl+9 with few tabs.
                 None => Ok(()),
             }
         }
-        Command::RenameWorkspace { id, name } => match tabs::workspace_name(&name) {
-            None => Err(format!("cannot rename workspace {id}: the name is empty")),
-            Some(name) => {
-                let renamed = with_shell(|s| {
-                    s.workspaces
-                        .iter_mut()
-                        .find(|w| w.id == id)
-                        .map(|w| w.name = name)
-                });
-                match renamed {
-                    Some(()) => {
-                        push_state();
-                        Ok(())
-                    }
-                    None => Err(format!("cannot rename workspace {id}: no such workspace")),
+        Command::RenameWorkspace { id, name } => {
+            spaces_changed(with_shell(|s| s.spaces.rename_workspace(id, &name)), true)
+                .map_err(|e| format!("cannot rename workspace {id}: {e}"))
+        }
+        Command::DeleteWorkspace { id } => {
+            let removed = with_shell(|s| {
+                s.spaces.remove_workspace(id)?;
+                let tabs = workspace_tabs(s, id);
+                let shown = s.active_workspace == id;
+                if shown {
+                    s.active_workspace = s.spaces.first();
                 }
+                Ok::<_, String>((tabs, shown.then_some(s.active_workspace)))
+            });
+            match removed {
+                Ok((tabs, switch_to)) => {
+                    save_settings();
+                    // Show another workspace first, so closing the tabs never leaves the
+                    // window without a tab on screen.
+                    let shown = switch_to.map_or(Ok(()), |w| show_workspace(w, true));
+                    for tab in tabs {
+                        close_tab(Some(tab));
+                    }
+                    push_state();
+                    shown
+                }
+                Err(e) => Err(format!("cannot delete workspace {id}: {e}")),
             }
-        },
+        }
+        Command::MoveWorkspace { id, before } => {
+            spaces_changed(with_shell(|s| s.spaces.move_workspace(id, before)), true)
+                .map_err(|e| format!("cannot move workspace {id}: {e}"))
+        }
+        Command::StyleWorkspace { id, icon, color } => spaces_changed(
+            with_shell(|s| s.spaces.style_workspace(id, icon, color)),
+            true,
+        )
+        .map_err(|e| format!("cannot restyle workspace {id}: {e}")),
+        Command::NewGroup { tab } => spaces_changed(with_shell(|s| new_group(s, tab)), false)
+            .map_err(|e| format!("cannot group tab {tab}: {e}")),
+        Command::RenameGroup { id, name } => {
+            spaces_changed(with_shell(|s| s.spaces.rename_group(id, &name)), false)
+                .map_err(|e| format!("cannot rename group {id}: {e}"))
+        }
+        Command::SetGroupColor { id, color } => {
+            spaces_changed(with_shell(|s| s.spaces.color_group(id, color)), false)
+                .map_err(|e| format!("cannot recolor group {id}: {e}"))
+        }
+        Command::SetGroupCollapsed { id, collapsed } => spaces_changed(
+            with_shell(|s| s.spaces.collapse_group(id, collapsed)),
+            false,
+        )
+        .map_err(|e| format!("cannot collapse group {id}: {e}")),
+        Command::Ungroup { id } => spaces_changed(
+            with_shell(|s| {
+                s.spaces.remove_group(id)?;
+                for entry in s.entries.values_mut().filter(|e| e.group == Some(id)) {
+                    entry.group = None;
+                }
+                Ok(())
+            }),
+            false,
+        )
+        .map_err(|e| format!("cannot ungroup {id}: {e}")),
+        Command::CloseGroup { id } => {
+            let members: Vec<TabId> = with_shell(|s| {
+                s.tabs
+                    .ids()
+                    .iter()
+                    .copied()
+                    .filter(|t| s.entries.get(t).is_some_and(|e| e.group == Some(id)))
+                    .collect()
+            });
+            if members.is_empty() {
+                Err(format!("cannot close group {id}: no such group"))
+            } else {
+                for tab in members {
+                    close_tab(Some(tab));
+                }
+                Ok(())
+            }
+        }
         Command::SplitWith { id } => {
             let ok = with_shell(|s| {
                 let active = s.tabs.active()?;
@@ -1350,7 +1560,7 @@ fn run(command: Command) {
             Ok(())
         }
         Command::Navigate { input } => {
-            if let Some(url) = omnibox::resolve(&input) {
+            if let Some(url) = omnibox::resolve(&input, with_shell(|s| s.search)) {
                 with_active_browser(|b| {
                     if let Some(frame) = b.main_frame() {
                         frame.load_url(Some(&CefString::from(url.as_str())));
@@ -1520,6 +1730,47 @@ fn run(command: Command) {
             save_settings();
             Ok(())
         }
+        Command::SetFollowSystemTheme { follow } => {
+            with_shell(|s| s.follow_system = follow);
+            settings_changed()
+        }
+        Command::SetSettingsOpen { open } => {
+            show_settings(open);
+            Ok(())
+        }
+        Command::SetSearchEngine { engine } => {
+            with_shell(|s| s.search = engine);
+            settings_changed()
+        }
+        Command::SetAdBlocking { enabled } => {
+            with_shell(|s| s.ad_blocking = enabled);
+            shield::set_enabled(enabled);
+            settings_changed()
+        }
+        Command::SetDownloadDir { path } => match path.map(std::path::PathBuf::from) {
+            Some(dir) if !dir.is_absolute() => Err(format!(
+                "cannot save downloads in {}: not an absolute path",
+                dir.display()
+            )),
+            custom => {
+                let dir = match &custom {
+                    Some(dir) => Some(dir.clone()),
+                    None => download_directory()
+                        .map_err(|e| {
+                            eprintln!(
+                                "warning: no download directory ({e}); downloads are disabled"
+                            )
+                        })
+                        .ok(),
+                };
+                with_shell(|s| {
+                    s.custom_download_dir = custom;
+                    s.download_dir = dir;
+                });
+                settings_changed()
+            }
+        },
+        Command::SetMemoryBudget { mib } => set_memory_budget(mib),
         Command::CancelDownload { id } => {
             match with_shell(|s| {
                 s.downloads
@@ -1540,9 +1791,10 @@ fn run(command: Command) {
             None => Err("cannot show downloads: no download directory".to_string()),
         },
         Command::Home => {
+            let home = with_shell(|s| s.search).home_url();
             with_active_browser(|b| {
                 if let Some(frame) = b.main_frame() {
-                    frame.load_url(Some(&CefString::from(omnibox::HOME_URL)));
+                    frame.load_url(Some(&CefString::from(home)));
                 }
             });
             focus_active_tab();
@@ -1617,6 +1869,7 @@ fn push_state() {
                         muted: e.muted,
                         waiting: s.prompts.iter().any(|p| p.tab == *id),
                         workspace: e.workspace,
+                        group: e.group,
                     })
                 })
                 .collect(),
@@ -1633,7 +1886,22 @@ fn push_state() {
             compact: s.compact,
             light: LIGHT_THEME.load(Ordering::Relaxed),
             suggestions: &s.suggestions,
-            workspaces: &s.workspaces,
+            workspaces: s.spaces.workspaces(),
+            groups: s.spaces.groups(),
+            settings: UiSettings {
+                search: s.search,
+                follow_system: s.follow_system,
+                ad_blocking: s.ad_blocking,
+                download_dir: s
+                    .download_dir
+                    .as_deref()
+                    .and_then(|d| d.to_str())
+                    .unwrap_or(""),
+                custom_download_dir: s.custom_download_dir.is_some(),
+                memory_budget_mb: cfg!(target_os = "linux")
+                    .then_some(s.policy.budget_bytes / (1024 * 1024)),
+            },
+            settings_open: s.settings_open,
             active_workspace: s.active_workspace,
             split: s.split,
             prompt: s
@@ -1906,7 +2174,13 @@ wrap_browser_view_delegate! {
 
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
-            let width = if with_shell(|s| s.compact) { COMPACT_SIDEBAR_WIDTH } else { SIDEBAR_WIDTH };
+            let (compact, open, window) = with_shell(|s| (s.compact, s.settings_open, s.window.clone()));
+            let width = match window {
+                // The settings cover the page area (see `show_settings`).
+                Some(window) if open => View::from(&window).size().width,
+                _ if compact => COMPACT_SIDEBAR_WIDTH,
+                _ => SIDEBAR_WIDTH,
+            };
             Size { width, height: WINDOW_SIZE.height }
         }
     }
@@ -2377,19 +2651,91 @@ fn log_denied(origin: &str, unknown: u32) {
     );
 }
 
+/// Pushes and saves the state after a settings change.
+fn settings_changed() -> Result<(), String> {
+    push_state();
+    save_settings();
+    Ok(())
+}
+
+/// Sets the memory budget from the settings and applies it at the next governor tick.
+#[cfg(target_os = "linux")]
+fn set_memory_budget(mib: Option<u64>) -> Result<(), String> {
+    if mib.is_some_and(|m| m < settings::MIN_MEMORY_BUDGET_MB) {
+        return Err(format!(
+            "cannot set a memory budget below {} MiB",
+            settings::MIN_MEMORY_BUDGET_MB
+        ));
+    }
+    with_shell(|s| {
+        s.memory_budget_mb = mib;
+        s.policy.budget_bytes = mib.map_or(Policy::default().budget_bytes, |m| m * 1024 * 1024);
+    });
+    settings_changed()
+}
+
+/// The memory budget exists only on Linux (see `memory_monitor`).
+#[cfg(not(target_os = "linux"))]
+fn set_memory_budget(_mib: Option<u64>) -> Result<(), String> {
+    Err(format!(
+        "there is no memory budget on {}",
+        std::env::consts::OS
+    ))
+}
+
+/// Shows the settings over the page area, or the pages again: the UI view takes the
+/// whole window while the content panel and its corner masks are hidden.
+fn show_settings(open: bool) {
+    let (view, content, window, masks) = with_shell(|s| {
+        s.settings_open = open;
+        (
+            s.ui_view.clone(),
+            s.content.clone(),
+            s.window.clone(),
+            s.corner_masks.clone(),
+        )
+    });
+    if let Some(content) = content {
+        View::from(&content).set_visible(i32::from(!open));
+    }
+    for (_, _, overlay, _) in &masks {
+        overlay.set_visible(i32::from(!open));
+    }
+    if let Some(view) = view {
+        View::from(&view).invalidate_layout();
+    }
+    if let Some(window) = window {
+        window.layout();
+    }
+    if !open {
+        place_corner_masks();
+    }
+    push_state();
+}
+
 /// Saves the interface preferences on a worker thread: the UI thread never touches the
 /// disk.
 fn save_settings() {
-    let (file, compact) = with_shell(|s| (s.settings_file.clone(), s.compact));
+    let (file, prefs) = with_shell(|s| {
+        (
+            s.settings_file.clone(),
+            Settings {
+                light: LIGHT_THEME.load(Ordering::Relaxed),
+                follow_system: s.follow_system,
+                compact: s.compact,
+                search: s.search,
+                ad_blocking: s.ad_blocking,
+                download_dir: s.custom_download_dir.clone(),
+                memory_budget_mb: s.memory_budget_mb,
+                workspaces: s.spaces.saved(),
+            },
+        )
+    });
     let Some(file) = file else { return };
-    let prefs = Settings {
-        light: LIGHT_THEME.load(Ordering::Relaxed),
-        compact,
-    };
     let spawned = std::thread::Builder::new()
         .name("settings".into())
         .spawn(move || {
-            if let Err(e) = settings::save(&file, prefs) {
+            if let Err(e) = settings::save(&file, &prefs) {
                 eprintln!("warning: {e}; interface settings are not kept");
             }
         });

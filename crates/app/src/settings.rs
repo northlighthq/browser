@@ -5,19 +5,78 @@
 //! disk until it can be kept in an encrypted store, since readable browsing data on
 //! disk is what infostealers collect.
 
+use crate::omnibox::SearchEngine;
+use crate::spaces::SavedWorkspace;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// File name of the preferences, inside the profile root.
 pub const FILE_NAME: &str = "settings.json";
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     /// Light theme instead of the dark one.
     pub light: bool,
+    /// Follow the system's light or dark preference; `light` then holds the last one.
+    pub follow_system: bool,
     /// Sidebar shows icons only.
     pub compact: bool,
+    /// Where address-bar searches go.
+    pub search: SearchEngine,
+    /// Block ads and trackers.
+    pub ad_blocking: bool,
+    /// Where downloads are saved; `None`: the system's download directory.
+    pub download_dir: Option<PathBuf>,
+    /// Memory budget of the tab governor in MiB (Linux); `None`: the default.
+    pub memory_budget_mb: Option<u64>,
+    /// Names, icons and colours of the workspaces, but not their tabs (see
+    /// `spaces::SavedWorkspace`). Validated by `spaces::Spaces::restore` when loaded.
+    pub workspaces: Vec<SavedWorkspace>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            light: false,
+            follow_system: false,
+            compact: false,
+            search: SearchEngine::default(),
+            ad_blocking: true,
+            download_dir: None,
+            memory_budget_mb: None,
+            workspaces: Vec::new(),
+        }
+    }
+}
+
+/// Smallest memory budget accepted, in MiB; the same floor as `--memory-budget-mb`.
+pub const MIN_MEMORY_BUDGET_MB: u64 = 128;
+
+impl Settings {
+    /// Drops values that cannot be used, with a warning for each: the file is in the
+    /// profile, which other programs can write.
+    pub fn sanitized(mut self) -> (Self, Vec<String>) {
+        let mut warnings = Vec::new();
+        if let Some(dir) = &self.download_dir
+            && !dir.is_absolute()
+        {
+            warnings.push(format!(
+                "ignoring the download folder {}: it is not an absolute path",
+                dir.display()
+            ));
+            self.download_dir = None;
+        }
+        if let Some(mb) = self.memory_budget_mb
+            && mb < MIN_MEMORY_BUDGET_MB
+        {
+            warnings.push(format!(
+                "ignoring the memory budget of {mb} MiB: it is below {MIN_MEMORY_BUDGET_MB} MiB"
+            ));
+            self.memory_budget_mb = None;
+        }
+        (self, warnings)
+    }
 }
 
 /// Where the preferences live for a profile rooted at `root`.
@@ -43,8 +102,8 @@ pub fn load(file: &Path) -> Result<Settings, String> {
 
 /// Writes the preferences to `file` through a temporary file and a rename, so a crash
 /// never leaves a half-written file.
-pub fn save(file: &Path, settings: Settings) -> Result<(), String> {
-    let json = serde_json::to_string_pretty(&settings)
+pub fn save(file: &Path, settings: &Settings) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(settings)
         .map_err(|e| format!("cannot serialize settings: {e}"))?;
     let temp = file.with_extension("json.tmp");
     std::fs::write(&temp, json).map_err(|e| format!("cannot write {}: {e}", temp.display()))?;
@@ -62,15 +121,45 @@ mod tests {
             parse(r#"{"light":true}"#),
             Ok(Settings {
                 light: true,
-                compact: false
+                ..Settings::default()
             })
         );
+    }
+
+    #[test]
+    fn blocking_is_on_by_default() {
+        assert!(Settings::default().ad_blocking);
+        assert!(parse("{}").unwrap().ad_blocking);
+    }
+
+    #[test]
+    fn unusable_values_are_dropped_with_a_warning() {
+        let hostile =
+            parse(r#"{"download_dir":"relative/dir","memory_budget_mb":64,"search":"bing"}"#)
+                .unwrap();
+        let (clean, warnings) = hostile.sanitized();
+        assert_eq!(clean.download_dir, None);
+        assert_eq!(clean.memory_budget_mb, None);
+        assert_eq!(clean.search, SearchEngine::Bing);
+        assert_eq!(warnings.len(), 2);
+        let fine = parse(r#"{"download_dir":"/home/u/dl","memory_budget_mb":128}"#).unwrap();
+        let (kept, warnings) = fine.sanitized();
+        assert_eq!(kept.download_dir, Some(PathBuf::from("/home/u/dl")));
+        assert_eq!(kept.memory_budget_mb, Some(128));
+        assert!(warnings.is_empty());
+        // Only the listed engines: a URL could send every query elsewhere.
+        assert!(parse(r#"{"search":"https://evil.test/?q="}"#).is_err());
     }
 
     #[test]
     fn rejects_unknown_fields_and_wrong_types() {
         assert!(parse(r#"{"light":true,"history":["https://x.test"]}"#).is_err());
         assert!(parse(r#"{"light":"yes"}"#).is_err());
+        // Workspaces keep names, icons and colours only, never tabs.
+        assert!(
+            parse(r#"{"workspaces":[{"name":"a","icon":"home","color":"blue","urls":[]}]}"#)
+                .is_err()
+        );
         assert!(parse("not json").is_err());
     }
 
@@ -84,8 +173,18 @@ mod tests {
         let saved = Settings {
             light: true,
             compact: true,
+            workspaces: vec![SavedWorkspace {
+                name: "Reading".to_string(),
+                icon: crate::spaces::Icon::Book,
+                color: crate::spaces::Color::Green,
+            }],
+            search: SearchEngine::Startpage,
+            ad_blocking: false,
+            download_dir: Some(PathBuf::from("/home/u/dl")),
+            memory_budget_mb: Some(2048),
+            follow_system: true,
         };
-        save(&file, saved).unwrap();
+        save(&file, &saved).unwrap();
         assert_eq!(load(&file), Ok(saved));
         std::fs::remove_dir_all(&dir).unwrap();
     }

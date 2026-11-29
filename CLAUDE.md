@@ -42,7 +42,8 @@ crates/app/           binary `browser` (package `app`)
   src/prompts.rs      words for permission requests; unknown ones are denied (pure, tested)
   src/zoom.rs         page zoom steps and CEF zoom levels (pure, tested)
   src/history.rs      session history and address-bar suggestions, memory only (pure, tested)
-  src/settings.rs     interface preferences in settings.json (tested)
+  src/settings.rs     preferences in settings.json, validated on load (tested)
+  src/spaces.rs       workspaces and tab groups, placement rules (pure, tested)
   src/icon.rs         placeholder window icon drawn in code (pure, tested)
   src/guard.rs        startup hardening: switch and environment checks (pure, tested)
   src/profile.rs      XDG profile location (pure, tested)
@@ -52,6 +53,9 @@ crates/app/           binary `browser` (package `app`)
   ui/                 the browser UI: SolidJS + TypeScript (TSX), built by Vite into
                       ui/dist/index.html, which is embedded at build time
   ui/src/bindings/    TypeScript types generated from the Rust types by `cargo test`
+  ui/src/interact.ts  drag and drop: native drags, declared drop targets with dwell
+  ui/src/tablist.tsx  tab list, groups, selection; ui/src/spaces.tsx workspaces
+  ui/src/settings.tsx settings view shown over the whole window
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools
 docs/adr/             architecture decision records, NNNN-title.md
 docs/security/        threat model and the register of public security claims
