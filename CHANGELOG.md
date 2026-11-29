@@ -33,8 +33,20 @@ All notable changes to this project are documented in this file. The format is b
   EasyList and EasyPrivacy lists. The lists are downloaded in the background, compiled
   once and cached in the profile, and refreshed daily. Page navigations are never
   blocked. Cosmetic filtering (hiding empty ad slots) is not implemented yet.
+- Tabs can be pinned, which lists them above the others, and reordered by dragging
+  them within their group.
+- Tabs show the site's favicon, and a spinner while loading.
+- Downloads sheet at the bottom of the sidebar with each download's progress, size and
+  state.
+- Home button that opens the search engine's start page.
 
 ### Changed
+
+- The browser UI is a sidebar on the left (navigation, address bar, tabs, downloads)
+  instead of a bar on top, and the page sits on the window background with a margin
+  and rounded corners.
+- The address bar shows a lock for HTTPS pages, a warning sign for other pages, and a
+  search icon while typing or on an empty tab.
 
 - The memory budget counts anonymous and shared memory plus the compressed size of
   swapped-out memory, and no longer counts clean file cache (the mapped CEF library),

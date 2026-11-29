@@ -4,6 +4,7 @@
 mod app;
 mod argv;
 mod commands;
+mod corners;
 mod downloads;
 mod error_page;
 mod governor;

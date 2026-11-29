@@ -64,6 +64,24 @@ impl TabList {
         true
     }
 
+    /// Moves `id` to just before `before`, or to the end when `before` is `None`. The
+    /// active tab does not change. Returns `false`, changing nothing, if `id` or `before`
+    /// does not exist or they are the same tab.
+    pub fn move_before(&mut self, id: TabId, before: Option<TabId>) -> bool {
+        if before == Some(id)
+            || !self.order.contains(&id)
+            || before.is_some_and(|b| !self.order.contains(&b))
+        {
+            return false;
+        }
+        self.order.retain(|&t| t != id);
+        let index = before
+            .and_then(|b| self.order.iter().position(|&t| t == b))
+            .unwrap_or(self.order.len());
+        self.order.insert(index, id);
+        true
+    }
+
     /// Activates the next (`step = 1`) or previous (`step = -1`) tab, wrapping around.
     pub fn cycle(&mut self, step: isize) -> Option<TabId> {
         let len = self.order.len() as isize;
@@ -74,6 +92,12 @@ impl TabList {
         self.active = Some(self.order[next]);
         self.active
     }
+}
+
+/// Whether every pinned tab comes before every unpinned one, given each tab's pinned
+/// flag in list order. The UI lists pinned tabs first, so moves must keep this.
+pub fn pinned_first(pinned: &[bool]) -> bool {
+    pinned.windows(2).all(|w| w[0] || !w[1])
 }
 
 #[cfg(test)]
@@ -154,6 +178,49 @@ mod tests {
         let mut l = list(&[1, 2, 3], 3);
         assert_eq!(l.cycle(1), Some(1));
         assert_eq!(l.cycle(-1), Some(3));
+    }
+
+    #[test]
+    fn moving_before_a_tab_places_it_there() {
+        let mut l = list(&[1, 2, 3, 4], 2);
+        assert!(l.move_before(4, Some(2)));
+        assert_eq!(l.ids(), &[1, 4, 2, 3]);
+        assert!(l.move_before(1, Some(3)));
+        assert_eq!(l.ids(), &[4, 2, 1, 3]);
+        assert_eq!(l.active(), Some(2));
+    }
+
+    #[test]
+    fn moving_without_a_target_sends_the_tab_to_the_end() {
+        let mut l = list(&[1, 2, 3], 1);
+        assert!(l.move_before(1, None));
+        assert_eq!(l.ids(), &[2, 3, 1]);
+    }
+
+    #[test]
+    fn invalid_moves_change_nothing() {
+        let mut l = list(&[1, 2, 3], 1);
+        assert!(!l.move_before(2, Some(2)));
+        assert!(!l.move_before(9, Some(1)));
+        assert!(!l.move_before(1, Some(9)));
+        assert_eq!(l.ids(), &[1, 2, 3]);
+    }
+
+    #[test]
+    fn moving_just_before_the_next_tab_keeps_the_order() {
+        let mut l = list(&[1, 2, 3], 1);
+        assert!(l.move_before(1, Some(2)));
+        assert_eq!(l.ids(), &[1, 2, 3]);
+    }
+
+    #[test]
+    fn pinned_tabs_must_lead_the_list() {
+        assert!(pinned_first(&[]));
+        assert!(pinned_first(&[true, true, false, false]));
+        assert!(pinned_first(&[false, false]));
+        assert!(pinned_first(&[true]));
+        assert!(!pinned_first(&[false, true]));
+        assert!(!pinned_first(&[true, false, true]));
     }
 
     #[test]

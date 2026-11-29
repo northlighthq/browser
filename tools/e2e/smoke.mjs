@@ -180,6 +180,32 @@ try {
     await waitFor("cycled", async () => (await uiState()).active === s.active);
   });
 
+  await check("a tab can be pinned and unpinned", async () => {
+    const id = (await uiState()).active;
+    const pinned = (want) => async () => (await uiState()).tabs.find((t) => t.id === id)?.pinned === want;
+    await command({ cmd: "set_pinned", id, pinned: true });
+    await waitFor("pinned", pinned(true));
+    await command({ cmd: "set_pinned", id, pinned: false });
+    await waitFor("not pinned", pinned(false));
+  });
+
+  await check("tabs can be reordered and pinned tabs stay first", async () => {
+    const ids = async () => (await uiState()).tabs.map((t) => t.id);
+    const [a, b] = await ids();
+    await command({ cmd: "move_tab", id: b, before: a });
+    await waitFor("b before a", async () => (await ids()).join() === [b, a].join());
+    await command({ cmd: "move_tab", id: b, before: null });
+    await waitFor("b last", async () => (await ids()).join() === [a, b].join());
+    // Pinning the last tab moves it to the front; it cannot be moved behind unpinned tabs.
+    await command({ cmd: "set_pinned", id: b, pinned: true });
+    await waitFor("pinned b first", async () => (await ids()).join() === [b, a].join());
+    await command({ cmd: "move_tab", id: b, before: null });
+    await sleep(300);
+    if ((await ids()).join() !== [b, a].join()) throw new Error("a pinned tab moved behind an unpinned one");
+    await command({ cmd: "set_pinned", id: b, pinned: false });
+    await waitFor("b unpinned", async () => (await uiState()).tabs.every((t) => !t.pinned));
+  });
+
   await check("closing the active tab selects a neighbour", async () => {
     await command({ cmd: "close_tab", id: null });
     await waitFor("1 tab", async () => (await uiState()).tabs.length === 1);
@@ -263,6 +289,9 @@ try {
     if (!file.endsWith("_report.txt") && !file.endsWith("report.txt")) throw new Error(`unexpected name ${file}`);
     if (existsSync(join(downloads, "..", "report.txt"))) throw new Error("file escaped the download directory");
     if (readFileSync(file, "utf8") !== "downloaded content") throw new Error("wrong content");
+    const name = file.split("/").pop();
+    await waitFor("download listed in the UI", async () =>
+      (await uiState()).downloads.some((d) => d.name === name && d.state === "done"));
   });
 
   await check("closing every tab exits the browser cleanly", async () => {

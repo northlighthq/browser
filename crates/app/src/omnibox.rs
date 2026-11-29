@@ -3,6 +3,9 @@
 /// Search endpoint used for non-URL input. The query is appended percent-encoded.
 pub const SEARCH_URL: &str = "https://duckduckgo.com/?q=";
 
+/// Start page of the same search engine, opened by the home button.
+pub const HOME_URL: &str = "https://duckduckgo.com/";
+
 /// Schemes accepted verbatim from the address bar. `javascript:` and `data:` are
 /// deliberately absent: typing or pasting them is a common social-engineering vector.
 const ALLOWED_SCHEMES: &[&str] = &["http", "https", "file", "about", "view-source"];
@@ -91,6 +94,12 @@ mod tests {
     #[test]
     fn empty_input_is_ignored() {
         assert_eq!(resolve("   "), None);
+    }
+
+    #[test]
+    fn home_is_the_search_engine_start_page() {
+        assert!(SEARCH_URL.starts_with(HOME_URL));
+        assert_eq!(resolve(HOME_URL).as_deref(), Some(HOME_URL));
     }
 
     #[test]

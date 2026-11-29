@@ -4,4 +4,4 @@ export type UiTab = { id: number, title: string, url: string, loading: boolean,
 /**
  * Frozen or discarded.
  */
-sleeping: boolean, };
+sleeping: boolean, pinned: boolean, favicon: string | null, };

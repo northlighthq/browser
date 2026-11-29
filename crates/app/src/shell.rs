@@ -11,6 +11,7 @@
 //! post a [`Command`] to run as a separate UI-thread task.
 
 use crate::commands::{self, Command};
+use crate::corners;
 use crate::downloads;
 use crate::error_page;
 use crate::governor::{self, Action, Policy, TabFacts};
@@ -18,7 +19,7 @@ use crate::memstat::{self, Monitor};
 use crate::omnibox;
 use crate::scope;
 use crate::shield;
-use crate::tabs::{TabId, TabList};
+use crate::tabs::{self, TabId, TabList};
 use cef::wrapper::message_router::{
     BrowserSideCallback, BrowserSideHandler, BrowserSideRouter, MessageRouterBrowserSide,
     MessageRouterBrowserSideHandlerCallbacks, MessageRouterConfig, MessageRouterRendererSide,
@@ -32,8 +33,16 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-/// Height of the UI bar (navigation, address and tabs in one row), in DIP.
-const UI_HEIGHT: i32 = 40;
+/// Width of the sidebar UI view (navigation, address bar and tabs), in DIP.
+const SIDEBAR_WIDTH: i32 = 248;
+/// Gap between the page and the window edges, so the page sits on the window background.
+const PAGE_MARGIN: i32 = 8;
+/// Window background behind the page, as ARGB. Matches `--ground` in `ui/index.html`.
+const WINDOW_BACKGROUND: u32 = 0xFF1C_1C1E;
+/// Corner radius of the page area, in DIP.
+const PAGE_RADIUS: i32 = 10;
+/// Largest favicon edge requested from a page, in pixels (16 DIP at 2x scale).
+const FAVICON_SIZE: u32 = 32;
 const WINDOW_SIZE: Size = Size {
     width: 1280,
     height: 800,
@@ -70,6 +79,8 @@ struct Shell {
     window: Option<Window>,
     content: Option<Panel>,
     content_layout: Option<BoxLayout>,
+    /// Corner mask strips: corner, position inside the corner square, overlay.
+    corner_masks: Vec<(Corner, Rect, OverlayController)>,
     ui_view: Option<BrowserView>,
     ui_browser: Option<Browser>,
     ui_url: String,
@@ -85,6 +96,32 @@ struct Shell {
     last_compress: Option<(Instant, u64, u64)>,
     compress_backoff_until: Option<Instant>,
     download_dir: Option<std::path::PathBuf>,
+    /// Downloads of this session, oldest first.
+    downloads: Vec<DownloadEntry>,
+}
+
+/// A download as shown in the UI.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+struct DownloadEntry {
+    id: u32,
+    /// File name on disk (not the full path).
+    name: String,
+    #[cfg_attr(test, ts(type = "number"))]
+    received: i64,
+    /// Negative when the server sent no size.
+    #[cfg_attr(test, ts(type = "number"))]
+    total: i64,
+    state: DownloadState,
+}
+
+#[derive(Serialize, Clone, Copy)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+enum DownloadState {
+    Running,
+    Done,
+    Canceled,
 }
 
 struct TabEntry {
@@ -97,6 +134,10 @@ struct TabEntry {
     can_go_back: bool,
     can_go_forward: bool,
     frozen: bool,
+    /// The user pinned this tab; the UI lists pinned tabs above the others.
+    pinned: bool,
+    /// The page's favicon as a PNG `data:` URL, re-encoded by the browser process.
+    favicon: Option<String>,
     /// The browser is being closed to discard the tab; keep the tab entry.
     discarding: bool,
     /// The page started an audio stream since it last navigated.
@@ -117,6 +158,8 @@ impl TabEntry {
             can_go_back: false,
             can_go_forward: false,
             frozen: false,
+            pinned: false,
+            favicon: None,
             discarding: false,
             played_audio: false,
             user_input: false,
@@ -143,6 +186,7 @@ struct UiState<'a> {
     loading: bool,
     can_go_back: bool,
     can_go_forward: bool,
+    downloads: &'a [DownloadEntry],
 }
 
 #[derive(Serialize)]
@@ -154,6 +198,8 @@ struct UiTab<'a> {
     loading: bool,
     /// Frozen or discarded.
     sleeping: bool,
+    pinned: bool,
+    favicon: Option<&'a str>,
 }
 
 fn with_shell<R>(f: impl FnOnce(&mut Shell) -> R) -> R {
@@ -225,15 +271,28 @@ fn data_url(html: &str) -> String {
     format!("data:text/html;charset=utf-8;base64,{encoded}")
 }
 
-/// Lays out the window: UI view on top, content panel filling the rest.
+/// Lays out the window: sidebar UI view on the left, content panel filling the rest
+/// with a margin around the page.
 fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
-    let vertical = BoxLayoutSettings {
-        horizontal: 0,
+    let horizontal = BoxLayoutSettings {
+        horizontal: 1,
         cross_axis_alignment: AxisAlignment::STRETCH,
         ..Default::default()
     };
+    let vertical = BoxLayoutSettings {
+        horizontal: 0,
+        cross_axis_alignment: AxisAlignment::STRETCH,
+        inside_border_insets: Insets {
+            top: PAGE_MARGIN,
+            left: 0,
+            bottom: PAGE_MARGIN,
+            right: PAGE_MARGIN,
+        },
+        ..Default::default()
+    };
+    View::from(&*window).set_background_color(WINDOW_BACKGROUND);
     let layout = window
-        .set_to_box_layout(Some(&vertical))
+        .set_to_box_layout(Some(&horizontal))
         .ok_or("cannot set the window layout")?;
 
     let ui_url = with_shell(|s| s.ui_url.clone());
@@ -244,7 +303,11 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
     let ui_view = browser_view_create(
         Some(&mut ui_client),
         Some(&CefString::from(ui_url.as_str())),
-        Some(&BrowserSettings::default()),
+        // Paint the window background until the UI page renders, instead of white.
+        Some(&BrowserSettings {
+            background_color: WINDOW_BACKGROUND,
+            ..Default::default()
+        }),
         Some(&mut extra),
         None,
         Some(&mut ui_delegate),
@@ -261,6 +324,7 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
         .set_to_box_layout(Some(&vertical))
         .ok_or("cannot set the content layout")?;
     let mut content_as_view = View::from(&content);
+    content_as_view.set_background_color(WINDOW_BACKGROUND);
     window.add_child_view(Some(&mut content_as_view));
     layout.set_flex_for_view(Some(&mut content_as_view), 1);
 
@@ -272,6 +336,119 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
     });
 
     new_tab(start_url)
+}
+
+/// One corner of the page area.
+#[derive(Clone, Copy)]
+enum Corner {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+/// Covers the page corners with overlay strips in the window colour (see `corners`).
+/// Each strip is its own overlay: CEF overlays cannot be partly transparent, and a
+/// panel's children do not keep manually set bounds.
+fn add_corner_masks(window: &mut Window) -> Result<(), String> {
+    let rows = corners::mask_rows(PAGE_RADIUS);
+    let mut masks = Vec::new();
+    for corner in [
+        Corner::TopLeft,
+        Corner::TopRight,
+        Corner::BottomLeft,
+        Corner::BottomRight,
+    ] {
+        for (i, mask_row) in rows.iter().enumerate() {
+            // `rows` has PAGE_RADIUS entries, so the index fits in i32.
+            let row = i as i32;
+            let y = match corner {
+                Corner::TopLeft | Corner::TopRight => row,
+                Corner::BottomLeft | Corner::BottomRight => PAGE_RADIUS - 1 - row,
+            };
+            let left = matches!(corner, Corner::TopLeft | Corner::BottomLeft);
+            // The opaque strip from the outer edge, then the anti-aliasing pixel.
+            let pieces = [
+                (mask_row.solid, WINDOW_BACKGROUND),
+                (
+                    i32::from(mask_row.edge_alpha > 0),
+                    corners::with_alpha(WINDOW_BACKGROUND, mask_row.edge_alpha),
+                ),
+            ];
+            let mut start = 0;
+            for (width, color) in pieces {
+                if width == 0 {
+                    continue;
+                }
+                let x = if left {
+                    start
+                } else {
+                    PAGE_RADIUS - start - width
+                };
+                start += width;
+                let mut delegate = ColorPanelDelegate::new(color);
+                let strip =
+                    panel_create(Some(&mut delegate)).ok_or("cannot create a corner mask")?;
+                let mut strip_view = View::from(&strip);
+                strip_view.set_background_color(color);
+                let overlay = window
+                    .add_overlay_view(Some(&mut strip_view), DockingMode::CUSTOM, 0)
+                    .ok_or("cannot add a corner overlay")?;
+                let offset = Rect {
+                    x,
+                    y,
+                    width,
+                    height: 1,
+                };
+                masks.push((corner, offset, overlay));
+            }
+        }
+    }
+    let content = with_shell(|s| {
+        s.corner_masks = masks;
+        s.content.clone()
+    });
+    if content.is_some() {
+        place_corner_masks();
+    }
+    Ok(())
+}
+
+/// Moves the corner masks onto the corners of the page. Overlays are positioned in
+/// window coordinates; the content panel's offset in the window is taken from screen
+/// coordinates (`convert_point_to_window` reports (0, 0) for it in CEF 158).
+fn place_corner_masks() {
+    let (masks, content, window) =
+        with_shell(|s| (s.corner_masks.clone(), s.content.clone(), s.window.clone()));
+    let (Some(content), Some(window)) = (content, window) else {
+        return;
+    };
+    let view = View::from(&content);
+    let size = view.size();
+    let screen = view.bounds_in_screen();
+    let window_screen = View::from(&window).bounds_in_screen();
+    let origin = Point {
+        x: screen.x - window_screen.x,
+        y: screen.y - window_screen.y,
+    };
+    let left = origin.x;
+    let top = origin.y + PAGE_MARGIN;
+    let right = origin.x + size.width - PAGE_MARGIN - PAGE_RADIUS;
+    let bottom = origin.y + size.height - PAGE_MARGIN - PAGE_RADIUS;
+    for (corner, offset, overlay) in masks {
+        let (x, y) = match corner {
+            Corner::TopLeft => (left, top),
+            Corner::TopRight => (right, top),
+            Corner::BottomLeft => (left, bottom),
+            Corner::BottomRight => (right, bottom),
+        };
+        overlay.set_bounds(Some(&Rect {
+            x: x + offset.x,
+            y: y + offset.y,
+            ..offset
+        }));
+        overlay.set_visible(1);
+    }
 }
 
 /// Opens a tab next to the active one and activates it.
@@ -378,8 +555,8 @@ fn activate(id: TabId) {
     if let Some((view, _)) = views.iter().find(|(_, visible)| *visible) {
         View::from(view).request_focus();
     }
-    if let Some(window) = window {
-        window.set_title(Some(&CefString::from(window_title(&title).as_str())));
+    if window.is_some() {
+        set_window_title(&title);
     }
     push_state();
 }
@@ -389,6 +566,12 @@ fn window_title(page_title: &str) -> String {
         "Browser".to_string()
     } else {
         page_title.to_string()
+    }
+}
+
+fn set_window_title(page_title: &str) {
+    if let Some(window) = with_shell(|s| s.window.clone()) {
+        window.set_title(Some(&CefString::from(window_title(page_title).as_str())));
     }
 }
 
@@ -676,6 +859,51 @@ fn run(command: Command) {
             activate(id);
             Ok(())
         }
+        Command::SetPinned { id, pinned } => {
+            // Pinned tabs stay at the start of the list: a newly pinned tab joins the
+            // end of that block, an unpinned one leads the rest.
+            let found = with_shell(|s| {
+                s.entries.get_mut(&id)?.pinned = pinned;
+                let first_unpinned = s
+                    .tabs
+                    .ids()
+                    .iter()
+                    .copied()
+                    .find(|&t| t != id && s.entries.get(&t).is_some_and(|e| !e.pinned));
+                s.tabs.move_before(id, first_unpinned);
+                Some(())
+            });
+            match found {
+                Some(()) => {
+                    push_state();
+                    Ok(())
+                }
+                None => Err(format!("cannot pin tab {id}: no such tab")),
+            }
+        }
+        Command::MoveTab { id, before } => {
+            let moved = with_shell(|s| {
+                let previous = s.tabs.clone();
+                if !s.tabs.move_before(id, before) {
+                    return Err(format!(
+                        "cannot move tab {id} before {before:?}: no such tab"
+                    ));
+                }
+                let pinned: Vec<bool> = s
+                    .tabs
+                    .ids()
+                    .iter()
+                    .map(|t| s.entries.get(t).is_some_and(|e| e.pinned))
+                    .collect();
+                if !tabs::pinned_first(&pinned) {
+                    s.tabs = previous;
+                    return Err(format!("cannot move tab {id}: pinned tabs stay first"));
+                }
+                Ok(())
+            });
+            push_state();
+            moved
+        }
         Command::NextTab | Command::PreviousTab => {
             let step = if command == Command::NextTab { 1 } else { -1 };
             if let Some(id) = with_shell(|s| s.tabs.cycle(step)) {
@@ -708,6 +936,15 @@ fn run(command: Command) {
         }
         Command::Stop => {
             with_active_browser(|b| b.stop_load());
+            Ok(())
+        }
+        Command::Home => {
+            with_active_browser(|b| {
+                if let Some(frame) = b.main_frame() {
+                    frame.load_url(Some(&CefString::from(omnibox::HOME_URL)));
+                }
+            });
+            focus_active_tab();
             Ok(())
         }
         Command::FocusAddressBar => {
@@ -773,6 +1010,8 @@ fn push_state() {
                         url: &e.url,
                         loading: e.loading,
                         sleeping: e.frozen || e.discarded(),
+                        pinned: e.pinned,
+                        favicon: e.favicon.as_deref(),
                     })
                 })
                 .collect(),
@@ -781,6 +1020,7 @@ fn push_state() {
             loading: current.is_some_and(|e| e.loading),
             can_go_back: current.is_some_and(|e| e.can_go_back),
             can_go_forward: current.is_some_and(|e| e.can_go_forward),
+            downloads: &s.downloads,
         };
         match serde_json::to_string(&state) {
             Ok(json) => Some((subscriber, json)),
@@ -898,6 +1138,14 @@ wrap_window_delegate! {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
             WINDOW_SIZE
         }
+
+        // CEF resets view colours to the theme whenever the theme changes, including
+        // once at startup, so the background is applied here rather than at creation.
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            if let Some(view) = view {
+                view.set_background_color(WINDOW_BACKGROUND);
+            }
+        }
     }
 
     impl PanelDelegate {}
@@ -913,6 +1161,9 @@ wrap_window_delegate! {
                 return;
             }
             window.show();
+            if let Err(e) = add_corner_masks(window) {
+                eprintln!("warning: {e}; the page keeps square corners");
+            }
         }
 
         fn can_close(&self, _window: Option<&mut Window>) -> i32 {
@@ -944,7 +1195,36 @@ wrap_window_delegate! {
 wrap_panel_delegate! {
     struct ContentPanelDelegate {}
 
-    impl ViewDelegate {}
+    impl ViewDelegate {
+        fn on_layout_changed(&self, _view: Option<&mut View>, _new_bounds: Option<&Rect>) {
+            place_corner_masks();
+        }
+
+        // See `MainWindowDelegate::on_theme_changed`.
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            if let Some(view) = view {
+                view.set_background_color(WINDOW_BACKGROUND);
+            }
+        }
+    }
+
+    impl PanelDelegate {}
+}
+
+// A panel that keeps a fixed background colour across theme changes.
+wrap_panel_delegate! {
+    struct ColorPanelDelegate {
+        color: u32,
+    }
+
+    impl ViewDelegate {
+        // See `MainWindowDelegate::on_theme_changed`.
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            if let Some(view) = view {
+                view.set_background_color(self.color);
+            }
+        }
+    }
 
     impl PanelDelegate {}
 }
@@ -954,7 +1234,7 @@ wrap_browser_view_delegate! {
 
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
-            Size { width: WINDOW_SIZE.width, height: UI_HEIGHT }
+            Size { width: SIDEBAR_WIDTH, height: WINDOW_SIZE.height }
         }
     }
 
@@ -1235,6 +1515,42 @@ wrap_download_handler! {
             callback.cont(Some(&CefString::from(path.to_string_lossy().as_ref())), 0);
             1
         }
+
+        fn on_download_updated(
+            &self,
+            _browser: Option<&mut Browser>,
+            download_item: Option<&mut DownloadItem>,
+            _callback: Option<&mut DownloadItemCallback>,
+        ) {
+            let Some(item) = download_item else { return };
+            let path = CefString::from(&item.full_path()).to_string();
+            // The path is empty until the destination is chosen in `on_before_download`.
+            if path.is_empty() {
+                return;
+            }
+            let name = std::path::Path::new(&path)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or(path);
+            let entry = DownloadEntry {
+                id: item.id(),
+                name,
+                received: item.received_bytes(),
+                total: item.total_bytes(),
+                state: if item.is_complete() == 1 {
+                    DownloadState::Done
+                } else if item.is_canceled() == 1 {
+                    DownloadState::Canceled
+                } else {
+                    DownloadState::Running
+                },
+            };
+            with_shell(|s| match s.downloads.iter_mut().find(|d| d.id == entry.id) {
+                Some(existing) => *existing = entry,
+                None => s.downloads.push(entry),
+            });
+            push_state();
+        }
     }
 }
 
@@ -1388,9 +1704,12 @@ wrap_task! {
 
     impl Task {
         fn execute(&self) {
-            let (window, view) = with_shell(|s| (s.window.clone(), s.ui_view.take()));
-            if let (Some(window), Some(view)) = (window, view) {
-                window.remove_child_view(Some(&mut View::from(&view)));
+            let Some(view) = with_shell(|s| s.ui_view.take()) else { return };
+            let mut view = View::from(&view);
+            // The UI view is a direct child of the window.
+            match view.parent_view().and_then(|p| p.as_panel()) {
+                Some(parent) => parent.remove_child_view(Some(&mut view)),
+                None => eprintln!("error: the browser UI view has no parent panel to leave"),
             }
         }
     }
@@ -1408,10 +1727,9 @@ wrap_display_handler! {
     impl DisplayHandler {
         fn on_title_change(&self, browser: Option<&mut Browser>, title: Option<&CefString>) {
             let title = title.map(|t| t.to_string()).unwrap_or_default();
-            if update_tab(browser, |e| e.title = title.clone()) == Some(true)
-                && let Some(window) = with_shell(|s| s.window.clone()) {
-                    window.set_title(Some(&CefString::from(window_title(&title).as_str())));
-                }
+            if update_tab(browser, |e| e.title = title.clone()) == Some(true) {
+                set_window_title(&title);
+            }
         }
 
         fn on_address_change(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, url: Option<&CefString>) {
@@ -1421,6 +1739,58 @@ wrap_display_handler! {
                 if !url.starts_with("data:") {
                     update_tab(browser, |e| e.url = url);
                 }
+            }
+        }
+
+        // Fetches the page's first http(s) favicon through the browser process, which
+        // decodes it; the UI only ever receives a re-encoded PNG.
+        fn on_favicon_urlchange(&self, browser: Option<&mut Browser>, icon_urls: Option<&mut CefStringList>) {
+            let Some(browser) = browser else { return };
+            // A list built from the raw pointer borrows CEF's list and does not free it.
+            let url = icon_urls
+                .map(|list| {
+                    let raw: *mut cef::sys::_cef_string_list_t = list.into();
+                    CefStringList::from(raw).into_iter().collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+                .into_iter()
+                .find(|u| u.starts_with("https://") || u.starts_with("http://"));
+            let Some(url) = url else {
+                update_tab(Some(browser), |e| e.favicon = None);
+                return;
+            };
+            let Some(host) = browser.host() else { return };
+            let mut callback = FaviconCallback::new(browser.identifier());
+            host.download_image(Some(&CefString::from(url.as_str())), 1, FAVICON_SIZE, 0, Some(&mut callback));
+        }
+    }
+}
+
+wrap_download_image_callback! {
+    struct FaviconCallback {
+        browser_id: i32,
+    }
+
+    impl DownloadImageCallback {
+        fn on_download_image_finished(&self, _image_url: Option<&CefString>, _http_status_code: i32, image: Option<&mut Image>) {
+            let favicon = image.and_then(|image| {
+                // CEF returns nothing unless both size out-parameters are provided.
+                let (mut width, mut height) = (0, 0);
+                let png = image.as_png(1.0, 1, Some(&mut width), Some(&mut height))?;
+                let mut bytes = vec![0u8; png.size()];
+                png.data(Some(&mut bytes), 0);
+                let encoded = CefString::from(&base64_encode(Some(&bytes))).to_string();
+                Some(format!("data:image/png;base64,{encoded}"))
+            });
+            let changed = with_shell(|s| {
+                let entry = s.entries.values_mut().find(|e| {
+                    e.browser.as_ref().is_some_and(|b| b.identifier() == self.browser_id)
+                })?;
+                entry.favicon = favicon;
+                Some(())
+            });
+            if changed.is_some() {
+                push_state();
             }
         }
     }

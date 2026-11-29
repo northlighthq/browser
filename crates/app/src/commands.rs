@@ -20,6 +20,16 @@ pub enum Command {
     Activate {
         id: TabId,
     },
+    /// Moves a tab to just before `before`, or to the end of the list when it is `None`.
+    MoveTab {
+        id: TabId,
+        before: Option<TabId>,
+    },
+    /// Pins a tab (listed above the other tabs) or unpins it.
+    SetPinned {
+        id: TabId,
+        pinned: bool,
+    },
     NextTab,
     PreviousTab,
     /// Raw address-bar input; resolved by `omnibox::resolve`.
@@ -30,6 +40,8 @@ pub enum Command {
     Forward,
     Reload,
     Stop,
+    /// Loads the search engine's start page (`omnibox::HOME_URL`) in the active tab.
+    Home,
     FocusAddressBar,
 }
 
@@ -97,6 +109,20 @@ mod tests {
         assert!(parse(r#"{"cmd":"format_disk"}"#).is_err());
         assert!(parse(r#"{"cmd":"activate"}"#).is_err());
         assert!(parse("not json").is_err());
+    }
+
+    #[test]
+    fn set_pinned_requires_a_boolean_flag() {
+        assert_eq!(
+            parse(r#"{"cmd":"set_pinned","id":2,"pinned":true}"#),
+            Ok(Command::SetPinned {
+                id: 2,
+                pinned: true
+            })
+        );
+        assert!(parse(r#"{"cmd":"set_pinned","id":2}"#).is_err());
+        assert!(parse(r#"{"cmd":"set_pinned","id":2,"pinned":"yes"}"#).is_err());
+        assert!(parse(r#"{"cmd":"set_pinned","id":2,"pinned":1}"#).is_err());
     }
 
     #[test]
