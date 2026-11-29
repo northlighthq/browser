@@ -90,6 +90,10 @@ All notable changes to this project are documented in this file. The format is b
 - Tab rows glide to their new place when a group opens or closes, a tab moves or
   closes, in step with the active tab's highlight, instead of jumping.
 
+- Split view has a divider between the two pages: drag it to share the width
+  differently (each page keeps at least a fifth), double-click it to go back to
+  halves. Both pages now have rounded corners on every side.
+
 ### Changed
 
 - The browser UI is a sidebar on the left (navigation, address bar, tabs, downloads)

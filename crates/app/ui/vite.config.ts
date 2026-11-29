@@ -18,7 +18,7 @@ function inputFiles(): string[] {
     readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
       e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)],
     );
-  const top = ["index.html", "package-lock.json", "tsconfig.json", "vite.config.ts"];
+  const top = ["divider.html", "index.html", "package-lock.json", "tsconfig.json", "vite.config.ts"];
   return [...top.map((f) => join(root, f)), ...walk(join(root, "src"))]
     .map((f) => relative(root, f).split("\\").join("/"))
     .sort();
@@ -82,6 +82,16 @@ function singleFile(): Plugin {
         () => `<head><meta http-equiv="Content-Security-Policy" content="${policy}">`,
       );
       page.source = html;
+
+      // The split view divider (`divider.html`): a static page with one inline script and
+      // one inline style, allowed by their hashes like the UI page's.
+      let divider = readFileSync(join(root, "divider.html"), "utf8");
+      const script = divider.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+      const style = divider.match(/<style>([\s\S]*?)<\/style>/)?.[1];
+      if (script === undefined || style === undefined) throw new Error("divider.html needs one <script> and one <style>");
+      const dividerPolicy = ["default-src 'none'", `script-src ${sha256(script)}`, `style-src ${sha256(style)}`].join("; ");
+      divider = divider.replace("<head>", () => `<head><meta http-equiv="Content-Security-Policy" content="${dividerPolicy}">`);
+      this.emitFile({ type: "asset", fileName: "divider.html", source: divider });
     },
     closeBundle() {
       writeFileSync(join(root, "dist", "inputs.hash"), `${fingerprint()}\n`);

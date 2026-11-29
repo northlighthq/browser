@@ -67,6 +67,12 @@ const UI_HTML: &str = include_str!("../ui/dist/index.html");
 
 /// Key in the browser's `extra_info` that marks the UI browser for the renderer process.
 const UI_BROWSER_KEY: &str = "browser_ui";
+/// Extra-info key marking the split view's divider, which may only move the split.
+const DIVIDER_KEY: &str = "browser_divider";
+/// The divider between split pages: a tiny page built with the UI (`ui/divider.html`).
+const DIVIDER_HTML: &str = include_str!("../ui/dist/divider.html");
+/// Narrowest share of the page area either split page keeps.
+const MIN_SPLIT: f64 = 0.2;
 
 /// How often the governor re-evaluates background tabs.
 const GOVERNOR_INTERVAL_MS: i64 = 2000;
@@ -106,8 +112,13 @@ struct Shell {
     window: Option<Window>,
     content: Option<Panel>,
     content_layout: Option<BoxLayout>,
-    /// Corner mask strips: corner, position inside the corner square, overlay, opacity.
-    corner_masks: Vec<(Corner, Rect, OverlayController, u8)>,
+    /// Corner mask strips, one set per page (two in split view).
+    corner_masks: Vec<CornerMask>,
+    /// Share of the page area the left page takes in split view; `None`: half.
+    split_ratio: Option<f64>,
+    /// The divider between split pages while split view is on, and its browser.
+    divider: Option<(BrowserView, OverlayController)>,
+    divider_browser: Option<Browser>,
     ui_view: Option<BrowserView>,
     ui_browser: Option<Browser>,
     ui_url: String,
@@ -161,6 +172,18 @@ struct Shell {
     worker_observer: Option<Registration>,
     /// Tabs being discarded whose service workers are stopped once the tab is closed.
     worker_stops: Vec<TabId>,
+}
+
+/// One strip of a page's rounded corner, drawn in the window colour over the page.
+#[derive(Clone)]
+struct CornerMask {
+    /// Which page it rounds: 0 the left (or only) one, 1 the right one in split view.
+    page: usize,
+    corner: Corner,
+    /// Position and size inside the corner square.
+    offset: Rect,
+    overlay: OverlayController,
+    alpha: u8,
 }
 
 /// A question waiting for the user: a page dialog or a permission request. Its CEF
@@ -651,12 +674,16 @@ enum Corner {
 fn add_corner_masks(window: &mut Window) -> Result<(), String> {
     let rows = corners::mask_rows(PAGE_RADIUS);
     let mut masks = Vec::new();
-    for corner in [
-        Corner::TopLeft,
-        Corner::TopRight,
-        Corner::BottomLeft,
-        Corner::BottomRight,
-    ] {
+    // One set per page: split view shows two.
+    for (page, corner) in (0..2).flat_map(|page| {
+        [
+            Corner::TopLeft,
+            Corner::TopRight,
+            Corner::BottomLeft,
+            Corner::BottomRight,
+        ]
+        .map(|corner| (page, corner))
+    }) {
         for (i, mask_row) in rows.iter().enumerate() {
             // `rows` has PAGE_RADIUS entries, so the index fits in i32.
             let row = i as i32;
@@ -695,7 +722,13 @@ fn add_corner_masks(window: &mut Window) -> Result<(), String> {
                     width,
                     height: 1,
                 };
-                masks.push((corner, offset, overlay, alpha));
+                masks.push(CornerMask {
+                    page,
+                    corner,
+                    offset,
+                    overlay,
+                    alpha,
+                });
             }
         }
     }
@@ -713,37 +746,176 @@ fn add_corner_masks(window: &mut Window) -> Result<(), String> {
 /// window coordinates; the content panel's offset in the window is taken from screen
 /// coordinates (`convert_point_to_window` reports (0, 0) for it in CEF 158).
 fn place_corner_masks() {
-    let (masks, content, window) =
-        with_shell(|s| (s.corner_masks.clone(), s.content.clone(), s.window.clone()));
-    let (Some(content), Some(window)) = (content, window) else {
+    let (masks, window) = with_shell(|s| (s.corner_masks.clone(), s.window.clone()));
+    let Some(window) = window else {
         return;
     };
-    let view = View::from(&content);
-    let size = view.size();
-    let screen = view.bounds_in_screen();
-    let window_screen = View::from(&window).bounds_in_screen();
-    let origin = Point {
-        x: screen.x - window_screen.x,
-        y: screen.y - window_screen.y,
-    };
-    let left = origin.x;
-    let top = origin.y + PAGE_MARGIN;
-    let right = origin.x + size.width - PAGE_MARGIN - PAGE_RADIUS;
-    let bottom = origin.y + size.height - PAGE_MARGIN - PAGE_RADIUS;
-    for (corner, offset, overlay, _) in masks {
-        let (x, y) = match corner {
-            Corner::TopLeft => (left, top),
-            Corner::TopRight => (right, top),
-            Corner::BottomLeft => (left, bottom),
+    let origin = View::from(&window).bounds_in_screen();
+    // Each visible page, left to right, in window coordinates.
+    let mut pages: Vec<Rect> = visible_pages()
+        .iter()
+        .map(|v| {
+            let b = v.bounds_in_screen();
+            Rect {
+                x: b.x - origin.x,
+                y: b.y - origin.y,
+                ..b
+            }
+        })
+        .collect();
+    pages.sort_by_key(|r| r.x);
+    for mask in masks {
+        let Some(page) = pages.get(mask.page) else {
+            mask.overlay.set_visible(0);
+            continue;
+        };
+        let right = page.x + page.width - PAGE_RADIUS;
+        let bottom = page.y + page.height - PAGE_RADIUS;
+        let (x, y) = match mask.corner {
+            Corner::TopLeft => (page.x, page.y),
+            Corner::TopRight => (right, page.y),
+            Corner::BottomLeft => (page.x, bottom),
             Corner::BottomRight => (right, bottom),
         };
-        overlay.set_bounds(Some(&Rect {
-            x: x + offset.x,
-            y: y + offset.y,
-            ..offset
+        mask.overlay.set_bounds(Some(&Rect {
+            x: x + mask.offset.x,
+            y: y + mask.offset.y,
+            ..mask.offset
         }));
-        overlay.set_visible(1);
+        mask.overlay.set_visible(1);
     }
+}
+
+/// The page views shown now (the active tab, and the split tab in split view), left to
+/// right; none while the settings cover the page area.
+fn visible_pages() -> Vec<View> {
+    let views = with_shell(|s| {
+        if s.settings_open {
+            return Vec::new();
+        }
+        let shown = [s.tabs.active(), s.split];
+        s.entries
+            .iter()
+            .filter(|(id, _)| shown.contains(&Some(**id)))
+            .filter_map(|(_, e)| e.view.clone())
+            .collect::<Vec<BrowserView>>()
+    });
+    let mut pages: Vec<View> = views
+        .iter()
+        .map(View::from)
+        .filter(|v| v.is_visible() == 1)
+        .collect();
+    pages.sort_by_key(|v| v.bounds_in_screen().x);
+    pages
+}
+
+/// Lays out the pages: in split view the left one takes the split ratio, the divider
+/// sits in the gap between them; then the corner masks follow the pages.
+fn layout_pages() {
+    let (content, layout, ratio) = with_shell(|s| {
+        (
+            s.content.clone(),
+            s.content_layout.clone(),
+            s.split_ratio.unwrap_or(0.5),
+        )
+    });
+    let (Some(content), Some(layout)) = (content, layout) else {
+        return;
+    };
+    let mut pages = visible_pages();
+    if let [left, right] = pages.as_mut_slice() {
+        // Flex weights out of 1000 split the free width in the ratio.
+        let share = (ratio * 1000.0).round() as i32;
+        layout.set_flex_for_view(Some(left), share);
+        layout.set_flex_for_view(Some(right), 1000 - share);
+    } else {
+        for page in &mut pages {
+            layout.set_flex_for_view(Some(page), 1);
+        }
+    }
+    // Changing a flex weight does not mark the panel for layout; without this the
+    // pages keep their widths.
+    View::from(&content).invalidate_layout();
+    content.layout();
+    place_overlays();
+}
+
+/// Puts the divider in the gap between split pages and the corner masks on the pages.
+/// Runs after every layout of the page area (see `ContentPanelDelegate`).
+fn place_overlays() {
+    let (divider, window) =
+        with_shell(|s| (s.divider.as_ref().map(|(_, o)| o.clone()), s.window.clone()));
+    if let (Some(divider), Some(window), [left, right]) =
+        (divider, window, visible_pages().as_slice())
+    {
+        let origin = View::from(&window).bounds_in_screen();
+        let (l, r) = (left.bounds_in_screen(), right.bounds_in_screen());
+        divider.set_bounds(Some(&Rect {
+            x: l.x + l.width - origin.x,
+            y: l.y - origin.y,
+            width: (r.x - (l.x + l.width)).max(1),
+            height: l.height,
+        }));
+        divider.set_visible(1);
+    }
+    place_corner_masks();
+}
+
+/// Creates the divider when split view starts and removes it when it ends. It is a
+/// browser (only Views overlays with web content receive mouse input), so it costs a
+/// small renderer while split view is on and nothing otherwise.
+fn sync_divider() {
+    let (split, divider, window) =
+        with_shell(|s| (s.split.is_some(), s.divider.is_some(), s.window.clone()));
+    if split == divider {
+        return;
+    }
+    if !split {
+        if let Some((_, overlay)) = with_shell(|s| s.divider.take()) {
+            // Destroying the overlay destroys the view and so closes its browser.
+            overlay.destroy();
+        }
+        return;
+    }
+    let Some(window) = window else {
+        return;
+    };
+    let mut extra = match dictionary_value_create() {
+        Some(extra) => extra,
+        None => return eprintln!("error: cannot create the divider marker"),
+    };
+    extra.set_bool(Some(&CefString::from(DIVIDER_KEY)), 1);
+    let mut client = DividerClient::new();
+    let Some(view) = browser_view_create(
+        Some(&mut client),
+        Some(&CefString::from(data_url(DIVIDER_HTML).as_str())),
+        Some(&BrowserSettings::default()),
+        Some(&mut extra),
+        None,
+        Some(&mut DividerViewDelegate::new()),
+    ) else {
+        return eprintln!("error: cannot create the split view divider");
+    };
+    let Some(overlay) =
+        window.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 0)
+    else {
+        return eprintln!("error: cannot add the split view divider");
+    };
+    with_shell(|s| s.divider = Some((view, overlay)));
+}
+
+/// Moves the split to the pointer's screen position, kept within `MIN_SPLIT` of either
+/// side; `None` puts it back in the middle.
+fn drag_split(screen_x: Option<i32>) -> Result<(), String> {
+    let content = with_shell(|s| s.content.clone()).ok_or("the window is not ready")?;
+    let area = View::from(&content).bounds_in_screen();
+    let usable = (area.width - 2 * PAGE_MARGIN).max(1);
+    let ratio = screen_x.map(|x| {
+        (f64::from(x - area.x - PAGE_MARGIN) / f64::from(usable)).clamp(MIN_SPLIT, 1.0 - MIN_SPLIT)
+    });
+    with_shell(|s| s.split_ratio = ratio);
+    layout_pages();
+    Ok(())
 }
 
 /// Opens a tab next to the active one and activates it.
@@ -1020,8 +1192,9 @@ fn activate(id: TabId, focus: bool) {
     for (view, visible) in &views {
         View::from(view).set_visible(i32::from(*visible));
     }
-    if let Some(content) = content {
-        content.layout();
+    if content.is_some() {
+        sync_divider();
+        layout_pages();
     }
     if let Some((view, _)) = views.iter().find(|(_, visible)| *visible).filter(|_| focus) {
         View::from(view).request_focus();
@@ -1631,6 +1804,7 @@ fn run(command: Command) {
                 None => Err(format!("cannot split with tab {id}")),
             }
         }
+        Command::DragSplit { screen_x } => drag_split(screen_x),
         Command::CloseSplit => {
             let active = with_shell(|s| {
                 s.split = None;
@@ -1803,9 +1977,9 @@ fn run(command: Command) {
             if let Some(content) = content {
                 View::from(&content).set_background_color(background());
             }
-            for (_, _, overlay, alpha) in masks {
-                if let Some(view) = overlay.contents_view() {
-                    view.set_background_color(corners::with_alpha(background(), alpha));
+            for mask in masks {
+                if let Some(view) = mask.overlay.contents_view() {
+                    view.set_background_color(corners::with_alpha(background(), mask.alpha));
                 }
             }
             push_state();
@@ -2052,9 +2226,35 @@ impl BrowserSideHandler for UiQueryHandler {
         persistent: bool,
         callback: Arc<Mutex<dyn BrowserSideCallback>>,
     ) -> bool {
-        // Only the main frame of the UI browser may drive the browser.
-        let trusted = browser.as_ref().is_some_and(is_ui_browser)
-            && frame.as_ref().is_some_and(|f| f.is_main() == 1);
+        // Only the main frame of the UI browser may drive the browser; the split view
+        // divider may only move the split.
+        let main_frame = frame.as_ref().is_some_and(|f| f.is_main() == 1);
+        let divider = main_frame
+            && browser.as_ref().is_some_and(|b| {
+                with_shell(|s| {
+                    s.divider_browser
+                        .as_ref()
+                        .is_some_and(|d| d.is_same(Some(&mut b.clone())) == 1)
+                })
+            });
+        if divider {
+            return match commands::parse(request) {
+                Ok(command @ Command::DragSplit { .. }) => {
+                    post(command);
+                    if let Ok(cb) = callback.lock() {
+                        cb.success_str("ok");
+                    }
+                    true
+                }
+                _ => {
+                    if let Ok(cb) = callback.lock() {
+                        cb.failure(403, "not allowed");
+                    }
+                    true
+                }
+            };
+        }
+        let trusted = browser.as_ref().is_some_and(is_ui_browser) && main_frame;
         let fail = |code: i32, message: &str| match callback.lock() {
             Ok(cb) => cb.failure(code, message),
             Err(_) => eprintln!("error: UI query callback lock is poisoned"),
@@ -2150,6 +2350,7 @@ wrap_window_delegate! {
                 s.closing = true;
                 let mut all: Vec<Browser> = s.entries.values().filter_map(|e| e.browser.clone()).collect();
                 all.extend(s.ui_browser.clone());
+                all.extend(s.divider_browser.clone());
                 all
             });
             if browsers.is_empty() {
@@ -2218,7 +2419,7 @@ wrap_panel_delegate! {
 
     impl ViewDelegate {
         fn on_layout_changed(&self, _view: Option<&mut View>, _new_bounds: Option<&Rect>) {
-            place_corner_masks();
+            place_overlays();
         }
 
         // See `MainWindowDelegate::on_theme_changed`.
@@ -2279,7 +2480,15 @@ wrap_browser_view_delegate! {
         tab: TabId,
     }
 
-    impl ViewDelegate {}
+    impl ViewDelegate {
+        // Next to no preferred width: the page area's box layout then shares nearly all of
+        // its width by the flex weights, which is how split view applies its ratio
+        // (`layout_pages`). Not 0x0: CEF reads an empty size as "use the default", and a
+        // web view's default is its current size, which leaves no width to share.
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            Size { width: 1, height: 1 }
+        }
+    }
 
     impl BrowserViewDelegate {
         fn on_browser_created(&self, _browser_view: Option<&mut BrowserView>, browser: Option<&mut Browser>) {
@@ -2421,6 +2630,128 @@ wrap_request_handler! {
         ) {
             browser_router().on_render_process_terminated(browser.cloned());
             eprintln!("error: the browser UI process terminated");
+        }
+    }
+}
+
+// The split view divider: a page that may only report where it is dragged
+// (`Command::DragSplit`, see `UiQueryHandler`) and opens nothing.
+wrap_client! {
+    pub struct DividerClient;
+
+    impl Client {
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> {
+            Some(DividerLifeSpanHandler::new())
+        }
+
+        fn request_handler(&self) -> Option<RequestHandler> {
+            Some(DividerRequestHandler::new())
+        }
+
+        fn on_process_message_received(
+            &self,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            source_process: ProcessId,
+            message: Option<&mut ProcessMessage>,
+        ) -> i32 {
+            i32::from(browser_router().on_process_message_received(
+                browser.cloned(),
+                frame.cloned(),
+                source_process,
+                message.cloned(),
+            ))
+        }
+    }
+}
+
+wrap_request_handler! {
+    struct DividerRequestHandler;
+
+    impl RequestHandler {
+        fn on_before_browse(
+            &self,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+            _user_gesture: i32,
+            _is_redirect: i32,
+        ) -> i32 {
+            // The divider may only ever show its embedded page.
+            let url = request.map(|r| CefString::from(&r.url()).to_string()).unwrap_or_default();
+            if url != data_url(DIVIDER_HTML) {
+                eprintln!("warning: blocked navigation of the split view divider");
+                return 1;
+            }
+            browser_router().on_before_browse(browser.cloned(), frame.cloned());
+            0
+        }
+
+        fn on_render_process_terminated(
+            &self,
+            browser: Option<&mut Browser>,
+            _status: TerminationStatus,
+            _error_code: i32,
+            _error_string: Option<&CefString>,
+        ) {
+            browser_router().on_render_process_terminated(browser.cloned());
+        }
+    }
+}
+
+wrap_life_span_handler! {
+    struct DividerLifeSpanHandler;
+
+    impl LifeSpanHandler {
+        fn on_before_popup(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _popup_id: i32,
+            _target_url: Option<&CefString>,
+            _target_frame_name: Option<&CefString>,
+            _target_disposition: WindowOpenDisposition,
+            _user_gesture: i32,
+            _popup_features: Option<&PopupFeatures>,
+            _window_info: Option<&mut WindowInfo>,
+            _client: Option<&mut Option<Client>>,
+            _settings: Option<&mut BrowserSettings>,
+            _extra_info: Option<&mut Option<DictionaryValue>>,
+            _no_javascript_access: Option<&mut i32>,
+        ) -> i32 {
+            1
+        }
+
+        fn on_after_created(&self, browser: Option<&mut Browser>) {
+            OPEN_BROWSERS.fetch_add(1, Ordering::SeqCst);
+            with_shell(|s| s.divider_browser = browser.cloned());
+        }
+
+        fn do_close(&self, _browser: Option<&mut Browser>) -> i32 {
+            // The overlay is destroyed (sync_divider, or with the window); never close the
+            // window from here.
+            if let Some((_, overlay)) = with_shell(|s| s.divider.take()) {
+                overlay.destroy();
+            }
+            1
+        }
+
+        fn on_before_close(&self, browser: Option<&mut Browser>) {
+            browser_router().on_before_close(browser.cloned());
+            with_shell(|s| s.divider_browser = None);
+            browser_closed();
+        }
+    }
+}
+
+wrap_browser_view_delegate! {
+    struct DividerViewDelegate {}
+
+    impl ViewDelegate {}
+
+    impl BrowserViewDelegate {
+        fn browser_runtime_style(&self) -> RuntimeStyle {
+            RuntimeStyle::ALLOY
         }
     }
 }
@@ -2773,20 +3104,24 @@ fn set_memory_budget(_mib: Option<u64>) -> Result<(), String> {
 /// Shows the settings over the page area, or the pages again: the UI view takes the
 /// whole window while the content panel and its corner masks are hidden.
 fn show_settings(open: bool) {
-    let (view, content, window, masks) = with_shell(|s| {
+    let (view, content, window, masks, divider) = with_shell(|s| {
         s.settings_open = open;
         (
             s.ui_view.clone(),
             s.content.clone(),
             s.window.clone(),
             s.corner_masks.clone(),
+            s.divider.as_ref().map(|(_, o)| o.clone()),
         )
     });
     if let Some(content) = content {
         View::from(&content).set_visible(i32::from(!open));
     }
-    for (_, _, overlay, _) in &masks {
-        overlay.set_visible(i32::from(!open));
+    for mask in &masks {
+        mask.overlay.set_visible(i32::from(!open));
+    }
+    if let Some(divider) = divider {
+        divider.set_visible(i32::from(!open));
     }
     if let Some(view) = view {
         View::from(&view).invalidate_layout();
@@ -2795,7 +3130,7 @@ fn show_settings(open: bool) {
         window.layout();
     }
     if !open {
-        place_corner_masks();
+        layout_pages();
     }
     push_state();
 }
@@ -3344,7 +3679,11 @@ wrap_render_process_handler! {
         }
 
         fn on_browser_created(&self, browser: Option<&mut Browser>, extra_info: Option<&mut DictionaryValue>) {
-            let is_ui = extra_info.is_some_and(|d| d.bool(Some(&CefString::from(UI_BROWSER_KEY))) == 1);
+            // The UI page and the split view divider get the query bridge; what each may
+            // ask is checked in the browser process (UiQueryHandler).
+            let is_ui = extra_info.is_some_and(|d| {
+                d.bool(Some(&CefString::from(UI_BROWSER_KEY))) == 1 || d.bool(Some(&CefString::from(DIVIDER_KEY))) == 1
+            });
             if let (true, Some(browser)) = (is_ui, browser)
                 && let Ok(mut set) = UI_BROWSERS.lock() {
                     set.get_or_insert_with(HashSet::new).insert(browser.identifier());

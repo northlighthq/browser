@@ -101,6 +101,11 @@ pub enum Command {
         id: TabId,
     },
     CloseSplit,
+    /// Moves the split between the two pages to the pointer's screen position (`None`:
+    /// back to the middle). The only command the split view divider may send.
+    DragSplit {
+        screen_x: Option<i32>,
+    },
     /// Raw address-bar input; resolved by `omnibox::resolve`.
     Navigate {
         input: String,

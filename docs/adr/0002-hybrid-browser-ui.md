@@ -44,6 +44,10 @@ page area is a native CEF Views overlay (`Window::add_overlay_view`).
   CEF offers no way to start a native drag from code in windowed mode, so a drag is
   native from its first move. Switching workspace during a drag only shows the other
   workspace's tabs (changing the page views would end the drag).
+- Split view's divider is an overlay browser view with a tiny page of its own: Views
+  panels get no mouse input, so a draggable divider needs web content. It exists only
+  while split view is on (one small renderer) and may send one command, moving the
+  split; every other request from it is refused.
 - The settings are shown in the UI view laid out over the whole window, with the content
   panel and the corner overlays hidden, so no web content can reach them.
 - The window keeps the system frame: CEF offers no resize handles for frameless windows

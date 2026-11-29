@@ -571,7 +571,7 @@ try {
   });
 
   await check("split view shows a second tab and can be closed", async () => {
-    const url = `${origin}/two.html`;
+    const url = `${origin}/two.html?split`;
     await command({ cmd: "open_tab", url });
     const other = await waitFor("second tab", async () => (await uiState()).tabs.find((t) => t.url === url));
     const main = (await uiState()).tabs.find((t) => t.id !== other.id && t.workspace === other.workspace);
@@ -581,8 +581,35 @@ try {
       const st = await uiState();
       return st.split === other.id && st.active === main.id;
     });
+    // The divider is a small browser that exists only in split view.
+    const dividerTarget = await waitFor("divider", async () => (await targets()).find((t) => t.title === "Split divider"));
+    const divider = new Session(dividerTarget.webSocketDebuggerUrl);
+    const ask = (request) => divider.eval(`new Promise((r) => cefQuery({ request: ${JSON.stringify(JSON.stringify(request))},
+      onSuccess: () => r("ok"), onFailure: (c) => r("ERR " + c) }))`);
+    const width = async (u) => {
+      const t = (await targets()).find((x) => x.url === u);
+      const page = new Session(t.webSocketDebuggerUrl);
+      const w = await page.eval("innerWidth");
+      page.close();
+      return w;
+    };
+    const mainUrl = (await uiState()).tabs.find((t) => t.id === main.id).url;
+    // Dragging the divider far to the left gives the left page the smallest share.
+    if ((await ask({ cmd: "drag_split", screen_x: -100000 })) !== "ok") throw new Error("drag refused");
+    await waitFor("left page narrower", async () => (await width(mainUrl)) < (await width(url)) * 0.5);
+    // Double-click (null) puts it back in the middle.
+    await ask({ cmd: "drag_split", screen_x: null });
+    await waitFor("halves", async () => Math.abs((await width(mainUrl)) - (await width(url))) <= 4);
+    // The divider may only move the split: anything else is refused.
+    const tabs = (await uiState()).tabs.length;
+    const refused = await ask({ cmd: "new_tab" });
+    divider.close();
+    if (refused !== "ERR 403") throw new Error(`divider sent another command: ${refused}`);
+    await sleep(300);
+    if ((await uiState()).tabs.length !== tabs) throw new Error("the divider opened a tab");
     await command({ cmd: "close_split" });
     await waitFor("no split", async () => (await uiState()).split === null);
+    await waitFor("divider gone", async () => !(await targets()).some((t) => t.title === "Split divider"));
     await command({ cmd: "close_tab", id: other.id });
     await waitFor("tab closed", async () => !(await uiState()).tabs.some((t) => t.id === other.id));
   });

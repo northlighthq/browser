@@ -11,6 +11,7 @@ const UI_DIR: &str = "ui";
 /// Top-level files whose content determines the page; kept in sync with
 /// `ui/vite.config.ts`, which also includes every file under `ui/src`.
 const UI_INPUTS: &[&str] = &[
+    "divider.html",
     "index.html",
     "package-lock.json",
     "tsconfig.json",
@@ -21,10 +22,12 @@ const BUILD_HINT: &str =
 
 fn main() {
     let ui = Path::new(UI_DIR);
-    for input in UI_INPUTS
-        .iter()
-        .chain(&["src", "dist/index.html", "dist/inputs.hash"])
-    {
+    for input in UI_INPUTS.iter().chain(&[
+        "src",
+        "dist/index.html",
+        "dist/divider.html",
+        "dist/inputs.hash",
+    ]) {
         println!("cargo::rerun-if-changed={UI_DIR}/{input}");
     }
     let built = match std::fs::read_to_string(ui.join("dist/inputs.hash")) {
@@ -35,6 +38,9 @@ fn main() {
     };
     if !ui.join("dist/index.html").is_file() {
         fail(&format!("ui/dist/index.html is missing; {BUILD_HINT}"));
+    }
+    if !ui.join("dist/divider.html").is_file() {
+        fail(&format!("ui/dist/divider.html is missing; {BUILD_HINT}"));
     }
     let current = fingerprint(ui);
     if built != current {
