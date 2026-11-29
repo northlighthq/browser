@@ -179,11 +179,11 @@ try {
   await check("new tab opens next to the active tab and becomes active", async () => {
     const before = await uiState();
     await command({ cmd: "new_tab" });
-    const after = await waitFor("2 tabs", async () => {
+    // The tab is added and then activated; states pushed in between show it inactive.
+    await waitFor("the new tab, active", async () => {
       const s = await uiState();
-      return s.tabs.length === 2 ? s : null;
+      return s.tabs.length === 2 && s.active !== before.active;
     });
-    if (after.active === before.active) throw new Error("new tab is not active");
     await command({ cmd: "navigate", input: `${origin}/one.html` });
     await waitFor("title One in new tab", async () => (await activeTitle()) === "Fixture One");
   });
@@ -494,12 +494,13 @@ try {
     const first = (await uiState()).activeWorkspace;
     const before = (await uiState()).tabs.length;
     await command({ cmd: "new_workspace" });
-    const s = await waitFor("new workspace", async () => {
+    // As above, wait for the state in which the new tab is active in the new workspace.
+    const s = await waitFor("new workspace with its new tab active", async () => {
       const st = await uiState();
-      return st.activeWorkspace !== first && st.tabs.length === before + 1 ? st : null;
+      const active = st.tabs.find((t) => t.id === st.active);
+      return st.activeWorkspace !== first && st.tabs.length === before + 1 && active?.workspace === st.activeWorkspace ? st : null;
     });
     const fresh = s.tabs.find((t) => t.id === s.active);
-    if (fresh.workspace !== s.activeWorkspace) throw new Error("new tab is not in the new workspace");
     await command({ cmd: "next_tab" });
     await sleep(300);
     if ((await uiState()).active !== fresh.id) throw new Error("Ctrl+Tab left the workspace");
