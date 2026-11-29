@@ -461,6 +461,10 @@ let a human decide (for example a separate `style:` commit).
   `--disable-quic`, `--force-gpu-mem-available-mb`, Skia cache limits and a GC before
   freezing made no measurable difference. KSM (`PR_SET_MEMORY_MERGE`) is excluded for
   security: page deduplication across renderers enables cross-site timing side channels.
+  Reporting a low-end device to sites (Save-Data, `deviceMemory`, `hardwareConcurrency`)
+  saved no memory on 30 heavy sites, and the per-tab DevTools overrides give workers
+  and request headers values that contradict the window's
+  (`results/capability-signals-2026-11-29`).
   `--disable-extensions` alone does not stop component extensions with a background
   service worker: CEF 158 still starts Chrome's "Gemini in Chrome" extension until
   `--disable-component-extensions-with-background-pages` is added too.

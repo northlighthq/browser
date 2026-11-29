@@ -236,3 +236,19 @@ With a fixed 128 KiB `mmap` threshold and `malloc_trim(0)` every 5 s in the brow
 renderer processes, the `heap-*-mixed5` runs (five live tabs, governor inactive) went
 from 1041 / 1058 to 797 / 803 MiB governed, with no measurable change in idle CPU. See
 `heap-tuned-1-mixed5-2026-11-29/README.md`.
+
+### Reporting a low-end device to sites
+
+`capability-signals-2026-11-29` loaded 33 heavy sites with and without per-tab
+low-end signals: `Save-Data: on`, `navigator.connection.saveData`, `deviceMemory` 2,
+`hardwareConcurrency` 2 and `prefers-reduced-motion: reduce`. The runs were an A/A
+pass and two A/B repetitions, with both browsers loading the same site at the same
+time.
+
+- Save-Data, `deviceMemory` and `hardwareConcurrency` lowered renderer memory on none
+  of the 30 usable sites.
+- Reduced motion lowered it on Figma (-28 %) and Discord (-49 %) while they were the
+  visible tab.
+- On `mixed-20` (`rm-*-mixed-2026-11-29`), forcing reduced motion for the whole
+  browser left the governed total unchanged (2035 / 2025 against 2033 / 2019 MiB),
+  because those tabs are in the background.

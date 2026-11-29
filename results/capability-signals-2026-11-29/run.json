@@ -1,0 +1,7657 @@
+{
+ "name": "capability-signals",
+ "date": "2026-11-29",
+ "description": "Per-site A/B of reduced-capability signals (Save-Data, deviceMemory, hardwareConcurrency, prefers-reduced-motion) applied per tab through DevTools; see README.md for the protocol.",
+ "browserVersion": "Chrome/158.0.8127.89",
+ "environment": {
+  "kernel": "7.1.9-arch1-2",
+  "distro": "Arch Linux",
+  "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M",
+  "memTotalKiB": 31838660,
+  "gpus": "0x1002 0x1114 \n0x10de 0x2d19",
+  "swaps": [
+   "/dev/zram0                              partition\t15919100\t15726116\t100"
+  ],
+  "zramAlgorithm": "lzo-rle lzo lz4 lz4hc [zstd] deflate 842",
+  "zswap": "N",
+  "mglru": "0x0007",
+  "governor": "performance",
+  "powerOnline": "1",
+  "cpuMax": "150000 100000",
+  "commit": "c5d252f",
+  "node": "v26.8.0"
+ },
+ "metric": "rendererMiB = sum over renderer processes created for the tab of Pss_Anon + Pss_Shmem + SwapPss, second sample (settle + 10 s); weightKiB = sum of Network.loadingFinished encodedDataLength over the page and its auto-attached targets",
+ "responseRule": "responds when, in both repetitions, |lite - base| > max(10 % of base, |A/A delta| of that site), same sign",
+ "passes": {
+  "aa": {
+   "condA": "base",
+   "condB": "base2",
+   "signalsA": [],
+   "signalsB": [],
+   "settleSec": 25,
+   "secondSampleAfterSec": 10,
+   "low": {
+    "deviceMemory": 2,
+    "cores": 2
+   },
+   "started": "2026-11-29T12:59:26.326Z",
+   "sites": [
+    {
+     "url": "https://www.youtube.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 2.642,
+      "weightKiB": 6644,
+      "requests": 159,
+      "failed": 14,
+      "page": {
+       "url": "https://www.youtube.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 2731,
+       "images": 7,
+       "imagePixelsM": 0,
+       "videos": [
+        0
+       ],
+       "iframes": 2,
+       "title": "YouTube"
+      },
+      "mainHeapMiB": 48,
+      "renderers": 2,
+      "rendererMiB": 146.7,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 227.5
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 2.752,
+      "weightKiB": 6645,
+      "requests": 157,
+      "failed": 2,
+      "page": {
+       "url": "https://www.youtube.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 2731,
+       "images": 7,
+       "imagePixelsM": 0,
+       "videos": [
+        0
+       ],
+       "iframes": 2,
+       "title": "YouTube"
+      },
+      "mainHeapMiB": 47.9,
+      "renderers": 2,
+      "rendererMiB": 147.4,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 227.6
+     }
+    },
+    {
+     "url": "https://github.com/torvalds/linux",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.965,
+      "weightKiB": 1965,
+      "requests": 127,
+      "failed": 8,
+      "page": {
+       "url": "https://github.com/torvalds/linux",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 2288,
+       "images": 24,
+       "imagePixelsM": 1.9,
+       "videos": [],
+       "iframes": 0,
+       "title": "GitHub - torvalds/linux: Linux kernel source tree · GitHub"
+      },
+      "mainHeapMiB": 14.4,
+      "renderers": 1,
+      "rendererMiB": 63.1,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 86.4
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.96,
+      "weightKiB": 1964,
+      "requests": 127,
+      "failed": 4,
+      "page": {
+       "url": "https://github.com/torvalds/linux",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 2288,
+       "images": 24,
+       "imagePixelsM": 1.9,
+       "videos": [],
+       "iframes": 0,
+       "title": "GitHub - torvalds/linux: Linux kernel source tree · GitHub"
+      },
+      "mainHeapMiB": 14.3,
+      "renderers": 1,
+      "rendererMiB": 63.4,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 85.2
+     }
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/United_States",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.641,
+      "weightKiB": 1037,
+      "requests": 63,
+      "failed": 1,
+      "page": {
+       "url": "https://en.wikipedia.org/wiki/United_States",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 21948,
+       "images": 85,
+       "imagePixelsM": 0.35,
+       "videos": [
+        0
+       ],
+       "iframes": 0,
+       "title": "United States - Wikipedia"
+      },
+      "mainHeapMiB": 6.3,
+      "renderers": 1,
+      "rendererMiB": 102.6,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 126.1
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.608,
+      "weightKiB": 1037,
+      "requests": 63,
+      "failed": 1,
+      "page": {
+       "url": "https://en.wikipedia.org/wiki/United_States",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 21948,
+       "images": 85,
+       "imagePixelsM": 0.35,
+       "videos": [
+        0
+       ],
+       "iframes": 0,
+       "title": "United States - Wikipedia"
+      },
+      "mainHeapMiB": 6.3,
+      "renderers": 1,
+      "rendererMiB": 102.9,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 129
+     }
+    },
+    {
+     "url": "https://www.nytimes.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 1.174,
+      "weightKiB": 4466,
+      "requests": 411,
+      "failed": 26,
+      "page": {
+       "url": "https://www.nytimes.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 7919,
+       "images": 133,
+       "imagePixelsM": 3.84,
+       "videos": [],
+       "iframes": 3,
+       "title": "The New York Times - Breaking News, US News, World News and "
+      },
+      "mainHeapMiB": 66.6,
+      "renderers": 3,
+      "rendererMiB": 209.6,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 313.1
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 1.201,
+      "weightKiB": 4477,
+      "requests": 412,
+      "failed": 27,
+      "page": {
+       "url": "https://www.nytimes.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 7922,
+       "images": 133,
+       "imagePixelsM": 3.84,
+       "videos": [],
+       "iframes": 3,
+       "title": "The New York Times - Breaking News, US News, World News and "
+      },
+      "mainHeapMiB": 66.6,
+      "renderers": 3,
+      "rendererMiB": 208.3,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 310.8
+     }
+    },
+    {
+     "url": "https://www.theverge.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 1.169,
+      "weightKiB": 2883,
+      "requests": 179,
+      "failed": 11,
+      "page": {
+       "url": "https://www.theverge.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 5089,
+       "images": 161,
+       "imagePixelsM": 1.89,
+       "videos": [],
+       "iframes": 4,
+       "title": "The Verge"
+      },
+      "mainHeapMiB": 27.8,
+      "renderers": 2,
+      "rendererMiB": 127.1,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 235.1
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 1.262,
+      "weightKiB": 2882,
+      "requests": 179,
+      "failed": 11,
+      "page": {
+       "url": "https://www.theverge.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 5089,
+       "images": 161,
+       "imagePixelsM": 1.89,
+       "videos": [],
+       "iframes": 4,
+       "title": "The Verge"
+      },
+      "mainHeapMiB": 27.7,
+      "renderers": 2,
+      "rendererMiB": 126.9,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 232.8
+     }
+    },
+    {
+     "url": "https://edition.cnn.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.969,
+      "weightKiB": 8120,
+      "requests": 95,
+      "failed": 10,
+      "page": {
+       "url": "https://edition.cnn.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 4929,
+       "images": 107,
+       "imagePixelsM": 6.71,
+       "videos": [
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "iframes": 7,
+       "title": "Breaking News, Latest News and Videos | CNN"
+      },
+      "mainHeapMiB": 26.1,
+      "renderers": 3,
+      "rendererMiB": 183.9,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 229.9
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.989,
+      "weightKiB": 8126,
+      "requests": 96,
+      "failed": 10,
+      "page": {
+       "url": "https://edition.cnn.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 4929,
+       "images": 107,
+       "imagePixelsM": 6.71,
+       "videos": [
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "iframes": 7,
+       "title": "Breaking News, Latest News and Videos | CNN"
+      },
+      "mainHeapMiB": 26.1,
+      "renderers": 3,
+      "rendererMiB": 183.4,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 230.7
+     }
+    },
+    {
+     "url": "https://www.amazon.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.11,
+      "weightKiB": 4361,
+      "requests": 142,
+      "failed": 28,
+      "page": {
+       "url": "https://www.amazon.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 2650,
+       "images": 70,
+       "imagePixelsM": 5.14,
+       "videos": [
+        0,
+        0,
+        0
+       ],
+       "iframes": 1,
+       "title": "Amazon.com. Spend less. Smile more."
+      },
+      "mainHeapMiB": 13.4,
+      "renderers": 1,
+      "rendererMiB": 169.6,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 177.2
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.112,
+      "weightKiB": 3136,
+      "requests": 137,
+      "failed": 30,
+      "page": {
+       "url": "https://www.amazon.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 2508,
+       "images": 69,
+       "imagePixelsM": 5.32,
+       "videos": [
+        0,
+        0
+       ],
+       "iframes": 1,
+       "title": "Amazon.com. Spend less. Smile more."
+      },
+      "mainHeapMiB": 12.4,
+      "renderers": 1,
+      "rendererMiB": 170.5,
+      "rendererSwapMiB": 0.3,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 187.4
+     }
+    },
+    {
+     "url": "https://stackoverflow.com/questions",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.193,
+      "weightKiB": 1629,
+      "requests": 73,
+      "failed": 8,
+      "page": {
+       "url": "https://stackoverflow.com/questions",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 3288,
+       "images": 18,
+       "imagePixelsM": 0.03,
+       "videos": [],
+       "iframes": 1,
+       "title": "Newest Questions - Stack Overflow"
+      },
+      "mainHeapMiB": 11.7,
+      "renderers": 1,
+      "rendererMiB": 53.9,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 77.6
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.204,
+      "weightKiB": 1633,
+      "requests": 72,
+      "failed": 9,
+      "page": {
+       "url": "https://stackoverflow.com/questions",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 3288,
+       "images": 18,
+       "imagePixelsM": 0.03,
+       "videos": [],
+       "iframes": 1,
+       "title": "Newest Questions - Stack Overflow"
+      },
+      "mainHeapMiB": 11.7,
+      "renderers": 1,
+      "rendererMiB": 54,
+      "rendererSwapMiB": 0.3,
+      "errors": [],
+      "firstSampleMiB": 82.1
+     }
+    },
+    {
+     "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.2,
+      "weightKiB": 407,
+      "requests": 68,
+      "failed": 1,
+      "page": {
+       "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1615,
+       "images": 0,
+       "imagePixelsM": 0,
+       "videos": [],
+       "iframes": 0,
+       "title": "JavaScript | MDN"
+      },
+      "mainHeapMiB": 2.2,
+      "renderers": 1,
+      "rendererMiB": 27.6,
+      "rendererSwapMiB": 0.6,
+      "errors": [],
+      "firstSampleMiB": 30.7
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.167,
+      "weightKiB": 407,
+      "requests": 68,
+      "failed": 1,
+      "page": {
+       "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1615,
+       "images": 0,
+       "imagePixelsM": 0,
+       "videos": [],
+       "iframes": 0,
+       "title": "JavaScript | MDN"
+      },
+      "mainHeapMiB": 2.2,
+      "renderers": 1,
+      "rendererMiB": 27.5,
+      "rendererSwapMiB": 0.3,
+      "errors": [],
+      "firstSampleMiB": 31
+     }
+    },
+    {
+     "url": "https://www.google.com/maps",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.28,
+      "weightKiB": 429,
+      "requests": 19,
+      "failed": 1,
+      "page": {
+       "url": "https://consent.google.com/m",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1739,
+       "images": 1,
+       "imagePixelsM": 0.01,
+       "videos": [],
+       "iframes": 0,
+       "title": "Antes de ir a Google Maps"
+      },
+      "mainHeapMiB": 4.8,
+      "renderers": 1,
+      "rendererMiB": 27.2,
+      "rendererSwapMiB": 0.6,
+      "errors": [],
+      "firstSampleMiB": 27.1
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.312,
+      "weightKiB": 428,
+      "requests": 19,
+      "failed": 1,
+      "page": {
+       "url": "https://consent.google.com/m",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1739,
+       "images": 1,
+       "imagePixelsM": 0.01,
+       "videos": [],
+       "iframes": 0,
+       "title": "Antes de ir a Google Maps"
+      },
+      "mainHeapMiB": 3.7,
+      "renderers": 1,
+      "rendererMiB": 23.7,
+      "rendererSwapMiB": 0.3,
+      "errors": [],
+      "firstSampleMiB": 26.9
+     }
+    },
+    {
+     "url": "https://vscode.dev/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.781,
+      "weightKiB": 9355,
+      "requests": 160,
+      "failed": 2197,
+      "page": {
+       "url": "https://vscode.dev/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 887,
+       "images": 2,
+       "imagePixelsM": 0.07,
+       "videos": [],
+       "iframes": 1,
+       "title": "Welcome - Workspace - Visual Studio Code"
+      },
+      "mainHeapMiB": 56.2,
+      "renderers": 3,
+      "rendererMiB": 257,
+      "rendererSwapMiB": 1.4,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 325
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.762,
+      "weightKiB": 9355,
+      "requests": 160,
+      "failed": 2197,
+      "page": {
+       "url": "https://vscode.dev/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 887,
+       "images": 2,
+       "imagePixelsM": 0.07,
+       "videos": [],
+       "iframes": 1,
+       "title": "Welcome - Workspace - Visual Studio Code"
+      },
+      "mainHeapMiB": 56.3,
+      "renderers": 3,
+      "rendererMiB": 259.2,
+      "rendererSwapMiB": 0.7,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 327.5
+     }
+    },
+    {
+     "url": "https://excalidraw.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.24,
+      "weightKiB": 866,
+      "requests": 34,
+      "failed": 2,
+      "page": {
+       "url": "https://excalidraw.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 338,
+       "images": 0,
+       "imagePixelsM": 0,
+       "videos": [],
+       "iframes": 0,
+       "title": "Excalidraw Whiteboard"
+      },
+      "mainHeapMiB": 5,
+      "renderers": 1,
+      "rendererMiB": 47.5,
+      "rendererSwapMiB": 0.7,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 37.6
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.242,
+      "weightKiB": 866,
+      "requests": 34,
+      "failed": 2,
+      "page": {
+       "url": "https://excalidraw.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 338,
+       "images": 0,
+       "imagePixelsM": 0,
+       "videos": [],
+       "iframes": 0,
+       "title": "Excalidraw Whiteboard"
+      },
+      "mainHeapMiB": 4.9,
+      "renderers": 1,
+      "rendererMiB": 47.3,
+      "rendererSwapMiB": 0.3,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 37.5
+     }
+    },
+    {
+     "url": "https://app.diagrams.net/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.515,
+      "weightKiB": 7556,
+      "requests": 66,
+      "failed": 0,
+      "page": {
+       "url": "https://app.diagrams.net/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 3743,
+       "images": 10,
+       "imagePixelsM": 0.01,
+       "videos": [],
+       "iframes": 0,
+       "title": "Untitled Diagram - draw.io"
+      },
+      "mainHeapMiB": 37.6,
+      "renderers": 1,
+      "rendererMiB": 122.3,
+      "rendererSwapMiB": 0.7,
+      "errors": [],
+      "firstSampleMiB": 186.7
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.384,
+      "weightKiB": 7556,
+      "requests": 66,
+      "failed": 0,
+      "page": {
+       "url": "https://app.diagrams.net/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 3743,
+       "images": 10,
+       "imagePixelsM": 0.01,
+       "videos": [],
+       "iframes": 0,
+       "title": "Untitled Diagram - draw.io"
+      },
+      "mainHeapMiB": 37.6,
+      "renderers": 1,
+      "rendererMiB": 122.3,
+      "rendererSwapMiB": 0.3,
+      "errors": [],
+      "firstSampleMiB": 187.9
+     }
+    },
+    {
+     "url": "https://www.twitch.tv/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.882,
+      "weightKiB": 4121,
+      "requests": 319,
+      "failed": 4,
+      "page": {
+       "url": "https://www.twitch.tv/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1685,
+       "images": 38,
+       "imagePixelsM": 2.24,
+       "videos": [
+        0
+       ],
+       "iframes": 1,
+       "title": "Twitch"
+      },
+      "mainHeapMiB": 37.3,
+      "renderers": 1,
+      "rendererMiB": 105,
+      "rendererSwapMiB": 0.7,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 178.6
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.872,
+      "weightKiB": 4089,
+      "requests": 319,
+      "failed": 4,
+      "page": {
+       "url": "https://www.twitch.tv/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1685,
+       "images": 38,
+       "imagePixelsM": 2.24,
+       "videos": [
+        0
+       ],
+       "iframes": 1,
+       "title": "Twitch"
+      },
+      "mainHeapMiB": 37.2,
+      "renderers": 1,
+      "rendererMiB": 104.3,
+      "rendererSwapMiB": 0.3,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 180.5
+     }
+    },
+    {
+     "url": "https://www.imdb.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.296,
+      "weightKiB": 3083,
+      "requests": 65,
+      "failed": 33,
+      "page": {
+       "url": "https://www.imdb.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 3321,
+       "images": 29,
+       "imagePixelsM": 16.48,
+       "videos": [],
+       "iframes": 1,
+       "title": "IMDb: Ratings, Reviews, and Where to Watch the Best Movies &"
+      },
+      "mainHeapMiB": 29.7,
+      "renderers": 1,
+      "rendererMiB": 137,
+      "rendererSwapMiB": 0.7,
+      "errors": [],
+      "firstSampleMiB": 136.6
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.301,
+      "weightKiB": 3115,
+      "requests": 65,
+      "failed": 33,
+      "page": {
+       "url": "https://www.imdb.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 3370,
+       "images": 29,
+       "imagePixelsM": 16.48,
+       "videos": [],
+       "iframes": 1,
+       "title": "IMDb: Ratings, Reviews, and Where to Watch the Best Movies &"
+      },
+      "mainHeapMiB": 29.5,
+      "renderers": 1,
+      "rendererMiB": 135.6,
+      "rendererSwapMiB": 0.3,
+      "errors": [],
+      "firstSampleMiB": 135.3
+     }
+    },
+    {
+     "url": "https://www.bbc.com/news",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.41,
+      "weightKiB": 1835,
+      "requests": 96,
+      "failed": 3,
+      "page": {
+       "url": "https://www.bbc.com/news",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1375,
+       "images": 33,
+       "imagePixelsM": 1.14,
+       "videos": [],
+       "iframes": 3,
+       "title": "BBC News - Breaking news, video and the latest top stories f"
+      },
+      "mainHeapMiB": 13.3,
+      "renderers": 2,
+      "rendererMiB": 66.9,
+      "rendererSwapMiB": 1.2,
+      "errors": [],
+      "firstSampleMiB": 98.7
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.884,
+      "weightKiB": 1842,
+      "requests": 96,
+      "failed": 3,
+      "page": {
+       "url": "https://www.bbc.com/news",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1375,
+       "images": 33,
+       "imagePixelsM": 1.14,
+       "videos": [],
+       "iframes": 3,
+       "title": "BBC News - Breaking news, video and the latest top stories f"
+      },
+      "mainHeapMiB": 13.4,
+      "renderers": 2,
+      "rendererMiB": 67.3,
+      "rendererSwapMiB": 0.6,
+      "errors": [],
+      "firstSampleMiB": 100
+     }
+    },
+    {
+     "url": "https://www.figma.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.386,
+      "weightKiB": 24493,
+      "requests": 289,
+      "failed": 60,
+      "page": {
+       "url": "https://www.figma.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1708,
+       "images": 140,
+       "imagePixelsM": 3.34,
+       "videos": [],
+       "iframes": 0,
+       "title": "Figma: The collaborative canvas for design, code, and AI"
+      },
+      "mainHeapMiB": 23.9,
+      "renderers": 2,
+      "rendererMiB": 366.3,
+      "rendererSwapMiB": 1.1,
+      "errors": [],
+      "firstSampleMiB": 475.8
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.418,
+      "weightKiB": 24493,
+      "requests": 287,
+      "failed": 60,
+      "page": {
+       "url": "https://www.figma.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1707,
+       "images": 140,
+       "imagePixelsM": 3.34,
+       "videos": [],
+       "iframes": 0,
+       "title": "Figma: The collaborative canvas for design, code, and AI"
+      },
+      "mainHeapMiB": 22.6,
+      "renderers": 2,
+      "rendererMiB": 421.4,
+      "rendererSwapMiB": 0.6,
+      "errors": [],
+      "firstSampleMiB": 499.9
+     }
+    },
+    {
+     "url": "https://discord.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 1.258,
+      "weightKiB": 14156,
+      "requests": 120,
+      "failed": 10,
+      "page": {
+       "url": "https://discord.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1213,
+       "images": 171,
+       "imagePixelsM": 3.91,
+       "videos": [
+        0,
+        720,
+        0,
+        0,
+        0,
+        720
+       ],
+       "iframes": 1,
+       "title": "Discord - Group Chat That’s All Fun & Games"
+      },
+      "mainHeapMiB": 23.4,
+      "renderers": 1,
+      "rendererMiB": 276.3,
+      "rendererSwapMiB": 0.6,
+      "errors": [],
+      "firstSampleMiB": 267.8
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 1.079,
+      "weightKiB": 13433,
+      "requests": 118,
+      "failed": 12,
+      "page": {
+       "url": "https://discord.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1213,
+       "images": 171,
+       "imagePixelsM": 3.91,
+       "videos": [
+        0,
+        720,
+        0,
+        0,
+        0,
+        720
+       ],
+       "iframes": 1,
+       "title": "Discord - Group Chat That’s All Fun & Games"
+      },
+      "mainHeapMiB": 29.7,
+      "renderers": 1,
+      "rendererMiB": 271,
+      "rendererSwapMiB": 0.4,
+      "errors": [],
+      "firstSampleMiB": 268.4
+     }
+    },
+    {
+     "url": "https://medium.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.283,
+      "weightKiB": 1507,
+      "requests": 104,
+      "failed": 6,
+      "page": {
+       "url": "https://medium.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 301,
+       "images": 1,
+       "imagePixelsM": 1.92,
+       "videos": [],
+       "iframes": 2,
+       "title": "Medium: Read and write stories."
+      },
+      "mainHeapMiB": 18.1,
+      "renderers": 2,
+      "rendererMiB": 81.7,
+      "rendererSwapMiB": 1.2,
+      "errors": [],
+      "firstSampleMiB": 165
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.273,
+      "weightKiB": 1507,
+      "requests": 104,
+      "failed": 6,
+      "page": {
+       "url": "https://medium.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 301,
+       "images": 1,
+       "imagePixelsM": 1.92,
+       "videos": [],
+       "iframes": 2,
+       "title": "Medium: Read and write stories."
+      },
+      "mainHeapMiB": 18.1,
+      "renderers": 2,
+      "rendererMiB": 81.4,
+      "rendererSwapMiB": 0.6,
+      "errors": [],
+      "firstSampleMiB": 166.2
+     }
+    },
+    {
+     "url": "https://www.reddit.com/r/programming/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.354,
+      "weightKiB": 244,
+      "requests": 19,
+      "failed": 0,
+      "page": {
+       "url": "https://www.reddit.com/r/programming/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 44,
+       "images": 1,
+       "imagePixelsM": 0.03,
+       "videos": [],
+       "iframes": 3,
+       "title": "Reddit - Prove your humanity"
+      },
+      "mainHeapMiB": 4.2,
+      "renderers": 2,
+      "rendererMiB": 58,
+      "rendererSwapMiB": 1.2,
+      "errors": [],
+      "firstSampleMiB": 124
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.353,
+      "weightKiB": 244,
+      "requests": 19,
+      "failed": 0,
+      "page": {
+       "url": "https://www.reddit.com/r/programming/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 44,
+       "images": 1,
+       "imagePixelsM": 0.03,
+       "videos": [],
+       "iframes": 3,
+       "title": "Reddit - Prove your humanity"
+      },
+      "mainHeapMiB": 4.2,
+      "renderers": 2,
+      "rendererMiB": 58.1,
+      "rendererSwapMiB": 0.6,
+      "errors": [],
+      "firstSampleMiB": 125.8
+     }
+    },
+    {
+     "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+     "a": {
+      "cond": "base",
+      "loadSec": 1.558,
+      "weightKiB": 4206,
+      "requests": 78,
+      "failed": 5,
+      "page": {
+       "url": "https://www.youtube.com/watch",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 5535,
+       "images": 64,
+       "imagePixelsM": 1.15,
+       "videos": [
+        480
+       ],
+       "iframes": 2,
+       "title": "Big Buck Bunny 60fps 4K - Official Blender Foundation Short "
+      },
+      "mainHeapMiB": 54.7,
+      "renderers": 2,
+      "rendererMiB": 169.7,
+      "rendererSwapMiB": 1.2,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 259.1
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 1.444,
+      "weightKiB": 1871,
+      "requests": 74,
+      "failed": 4,
+      "page": {
+       "url": "https://www.youtube.com/watch",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 5571,
+       "images": 65,
+       "imagePixelsM": 1.15,
+       "videos": [
+        480
+       ],
+       "iframes": 2,
+       "title": "Big Buck Bunny 60fps 4K - Official Blender Foundation Short "
+      },
+      "mainHeapMiB": 55.1,
+      "renderers": 2,
+      "rendererMiB": 182.9,
+      "rendererSwapMiB": 0.6,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 271.3
+     }
+    },
+    {
+     "url": "https://www.google.com/search?q=weather",
+     "a": {
+      "cond": "base",
+      "loadSec": 1.086,
+      "weightKiB": 1392,
+      "requests": 38,
+      "failed": 11,
+      "page": {
+       "url": "https://www.google.com/search",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1711,
+       "images": 25,
+       "imagePixelsM": 0.06,
+       "videos": [],
+       "iframes": 0,
+       "title": "weather - Buscar con Google"
+      },
+      "mainHeapMiB": 7.7,
+      "renderers": 1,
+      "rendererMiB": 39.1,
+      "rendererSwapMiB": 0.7,
+      "errors": [],
+      "firstSampleMiB": 45.6
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.872,
+      "weightKiB": 1393,
+      "requests": 38,
+      "failed": 15,
+      "page": {
+       "url": "https://www.google.com/search",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1722,
+       "images": 25,
+       "imagePixelsM": 0.06,
+       "videos": [],
+       "iframes": 0,
+       "title": "weather - Buscar con Google"
+      },
+      "mainHeapMiB": 7.7,
+      "renderers": 1,
+      "rendererMiB": 39.5,
+      "rendererSwapMiB": 0.4,
+      "errors": [],
+      "firstSampleMiB": 46.8
+     }
+    },
+    {
+     "url": "https://www.instagram.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.742,
+      "weightKiB": 2595,
+      "requests": 46,
+      "failed": 23,
+      "page": {
+       "url": "https://www.instagram.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 715,
+       "images": 1,
+       "imagePixelsM": 2.24,
+       "videos": [],
+       "iframes": 0,
+       "title": "Instagram"
+      },
+      "mainHeapMiB": 18.6,
+      "renderers": 1,
+      "rendererMiB": 62.8,
+      "rendererSwapMiB": 0.6,
+      "errors": [],
+      "firstSampleMiB": 82.1
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.633,
+      "weightKiB": 2595,
+      "requests": 46,
+      "failed": 23,
+      "page": {
+       "url": "https://www.instagram.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 715,
+       "images": 1,
+       "imagePixelsM": 2.24,
+       "videos": [],
+       "iframes": 0,
+       "title": "Instagram"
+      },
+      "mainHeapMiB": 18.3,
+      "renderers": 1,
+      "rendererMiB": 61.3,
+      "rendererSwapMiB": 0.3,
+      "errors": [],
+      "firstSampleMiB": 82.3
+     }
+    },
+    {
+     "url": "https://x.com/NASA",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.988,
+      "weightKiB": 2716,
+      "requests": 76,
+      "failed": 3,
+      "page": {
+       "url": "https://x.com/NASA",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 973,
+       "images": 15,
+       "imagePixelsM": 9.17,
+       "videos": [
+        0,
+        0
+       ],
+       "iframes": 1,
+       "title": "NASA (@NASA) / X"
+      },
+      "mainHeapMiB": 32.7,
+      "renderers": 1,
+      "rendererMiB": 93.3,
+      "rendererSwapMiB": 0.5,
+      "errors": [],
+      "firstSampleMiB": 124.4
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.604,
+      "weightKiB": 2945,
+      "requests": 85,
+      "failed": 2,
+      "page": {
+       "url": "https://x.com/NASA",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 980,
+       "images": 15,
+       "imagePixelsM": 9.17,
+       "videos": [
+        0,
+        0
+       ],
+       "iframes": 1,
+       "title": "NASA (@NASA) / X"
+      },
+      "mainHeapMiB": 35.5,
+      "renderers": 1,
+      "rendererMiB": 101.9,
+      "rendererSwapMiB": 0.3,
+      "errors": [],
+      "firstSampleMiB": 139.1
+     }
+    },
+    {
+     "url": "https://www.facebook.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.53,
+      "weightKiB": 2272,
+      "requests": 58,
+      "failed": 24,
+      "page": {
+       "url": "https://www.facebook.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 701,
+       "images": 5,
+       "imagePixelsM": 1.79,
+       "videos": [],
+       "iframes": 0,
+       "title": "Facebook"
+      },
+      "mainHeapMiB": 16,
+      "renderers": 1,
+      "rendererMiB": 61.5,
+      "rendererSwapMiB": 0.6,
+      "errors": [],
+      "firstSampleMiB": 83.3
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.532,
+      "weightKiB": 2283,
+      "requests": 58,
+      "failed": 24,
+      "page": {
+       "url": "https://www.facebook.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 701,
+       "images": 5,
+       "imagePixelsM": 1.79,
+       "videos": [],
+       "iframes": 0,
+       "title": "Facebook"
+      },
+      "mainHeapMiB": 15.9,
+      "renderers": 1,
+      "rendererMiB": 62.2,
+      "rendererSwapMiB": 0.4,
+      "errors": [],
+      "firstSampleMiB": 81.3
+     }
+    },
+    {
+     "url": "https://www.pinterest.com/ideas/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.63,
+      "weightKiB": 3542,
+      "requests": 164,
+      "failed": 9,
+      "page": {
+       "url": "https://www.pinterest.com/ideas/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 954,
+       "images": 22,
+       "imagePixelsM": 1.86,
+       "videos": [],
+       "iframes": 4,
+       "title": "Explore the best of Pinterest"
+      },
+      "mainHeapMiB": 32.3,
+      "renderers": 3,
+      "rendererMiB": 135.3,
+      "rendererSwapMiB": 1.6,
+      "errors": [],
+      "firstSampleMiB": 185.2
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.595,
+      "weightKiB": 3562,
+      "requests": 159,
+      "failed": 7,
+      "page": {
+       "url": "https://www.pinterest.com/ideas/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 949,
+       "images": 22,
+       "imagePixelsM": 1.85,
+       "videos": [],
+       "iframes": 4,
+       "title": "Explore the best of Pinterest"
+      },
+      "mainHeapMiB": 31.9,
+      "renderers": 3,
+      "rendererMiB": 135.6,
+      "rendererSwapMiB": 5.7,
+      "errors": [],
+      "firstSampleMiB": 244.9
+     }
+    },
+    {
+     "url": "https://www.tiktok.com/explore",
+     "a": {
+      "cond": "base",
+      "loadSec": 3.971,
+      "weightKiB": 11490,
+      "requests": 394,
+      "failed": 34,
+      "page": {
+       "url": "https://www.tiktok.com/explore",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1629,
+       "images": 73,
+       "imagePixelsM": 17.13,
+       "videos": [
+        0
+       ],
+       "iframes": 0,
+       "title": "Log in | TikTok"
+      },
+      "mainHeapMiB": 73.6,
+      "renderers": 1,
+      "rendererMiB": 196.3,
+      "rendererSwapMiB": 1.2,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 204.7
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 5.376,
+      "weightKiB": 11304,
+      "requests": 389,
+      "failed": 33,
+      "page": {
+       "url": "https://www.tiktok.com/explore",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1622,
+       "images": 73,
+       "imagePixelsM": 14.51,
+       "videos": [
+        0
+       ],
+       "iframes": 0,
+       "title": "Log in | TikTok"
+      },
+      "mainHeapMiB": 73.5,
+      "renderers": 1,
+      "rendererMiB": 213.4,
+      "rendererSwapMiB": 4.6,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 223.7
+     }
+    },
+    {
+     "url": "https://www.theguardian.com/international",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.715,
+      "weightKiB": 1245,
+      "requests": 95,
+      "failed": 13,
+      "page": {
+       "url": "https://www.theguardian.com/international",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 5031,
+       "images": 117,
+       "imagePixelsM": 1.37,
+       "videos": [
+        0,
+        0,
+        0,
+        0
+       ],
+       "iframes": 2,
+       "title": "Latest news, sport and opinion from the Guardian"
+      },
+      "mainHeapMiB": 9,
+      "renderers": 1,
+      "rendererMiB": 63.7,
+      "rendererSwapMiB": 0.7,
+      "errors": [],
+      "firstSampleMiB": 84.4
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.538,
+      "weightKiB": 1245,
+      "requests": 95,
+      "failed": 12,
+      "page": {
+       "url": "https://www.theguardian.com/international",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 5031,
+       "images": 117,
+       "imagePixelsM": 1.37,
+       "videos": [
+        0,
+        0,
+        0,
+        0
+       ],
+       "iframes": 2,
+       "title": "Latest news, sport and opinion from the Guardian"
+      },
+      "mainHeapMiB": 9.2,
+      "renderers": 1,
+      "rendererMiB": 64.2,
+      "rendererSwapMiB": 0.4,
+      "errors": [],
+      "firstSampleMiB": 81.3
+     }
+    },
+    {
+     "url": "https://elpais.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 1.305,
+      "weightKiB": 1644,
+      "requests": 80,
+      "failed": 3,
+      "page": {
+       "url": "https://elpais.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 2967,
+       "images": 156,
+       "imagePixelsM": 10.26,
+       "videos": [
+        0
+       ],
+       "iframes": 4,
+       "title": "EL PAÍS: el periódico global"
+      },
+      "mainHeapMiB": 13.3,
+      "renderers": 1,
+      "rendererMiB": 66.8,
+      "rendererSwapMiB": 0.8,
+      "errors": [],
+      "firstSampleMiB": 101.2
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.959,
+      "weightKiB": 1643,
+      "requests": 80,
+      "failed": 3,
+      "page": {
+       "url": "https://elpais.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 2967,
+       "images": 156,
+       "imagePixelsM": 10.26,
+       "videos": [
+        0
+       ],
+       "iframes": 4,
+       "title": "EL PAÍS: el periódico global"
+      },
+      "mainHeapMiB": 13.3,
+      "renderers": 1,
+      "rendererMiB": 67.4,
+      "rendererSwapMiB": 0.4,
+      "errors": [],
+      "firstSampleMiB": 99.2
+     }
+    },
+    {
+     "url": "https://news.google.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.312,
+      "weightKiB": 287,
+      "requests": 18,
+      "failed": 1,
+      "page": {
+       "url": "https://consent.google.com/m",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1751,
+       "images": 1,
+       "imagePixelsM": 0.01,
+       "videos": [],
+       "iframes": 0,
+       "title": "Before you continue"
+      },
+      "mainHeapMiB": 4.2,
+      "renderers": 0,
+      "rendererMiB": 0,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 0
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.434,
+      "weightKiB": 287,
+      "requests": 18,
+      "failed": 1,
+      "page": {
+       "url": "https://consent.google.com/m",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1751,
+       "images": 1,
+       "imagePixelsM": 0.01,
+       "videos": [],
+       "iframes": 0,
+       "title": "Before you continue"
+      },
+      "mainHeapMiB": 4.2,
+      "renderers": 0,
+      "rendererMiB": 0,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 0
+     }
+    },
+    {
+     "url": "https://www.booking.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.336,
+      "weightKiB": 4871,
+      "requests": 187,
+      "failed": 23,
+      "page": {
+       "url": "https://www.booking.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 4732,
+       "images": 117,
+       "imagePixelsM": 3.12,
+       "videos": [],
+       "iframes": 0,
+       "title": "Booking.com | Official site | The best hotels, flights, car "
+      },
+      "mainHeapMiB": 46.8,
+      "renderers": 1,
+      "rendererMiB": 112.7,
+      "rendererSwapMiB": 0.7,
+      "errors": [],
+      "firstSampleMiB": 192.9
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.312,
+      "weightKiB": 4872,
+      "requests": 190,
+      "failed": 26,
+      "page": {
+       "url": "https://www.booking.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 4805,
+       "images": 127,
+       "imagePixelsM": 3.19,
+       "videos": [],
+       "iframes": 0,
+       "title": "Booking.com | Official site | The best hotels, flights, car "
+      },
+      "mainHeapMiB": 47.1,
+      "renderers": 1,
+      "rendererMiB": 111.6,
+      "rendererSwapMiB": 0.4,
+      "errors": [],
+      "firstSampleMiB": 198.3
+     }
+    },
+    {
+     "url": "https://www.aliexpress.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 3.605,
+      "weightKiB": 3268,
+      "requests": 193,
+      "failed": 44,
+      "page": {
+       "url": "https://es.aliexpress.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 3671,
+       "images": 469,
+       "imagePixelsM": 9.29,
+       "videos": [],
+       "iframes": 2,
+       "title": "AliExpress - Compra online de Electrónica, Moda, Casa y jard"
+      },
+      "mainHeapMiB": 29.7,
+      "renderers": 1,
+      "rendererMiB": 99.9,
+      "rendererSwapMiB": 1,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 128.2
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 3.881,
+      "weightKiB": 3267,
+      "requests": 194,
+      "failed": 52,
+      "page": {
+       "url": "https://es.aliexpress.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 3658,
+       "images": 456,
+       "imagePixelsM": 9.28,
+       "videos": [],
+       "iframes": 2,
+       "title": "AliExpress - Compra online de Electrónica, Moda, Casa y jard"
+      },
+      "mainHeapMiB": 30,
+      "renderers": 1,
+      "rendererMiB": 99.7,
+      "rendererSwapMiB": 0.4,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 124.9
+     }
+    },
+    {
+     "url": "https://www.openstreetmap.org/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.435,
+      "weightKiB": 1211,
+      "requests": 41,
+      "failed": 1,
+      "page": {
+       "url": "https://www.openstreetmap.org/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 518,
+       "images": 25,
+       "imagePixelsM": 1.64,
+       "videos": [],
+       "iframes": 0,
+       "title": "OpenStreetMap"
+      },
+      "mainHeapMiB": 4.4,
+      "renderers": 1,
+      "rendererMiB": 39.3,
+      "rendererSwapMiB": 0.7,
+      "errors": [],
+      "firstSampleMiB": 46.1
+     },
+     "b": {
+      "cond": "base2",
+      "loadSec": 0.553,
+      "weightKiB": 1211,
+      "requests": 41,
+      "failed": 1,
+      "page": {
+       "url": "https://www.openstreetmap.org/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 518,
+       "images": 25,
+       "imagePixelsM": 1.64,
+       "videos": [],
+       "iframes": 0,
+       "title": "OpenStreetMap"
+      },
+      "mainHeapMiB": 4.4,
+      "renderers": 1,
+      "rendererMiB": 39.2,
+      "rendererSwapMiB": 0.4,
+      "errors": [],
+      "firstSampleMiB": 45.1
+     }
+    }
+   ],
+   "environment": {
+    "kernel": "7.1.9-arch1-2",
+    "distro": "Arch Linux",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M",
+    "memTotalKiB": 31838660,
+    "gpus": "0x1002 0x1114 \n0x10de 0x2d19",
+    "swaps": [
+     "/dev/zram0                              partition\t15919100\t14089660\t100"
+    ],
+    "zramAlgorithm": "lzo-rle lzo lz4 lz4hc [zstd] deflate 842",
+    "zswap": "N",
+    "mglru": "0x0007",
+    "governor": "performance",
+    "powerOnline": "1",
+    "cpuMax": "150000 100000",
+    "commit": "c5d252f",
+    "node": "v26.8.0"
+   },
+   "browserVersion": "Chrome/158.0.8127.89",
+   "finished": "2026-11-29T13:21:50.095Z"
+  },
+  "rep1": {
+   "condA": "base",
+   "condB": "lite",
+   "signalsA": [],
+   "signalsB": [
+    "hwc",
+    "savedata",
+    "dm",
+    "motion"
+   ],
+   "settleSec": 25,
+   "secondSampleAfterSec": 10,
+   "low": {
+    "deviceMemory": 2,
+    "cores": 2
+   },
+   "started": "2026-11-29T13:04:43.947Z",
+   "sites": [
+    {
+     "url": "https://www.youtube.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 2.164,
+      "weightKiB": 6637,
+      "requests": 163,
+      "failed": 8,
+      "page": {
+       "url": "https://www.youtube.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 2733,
+       "images": 7,
+       "imagePixelsM": 0,
+       "videos": [
+        0
+       ],
+       "iframes": 2,
+       "title": "YouTube"
+      },
+      "mainHeapMiB": 47.7,
+      "renderers": 2,
+      "rendererMiB": 143,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 215.6
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 2.268,
+      "weightKiB": 6650,
+      "requests": 165,
+      "failed": 2,
+      "page": {
+       "url": "https://www.youtube.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 2734,
+       "images": 7,
+       "imagePixelsM": 0,
+       "videos": [
+        0
+       ],
+       "iframes": 2,
+       "title": "YouTube"
+      },
+      "mainHeapMiB": 46.9,
+      "renderers": 2,
+      "rendererMiB": 142.8,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 250.6
+     }
+    },
+    {
+     "url": "https://github.com/torvalds/linux",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.827,
+      "weightKiB": 1963,
+      "requests": 127,
+      "failed": 5,
+      "page": {
+       "url": "https://github.com/torvalds/linux",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 2288,
+       "images": 24,
+       "imagePixelsM": 1.9,
+       "videos": [],
+       "iframes": 0,
+       "title": "GitHub - torvalds/linux: Linux kernel source tree · GitHub"
+      },
+      "mainHeapMiB": 14.3,
+      "renderers": 1,
+      "rendererMiB": 62.8,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 88.7
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.81,
+      "weightKiB": 1965,
+      "requests": 127,
+      "failed": 4,
+      "page": {
+       "url": "https://github.com/torvalds/linux",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 2288,
+       "images": 24,
+       "imagePixelsM": 1.9,
+       "videos": [],
+       "iframes": 0,
+       "title": "GitHub - torvalds/linux: Linux kernel source tree · GitHub"
+      },
+      "mainHeapMiB": 14.3,
+      "renderers": 1,
+      "rendererMiB": 60.5,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 80.3
+     }
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/United_States",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.492,
+      "weightKiB": 1037,
+      "requests": 63,
+      "failed": 1,
+      "page": {
+       "url": "https://en.wikipedia.org/wiki/United_States",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 21948,
+       "images": 85,
+       "imagePixelsM": 0.35,
+       "videos": [
+        0
+       ],
+       "iframes": 0,
+       "title": "United States - Wikipedia"
+      },
+      "mainHeapMiB": 6.3,
+      "renderers": 1,
+      "rendererMiB": 102.3,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 125.9
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.535,
+      "weightKiB": 1037,
+      "requests": 63,
+      "failed": 1,
+      "page": {
+       "url": "https://en.wikipedia.org/wiki/United_States",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 21948,
+       "images": 85,
+       "imagePixelsM": 0.35,
+       "videos": [
+        0
+       ],
+       "iframes": 0,
+       "title": "United States - Wikipedia"
+      },
+      "mainHeapMiB": 6.3,
+      "renderers": 1,
+      "rendererMiB": 109.1,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 133.1
+     }
+    },
+    {
+     "url": "https://www.nytimes.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 1.134,
+      "weightKiB": 4454,
+      "requests": 411,
+      "failed": 27,
+      "page": {
+       "url": "https://www.nytimes.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 7926,
+       "images": 133,
+       "imagePixelsM": 3.84,
+       "videos": [],
+       "iframes": 3,
+       "title": "The New York Times - Breaking News, US News, World News and "
+      },
+      "mainHeapMiB": 65.2,
+      "renderers": 3,
+      "rendererMiB": 203.4,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 309
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 1.136,
+      "weightKiB": 4428,
+      "requests": 410,
+      "failed": 26,
+      "page": {
+       "url": "https://www.nytimes.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 7928,
+       "images": 133,
+       "imagePixelsM": 3.84,
+       "videos": [],
+       "iframes": 3,
+       "title": "The New York Times - Breaking News, US News, World News and "
+      },
+      "mainHeapMiB": 66,
+      "renderers": 3,
+      "rendererMiB": 202.1,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 307.7
+     }
+    },
+    {
+     "url": "https://www.theverge.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 1.22,
+      "weightKiB": 2882,
+      "requests": 179,
+      "failed": 11,
+      "page": {
+       "url": "https://www.theverge.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 5089,
+       "images": 161,
+       "imagePixelsM": 1.89,
+       "videos": [],
+       "iframes": 4,
+       "title": "The Verge"
+      },
+      "mainHeapMiB": 27.9,
+      "renderers": 2,
+      "rendererMiB": 127.4,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 243.3
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 1.287,
+      "weightKiB": 2880,
+      "requests": 179,
+      "failed": 11,
+      "page": {
+       "url": "https://www.theverge.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 5083,
+       "images": 161,
+       "imagePixelsM": 1.89,
+       "videos": [],
+       "iframes": 4,
+       "title": "The Verge"
+      },
+      "mainHeapMiB": 27.8,
+      "renderers": 2,
+      "rendererMiB": 124.5,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 231.7
+     }
+    },
+    {
+     "url": "https://edition.cnn.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 1.011,
+      "weightKiB": 8102,
+      "requests": 96,
+      "failed": 9,
+      "page": {
+       "url": "https://edition.cnn.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 4929,
+       "images": 107,
+       "imagePixelsM": 6.71,
+       "videos": [
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "iframes": 7,
+       "title": "Breaking News, Latest News and Videos | CNN"
+      },
+      "mainHeapMiB": 26.1,
+      "renderers": 3,
+      "rendererMiB": 180.5,
+      "rendererSwapMiB": 0.2,
+      "errors": [],
+      "firstSampleMiB": 224.7
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 1.145,
+      "weightKiB": 8102,
+      "requests": 96,
+      "failed": 9,
+      "page": {
+       "url": "https://edition.cnn.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 4929,
+       "images": 107,
+       "imagePixelsM": 6.71,
+       "videos": [
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "iframes": 7,
+       "title": "Breaking News, Latest News and Videos | CNN"
+      },
+      "mainHeapMiB": 26.1,
+      "renderers": 3,
+      "rendererMiB": 182.3,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 227
+     }
+    },
+    {
+     "url": "https://www.amazon.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.152,
+      "weightKiB": 4360,
+      "requests": 137,
+      "failed": 28,
+      "page": {
+       "url": "https://www.amazon.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 2466,
+       "images": 66,
+       "imagePixelsM": 5.53,
+       "videos": [
+        0,
+        0
+       ],
+       "iframes": 1,
+       "title": "Amazon.com. Spend less. Smile more."
+      },
+      "mainHeapMiB": 12.4,
+      "renderers": 1,
+      "rendererMiB": 121,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 130
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.142,
+      "weightKiB": 4605,
+      "requests": 149,
+      "failed": 28,
+      "page": {
+       "url": "https://www.amazon.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 2658,
+       "images": 76,
+       "imagePixelsM": 5.04,
+       "videos": [
+        0,
+        0,
+        0,
+        0
+       ],
+       "iframes": 1,
+       "title": "Amazon.com. Spend less. Smile more."
+      },
+      "mainHeapMiB": 13,
+      "renderers": 1,
+      "rendererMiB": 208.1,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 217.3
+     }
+    },
+    {
+     "url": "https://stackoverflow.com/questions",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.217,
+      "weightKiB": 1628,
+      "requests": 73,
+      "failed": 9,
+      "page": {
+       "url": "https://stackoverflow.com/questions",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 3288,
+       "images": 18,
+       "imagePixelsM": 0.03,
+       "videos": [],
+       "iframes": 1,
+       "title": "Newest Questions - Stack Overflow"
+      },
+      "mainHeapMiB": 11.7,
+      "renderers": 1,
+      "rendererMiB": 53.8,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 77.6
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.206,
+      "weightKiB": 1687,
+      "requests": 73,
+      "failed": 8,
+      "page": {
+       "url": "https://stackoverflow.com/questions",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 3288,
+       "images": 18,
+       "imagePixelsM": 0.03,
+       "videos": [],
+       "iframes": 1,
+       "title": "Newest Questions - Stack Overflow"
+      },
+      "mainHeapMiB": 11.7,
+      "renderers": 1,
+      "rendererMiB": 54.8,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 78.8
+     }
+    },
+    {
+     "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.197,
+      "weightKiB": 407,
+      "requests": 68,
+      "failed": 1,
+      "page": {
+       "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1615,
+       "images": 0,
+       "imagePixelsM": 0,
+       "videos": [],
+       "iframes": 0,
+       "title": "JavaScript | MDN"
+      },
+      "mainHeapMiB": 2.2,
+      "renderers": 1,
+      "rendererMiB": 27.7,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 31.4
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.2,
+      "weightKiB": 408,
+      "requests": 68,
+      "failed": 1,
+      "page": {
+       "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1615,
+       "images": 0,
+       "imagePixelsM": 0,
+       "videos": [],
+       "iframes": 0,
+       "title": "JavaScript | MDN"
+      },
+      "mainHeapMiB": 2.2,
+      "renderers": 1,
+      "rendererMiB": 27.7,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 31.2
+     }
+    },
+    {
+     "url": "https://www.google.com/maps",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.353,
+      "weightKiB": 428,
+      "requests": 19,
+      "failed": 1,
+      "page": {
+       "url": "https://consent.google.com/m",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1739,
+       "images": 1,
+       "imagePixelsM": 0.01,
+       "videos": [],
+       "iframes": 0,
+       "title": "Antes de ir a Google Maps"
+      },
+      "mainHeapMiB": 3.7,
+      "renderers": 1,
+      "rendererMiB": 23.7,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 26.9
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.345,
+      "weightKiB": 428,
+      "requests": 19,
+      "failed": 1,
+      "page": {
+       "url": "https://consent.google.com/m",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1739,
+       "images": 1,
+       "imagePixelsM": 0.01,
+       "videos": [],
+       "iframes": 0,
+       "title": "Antes de ir a Google Maps"
+      },
+      "mainHeapMiB": 4.9,
+      "renderers": 1,
+      "rendererMiB": 27.4,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 27.1
+     }
+    },
+    {
+     "url": "https://vscode.dev/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.948,
+      "weightKiB": 9389,
+      "requests": 162,
+      "failed": 2196,
+      "page": {
+       "url": "https://vscode.dev/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 885,
+       "images": 2,
+       "imagePixelsM": 0.07,
+       "videos": [],
+       "iframes": 1,
+       "title": "Welcome - Workspace - Visual Studio Code"
+      },
+      "mainHeapMiB": 56.7,
+      "renderers": 3,
+      "rendererMiB": 265.7,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 336.2
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.961,
+      "weightKiB": 9277,
+      "requests": 121,
+      "failed": 2198,
+      "page": {
+       "url": "https://vscode.dev/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 889,
+       "images": 2,
+       "imagePixelsM": 0.07,
+       "videos": [],
+       "iframes": 1,
+       "title": "Welcome - Workspace - Visual Studio Code"
+      },
+      "mainHeapMiB": 55.7,
+      "renderers": 3,
+      "rendererMiB": 260.4,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 326.4
+     }
+    },
+    {
+     "url": "https://excalidraw.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.309,
+      "weightKiB": 866,
+      "requests": 34,
+      "failed": 2,
+      "page": {
+       "url": "https://excalidraw.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 338,
+       "images": 0,
+       "imagePixelsM": 0,
+       "videos": [],
+       "iframes": 0,
+       "title": "Excalidraw Whiteboard"
+      },
+      "mainHeapMiB": 4.9,
+      "renderers": 1,
+      "rendererMiB": 47.5,
+      "rendererSwapMiB": 0.2,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 37.2
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.302,
+      "weightKiB": 866,
+      "requests": 34,
+      "failed": 2,
+      "page": {
+       "url": "https://excalidraw.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 338,
+       "images": 0,
+       "imagePixelsM": 0,
+       "videos": [],
+       "iframes": 0,
+       "title": "Excalidraw Whiteboard"
+      },
+      "mainHeapMiB": 5,
+      "renderers": 1,
+      "rendererMiB": 47.6,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 37.5
+     }
+    },
+    {
+     "url": "https://app.diagrams.net/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.465,
+      "weightKiB": 7554,
+      "requests": 66,
+      "failed": 0,
+      "page": {
+       "url": "https://app.diagrams.net/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 3743,
+       "images": 10,
+       "imagePixelsM": 0.01,
+       "videos": [],
+       "iframes": 0,
+       "title": "Untitled Diagram - draw.io"
+      },
+      "mainHeapMiB": 37.9,
+      "renderers": 1,
+      "rendererMiB": 122.4,
+      "rendererSwapMiB": 0.2,
+      "errors": [],
+      "firstSampleMiB": 182.1
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 1.265,
+      "weightKiB": 7557,
+      "requests": 66,
+      "failed": 0,
+      "page": {
+       "url": "https://app.diagrams.net/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 3743,
+       "images": 10,
+       "imagePixelsM": 0.01,
+       "videos": [],
+       "iframes": 0,
+       "title": "Untitled Diagram - draw.io"
+      },
+      "mainHeapMiB": 37.5,
+      "renderers": 1,
+      "rendererMiB": 120.8,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 178.3
+     }
+    },
+    {
+     "url": "https://www.twitch.tv/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.964,
+      "weightKiB": 4164,
+      "requests": 321,
+      "failed": 4,
+      "page": {
+       "url": "https://www.twitch.tv/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1685,
+       "images": 38,
+       "imagePixelsM": 2.24,
+       "videos": [
+        0
+       ],
+       "iframes": 1,
+       "title": "Twitch"
+      },
+      "mainHeapMiB": 37.5,
+      "renderers": 1,
+      "rendererMiB": 107.3,
+      "rendererSwapMiB": 0.2,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 198.5
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.971,
+      "weightKiB": 4161,
+      "requests": 320,
+      "failed": 4,
+      "page": {
+       "url": "https://www.twitch.tv/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1690,
+       "images": 38,
+       "imagePixelsM": 2.24,
+       "videos": [
+        0
+       ],
+       "iframes": 1,
+       "title": "Twitch"
+      },
+      "mainHeapMiB": 37.4,
+      "renderers": 1,
+      "rendererMiB": 105,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 189.3
+     }
+    },
+    {
+     "url": "https://www.imdb.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.333,
+      "weightKiB": 3046,
+      "requests": 63,
+      "failed": 44,
+      "page": {
+       "url": "https://www.imdb.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 3321,
+       "images": 29,
+       "imagePixelsM": 14.64,
+       "videos": [],
+       "iframes": 1,
+       "title": "IMDb: Ratings, Reviews, and Where to Watch the Best Movies &"
+      },
+      "mainHeapMiB": 29.6,
+      "renderers": 1,
+      "rendererMiB": 99.6,
+      "rendererSwapMiB": 0.2,
+      "errors": [],
+      "firstSampleMiB": 116.4
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.406,
+      "weightKiB": 3024,
+      "requests": 63,
+      "failed": 42,
+      "page": {
+       "url": "https://www.imdb.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 3370,
+       "images": 29,
+       "imagePixelsM": 14.64,
+       "videos": [],
+       "iframes": 1,
+       "title": "IMDb: Ratings, Reviews, and Where to Watch the Best Movies &"
+      },
+      "mainHeapMiB": 29.8,
+      "renderers": 1,
+      "rendererMiB": 97.3,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 116.4
+     }
+    },
+    {
+     "url": "https://www.bbc.com/news",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.376,
+      "weightKiB": 1835,
+      "requests": 96,
+      "failed": 3,
+      "page": {
+       "url": "https://www.bbc.com/news",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1375,
+       "images": 33,
+       "imagePixelsM": 1.14,
+       "videos": [],
+       "iframes": 3,
+       "title": "BBC News - Breaking news, video and the latest top stories f"
+      },
+      "mainHeapMiB": 13.3,
+      "renderers": 2,
+      "rendererMiB": 67.6,
+      "rendererSwapMiB": 0.3,
+      "errors": [],
+      "firstSampleMiB": 100.8
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.843,
+      "weightKiB": 1833,
+      "requests": 96,
+      "failed": 3,
+      "page": {
+       "url": "https://www.bbc.com/news",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1375,
+       "images": 33,
+       "imagePixelsM": 1.14,
+       "videos": [],
+       "iframes": 3,
+       "title": "BBC News - Breaking news, video and the latest top stories f"
+      },
+      "mainHeapMiB": 13.4,
+      "renderers": 2,
+      "rendererMiB": 67.6,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 101.2
+     }
+    },
+    {
+     "url": "https://www.figma.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.412,
+      "weightKiB": 24495,
+      "requests": 287,
+      "failed": 60,
+      "page": {
+       "url": "https://www.figma.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1704,
+       "images": 140,
+       "imagePixelsM": 3.34,
+       "videos": [],
+       "iframes": 0,
+       "title": "Figma: The collaborative canvas for design, code, and AI"
+      },
+      "mainHeapMiB": 22.9,
+      "renderers": 2,
+      "rendererMiB": 419.3,
+      "rendererSwapMiB": 1.7,
+      "errors": [],
+      "firstSampleMiB": 518.2
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.402,
+      "weightKiB": 15233,
+      "requests": 279,
+      "failed": 46,
+      "page": {
+       "url": "https://www.figma.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1683,
+       "images": 140,
+       "imagePixelsM": 3.34,
+       "videos": [],
+       "iframes": 0,
+       "title": "Figma: The collaborative canvas for design, code, and AI"
+      },
+      "mainHeapMiB": 22.4,
+      "renderers": 2,
+      "rendererMiB": 277.5,
+      "rendererSwapMiB": 0.1,
+      "errors": [],
+      "firstSampleMiB": 383.1
+     }
+    },
+    {
+     "url": "https://discord.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 1.041,
+      "weightKiB": 16126,
+      "requests": 122,
+      "failed": 8,
+      "page": {
+       "url": "https://discord.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1213,
+       "images": 171,
+       "imagePixelsM": 3.91,
+       "videos": [
+        0,
+        720,
+        0,
+        0,
+        0,
+        720
+       ],
+       "iframes": 1,
+       "title": "Discord - Group Chat That’s All Fun & Games"
+      },
+      "mainHeapMiB": 22.9,
+      "renderers": 1,
+      "rendererMiB": 296.2,
+      "rendererSwapMiB": 3.9,
+      "errors": [],
+      "firstSampleMiB": 300.7
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 1.085,
+      "weightKiB": 16230,
+      "requests": 126,
+      "failed": 8,
+      "page": {
+       "url": "https://discord.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1213,
+       "images": 171,
+       "imagePixelsM": 7.82,
+       "videos": [
+        0,
+        720,
+        0,
+        0,
+        0,
+        720
+       ],
+       "iframes": 1,
+       "title": "Discord - Group Chat That’s All Fun & Games"
+      },
+      "mainHeapMiB": 17.2,
+      "renderers": 1,
+      "rendererMiB": 150.5,
+      "rendererSwapMiB": 1.1,
+      "errors": [],
+      "firstSampleMiB": 179
+     }
+    },
+    {
+     "url": "https://medium.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.294,
+      "weightKiB": 1507,
+      "requests": 104,
+      "failed": 6,
+      "page": {
+       "url": "https://medium.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 301,
+       "images": 1,
+       "imagePixelsM": 1.92,
+       "videos": [],
+       "iframes": 2,
+       "title": "Medium: Read and write stories."
+      },
+      "mainHeapMiB": 18.1,
+      "renderers": 2,
+      "rendererMiB": 81.6,
+      "rendererSwapMiB": 0.3,
+      "errors": [],
+      "firstSampleMiB": 166.6
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.294,
+      "weightKiB": 1509,
+      "requests": 104,
+      "failed": 7,
+      "page": {
+       "url": "https://medium.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 301,
+       "images": 1,
+       "imagePixelsM": 1.92,
+       "videos": [],
+       "iframes": 2,
+       "title": "Medium: Read and write stories."
+      },
+      "mainHeapMiB": 18.1,
+      "renderers": 2,
+      "rendererMiB": 81.4,
+      "rendererSwapMiB": 0.2,
+      "errors": [],
+      "firstSampleMiB": 166.6
+     }
+    },
+    {
+     "url": "https://www.reddit.com/r/programming/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.357,
+      "weightKiB": 244,
+      "requests": 19,
+      "failed": 0,
+      "page": {
+       "url": "https://www.reddit.com/r/programming/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 44,
+       "images": 1,
+       "imagePixelsM": 0.03,
+       "videos": [],
+       "iframes": 3,
+       "title": "Reddit - Prove your humanity"
+      },
+      "mainHeapMiB": 4.3,
+      "renderers": 2,
+      "rendererMiB": 59.6,
+      "rendererSwapMiB": 0.3,
+      "errors": [],
+      "firstSampleMiB": 135.7
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 1.281,
+      "weightKiB": 2142,
+      "requests": 97,
+      "failed": 12,
+      "page": {
+       "url": "https://www.reddit.com/r/programming/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 3389,
+       "images": 55,
+       "imagePixelsM": 4.92,
+       "videos": [],
+       "iframes": 3,
+       "title": "programming"
+      },
+      "mainHeapMiB": 16.5,
+      "renderers": 3,
+      "rendererMiB": 131.2,
+      "rendererSwapMiB": 0.3,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 207.6
+     }
+    },
+    {
+     "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+     "a": {
+      "cond": "base",
+      "loadSec": 1.986,
+      "weightKiB": 4499,
+      "requests": 84,
+      "failed": 5,
+      "page": {
+       "url": "https://www.youtube.com/watch",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 5559,
+       "images": 65,
+       "imagePixelsM": 1.15,
+       "videos": [
+        480
+       ],
+       "iframes": 2,
+       "title": "Big Buck Bunny 60fps 4K - Official Blender Foundation Short "
+      },
+      "mainHeapMiB": 54.9,
+      "renderers": 2,
+      "rendererMiB": 168.3,
+      "rendererSwapMiB": 0.3,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 256.6
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 2.392,
+      "weightKiB": 1814,
+      "requests": 71,
+      "failed": 11,
+      "page": {
+       "url": "https://www.youtube.com/watch",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 5536,
+       "images": 65,
+       "imagePixelsM": 1.15,
+       "videos": [
+        480
+       ],
+       "iframes": 2,
+       "title": "Big Buck Bunny 60fps 4K - Official Blender Foundation Short "
+      },
+      "mainHeapMiB": 55.1,
+      "renderers": 2,
+      "rendererMiB": 179.6,
+      "rendererSwapMiB": 0.3,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 263.3
+     }
+    },
+    {
+     "url": "https://www.google.com/search?q=weather",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.92,
+      "weightKiB": 1392,
+      "requests": 38,
+      "failed": 11,
+      "page": {
+       "url": "https://www.google.com/search",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1711,
+       "images": 25,
+       "imagePixelsM": 0.06,
+       "videos": [],
+       "iframes": 0,
+       "title": "weather - Buscar con Google"
+      },
+      "mainHeapMiB": 7.7,
+      "renderers": 1,
+      "rendererMiB": 39.4,
+      "rendererSwapMiB": 0.2,
+      "errors": [],
+      "firstSampleMiB": 44.6
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.82,
+      "weightKiB": 1392,
+      "requests": 38,
+      "failed": 12,
+      "page": {
+       "url": "https://www.google.com/search",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1572,
+       "images": 24,
+       "imagePixelsM": 0.06,
+       "videos": [],
+       "iframes": 0,
+       "title": "weather - Buscar con Google"
+      },
+      "mainHeapMiB": 7.7,
+      "renderers": 1,
+      "rendererMiB": 39.5,
+      "rendererSwapMiB": 0.1,
+      "errors": [],
+      "firstSampleMiB": 46.7
+     }
+    },
+    {
+     "url": "https://www.instagram.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 1.049,
+      "weightKiB": 2644,
+      "requests": 46,
+      "failed": 28,
+      "page": {
+       "url": "https://www.instagram.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 715,
+       "images": 1,
+       "imagePixelsM": 2.24,
+       "videos": [],
+       "iframes": 0,
+       "title": "Instagram"
+      },
+      "mainHeapMiB": 18.5,
+      "renderers": 1,
+      "rendererMiB": 63,
+      "rendererSwapMiB": 0.2,
+      "errors": [],
+      "firstSampleMiB": 86
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.982,
+      "weightKiB": 2645,
+      "requests": 46,
+      "failed": 26,
+      "page": {
+       "url": "https://www.instagram.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 723,
+       "images": 1,
+       "imagePixelsM": 2.24,
+       "videos": [],
+       "iframes": 0,
+       "title": "Instagram"
+      },
+      "mainHeapMiB": 18.3,
+      "renderers": 1,
+      "rendererMiB": 62.1,
+      "rendererSwapMiB": 0.1,
+      "errors": [],
+      "firstSampleMiB": 85.9
+     }
+    },
+    {
+     "url": "https://x.com/NASA",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.521,
+      "weightKiB": 2719,
+      "requests": 76,
+      "failed": 3,
+      "page": {
+       "url": "https://x.com/NASA",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 973,
+       "images": 15,
+       "imagePixelsM": 9.17,
+       "videos": [
+        0,
+        0
+       ],
+       "iframes": 1,
+       "title": "NASA (@NASA) / X"
+      },
+      "mainHeapMiB": 31.9,
+      "renderers": 1,
+      "rendererMiB": 92.5,
+      "rendererSwapMiB": 0.2,
+      "errors": [],
+      "firstSampleMiB": 124.4
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.533,
+      "weightKiB": 2719,
+      "requests": 76,
+      "failed": 3,
+      "page": {
+       "url": "https://x.com/NASA",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 973,
+       "images": 15,
+       "imagePixelsM": 9.17,
+       "videos": [
+        0,
+        0
+       ],
+       "iframes": 1,
+       "title": "NASA (@NASA) / X"
+      },
+      "mainHeapMiB": 31.9,
+      "renderers": 1,
+      "rendererMiB": 90.3,
+      "rendererSwapMiB": 0.1,
+      "errors": [],
+      "firstSampleMiB": 122.7
+     }
+    },
+    {
+     "url": "https://www.facebook.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.439,
+      "weightKiB": 2275,
+      "requests": 57,
+      "failed": 23,
+      "page": {
+       "url": "https://www.facebook.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 701,
+       "images": 5,
+       "imagePixelsM": 1.79,
+       "videos": [],
+       "iframes": 0,
+       "title": "Facebook"
+      },
+      "mainHeapMiB": 15.9,
+      "renderers": 1,
+      "rendererMiB": 60.7,
+      "rendererSwapMiB": 0.2,
+      "errors": [],
+      "firstSampleMiB": 79.1
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.503,
+      "weightKiB": 2283,
+      "requests": 58,
+      "failed": 24,
+      "page": {
+       "url": "https://www.facebook.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 701,
+       "images": 5,
+       "imagePixelsM": 1.79,
+       "videos": [],
+       "iframes": 0,
+       "title": "Facebook"
+      },
+      "mainHeapMiB": 15.9,
+      "renderers": 1,
+      "rendererMiB": 62.5,
+      "rendererSwapMiB": 0.1,
+      "errors": [],
+      "firstSampleMiB": 81.1
+     }
+    },
+    {
+     "url": "https://www.pinterest.com/ideas/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.614,
+      "weightKiB": 5444,
+      "requests": 164,
+      "failed": 12,
+      "page": {
+       "url": "https://www.pinterest.com/ideas/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 694,
+       "images": 13,
+       "imagePixelsM": 2.19,
+       "videos": [],
+       "iframes": 4,
+       "title": "Explore the best of Pinterest"
+      },
+      "mainHeapMiB": 32.2,
+      "renderers": 3,
+      "rendererMiB": 135.7,
+      "rendererSwapMiB": 0.4,
+      "errors": [],
+      "firstSampleMiB": 199
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.527,
+      "weightKiB": 3585,
+      "requests": 164,
+      "failed": 10,
+      "page": {
+       "url": "https://www.pinterest.com/ideas/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 949,
+       "images": 22,
+       "imagePixelsM": 1.85,
+       "videos": [],
+       "iframes": 4,
+       "title": "Explore the best of Pinterest"
+      },
+      "mainHeapMiB": 32.1,
+      "renderers": 3,
+      "rendererMiB": 134.8,
+      "rendererSwapMiB": 0.3,
+      "errors": [],
+      "firstSampleMiB": 239.6
+     }
+    },
+    {
+     "url": "https://www.tiktok.com/explore",
+     "a": {
+      "cond": "base",
+      "loadSec": 2.451,
+      "weightKiB": 11101,
+      "requests": 350,
+      "failed": 33,
+      "page": {
+       "url": "https://www.tiktok.com/explore",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1853,
+       "images": 33,
+       "imagePixelsM": 13.59,
+       "videos": [
+        0
+       ],
+       "iframes": 0,
+       "title": "Log in | TikTok"
+      },
+      "mainHeapMiB": 73,
+      "renderers": 1,
+      "rendererMiB": 194.1,
+      "rendererSwapMiB": 0.2,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 297.8
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 2.04,
+      "weightKiB": 11572,
+      "requests": 401,
+      "failed": 34,
+      "page": {
+       "url": "https://www.tiktok.com/explore",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1656,
+       "images": 75,
+       "imagePixelsM": 14.13,
+       "videos": [
+        0
+       ],
+       "iframes": 0,
+       "title": "Log in | TikTok"
+      },
+      "mainHeapMiB": 75.4,
+      "renderers": 1,
+      "rendererMiB": 206.2,
+      "rendererSwapMiB": 0.1,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 314.5
+     }
+    },
+    {
+     "url": "https://www.theguardian.com/international",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.526,
+      "weightKiB": 1244,
+      "requests": 95,
+      "failed": 12,
+      "page": {
+       "url": "https://www.theguardian.com/international",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 5031,
+       "images": 117,
+       "imagePixelsM": 1.37,
+       "videos": [
+        0,
+        0,
+        0,
+        0
+       ],
+       "iframes": 2,
+       "title": "Latest news, sport and opinion from the Guardian"
+      },
+      "mainHeapMiB": 9,
+      "renderers": 1,
+      "rendererMiB": 60.4,
+      "rendererSwapMiB": 0.2,
+      "errors": [],
+      "firstSampleMiB": 79.8
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.588,
+      "weightKiB": 1245,
+      "requests": 95,
+      "failed": 12,
+      "page": {
+       "url": "https://www.theguardian.com/international",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 5031,
+       "images": 117,
+       "imagePixelsM": 1.37,
+       "videos": [
+        0,
+        0,
+        0,
+        0
+       ],
+       "iframes": 2,
+       "title": "Latest news, sport and opinion from the Guardian"
+      },
+      "mainHeapMiB": 9,
+      "renderers": 1,
+      "rendererMiB": 64.4,
+      "rendererSwapMiB": 0.1,
+      "errors": [],
+      "firstSampleMiB": 85.8
+     }
+    },
+    {
+     "url": "https://elpais.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.71,
+      "weightKiB": 1646,
+      "requests": 80,
+      "failed": 3,
+      "page": {
+       "url": "https://elpais.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 2967,
+       "images": 156,
+       "imagePixelsM": 10.26,
+       "videos": [
+        0
+       ],
+       "iframes": 4,
+       "title": "EL PAÍS: el periódico global"
+      },
+      "mainHeapMiB": 13.2,
+      "renderers": 1,
+      "rendererMiB": 66.5,
+      "rendererSwapMiB": 1.1,
+      "errors": [],
+      "firstSampleMiB": 96.6
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.981,
+      "weightKiB": 1647,
+      "requests": 80,
+      "failed": 3,
+      "page": {
+       "url": "https://elpais.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 2967,
+       "images": 156,
+       "imagePixelsM": 10.26,
+       "videos": [
+        0
+       ],
+       "iframes": 4,
+       "title": "EL PAÍS: el periódico global"
+      },
+      "mainHeapMiB": 13.3,
+      "renderers": 1,
+      "rendererMiB": 67.5,
+      "rendererSwapMiB": 3.1,
+      "errors": [],
+      "firstSampleMiB": 102.2
+     }
+    },
+    {
+     "url": "https://news.google.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.563,
+      "weightKiB": 287,
+      "requests": 18,
+      "failed": 1,
+      "page": {
+       "url": "https://consent.google.com/m",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1751,
+       "images": 1,
+       "imagePixelsM": 0.01,
+       "videos": [],
+       "iframes": 0,
+       "title": "Before you continue"
+      },
+      "mainHeapMiB": 4.1,
+      "renderers": 0,
+      "rendererMiB": 0,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 0
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.376,
+      "weightKiB": 287,
+      "requests": 18,
+      "failed": 1,
+      "page": {
+       "url": "https://consent.google.com/m",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1751,
+       "images": 1,
+       "imagePixelsM": 0.01,
+       "videos": [],
+       "iframes": 0,
+       "title": "Before you continue"
+      },
+      "mainHeapMiB": 4.2,
+      "renderers": 0,
+      "rendererMiB": 0,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 0
+     }
+    },
+    {
+     "url": "https://www.booking.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.18,
+      "weightKiB": 4684,
+      "requests": 184,
+      "failed": 27,
+      "page": {
+       "url": "https://www.booking.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 3003,
+       "images": 61,
+       "imagePixelsM": 2.69,
+       "videos": [],
+       "iframes": 0,
+       "title": "Booking.com | Official site | The best hotels, flights, car "
+      },
+      "mainHeapMiB": 38.8,
+      "renderers": 1,
+      "rendererMiB": 98.3,
+      "rendererSwapMiB": 1,
+      "errors": [],
+      "firstSampleMiB": 152.1
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.169,
+      "weightKiB": 4982,
+      "requests": 187,
+      "failed": 24,
+      "page": {
+       "url": "https://www.booking.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 4771,
+       "images": 125,
+       "imagePixelsM": 4.07,
+       "videos": [],
+       "iframes": 0,
+       "title": "Booking.com | Official site | The best hotels, flights, car "
+      },
+      "mainHeapMiB": 46.9,
+      "renderers": 1,
+      "rendererMiB": 114.1,
+      "rendererSwapMiB": 1.1,
+      "errors": [],
+      "firstSampleMiB": 198.8
+     }
+    },
+    {
+     "url": "https://www.aliexpress.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 2.356,
+      "weightKiB": 3264,
+      "requests": 194,
+      "failed": 50,
+      "page": {
+       "url": "https://es.aliexpress.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 4678,
+       "images": 521,
+       "imagePixelsM": 9.01,
+       "videos": [],
+       "iframes": 2,
+       "title": "AliExpress - Compra online de Electrónica, Moda, Casa y jard"
+      },
+      "mainHeapMiB": 30.6,
+      "renderers": 1,
+      "rendererMiB": 132.8,
+      "rendererSwapMiB": 0.9,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 133.3
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 2.048,
+      "weightKiB": 3264,
+      "requests": 194,
+      "failed": 52,
+      "page": {
+       "url": "https://es.aliexpress.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 3666,
+       "images": 463,
+       "imagePixelsM": 9.25,
+       "videos": [],
+       "iframes": 2,
+       "title": "AliExpress - Compra online de Electrónica, Moda, Casa y jard"
+      },
+      "mainHeapMiB": 29.9,
+      "renderers": 1,
+      "rendererMiB": 100.1,
+      "rendererSwapMiB": 1.1,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 125.2
+     }
+    },
+    {
+     "url": "https://www.openstreetmap.org/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.414,
+      "weightKiB": 1211,
+      "requests": 41,
+      "failed": 1,
+      "page": {
+       "url": "https://www.openstreetmap.org/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 518,
+       "images": 25,
+       "imagePixelsM": 1.64,
+       "videos": [],
+       "iframes": 0,
+       "title": "OpenStreetMap"
+      },
+      "mainHeapMiB": 4.4,
+      "renderers": 1,
+      "rendererMiB": 39.5,
+      "rendererSwapMiB": 1,
+      "errors": [],
+      "firstSampleMiB": 45.7
+     },
+     "b": {
+      "cond": "lite",
+      "loadSec": 0.31,
+      "weightKiB": 1211,
+      "requests": 41,
+      "failed": 1,
+      "page": {
+       "url": "https://www.openstreetmap.org/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 518,
+       "images": 25,
+       "imagePixelsM": 1.64,
+       "videos": [],
+       "iframes": 0,
+       "title": "OpenStreetMap"
+      },
+      "mainHeapMiB": 4.4,
+      "renderers": 1,
+      "rendererMiB": 38.4,
+      "rendererSwapMiB": 1.1,
+      "errors": [],
+      "firstSampleMiB": 45.2
+     }
+    }
+   ],
+   "environment": {
+    "kernel": "7.1.9-arch1-2",
+    "distro": "Arch Linux",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M",
+    "memTotalKiB": 31838660,
+    "gpus": "0x1002 0x1114 \n0x10de 0x2d19",
+    "swaps": [
+     "/dev/zram0                              partition\t15919100\t15726116\t100"
+    ],
+    "zramAlgorithm": "lzo-rle lzo lz4 lz4hc [zstd] deflate 842",
+    "zswap": "N",
+    "mglru": "0x0007",
+    "governor": "performance",
+    "powerOnline": "1",
+    "cpuMax": "150000 100000",
+    "commit": "c5d252f",
+    "node": "v26.8.0"
+   },
+   "browserVersion": "Chrome/158.0.8127.89",
+   "finished": "2026-11-29T13:27:32.054Z"
+  },
+  "rep2": {
+   "condA": "lite",
+   "condB": "base",
+   "signalsA": [
+    "hwc",
+    "savedata",
+    "dm",
+    "motion"
+   ],
+   "signalsB": [],
+   "settleSec": 25,
+   "secondSampleAfterSec": 10,
+   "low": {
+    "deviceMemory": 2,
+    "cores": 2
+   },
+   "started": "2026-11-29T13:22:08.163Z",
+   "sites": [
+    {
+     "url": "https://www.openstreetmap.org/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.429,
+      "weightKiB": 1211,
+      "requests": 41,
+      "failed": 1,
+      "page": {
+       "url": "https://www.openstreetmap.org/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 518,
+       "images": 25,
+       "imagePixelsM": 1.64,
+       "videos": [],
+       "iframes": 0,
+       "title": "OpenStreetMap"
+      },
+      "mainHeapMiB": 4.4,
+      "renderers": 1,
+      "rendererMiB": 39.4,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 45.2
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.423,
+      "weightKiB": 1211,
+      "requests": 41,
+      "failed": 1,
+      "page": {
+       "url": "https://www.openstreetmap.org/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 518,
+       "images": 25,
+       "imagePixelsM": 1.64,
+       "videos": [],
+       "iframes": 0,
+       "title": "OpenStreetMap"
+      },
+      "mainHeapMiB": 4.5,
+      "renderers": 1,
+      "rendererMiB": 40,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 45.3
+     }
+    },
+    {
+     "url": "https://www.aliexpress.com/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 3.925,
+      "weightKiB": 3260,
+      "requests": 195,
+      "failed": 47,
+      "page": {
+       "url": "https://es.aliexpress.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 4787,
+       "images": 537,
+       "imagePixelsM": 9.06,
+       "videos": [],
+       "iframes": 2,
+       "title": "AliExpress - Compra online de Electrónica, Moda, Casa y jard"
+      },
+      "mainHeapMiB": 30.7,
+      "renderers": 1,
+      "rendererMiB": 109.3,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 133.7
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 4.001,
+      "weightKiB": 3270,
+      "requests": 195,
+      "failed": 46,
+      "page": {
+       "url": "https://es.aliexpress.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 4499,
+       "images": 500,
+       "imagePixelsM": 8.97,
+       "videos": [],
+       "iframes": 2,
+       "title": "AliExpress - Compra online de Electrónica, Moda, Casa y jard"
+      },
+      "mainHeapMiB": 30.8,
+      "renderers": 1,
+      "rendererMiB": 109.6,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 133.5
+     }
+    },
+    {
+     "url": "https://www.booking.com/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.268,
+      "weightKiB": 4514,
+      "requests": 186,
+      "failed": 25,
+      "page": {
+       "url": "https://www.booking.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 4688,
+       "images": 115,
+       "imagePixelsM": 1.18,
+       "videos": [],
+       "iframes": 0,
+       "title": "Booking.com | Official site | The best hotels, flights, car "
+      },
+      "mainHeapMiB": 46.5,
+      "renderers": 1,
+      "rendererMiB": 112.7,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 191
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.263,
+      "weightKiB": 4562,
+      "requests": 184,
+      "failed": 25,
+      "page": {
+       "url": "https://www.booking.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 4608,
+       "images": 116,
+       "imagePixelsM": 1.53,
+       "videos": [],
+       "iframes": 0,
+       "title": "Booking.com | Official site | The best hotels, flights, car "
+      },
+      "mainHeapMiB": 45.1,
+      "renderers": 1,
+      "rendererMiB": 108.8,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 187
+     }
+    },
+    {
+     "url": "https://news.google.com/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.409,
+      "weightKiB": 428,
+      "requests": 19,
+      "failed": 1,
+      "page": {
+       "url": "https://consent.google.com/m",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1751,
+       "images": 1,
+       "imagePixelsM": 0.01,
+       "videos": [],
+       "iframes": 0,
+       "title": "Before you continue"
+      },
+      "mainHeapMiB": 3.7,
+      "renderers": 1,
+      "rendererMiB": 24.4,
+      "rendererSwapMiB": 1.8,
+      "errors": [],
+      "firstSampleMiB": 27.1
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.496,
+      "weightKiB": 428,
+      "requests": 19,
+      "failed": 1,
+      "page": {
+       "url": "https://consent.google.com/m",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1751,
+       "images": 1,
+       "imagePixelsM": 0.01,
+       "videos": [],
+       "iframes": 0,
+       "title": "Before you continue"
+      },
+      "mainHeapMiB": 3.6,
+      "renderers": 1,
+      "rendererMiB": 24.2,
+      "rendererSwapMiB": 1.9,
+      "errors": [],
+      "firstSampleMiB": 27.8
+     }
+    },
+    {
+     "url": "https://elpais.com/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.712,
+      "weightKiB": 1647,
+      "requests": 81,
+      "failed": 3,
+      "page": {
+       "url": "https://elpais.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 2967,
+       "images": 156,
+       "imagePixelsM": 10.26,
+       "videos": [
+        0
+       ],
+       "iframes": 4,
+       "title": "EL PAÍS: el periódico global"
+      },
+      "mainHeapMiB": 13.7,
+      "renderers": 1,
+      "rendererMiB": 70.9,
+      "rendererSwapMiB": 1.7,
+      "errors": [],
+      "firstSampleMiB": 101.9
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.695,
+      "weightKiB": 1644,
+      "requests": 81,
+      "failed": 3,
+      "page": {
+       "url": "https://elpais.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 2967,
+       "images": 156,
+       "imagePixelsM": 10.26,
+       "videos": [
+        0
+       ],
+       "iframes": 4,
+       "title": "EL PAÍS: el periódico global"
+      },
+      "mainHeapMiB": 13.8,
+      "renderers": 1,
+      "rendererMiB": 70.4,
+      "rendererSwapMiB": 1.7,
+      "errors": [],
+      "firstSampleMiB": 100.6
+     }
+    },
+    {
+     "url": "https://www.theguardian.com/international",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.529,
+      "weightKiB": 1245,
+      "requests": 95,
+      "failed": 12,
+      "page": {
+       "url": "https://www.theguardian.com/international",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 5031,
+       "images": 117,
+       "imagePixelsM": 1.37,
+       "videos": [
+        0,
+        0,
+        0,
+        0
+       ],
+       "iframes": 2,
+       "title": "Latest news, sport and opinion from the Guardian"
+      },
+      "mainHeapMiB": 9,
+      "renderers": 1,
+      "rendererMiB": 65.4,
+      "rendererSwapMiB": 1.7,
+      "errors": [],
+      "firstSampleMiB": 86.6
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.521,
+      "weightKiB": 1245,
+      "requests": 95,
+      "failed": 12,
+      "page": {
+       "url": "https://www.theguardian.com/international",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 5031,
+       "images": 117,
+       "imagePixelsM": 1.37,
+       "videos": [
+        0,
+        0,
+        0,
+        0
+       ],
+       "iframes": 2,
+       "title": "Latest news, sport and opinion from the Guardian"
+      },
+      "mainHeapMiB": 9,
+      "renderers": 1,
+      "rendererMiB": 65,
+      "rendererSwapMiB": 1.8,
+      "errors": [],
+      "firstSampleMiB": 86.6
+     }
+    },
+    {
+     "url": "https://www.tiktok.com/explore",
+     "a": {
+      "cond": "lite",
+      "loadSec": 1.745,
+      "weightKiB": 11618,
+      "requests": 401,
+      "failed": 33,
+      "page": {
+       "url": "https://www.tiktok.com/explore",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1688,
+       "images": 77,
+       "imagePixelsM": 12.71,
+       "videos": [
+        0
+       ],
+       "iframes": 0,
+       "title": "Log in | TikTok"
+      },
+      "mainHeapMiB": 75.1,
+      "renderers": 1,
+      "rendererMiB": 219.4,
+      "rendererSwapMiB": 1.6,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 326.6
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 1.835,
+      "weightKiB": 11076,
+      "requests": 375,
+      "failed": 36,
+      "page": {
+       "url": "https://www.tiktok.com/explore",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1462,
+       "images": 63,
+       "imagePixelsM": 18.06,
+       "videos": [
+        0
+       ],
+       "iframes": 0,
+       "title": "Log in | TikTok"
+      },
+      "mainHeapMiB": 70.1,
+      "renderers": 1,
+      "rendererMiB": 206.5,
+      "rendererSwapMiB": 1.7,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 308.1
+     }
+    },
+    {
+     "url": "https://www.pinterest.com/ideas/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.491,
+      "weightKiB": 3954,
+      "requests": 160,
+      "failed": 9,
+      "page": {
+       "url": "https://www.pinterest.com/ideas/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 949,
+       "images": 22,
+       "imagePixelsM": 1.85,
+       "videos": [],
+       "iframes": 4,
+       "title": "Explore the best of Pinterest"
+      },
+      "mainHeapMiB": 32.2,
+      "renderers": 3,
+      "rendererMiB": 137.9,
+      "rendererSwapMiB": 4,
+      "errors": [],
+      "firstSampleMiB": 249.6
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.562,
+      "weightKiB": 3961,
+      "requests": 159,
+      "failed": 7,
+      "page": {
+       "url": "https://www.pinterest.com/ideas/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 949,
+       "images": 22,
+       "imagePixelsM": 1.86,
+       "videos": [],
+       "iframes": 4,
+       "title": "Explore the best of Pinterest"
+      },
+      "mainHeapMiB": 32.2,
+      "renderers": 3,
+      "rendererMiB": 136,
+      "rendererSwapMiB": 4.1,
+      "errors": [],
+      "firstSampleMiB": 186.6
+     }
+    },
+    {
+     "url": "https://www.facebook.com/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.406,
+      "weightKiB": 2268,
+      "requests": 58,
+      "failed": 24,
+      "page": {
+       "url": "https://www.facebook.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 701,
+       "images": 5,
+       "imagePixelsM": 1.79,
+       "videos": [],
+       "iframes": 0,
+       "title": "Facebook"
+      },
+      "mainHeapMiB": 15.9,
+      "renderers": 1,
+      "rendererMiB": 62.5,
+      "rendererSwapMiB": 1.7,
+      "errors": [],
+      "firstSampleMiB": 81.2
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.533,
+      "weightKiB": 2287,
+      "requests": 58,
+      "failed": 24,
+      "page": {
+       "url": "https://www.facebook.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 699,
+       "images": 5,
+       "imagePixelsM": 1.79,
+       "videos": [],
+       "iframes": 0,
+       "title": "Facebook"
+      },
+      "mainHeapMiB": 15.7,
+      "renderers": 1,
+      "rendererMiB": 61.7,
+      "rendererSwapMiB": 1.8,
+      "errors": [],
+      "firstSampleMiB": 80.6
+     }
+    },
+    {
+     "url": "https://x.com/NASA",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.549,
+      "weightKiB": 2719,
+      "requests": 76,
+      "failed": 3,
+      "page": {
+       "url": "https://x.com/NASA",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 973,
+       "images": 15,
+       "imagePixelsM": 9.17,
+       "videos": [
+        0,
+        0
+       ],
+       "iframes": 1,
+       "title": "NASA (@NASA) / X"
+      },
+      "mainHeapMiB": 31.9,
+      "renderers": 1,
+      "rendererMiB": 91.2,
+      "rendererSwapMiB": 1.6,
+      "errors": [],
+      "firstSampleMiB": 122.5
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 1.739,
+      "weightKiB": 2719,
+      "requests": 76,
+      "failed": 3,
+      "page": {
+       "url": "https://x.com/NASA",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 973,
+       "images": 15,
+       "imagePixelsM": 9.17,
+       "videos": [
+        0,
+        0
+       ],
+       "iframes": 1,
+       "title": "NASA (@NASA) / X"
+      },
+      "mainHeapMiB": 32.2,
+      "renderers": 1,
+      "rendererMiB": 93.9,
+      "rendererSwapMiB": 1.7,
+      "errors": [],
+      "firstSampleMiB": 123.2
+     }
+    },
+    {
+     "url": "https://www.instagram.com/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.644,
+      "weightKiB": 2648,
+      "requests": 46,
+      "failed": 23,
+      "page": {
+       "url": "https://www.instagram.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 723,
+       "images": 1,
+       "imagePixelsM": 2.24,
+       "videos": [],
+       "iframes": 0,
+       "title": "Instagram"
+      },
+      "mainHeapMiB": 18.3,
+      "renderers": 1,
+      "rendererMiB": 62.1,
+      "rendererSwapMiB": 1.7,
+      "errors": [],
+      "firstSampleMiB": 85.6
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.387,
+      "weightKiB": 2595,
+      "requests": 46,
+      "failed": 25,
+      "page": {
+       "url": "https://www.instagram.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 723,
+       "images": 1,
+       "imagePixelsM": 2.24,
+       "videos": [],
+       "iframes": 0,
+       "title": "Instagram"
+      },
+      "mainHeapMiB": 18.2,
+      "renderers": 1,
+      "rendererMiB": 62.2,
+      "rendererSwapMiB": 1.8,
+      "errors": [],
+      "firstSampleMiB": 82.4
+     }
+    },
+    {
+     "url": "https://www.google.com/search?q=weather",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.878,
+      "weightKiB": 1392,
+      "requests": 38,
+      "failed": 11,
+      "page": {
+       "url": "https://www.google.com/search",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1711,
+       "images": 25,
+       "imagePixelsM": 0.06,
+       "videos": [],
+       "iframes": 0,
+       "title": "weather - Buscar con Google"
+      },
+      "mainHeapMiB": 7.7,
+      "renderers": 1,
+      "rendererMiB": 39.6,
+      "rendererSwapMiB": 1.7,
+      "errors": [],
+      "firstSampleMiB": 46.8
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 1.043,
+      "weightKiB": 1392,
+      "requests": 38,
+      "failed": 11,
+      "page": {
+       "url": "https://www.google.com/search",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1711,
+       "images": 25,
+       "imagePixelsM": 0.06,
+       "videos": [],
+       "iframes": 0,
+       "title": "weather - Buscar con Google"
+      },
+      "mainHeapMiB": 7.7,
+      "renderers": 1,
+      "rendererMiB": 39.9,
+      "rendererSwapMiB": 1.8,
+      "errors": [],
+      "firstSampleMiB": 45.8
+     }
+    },
+    {
+     "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+     "a": {
+      "cond": "lite",
+      "loadSec": 1.538,
+      "weightKiB": 9067,
+      "requests": 203,
+      "failed": 8,
+      "page": {
+       "url": "https://www.youtube.com/watch",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 5539,
+       "images": 65,
+       "imagePixelsM": 1.15,
+       "videos": [
+        480
+       ],
+       "iframes": 2,
+       "title": "Big Buck Bunny 60fps 4K - Official Blender Foundation Short "
+      },
+      "mainHeapMiB": 71,
+      "renderers": 2,
+      "rendererMiB": 201.3,
+      "rendererSwapMiB": 2.6,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 298.5
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 1.551,
+      "weightKiB": 9346,
+      "requests": 214,
+      "failed": 8,
+      "page": {
+       "url": "https://www.youtube.com/watch",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 5534,
+       "images": 64,
+       "imagePixelsM": 1.15,
+       "videos": [
+        480
+       ],
+       "iframes": 2,
+       "title": "Big Buck Bunny 60fps 4K - Official Blender Foundation Short "
+      },
+      "mainHeapMiB": 71.2,
+      "renderers": 2,
+      "rendererMiB": 202,
+      "rendererSwapMiB": 2.7,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 302.4
+     }
+    },
+    {
+     "url": "https://www.reddit.com/r/programming/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 1.347,
+      "weightKiB": 2044,
+      "requests": 86,
+      "failed": 12,
+      "page": {
+       "url": "https://www.reddit.com/r/programming/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 3325,
+       "images": 50,
+       "imagePixelsM": 4.45,
+       "videos": [],
+       "iframes": 3,
+       "title": "programming"
+      },
+      "mainHeapMiB": 16.2,
+      "renderers": 2,
+      "rendererMiB": 100.8,
+      "rendererSwapMiB": 2.6,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 131.4
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.347,
+      "weightKiB": 244,
+      "requests": 19,
+      "failed": 0,
+      "page": {
+       "url": "https://www.reddit.com/r/programming/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 44,
+       "images": 1,
+       "imagePixelsM": 0.03,
+       "videos": [],
+       "iframes": 3,
+       "title": "Reddit - Prove your humanity"
+      },
+      "mainHeapMiB": 4.2,
+      "renderers": 1,
+      "rendererMiB": 25.3,
+      "rendererSwapMiB": 1.6,
+      "errors": [],
+      "firstSampleMiB": 33.6
+     }
+    },
+    {
+     "url": "https://medium.com/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.223,
+      "weightKiB": 1467,
+      "requests": 104,
+      "failed": 6,
+      "page": {
+       "url": "https://medium.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 301,
+       "images": 1,
+       "imagePixelsM": 1.92,
+       "videos": [],
+       "iframes": 2,
+       "title": "Medium: Read and write stories."
+      },
+      "mainHeapMiB": 18.1,
+      "renderers": 1,
+      "rendererMiB": 53,
+      "rendererSwapMiB": 1.5,
+      "errors": [],
+      "firstSampleMiB": 97.1
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.229,
+      "weightKiB": 1467,
+      "requests": 104,
+      "failed": 6,
+      "page": {
+       "url": "https://medium.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 301,
+       "images": 1,
+       "imagePixelsM": 1.92,
+       "videos": [],
+       "iframes": 2,
+       "title": "Medium: Read and write stories."
+      },
+      "mainHeapMiB": 18.2,
+      "renderers": 1,
+      "rendererMiB": 53.6,
+      "rendererSwapMiB": 1.5,
+      "errors": [],
+      "firstSampleMiB": 99.2
+     }
+    },
+    {
+     "url": "https://discord.com/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.798,
+      "weightKiB": 11383,
+      "requests": 124,
+      "failed": 10,
+      "page": {
+       "url": "https://discord.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1213,
+       "images": 171,
+       "imagePixelsM": 7.82,
+       "videos": [
+        0,
+        720,
+        0,
+        0,
+        0,
+        720
+       ],
+       "iframes": 1,
+       "title": "Discord - Group Chat That’s All Fun & Games"
+      },
+      "mainHeapMiB": 17,
+      "renderers": 1,
+      "rendererMiB": 143.2,
+      "rendererSwapMiB": 1.4,
+      "errors": [],
+      "firstSampleMiB": 171.7
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.755,
+      "weightKiB": 12924,
+      "requests": 119,
+      "failed": 8,
+      "page": {
+       "url": "https://discord.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1213,
+       "images": 171,
+       "imagePixelsM": 3.91,
+       "videos": [
+        0,
+        720,
+        0,
+        0,
+        0,
+        720
+       ],
+       "iframes": 1,
+       "title": "Discord - Group Chat That’s All Fun & Games"
+      },
+      "mainHeapMiB": 24.8,
+      "renderers": 1,
+      "rendererMiB": 281.7,
+      "rendererSwapMiB": 1.5,
+      "errors": [],
+      "firstSampleMiB": 280.3
+     }
+    },
+    {
+     "url": "https://www.figma.com/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.35,
+      "weightKiB": 15236,
+      "requests": 279,
+      "failed": 46,
+      "page": {
+       "url": "https://www.figma.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1687,
+       "images": 140,
+       "imagePixelsM": 3.34,
+       "videos": [],
+       "iframes": 0,
+       "title": "Figma: The collaborative canvas for design, code, and AI"
+      },
+      "mainHeapMiB": 22.4,
+      "renderers": 2,
+      "rendererMiB": 265.4,
+      "rendererSwapMiB": 2.6,
+      "errors": [],
+      "firstSampleMiB": 380.3
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.353,
+      "weightKiB": 24550,
+      "requests": 288,
+      "failed": 60,
+      "page": {
+       "url": "https://www.figma.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1708,
+       "images": 140,
+       "imagePixelsM": 3.34,
+       "videos": [],
+       "iframes": 0,
+       "title": "Figma: The collaborative canvas for design, code, and AI"
+      },
+      "mainHeapMiB": 23.5,
+      "renderers": 2,
+      "rendererMiB": 343.2,
+      "rendererSwapMiB": 2.7,
+      "errors": [],
+      "firstSampleMiB": 430.1
+     }
+    },
+    {
+     "url": "https://www.bbc.com/news",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.586,
+      "weightKiB": 1846,
+      "requests": 96,
+      "failed": 3,
+      "page": {
+       "url": "https://www.bbc.com/news",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1375,
+       "images": 33,
+       "imagePixelsM": 1.14,
+       "videos": [],
+       "iframes": 3,
+       "title": "BBC News - Breaking news, video and the latest top stories f"
+      },
+      "mainHeapMiB": 13.4,
+      "renderers": 2,
+      "rendererMiB": 66.7,
+      "rendererSwapMiB": 2.7,
+      "errors": [],
+      "firstSampleMiB": 97.9
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.312,
+      "weightKiB": 1830,
+      "requests": 96,
+      "failed": 3,
+      "page": {
+       "url": "https://www.bbc.com/news",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1375,
+       "images": 33,
+       "imagePixelsM": 1.14,
+       "videos": [],
+       "iframes": 3,
+       "title": "BBC News - Breaking news, video and the latest top stories f"
+      },
+      "mainHeapMiB": 13.3,
+      "renderers": 2,
+      "rendererMiB": 66.6,
+      "rendererSwapMiB": 2.8,
+      "errors": [],
+      "firstSampleMiB": 98.4
+     }
+    },
+    {
+     "url": "https://www.imdb.com/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.288,
+      "weightKiB": 3135,
+      "requests": 67,
+      "failed": 33,
+      "page": {
+       "url": "https://www.imdb.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 3371,
+       "images": 29,
+       "imagePixelsM": 16.48,
+       "videos": [],
+       "iframes": 1,
+       "title": "IMDb: Ratings, Reviews, and Where to Watch the Best Movies &"
+      },
+      "mainHeapMiB": 29.5,
+      "renderers": 1,
+      "rendererMiB": 114,
+      "rendererSwapMiB": 1.5,
+      "errors": [],
+      "firstSampleMiB": 135.6
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.281,
+      "weightKiB": 3101,
+      "requests": 65,
+      "failed": 32,
+      "page": {
+       "url": "https://www.imdb.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 3370,
+       "images": 29,
+       "imagePixelsM": 16.48,
+       "videos": [],
+       "iframes": 1,
+       "title": "IMDb: Ratings, Reviews, and Where to Watch the Best Movies &"
+      },
+      "mainHeapMiB": 29.7,
+      "renderers": 1,
+      "rendererMiB": 140.6,
+      "rendererSwapMiB": 1.5,
+      "errors": [],
+      "firstSampleMiB": 140.3
+     }
+    },
+    {
+     "url": "https://www.twitch.tv/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.659,
+      "weightKiB": 4112,
+      "requests": 317,
+      "failed": 4,
+      "page": {
+       "url": "https://www.twitch.tv/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1626,
+       "images": 36,
+       "imagePixelsM": 2.23,
+       "videos": [
+        0
+       ],
+       "iframes": 1,
+       "title": "Twitch"
+      },
+      "mainHeapMiB": 37,
+      "renderers": 1,
+      "rendererMiB": 103.6,
+      "rendererSwapMiB": 1.5,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 176.4
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.686,
+      "weightKiB": 4161,
+      "requests": 318,
+      "failed": 4,
+      "page": {
+       "url": "https://www.twitch.tv/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1648,
+       "images": 37,
+       "imagePixelsM": 2.23,
+       "videos": [
+        0
+       ],
+       "iframes": 1,
+       "title": "Twitch"
+      },
+      "mainHeapMiB": 37.2,
+      "renderers": 1,
+      "rendererMiB": 104.8,
+      "rendererSwapMiB": 1.5,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 179.4
+     }
+    },
+    {
+     "url": "https://app.diagrams.net/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.495,
+      "weightKiB": 7557,
+      "requests": 66,
+      "failed": 0,
+      "page": {
+       "url": "https://app.diagrams.net/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 3743,
+       "images": 10,
+       "imagePixelsM": 0.01,
+       "videos": [],
+       "iframes": 0,
+       "title": "Untitled Diagram - draw.io"
+      },
+      "mainHeapMiB": 37.6,
+      "renderers": 1,
+      "rendererMiB": 122,
+      "rendererSwapMiB": 1.5,
+      "errors": [],
+      "firstSampleMiB": 188.6
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.388,
+      "weightKiB": 7554,
+      "requests": 66,
+      "failed": 0,
+      "page": {
+       "url": "https://app.diagrams.net/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 3743,
+       "images": 10,
+       "imagePixelsM": 0.01,
+       "videos": [],
+       "iframes": 0,
+       "title": "Untitled Diagram - draw.io"
+      },
+      "mainHeapMiB": 37.6,
+      "renderers": 1,
+      "rendererMiB": 122.3,
+      "rendererSwapMiB": 1.5,
+      "errors": [],
+      "firstSampleMiB": 187.2
+     }
+    },
+    {
+     "url": "https://excalidraw.com/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.231,
+      "weightKiB": 866,
+      "requests": 34,
+      "failed": 2,
+      "page": {
+       "url": "https://excalidraw.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 338,
+       "images": 0,
+       "imagePixelsM": 0,
+       "videos": [],
+       "iframes": 0,
+       "title": "Excalidraw Whiteboard"
+      },
+      "mainHeapMiB": 4.9,
+      "renderers": 1,
+      "rendererMiB": 47.3,
+      "rendererSwapMiB": 1.5,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 37.2
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.221,
+      "weightKiB": 866,
+      "requests": 34,
+      "failed": 2,
+      "page": {
+       "url": "https://excalidraw.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 338,
+       "images": 0,
+       "imagePixelsM": 0,
+       "videos": [],
+       "iframes": 0,
+       "title": "Excalidraw Whiteboard"
+      },
+      "mainHeapMiB": 5,
+      "renderers": 1,
+      "rendererMiB": 47.2,
+      "rendererSwapMiB": 1.6,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 37.8
+     }
+    },
+    {
+     "url": "https://vscode.dev/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.907,
+      "weightKiB": 9293,
+      "requests": 123,
+      "failed": 2196,
+      "page": {
+       "url": "https://vscode.dev/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 889,
+       "images": 2,
+       "imagePixelsM": 0.07,
+       "videos": [],
+       "iframes": 1,
+       "title": "Welcome - Workspace - Visual Studio Code"
+      },
+      "mainHeapMiB": 55.8,
+      "renderers": 3,
+      "rendererMiB": 260.7,
+      "rendererSwapMiB": 3.6,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 327.7
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.896,
+      "weightKiB": 9354,
+      "requests": 160,
+      "failed": 2197,
+      "page": {
+       "url": "https://vscode.dev/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 887,
+       "images": 2,
+       "imagePixelsM": 0.07,
+       "videos": [],
+       "iframes": 1,
+       "title": "Welcome - Workspace - Visual Studio Code"
+      },
+      "mainHeapMiB": 56.4,
+      "renderers": 3,
+      "rendererMiB": 260.9,
+      "rendererSwapMiB": 3.7,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 328.9
+     }
+    },
+    {
+     "url": "https://www.google.com/maps",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.285,
+      "weightKiB": 287,
+      "requests": 18,
+      "failed": 1,
+      "page": {
+       "url": "https://consent.google.com/m",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1739,
+       "images": 1,
+       "imagePixelsM": 0.01,
+       "videos": [],
+       "iframes": 0,
+       "title": "Antes de ir a Google Maps"
+      },
+      "mainHeapMiB": 4.2,
+      "renderers": 0,
+      "rendererMiB": 0,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 0
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.282,
+      "weightKiB": 287,
+      "requests": 18,
+      "failed": 1,
+      "page": {
+       "url": "https://consent.google.com/m",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1739,
+       "images": 1,
+       "imagePixelsM": 0.01,
+       "videos": [],
+       "iframes": 0,
+       "title": "Antes de ir a Google Maps"
+      },
+      "mainHeapMiB": 4.3,
+      "renderers": 0,
+      "rendererMiB": 0,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 0
+     }
+    },
+    {
+     "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.189,
+      "weightKiB": 407,
+      "requests": 68,
+      "failed": 1,
+      "page": {
+       "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1615,
+       "images": 0,
+       "imagePixelsM": 0,
+       "videos": [],
+       "iframes": 0,
+       "title": "JavaScript | MDN"
+      },
+      "mainHeapMiB": 2.2,
+      "renderers": 1,
+      "rendererMiB": 29.1,
+      "rendererSwapMiB": 1.5,
+      "errors": [],
+      "firstSampleMiB": 32.3
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.169,
+      "weightKiB": 407,
+      "requests": 68,
+      "failed": 1,
+      "page": {
+       "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1615,
+       "images": 0,
+       "imagePixelsM": 0,
+       "videos": [],
+       "iframes": 0,
+       "title": "JavaScript | MDN"
+      },
+      "mainHeapMiB": 2.2,
+      "renderers": 1,
+      "rendererMiB": 27.7,
+      "rendererSwapMiB": 1.6,
+      "errors": [],
+      "firstSampleMiB": 32
+     }
+    },
+    {
+     "url": "https://stackoverflow.com/questions",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.203,
+      "weightKiB": 1690,
+      "requests": 75,
+      "failed": 8,
+      "page": {
+       "url": "https://stackoverflow.com/questions",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 3287,
+       "images": 18,
+       "imagePixelsM": 0.03,
+       "videos": [],
+       "iframes": 1,
+       "title": "Newest Questions - Stack Overflow"
+      },
+      "mainHeapMiB": 11.7,
+      "renderers": 1,
+      "rendererMiB": 54,
+      "rendererSwapMiB": 1.5,
+      "errors": [],
+      "firstSampleMiB": 72.4
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.185,
+      "weightKiB": 1633,
+      "requests": 74,
+      "failed": 8,
+      "page": {
+       "url": "https://stackoverflow.com/questions",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 3287,
+       "images": 18,
+       "imagePixelsM": 0.03,
+       "videos": [],
+       "iframes": 1,
+       "title": "Newest Questions - Stack Overflow"
+      },
+      "mainHeapMiB": 11.7,
+      "renderers": 1,
+      "rendererMiB": 54.9,
+      "rendererSwapMiB": 1.5,
+      "errors": [],
+      "firstSampleMiB": 83.6
+     }
+    },
+    {
+     "url": "https://www.amazon.com/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.13,
+      "weightKiB": 3306,
+      "requests": 147,
+      "failed": 27,
+      "page": {
+       "url": "https://www.amazon.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 2733,
+       "images": 78,
+       "imagePixelsM": 5.83,
+       "videos": [
+        0,
+        0
+       ],
+       "iframes": 1,
+       "title": "Amazon.com. Spend less. Smile more."
+      },
+      "mainHeapMiB": 12.5,
+      "renderers": 1,
+      "rendererMiB": 88.2,
+      "rendererSwapMiB": 1.4,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 129.4
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.132,
+      "weightKiB": 3290,
+      "requests": 143,
+      "failed": 28,
+      "page": {
+       "url": "https://www.amazon.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 2637,
+       "images": 74,
+       "imagePixelsM": 5.6,
+       "videos": [
+        0,
+        0
+       ],
+       "iframes": 1,
+       "title": "Amazon.com. Spend less. Smile more."
+      },
+      "mainHeapMiB": 12.3,
+      "renderers": 1,
+      "rendererMiB": 222.7,
+      "rendererSwapMiB": 1.5,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 219.6
+     }
+    },
+    {
+     "url": "https://edition.cnn.com/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 1.118,
+      "weightKiB": 8102,
+      "requests": 96,
+      "failed": 10,
+      "page": {
+       "url": "https://edition.cnn.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 4929,
+       "images": 107,
+       "imagePixelsM": 6.71,
+       "videos": [
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "iframes": 7,
+       "title": "Breaking News, Latest News and Videos | CNN"
+      },
+      "mainHeapMiB": 26,
+      "renderers": 3,
+      "rendererMiB": 177.2,
+      "rendererSwapMiB": 3.5,
+      "errors": [],
+      "firstSampleMiB": 225.3
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 1.094,
+      "weightKiB": 8102,
+      "requests": 96,
+      "failed": 9,
+      "page": {
+       "url": "https://edition.cnn.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 4929,
+       "images": 107,
+       "imagePixelsM": 6.71,
+       "videos": [
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "iframes": 7,
+       "title": "Breaking News, Latest News and Videos | CNN"
+      },
+      "mainHeapMiB": 26.1,
+      "renderers": 3,
+      "rendererMiB": 184.2,
+      "rendererSwapMiB": 3.7,
+      "errors": [],
+      "firstSampleMiB": 226.2
+     }
+    },
+    {
+     "url": "https://www.theverge.com/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 1.656,
+      "weightKiB": 2494,
+      "requests": 179,
+      "failed": 11,
+      "page": {
+       "url": "https://www.theverge.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 5085,
+       "images": 161,
+       "imagePixelsM": 1.89,
+       "videos": [],
+       "iframes": 4,
+       "title": "The Verge"
+      },
+      "mainHeapMiB": 27.9,
+      "renderers": 1,
+      "rendererMiB": 99.2,
+      "rendererSwapMiB": 1.5,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 177.2
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 1.73,
+      "weightKiB": 2528,
+      "requests": 179,
+      "failed": 11,
+      "page": {
+       "url": "https://www.theverge.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 5089,
+       "images": 161,
+       "imagePixelsM": 1.89,
+       "videos": [],
+       "iframes": 4,
+       "title": "The Verge"
+      },
+      "mainHeapMiB": 27.6,
+      "renderers": 1,
+      "rendererMiB": 97.5,
+      "rendererSwapMiB": 1.5,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 159.7
+     }
+    },
+    {
+     "url": "https://www.nytimes.com/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 1.148,
+      "weightKiB": 4426,
+      "requests": 409,
+      "failed": 25,
+      "page": {
+       "url": "https://www.nytimes.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 7922,
+       "images": 132,
+       "imagePixelsM": 3.84,
+       "videos": [],
+       "iframes": 3,
+       "title": "The New York Times - Breaking News, US News, World News and "
+      },
+      "mainHeapMiB": 66.1,
+      "renderers": 2,
+      "rendererMiB": 184.6,
+      "rendererSwapMiB": 2.6,
+      "errors": [],
+      "firstSampleMiB": 285.3
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.999,
+      "weightKiB": 4450,
+      "requests": 412,
+      "failed": 26,
+      "page": {
+       "url": "https://www.nytimes.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 7923,
+       "images": 132,
+       "imagePixelsM": 3.84,
+       "videos": [],
+       "iframes": 3,
+       "title": "The New York Times - Breaking News, US News, World News and "
+      },
+      "mainHeapMiB": 65.4,
+      "renderers": 2,
+      "rendererMiB": 190.9,
+      "rendererSwapMiB": 2.7,
+      "errors": [],
+      "firstSampleMiB": 295.6
+     }
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/United_States",
+     "a": {
+      "cond": "lite",
+      "loadSec": 0.541,
+      "weightKiB": 1034,
+      "requests": 63,
+      "failed": 1,
+      "page": {
+       "url": "https://en.wikipedia.org/wiki/United_States",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 21948,
+       "images": 85,
+       "imagePixelsM": 0.35,
+       "videos": [
+        0
+       ],
+       "iframes": 0,
+       "title": "United States - Wikipedia"
+      },
+      "mainHeapMiB": 6.3,
+      "renderers": 1,
+      "rendererMiB": 108.6,
+      "rendererSwapMiB": 1.3,
+      "errors": [],
+      "firstSampleMiB": 137.4
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 0.507,
+      "weightKiB": 1034,
+      "requests": 63,
+      "failed": 1,
+      "page": {
+       "url": "https://en.wikipedia.org/wiki/United_States",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 21948,
+       "images": 85,
+       "imagePixelsM": 0.35,
+       "videos": [
+        0
+       ],
+       "iframes": 0,
+       "title": "United States - Wikipedia"
+      },
+      "mainHeapMiB": 6.3,
+      "renderers": 1,
+      "rendererMiB": 101.6,
+      "rendererSwapMiB": 1.3,
+      "errors": [],
+      "firstSampleMiB": 124.1
+     }
+    },
+    {
+     "url": "https://github.com/torvalds/linux",
+     "a": {
+      "cond": "lite",
+      "loadSec": 1.183,
+      "weightKiB": 1964,
+      "requests": 127,
+      "failed": 4,
+      "page": {
+       "url": "https://github.com/torvalds/linux",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 2288,
+       "images": 24,
+       "imagePixelsM": 1.9,
+       "videos": [],
+       "iframes": 0,
+       "title": "GitHub - torvalds/linux: Linux kernel source tree · GitHub"
+      },
+      "mainHeapMiB": 14.4,
+      "renderers": 1,
+      "rendererMiB": 60.2,
+      "rendererSwapMiB": 1.3,
+      "errors": [],
+      "firstSampleMiB": 80.1
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 1.199,
+      "weightKiB": 1964,
+      "requests": 127,
+      "failed": 4,
+      "page": {
+       "url": "https://github.com/torvalds/linux",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 2288,
+       "images": 24,
+       "imagePixelsM": 1.9,
+       "videos": [],
+       "iframes": 0,
+       "title": "GitHub - torvalds/linux: Linux kernel source tree · GitHub"
+      },
+      "mainHeapMiB": 14.4,
+      "renderers": 1,
+      "rendererMiB": 63.3,
+      "rendererSwapMiB": 1.4,
+      "errors": [],
+      "firstSampleMiB": 87.5
+     }
+    },
+    {
+     "url": "https://www.youtube.com/",
+     "a": {
+      "cond": "lite",
+      "loadSec": 1.254,
+      "weightKiB": 468,
+      "requests": 43,
+      "failed": 1,
+      "page": {
+       "url": "https://www.youtube.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 2732,
+       "images": 7,
+       "imagePixelsM": 0,
+       "videos": [
+        0
+       ],
+       "iframes": 2,
+       "title": "YouTube"
+      },
+      "mainHeapMiB": 38.6,
+      "renderers": 2,
+      "rendererMiB": 133.5,
+      "rendererSwapMiB": 2.4,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 180.9
+     },
+     "b": {
+      "cond": "base",
+      "loadSec": 1.207,
+      "weightKiB": 468,
+      "requests": 43,
+      "failed": 7,
+      "page": {
+       "url": "https://www.youtube.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 2732,
+       "images": 7,
+       "imagePixelsM": 0,
+       "videos": [
+        0
+       ],
+       "iframes": 2,
+       "title": "YouTube"
+      },
+      "mainHeapMiB": 38.5,
+      "renderers": 2,
+      "rendererMiB": 135.7,
+      "rendererSwapMiB": 2.4,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 187.9
+     }
+    }
+   ],
+   "environment": {
+    "kernel": "7.1.9-arch1-2",
+    "distro": "Arch Linux",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M",
+    "memTotalKiB": 31838660,
+    "gpus": "0x1002 0x1114 \n0x10de 0x2d19",
+    "swaps": [
+     "/dev/zram0                              partition\t15919100\t10344780\t100"
+    ],
+    "zramAlgorithm": "lzo-rle lzo lz4 lz4hc [zstd] deflate 842",
+    "zswap": "N",
+    "mglru": "0x0007",
+    "governor": "performance",
+    "powerOnline": "1",
+    "cpuMax": "150000 100000",
+    "commit": "c5d252f",
+    "node": "v26.8.0"
+   },
+   "browserVersion": "Chrome/158.0.8127.89",
+   "finished": "2026-11-29T13:44:53.984Z"
+  }
+ },
+ "decompositions": {
+  "discord:motion": {
+   "condA": "base",
+   "condB": "motion",
+   "signalsA": [],
+   "signalsB": [
+    "motion"
+   ],
+   "settleSec": 25,
+   "secondSampleAfterSec": 10,
+   "low": {
+    "deviceMemory": 2,
+    "cores": 2
+   },
+   "started": "2026-11-29T13:25:58.214Z",
+   "sites": [
+    {
+     "url": "https://discord.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.827,
+      "weightKiB": 16126,
+      "requests": 122,
+      "failed": 8,
+      "page": {
+       "url": "https://discord.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1213,
+       "images": 171,
+       "imagePixelsM": 3.91,
+       "videos": [
+        0,
+        720,
+        0,
+        0,
+        0,
+        720
+       ],
+       "iframes": 1,
+       "title": "Discord - Group Chat That’s All Fun & Games"
+      },
+      "mainHeapMiB": 22.8,
+      "renderers": 1,
+      "rendererMiB": 286.2,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 274
+     },
+     "b": {
+      "cond": "motion",
+      "loadSec": 0.814,
+      "weightKiB": 10355,
+      "requests": 122,
+      "failed": 8,
+      "page": {
+       "url": "https://discord.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1213,
+       "images": 171,
+       "imagePixelsM": 7.82,
+       "videos": [
+        0,
+        720,
+        0,
+        0,
+        0,
+        720
+       ],
+       "iframes": 1,
+       "title": "Discord - Group Chat That’s All Fun & Games"
+      },
+      "mainHeapMiB": 17.1,
+      "renderers": 1,
+      "rendererMiB": 123.6,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 151.2
+     }
+    },
+    {
+     "url": "https://discord.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.577,
+      "weightKiB": 58,
+      "requests": 119,
+      "failed": 8,
+      "page": {
+       "url": "https://discord.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1211,
+       "images": 171,
+       "imagePixelsM": 3.91,
+       "videos": [
+        0,
+        720,
+        0,
+        0,
+        0,
+        720
+       ],
+       "iframes": 0,
+       "title": "Discord - Group Chat That’s All Fun & Games"
+      },
+      "mainHeapMiB": 19.8,
+      "renderers": 1,
+      "rendererMiB": 279,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 279
+     },
+     "b": {
+      "cond": "motion",
+      "loadSec": 0.593,
+      "weightKiB": 5932,
+      "requests": 123,
+      "failed": 8,
+      "page": {
+       "url": "https://discord.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1211,
+       "images": 171,
+       "imagePixelsM": 7.82,
+       "videos": [
+        0,
+        720,
+        0,
+        0,
+        0,
+        720
+       ],
+       "iframes": 0,
+       "title": "Discord - Group Chat That’s All Fun & Games"
+      },
+      "mainHeapMiB": 15.9,
+      "renderers": 1,
+      "rendererMiB": 143.3,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 160.7
+     }
+    }
+   ],
+   "environment": {
+    "kernel": "7.1.9-arch1-2",
+    "distro": "Arch Linux",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M",
+    "memTotalKiB": 31838660,
+    "gpus": "0x1002 0x1114 \n0x10de 0x2d19",
+    "swaps": [
+     "/dev/zram0                              partition\t15919100\t11300264\t100"
+    ],
+    "zramAlgorithm": "lzo-rle lzo lz4 lz4hc [zstd] deflate 842",
+    "zswap": "N",
+    "mglru": "0x0007",
+    "governor": "performance",
+    "powerOnline": "1",
+    "cpuMax": "150000 100000",
+    "commit": "c5d252f",
+    "node": "v26.8.0"
+   },
+   "browserVersion": "Chrome/158.0.8127.89",
+   "finished": "2026-11-29T13:27:24.402Z"
+  },
+  "discord:savedata,dm,hwc": {
+   "condA": "base",
+   "condB": "savedata,dm,hwc",
+   "signalsA": [],
+   "signalsB": [
+    "savedata",
+    "dm",
+    "hwc"
+   ],
+   "settleSec": 25,
+   "secondSampleAfterSec": 10,
+   "low": {
+    "deviceMemory": 2,
+    "cores": 2
+   },
+   "started": "2026-11-29T13:27:24.434Z",
+   "sites": [
+    {
+     "url": "https://discord.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.884,
+      "weightKiB": 16130,
+      "requests": 122,
+      "failed": 8,
+      "page": {
+       "url": "https://discord.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1213,
+       "images": 171,
+       "imagePixelsM": 3.91,
+       "videos": [
+        0,
+        720,
+        0,
+        0,
+        0,
+        720
+       ],
+       "iframes": 1,
+       "title": "Discord - Group Chat That’s All Fun & Games"
+      },
+      "mainHeapMiB": 25.4,
+      "renderers": 1,
+      "rendererMiB": 294.1,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 289
+     },
+     "b": {
+      "cond": "savedata,dm,hwc",
+      "loadSec": 0.806,
+      "weightKiB": 12924,
+      "requests": 119,
+      "failed": 8,
+      "page": {
+       "url": "https://discord.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1213,
+       "images": 171,
+       "imagePixelsM": 3.91,
+       "videos": [
+        0,
+        720,
+        0,
+        0,
+        0,
+        720
+       ],
+       "iframes": 1,
+       "title": "Discord - Group Chat That’s All Fun & Games"
+      },
+      "mainHeapMiB": 28.4,
+      "renderers": 1,
+      "rendererMiB": 285.5,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 283.1
+     }
+    },
+    {
+     "url": "https://discord.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.617,
+      "weightKiB": 56,
+      "requests": 119,
+      "failed": 8,
+      "page": {
+       "url": "https://discord.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1211,
+       "images": 171,
+       "imagePixelsM": 3.91,
+       "videos": [
+        0,
+        720,
+        0,
+        0,
+        0,
+        720
+       ],
+       "iframes": 0,
+       "title": "Discord - Group Chat That’s All Fun & Games"
+      },
+      "mainHeapMiB": 20.2,
+      "renderers": 1,
+      "rendererMiB": 281.2,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 276.6
+     },
+     "b": {
+      "cond": "savedata,dm,hwc",
+      "loadSec": 0.594,
+      "weightKiB": 3261,
+      "requests": 119,
+      "failed": 9,
+      "page": {
+       "url": "https://discord.com/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1211,
+       "images": 171,
+       "imagePixelsM": 3.91,
+       "videos": [
+        0,
+        720,
+        0,
+        0,
+        0,
+        720
+       ],
+       "iframes": 0,
+       "title": "Discord - Group Chat That’s All Fun & Games"
+      },
+      "mainHeapMiB": 24.2,
+      "renderers": 1,
+      "rendererMiB": 283.8,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 281.1
+     }
+    }
+   ],
+   "environment": {
+    "kernel": "7.1.9-arch1-2",
+    "distro": "Arch Linux",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M",
+    "memTotalKiB": 31838660,
+    "gpus": "0x1002 0x1114 \n0x10de 0x2d19",
+    "swaps": [
+     "/dev/zram0                              partition\t15919100\t11069120\t100"
+    ],
+    "zramAlgorithm": "lzo-rle lzo lz4 lz4hc [zstd] deflate 842",
+    "zswap": "N",
+    "mglru": "0x0007",
+    "governor": "performance",
+    "powerOnline": "1",
+    "cpuMax": "150000 100000",
+    "commit": "c5d252f",
+    "node": "v26.8.0"
+   },
+   "browserVersion": "Chrome/158.0.8127.89",
+   "finished": "2026-11-29T13:28:50.638Z"
+  },
+  "figma:motion": {
+   "condA": "base",
+   "condB": "motion",
+   "signalsA": [],
+   "signalsB": [
+    "motion"
+   ],
+   "settleSec": 25,
+   "secondSampleAfterSec": 10,
+   "low": {
+    "deviceMemory": 2,
+    "cores": 2
+   },
+   "started": "2026-11-29T13:21:59.497Z",
+   "sites": [
+    {
+     "url": "https://www.figma.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 1.038,
+      "weightKiB": 24551,
+      "requests": 288,
+      "failed": 60,
+      "page": {
+       "url": "https://www.figma.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1710,
+       "images": 140,
+       "imagePixelsM": 3.34,
+       "videos": [],
+       "iframes": 0,
+       "title": "Figma: The collaborative canvas for design, code, and AI"
+      },
+      "mainHeapMiB": 23.3,
+      "renderers": 2,
+      "rendererMiB": 382,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 493.8
+     },
+     "b": {
+      "cond": "motion",
+      "loadSec": 1.073,
+      "weightKiB": 15232,
+      "requests": 280,
+      "failed": 46,
+      "page": {
+       "url": "https://www.figma.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1688,
+       "images": 140,
+       "imagePixelsM": 3.34,
+       "videos": [],
+       "iframes": 0,
+       "title": "Figma: The collaborative canvas for design, code, and AI"
+      },
+      "mainHeapMiB": 22.6,
+      "renderers": 2,
+      "rendererMiB": 266.3,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 372.9
+     }
+    },
+    {
+     "url": "https://www.figma.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.772,
+      "weightKiB": 21026,
+      "requests": 283,
+      "failed": 59,
+      "page": {
+       "url": "https://www.figma.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1709,
+       "images": 140,
+       "imagePixelsM": 3.34,
+       "videos": [],
+       "iframes": 0,
+       "title": "Figma: The collaborative canvas for design, code, and AI"
+      },
+      "mainHeapMiB": 23.3,
+      "renderers": 2,
+      "rendererMiB": 341.2,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 420.9
+     },
+     "b": {
+      "cond": "motion",
+      "loadSec": 0.783,
+      "weightKiB": 11766,
+      "requests": 276,
+      "failed": 45,
+      "page": {
+       "url": "https://www.figma.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 1687,
+       "images": 140,
+       "imagePixelsM": 3.34,
+       "videos": [],
+       "iframes": 0,
+       "title": "Figma: The collaborative canvas for design, code, and AI"
+      },
+      "mainHeapMiB": 22.5,
+      "renderers": 2,
+      "rendererMiB": 271.1,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 390.4
+     }
+    }
+   ],
+   "environment": {
+    "kernel": "7.1.9-arch1-2",
+    "distro": "Arch Linux",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M",
+    "memTotalKiB": 31838660,
+    "gpus": "0x1002 0x1114 \n0x10de 0x2d19",
+    "swaps": [
+     "/dev/zram0                              partition\t15919100\t10346788\t100"
+    ],
+    "zramAlgorithm": "lzo-rle lzo lz4 lz4hc [zstd] deflate 842",
+    "zswap": "N",
+    "mglru": "0x0007",
+    "governor": "performance",
+    "powerOnline": "1",
+    "cpuMax": "150000 100000",
+    "commit": "c5d252f",
+    "node": "v26.8.0"
+   },
+   "browserVersion": "Chrome/158.0.8127.89",
+   "finished": "2026-11-29T13:23:27.533Z"
+  },
+  "figma:savedata": {
+   "condA": "base",
+   "condB": "savedata",
+   "signalsA": [],
+   "signalsB": [
+    "savedata"
+   ],
+   "settleSec": 25,
+   "secondSampleAfterSec": 10,
+   "low": {
+    "deviceMemory": 2,
+    "cores": 2
+   },
+   "started": "2026-11-29T13:23:27.564Z",
+   "sites": [
+    {
+     "url": "https://www.figma.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.427,
+      "weightKiB": 24492,
+      "requests": 287,
+      "failed": 60,
+      "page": {
+       "url": "https://www.figma.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1707,
+       "images": 140,
+       "imagePixelsM": 3.34,
+       "videos": [],
+       "iframes": 0,
+       "title": "Figma: The collaborative canvas for design, code, and AI"
+      },
+      "mainHeapMiB": 22.5,
+      "renderers": 2,
+      "rendererMiB": 349.4,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 463.1
+     },
+     "b": {
+      "cond": "savedata",
+      "loadSec": 0.402,
+      "weightKiB": 24496,
+      "requests": 287,
+      "failed": 60,
+      "page": {
+       "url": "https://www.figma.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": true,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1707,
+       "images": 140,
+       "imagePixelsM": 3.34,
+       "videos": [],
+       "iframes": 0,
+       "title": "Figma: The collaborative canvas for design, code, and AI"
+      },
+      "mainHeapMiB": 23.1,
+      "renderers": 2,
+      "rendererMiB": 354.8,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 462.2
+     }
+    },
+    {
+     "url": "https://www.figma.com/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.321,
+      "weightKiB": 21029,
+      "requests": 285,
+      "failed": 59,
+      "page": {
+       "url": "https://www.figma.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1709,
+       "images": 140,
+       "imagePixelsM": 3.34,
+       "videos": [],
+       "iframes": 0,
+       "title": "Figma: The collaborative canvas for design, code, and AI"
+      },
+      "mainHeapMiB": 23.4,
+      "renderers": 2,
+      "rendererMiB": 431.8,
+      "rendererSwapMiB": 14.7,
+      "errors": [],
+      "firstSampleMiB": 483.1
+     },
+     "b": {
+      "cond": "savedata",
+      "loadSec": 0.296,
+      "weightKiB": 21028,
+      "requests": 283,
+      "failed": 59,
+      "page": {
+       "url": "https://www.figma.com/",
+       "dm": 32,
+       "hc": 16,
+       "sd": true,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 1709,
+       "images": 140,
+       "imagePixelsM": 3.34,
+       "videos": [],
+       "iframes": 0,
+       "title": "Figma: The collaborative canvas for design, code, and AI"
+      },
+      "mainHeapMiB": 23.2,
+      "renderers": 2,
+      "rendererMiB": 357.1,
+      "rendererSwapMiB": 14.8,
+      "errors": [],
+      "firstSampleMiB": 458.3
+     }
+    }
+   ],
+   "environment": {
+    "kernel": "7.1.9-arch1-2",
+    "distro": "Arch Linux",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M",
+    "memTotalKiB": 31838660,
+    "gpus": "0x1002 0x1114 \n0x10de 0x2d19",
+    "swaps": [
+     "/dev/zram0                              partition\t15919100\t10371248\t100"
+    ],
+    "zramAlgorithm": "lzo-rle lzo lz4 lz4hc [zstd] deflate 842",
+    "zswap": "N",
+    "mglru": "0x0007",
+    "governor": "performance",
+    "powerOnline": "1",
+    "cpuMax": "150000 100000",
+    "commit": "c5d252f",
+    "node": "v26.8.0"
+   },
+   "browserVersion": "Chrome/158.0.8127.89",
+   "finished": "2026-11-29T13:24:54.488Z"
+  },
+  "reddit:motion": {
+   "condA": "base",
+   "condB": "motion",
+   "signalsA": [],
+   "signalsB": [
+    "motion"
+   ],
+   "settleSec": 25,
+   "secondSampleAfterSec": 10,
+   "low": {
+    "deviceMemory": 2,
+    "cores": 2
+   },
+   "started": "2026-11-29T13:46:46.017Z",
+   "sites": [
+    {
+     "url": "https://www.reddit.com/r/programming/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.53,
+      "weightKiB": 632,
+      "requests": 19,
+      "failed": 0,
+      "page": {
+       "url": "https://www.reddit.com/r/programming/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 44,
+       "images": 1,
+       "imagePixelsM": 0.03,
+       "videos": [],
+       "iframes": 3,
+       "title": "Reddit - Prove your humanity"
+      },
+      "mainHeapMiB": 4.2,
+      "renderers": 2,
+      "rendererMiB": 58.5,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 126.3
+     },
+     "b": {
+      "cond": "motion",
+      "loadSec": 0.508,
+      "weightKiB": 632,
+      "requests": 19,
+      "failed": 0,
+      "page": {
+       "url": "https://www.reddit.com/r/programming/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 44,
+       "images": 1,
+       "imagePixelsM": 0.03,
+       "videos": [],
+       "iframes": 3,
+       "title": "Reddit - Prove your humanity"
+      },
+      "mainHeapMiB": 4.2,
+      "renderers": 2,
+      "rendererMiB": 58.8,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 126.9
+     }
+    },
+    {
+     "url": "https://www.reddit.com/r/programming/",
+     "a": {
+      "cond": "base",
+      "loadSec": 1.424,
+      "weightKiB": 2030,
+      "requests": 91,
+      "failed": 12,
+      "page": {
+       "url": "https://www.reddit.com/r/programming/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 3346,
+       "images": 52,
+       "imagePixelsM": 4.55,
+       "videos": [],
+       "iframes": 3,
+       "title": "programming"
+      },
+      "mainHeapMiB": 16,
+      "renderers": 3,
+      "rendererMiB": 126.8,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 203.9
+     },
+     "b": {
+      "cond": "motion",
+      "loadSec": 1.373,
+      "weightKiB": 2118,
+      "requests": 89,
+      "failed": 12,
+      "page": {
+       "url": "https://www.reddit.com/r/programming/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": true,
+       "nodes": 3223,
+       "images": 54,
+       "imagePixelsM": 4.61,
+       "videos": [],
+       "iframes": 3,
+       "title": "programming"
+      },
+      "mainHeapMiB": 16.6,
+      "renderers": 3,
+      "rendererMiB": 130.7,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 208.6
+     }
+    }
+   ],
+   "environment": {
+    "kernel": "7.1.9-arch1-2",
+    "distro": "Arch Linux",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M",
+    "memTotalKiB": 31838660,
+    "gpus": "0x1002 0x1114 \n0x10de 0x2d19",
+    "swaps": [
+     "/dev/zram0                              partition\t15919100\t10281016\t100"
+    ],
+    "zramAlgorithm": "lzo-rle lzo lz4 lz4hc [zstd] deflate 842",
+    "zswap": "N",
+    "mglru": "0x0007",
+    "governor": "performance",
+    "powerOnline": "1",
+    "cpuMax": "150000 100000",
+    "commit": "c5d252f",
+    "node": "v26.8.0"
+   },
+   "browserVersion": "Chrome/158.0.8127.89",
+   "finished": "2026-11-29T13:48:29.528Z"
+  },
+  "reddit:savedata,dm,hwc": {
+   "condA": "base",
+   "condB": "savedata,dm,hwc",
+   "signalsA": [],
+   "signalsB": [
+    "savedata",
+    "dm",
+    "hwc"
+   ],
+   "settleSec": 25,
+   "secondSampleAfterSec": 10,
+   "low": {
+    "deviceMemory": 2,
+    "cores": 2
+   },
+   "started": "2026-11-29T13:46:46.016Z",
+   "sites": [
+    {
+     "url": "https://www.reddit.com/r/programming/",
+     "a": {
+      "cond": "base",
+      "loadSec": 0.515,
+      "weightKiB": 632,
+      "requests": 19,
+      "failed": 0,
+      "page": {
+       "url": "https://www.reddit.com/r/programming/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 44,
+       "images": 1,
+       "imagePixelsM": 0.03,
+       "videos": [],
+       "iframes": 3,
+       "title": "Reddit - Prove your humanity"
+      },
+      "mainHeapMiB": 4.3,
+      "renderers": 2,
+      "rendererMiB": 58.6,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 126.1
+     },
+     "b": {
+      "cond": "savedata,dm,hwc",
+      "loadSec": 1.501,
+      "weightKiB": 2437,
+      "requests": 92,
+      "failed": 12,
+      "page": {
+       "url": "https://www.reddit.com/r/programming/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 3239,
+       "images": 54,
+       "imagePixelsM": 4.49,
+       "videos": [],
+       "iframes": 3,
+       "title": "programming"
+      },
+      "mainHeapMiB": 16.5,
+      "renderers": 3,
+      "rendererMiB": 127.7,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 202.7
+     }
+    },
+    {
+     "url": "https://www.reddit.com/r/programming/",
+     "a": {
+      "cond": "base",
+      "loadSec": 1.604,
+      "weightKiB": 2032,
+      "requests": 93,
+      "failed": 12,
+      "page": {
+       "url": "https://www.reddit.com/r/programming/",
+       "dm": 32,
+       "hc": 16,
+       "sd": false,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 3243,
+       "images": 54,
+       "imagePixelsM": 3.76,
+       "videos": [],
+       "iframes": 3,
+       "title": "programming"
+      },
+      "mainHeapMiB": 16.4,
+      "renderers": 3,
+      "rendererMiB": 129,
+      "rendererSwapMiB": 0,
+      "errors": [
+       "service_worker: Network.enable: timeout"
+      ],
+      "firstSampleMiB": 206.7
+     },
+     "b": {
+      "cond": "savedata,dm,hwc",
+      "loadSec": 1.453,
+      "weightKiB": 430,
+      "requests": 86,
+      "failed": 12,
+      "page": {
+       "url": "https://www.reddit.com/r/programming/",
+       "dm": 2,
+       "hc": 2,
+       "sd": true,
+       "ect": "4g",
+       "rm": false,
+       "nodes": 3277,
+       "images": 55,
+       "imagePixelsM": 3.7,
+       "videos": [],
+       "iframes": 3,
+       "title": "programming"
+      },
+      "mainHeapMiB": 15.9,
+      "renderers": 3,
+      "rendererMiB": 127.6,
+      "rendererSwapMiB": 0,
+      "errors": [],
+      "firstSampleMiB": 204.3
+     }
+    }
+   ],
+   "environment": {
+    "kernel": "7.1.9-arch1-2",
+    "distro": "Arch Linux",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M",
+    "memTotalKiB": 31838660,
+    "gpus": "0x1002 0x1114 \n0x10de 0x2d19",
+    "swaps": [
+     "/dev/zram0                              partition\t15919100\t10281016\t100"
+    ],
+    "zramAlgorithm": "lzo-rle lzo lz4 lz4hc [zstd] deflate 842",
+    "zswap": "N",
+    "mglru": "0x0007",
+    "governor": "performance",
+    "powerOnline": "1",
+    "cpuMax": "150000 100000",
+    "commit": "c5d252f",
+    "node": "v26.8.0"
+   },
+   "browserVersion": "Chrome/158.0.8127.89",
+   "finished": "2026-11-29T13:48:43.503Z"
+  }
+ },
+ "coherence": {
+  "base": {
+   "cond": "base",
+   "js": {
+    "main": {
+     "hc": 16,
+     "dm": 32,
+     "sd": false,
+     "dmGetterSource": "function get deviceMemory() { [native code] }",
+     "dmOwnOnInstance": 0
+    },
+    "blobWorker": {
+     "hc": 16,
+     "dm": 32,
+     "sd": false
+    },
+    "worker": {
+     "hc": 16,
+     "dm": 32,
+     "sd": false
+    },
+    "iframe": {
+     "hc": 16,
+     "dm": 32,
+     "sd": false
+    }
+   },
+   "attachedTargetTypes": [
+    "service_worker",
+    "iframe",
+    "worker",
+    "worker"
+   ],
+   "requests": [
+    {
+     "host": "127.0.0.1",
+     "url": "/page",
+     "headers": {}
+    },
+    {
+     "host": "localhost",
+     "url": "/frame",
+     "headers": {}
+    },
+    {
+     "host": "127.0.0.1",
+     "url": "/worker.js",
+     "headers": {}
+    },
+    {
+     "host": "127.0.0.1",
+     "url": "/from-worker",
+     "headers": {}
+    },
+    {
+     "host": "localhost",
+     "url": "/frame-img.png",
+     "headers": {}
+    },
+    {
+     "host": "127.0.0.1",
+     "url": "/favicon.ico",
+     "headers": {}
+    }
+   ]
+  },
+  "lite": {
+   "cond": "lite",
+   "js": {
+    "main": {
+     "hc": 2,
+     "dm": 2,
+     "sd": true,
+     "dmGetterSource": "get() { return 2; }",
+     "dmOwnOnInstance": 0
+    },
+    "blobWorker": {
+     "hc": 16,
+     "dm": 32,
+     "sd": false
+    },
+    "worker": {
+     "hc": 16,
+     "dm": 32,
+     "sd": false
+    },
+    "iframe": {
+     "hc": 2,
+     "dm": 32,
+     "sd": true
+    }
+   },
+   "attachedTargetTypes": [
+    "service_worker",
+    "iframe",
+    "worker",
+    "worker"
+   ],
+   "requests": [
+    {
+     "host": "127.0.0.1",
+     "url": "/page",
+     "headers": {
+      "device-memory": "2",
+      "save-data": "on",
+      "sec-ch-device-memory": "2"
+     }
+    },
+    {
+     "host": "localhost",
+     "url": "/frame",
+     "headers": {
+      "device-memory": "2",
+      "save-data": "on",
+      "sec-ch-device-memory": "2"
+     }
+    },
+    {
+     "host": "127.0.0.1",
+     "url": "/worker.js",
+     "headers": {
+      "device-memory": "2",
+      "save-data": "on",
+      "sec-ch-device-memory": "2"
+     }
+    },
+    {
+     "host": "127.0.0.1",
+     "url": "/from-worker",
+     "headers": {
+      "save-data": "on",
+      "device-memory": "2",
+      "sec-ch-device-memory": "2"
+     }
+    },
+    {
+     "host": "localhost",
+     "url": "/frame-img.png",
+     "headers": {
+      "save-data": "on",
+      "device-memory": "2",
+      "sec-ch-device-memory": "2"
+     }
+    },
+    {
+     "host": "127.0.0.1",
+     "url": "/favicon.ico",
+     "headers": {
+      "save-data": "on",
+      "device-memory": "2",
+      "sec-ch-device-memory": "2"
+     }
+    }
+   ]
+  }
+ },
+ "reachability": {
+  "cdp-devicememory": {
+   "mode": "dmheader,dmjs",
+   "extraSwitches": "",
+   "js": {
+    "dm": 2,
+    "hc": 16,
+    "sd": false,
+    "ect": "4g",
+    "rtt": 100,
+    "dl": 1.45,
+    "cpuPerf": 4,
+    "rm": false,
+    "rd": false,
+    "rdParsed": false,
+    "dmDesc": "get() { return 2; }"
+   },
+   "requests": [
+    {
+     "url": "/page",
+     "headers": {
+      "device-memory": "2",
+      "save-data": "on",
+      "sec-ch-device-memory": "2"
+     }
+    },
+    {
+     "url": "/img.png",
+     "headers": {
+      "ect": "4g",
+      "device-memory": "2",
+      "sec-ch-device-memory": "2",
+      "sec-ch-prefers-reduced-motion": "no-preference",
+      "save-data": "on",
+      "rtt": "100",
+      "downlink": "1.45"
+     }
+    },
+    {
+     "url": "/xhr",
+     "headers": {
+      "ect": "4g",
+      "device-memory": "2",
+      "sec-ch-device-memory": "2",
+      "sec-ch-prefers-reduced-motion": "no-preference",
+      "save-data": "on",
+      "rtt": "100",
+      "downlink": "1.45"
+     }
+    },
+    {
+     "url": "/page2",
+     "headers": {
+      "device-memory": "2",
+      "sec-ch-device-memory": "2",
+      "rtt": "50",
+      "downlink": "1.7",
+      "ect": "4g",
+      "sec-ch-prefers-reduced-motion": "no-preference",
+      "save-data": "on"
+     }
+    },
+    {
+     "url": "/img.png",
+     "headers": {
+      "ect": "4g",
+      "device-memory": "2",
+      "sec-ch-device-memory": "2",
+      "sec-ch-prefers-reduced-motion": "no-preference",
+      "save-data": "on",
+      "rtt": "100",
+      "downlink": "1.45"
+     }
+    },
+    {
+     "url": "/xhr",
+     "headers": {
+      "ect": "4g",
+      "device-memory": "2",
+      "sec-ch-device-memory": "2",
+      "sec-ch-prefers-reduced-motion": "no-preference",
+      "save-data": "on",
+      "rtt": "100",
+      "downlink": "1.45"
+     }
+    }
+   ]
+  },
+  "cdp-per-tab": {
+   "mode": "savedataheader,datasaver,hwc,media,netstate,cpuperf",
+   "extraSwitches": "",
+   "js": {
+    "dm": 32,
+    "hc": 2,
+    "sd": true,
+    "ect": "3g",
+    "rtt": 300,
+    "dl": 1.55,
+    "cpuPerf": 1,
+    "rm": true,
+    "rd": false,
+    "rdParsed": false,
+    "dmDesc": "function get deviceMemory() { [native code] }"
+   },
+   "requests": [
+    {
+     "url": "/page",
+     "headers": {
+      "save-data": "on"
+     }
+    },
+    {
+     "url": "/img.png",
+     "headers": {
+      "ect": "3g",
+      "device-memory": "32",
+      "sec-ch-device-memory": "32",
+      "sec-ch-prefers-reduced-motion": "no-preference",
+      "save-data": "on",
+      "rtt": "300",
+      "downlink": "1.55"
+     }
+    },
+    {
+     "url": "/xhr",
+     "headers": {
+      "ect": "3g",
+      "device-memory": "32",
+      "sec-ch-device-memory": "32",
+      "sec-ch-prefers-reduced-motion": "no-preference",
+      "save-data": "on",
+      "rtt": "300",
+      "downlink": "1.55"
+     }
+    },
+    {
+     "url": "/page2",
+     "headers": {
+      "device-memory": "32",
+      "sec-ch-device-memory": "32",
+      "rtt": "50",
+      "downlink": "1.75",
+      "ect": "4g",
+      "sec-ch-prefers-reduced-motion": "reduce",
+      "save-data": "on"
+     }
+    },
+    {
+     "url": "/img.png",
+     "headers": {
+      "ect": "3g",
+      "device-memory": "32",
+      "sec-ch-device-memory": "32",
+      "sec-ch-prefers-reduced-motion": "no-preference",
+      "save-data": "on",
+      "rtt": "300",
+      "downlink": "1.55"
+     }
+    },
+    {
+     "url": "/xhr",
+     "headers": {
+      "ect": "3g",
+      "device-memory": "32",
+      "sec-ch-device-memory": "32",
+      "sec-ch-prefers-reduced-motion": "no-preference",
+      "save-data": "on",
+      "rtt": "300",
+      "downlink": "1.55"
+     }
+    }
+   ]
+  },
+  "none": {
+   "mode": "none",
+   "extraSwitches": "",
+   "js": {
+    "dm": 32,
+    "hc": 16,
+    "sd": false,
+    "ect": "4g",
+    "rtt": 100,
+    "dl": 1.35,
+    "cpuPerf": 4,
+    "rm": false,
+    "rd": false,
+    "rdParsed": false,
+    "dmDesc": "function get deviceMemory() { [native code] }"
+   },
+   "requests": [
+    {
+     "url": "/page",
+     "headers": {}
+    },
+    {
+     "url": "/img.png",
+     "headers": {
+      "ect": "4g",
+      "device-memory": "32",
+      "sec-ch-device-memory": "32",
+      "sec-ch-prefers-reduced-motion": "no-preference",
+      "rtt": "100",
+      "downlink": "1.35"
+     }
+    },
+    {
+     "url": "/xhr",
+     "headers": {
+      "ect": "4g",
+      "device-memory": "32",
+      "sec-ch-device-memory": "32",
+      "sec-ch-prefers-reduced-motion": "no-preference",
+      "rtt": "100",
+      "downlink": "1.35"
+     }
+    },
+    {
+     "url": "/page2",
+     "headers": {
+      "device-memory": "32",
+      "sec-ch-device-memory": "32",
+      "rtt": "50",
+      "downlink": "1.45",
+      "ect": "4g",
+      "sec-ch-prefers-reduced-motion": "no-preference"
+     }
+    },
+    {
+     "url": "/img.png",
+     "headers": {
+      "ect": "4g",
+      "device-memory": "32",
+      "sec-ch-device-memory": "32",
+      "sec-ch-prefers-reduced-motion": "no-preference",
+      "rtt": "100",
+      "downlink": "1.35"
+     }
+    },
+    {
+     "url": "/xhr",
+     "headers": {
+      "ect": "4g",
+      "device-memory": "32",
+      "sec-ch-device-memory": "32",
+      "sec-ch-prefers-reduced-motion": "no-preference",
+      "rtt": "100",
+      "downlink": "1.35"
+     }
+    }
+   ]
+  },
+  "switch-ect-3g": {
+   "mode": "none",
+   "extraSwitches": "--force-effective-connection-type=3G",
+   "js": {
+    "dm": 32,
+    "hc": 16,
+    "sd": false,
+    "ect": "3g",
+    "rtt": 450,
+    "dl": 0.4,
+    "cpuPerf": 4,
+    "rm": false,
+    "rd": false,
+    "rdParsed": false,
+    "dmDesc": "function get deviceMemory() { [native code] }"
+   },
+   "requests": [
+    {
+     "url": "/page",
+     "headers": {}
+    },
+    {
+     "url": "/img.png",
+     "headers": {
+      "ect": "3g",
+      "device-memory": "32",
+      "sec-ch-device-memory": "32",
+      "sec-ch-prefers-reduced-motion": "no-preference",
+      "rtt": "450",
+      "downlink": "0.4"
+     }
+    },
+    {
+     "url": "/xhr",
+     "headers": {
+      "ect": "3g",
+      "device-memory": "32",
+      "sec-ch-device-memory": "32",
+      "sec-ch-prefers-reduced-motion": "no-preference",
+      "rtt": "450",
+      "downlink": "0.4"
+     }
+    },
+    {
+     "url": "/page2",
+     "headers": {
+      "device-memory": "32",
+      "sec-ch-device-memory": "32",
+      "rtt": "450",
+      "downlink": "0.4",
+      "ect": "3g",
+      "sec-ch-prefers-reduced-motion": "no-preference"
+     }
+    },
+    {
+     "url": "/img.png",
+     "headers": {
+      "ect": "3g",
+      "device-memory": "32",
+      "sec-ch-device-memory": "32",
+      "sec-ch-prefers-reduced-motion": "no-preference",
+      "rtt": "450",
+      "downlink": "0.4"
+     }
+    },
+    {
+     "url": "/xhr",
+     "headers": {
+      "ect": "3g",
+      "device-memory": "32",
+      "sec-ch-device-memory": "32",
+      "sec-ch-prefers-reduced-motion": "no-preference",
+      "rtt": "450",
+      "downlink": "0.4"
+     }
+    }
+   ]
+  },
+  "switch-reduced-motion": {
+   "mode": "none",
+   "extraSwitches": "--force-prefers-reduced-motion",
+   "js": {
+    "dm": 32,
+    "hc": 16,
+    "sd": false,
+    "ect": "4g",
+    "rtt": 100,
+    "dl": 1.35,
+    "cpuPerf": 4,
+    "rm": true,
+    "rd": false,
+    "rdParsed": false,
+    "dmDesc": "function get deviceMemory() { [native code] }"
+   },
+   "requests": [
+    {
+     "url": "/page",
+     "headers": {}
+    },
+    {
+     "url": "/img.png",
+     "headers": {
+      "ect": "4g",
+      "device-memory": "32",
+      "sec-ch-device-memory": "32",
+      "sec-ch-prefers-reduced-motion": "reduce",
+      "rtt": "100",
+      "downlink": "1.35"
+     }
+    },
+    {
+     "url": "/xhr",
+     "headers": {
+      "ect": "4g",
+      "device-memory": "32",
+      "sec-ch-device-memory": "32",
+      "sec-ch-prefers-reduced-motion": "reduce",
+      "rtt": "100",
+      "downlink": "1.35"
+     }
+    },
+    {
+     "url": "/page2",
+     "headers": {
+      "device-memory": "32",
+      "sec-ch-device-memory": "32",
+      "rtt": "50",
+      "downlink": "1.6",
+      "ect": "4g",
+      "sec-ch-prefers-reduced-motion": "reduce"
+     }
+    },
+    {
+     "url": "/img.png",
+     "headers": {
+      "ect": "4g",
+      "device-memory": "32",
+      "sec-ch-device-memory": "32",
+      "sec-ch-prefers-reduced-motion": "reduce",
+      "rtt": "100",
+      "downlink": "1.35"
+     }
+    },
+    {
+     "url": "/xhr",
+     "headers": {
+      "ect": "4g",
+      "device-memory": "32",
+      "sec-ch-device-memory": "32",
+      "sec-ch-prefers-reduced-motion": "reduce",
+      "rtt": "100",
+      "downlink": "1.35"
+     }
+    }
+   ]
+  }
+ }
+}
