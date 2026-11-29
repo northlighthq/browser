@@ -74,7 +74,8 @@ function cgStat(cg) {
 }
 function procInfo(pid) {
   try {
-    const cmd = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+    // Chromium rewrites process titles as one space-separated string.
+    const cmd = readFileSync(`/proc/${pid}/cmdline`, "utf8").split(/[\0 ]/);
     const status = readFileSync(`/proc/${pid}/status`, "utf8");
     const ppid = Number(/PPid:\s+(\d+)/.exec(status)[1]);
     const rollup = readFileSync(`/proc/${pid}/smaps_rollup`, "utf8");
@@ -147,6 +148,9 @@ async function waitFor(what, fn, timeout = 30000) {
 const profile = mkdtempSync(join(tmpdir(), "browser-bench-"));
 await sleep(2000);
 const idleBaseline = usedSystem();
+// Free zram changes what memory.reclaim can achieve; runs with very different free swap
+// are not comparable.
+const swapsBefore = readFileSync("/proc/swaps", "utf8").trim().split("\n").slice(1);
 const unit = `browser-bench-${Date.now()}`;
 const child = spawn("systemd-run", ["--user", "--scope", "--quiet", `--unit=${unit}`, "--",
   binary, `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, ...extra, urls[0]],
@@ -204,7 +208,9 @@ try {
   const stats = cgroups.map(cgStat);
   const sum = (f) => stats.reduce((s, st) => s + f(st), 0);
   const stat = { anon: sum((s) => s.anon), file: sum((s) => s.file),
-                 kernel: sum((s) => s.kernel ?? (s.kernel_stack + s.pagetables + s.slab)), zswap: sum((s) => s.zswap ?? 0) };
+                 kernel: sum((s) => s.kernel ?? (s.kernel_stack + s.pagetables + s.slab)), zswap: sum((s) => s.zswap ?? 0),
+                 // Pages read back from swap: the cost of compressing memory that was still in use.
+                 refaultAnon: sum((s) => s.workingset_refault_anon ?? 0), pswpin: sum((s) => s.pswpin ?? 0) };
   result.cgroups = cgroups;
   const cpuBefore = new Map(before.map((p) => [p.pid, p.cpuTicks]));
   const cpuTicks = after.reduce((sum, p) => sum + (p.cpuTicks - (cpuBefore.get(p.pid) ?? p.cpuTicks)), 0);
@@ -220,6 +226,8 @@ try {
       anon: stat.anon, file: stat.file, kernel: stat.kernel,
       swapCurrent: cgroups.reduce((s, cg) => s + Number(readCg(cg, "memory.swap.current")), 0),
       zswap: stat.zswap,
+      refaultAnon: stat.refaultAnon,
+      pswpin: stat.pswpin,
     },
     systemDelta: usedSystem() - idleBaseline,
     processCount: after.length,
@@ -256,6 +264,7 @@ try {
 result.environment = {
   kernel: readFileSync("/proc/sys/kernel/osrelease", "utf8").trim(),
   memTotal: meminfo().MemTotal,
+  swapsBefore,
   swaps: readFileSync("/proc/swaps", "utf8").trim().split("\n").slice(1),
   zswapEnabled: (() => { try { return readFileSync("/sys/module/zswap/parameters/enabled", "utf8").trim(); } catch { return "n/a"; } })(),
   mglru: (() => { try { return readFileSync("/sys/kernel/mm/lru_gen/enabled", "utf8").trim(); } catch { return "n/a"; } })(),
@@ -276,6 +285,7 @@ if (result.cgroup) {
   console.log(`  cgroup memory.current ${mb(result.cgroup.memoryCurrent)}  anon ${mb(result.cgroup.anon)}  file ${mb(result.cgroup.file)}  kernel ${mb(result.cgroup.kernel)}  swap ${mb(result.cgroup.swapCurrent)}`);
   console.log(`  system delta          ${mb(result.systemDelta)}   PSS total ${mb(result.pssTotal)}   anon+shmem ${mb(result.governedTotal)}   processes ${result.processCount}   idle CPU ${result.idleCpuPercent.toFixed(1)}%`);
   console.log(`  honest total (governed + SwapPss / zram ratio ${result.zramRatio?.toFixed(2)}) ${mb(result.honestTotal)}`);
+  console.log(`  swap-ins: ${result.cgroup.refaultAnon} anonymous refaults, ${result.cgroup.pswpin} pages read from swap`);
   console.log(`  tabs: ${result.tabStates.live} live (${result.tabStates.frozen} of them frozen), ${result.tabStates.discarded} discarded`);
   const byType = {};
   for (const t of result.targets) byType[t.type] = (byType[t.type] ?? 0) + 1;
