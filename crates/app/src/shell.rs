@@ -69,13 +69,20 @@ mod passwords;
 const SIDEBAR_WIDTH: i32 = 248;
 /// Width of the sidebar in compact mode (icons only), in DIP.
 const COMPACT_SIDEBAR_WIDTH: i32 = 52;
+/// Recent sites shown on the new tab page: two rows at common window widths.
+const NEW_TAB_SITES: usize = 8;
 /// Gap between the page and the window edges, so the page sits on the window background.
 const PAGE_MARGIN: i32 = 8;
 /// Height of the top bar (navigation buttons and address bar) above the pages, in DIP,
 /// including the gap above the page.
-const TOP_BAR_HEIGHT: i32 = 50;
+const TOP_BAR_HEIGHT: i32 = 40;
 /// Window name the UI page gives its top bar (`window.open`); see `on_before_popup`.
 const TOP_BAR_NAME: &str = "browser-top-bar";
+/// The window draws its own title bar (the top bar, with the window buttons) instead of
+/// the system's frame. Windows only: there CEF turns the top bar's draggable regions into
+/// the title bar's (moving, snapping, double-click to maximize). On Linux the frame stays
+/// the compositor's, which also keeps Wayland's server-side decorations.
+const FRAMELESS: bool = cfg!(windows);
 /// Window name of the surface the UI page draws menus and dropdowns into over the
 /// window (see `adopt_surface`).
 const SURFACE_NAME: &str = "browser-surface";
@@ -175,6 +182,8 @@ struct Shell {
     stage_layout: Option<BoxLayout>,
     content: Option<Panel>,
     content_layout: Option<BoxLayout>,
+    /// The row below the top bar: the sidebar and the page column.
+    row: Option<Panel>,
     /// The top bar: a window the UI page opens and draws into (see `adopt_top_bar`).
     /// Created the first time the address bar moves to the top; hidden, not closed,
     /// when it moves back.
@@ -602,6 +611,9 @@ struct UiState<'a> {
     card: Option<UiCardRef>,
     /// The "Passwords & keys" settings.
     passwords: passwords::UiPasswords,
+    /// The window has no frame of its own: the top bar draws minimize, maximize and
+    /// close (see `FRAMELESS`).
+    window_buttons: bool,
 }
 
 /// An action's hotkeys as the settings show them.
@@ -1075,9 +1087,19 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
         ..Default::default()
     };
     View::from(&*window).set_background_color(background());
-    let layout = window
-        .set_to_box_layout(Some(&horizontal))
+    // A column: the top bar (added when the UI page opens it, see `adopt_top_bar`) across
+    // the whole width, and below it a row with the sidebar and the pages.
+    let window_layout = window
+        .set_to_box_layout(Some(&vertical))
         .ok_or("cannot set the window layout")?;
+    let row = panel_create(Some(&mut ColumnPanelDelegate::new()))
+        .ok_or("cannot create the sidebar and page row")?;
+    let layout = row
+        .set_to_box_layout(Some(&horizontal))
+        .ok_or("cannot set the sidebar and page row's layout")?;
+    let mut row_as_view = View::from(&row);
+    window.add_child_view(Some(&mut row_as_view));
+    window_layout.set_flex_for_view(Some(&mut row_as_view), 1);
 
     let ui_url = with_shell(|s| s.ui_url.clone());
     let mut extra = dictionary_value_create().ok_or("cannot create the UI marker")?;
@@ -1106,7 +1128,7 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
     )
     .ok_or("cannot create the UI view")?;
     let mut ui_as_view = View::from(&ui_view);
-    window.add_child_view(Some(&mut ui_as_view));
+    row.add_child_view(Some(&mut ui_as_view));
     layout.set_flex_for_view(Some(&mut ui_as_view), 0);
 
     let column = panel_create(Some(&mut ColumnPanelDelegate::new()))
@@ -1115,7 +1137,7 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
         .set_to_box_layout(Some(&vertical))
         .ok_or("cannot set the page column layout")?;
     let mut column_as_view = View::from(&column);
-    window.add_child_view(Some(&mut column_as_view));
+    row.add_child_view(Some(&mut column_as_view));
     layout.set_flex_for_view(Some(&mut column_as_view), 1);
 
     let mut panel_delegate = ContentPanelDelegate::new();
@@ -1151,6 +1173,7 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
 
     with_shell(|s| {
         s.window = Some(window.clone());
+        s.row = Some(row.clone());
         s.column = Some(column);
         s.content = Some(content);
         s.content_layout = Some(content_layout);
@@ -1159,7 +1182,7 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
     });
     if side == SidebarSide::Right {
         // -1: the last place.
-        window.reorder_child_view(Some(&mut ui_as_view), -1);
+        row.reorder_child_view(Some(&mut ui_as_view), -1);
     }
 
     if with_shell(|s| s.dock.panel.is_some()) {
@@ -1173,17 +1196,17 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
 /// the page margins that go with them. The pages and their corners follow in the next
 /// layout (see `ContentPanelDelegate`).
 fn apply_layout() {
-    let (window, ui_view, content, top_bar, side, top) = with_shell(|s| {
+    let (window, row, ui_view, content, top_bar, side) = with_shell(|s| {
         (
             s.window.clone(),
+            s.row.clone(),
             s.ui_view.clone(),
             s.content.clone(),
             s.top_bar.clone(),
             s.sidebar_side,
-            s.address_bar == AddressBar::Top,
         )
     });
-    let (Some(window), Some(_)) = (window, content) else {
+    let (Some(window), Some(row), Some(_)) = (window, row, content) else {
         return;
     };
     if let Some(ui_view) = ui_view {
@@ -1192,11 +1215,12 @@ fn apply_layout() {
             // -1: the last place.
             SidebarSide::Right => -1,
         };
-        window.reorder_child_view(Some(&mut View::from(&ui_view)), index);
+        row.reorder_child_view(Some(&mut View::from(&ui_view)), index);
     }
-    let bar_shown = top && top_bar.is_some();
+    // The top bar is the window's title bar: always shown, with the address field in it
+    // or in the sidebar (`AddressBar`).
     if let Some(bar) = &top_bar {
-        View::from(bar).set_visible(i32::from(bar_shown));
+        View::from(bar).set_visible(1);
     }
     window.layout();
     set_page_margins(true);
@@ -1208,8 +1232,7 @@ fn apply_layout() {
 
 /// The page area's margins without the dock.
 fn base_margins(s: &Shell) -> surface::Margins {
-    let top = s.address_bar == AddressBar::Top && s.top_bar.is_some();
-    page_margins(s.sidebar_side, top)
+    page_margins(s.sidebar_side, s.top_bar.is_some())
 }
 
 /// The page area's margins now: none on the side of the dock while it is in the
@@ -1259,8 +1282,7 @@ fn set_page_margins(always: bool) {
 /// is checked in `UiDevToolsObserver`.
 fn ensure_top_bar() {
     let (ui, needed) = with_shell(|s| {
-        let needed =
-            s.address_bar == AddressBar::Top && s.top_bar.is_none() && s.top_bar_request.is_none();
+        let needed = s.top_bar.is_none() && s.top_bar_request.is_none();
         (s.ui_browser.clone(), needed)
     });
     let Some(ui) = ui.filter(|_| needed) else {
@@ -1646,21 +1668,44 @@ struct UiSurface<'a> {
     window_height: i32,
 }
 
-/// Size of the window's contents, in DIP.
+/// Size of the window's contents that the screen shows, in DIP: what menus and cards
+/// must fit in (see `surface::visible_size`). Without a display, the whole client area.
 fn window_size(s: &Shell) -> Option<(i32, i32)> {
     let window = s.window.as_ref()?;
-    let size = View::from(window).size();
-    Some((size.width, size.height))
+    let c = window.client_area_bounds_in_screen();
+    let client = surface::Area {
+        x: c.x,
+        y: c.y,
+        width: c.width,
+        height: c.height,
+    };
+    Some(match window.display() {
+        Some(display) => {
+            let w = display.work_area();
+            let work = surface::Area {
+                x: w.x,
+                y: w.y,
+                width: w.width,
+                height: w.height,
+            };
+            surface::visible_size(client, work)
+        }
+        None => (client.width, client.height),
+    })
+}
+
+/// Where the window's client area starts on screen, in DIP: the origin of every view
+/// and overlay placed in the window. The window's own bounds include the native frame
+/// on Windows (title bar and borders), which would shift everything placed from them by
+/// the frame's size.
+fn client_origin(window: &Window) -> Rect {
+    window.client_area_bounds_in_screen()
 }
 
 /// Where `view` is in the window, in DIP. Taken from screen coordinates, as for the
 /// corner masks: `convert_point_to_window` reports (0, 0) for views in CEF 158.
 fn area_in_window(s: &Shell, view: &View) -> surface::Area {
-    let origin = s
-        .window
-        .as_ref()
-        .map(|w| View::from(w).bounds_in_screen())
-        .unwrap_or_default();
+    let origin = s.window.as_ref().map(client_origin).unwrap_or_default();
     let b = view.bounds_in_screen();
     surface::Area {
         x: b.x - origin.x,
@@ -3532,10 +3577,11 @@ fn dismiss_menu() {
 /// shares the UI's renderer process instead of starting one, and the UI page draws
 /// into its document directly: one script and one state for both regions.
 fn adopt_top_bar(popup: &BrowserView) -> Result<(), String> {
-    let column = with_shell(|s| s.column.clone()).ok_or("the window is not ready")?;
+    let window = with_shell(|s| s.window.clone()).ok_or("the window is not ready")?;
     let mut view = View::from(popup);
-    // Above the content panel, at its preferred height (flex 0).
-    column.add_child_view_at(Some(&mut view), 0);
+    // Across the whole window above the sidebar and the pages, at its preferred height
+    // (flex 0).
+    window.add_child_view_at(Some(&mut view), 0);
     with_shell(|s| s.top_bar = Some(popup.clone()));
     apply_layout();
     Ok(())
@@ -3683,7 +3729,7 @@ fn place_corner_masks() {
     let Some(window) = window else {
         return;
     };
-    let origin = View::from(&window).bounds_in_screen();
+    let origin = client_origin(&window);
     // Each visible page, left to right, in window coordinates.
     let mut pages: Vec<Rect> = visible_pages()
         .iter()
@@ -3782,7 +3828,7 @@ fn place_overlays() {
     if let (Some(divider), Some(window), [left, right]) =
         (divider, window, visible_pages().as_slice())
     {
-        let origin = View::from(&window).bounds_in_screen();
+        let origin = client_origin(&window);
         let (l, r) = (left.bounds_in_screen(), right.bounds_in_screen());
         divider.set_bounds(Some(&Rect {
             x: l.x + l.width - origin.x,
@@ -4086,7 +4132,7 @@ fn place_dock_masks() {
         }
         return;
     };
-    let origin = View::from(&window).bounds_in_screen();
+    let origin = client_origin(&window);
     let b = view.bounds_in_screen();
     let area = corners::Area {
         x: b.x - origin.x,
@@ -5443,6 +5489,24 @@ fn new_tab(url: &str, open: Open, group: Option<GroupId>) -> Result<(), String> 
     Ok(())
 }
 
+/// The new tab page's background photo (`assets/new-tab-braies.jpg`, CC0) as a `data:`
+/// URL, encoded once. `None`, with a warning, if CEF cannot encode it: the page then
+/// keeps its plain colour.
+fn new_tab_photo() -> Option<&'static str> {
+    static PHOTO: OnceLock<Option<String>> = OnceLock::new();
+    PHOTO
+        .get_or_init(|| {
+            let bytes = include_bytes!("../assets/new-tab-braies.jpg");
+            let encoded = CefString::from(&base64_encode(Some(bytes))).to_string();
+            if encoded.is_empty() {
+                eprintln!("warning: cannot encode the new tab page's photo; it shows without one");
+                return None;
+            }
+            Some(format!("data:image/jpeg;base64,{encoded}"))
+        })
+        .as_deref()
+}
+
 /// Creates the browser view for a tab (new or discarded) and attaches it, hidden.
 fn create_view(id: TabId, url: &str) -> Result<(), String> {
     let (content, layout, session) = with_shell(|s| {
@@ -5463,13 +5527,62 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
     // A blank tab shows the new tab page. It is a data: URL, which `on_address_change`
     // never records, so the tab keeps `about:blank` as its address and the bar stays empty.
     let load = if url == NEW_TAB_URL {
-        let search_url = with_shell(|s| default_engine(s).search_url.to_string());
-        let template = Template::parse(&search_url)
-            .map_err(|e| format!("cannot show the new tab page: the search URL {e}"))?;
-        data_url(&error_page::new_tab(
-            template,
-            LIGHT_THEME.load(Ordering::Relaxed),
-        ))
+        let html = with_shell(|s| {
+            let engine = default_engine(s);
+            let template = Template::parse(engine.search_url)
+                .map_err(|e| format!("cannot show the new tab page: the search URL {e}"))?;
+            // Only the profile's own session lists recent sites: a private tab or a
+            // container must not show what was browsed elsewhere.
+            let (pinned, sites) = if session == Session::Default {
+                let pinned: Vec<error_page::Pinned> = s
+                    .tabs
+                    .ids()
+                    .iter()
+                    .filter_map(|t| s.entries.get(t))
+                    .filter(|e| {
+                        e.pinned
+                            && e.session == Session::Default
+                            && e.workspace == s.active_workspace
+                    })
+                    .map(|e| error_page::Pinned {
+                        title: &e.title,
+                        url: &e.url,
+                        favicon: e.favicon.as_deref(),
+                    })
+                    .collect();
+                // History keeps no favicons: a recent site shows the one of an open
+                // tab of the profile's session on the same host, if any.
+                let favicon_of = |url: &str| {
+                    let host = history::host_of(url);
+                    s.entries
+                        .values()
+                        .filter(|e| {
+                            e.session == Session::Default && history::host_of(&e.url) == host
+                        })
+                        .find_map(|e| e.favicon.as_deref())
+                };
+                let recent = history::recent_sites(&s.history, NEW_TAB_SITES)
+                    .into_iter()
+                    .map(|v| error_page::Pinned {
+                        title: &v.title,
+                        url: &v.url,
+                        favicon: favicon_of(&v.url),
+                    })
+                    .collect();
+                (pinned, recent)
+            } else {
+                (Vec::new(), Vec::new())
+            };
+            Ok::<_, String>(error_page::new_tab(
+                template,
+                engine.name,
+                &pinned,
+                &sites,
+                new_tab_photo(),
+                LIGHT_THEME.load(Ordering::Relaxed),
+            ))
+        })?;
+        data_url(&html)
     } else {
         url.to_string()
     };
@@ -6570,6 +6683,46 @@ fn run(command: Command) {
                 Err(e) => Err(format!("cannot add a workspace: {e}")),
             }
         }
+        Command::NewContainerWorkspace { container } => {
+            let added = with_shell(|s| {
+                s.containers
+                    .bindable(container, &passwords::unlocked_keyrings(s))?;
+                let (name, color) = s
+                    .containers
+                    .get(container)
+                    .map(|c| (c.name.clone(), c.color))
+                    .ok_or_else(|| format!("no container {container}"))?;
+                let id = s.spaces.add_workspace()?;
+                let icon = s
+                    .spaces
+                    .workspaces()
+                    .iter()
+                    .find(|w| w.id == id)
+                    .map(|w| w.icon)
+                    .ok_or_else(|| format!("workspace {id} vanished"))?;
+                s.spaces.rename_workspace(id, &name)?;
+                s.spaces.style_workspace(id, icon, color)?;
+                s.spaces.set_container(id, Some(container))?;
+                s.active_workspace = id;
+                Ok::<_, String>(id)
+            });
+            match added {
+                Ok(workspace) => {
+                    save_settings();
+                    emit(EventKind::WorkspaceCreated, || Event::WorkspaceCreated {
+                        workspace,
+                    });
+                    emit(EventKind::WorkspaceSwitched, || Event::WorkspaceSwitched {
+                        workspace,
+                    });
+                    // The workspace's container makes this tab a container tab.
+                    new_tab(NEW_TAB_URL, Open::Normal, None).map(|()| focus_address_bar())
+                }
+                Err(e) => Err(format!(
+                    "cannot add a workspace for container {container}: {e}"
+                )),
+            }
+        }
         Command::SwitchWorkspace { id, focus } => {
             let (known, switched) = with_shell(|s| {
                 let known = s.spaces.has_workspace(id);
@@ -6967,6 +7120,31 @@ fn run(command: Command) {
                 None => Err(format!("cannot mute tab {id}: no such tab")),
             }
         }
+        Command::MinimizeWindow => match with_shell(|s| s.window.clone()) {
+            Some(window) => {
+                window.minimize();
+                Ok(())
+            }
+            None => Err("cannot minimize: the window is not ready".to_string()),
+        },
+        Command::ToggleMaximizeWindow => match with_shell(|s| s.window.clone()) {
+            Some(window) if window.is_maximized() == 1 => {
+                window.restore();
+                Ok(())
+            }
+            Some(window) => {
+                window.maximize();
+                Ok(())
+            }
+            None => Err("cannot maximize: the window is not ready".to_string()),
+        },
+        Command::CloseWindow => match with_shell(|s| s.window.clone()) {
+            Some(window) => {
+                window.close();
+                Ok(())
+            }
+            None => Err("cannot close: the window is not ready".to_string()),
+        },
         Command::SetCompact { compact } => {
             let (view, window) = with_shell(|s| {
                 s.compact = compact;
@@ -7554,6 +7732,10 @@ fn run_action(action: actions::Action) -> Result<(), String> {
             run(Command::SetCompact { compact });
             Ok(())
         }
+        (actions::Action::NewContainerTab, None) => {
+            perform_in_ui(MenuAction::ContainerPicker, None, None);
+            Ok(())
+        }
         (other, None) => Err(format!(
             "cannot run {other:?} without a gesture: it needs the clipboard"
         )),
@@ -7711,6 +7893,7 @@ fn push_state() {
             dock_open: s.dock.open,
             active_workspace: s.active_workspace,
             split: s.split,
+            window_buttons: FRAMELESS,
             containers: s.containers.list(),
             notice: s.notice.as_deref(),
             shortcuts: actions::Action::ALL
@@ -8013,6 +8196,10 @@ wrap_window_delegate! {
 
         fn window_runtime_style(&self) -> RuntimeStyle {
             RuntimeStyle::ALLOY
+        }
+
+        fn is_frameless(&self, _window: Option<&mut Window>) -> i32 {
+            i32::from(FRAMELESS)
         }
 
         fn on_window_activation_changed(&self, _window: Option<&mut Window>, active: i32) {
@@ -8407,6 +8594,31 @@ wrap_panel_delegate! {
 // Clients and handlers (browser process)
 // ---------------------------------------------------------------------------
 
+wrap_drag_handler! {
+    struct TopBarDragHandler {}
+
+    impl DragHandler {
+        // The top bar marks its empty space `app-region: drag`; the window turns those
+        // regions into its title bar. They are in the top bar's coordinates, which are the
+        // window's: it sits at the window's top left across the whole width.
+        fn on_draggable_regions_changed(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            regions: Option<&[DraggableRegion]>,
+        ) {
+            let window = with_shell(|s| {
+                let bar = s.top_bar_browser.as_ref()?;
+                let browser = browser.as_deref()?;
+                (bar.identifier() == browser.identifier()).then(|| s.window.clone())?
+            });
+            if let Some(window) = window {
+                window.set_draggable_regions(regions);
+            }
+        }
+    }
+}
+
 wrap_client! {
     pub struct UiClient;
 
@@ -8473,7 +8685,7 @@ wrap_life_span_handler! {
             let name = target_frame_name.map(|n| n.to_string()).unwrap_or_default();
             let blank = url.is_empty() || url == "about:blank";
             let popup = with_shell(|s| match name.as_str() {
-                TOP_BAR_NAME if s.address_bar == AddressBar::Top && s.top_bar.is_none() => {
+                TOP_BAR_NAME if s.top_bar.is_none() => {
                     Some(Popup::TopBar)
                 }
                 SURFACE_NAME if s.surface.is_none() && s.surface_browser.is_none() => {
@@ -8606,6 +8818,11 @@ wrap_client! {
         // The UI page opens the top bar's menus (`open_ui_menu`); Chromium's never shows.
         fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
             Some(UiContextMenuHandler::new())
+        }
+
+        // The top bar is the window's title bar (see `TopBarDragHandler`).
+        fn drag_handler(&self) -> Option<DragHandler> {
+            Some(TopBarDragHandler::new())
         }
     }
 }
@@ -10443,6 +10660,14 @@ fn perform(action: MenuAction, param: &Param, target: &MenuSubject) -> Result<()
                 container: *container,
             });
         }
+        MenuAction::WorkspaceNewForContainer => {
+            let Param::Container(container) = param else {
+                return Err(need("a container"));
+            };
+            run(Command::NewContainerWorkspace {
+                container: *container,
+            });
+        }
         MenuAction::GroupNewTab => run(Command::NewTabInGroup {
             group: group.ok_or_else(|| need("a group"))?,
         }),
@@ -10521,6 +10746,7 @@ fn perform(action: MenuAction, param: &Param, target: &MenuSubject) -> Result<()
         | MenuAction::GroupRename
         | MenuAction::WorkspaceRename
         | MenuAction::WorkspaceManage
+        | MenuAction::ContainerPicker
         | MenuAction::WorkspaceDelete
         | MenuAction::SettingToggle
         | MenuAction::SettingReset => perform_in_ui(action, ui, None),
@@ -10567,6 +10793,7 @@ fn perform(action: MenuAction, param: &Param, target: &MenuSubject) -> Result<()
                 color,
             });
         }
+        MenuAction::ContainerNew => run(Command::NewContainer),
         MenuAction::SidebarToggleCompact => run(Command::SetCompact {
             compact: !with_shell(|s| s.compact),
         }),

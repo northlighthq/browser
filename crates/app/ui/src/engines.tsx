@@ -3,6 +3,7 @@
 // edits one. The browser validates every engine (`search.rs`); this page only reports
 // what it refused.
 
+import { EngineLogo } from "./enginelogos";
 import { createSignal, For, Show } from "solid-js";
 import type { CustomEngine } from "./bindings/CustomEngine";
 import type { EngineId } from "./bindings/EngineId";
@@ -29,7 +30,7 @@ const isSelected = (id: EngineId) => {
 };
 
 /** The default engine's name and whether it can suggest searches. */
-function defaultEngine(): { name: string; suggests: boolean } {
+export function defaultEngine(): { name: string; suggests: boolean } {
   const current = ui.settings.search;
   if (typeof current === "string") return { name: BUILT_IN.find((e) => e.value === current)?.label ?? current, suggests: true };
   const custom = ui.settings.customEngines.find((e) => e.id === current.custom);
@@ -241,6 +242,7 @@ export function EngineList() {
             onClick={() => send({ cmd: "set_search_engine", engine: o.value })}
           >
             <span class="choice-dot" />
+            <EngineLogo engine={o.value} />
             <span class="setting-text">
               <span class="setting-label">{o.label}</span>
               <span class="setting-note">{o.note}</span>

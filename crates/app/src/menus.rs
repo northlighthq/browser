@@ -45,6 +45,10 @@ pub enum Context {
     NewTabRow,
     /// Sidebar space that is not one of the elements below.
     Sidebar,
+    /// The profile button in the sidebar's footer, opened with a click.
+    Profile,
+    /// The container button of the new tab row, opened with a click.
+    ContainerPicker,
     AddressBar,
     /// Any other text field of the browser's interface.
     Field,
@@ -73,6 +77,8 @@ impl Context {
             Context::Switcher => "switcher",
             Context::NewTabRow => "new_tab_row",
             Context::Sidebar => "sidebar_empty",
+            Context::Profile => "profile",
+            Context::ContainerPicker => "container_picker",
             Context::AddressBar => "address_bar",
             Context::Field => "field",
             Context::Settings => "settings",
@@ -609,6 +615,8 @@ pub enum MenuTarget {
     Switcher,
     NewTabRow,
     Sidebar,
+    Profile,
+    ContainerPicker,
     /// A text field: the address bar or another one.
     Field {
         address: bool,
@@ -710,6 +718,8 @@ impl MenuTarget {
             MenuTarget::Switcher => vec![C::Switcher],
             MenuTarget::NewTabRow => vec![C::NewTabRow],
             MenuTarget::Sidebar => vec![C::Sidebar],
+            MenuTarget::Profile => vec![C::Profile],
+            MenuTarget::ContainerPicker => vec![C::ContainerPicker],
             MenuTarget::Field {
                 address,
                 selection,
@@ -803,6 +813,8 @@ enum Generator {
     NewTabInContainer,
     /// The link in each container (`LinkOpenInContainerTab`).
     LinkInContainer,
+    /// A workspace for each container that can be opened (`WorkspaceNewForContainer`).
+    WorkspaceForContainer,
     GroupColors,
     WorkspaceColors,
     WorkspaceIcons,
@@ -1045,6 +1057,13 @@ const ENTRIES: &[Entry] = &[
     item(C::Sidebar, 1, A::SidebarToggleCompact, "Compact sidebar").checked("compact").icon(I::Sidebar),
     submenu(C::Sidebar, 1, "Theme", Generator::Theme).icon(I::Sun),
     item(C::Sidebar, 1, A::SettingsOpen, "Settings").icon(I::Gear),
+    item(C::Profile, 0, A::SettingsOpen, "Settings").icon(I::Gear),
+    submenu(C::Profile, 0, "New tab in container", Generator::NewTabInContainer).when("containers").icon(I::Container),
+    inline(C::ContainerPicker, 0, Generator::NewTabInContainer).when("containers"),
+    inline(C::ContainerPicker, 1, Generator::WorkspaceForContainer).when("containers"),
+    item(C::ContainerPicker, 2, A::ContainerNew, "New container").icon(I::Plus),
+    submenu(C::Profile, 0, "Theme", Generator::Theme).icon(I::Sun),
+    item(C::Profile, 0, A::SidebarToggleCompact, "Compact sidebar").icon(I::Sidebar),
     // The address bar: edit entries, like the system's, have no icons.
     item(C::AddressBar, 0, A::EditUndo, "Undo"),
     item(C::AddressBar, 0, A::EditRedo, "Redo"),
@@ -1240,6 +1259,22 @@ impl Assembler<'_> {
                         c.name.clone(),
                         icon,
                         Some(c.color),
+                        None,
+                        false,
+                        true,
+                    );
+                }
+            }
+            Generator::WorkspaceForContainer => {
+                // A protected container cannot be opened yet, so it gets no workspace.
+                for c in data.containers.iter().filter(|c| !c.locked) {
+                    self.push(
+                        out,
+                        A::WorkspaceNewForContainer,
+                        Param::Container(c.id),
+                        format!("Workspace for {}", c.name),
+                        Some(MenuIcon::Workspace),
+                        None,
                         None,
                         false,
                         true,
@@ -2026,6 +2061,43 @@ mod tests {
     }
 
     #[test]
+    fn profile_menu_offers_settings_theme_and_compact_sidebar() {
+        let menu = build(&[C::Profile], &Facts::default(), &MenuData::default());
+        assert_eq!(
+            labels(&menu.items),
+            ["Settings", ">Theme", "Compact sidebar"]
+        );
+    }
+
+    #[test]
+    fn container_picker_lists_containers_then_offers_a_new_one() {
+        let data = MenuData {
+            containers: vec![ContainerChoice {
+                id: 1,
+                name: "Work".into(),
+                color: Color::Blue,
+                locked: false,
+            }],
+            ..MenuData::default()
+        };
+        let menu = build(
+            &[C::ContainerPicker],
+            &facts(&[("containers", true)]),
+            &data,
+        );
+        assert_eq!(
+            labels(&menu.items),
+            ["Work", "-", "Workspace for Work", "-", "New container"]
+        );
+        let empty = build(
+            &[C::ContainerPicker],
+            &Facts::default(),
+            &MenuData::default(),
+        );
+        assert_eq!(labels(&empty.items), ["New container"]);
+    }
+
+    #[test]
     fn shows_shortcuts_from_the_keymap() {
         let menu = build(&[C::Sidebar], &Facts::default(), &MenuData::default());
         let shortcut = menu.items.iter().find_map(|i| match i {
@@ -2191,6 +2263,8 @@ mod tests {
             C::Switcher,
             C::NewTabRow,
             C::Sidebar,
+            C::Profile,
+            C::ContainerPicker,
             C::AddressBar,
             C::Field,
             C::Settings,

@@ -19,7 +19,7 @@ import type { ShieldCard } from "./bindings/ShieldCard";
 import type { UiCardRef } from "./bindings/UiCardRef";
 import type { UiSiteCard } from "./bindings/UiSiteCard";
 import { send } from "./bridge";
-import { BoxIcon, ChevronRightIcon, CloseIcon, CopyIcon, IncognitoIcon, InsecureIcon, LockIcon, ShieldIcon, TrashIcon } from "./icons";
+import { BoxIcon, ChevronRightIcon, CloseIcon, CopyIcon, IncognitoIcon, InsecureIcon, ShieldIcon, SiteIcon, TrashIcon } from "./icons";
 import { ui } from "./store";
 import { current, endSurface, visible } from "./surface";
 
@@ -400,7 +400,7 @@ function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
       <Hero
         icon={
           <Show when={security() === "secure"} fallback={<InsecureIcon />}>
-            <LockIcon />
+            <SiteIcon />
           </Show>
         }
         title={SECURITY_TITLES[security()]}

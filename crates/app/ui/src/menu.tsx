@@ -145,8 +145,12 @@ function targetOf(el: Element): [MenuTarget, HTMLElement | null] {
     return [{ kind: "tab", id: Number(found.dataset.id ?? found.dataset.tab) }, found];
   }
   if ((found = find(".group-header[data-group]"))) return [{ kind: "group", id: Number(found.dataset.group) }, found];
+  // The caret on the viewed workspace stands for the whole switcher (it opens the list).
+  if ((found = find(".switch-caret"))) return [{ kind: "switcher" }, found.closest<HTMLElement>(".switcher")];
   if ((found = find("[data-workspace]"))) return [{ kind: "workspace", id: Number(found.dataset.workspace) }, found];
   if ((found = find(".switcher"))) return [{ kind: "switcher" }, found];
+  if ((found = find(".profile"))) return [{ kind: "profile" }, found];
+  if ((found = find(".new-container"))) return [{ kind: "container_picker" }, found];
   if ((found = find(".new-tab"))) return [{ kind: "new_tab_row" }, found];
   if ((found = find("[data-download]"))) return [{ kind: "download", id: Number(found.dataset.download) }, found];
   if ((found = find(".downloads"))) return [{ kind: "downloads" }, null];

@@ -65,4 +65,9 @@ card: UiCardRef | null,
 /**
  * The "Passwords & keys" settings.
  */
-passwords: UiPasswords, };
+passwords: UiPasswords, 
+/**
+ * The window has no frame of its own: the top bar draws minimize, maximize and
+ * close (see `FRAMELESS`).
+ */
+windowButtons: boolean, };

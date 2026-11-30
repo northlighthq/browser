@@ -58,11 +58,13 @@ pub enum Action {
     OpenTabFromClipboard,
     /// Opens or closes the active tab's developer tools (throwaway profiles only).
     ToggleDevTools,
+    /// Shows the containers to open a new tab in, beside the new tab row.
+    NewContainerTab,
 }
 
 impl Action {
     /// Every action, in the order the settings list them.
-    pub const ALL: [Action; 31] = [
+    pub const ALL: [Action; 32] = [
         Action::NewTab,
         Action::NewPrivateTab,
         Action::CloseTab,
@@ -94,11 +96,13 @@ impl Action {
         Action::OpenSettings,
         Action::OpenTabFromClipboard,
         Action::ToggleDevTools,
+        Action::NewContainerTab,
     ];
 
     /// The command that performs this action, when one command does it alone.
-    /// `None` for actions that depend on state (`ToggleCompact`) or on data only a
-    /// gesture can supply (`OpenTabFromClipboard`); the browser performs those itself.
+    /// `None` for actions that depend on state (`ToggleCompact`), on data only a
+    /// gesture can supply (`OpenTabFromClipboard`) or on the UI page (`NewContainerTab`
+    /// shows a picker beside the new tab row); the browser performs those itself.
     pub fn command(self) -> Option<Command> {
         let workspace = |index| Some(Command::SwitchWorkspaceAt { index });
         match self {
@@ -131,7 +135,7 @@ impl Action {
             Action::CloseSplit => Some(Command::CloseSplit),
             Action::OpenSettings => Some(Command::SetSettingsOpen { open: true }),
             Action::ToggleDevTools => Some(Command::ToggleDevTools),
-            Action::ToggleCompact | Action::OpenTabFromClipboard => None,
+            Action::ToggleCompact | Action::OpenTabFromClipboard | Action::NewContainerTab => None,
         }
     }
 
@@ -176,9 +180,12 @@ mod tests {
     }
 
     #[test]
-    fn only_state_or_gesture_dependent_actions_lack_a_command() {
+    fn only_state_gesture_or_ui_dependent_actions_lack_a_command() {
         for action in Action::ALL {
-            let expected = !matches!(action, Action::ToggleCompact | Action::OpenTabFromClipboard);
+            let expected = !matches!(
+                action,
+                Action::ToggleCompact | Action::OpenTabFromClipboard | Action::NewContainerTab
+            );
             assert_eq!(action.command().is_some(), expected, "{action:?}");
         }
     }

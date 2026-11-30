@@ -19,7 +19,7 @@ import type { MenuTarget } from "./bindings/MenuTarget";
 import type { SidebarSide } from "./bindings/SidebarSide";
 import { send } from "./bridge";
 import { EngineList, SuggestionToggle, suggestionNote } from "./engines";
-import { BackIcon, BoxIcon, DownloadIcon, LayersIcon, LockIcon, PlusIcon, SearchIcon, SunIcon } from "./icons";
+import { BackIcon, BoxIcon, DownloadIcon, LayersIcon, LockIcon, PlusIcon, SearchIcon, SunIcon, UserIcon } from "./icons";
 import { COLOR_NAMES } from "./spaces";
 import { ui } from "./store";
 import { editInline } from "./tablist";
@@ -450,7 +450,13 @@ export function SettingsView() {
           </For>
         </div>
         <footer class="footer settings-footer">
-          <span class="setting-note">Changes apply at once</span>
+          <span class="avatar large">
+            <UserIcon />
+          </span>
+          <span class="settings-account">
+            <span class="settings-account-name">Local profile</span>
+            <span class="setting-note">Nothing is synced</span>
+          </span>
         </footer>
       </aside>
       <main class="settings-page">

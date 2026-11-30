@@ -40,8 +40,7 @@ Plugins can:
 
 - add interface components to the sidebar, the top bar, the new-tab page, the settings,
   context menus, popovers, status areas and, where it is safe, over the page area; and
-  add widgets (cards with live information, like the built-in clock and media cards in
-  `ui/src/widgets.tsx`);
+  add widgets (cards with live information; the browser itself shows none);
 - register settings categories and typed configuration, shown by the existing settings
   registry (`registerCategory` in `ui/src/settings.tsx`);
 - add entries to every context menu; a later feature, custom context menus on every
@@ -526,7 +525,7 @@ needs events so far.
 
 | Slot | Where | Accepts | Notes |
 |---|---|---|---|
-| `sidebar.widgets` | Top of the sidebar, with the built-in widgets | Cards | Order set by the user |
+| `sidebar.widgets` | Top of the sidebar | Cards | Order set by the user |
 | `sidebar.panel` | A panel replacing the tab list while selected | Component tree or surface | One panel open at a time |
 | `sidebar.toolbar` | Row of buttons in the sidebar header, the browser's only bar | Buttons (icon, tooltip, badge) | Max 2 per plugin; overflow menu |
 | `sidebar.footer` | Status area at the bottom of the sidebar | Status items (icon, short text) | Next to downloads and link status |

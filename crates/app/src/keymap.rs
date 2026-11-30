@@ -46,6 +46,7 @@ const VK_C: i32 = 0x43;
 const VK_F: i32 = 0x46;
 const VK_I: i32 = 0x49;
 const VK_L: i32 = 0x4C;
+const VK_E: i32 = 0x45;
 const VK_N: i32 = 0x4E;
 const VK_P: i32 = 0x50;
 const VK_R: i32 = 0x52;
@@ -291,6 +292,7 @@ const DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::FocusFind, VK_F, CONTROL),
     (Action::ReopenClosedTab, VK_T, CONTROL | SHIFT),
     (Action::NewPrivateTab, VK_N, CONTROL | SHIFT),
+    (Action::NewContainerTab, VK_E, CONTROL | SHIFT),
     (Action::ZoomIn, VK_OEM_PLUS, CONTROL),
     (Action::ZoomIn, VK_ADD, CONTROL),
     // Ctrl+Shift+= is how Ctrl++ arrives on layouts where + needs Shift.

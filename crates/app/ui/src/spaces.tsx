@@ -9,7 +9,7 @@ import type { Color } from "./bindings/Color";
 import type { Icon } from "./bindings/Icon";
 import type { Workspace } from "./bindings/Workspace";
 import { send } from "./bridge";
-import { BookIcon, BriefcaseIcon, CloseIcon, CodeIcon, HeartIcon, HomeIcon, PlusIcon, StarIcon } from "./icons";
+import { BookIcon, BriefcaseIcon, CaretUpDownIcon, CloseIcon, CodeIcon, HeartIcon, HomeIcon, PlusIcon, StarIcon } from "./icons";
 import { drag, draggable, type Payload, target } from "./interact";
 import { ui } from "./store";
 import { editInline, land, moveGroup, moveTabs, peekWorkspace, viewedWorkspace } from "./tablist";
@@ -29,8 +29,9 @@ const ICONS: Record<Icon, () => JSX.Element> = {
 const ICON_NAMES: Icon[] = ["home", "briefcase", "book", "code", "star", "heart"];
 export const COLOR_NAMES: Color[] = ["blue", "green", "yellow", "orange", "red", "pink", "purple", "gray"];
 
+/** A workspace's icon; it follows the workspace when its icon changes. */
 export function WorkspaceIcon(props: { icon: Icon }) {
-  return ICONS[props.icon]();
+  return <>{ICONS[props.icon]()}</>;
 }
 
 const tabsIn = (workspace: number) => ui.tabs.filter((t) => t.workspace === workspace).length;
@@ -66,6 +67,10 @@ const workspaceSource = (w: () => Workspace) => ({
 });
 
 /** One click to change workspace (or Alt+1..9); the active one shows its name. */
+/**
+ * The workspaces, in the sidebar's footer: icons, and the viewed one's name. Clicking the
+ * viewed one opens the workspace list (`onManage`), where they are added and edited.
+ */
 export function Switcher(props: { onManage: () => void; manageOpen: boolean; manageRef: (el: HTMLButtonElement) => void }) {
   return (
     <div class="switcher" classList={{ armed: !!drag() && drag()?.payload.kind !== "workspace" }} role="tablist" aria-label="Workspaces">
@@ -75,36 +80,39 @@ export function Switcher(props: { onManage: () => void; manageOpen: boolean; man
             ref={(el) => {
               workspaceTarget(el, () => w, true);
               draggable(el, workspaceSource(() => w));
+              if (w.id === viewedWorkspace()) props.manageRef(el);
             }}
             draggable="true"
             class="switch"
-            classList={{ active: w.id === viewedWorkspace() }}
+            classList={{ active: w.id === viewedWorkspace(), open: w.id === viewedWorkspace() && props.manageOpen }}
             data-color={w.color}
             data-workspace={w.id}
             role="tab"
             aria-selected={w.id === ui.activeWorkspace}
             aria-label={w.name}
-            title={`${w.name}${i() < 9 ? ` (Alt+${i() + 1})` : ""}\nDrop a tab here to move it`}
-            onClick={() => send({ cmd: "switch_workspace", id: w.id, focus: true })}
+            title={
+              w.id === viewedWorkspace()
+                ? `${w.name}: click to add, edit or reorder workspaces\nDrop a tab here to move it`
+                : `${w.name}${i() < 9 ? ` (Alt+${i() + 1})` : ""}\nDrop a tab here to move it`
+            }
+            aria-expanded={w.id === viewedWorkspace() ? props.manageOpen : undefined}
+            onClick={() => (w.id === viewedWorkspace() ? props.onManage() : send({ cmd: "switch_workspace", id: w.id, focus: true }))}
           >
-            <WorkspaceIcon icon={w.icon} />
+            <span class="switch-icon">
+              <WorkspaceIcon icon={w.icon} />
+              <Show when={w.container !== null && ui.containers.find((c) => c.id === w.container)}>
+                {(c) => <span class="container-mark" data-color={c().color} role="img" aria-label={`Opens tabs in container ${c().name}`} />}
+              </Show>
+            </span>
             <Show when={w.id === viewedWorkspace()}>
               <span class="switch-label">{w.name}</span>
+              <span class="switch-caret">
+                <CaretUpDownIcon />
+              </span>
             </Show>
           </button>
         )}
       </For>
-      <button
-        ref={props.manageRef}
-        class="switch more"
-        classList={{ open: props.manageOpen }}
-        title="Manage workspaces"
-        aria-label="Manage workspaces"
-        aria-expanded={props.manageOpen}
-        onClick={props.onManage}
-      >
-        <PlusIcon />
-      </button>
     </div>
   );
 }
@@ -119,21 +127,57 @@ export function renameWorkspace(id: number) {
   if (label && w) editInline(label, w.name, "Workspace name", (name) => send({ cmd: "rename_workspace", id, name }));
 }
 
-/** Deletes a workspace, asking first in the workspaces sheet if it still has tabs. */
+/** Deletes a workspace, asking first on its row in the workspaces sheet if it still has
+ * tabs, which go with it. */
 export function deleteWorkspace(id: number) {
   if (tabsIn(id) === 0) return send({ cmd: "delete_workspace", id });
   setConfirming(id);
   queueMicrotask(() => document.querySelector<HTMLElement>(`.space-row[data-workspace="${id}"] .space-delete`)?.focus());
 }
 
+/** The containers a workspace's new tabs can open in, chosen with one click. */
+function ContainerChoices(props: { workspace: Workspace; onDone: () => void }) {
+  const w = () => props.workspace;
+  const choose = (container: number | null) => {
+    send({ cmd: "set_workspace_container", id: w().id, container });
+    props.onDone();
+  };
+  return (
+    <div class="space-containers" role="radiogroup" aria-label="New tabs open in">
+    <span class="space-containers-label">New tabs open in</span>
+    <button
+      class="container-choice"
+      classList={{ selected: w().container === null }}
+      role="radio"
+      aria-checked={w().container === null}
+      onClick={() => choose(null)}
+    >
+      No container
+    </button>
+    {/* A protected container cannot be a default: it cannot be opened yet. */}
+    <For each={ui.containers.filter((c) => !c.keyring)}>
+      {(c) => (
+        <button
+          class="container-choice"
+          classList={{ selected: w().container === c.id }}
+          data-color={c.color}
+          role="radio"
+          aria-checked={w().container === c.id}
+          onClick={() => choose(c.id)}
+        >
+          <span class="menu-dot" />
+          {c.name}
+        </button>
+      )}
+    </For>
+  </div>
+  );
+}
+
 function SpaceRow(props: { workspace: Workspace; onDone: () => void }) {
   const w = () => props.workspace;
   const [editing, setEditing] = createSignal(false);
-  const remove = () => {
-    if (tabsIn(w().id) > 0 && confirming() !== w().id) return setConfirming(w().id);
-    setConfirming(null);
-    send({ cmd: "delete_workspace", id: w().id });
-  };
+  const [choosing, setChoosing] = createSignal(false);
   return (
     <div
       ref={(el) => {
@@ -148,7 +192,7 @@ function SpaceRow(props: { workspace: Workspace; onDone: () => void }) {
       role="tab"
       aria-selected={w().id === ui.activeWorkspace}
       onClick={(e) => {
-        if ((e.target as Element).closest("button, input, .space-style")) return;
+        if ((e.target as Element).closest("button, input, .space-style, .space-containers")) return;
         send({ cmd: "switch_workspace", id: w().id, focus: true });
         props.onDone();
       }}
@@ -166,20 +210,47 @@ function SpaceRow(props: { workspace: Workspace; onDone: () => void }) {
       <span class="space-label" title="Double-click to rename">
         {w().name}
       </span>
-      <span class="space-count">{tabsIn(w().id)}</span>
+      <Show when={ui.containers.length > 0}>
+        <button
+          class="space-container"
+          classList={{ none: w().container === null }}
+          title="The container this workspace's new tabs open in; click to change"
+          aria-expanded={choosing()}
+          onClick={() => setChoosing(!choosing())}
+        >
+          <Show when={ui.containers.find((c) => c.id === w().container)} fallback={<>No container</>}>
+            {(c) => (
+              <>
+                <span class="container-dot" data-color={c().color} />
+                {c().name}
+              </>
+            )}
+          </Show>
+        </button>
+      </Show>
       <Show when={ui.workspaces.length > 1}>
         <button
           class="icon small space-delete"
           classList={{ confirm: confirming() === w().id }}
           title={confirming() === w().id ? `Click again to close its ${tabsIn(w().id)} tabs and delete it` : "Delete workspace"}
-          aria-label="Delete workspace"
-          onClick={remove}
+          aria-label={confirming() === w().id ? "Confirm deleting the workspace" : "Delete workspace"}
+          draggable="false"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (tabsIn(w().id) > 0 && confirming() !== w().id) return setConfirming(w().id);
+            setConfirming(null);
+            send({ cmd: "delete_workspace", id: w().id });
+          }}
           onBlur={() => confirming() === w().id && setConfirming(null)}
         >
           <Show when={confirming() === w().id} fallback={<CloseIcon size={12} />}>
             <span class="confirm-label">Delete?</span>
           </Show>
         </button>
+      </Show>
+      <Show when={choosing()}>
+        <ContainerChoices workspace={w()} onDone={() => setChoosing(false)} />
       </Show>
       <Show when={editing()}>
         <div class="space-style">
@@ -188,6 +259,7 @@ function SpaceRow(props: { workspace: Workspace; onDone: () => void }) {
               {(icon) => (
                 <button
                   class="swatch icon-swatch"
+                  title={`${icon.charAt(0).toUpperCase()}${icon.slice(1)} icon`}
                   classList={{ selected: w().icon === icon }}
                   role="radio"
                   aria-checked={w().icon === icon}
@@ -204,6 +276,7 @@ function SpaceRow(props: { workspace: Workspace; onDone: () => void }) {
               {(color) => (
                 <button
                   class="swatch color-swatch"
+                  title={`${color.charAt(0).toUpperCase()}${color.slice(1)}`}
                   classList={{ selected: w().color === color }}
                   data-color={color}
                   role="radio"
@@ -214,36 +287,6 @@ function SpaceRow(props: { workspace: Workspace; onDone: () => void }) {
               )}
             </For>
           </div>
-          <Show when={ui.containers.length > 0}>
-            <div class="space-containers" role="radiogroup" aria-label="New tabs open in">
-              <span class="space-containers-label">New tabs open in</span>
-              <button
-                class="container-choice"
-                classList={{ selected: w().container === null }}
-                role="radio"
-                aria-checked={w().container === null}
-                onClick={() => send({ cmd: "set_workspace_container", id: w().id, container: null })}
-              >
-                No container
-              </button>
-              {/* A protected container cannot be a default: it cannot be opened yet. */}
-              <For each={ui.containers.filter((c) => !c.keyring)}>
-                {(c) => (
-                  <button
-                    class="container-choice"
-                    classList={{ selected: w().container === c.id }}
-                    data-color={c.color}
-                    role="radio"
-                    aria-checked={w().container === c.id}
-                    onClick={() => send({ cmd: "set_workspace_container", id: w().id, container: c.id })}
-                  >
-                    <span class="menu-dot" />
-                    {c.name}
-                  </button>
-                )}
-              </For>
-            </div>
-          </Show>
         </div>
       </Show>
     </div>
@@ -265,6 +308,23 @@ export function SpacesList(props: { onDone: () => void }) {
         <PlusIcon />
         <span class="space-label">New workspace</span>
       </button>
+      {/* One workspace per container, at a click: named and coloured after it. A
+          protected container cannot be opened yet, so it gets none. */}
+      <For each={ui.containers.filter((c) => !c.keyring && !ui.workspaces.some((w) => w.container === c.id))}>
+        {(c) => (
+          <button
+            class="space-row add"
+            title={`A workspace whose new tabs open in ${c.name}`}
+            onClick={() => {
+              send({ cmd: "new_container_workspace", container: c.id });
+              props.onDone();
+            }}
+          >
+            <span class="container-dot" data-color={c.color} />
+            <span class="space-label">New workspace for {c.name}</span>
+          </button>
+        )}
+      </For>
     </div>
   );
 }

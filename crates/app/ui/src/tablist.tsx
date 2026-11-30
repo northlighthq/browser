@@ -6,13 +6,14 @@
 // adds it. A group is dragged by its header and moves with all its tabs. While tabs or a
 // group are dragged over the list, rows slide apart where they would land.
 
+import { onPerform } from "./menu";
 import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import { shownAddress } from "./address";
 import type { Container } from "./bindings/Container";
 import type { Group } from "./bindings/Group";
 import type { UiTab } from "./bindings/UiTab";
 import { send } from "./bridge";
-import { ChevronDownIcon, CloseIcon, IncognitoIcon, MutedIcon, PinIcon, PlusIcon, SpeakerIcon } from "./icons";
+import { BoxIcon, ChevronDownIcon, CloseIcon, FolderIcon, FolderOpenIcon, GlobeIcon, IncognitoIcon, MutedIcon, PinIcon, PlusIcon, SpeakerIcon } from "./icons";
 import { drag, draggable, onShiftAdd, type Payload, target } from "./interact";
 import { closeTab, closing, FAVICON_PREFIX, ui } from "./store";
 
@@ -492,7 +493,13 @@ export function TabIcon(props: { tab: UiTab }) {
   const favicon = () => props.tab.favicon;
   return (
     <span class="tab-icon">
-      <Switch fallback={<span class="favicon blank" />}>
+      <Switch
+        fallback={
+          <span class="favicon blank">
+            <GlobeIcon />
+          </span>
+        }
+      >
         <Match when={props.tab.loading}>
           <span class="spinner" role="img" aria-label="Loading" />
         </Match>
@@ -602,7 +609,21 @@ export function PinnedGrid() {
  * them to pin them: same size and place, so nothing moves under the pointer when a drag
  * starts.
  */
+/** Opens the container picker below `button`; the browser draws it like every menu. */
+function openContainerPicker(button: HTMLElement) {
+  const r = button.getBoundingClientRect();
+  button.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left, clientY: r.bottom + 2 }));
+}
+
 export function NewTabRow() {
+  // The shortcut for a container tab (Ctrl+Shift+E by default) shows the same picker.
+  // Registered here, not when the module loads: this module and the menu's import each
+  // other through the settings, so the menu's registry may not exist yet then.
+  onPerform("container.picker", () => {
+    const button = document.querySelector<HTMLElement>(".new-tab-row .new-container");
+    if (button) openContainerPicker(button);
+    else console.error("cannot show the container picker: the new tab row is not shown");
+  });
   const pinning = () => {
     const d = drag();
     return !!d && unpinnedIn(d.payload).length > 0;
@@ -629,6 +650,15 @@ export function NewTabRow() {
       </button>
       <Show when={!pinning()}>
         <button
+          class="icon small new-container"
+          title="New tab in a container (Ctrl+Shift+E)"
+          aria-label="New tab in a container"
+          aria-haspopup="menu"
+          onClick={(e) => openContainerPicker(e.currentTarget)}
+        >
+          <BoxIcon />
+        </button>
+        <button
           class="icon small new-private"
           title="New private tab (Ctrl+Shift+N)"
           aria-label="New private tab"
@@ -646,6 +676,13 @@ function Tab(props: { tab: UiTab }) {
   const host = () => shownAddress(props.tab.url, false);
   const label = () => props.tab.title || host() || "New tab";
   const group = () => groupById(props.tab.group);
+  // The last tab of its group closes the group's card.
+  const groupEnd = () => {
+    if (group() === undefined) return false;
+    const list = items();
+    const next = list[list.findIndex((item) => !isGroup(item) && item.id === props.tab.id) + 1];
+    return next === undefined || isGroup(next) || next.group !== props.tab.group;
+  };
   const isPrivate = () => props.tab.session.kind === "private";
   const pointer = tabPointer(props.tab.id);
   const stop = (e: Event) => e.stopPropagation();
@@ -660,6 +697,7 @@ function Tab(props: { tab: UiTab }) {
         sleeping: props.tab.sleeping,
         selected: selected().includes(props.tab.id),
         "in-group": group() !== undefined,
+        "group-end": groupEnd(),
         waiting: props.tab.waiting && !active(),
         closing: closing().has(props.tab.id),
         landing: isLanding(props.tab.id),
@@ -670,6 +708,7 @@ function Tab(props: { tab: UiTab }) {
       }}
       data-id={props.tab.id}
       data-color={group()?.color}
+      data-container={containerOf(props.tab)?.color}
       role="tab"
       aria-selected={active()}
       title={`${props.tab.title ? `${props.tab.title}\n${host()}` : host()}${isPrivate() ? "\nPrivate: nothing is kept once its session's last tab closes" : ""}${containerOf(props.tab) ? `\nIn container ${containerOf(props.tab)?.name}` : ""}\nShift+click to select, right-click for more`}
@@ -738,6 +777,13 @@ export function renameGroup(id: number) {
 
 function GroupHeader(props: { group: Group }) {
   const count = () => membersOf(props.group.id).length;
+  // A collapsed group still shows its active tab below the header; the card then
+  // continues into that row instead of ending at the header.
+  const joined = () => {
+    const list = items();
+    const next = list[list.indexOf(props.group) + 1];
+    return next !== undefined && !isGroup(next) && next.group === props.group.id;
+  };
   const toggle = () => send({ cmd: "set_group_collapsed", id: props.group.id, collapsed: !props.group.collapsed });
   return (
     <div
@@ -758,6 +804,7 @@ function GroupHeader(props: { group: Group }) {
       class="row group-header"
       classList={{
         collapsed: props.group.collapsed,
+        joined: joined(),
         private: props.group.private !== null,
         landing: landing()?.group === props.group.id,
         "shift-up": shiftOf(props.group) === "up",
@@ -777,7 +824,16 @@ function GroupHeader(props: { group: Group }) {
       <span class="chevron">
         <ChevronDownIcon />
       </span>
-      <Show when={props.group.private !== null} fallback={<span class="group-dot" />}>
+      <Show
+        when={props.group.private !== null}
+        fallback={
+          <span class="group-folder">
+            <Show when={props.group.collapsed} fallback={<FolderOpenIcon />}>
+              <FolderIcon />
+            </Show>
+          </span>
+        }
+      >
         <span class="group-glyph" aria-label="Private group">
           <IncognitoIcon />
         </span>
@@ -785,9 +841,6 @@ function GroupHeader(props: { group: Group }) {
       <span class="title">
         {props.group.name}
       </span>
-      <Show when={props.group.collapsed}>
-        <span class="group-count">{count()}</span>
-      </Show>
     </div>
   );
 }

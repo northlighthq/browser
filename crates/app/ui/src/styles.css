@@ -132,10 +132,10 @@ svg {
   flex: none;
   align-items: center;
   gap: 8px;
-  height: 34px;
-  padding: 0 10px;
+  height: 36px;
+  padding: 0 12px;
   overflow: hidden;
-  border-radius: 9px;
+  border-radius: 10px;
   background: var(--fill);
   box-shadow: inset 0 0 0 1px var(--hairline);
   color: var(--text-3);
@@ -364,8 +364,17 @@ body.light .list.moving .tabs > .row.active {
 }
 
 /* No favicon: an empty tile. */
+/* Pages without a favicon show a globe instead of an empty square. */
 .favicon.blank {
-  background: rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+}
+
+.favicon.blank svg {
+  width: 15px;
+  height: 15px;
 }
 
 .spinner {
@@ -424,6 +433,56 @@ body.light .list.moving .tabs > .row.active {
   padding: 0 2px;
 }
 
+/* Footer: profile menu, the workspaces, downloads. */
+.footer .switcher {
+  flex: 1;
+  min-width: 0;
+  margin: 0 4px;
+  padding: 0;
+}
+
+.switch-caret {
+  display: flex;
+  flex: none;
+  color: var(--text-4);
+}
+
+body.compact .switch-caret {
+  display: none;
+}
+
+/* In the compact sidebar's footer the workspaces are a column of icons: each keeps its
+   own height instead of sharing the (unset) height of the column. */
+body.compact .footer .switcher {
+  flex: none;
+  width: 100%;
+  margin: 0;
+}
+
+body.compact .footer .switch {
+  flex: none;
+  height: 30px;
+}
+
+/* A dragged downloads sheet takes the height the pointer gives it. */
+/* Dragged up, a sheet snaps to its tall size and stays there (see `resizeSheet`). */
+.sheet {
+  transition: max-height 260ms var(--spring);
+}
+
+.sheet.tall {
+  max-height: calc(100% - 64px);
+}
+
+.sheet.resizing {
+  transition: none;
+  user-select: none;
+}
+
+.sheet-header.resizable {
+  cursor: ns-resize;
+}
+
 .footer .open {
   background: var(--fill-active);
   color: var(--text);
@@ -450,14 +509,15 @@ body.light .list.moving .tabs > .row.active {
    overshoot. Closing duration matches SHEET_CLOSE_MS in main.tsx. */
 .sheet {
   position: fixed;
-  right: 0;
+  right: 6px;
   bottom: 0;
-  left: 0;
+  left: 6px;
   z-index: 10;
   display: flex;
   flex-direction: column;
+  min-height: 180px;
   max-height: 55%;
-  border-radius: 16px 16px 0 0;
+  border-radius: 14px 14px 0 0;
   background: var(--surface);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
@@ -821,12 +881,23 @@ body.light .shield:hover .icon-face {
 
 /* Link target under the pointer */
 
+/* The link under the pointer: a pill floating above the footer, so the workspaces
+   under it stay where they are. */
 .status {
-  flex: 1;
-  min-width: 0;
-  padding: 0 6px;
+  position: fixed;
+  bottom: 42px;
+  left: 8px;
+  z-index: 12;
+  max-width: calc(100% - 16px);
+  padding: 3px 8px;
   overflow: hidden;
-  color: var(--text-4);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 4px 12px rgba(0, 0, 0, 0.3);
+  color: var(--text-3);
+  pointer-events: none;
   font-size: 11px;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -835,6 +906,24 @@ body.light .shield:hover .icon-face {
   transition:
     opacity 140ms ease,
     transform 180ms var(--spring);
+}
+
+/* The profile button: a round avatar, a person icon until a picture exists. */
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--fill-active);
+  color: var(--text-2);
+}
+
+.avatar svg {
+  width: 14px;
+  height: 14px;
 }
 
 .status.visible {
@@ -956,33 +1045,102 @@ body.topbar {
   padding: 0;
 }
 
+/* The top bar is the window's title bar: its empty space moves the window, and
+   everything that takes clicks opts out. Its height is TOP_BAR_HEIGHT in shell.rs. */
 .topbar-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  position: relative;
   gap: 8px;
-  padding: 8px 8px 8px 0;
-  animation: topbar-in 240ms var(--spring);
+  height: 40px;
+  padding: 0 0 0 6px;
+  app-region: drag;
+  -webkit-app-region: drag;
 }
 
-body.right .topbar-row {
-  padding: 8px 0 8px 8px;
+.topbar-row button,
+.topbar-row .omnibox-wrap {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
 }
 
-@keyframes topbar-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
+/* The address field is centred over the page, not the window: the middle spans the
+   page area (beside the sidebar, SIDEBAR_WIDTH and COMPACT_SIDEBAR_WIDTH in shell.rs)
+   with the same room kept free on both sides, wide enough for the navigation and the
+   window buttons, so neither is ever covered. The space around it moves the window. */
+.topbar-middle {
+  position: absolute;
+  top: 0;
+  right: 8px;
+  bottom: 0;
+  left: 248px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 140px;
+  pointer-events: none;
+}
+
+body.sidebar-compact .topbar-middle {
+  left: 52px;
+}
+
+body.right .topbar-middle {
+  right: 248px;
+  left: 8px;
+}
+
+body.right.sidebar-compact .topbar-middle {
+  right: 52px;
+}
+
+.topbar-middle .omnibox-wrap {
+  flex: 1;
+  max-width: 640px;
+  pointer-events: auto;
+}
+
+.topbar-row .omnibox {
+  height: 32px;
+  font-size: 13.5px;
+}
+
+.topbar-row .window-buttons {
+  margin-left: auto;
+}
+
+/* Minimize, maximize and close, as tall as the bar and flush with the window's corner,
+   where a window's own buttons are expected. */
+.window-buttons {
+  display: flex;
+  align-self: stretch;
+}
+
+.window-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  color: var(--text-2);
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease;
+}
+
+.window-button:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.window-button.close:hover {
+  background: #c42b1c;
+  color: #fff;
 }
 
 .topbar-row .nav {
-  height: 34px;
+  flex: none;
+  height: 28px;
   padding-left: 0;
-}
-
-.topbar-row .omnibox-wrap {
-  flex: 1;
-  min-width: 0;
 }
 
 /* The surface over the window (surface.tsx): a document of its own that the browser
@@ -1065,16 +1223,6 @@ body.compact {
 
 body.compact .compact-only {
   display: flex;
-}
-
-body.compact .nav {
-  flex-direction: column;
-  height: auto;
-  padding: 0;
-}
-
-body.compact .nav .icon:not(:first-child) {
-  display: none;
 }
 
 body.compact .omnibox,
@@ -1218,19 +1366,41 @@ body.light .button.primary:hover {
   gap: 4px;
 }
 
+/* The suggestion list floats on frosted glass: a lighter, translucent surface that
+   blurs what is behind it, so it reads as a layer above the tabs or the page. */
 .suggestions {
+  overflow: hidden;
+  border-radius: 10px;
+  background: rgba(58, 58, 64, 0.72);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 12px 32px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(18px) saturate(1.6);
+  animation: suggestions-in 160ms ease-out;
+}
+
+body.light .suggestions {
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 12px 32px rgba(0, 0, 0, 0.16);
+}
+
+@keyframes suggestions-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.suggestions ul {
   display: flex;
   flex-direction: column;
   gap: 1px;
   margin: 0;
   padding: 4px;
   list-style: none;
-  border-radius: 10px;
-  background: var(--surface);
-  box-shadow:
-    inset 0 0 0 1px var(--hairline),
-    0 8px 24px rgba(0, 0, 0, 0.3);
-  animation: tab-in 190ms var(--spring);
 }
 
 /* In the sidebar the list floats over the tab list below the address bar instead of
@@ -1249,14 +1419,41 @@ body:not(.topbar) .suggestions {
 
 .suggestion {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 7px 8px;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 6px 8px;
   border-radius: 7px;
 }
 
 .suggestion.selected {
-  background: var(--fill-hover);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+body.light .suggestion.selected {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.suggestion-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--text-3);
+}
+
+.suggestion-icon .favicon {
+  width: 14px;
+  height: 14px;
+}
+
+.suggestion-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .suggestion-title,
@@ -1266,9 +1463,45 @@ body:not(.topbar) .suggestions {
   text-overflow: ellipsis;
 }
 
+.suggestion-title {
+  color: var(--text);
+}
+
 .suggestion-url {
   color: var(--text-4);
-  font-size: 11.5px;
+  font-size: 11px;
+}
+
+.suggestion-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-3);
+  font-size: 10.5px;
+}
+
+.suggestions-hint {
+  display: flex;
+  gap: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  padding: 6px 10px 7px;
+  border-top: 1px solid var(--hairline);
+  color: var(--text-4);
+  font-size: 10.5px;
+}
+
+.suggestions-hint kbd {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  font: inherit;
+}
+
+body.light .suggestions-hint kbd,
+body.light .suggestion-badge {
+  background: rgba(0, 0, 0, 0.06);
 }
 
 body.compact .omnibox-wrap {
@@ -1342,8 +1575,8 @@ body.compact .omnibox-wrap {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 38px;
-  border-radius: 10px;
+  height: 42px;
+  border-radius: 9px;
   background: var(--fill);
   box-shadow: inset 0 0 0 1px var(--hairline);
   animation: tab-in 230ms var(--spring);
@@ -1678,251 +1911,10 @@ body.compact .pinned-grid {
   padding: 0 8px;
 }
 
-body.compact .chip,
-body.compact .widget {
+body.compact .chip {
   display: none;
 }
 
-
-/* Widgets: cards with their own surface and icon */
-
-.widgets {
-  display: grid;
-  flex: none;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.widget {
-  position: relative;
-  display: flex;
-  overflow: hidden;
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow:
-    inset 0 0 0 1px var(--hairline),
-    0 1px 2px rgba(0, 0, 0, 0.2);
-  animation: tab-in 240ms var(--spring);
-}
-
-.widget-icon {
-  display: flex;
-  color: rgba(255, 255, 255, 0.85);
-}
-
-.widget-value {
-  font-weight: 600;
-}
-
-.widget-caption {
-  color: var(--text-4);
-  font-size: 11px;
-}
-
-/* Clock: the sky changes with the time of day. Text stays white on every sky. */
-.clock {
-  flex-direction: column;
-  gap: 2px;
-  min-height: 84px;
-  padding: 10px 12px;
-  color: #fff;
-}
-
-.clock .widget-icon {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  opacity: 0.9;
-}
-
-.clock-time {
-  margin-top: auto;
-  font-size: 22px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-}
-
-.clock-date {
-  overflow: hidden;
-  color: rgba(255, 255, 255, 0.78);
-  font-size: 11px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.clock-date::first-letter {
-  text-transform: uppercase;
-}
-
-.sky-dawn {
-  background: linear-gradient(160deg, #f0a46c 0%, #b8697c 55%, #5d4a7a 100%);
-}
-
-.sky-day {
-  background: linear-gradient(160deg, #6fb2ea 0%, #3f83c9 60%, #2d64a8 100%);
-}
-
-.sky-dusk {
-  background: linear-gradient(160deg, #e5835c 0%, #8e4f7d 55%, #3b335f 100%);
-}
-
-.sky-night {
-  background: linear-gradient(160deg, #2c3561 0%, #1b2140 60%, #11152a 100%);
-}
-
-/* Session: tabs asleep as a ring. */
-.session {
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 6px;
-  min-height: 84px;
-  padding: 10px 12px;
-}
-
-.ring {
-  transform: rotate(-90deg);
-}
-
-.ring-track,
-.ring-value {
-  fill: none;
-  stroke-width: 4;
-}
-
-.ring-track {
-  stroke: var(--fill-hover);
-}
-
-.ring-value {
-  stroke: #8fb8ff;
-  stroke-dasharray: var(--dash, 0 100);
-  stroke-linecap: round;
-  transition: stroke-dasharray 320ms var(--spring);
-}
-
-.ring-text {
-  fill: var(--text);
-  font-size: 11px;
-  font-weight: 600;
-  transform: rotate(90deg);
-  transform-origin: 18px 18px;
-}
-
-.session-text {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-/* Now playing: the page's icon as artwork, moving bars, a warm surface. */
-.media {
-  grid-column: 1 / -1;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 6px 6px 6px;
-  background: linear-gradient(120deg, rgba(232, 120, 90, 0.22), rgba(140, 90, 200, 0.18)), var(--surface);
-}
-
-.media-main {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 4px;
-  border-radius: 10px;
-  text-align: left;
-  transition: background-color var(--fast) ease;
-}
-
-.media-main:hover {
-  background: var(--fill-hover);
-}
-
-.media-art {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--text);
-}
-
-.media-art img {
-  width: 22px;
-  height: 22px;
-}
-
-.media-text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.media-label {
-  color: var(--text-3);
-  font-size: 10.5px;
-  letter-spacing: 0.02em;
-}
-
-.media-title {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.media-bars {
-  display: flex;
-  flex: none;
-  align-items: flex-end;
-  gap: 2px;
-  height: 16px;
-}
-
-.media-bars span {
-  width: 3px;
-  height: 100%;
-  border-radius: 1px;
-  background: var(--text-2);
-  transform-origin: bottom;
-  animation: bar 900ms ease-in-out infinite;
-}
-
-.media-bars span:nth-child(2) {
-  animation-delay: -250ms;
-}
-
-.media-bars span:nth-child(3) {
-  animation-delay: -500ms;
-}
-
-.media-bars span:nth-child(4) {
-  animation-delay: -750ms;
-}
-
-.media-bars.paused span {
-  animation: none;
-  transform: scaleY(0.25);
-}
-
-@keyframes bar {
-  0%,
-  100% {
-    transform: scaleY(0.25);
-  }
-  50% {
-    transform: scaleY(1);
-  }
-}
-
-body.compact .widgets {
-  display: none;
-}
 
 /* Workspace switcher above the footer: one button per workspace, spread evenly. The
    active one shows its name in its tint. */
@@ -1931,9 +1923,7 @@ body.compact .widgets {
   display: flex;
   flex: none;
   gap: 4px;
-  padding: 4px;
-  border-radius: 12px;
-  background: var(--fill);
+  padding: 4px 0;
 }
 
 .switch {
@@ -1965,22 +1955,14 @@ body.compact .widgets {
   transition-duration: 80ms;
 }
 
+/* The viewed workspace: a neutral fill, no colour. */
 .switch.active {
   flex-grow: 3;
-  background: var(--tint);
-  color: #fff;
-}
-
-.switch.more {
-  flex: none;
-  width: 32px;
-  padding: 0;
-}
-
-.switch.more.open {
   background: var(--fill-active);
   color: var(--text);
 }
+
+
 
 .switch-label {
   overflow: hidden;
@@ -2008,8 +1990,8 @@ body.compact .widgets {
 
 .switch.drag-over,
 .space-row.drag-over {
-  background: var(--tint);
-  color: #fff;
+  background: var(--fill-active);
+  color: var(--text);
   transform: scale(1.06);
 }
 
@@ -2022,8 +2004,11 @@ body.compact .widgets {
   width: 24px;
   height: 24px;
   border-radius: 7px;
-  background: var(--tint);
-  color: #fff;
+  color: var(--text-2);
+}
+
+.space-icon:hover {
+  background: var(--fill-hover);
 }
 
 .space-row.active {
@@ -2041,10 +2026,26 @@ body.compact .switch-label {
 
 /* Tab groups */
 
+/* A group is drawn as one card: its header and its tabs share a neutral background a
+   step lighter than the sidebar, rounded at the ends. The group's colour is on its
+   folder icon only. */
+.group-header,
+.tab.in-group {
+  --card: rgba(255, 255, 255, 0.07);
+  background: var(--card);
+}
+
+body.light .group-header,
+body.light .tab.in-group {
+  --card: rgba(255, 255, 255, 0.75);
+}
+
 .group-header {
   gap: 8px;
-  height: 28px;
-  padding-left: 6px;
+  height: 30px;
+  margin-top: 4px;
+  padding-left: 8px;
+  border-radius: 8px 8px 0 0;
   color: var(--text-2);
   font-weight: 600;
   cursor: default;
@@ -2056,16 +2057,19 @@ body.compact .switch-label {
   transition: transform 180ms var(--spring);
 }
 
+.group-header.collapsed:not(.joined) {
+  margin-bottom: 4px;
+  border-radius: 8px;
+}
+
 .group-header.collapsed .chevron {
   transform: rotate(-90deg);
 }
 
-.group-dot {
+.group-folder {
+  display: flex;
   flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--tint);
+  color: var(--text-2);
 }
 
 .group-header .title {
@@ -2097,25 +2101,28 @@ body[data-drag="tab"] .group-header.drag-over {
   display: none;
 }
 
-/* A grouped tab is indented behind a line in its group's colour. */
+/* Grouped tabs sit inside the card; the shadow fills the gap between rows. */
 .tab.in-group {
-  margin-left: 12px;
+  padding-left: 26px;
+  border-radius: 0;
+  box-shadow: 0 -2px 0 var(--card);
 }
 
-.tab.in-group::before {
-  position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: -7px;
-  width: 2px;
-  border-radius: 1px;
-  background: var(--tint);
-  content: "";
-  opacity: 0.8;
+.tab.in-group:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+body.light .tab.in-group:hover {
+  background: #fff;
+}
+
+.tab.in-group.group-end {
+  margin-bottom: 4px;
+  border-radius: 0 0 8px 8px;
 }
 
 body.compact .tab.in-group {
-  margin-left: 0;
+  padding: 0;
 }
 
 body.compact .group-header .title,
@@ -2143,24 +2150,6 @@ body.compact .group-header .chevron {
 
 .space-icon:hover {
   transform: scale(1.1);
-}
-
-.space-count {
-  color: var(--text-4);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.space-delete.confirm {
-  width: auto;
-  padding: 0 8px;
-  background: #c9524d;
-  color: #fff;
-}
-
-.confirm-label {
-  font-size: 11px;
-  font-weight: 600;
 }
 
 .space-style {
@@ -2234,6 +2223,47 @@ body:has(.settings) {
   min-height: 0;
 }
 
+/* The settings page sits on the new tab page's lake, blurred and darkened (the image is
+   blurred in the file, so nothing is filtered while drawing). */
+.settings-page {
+  background:
+    linear-gradient(rgba(24, 24, 27, 0.72), rgba(24, 24, 27, 0.86)),
+    url("./assets/settings-backdrop.jpg") center / cover;
+}
+
+body.light .settings-page {
+  background:
+    linear-gradient(rgba(250, 250, 248, 0.78), rgba(250, 250, 248, 0.9)),
+    url("./assets/settings-backdrop.jpg") center / cover;
+}
+
+.settings-footer {
+  gap: 10px;
+  height: auto;
+  padding: 8px 6px;
+}
+
+.avatar.large {
+  width: 32px;
+  height: 32px;
+}
+
+.avatar.large svg {
+  width: 18px;
+  height: 18px;
+}
+
+.settings-account {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.settings-account-name {
+  color: var(--text);
+  font-weight: 600;
+}
+
 .settings-nav {
   display: flex;
   flex-direction: column;
@@ -2252,8 +2282,12 @@ body:has(.settings) {
 
 .settings-nav-title {
   margin-left: 4px;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 650;
+}
+
+.settings-categories .settings-category {
+  height: 36px;
 }
 
 .settings-search input {
@@ -2299,9 +2333,7 @@ body:has(.settings) {
   transform: scale(1.12);
 }
 
-.settings-footer {
-  justify-content: center;
-}
+
 
 /* The card where the page is. */
 .settings-page {
@@ -2311,7 +2343,6 @@ body:has(.settings) {
   overflow-x: hidden;
   overflow-y: auto;
   border-radius: 10px;
-  background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--hairline);
   animation: page-in 240ms var(--spring);
 }
@@ -2486,26 +2517,14 @@ body.right .settings-page {
 }
 
 .settings-title-icon {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
-  background: var(--fill-active);
-  color: var(--text);
-}
-
-.settings-title-icon svg {
-  width: 20px;
-  height: 20px;
+  display: none;
 }
 
 .settings-title h1 {
   margin: 0;
-  font-size: 20px;
+  font-size: 26px;
   font-weight: 650;
+  letter-spacing: -0.01em;
 }
 
 .settings-title p {
@@ -2514,21 +2533,25 @@ body.right .settings-page {
 }
 
 .settings-section h2 {
-  margin: 0 0 8px 4px;
-  color: var(--text-3);
-  font-size: 11.5px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  margin: 0 0 8px 2px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
 }
 
+/* A group of settings: one block, a hairline between its rows. */
 .settings-card {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 6px;
+  padding: 4px;
   border-radius: 12px;
   background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.settings-card > .setting + .setting {
+  border-top: 1px solid var(--hairline);
+  border-radius: 0;
 }
 
 .setting {
@@ -2537,8 +2560,8 @@ body.right .settings-page {
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
-  min-height: 46px;
-  padding: 6px 10px;
+  min-height: 52px;
+  padding: 10px 12px;
   border-radius: 8px;
   transition: background-color var(--fast) ease;
 }
@@ -3026,7 +3049,7 @@ body.compact .tab.private .private-badge {
 .group-glyph {
   display: flex;
   flex: none;
-  color: var(--tint);
+  color: var(--text-2);
 }
 
 .new-tab-row {
@@ -3034,19 +3057,52 @@ body.compact .tab.private .private-badge {
   flex: none;
 }
 
-.new-tab-row .new-private {
+.new-tab-row .new-private,
+.new-tab-row .new-container {
   position: absolute;
   top: 5px;
   right: 5px;
   color: var(--text-4);
 }
 
-.new-tab-row:hover .new-private {
+.new-tab-row .new-container {
+  right: 31px;
+}
+
+.new-tab-row:hover .new-private,
+.new-tab-row:hover .new-container {
   color: var(--text-2);
 }
 
-body.compact .new-tab-row .new-private {
+body.compact .new-tab-row .new-private,
+body.compact .new-tab-row .new-container {
   display: none;
+}
+
+/* A container tab: a stripe in the container's colour along its leading edge. */
+.tab[data-container]::after {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 2px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--container);
+  content: "";
+}
+
+.tab[data-container="blue"] { --container: #4f7fd9; }
+.tab[data-container="green"] { --container: #4a9a72; }
+.tab[data-container="yellow"] { --container: #c4a13d; }
+.tab[data-container="orange"] { --container: #c4703d; }
+.tab[data-container="red"] { --container: #c9524d; }
+.tab[data-container="pink"] { --container: #c65377; }
+.tab[data-container="purple"] { --container: #8a63c9; }
+.tab[data-container="gray"] { --container: #7d838d; }
+
+.switch-icon {
+  position: relative;
+  display: flex;
 }
 
 /* Containers. A tab in a container carries a small dot in the container's colour on its
@@ -4966,4 +5022,53 @@ body.light .card-note.warn {
 
 .vault-switch:hover {
   color: var(--text);
+}
+
+.engine-logo {
+  flex: none;
+}
+
+/* The container a workspace opens its tabs in, on its row in the workspace sheet. */
+.space-container {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  max-width: 96px;
+  padding: 2px 7px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.space-container.none {
+  color: var(--text-4);
+}
+
+.space-container:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.space-delete.confirm {
+  width: auto;
+  padding: 0 8px;
+  background: #c9524d;
+  color: #fff;
+}
+
+.confirm-label {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* The container choices of a workspace, opened from its row's container label. */
+.space-row > .space-containers {
+  flex-basis: 100%;
+  padding: 4px 0 8px 34px;
+  animation: tab-in 180ms var(--spring);
 }

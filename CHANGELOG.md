@@ -136,7 +136,7 @@ All notable changes to this project are documented in this file. The format is b
   them takes them all; during a drag, Shift over another tab adds it. Dropping on a
   workspace moves the tabs there; resting on it shows its tabs to drop at an exact
   place. Dropping on the pinned tiles or on the new-tab row pins tabs.
-- Settings page (gear icon): theme (dark, light or following the system), compact
+- Settings page (from the profile menu): theme (dark, light or following the system), compact
   sidebar, search engine, download folder, ad blocking and, on Linux, the memory
   budget. Changes apply at once.
 
@@ -228,6 +228,30 @@ All notable changes to this project are documented in this file. The format is b
   or dark theme and belong to their tab: switching tabs shows that tab's, closing or
   discarding the tab closes them. No remote debugging port is opened for them.
 
+- New tab page: a photo of Lago di Braies (Luca Bravo, CC0, `crates/app/assets/`)
+  behind the browser's provisional mark, a search box that names the search engine, the
+  pinned tabs and the sites visited in this session (one per site, most recent first),
+  each with a favicon when an open tab of that site has one. With no history yet it
+  says where sites will appear. Private tabs and containers never list the profile's
+  pinned tabs or sites.
+- The address bar's list starts with what Enter does with the typed text (search with
+  the default engine, or go to the address), shows favicons, marks open tabs and lists
+  the keys that move through it.
+- Profile menu (the avatar at the bottom left of the sidebar): settings, theme, compact
+  sidebar and, when there are containers, a new tab in one. It is drawn like every
+  other menu, also from the compact sidebar.
+- The downloads and workspace sheets snap when their header is dragged: up, they grow
+  tall and stay open through clicks elsewhere; down, they go back to their size, and
+  from there close.
+- Containers: a cube button beside "New tab" (and Ctrl+Shift+E, which can be rebound)
+  shows the containers to open a tab in, a workspace for each, and "New container". A
+  container tab has a stripe in its colour along its leading edge, and a workspace that
+  opens its tabs in a container shows its colour on its icon. The workspace sheet shows
+  each workspace's container and changes it with two clicks, and offers a workspace for
+  each container that has none: named and coloured after it, its new tabs open in it.
+- Search settings show each built-in engine's logo (Simple Icons, CC0); the settings sit
+  on a blurred photo of the lake and show the local profile at the bottom.
+
 ### Changed
 
 - A click on the shield in the address bar opens its card; allowing ads on the site is a
@@ -284,6 +308,22 @@ All notable changes to this project are documented in this file. The format is b
 - Links and popups opened from a tab in a group join that group, and a new tab opened
   while the active tab is in a group goes after the group instead of splitting it.
 
+- The top bar is always shown across the whole window, above the sidebar and the
+  pages, as the window's title bar: home, back, forward and reload at the left, the address field centred over the page when it is set to the top, and on Windows
+  minimize, maximize and close at the right. On Windows the window has no system frame;
+  the bar's empty space moves the window, snaps it and maximizes it on a double-click
+  (see `docs/adr/0015-top-bar-as-the-window-title-bar.md`).
+- Sidebar: the widgets are gone; the workspaces sit in the footer between the profile
+  menu and downloads, without the add button, and clicking the current one opens the
+  workspace list; the link under the pointer floats above the footer. Icons are
+  Phosphor's; pages without a favicon show a globe; private tabs show an incognito hat;
+  tab groups are cards a step lighter than the sidebar, with an open or closed folder
+  and no tab count. The theme, settings and compact buttons left the footer for the
+  profile menu. The address bar's site button is a globe and the shield is filled;
+  their cards drop the coloured badge, put each section in a block of its own and fold
+  the certificate's details.
+- Compact sidebar: the workspaces are a column of icons.
+
 ### Fixed
 
 - The shield's card sometimes opened where the lock's belongs, in the sidebar: a card
@@ -291,6 +331,18 @@ All notable changes to this project are documented in this file. The format is b
 - Using a site card could play the address bar's "focused" bounce: the icon that opened
   the card kept the focus and gave the bar its focused look whenever the sidebar or top
   bar got the focus back.
+- A workspace's icon did not change in the sidebar after choosing another one.
+- Submenus of menus opened near the bottom of a maximized window on Windows were cut
+  off: menus now fit the part of the window the screen shows.
+- On Windows, the rounded page corners, menus, site cards, the address bar's suggestions
+  over the page and the split view divider were drawn lower than their place by the
+  height of the window's title bar: a dark notch showed inside the page and menus were
+  cut off.
+- After Escape in the top bar's address field, the surface over the page could stay
+  placed for suggestions that were gone, and take the clicks meant for the page there.
+- The settings showed the compact sidebar's icon-only layout when the sidebar was
+  compact.
+- A collapsed group whose active tab stays visible is drawn as one card with that tab.
 - A context menu opening for the first time, or in a new place, flicked for a frame:
   a plain or stretched rectangle showed before the menu. Menus now appear at their
   size, with only their opening animation.

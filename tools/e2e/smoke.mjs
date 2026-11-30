@@ -1485,22 +1485,22 @@ try {
     const page = new Session(pageTarget.webSocketDebuggerUrl);
     // Sizes are compared with the sidebar's height (the window's) and the top bar's width
     // read at the same moment, as a tiling compositor may resize the window at any time.
-    // Without the bar the page has a margin of 8 above and below it; the bar
-    // (TOP_BAR_HEIGHT, 50) replaces the top margin, and the page spans the bar's width
-    // less the margin on the side away from the sidebar, so its corners sit at its edges.
-    let bar;
+    // The top bar is the window's title bar (TOP_BAR_HEIGHT, 40) across the whole width,
+    // with the address field in it or in the sidebar. Below it the page sits under the
+    // bar with a margin of 8 at the bottom and on the side away from the sidebar, the
+    // same with the address field in either place, so its corners sit at its edges.
+    const barTarget = await waitFor("top bar", async () => (await targets()).find((t) => t.title === "Browser top bar"));
+    const bar = new Session(barTarget.webSocketDebuggerUrl);
     const layout = async () => {
-      const [[w, h], uiHeight, barWidth] = await Promise.all([
-        page.eval("[innerWidth, innerHeight]"), ui.eval("innerHeight"), bar ? bar.eval("innerWidth") : null]);
-      return { w, h, uiHeight, barWidth };
+      const [[w, h], [uiWidth, uiHeight], barWidth] = await Promise.all([
+        page.eval("[innerWidth, innerHeight]"), ui.eval("[innerWidth, innerHeight]"), bar.eval("innerWidth")]);
+      return { w, h, uiWidth, uiHeight, barWidth };
     };
-    const inSidebar = async () => { const l = await layout(); return l.h === l.uiHeight - 16; };
-    const belowBar = async () => { const l = await layout(); return l.h === l.uiHeight - 58 && l.w === Math.max(0, l.barWidth - 8); };
+    const belowBar = async () => { const l = await layout(); return l.h === l.uiHeight - 8 && l.w === l.barWidth - l.uiWidth - 8; };
+    const inSidebar = belowBar;
     await waitFor("page with margins", inSidebar);
     const before = windows ? 0 : renderers();
     await command({ cmd: "set_address_bar", position: "top" });
-    const barTarget = await waitFor("top bar", async () => (await targets()).find((t) => t.title === "Browser top bar"));
-    bar = new Session(barTarget.webSocketDebuggerUrl);
     await waitFor("address bar in the top bar only", async () =>
       (await bar.eval("!!document.querySelector('.topbar-row .omnibox')")) && !(await ui.eval("!!document.querySelector('.omnibox')")));
     await waitFor("page below the bar", belowBar);
@@ -1554,7 +1554,7 @@ try {
       try { const j = JSON.parse(readFileSync(join(profile, "settings.json"), "utf8")); return j.address_bar === "top" && j.sidebar_side === "right" && j; } catch { return null; }
     });
     if (!saved) throw new Error("layout not saved");
-    // Back to the sidebar: the bar is hidden, kept for the next time, and the page grows back.
+    // Back to the sidebar: the address field leaves the bar, which stays as the title bar.
     await command({ cmd: "set_address_bar", position: "sidebar" });
     await command({ cmd: "set_sidebar_side", side: "left" });
     await waitFor("page back", inSidebar);
@@ -1601,14 +1601,6 @@ try {
     await waitFor("tab closed", async () => (await uiState()).tabs.length === before);
   });
 
-  await check("built-in widgets show the clock and the session", async () => {
-    const labels = await ui.eval(
-      "[...document.querySelectorAll('.widgets .widget')].map((w) => w.getAttribute('aria-label')).join()");
-    if (!labels.includes("Clock") || !labels.includes("Session")) throw new Error(`widgets: ${labels}`);
-    const time = await ui.eval("document.querySelector('.widgets .clock-time').textContent");
-    if (!/\d/.test(time)) throw new Error(`clock shows ${time}`);
-  });
-
   await check("a tab's context menu pins it into the tile grid", async () => {
     const id = (await uiState()).active;
     await ui.eval(`document.querySelector('.tab[data-id="${id}"]').dispatchEvent(
@@ -1627,9 +1619,11 @@ try {
       [".tab.active", "tab"],
       [".new-tab", "new_tab_row"],
       [".switch", "workspace"],
-      [".switch.more", "switcher"],
+      [".switch-caret", "switcher"],
       [".omnibox input", "address_bar"],
-      [".footer", "sidebar_empty"],
+      // The footer's middle is the workspace switcher; the empty space below the tabs
+      // is the sidebar's own.
+      [".list", "sidebar_empty"],
     ];
     for (const [selector, context] of surfaces) {
       await rightClick(ui, await centerOf(ui, selector));

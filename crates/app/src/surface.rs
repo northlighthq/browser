@@ -82,6 +82,17 @@ pub struct Placed {
     pub from_bottom: bool,
 }
 
+/// The part of a window's client area `client` (in screen DIP) that the screen shows,
+/// as a size from the client area's origin: the client area cut at the right and bottom
+/// edges of the display's work area `work`. A frameless window maximized on Windows
+/// reaches past the screen by its invisible borders, and menus placed against the full
+/// client area were cut off at the bottom.
+pub fn visible_size(client: Area, work: Area) -> (i32, i32) {
+    let width = client.right().min(work.right()) - client.x;
+    let height = (client.y + client.height).min(work.y + work.height) - client.y;
+    (width.clamp(0, client.width), height.clamp(0, client.height))
+}
+
 /// Places a menu of `width` x `height` opened at `(x, y)` inside a window of `window`
 /// size: to the right of and below the point, moved left to fit, and opened upwards
 /// when there is room above, else as low as fits.
@@ -265,6 +276,30 @@ pub fn snapshot_fits(size: (u32, u32), area: &Area, scale: f32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_maximized_window_is_cut_at_the_work_area() {
+        // Maximized without a frame: 8 DIP past every edge of a 1920x1040 work area.
+        let client = area(-8, -8, 1936, 1056);
+        assert_eq!(visible_size(client, area(0, 0, 1920, 1040)), (1928, 1048));
+    }
+
+    #[test]
+    fn a_window_inside_the_work_area_keeps_its_size() {
+        let client = area(100, 80, 1280, 800);
+        assert_eq!(visible_size(client, area(0, 0, 1920, 1040)), (1280, 800));
+    }
+
+    #[test]
+    fn a_window_past_the_screen_edge_keeps_only_what_shows() {
+        let client = area(1800, 900, 1280, 800);
+        assert_eq!(visible_size(client, area(0, 0, 1920, 1040)), (120, 140));
+        // Entirely off the work area: nothing shows.
+        assert_eq!(
+            visible_size(area(3000, 2000, 100, 100), area(0, 0, 1920, 1040)),
+            (0, 0)
+        );
+    }
 
     const WINDOW: (i32, i32) = (1000, 700);
 

@@ -42,6 +42,11 @@ actions! {
     TabNewPrivateGroup = "tab.new_private_group",
     /// Takes a container parameter.
     TabNewInContainer = "tab.new_in_container",
+    /// Shows the container picker beside the new tab row (carried out by the UI page).
+    ContainerPicker = "container.picker",
+    ContainerNew = "container.new",
+    /// Takes a container parameter.
+    WorkspaceNewForContainer = "workspace.new_for_container",
     TabReopen = "tab.reopen",
     TabDuplicate = "tab.duplicate",
     TabSplit = "tab.split",

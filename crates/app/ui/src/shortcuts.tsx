@@ -46,10 +46,11 @@ export const ACTION_LABELS: Record<Action, string> = {
   open_settings: "Open settings",
   open_tab_from_clipboard: "Open the copied address",
   toggle_dev_tools: "Developer tools on or off",
+  new_container_tab: "New tab in a container",
 };
 
 const GROUPS: { title: string; actions: Action[] }[] = [
-  { title: "Tabs", actions: ["new_tab", "new_private_tab", "close_tab", "reopen_closed_tab", "next_tab", "previous_tab", "close_split"] },
+  { title: "Tabs", actions: ["new_tab", "new_private_tab", "new_container_tab", "close_tab", "reopen_closed_tab", "next_tab", "previous_tab", "close_split"] },
   { title: "Navigation", actions: ["back", "forward", "reload", "stop", "home", "focus_address_bar", "focus_find"] },
   { title: "Zoom", actions: ["zoom_in", "zoom_out", "zoom_reset"] },
   {

@@ -649,6 +649,10 @@ let a human decide (for example a separate `style:` commit).
   works (`results/sw-capabilities-2026-11-29`).
 - **`--process-per-tab` does nothing** in current Chromium; same-site tabs can share a
   renderer. Never assume one tab equals one process.
+- **Window coordinates:** place views and overlays relative to the window's client area
+  (`client_area_bounds_in_screen`), never `View::from(&window).bounds_in_screen()`: on
+  Windows the window's bounds include its native frame, which shifted corners, menus
+  and the surface down by the title bar's height.
 - **Wayland:** embedding a CEF browser as a child of a foreign native window is unsupported
   on Wayland; keep CEF-created top-level windows.
 - **Overlay views are hit-tested on every pointer motion:** for each motion event,

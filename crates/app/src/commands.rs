@@ -88,6 +88,11 @@ pub enum Command {
     PreviousTab,
     /// Creates a workspace with one new tab and shows it.
     NewWorkspace,
+    /// Adds a workspace named and coloured after `container`, whose new tabs open in
+    /// it, and switches to it.
+    NewContainerWorkspace {
+        container: ContainerId,
+    },
     /// Shows a workspace. With `focus` false the keyboard focus stays in the UI, as when
     /// a dragged tab rests on the workspace (see `Activate`).
     SwitchWorkspace {
@@ -207,6 +212,13 @@ pub enum Command {
     SetCompact {
         compact: bool,
     },
+    /// Minimizes the window (the top bar's own window buttons, where the window has no
+    /// frame of its own).
+    MinimizeWindow,
+    /// Maximizes the window, or restores it when it is maximized.
+    ToggleMaximizeWindow,
+    /// Closes the window, as its frame's close button would.
+    CloseWindow,
     /// Puts the address bar and the navigation buttons in the sidebar or above the pages.
     SetAddressBar {
         position: AddressBar,
@@ -627,7 +639,9 @@ pub fn announced(command: &Command) -> Announced {
         }
         Command::MoveTab { .. } => Emits(&[K::TabMoved]),
         Command::SetPinned { .. } => Emits(&[K::TabPinned]),
-        Command::NewWorkspace => Emits(&[K::WorkspaceCreated, K::WorkspaceSwitched]),
+        Command::NewWorkspace | Command::NewContainerWorkspace { .. } => {
+            Emits(&[K::WorkspaceCreated, K::WorkspaceSwitched])
+        }
         Command::SwitchWorkspace { .. } | Command::SwitchWorkspaceAt { .. } => {
             Emits(&[K::WorkspaceSwitched])
         }
@@ -668,6 +682,9 @@ pub fn announced(command: &Command) -> Announced {
         }
         Command::SetMuted { .. } => Emits(&[K::TabMuted]),
         Command::SetCompact { .. } => Emits(&[K::WindowCompactChanged]),
+        Command::MinimizeWindow | Command::ToggleMaximizeWindow | Command::CloseWindow => {
+            Silent("the window's own buttons; a native frame's buttons produce no events either")
+        }
         Command::Suggest { .. } => {
             Silent("address-bar input is typed text, which never produces events")
         }
@@ -1056,6 +1073,7 @@ mod tests {
             Command::NextTab,
             Command::PreviousTab,
             Command::NewWorkspace,
+            Command::NewContainerWorkspace { container: 1 },
             Command::SwitchWorkspace { id: 1, focus: true },
             Command::SwitchWorkspaceAt { index: 0 },
             Command::RenameWorkspace {
@@ -1118,6 +1136,9 @@ mod tests {
             Command::ReopenClosedTab,
             Command::SetMuted { id: 1, muted: true },
             Command::SetCompact { compact: true },
+            Command::MinimizeWindow,
+            Command::ToggleMaximizeWindow,
+            Command::CloseWindow,
             Command::Suggest { input: "a".into() },
             Command::SetTheme { light: true },
             Command::SetFollowSystemTheme { follow: true },
