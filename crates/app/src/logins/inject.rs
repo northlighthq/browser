@@ -46,6 +46,7 @@ const INSTALL_SCRIPT: &str = r#"(function (native) {
   const value = desc(IE, "value"), typeOf = desc(IE, "type").get, formOf = desc(IE, "form").get;
   const autocomplete = desc(IE, "autocomplete").get, disabled = desc(IE, "disabled").get;
   const buttonType = desc(BE, "type").get, buttonForm = desc(BE, "form").get;
+  const formAction = desc(HTMLFormElement.prototype, "action").get;
   const qsa = Element.prototype.querySelectorAll, dqsa = Document.prototype.querySelectorAll;
   const closest = Element.prototype.closest, rectOf = Element.prototype.getBoundingClientRect;
   const listen = EventTarget.prototype.addEventListener, dispatch = EventTarget.prototype.dispatchEvent;
@@ -83,6 +84,8 @@ const INSTALL_SCRIPT: &str = r#"(function (native) {
     return found;
   };
   const scopeOf = (el) => call(formOf, el) || D;
+  // Where the form sends its fields, resolved; without a form, this document.
+  const actionOf = (scope) => (scope === D ? location.href : call(formAction, scope));
   const isNew = (el) => has(call(autocomplete, el), "new-password");
   const userField = (found) => {
     if (found.np === 0) return null;
@@ -119,7 +122,7 @@ const INSTALL_SCRIPT: &str = r#"(function (native) {
     }
     if (!password) return;
     const user = userField(found);
-    native("submit", origin(), user ? call(value.get, user) : "", password);
+    native("submit", origin(), user ? call(value.get, user) : "", password, actionOf(scope));
   };
   const box = (el) => {
     const r = call(rectOf, el);
@@ -170,7 +173,7 @@ const INSTALL_SCRIPT: &str = r#"(function (native) {
     const b = box(el);
     if (!b) return;
     shown = true;
-    native("focus", origin(), kind, b[0], b[1], b[2], b[3], b[4]);
+    native("focus", origin(), kind, b[0], b[1], b[2], b[3], b[4], actionOf(scopeOf(el)));
   }, true);
   call(listen, W, "focusout", hide, true);
   call(listen, W, "scroll", hide, true);
@@ -295,19 +298,26 @@ wrap_v8_handler! {
                 "submit" => {
                     let username = string_arg(args, 2).unwrap_or_default();
                     let password = Zeroizing::new(string_arg(args, 3).unwrap_or_default());
-                    if username.len() > MAX_REPORT_TEXT || password.len() > MAX_REPORT_TEXT || password.is_empty() {
+                    let action = string_arg(args, 4).unwrap_or_default();
+                    if username.len() > MAX_REPORT_TEXT
+                        || password.len() > MAX_REPORT_TEXT
+                        || password.is_empty()
+                        || action.len() > MAX_REPORT_TEXT
+                    {
                         return 1;
                     }
                     send(&frame, MSG_SUBMIT, |list| {
                         list.set_string(0, Some(&CefString::from(origin.as_str())));
                         list.set_string(1, Some(&CefString::from(username.as_str())));
                         list.set_string(2, Some(&CefString::from(password.as_str())));
+                        list.set_string(3, Some(&CefString::from(action.as_str())));
                     });
                 }
                 "focus" => {
                     let kind = number_arg(args, 2).unwrap_or(0.0) as i32;
                     let numbers: Vec<f64> = (3..8).filter_map(|i| number_arg(args, i)).collect();
-                    if numbers.len() != 5 {
+                    let action = string_arg(args, 8).unwrap_or_default();
+                    if numbers.len() != 5 || action.len() > MAX_REPORT_TEXT {
                         return 1;
                     }
                     send(&frame, MSG_FOCUS, |list| {
@@ -316,6 +326,7 @@ wrap_v8_handler! {
                         for (i, n) in numbers.iter().enumerate() {
                             list.set_double(2 + i, *n);
                         }
+                        list.set_string(7, Some(&CefString::from(action.as_str())));
                     });
                 }
                 "blur" => send(&frame, MSG_BLUR, |list| {

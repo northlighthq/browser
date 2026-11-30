@@ -414,12 +414,6 @@ pub enum Command {
     Passwords {
         action: PasswordsAction,
     },
-    /// The clipboard's text, which the browser asked for (`clipboard_check`) to clear a
-    /// copied password that is still there.
-    ClipboardCheck {
-        token: u32,
-        text: SecretText,
-    },
 }
 
 /// A password, PIN or recovery code typed in the browser's own UI. Zeroed when dropped
@@ -703,8 +697,7 @@ pub fn announced(command: &Command) -> Announced {
         ),
         Command::PasswordCard { .. }
         | Command::LayoutPasswordCard { .. }
-        | Command::Passwords { .. }
-        | Command::ClipboardCheck { .. } => Silent(
+        | Command::Passwords { .. } => Silent(
             "saved passwords, keyrings and which sites have logins are never passed on; typed secrets never produce events",
         ),
         Command::Gesture { gesture, .. } => Emits(match gesture {
@@ -1178,10 +1171,6 @@ mod tests {
             },
             Command::Passwords {
                 action: PasswordsAction::Lock,
-            },
-            Command::ClipboardCheck {
-                token: 1,
-                text: SecretText(vault::Zeroizing::new("x".into())),
             },
         ]
     }

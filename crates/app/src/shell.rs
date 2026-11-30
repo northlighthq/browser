@@ -2049,7 +2049,10 @@ fn show_surface(token: u32) {
         usage.on_window = true;
         let cover = usage.cover?;
         let watch = !usage.dropdown && usage.probes.is_empty();
-        Some((s.surface.clone()?, cover, usage.keep_focus, watch))
+        let keep_focus = usage.keep_focus;
+        // A login dropdown arms from the moment it is on screen.
+        passwords::surface_shown(s, token);
+        Some((s.surface.clone()?, cover, keep_focus, watch))
     });
     let Some((overlay, cover, keep_focus, watch)) = shown else {
         return;
@@ -6871,10 +6874,6 @@ fn run(command: Command) {
         Command::PasswordCard { token, action } => passwords::card_action(token, action),
         Command::LayoutPasswordCard { token, size } => passwords::layout_card(token, size),
         Command::Passwords { action } => passwords::run_settings(action),
-        Command::ClipboardCheck { token, text } => {
-            passwords::clipboard_text(token, text);
-            Ok(())
-        }
     };
     if let Err(e) = result {
         eprintln!("error: {e}");

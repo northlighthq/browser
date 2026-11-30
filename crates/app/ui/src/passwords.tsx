@@ -20,7 +20,6 @@ import type { UiLogin } from "./bindings/UiLogin";
 import type { UiPasswordCard } from "./bindings/UiPasswordCard";
 import type { UiRevealed } from "./bindings/UiRevealed";
 import { send } from "./bridge";
-import { readClipboard } from "./gestures";
 import { ChipIcon, CodeSheetIcon, CopyIcon, EditIcon, EyeIcon, KeyIcon, LockIcon, PlusIcon, SparkleIcon, TokenIcon, TrashIcon } from "./icons";
 import { registerCategory } from "./settings";
 import { ui } from "./store";
@@ -507,14 +506,22 @@ export function onRevealed(message: UiRevealed) {
 }
 
 declare global {
-  // Called by the browser process as a user gesture (the clipboard is read only during
-  // one): sends the clipboard's text so the browser can clear a copied password that is
-  // still there.
-  var clipboardCheck: (token: number) => void;
+  // Called by the browser process as a user gesture: puts a saved password the user
+  // asked to copy on the clipboard, or clears it (empty text). Nothing is kept here.
+  var copySecret: (text: string) => void;
+  var __copyAccepted: boolean | undefined;
 }
-globalThis.clipboardCheck = (token: number) => {
-  const text = readClipboard() ?? "";
-  send({ cmd: "clipboard_check", token, text });
+globalThis.copySecret = (text: string) => {
+  const put = (e: ClipboardEvent) => {
+    e.clipboardData?.setData("text/plain", text);
+    e.preventDefault();
+  };
+  document.addEventListener("copy", put, true);
+  const copied = document.execCommand("copy");
+  document.removeEventListener("copy", put, true);
+  if (!copied) console.error("cannot copy: the clipboard refused");
+  // For the end-to-end test: whether the last copy was accepted (never the text).
+  globalThis.__copyAccepted = copied;
 };
 
 // ------------------------------------------------------------------ settings

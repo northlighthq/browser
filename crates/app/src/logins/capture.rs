@@ -15,12 +15,13 @@ use super::origin::{MAX_URL_LEN, Origin};
 use super::record::check_login;
 
 /// Renderer to browser: a login form was submitted. Arguments: the origin the renderer
-/// sees (string), the user name (string), the password (string).
+/// sees (string), the user name (string), the password (string), and where the form
+/// sends its fields (string, the resolved `action`).
 pub const MSG_SUBMIT: &str = "logins.submit";
 /// Renderer to browser: a login field got the focus. Arguments: the origin (string), the
 /// field kind (int, [`FieldKind`]), and its rectangle in the tab's viewport in CSS
 /// pixels times the device pixel ratio: x, y, width, height (doubles), and the
-/// device pixel ratio (double).
+/// device pixel ratio (double), then where the form sends its fields (string).
 pub const MSG_FOCUS: &str = "logins.focus";
 /// Renderer to browser: the login field lost the focus, or the page scrolled. Argument:
 /// the origin (string).
@@ -99,6 +100,19 @@ pub fn frame_origin(frame: &Frame<'_>, claimed: &str) -> Result<Origin, String> 
     Ok(origin)
 }
 
+/// Whether a form may carry a password to `action` (its resolved `action` URL): only to
+/// a secure origin, so a page loaded over https whose form posts to plain http (mixed
+/// content) gets no password filled and none saved from it. The action may be another
+/// secure origin (a sign-in service).
+///
+/// # Errors
+/// Why the form is refused; the text names no URL.
+pub fn secure_action(action: &str) -> Result<(), String> {
+    Origin::from_url(action).map(|_| ()).map_err(|_| {
+        "the form sends what is typed into it to an address without encryption".to_string()
+    })
+}
+
 /// A submitted login, accepted for the save card.
 pub struct Submitted {
     pub origin: Origin,
@@ -113,10 +127,12 @@ pub struct Submitted {
 pub fn submitted(
     frame: &Frame<'_>,
     claimed: &str,
+    action: &str,
     username: String,
     password: Zeroizing<String>,
 ) -> Result<Submitted, String> {
     let origin = frame_origin(frame, claimed)?;
+    secure_action(action)?;
     check_login(&username, &password, "")?;
     Ok(Submitted {
         origin,
@@ -166,12 +182,28 @@ mod tests {
     #[test]
     fn a_login_on_the_tabs_own_secure_origin_is_accepted() {
         let frame = tab("https://example.com/login", "https://example.com/");
-        let ok = submitted(&frame, "https://example.com", "alice".into(), secret("pw")).unwrap();
+        let ok = submitted(
+            &frame,
+            "https://example.com",
+            "https://example.com/session",
+            "alice".into(),
+            secret("pw"),
+        )
+        .unwrap();
         assert_eq!(ok.origin.to_string(), "https://example.com");
         assert_eq!(ok.username, "alice");
         // A same-origin iframe of the page.
         let frame = tab("https://example.com/frame", "https://example.com/account");
-        assert!(submitted(&frame, "https://example.com", "a".into(), secret("pw")).is_ok());
+        assert!(
+            submitted(
+                &frame,
+                "https://example.com",
+                "https://example.com/",
+                "a".into(),
+                secret("pw")
+            )
+            .is_ok()
+        );
     }
 
     #[test]
@@ -186,29 +218,69 @@ mod tests {
             "null",
         ] {
             assert!(
-                submitted(&frame, claimed, "a".into(), secret("pw")).is_err(),
+                submitted(
+                    &frame,
+                    claimed,
+                    "https://example.com/",
+                    "a".into(),
+                    secret("pw")
+                )
+                .is_err(),
                 "{claimed:?}"
             );
         }
         // The page navigated to another site after the submit: refused, not filed
         // under the next site.
         let moved = tab("https://next.test/home", "https://next.test/home");
-        assert!(submitted(&moved, "https://example.com", "a".into(), secret("pw")).is_err());
+        assert!(
+            submitted(
+                &moved,
+                "https://example.com",
+                "https://example.com/",
+                "a".into(),
+                secret("pw")
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn cross_origin_frames_private_tabs_and_ui_pages_are_refused() {
         let iframe = tab("https://widget.test/login", "https://example.com/");
-        assert!(submitted(&iframe, "https://widget.test", "a".into(), secret("pw")).is_err());
+        assert!(
+            submitted(
+                &iframe,
+                "https://widget.test",
+                "https://widget.test/",
+                "a".into(),
+                secret("pw")
+            )
+            .is_err()
+        );
         let mut private = tab("https://example.com/", "https://example.com/");
         private.private = true;
-        let refused = submitted(&private, "https://example.com", "a".into(), secret("pw"))
-            .err()
-            .unwrap();
+        let refused = submitted(
+            &private,
+            "https://example.com",
+            "https://example.com/",
+            "a".into(),
+            secret("pw"),
+        )
+        .err()
+        .unwrap();
         assert!(refused.contains("private"), "{refused}");
         let mut ui = tab("https://example.com/", "https://example.com/");
         ui.in_tab = false;
-        assert!(submitted(&ui, "https://example.com", "a".into(), secret("pw")).is_err());
+        assert!(
+            submitted(
+                &ui,
+                "https://example.com",
+                "https://example.com/",
+                "a".into(),
+                secret("pw")
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -221,12 +293,53 @@ mod tests {
         ] {
             let frame = tab(url, url);
             assert!(
-                submitted(&frame, url, "a".into(), secret("pw")).is_err(),
+                submitted(&frame, url, url, "a".into(), secret("pw")).is_err(),
                 "{url}"
             );
         }
         let local = tab("http://127.0.0.1:8080/login", "http://127.0.0.1:8080/");
-        assert!(submitted(&local, "http://127.0.0.1:8080", "a".into(), secret("pw")).is_ok());
+        assert!(
+            submitted(
+                &local,
+                "http://127.0.0.1:8080",
+                "http://127.0.0.1:8080/welcome",
+                "a".into(),
+                secret("pw")
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn forms_that_send_to_an_insecure_address_are_refused() {
+        let frame = tab("https://example.com/login", "https://example.com/");
+        let claimed = "https://example.com";
+        for action in [
+            "http://example.com/session",
+            "http://evil.test/collect",
+            "javascript:void(0)",
+            "data:text/html,x",
+            "ftp://example.com/",
+            "",
+        ] {
+            let refused = submitted(&frame, claimed, action, "a".into(), secret("pw"));
+            assert!(refused.is_err(), "{action:?}");
+            assert!(secure_action(action).is_err(), "{action:?}");
+        }
+        // Another secure origin (a sign-in service) and loopback http are fine.
+        assert!(
+            submitted(
+                &frame,
+                claimed,
+                "https://auth.example.net/login",
+                "a".into(),
+                secret("pw")
+            )
+            .is_ok()
+        );
+        assert!(secure_action("http://localhost:8080/login").is_ok());
+        let huge = format!("https://example.com/{}", "a".repeat(MAX_URL_LEN));
+        assert!(secure_action(&huge).is_err());
     }
 
     #[test]
@@ -234,14 +347,39 @@ mod tests {
         let frame = tab("https://example.com/", "https://example.com/");
         let claimed = "https://example.com";
         assert!(
-            submitted(&frame, claimed, "a".into(), secret("")).is_err(),
+            submitted(
+                &frame,
+                claimed,
+                "https://example.com/",
+                "a".into(),
+                secret("")
+            )
+            .is_err(),
             "empty"
         );
         let long = secret(&"p".repeat(super::super::record::MAX_PASSWORD_LEN + 1));
-        assert!(submitted(&frame, claimed, "a".into(), long).is_err());
-        assert!(submitted(&frame, claimed, "a\u{0}".into(), secret("pw")).is_err());
+        assert!(submitted(&frame, claimed, "https://example.com/", "a".into(), long).is_err());
+        assert!(
+            submitted(
+                &frame,
+                claimed,
+                "https://example.com/",
+                "a\u{0}".into(),
+                secret("pw")
+            )
+            .is_err()
+        );
         let huge_claim = format!("https://example.com/{}", "a".repeat(MAX_URL_LEN));
-        assert!(submitted(&frame, &huge_claim, "a".into(), secret("pw")).is_err());
+        assert!(
+            submitted(
+                &frame,
+                &huge_claim,
+                "https://example.com/",
+                "a".into(),
+                secret("pw")
+            )
+            .is_err()
+        );
     }
 
     #[test]

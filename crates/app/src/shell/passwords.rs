@@ -12,7 +12,8 @@
 //!   copy.
 //! - A saved password goes from this process straight to the tab's renderer when it is
 //!   filled, never through the UI page. Only "Reveal" and "Copy" in the settings put
-//!   one in the UI page, after a fresh unlock-method check.
+//!   one in the UI page, after a fresh unlock-method check; a copied one is cleared
+//!   from the clipboard after 30 s.
 //! - Filling needs a click (or Enter) in the browser's own dropdown, which a page cannot
 //!   synthesize, and only after the dropdown has been on screen for [`ARMING_MS`], so a
 //!   page cannot move it under a click aimed elsewhere.
@@ -64,10 +65,9 @@ pub(super) struct Passwords {
     clipboard: Option<Clip>,
 }
 
-/// A copied password, remembered only as a keyed digest.
+/// The last saved password copied (only which copy it was, never the text).
 struct Clip {
     token: u32,
-    digest: Vec<u8>,
 }
 
 /// What to do when an operation of the vault's thread ends.
@@ -117,7 +117,8 @@ struct Field {
 struct Dropdown {
     field: Field,
     rows: Vec<Row>,
-    shown: Instant,
+    /// When it went on screen (`surface_shown`); `None` until then.
+    shown: Option<Instant>,
     highlight: Option<usize>,
 }
 
@@ -1468,6 +1469,17 @@ fn begin_card_surface(token: u32, dropdown: bool) -> bool {
     begin_surface(token, false, dropdown, reach)
 }
 
+/// The surface's use `token` went on the window: a dropdown arms from now on.
+pub(super) fn surface_shown(s: &mut Shell, token: u32) {
+    if let Some(Card {
+        kind: CardKind::Dropdown(d),
+        ..
+    }) = s.passwords.card.as_mut().filter(|c| c.token == token)
+    {
+        d.shown = Some(Instant::now());
+    }
+}
+
 /// Whether the surface's use `token` is a password card that is open.
 pub(super) fn owns_surface(s: &Shell, token: u32) -> bool {
     s.passwords
@@ -1781,16 +1793,20 @@ pub(super) fn on_tab_message(browser: &Browser, frame: &Frame, message: &Process
     if name == capture::MSG_SUBMIT {
         let username = CefString::from(&args.string(1)).to_string();
         let password = Zeroizing::new(CefString::from(&args.string(2)).to_string());
+        let action = CefString::from(&args.string(3)).to_string();
         // Refusals (sizes, a navigation in between) are expected and not logged.
-        if let Ok(submitted) = capture::submitted(&facts, &claimed, username, password) {
+        if let Ok(submitted) = capture::submitted(&facts, &claimed, &action, username, password) {
             offer(tab, store, session, submitted);
         }
         return true;
     }
-    // Focus.
+    // Focus: nothing is offered for a form that would send a password in plain form.
     let Some(kind) = FieldKind::from_code(args.int(1)) else {
         return true;
     };
+    if capture::secure_action(&CefString::from(&args.string(7)).to_string()).is_err() {
+        return true;
+    }
     let rect = [
         args.double(2),
         args.double(3),
@@ -1927,7 +1943,8 @@ fn open_dropdown(field: Field, rows: Vec<Row>) {
             kind: CardKind::Dropdown(Dropdown {
                 field,
                 rows,
-                shown: Instant::now(),
+                // Already on screen when it changes in place; else from `surface_shown`.
+                shown: existing.map(|_| Instant::now()),
                 highlight: None,
             }),
         })
@@ -2016,7 +2033,9 @@ fn choose_row(token: u32, row: usize) -> Result<(), String> {
         let CardKind::Dropdown(d) = &card.kind else {
             return None;
         };
-        let armed = d.shown.elapsed() >= Duration::from_millis(ARMING_MS);
+        let armed = d
+            .shown
+            .is_some_and(|t| t.elapsed() >= Duration::from_millis(ARMING_MS));
         let row = d.rows.get(row)?;
         Some((
             armed,
@@ -2348,37 +2367,55 @@ pub(super) fn tab_closed(tab: TabId) {
 // The clipboard
 // ---------------------------------------------------------------------------
 
-fn digest(key: &[u8], text: &str) -> Vec<u8> {
-    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, key);
-    ring::hmac::sign(&key, text.as_bytes()).as_ref().to_vec()
-}
-
-thread_local! {
-    /// A random key for the clipboard digest, so the digest says nothing about the
-    /// password to anyone who reads this process's memory without the key.
-    static CLIP_KEY: [u8; 32] = {
-        let mut key = [0u8; 32];
-        if vault::Random::fill(&mut vault::OsRandom, &mut key).is_err() {
-            eprintln!("warning: no random key for the clipboard check");
-        }
-        key
-    };
-}
-
 fn copy_password(password: Secret) {
     let token = with_shell(|s| {
         s.next_menu = s.next_menu.wrapping_add(1);
         s.next_menu
     });
-    let digest = CLIP_KEY.with(|key| digest(key, password.as_str()));
     with_shell(|s| {
-        s.passwords.clipboard = Some(Clip { token, digest });
+        s.passwords.clipboard = Some(Clip { token });
         s.passwords.message =
             Some("Password copied. It is cleared from the clipboard in 30 seconds.".into());
     });
-    copy_text(password.as_str());
+    // After the card that asked for it has closed and the UI page has the focus again:
+    // Chromium copies only from a focused document.
+    schedule(CopyTask::new(password.0), COPY_DELAY_MS);
     push_state();
-    schedule(ClipboardTask::new(token), CLIPBOARD_MS);
+    schedule(ClipboardTask::new(token), CLIPBOARD_MS + COPY_DELAY_MS);
+}
+
+/// Puts `text` on the clipboard from the UI page, as a user gesture: Chromium lets a
+/// page write the clipboard only during one, and the click that asked for the copy was
+/// on the surface, a document of its own. The text crosses in the evaluated expression,
+/// in this process's DevTools channel to the UI page, which nothing logs.
+fn copy_secret(text: &str) {
+    let Some(ui) = with_shell(|s| s.ui_browser.clone()) else {
+        return eprintln!("error: the UI page is not there to copy a password");
+    };
+    let expression = Zeroizing::new(format!(
+        "copySecret({})",
+        serde_json::Value::String(text.to_string())
+    ));
+    if let Err(e) = evaluate_as_gesture(&ui, &expression) {
+        eprintln!("warning: cannot copy the password: {e}");
+    }
+}
+
+/// How long after the confirming card closes the password is copied, in ms.
+const COPY_DELAY_MS: i64 = 300;
+
+wrap_task! {
+    struct CopyTask {
+        text: Zeroizing<String>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            // The settings asked for it: the UI page takes the focus back from the card.
+            focus_opener(Opener::Ui);
+            copy_secret(&self.text);
+        }
+    }
 }
 
 wrap_task! {
@@ -2388,40 +2425,20 @@ wrap_task! {
 
     impl Task {
         fn execute(&self) {
-            let ui = with_shell(|s| {
+            // Cleared only if no later copy of a saved password replaced it. Whatever
+            // the user copied since in another program is cleared too: the browser
+            // cannot read the clipboard without the user's input to compare.
+            let last = with_shell(|s| {
                 s.passwords
                     .clipboard
-                    .as_ref()
-                    .is_some_and(|c| c.token == self.token)
-                    .then(|| s.ui_browser.clone())
-                    .flatten()
+                    .take_if(|c| c.token == self.token)
+                    .is_some()
             });
-            // As a user gesture: Chromium hands the UI page the clipboard only during one.
-            if let Some(ui) = ui
-                && let Err(e) = evaluate_as_gesture(&ui, &format!("clipboardCheck({})", self.token))
-            {
-                eprintln!("warning: cannot check the clipboard for a copied password: {e}");
+            if last {
+                copy_secret("");
+                with_shell(|s| s.passwords.message = None);
+                push_state();
             }
         }
     }
-}
-
-/// The UI page's answer to a clipboard check: clears the clipboard if it still holds
-/// the copied password.
-pub(super) fn clipboard_text(token: u32, text: SecretText) {
-    let clip = with_shell(|s| s.passwords.clipboard.take_if(|c| c.token == token));
-    let Some(clip) = clip else { return };
-    let now = CLIP_KEY.with(|key| digest(key, text.into_secret().as_str()));
-    // Compared without an early exit.
-    let same = now.len() == clip.digest.len()
-        && now
-            .iter()
-            .zip(&clip.digest)
-            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
-            == 0;
-    if same {
-        copy_text("");
-    }
-    with_shell(|s| s.passwords.message = None);
-    push_state();
 }

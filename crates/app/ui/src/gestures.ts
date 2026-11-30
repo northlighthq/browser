@@ -18,7 +18,7 @@ const MAX_CLIPBOARD = 8 * 1024;
  * over the clipboard only while the page handles the user's own input. Call it from an
  * input event handler, never later.
  */
-export function readClipboard(): string | null {
+function readClipboard(): string | null {
   // Set by the paste event, which `execCommand` dispatches synchronously.
   const got: { text: string | null } = { text: null };
   const onPaste = (e: ClipboardEvent) => {
