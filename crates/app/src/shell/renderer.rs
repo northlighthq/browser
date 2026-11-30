@@ -1,0 +1,126 @@
+//! The renderer process's side of the shell. The main frame of the UI page (and of the
+//! divider) gets the message router's renderer half, its bridge to the browser; web
+//! content gets the login script and asks for its cosmetic rules instead.
+//!
+//! Which browsers are interface pages is read from `extra_info`, which the browser
+//! process sets when it creates them; a page can never claim it.
+
+use super::*;
+
+static RENDERER_ROUTER: OnceLock<Arc<RendererSideRouter>> = OnceLock::new();
+
+/// Renderer-process record of which browsers are the UI (set from `extra_info`).
+static UI_BROWSERS: Mutex<Option<HashSet<i32>>> = Mutex::new(None);
+
+fn renderer_router() -> &'static Arc<RendererSideRouter> {
+    RENDERER_ROUTER.get_or_init(|| RendererSideRouter::new(MessageRouterConfig::default()))
+}
+
+fn renderer_is_ui(browser: &Browser) -> bool {
+    UI_BROWSERS
+        .lock()
+        .ok()
+        .and_then(|set| set.as_ref().map(|s| s.contains(&browser.identifier())))
+        .unwrap_or(false)
+}
+
+wrap_render_process_handler! {
+    pub struct AppRenderProcessHandler;
+
+    impl RenderProcessHandler {
+        fn on_web_kit_initialized(&self) {
+            // Once per renderer, after its sandbox is up (see `heap`).
+            crate::heap::spawn_trimmer();
+        }
+
+        fn on_browser_created(&self, browser: Option<&mut Browser>, extra_info: Option<&mut DictionaryValue>) {
+            // The UI page and the split view divider get the query bridge; what each may
+            // ask is checked in the browser process (UiQueryHandler).
+            let is_ui = extra_info.is_some_and(|d| {
+                d.bool(Some(&CefString::from(UI_BROWSER_KEY))) == 1 || d.bool(Some(&CefString::from(DIVIDER_KEY))) == 1
+            });
+            if let (true, Some(browser)) = (is_ui, browser)
+                && let Ok(mut set) = UI_BROWSERS.lock() {
+                    set.get_or_insert_with(HashSet::new).insert(browser.identifier());
+                }
+        }
+
+        fn on_browser_destroyed(&self, browser: Option<&mut Browser>) {
+            if let (Some(browser), Ok(mut set)) = (browser, UI_BROWSERS.lock())
+                && let Some(set) = set.as_mut() {
+                    set.remove(&browser.identifier());
+                }
+        }
+
+        fn on_context_created(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
+            let is_ui_main = browser.as_deref().is_some_and(renderer_is_ui)
+                && frame.as_deref().is_some_and(|f| f.is_main() == 1);
+            if is_ui_main {
+                renderer_router().on_context_created(browser.cloned(), frame.cloned(), context.cloned());
+            } else if let Some(frame) = frame
+                && !browser.as_deref().is_some_and(renderer_is_ui)
+            {
+                // Web content: the login script first, before any page script, then
+                // ask for the cosmetic rules of the new document.
+                if let Some(context) = context.as_deref() {
+                    crate::logins::inject::install(frame, context);
+                }
+                inject::request_rules(frame);
+            }
+        }
+
+        fn load_handler(&self) -> Option<LoadHandler> {
+            Some(RendererLoadHandler::new())
+        }
+
+        fn on_context_released(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
+            let is_ui_main = browser.as_deref().is_some_and(renderer_is_ui)
+                && frame.as_deref().is_some_and(|f| f.is_main() == 1);
+            if is_ui_main {
+                renderer_router().on_context_released(browser.cloned(), frame.cloned(), context.cloned());
+            } else if let Some(frame) = frame.as_deref()
+                && !browser.as_deref().is_some_and(renderer_is_ui)
+            {
+                crate::logins::inject::forget(frame);
+            }
+        }
+
+        fn on_process_message_received(
+            &self,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            source_process: ProcessId,
+            message: Option<&mut ProcessMessage>,
+        ) -> i32 {
+            if let Some(message) = message.as_deref()
+                && !browser.as_deref().is_some_and(renderer_is_ui)
+                && (inject::on_renderer_message(frame.as_deref(), message)
+                    || crate::logins::inject::on_renderer_message(frame.as_deref(), message))
+            {
+                return 1;
+            }
+            i32::from(renderer_router().on_process_message_received(
+                browser.cloned(),
+                frame.cloned(),
+                Some(source_process),
+                message.cloned(),
+            ))
+        }
+    }
+}
+
+wrap_load_handler! {
+    struct RendererLoadHandler;
+
+    impl LoadHandler {
+        // Called in the renderer when a frame has loaded: its classes and ids select the
+        // generic cosmetic rules that apply to it.
+        fn on_load_end(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _http_status_code: i32) {
+            if let Some(frame) = frame
+                && !browser.as_deref().is_some_and(renderer_is_ui)
+            {
+                inject::report_classes(frame);
+            }
+        }
+    }
+}

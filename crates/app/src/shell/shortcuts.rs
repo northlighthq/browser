@@ -1,0 +1,104 @@
+//! Bindable actions: running them from hotkeys and gestures, and binding the shortcuts the
+//! user records in the settings (see `keymap`).
+
+use super::*;
+
+/// An action's hotkeys as the settings show them.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub(super) struct UiShortcut {
+    pub(super) action: actions::Action,
+    /// Chords as the browser prints them (`Ctrl+Shift+T`).
+    pub(super) chords: Vec<String>,
+    /// The user changed them; the defaults can be restored.
+    pub(super) customized: bool,
+}
+
+/// A sidebar gesture and the action it runs (`None`: off).
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub(super) struct UiGesture {
+    pub(super) gesture: Gesture,
+    pub(super) action: Option<actions::Action>,
+    pub(super) customized: bool,
+}
+
+/// Why a recorded shortcut was not bound: another action has it (`conflict`, which
+/// the user can replace) or it cannot be a shortcut (`reason`).
+#[derive(Serialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub(super) struct UiShortcutNotice {
+    action: actions::Action,
+    chord: String,
+    conflict: Option<actions::Action>,
+    reason: Option<String>,
+}
+
+/// Runs a bindable action. The clipboard action needs the text a gesture supplies
+/// (`Command::Gesture`) and is refused here.
+pub(super) fn run_action(action: actions::Action) -> Result<(), String> {
+    match (action, action.command()) {
+        (_, Some(command)) => {
+            run(command);
+            Ok(())
+        }
+        (actions::Action::ToggleCompact, None) => {
+            let compact = with_shell(|s| !s.compact);
+            run(Command::SetCompact { compact });
+            Ok(())
+        }
+        (actions::Action::NewContainerTab, None) => {
+            perform_in_ui(MenuAction::ContainerPicker, None, None);
+            Ok(())
+        }
+        (other, None) => Err(format!(
+            "cannot run {other:?} without a gesture: it needs the clipboard"
+        )),
+    }
+}
+
+/// Opens the clipboard's text in a new tab if it is a web address (see
+/// `omnibox::clipboard_url`), otherwise a blank tab with the address bar focused. The
+/// text is never logged, not even in errors.
+pub(super) fn open_tab_from_clipboard(clipboard: Option<&str>) -> Result<(), String> {
+    match clipboard.and_then(omnibox::clipboard_url) {
+        Some(url) => new_tab(&url, Open::Normal, None)
+            .map_err(|_| "cannot open the clipboard's address in a new tab".to_string()),
+        None => new_tab(NEW_TAB_URL, Open::Normal, None).map(|()| focus_address_bar()),
+    }
+}
+
+/// Binds a recorded or chosen chord, or keeps the reason it was not bound for the
+/// settings to show (which is not an error: the user is told there).
+pub(super) fn bind_shortcut(
+    action: actions::Action,
+    chord: Chord,
+    replace: bool,
+) -> Result<(), String> {
+    let bound = with_shell(|s| {
+        s.recording = None;
+        let result = s.keymap.bind(action, chord, replace);
+        s.shortcut_notice = match &result {
+            Ok(()) => None,
+            Err(BindError::Conflict(other)) => Some(UiShortcutNotice {
+                action,
+                chord: chord.to_string(),
+                conflict: Some(*other),
+                reason: None,
+            }),
+            Err(BindError::Refused(why)) => Some(UiShortcutNotice {
+                action,
+                chord: chord.to_string(),
+                conflict: None,
+                reason: Some(why.clone()),
+            }),
+        };
+        result.is_ok()
+    });
+    if bound {
+        settings_changed(Setting::Shortcuts)
+    } else {
+        push_state();
+        Ok(())
+    }
+}
