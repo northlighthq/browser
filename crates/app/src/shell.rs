@@ -3103,31 +3103,86 @@ fn detach_devtools(browser_id: i32) {
 // ---------------------------------------------------------------------------
 
 /// The WebSocket server between one tab's DevTools and its page (see `devtools`).
+#[derive(Default)]
 struct Bridge {
     port: u16,
     token: String,
     server: Option<Server>,
     connection: Option<i32>,
-    /// Watches the inspected page's DevTools session (`BridgeObserver`).
+    /// The inspected page, and the browser's watch on its DevTools session
+    /// (`BridgeObserver`).
+    page: Option<Browser>,
     observer: Option<Registration>,
+    /// DevTools' own session in the page's (see `devtools`), once attached, and the
+    /// requests on the way to it: the page's target, then the attachment.
+    session: Option<String>,
+    target_request: Option<i32>,
+    attach_request: Option<i32>,
+    /// The frontend's messages that arrived before DevTools' session existed.
+    queue: Vec<Vec<u8>>,
+    /// The next id of the browser's own requests in DevTools' session.
+    next_id: i64,
     /// The element to show once DevTools are ready, in the page's coordinates.
     inspect: Option<Point>,
     /// The frontend's `DOM.enable`, once forwarded, until it is answered.
     dom_enable: Option<i64>,
     /// The frontend's DOM domain is on: DevTools can show an element.
     dom_ready: bool,
-    /// Our `DOM.getNodeForLocation` for `inspect`, on its way.
-    locate: Option<i32>,
+    /// The browser's `DOM.getNodeForLocation` for `inspect`, on its way.
+    locate: Option<i64>,
+    /// A message from the frontend was refused (and logged) already.
+    refused: bool,
 }
 
+/// Most frontend messages kept while DevTools' session is being attached.
+const BRIDGE_QUEUE: usize = 1000;
+
 impl Bridge {
-    /// Stops listening; the returned registration is released by the caller, outside
-    /// the shell's borrow.
-    fn stop(mut self) -> Option<Registration> {
+    /// Stops listening. DevTools' session is detached when the result is dropped, which
+    /// the caller does outside the shell's borrow (it calls CEF).
+    fn stop(mut self) -> StoppedBridge {
         if let Some(server) = self.server.take() {
             server.shutdown();
         }
-        self.observer.take()
+        StoppedBridge {
+            page: self.page.take(),
+            session: self.session.take(),
+            _observer: self.observer.take(),
+        }
+    }
+}
+
+/// A stopped bridge: dropping it detaches DevTools' session from the page, so that
+/// Chromium ends what DevTools turned on there (breakpoints, a pause, the element
+/// picker, enabled domains).
+struct StoppedBridge {
+    page: Option<Browser>,
+    session: Option<String>,
+    _observer: Option<Registration>,
+}
+
+impl Drop for StoppedBridge {
+    fn drop(&mut self) {
+        let (Some(host), Some(session)) =
+            (self.page.as_ref().and_then(|p| p.host()), &self.session)
+        else {
+            return;
+        };
+        let Some(mut params) = dictionary_value_create() else {
+            return eprintln!("error: cannot create DevTools parameters; DevTools' session stays");
+        };
+        params.set_string(
+            Some(&CefString::from("sessionId")),
+            Some(&CefString::from(session.as_str())),
+        );
+        let id = host.execute_dev_tools_method(
+            0,
+            Some(&CefString::from("Target.detachFromTarget")),
+            Some(&mut params),
+        );
+        if id == 0 {
+            eprintln!("error: cannot detach DevTools' session from the page");
+        }
     }
 }
 
@@ -3153,13 +3208,10 @@ fn start_bridge(tab: TabId, point: Option<Point>, attempt: u32) -> Result<(), St
         entry.bridge = Some(Bridge {
             port,
             token: token.clone(),
-            server: None,
-            connection: None,
-            observer: None,
+            page: entry.browser.clone(),
+            next_id: devtools::ID_OFFSET,
             inspect: point,
-            dom_enable: None,
-            dom_ready: false,
-            locate: None,
+            ..Bridge::default()
         });
         Some(())
     })
@@ -3243,6 +3295,12 @@ fn create_devtools(tab: TabId, url: &str, session: Session) -> Result<(), String
     let registration = host
         .add_dev_tools_message_observer(Some(&mut observer))
         .ok_or("cannot watch the page's DevTools session")?;
+    // DevTools get a session of their own in the page's: first its target id.
+    let target_request =
+        host.execute_dev_tools_method(0, Some(&CefString::from("Target.getTargetInfo")), None);
+    if target_request == 0 {
+        return Err("cannot ask the page for its DevTools target".into());
+    }
     let mut context = request_context(session)?;
     let view = browser_view_create(
         Some(&mut DevToolsClient::new()),
@@ -3260,7 +3318,9 @@ fn create_devtools(tab: TabId, url: &str, session: Session) -> Result<(), String
     with_shell(|s| {
         let entry = s.entries.get_mut(&tab)?;
         entry.devtools = Some(view.clone());
-        entry.bridge.as_mut()?.observer = Some(registration);
+        let bridge = entry.bridge.as_mut()?;
+        bridge.observer = Some(registration);
+        bridge.target_request = Some(target_request);
         Some(())
     })
     .ok_or_else(|| format!("no tab {tab}"))?;
@@ -3273,22 +3333,58 @@ fn create_devtools(tab: TabId, url: &str, session: Session) -> Result<(), String
     Ok(())
 }
 
-/// A message from `tab`'s DevTools frontend, passed to the page's DevTools session
-/// (see `devtools::to_page`).
+/// A message from `tab`'s DevTools frontend, passed to their session in the page (see
+/// `devtools::to_page`), or kept until that session exists.
 fn bridge_to_page(tab: TabId, data: &[u8]) {
-    let message = match devtools::to_page(data) {
-        Ok(message) => message,
-        Err(e) => return eprintln!("warning: dropped a message from DevTools: {e}"),
-    };
-    let page = with_shell(|s| {
-        let entry = s.entries.get_mut(&tab)?;
-        if message.method == "DOM.enable"
-            && let Some(bridge) = entry.bridge.as_mut()
-        {
-            bridge.dom_enable = Some(message.id);
+    let ready = with_shell(|s| {
+        let bridge = s.entries.get_mut(&tab)?.bridge.as_mut()?;
+        if bridge.session.is_some() {
+            return Some(true);
         }
-        entry.browser.clone()
+        if bridge.queue.len() < BRIDGE_QUEUE {
+            bridge.queue.push(data.to_vec());
+        } else {
+            eprintln!("warning: dropped a message from DevTools: their session is not ready");
+        }
+        Some(false)
     });
+    if ready != Some(true) {
+        return;
+    }
+    let found = with_shell(|s| {
+        let entry = s.entries.get_mut(&tab)?;
+        let bridge = entry.bridge.as_mut()?;
+        let message = devtools::to_page(data, bridge.session.as_deref()?);
+        if let Ok(m) = &message
+            && m.method == "DOM.enable"
+        {
+            bridge.dom_enable = Some(m.id);
+        }
+        Some((message, bridge.page.clone()))
+    });
+    let Some((message, page)) = found else { return };
+    let message = match message {
+        Ok(message) => message,
+        Err(refusal) => {
+            // Answered with an error; logged once per DevTools, as the frontend asks
+            // for some of these every time it starts (`Target.setRemoteLocations`).
+            let answer = refusal.answer();
+            let target = with_shell(|s| {
+                let b = s.entries.get_mut(&tab)?.bridge.as_mut()?;
+                if !std::mem::replace(&mut b.refused, true) {
+                    eprintln!(
+                        "warning: refused a message from DevTools: {} (further refusals are not logged)",
+                        refusal.reason
+                    );
+                }
+                Some((b.server.clone()?, b.connection?))
+            });
+            if let (Some(answer), Some((server, connection))) = (answer, target) {
+                server.send_web_socket_message(connection, Some(answer.as_bytes()));
+            }
+            return;
+        }
+    };
     let Some(host) = page.and_then(|p| p.host()) else {
         return;
     };
@@ -3297,22 +3393,34 @@ fn bridge_to_page(tab: TabId, data: &[u8]) {
     }
 }
 
-/// A message from the page's DevTools session, for `tab`'s DevTools or the browser
-/// (see `devtools::from_page`).
+/// A message from the page, for `tab`'s DevTools or the browser (see
+/// `devtools::from_page`). The browser's own answers attach DevTools' session and show
+/// the element "Inspect" asked for.
 fn bridge_to_frontend(tab: TabId, data: &[u8]) {
-    let route = match devtools::from_page(data) {
+    let found = with_shell(|s| {
+        let b = s.entries.get(&tab)?.bridge.as_ref()?;
+        Some((
+            b.session.clone().unwrap_or_default(),
+            b.server.clone(),
+            b.connection,
+            (b.locate, b.dom_enable),
+        ))
+    });
+    let Some((session, server, connection, (locate, dom_enable))) = found else {
+        return;
+    };
+    let route = match devtools::from_page(data, &session) {
         Ok(route) => route,
         Err(e) => return eprintln!("warning: dropped a message for DevTools: {e}"),
     };
-    let (server, connection, locate, dom_enable) = with_shell(|s| {
-        let bridge = s.entries.get(&tab).and_then(|e| e.bridge.as_ref());
-        bridge
-            .map(|b| (b.server.clone(), b.connection, b.locate, b.dom_enable))
-            .unwrap_or_default()
-    });
     match route {
-        devtools::FromPage::Browser(id, answer) if Some(id) == locate.map(i64::from) => {
-            show_located(tab, &answer);
+        // CEF can answer inside `execute_dev_tools_method`, before its id is known here:
+        // the answers to the bridge's own requests are looked at in a task of their own.
+        devtools::FromPage::Browser(Some(id), answer) if session.is_empty() || locate.is_some() => {
+            let mut task = BridgeAnswerTask::new(tab, id, answer.to_string());
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot schedule an answer for DevTools");
+            }
         }
         devtools::FromPage::Browser(..) => {}
         devtools::FromPage::Frontend(out) => {
@@ -3322,7 +3430,7 @@ fn bridge_to_frontend(tab: TabId, data: &[u8]) {
             // The frontend's DOM domain is on: DevTools can show an element now.
             let ready = dom_enable.is_some()
                 && serde_json::from_slice::<serde_json::Value>(&out)
-                    .is_ok_and(|v| v["id"].as_i64().map(|i| i + devtools::ID_OFFSET) == dom_enable);
+                    .is_ok_and(|v| v["id"].as_i64() == dom_enable && v.get("sessionId").is_none());
             if ready {
                 with_shell(|s| {
                     if let Some(bridge) = s.entries.get_mut(&tab).and_then(|e| e.bridge.as_mut()) {
@@ -3336,40 +3444,134 @@ fn bridge_to_frontend(tab: TabId, data: &[u8]) {
     }
 }
 
-/// Asks the page which element is at the point DevTools should show, once they can.
-fn reveal_inspected(tab: TabId) {
-    let (point, page) = with_shell(|s| {
-        let entry = s.entries.get_mut(&tab)?;
-        let bridge = entry.bridge.as_mut()?;
-        // Only once the frontend has enabled the DOM domain.
-        if !bridge.dom_ready || bridge.connection.is_none() {
-            return None;
-        }
-        Some((bridge.inspect.take()?, entry.browser.clone()?))
-    })
-    .unzip();
-    let (Some(point), Some(page)) = (point, page) else {
+/// An answer to one of the bridge's own requests (see `bridge_to_frontend`).
+fn bridge_answer(tab: TabId, id: i64, answer: &str) {
+    let Ok(answer) = serde_json::from_str::<serde_json::Value>(answer) else {
         return;
     };
-    let Some(host) = page.host() else { return };
-    let Some(mut params) = dictionary_value_create() else {
-        return eprintln!("error: cannot create DevTools parameters");
+    let found = with_shell(|s| {
+        let b = s.entries.get(&tab)?.bridge.as_ref()?;
+        Some((b.target_request, b.attach_request, b.locate, b.page.clone()))
+    });
+    let Some((target, attach, locate, page)) = found else {
+        return;
     };
-    params.set_int(Some(&CefString::from("x")), point.x);
-    params.set_int(Some(&CefString::from("y")), point.y);
+    if Some(id) == target.map(i64::from) {
+        attach_devtools(tab, page, &answer);
+    } else if Some(id) == attach.map(i64::from) {
+        devtools_attached(tab, &answer);
+    } else if Some(id) == locate {
+        show_located(tab, &answer);
+    }
+}
+
+wrap_task! {
+    struct BridgeAnswerTask {
+        tab: TabId,
+        id: i64,
+        answer: String,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            bridge_answer(self.tab, self.id, &self.answer);
+        }
+    }
+}
+
+/// The page told its target id: DevTools' own session is attached to it.
+fn attach_devtools(tab: TabId, page: Option<Browser>, answer: &serde_json::Value) {
+    let target = answer["result"]["targetInfo"]["targetId"].as_str();
+    let (Some(target), Some(host)) = (target, page.and_then(|p| p.host())) else {
+        return devtools_failed(tab, "the page did not tell its DevTools target");
+    };
+    let Some(mut params) = dictionary_value_create() else {
+        return devtools_failed(tab, "cannot create DevTools parameters");
+    };
+    params.set_string(
+        Some(&CefString::from("targetId")),
+        Some(&CefString::from(target)),
+    );
+    params.set_bool(Some(&CefString::from("flatten")), 1);
     let id = host.execute_dev_tools_method(
         0,
-        Some(&CefString::from("DOM.getNodeForLocation")),
+        Some(&CefString::from("Target.attachToTarget")),
         Some(&mut params),
     );
     if id == 0 {
-        return eprintln!("warning: DevTools cannot show the element under the pointer");
+        return devtools_failed(tab, "cannot attach a DevTools session to the page");
     }
     with_shell(|s| {
         if let Some(bridge) = s.entries.get_mut(&tab).and_then(|e| e.bridge.as_mut()) {
-            bridge.locate = Some(id);
+            bridge.target_request = None;
+            bridge.attach_request = Some(id);
         }
     });
+}
+
+/// DevTools' session is attached: the frontend's waiting messages go to it.
+fn devtools_attached(tab: TabId, answer: &serde_json::Value) {
+    let Some(session) = answer["result"]["sessionId"].as_str() else {
+        let error = answer["error"]["message"].as_str().unwrap_or("no session");
+        return devtools_failed(
+            tab,
+            &format!("the page refused a DevTools session: {error}"),
+        );
+    };
+    let queued = with_shell(|s| {
+        let bridge = s.entries.get_mut(&tab)?.bridge.as_mut()?;
+        bridge.attach_request = None;
+        bridge.session = Some(session.to_string());
+        Some(std::mem::take(&mut bridge.queue))
+    })
+    .unwrap_or_default();
+    for message in queued {
+        bridge_to_page(tab, &message);
+    }
+}
+
+/// DevTools cannot reach the page: they close, and the UI says why.
+fn devtools_failed(tab: TabId, why: &str) {
+    eprintln!("error: {why}; DevTools close");
+    with_shell(|s| {
+        s.notice = Some(format!(
+            "Developer tools could not connect to the page: {why}."
+        ))
+    });
+    close_devtools(tab);
+    push_state();
+}
+
+/// Asks the page which element is at the point DevTools should show, once they can.
+fn reveal_inspected(tab: TabId) {
+    let found = with_shell(|s| {
+        let bridge = s.entries.get_mut(&tab)?.bridge.as_mut()?;
+        // Only once the frontend has enabled the DOM domain in its session.
+        if !bridge.dom_ready || bridge.connection.is_none() {
+            return None;
+        }
+        let point = bridge.inspect.take()?;
+        let session = bridge.session.clone()?;
+        let id = bridge.next_id;
+        bridge.next_id += 1;
+        bridge.locate = Some(id);
+        Some((point, session, id, bridge.page.clone()?))
+    });
+    let Some((point, session, id, page)) = found else {
+        return;
+    };
+    let request = devtools::in_session(
+        &session,
+        id,
+        "DOM.getNodeForLocation",
+        serde_json::json!({ "x": point.x, "y": point.y }),
+    );
+    let sent = page
+        .host()
+        .is_some_and(|h| h.send_dev_tools_message(Some(request.as_bytes())) == 1);
+    if !sent {
+        eprintln!("warning: DevTools cannot show the element under the pointer");
+    }
 }
 
 /// The page answered which element is at the point: DevTools are told to show it, as
