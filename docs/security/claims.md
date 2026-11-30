@@ -63,3 +63,12 @@ threat model: `docs/adr/0008-vault.md`. Tests are in `crates/vault/src/**` (unit
 | Claim | Test |
 | --- | --- |
 | Input with a user name and password (`user:pass@host`, in any word, after a keyword or in an `http`/`https`/`view-source:` address) or a name before `@` in a web address is neither opened nor searched, so it never reaches the search engine; the password is not logged. | `omnibox::tests::credentials_are_neither_opened_nor_searched`; `tools/e2e/smoke.mjs`: "credentials typed in the address bar are neither opened nor searched" |
+
+## Developer tools (`docs/adr/0012-devtools-dock-in-the-browser-window.md`)
+
+| Claim | Test |
+| --- | --- |
+| Developer tools are offered on throwaway profiles only: the page menu has no "Inspect" elsewhere, and the shortcut and the commands are refused there. | `menus::tests::page_menu_contexts_put_the_most_specific_first` (the entry); the refusal (`shell::devtools_allowed`) is UNVERIFIED: end-to-end tests never run on the real profile |
+| DevTools open no remote debugging port: their connection to the page is the browser's own server, listening on 127.0.0.1 only while they are open. | `tools/e2e/smoke.mjs`: "Inspect docks DevTools in the window; they follow their tab and close with it" (the server's address, and that nothing listens on its port once they closed) |
+| That server accepts only the path holding its 128-bit token, from the `devtools://devtools` origin; other paths, origins, or no origin are refused. | `devtools::tests::only_the_token_path_from_the_devtools_origin_connects`; same end-to-end check (a connection without the origin and one to another path are refused) |
+| Messages from DevTools reach only the inspected page, as protocol commands with an id; anything else is dropped, and answers to the browser's own requests never reach DevTools. | `devtools::tests::malformed_frontend_messages_are_refused`, `devtools::tests::page_answers_go_back_with_the_frontends_ids_and_the_browsers_stay` |
