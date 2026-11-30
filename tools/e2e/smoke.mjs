@@ -1196,6 +1196,90 @@ try {
     await waitFor("focus back in the sidebar", () => ui.eval("document.hasFocus()"));
   });
 
+  await check("the sidebar and the top bar take clicks after every way a menu closes", async () => {
+    // Native input: DevTools input goes straight to a page and would miss a view that no
+    // longer gets the window's clicks (an overlay off the window took them once).
+    if (!display) throw new Error("needs the isolated display: native clicks would go to the desktop");
+    if (!findProgram("xdotool")) throw new Error("needs xdotool to click on the isolated display");
+    const xdo = (...args) => execFileSync("xdotool", args.map(String), { env: { ...process.env, ...display.env } });
+    const [wx, wy] = await ui.eval("[screenX, screenY]");
+    const nativeClick = async (x, y, button = 1) => {
+      xdo("mousemove", Math.round(wx + x), Math.round(wy + y));
+      await sleep(60);
+      xdo("click", button);
+      await sleep(250);
+    };
+    // Counts presses in a document without letting them do anything.
+    const swallow = (session) => session.eval(`(() => { window.__presses = 0;
+      window.__swallow ??= (e) => { if (e.type === "pointerdown") window.__presses++; e.preventDefault(); e.stopImmediatePropagation(); };
+      for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) addEventListener(t, window.__swallow, true); return true; })()`);
+    const release = (session) => session.eval(`(() => { for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) removeEventListener(t, window.__swallow, true); return true; })()`);
+    const takesClicks = async (session, points, origin) => {
+      await swallow(session);
+      for (const [x, y] of points) await nativeClick(origin[0] + x, origin[1] + y);
+      const presses = await session.eval("window.__presses");
+      await release(session);
+      return presses === points.length;
+    };
+    const sidebarPoints = [[120, 60], [120, 200], [40, 400]];
+    const url = `${origin}/menu.html`;
+    await command({ cmd: "navigate", input: url });
+    await waitFor("menu page", async () => (await uiState()).url === url);
+    const pageTarget = await waitFor("menu page target", async () => (await targets()).find((t) => t.url === url));
+    const page = new Session(pageTarget.webSocketDebuggerUrl);
+    const sidebarWidth = await ui.eval("innerWidth");
+    try {
+      if (!(await takesClicks(ui, sidebarPoints, [0, 0]))) throw new Error("the sidebar takes no clicks before any menu");
+      const ways = {
+        escape: async () => { xdo("key", "Escape"); await sleep(300); },
+        choice: async (place) => {
+          const at = await surf.eval(`(() => { const row = [...document.querySelectorAll(".menu-layer > .menu:not(.closing) .menu-item")]
+            .find((r) => r.querySelector(".menu-text")?.textContent.startsWith("Copy")); const r = row.getBoundingClientRect();
+            return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+          await nativeClick(place[0] + at[0], place[1] + at[1]);
+        },
+        "click outside": async () => nativeClick(sidebarWidth + 40, (await ui.eval("innerHeight")) - 40),
+        "focus leaving": async () => { await command({ cmd: "focus_address_bar" }); await sleep(300); },
+      };
+      for (const [opener, open] of [
+        ["sidebar", async () => rightClick(ui, await centerOf(ui, ".tab.active"))],
+        ["page", async () => rightClick(page, { x: 300, y: 120 })],
+      ]) {
+        for (const [way, close] of Object.entries(ways)) {
+          await open();
+          const drawn = await waitFor(`${opener} menu drawn`, () => drawnMenu());
+          if (!drawn) throw new Error(`no ${opener} menu`);
+          await close(JSON.parse(await surf.eval("document.body.dataset.place")));
+          await menuClosed();
+          await surfaceAway();
+          await ui.eval("document.activeElement?.blur?.(); true");
+          if (!(await takesClicks(ui, sidebarPoints, [0, 0]))) throw new Error(`the sidebar takes no clicks after a ${opener} menu closed by ${way}`);
+        }
+      }
+      // The top bar, after a menu of its own field.
+      await command({ cmd: "set_address_bar", position: "top" });
+      const barTarget = await waitFor("top bar", async () => (await targets()).find((t) => t.title === "Browser top bar"));
+      const bar = new Session(barTarget.webSocketDebuggerUrl);
+      try {
+        await waitFor("bar laid out", async () => (await bar.eval("innerWidth")) > 100 && !!(await bar.eval("document.querySelector('.omnibox input')")));
+        const barWidth = await bar.eval("innerWidth");
+        const barPoints = [[barWidth / 2, 25], [barWidth - 60, 25]];
+        await rightClick(bar, await centerOf(bar, ".omnibox input"));
+        await waitFor("field menu drawn", () => drawnMenu());
+        await nativeClick(sidebarWidth + barWidth / 2, (await ui.eval("innerHeight")) - 40);
+        await menuClosed();
+        await surfaceAway();
+        if (!(await takesClicks(bar, barPoints, [sidebarWidth, 0]))) throw new Error("the top bar takes no clicks after its menu closed");
+        if (!(await takesClicks(ui, sidebarPoints, [0, 0]))) throw new Error("the sidebar takes no clicks after the top bar's menu closed");
+      } finally {
+        bar.close();
+        await command({ cmd: "set_address_bar", position: "sidebar" });
+      }
+    } finally {
+      page.close();
+    }
+  });
+
   await check("menus in the compact sidebar are drawn over the page, so nothing cuts them off", async () => {
     await command({ cmd: "set_compact", compact: true });
     await waitFor("compact", async () => (await uiState()).compact && (await ui.eval("innerWidth")) < 100);
