@@ -111,6 +111,12 @@ All notable changes to this project are documented in this file. The format is b
   a passphrase cannot be opened yet: the browser says so instead of opening it
   unprotected.
 - Reopening a closed tab puts it back in the container it was in.
+- Layout settings (Settings, Appearance): the address bar and the navigation buttons
+  can sit in a bar above the page instead of the sidebar, and the sidebar can be on the
+  right. A preview shows the chosen layout, changes apply at once and are kept in
+  `settings.json`; an unknown layout value there is ignored with a warning and the
+  other settings are kept. The top bar uses no extra process. While it lists
+  address-bar suggestions it grows, moving the page down until the search ends.
 
 ### Changed
 

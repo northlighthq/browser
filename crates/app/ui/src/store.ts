@@ -25,7 +25,7 @@ export const [ui, setUi] = createStore<UiState>({
   suggestions: [],
   workspaces: [],
   groups: [],
-  settings: { search: "duck_duck_go", followSystem: false, adBlocking: true, downloadDir: "", customDownloadDir: false, memoryBudgetMb: null },
+  settings: { search: "duck_duck_go", followSystem: false, adBlocking: true, downloadDir: "", customDownloadDir: false, memoryBudgetMb: null, addressBar: "sidebar", sidebarSide: "left" },
   settingsOpen: false,
   activeWorkspace: 0,
   split: null,

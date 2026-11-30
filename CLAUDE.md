@@ -59,6 +59,7 @@ crates/app/           binary `browser` (package `app`)
   ui/src/interact.ts  drag and drop: native drags, declared drop targets with dwell
   ui/src/tablist.tsx  tab list, groups, selection; ui/src/spaces.tsx workspaces
   ui/src/settings.tsx settings view shown over the whole window
+  ui/src/topbar.tsx   top bar: a popup of the UI page that the page draws into
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools
 docs/adr/             architecture decision records, NNNN-title.md
 docs/security/        threat model and the register of public security claims
@@ -560,6 +561,14 @@ let a human decide (for example a separate `style:` commit).
   label button (`corners.rs`). Do not keep views such as that button in `Shell`: a
   reference dropped after CEF shut down destroys the view then, and Chromium's
   accessibility code aborts (`AXPlatform::GetInstance`).
+- **A second interface region costs a renderer unless it is a popup:** every
+  top-level browser view gets its own renderer process. The top bar is instead a blank
+  `window.open` popup of the UI page, placed in the layout through
+  `on_popup_browser_view_created`, which shares the UI's renderer and document state
+  (ADR 0005). Chromium blocks `window.open` without a user gesture, so the browser
+  asks for it through DevTools `Runtime.evaluate` with `userGesture`; never lift the
+  popup blocker, which would lift it for web pages. Solid delegates events per
+  document: anything rendered into the popup needs `delegateEvents` on its document.
 - **Handler objects:** `wrap_*!` macros generate reference-counted CEF objects. Keep handler
   state small, and check CEF's documentation for the thread a callback runs on before
   sharing state between handlers.

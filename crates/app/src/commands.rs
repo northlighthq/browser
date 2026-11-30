@@ -2,6 +2,7 @@
 
 use crate::omnibox::SearchEngine;
 use crate::session::ContainerId;
+use crate::settings::{AddressBar, SidebarSide};
 use crate::spaces::{Color, GroupId, Icon, WorkspaceId};
 use crate::tabs::TabId;
 use serde::Deserialize;
@@ -177,6 +178,19 @@ pub enum Command {
     SetCompact {
         compact: bool,
     },
+    /// Puts the address bar and the navigation buttons in the sidebar or above the pages.
+    SetAddressBar {
+        position: AddressBar,
+    },
+    /// Puts the sidebar on the left or the right of the window.
+    SetSidebarSide {
+        side: SidebarSide,
+    },
+    /// Height the top bar needs, in DIP: taller while it shows address-bar suggestions,
+    /// which cannot be drawn over the page. Kept within the bar's limits.
+    SetTopBarHeight {
+        height: i32,
+    },
     /// Asks for address-bar suggestions for what the user is typing (empty: none).
     Suggest {
         input: String,
@@ -337,6 +351,27 @@ mod tests {
         );
         assert!(parse(r#"{"cmd":"new_tab_in_group"}"#).is_err());
         assert!(parse(r#"{"cmd":"new_tab_in_group","group":-1}"#).is_err());
+    }
+
+    #[test]
+    fn layout_commands_take_only_known_values() {
+        assert_eq!(
+            parse(r#"{"cmd":"set_address_bar","position":"top"}"#),
+            Ok(Command::SetAddressBar {
+                position: AddressBar::Top
+            })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"set_sidebar_side","side":"right"}"#),
+            Ok(Command::SetSidebarSide {
+                side: SidebarSide::Right
+            })
+        );
+        assert!(parse(r#"{"cmd":"set_address_bar","position":"bottom"}"#).is_err());
+        assert!(parse(r#"{"cmd":"set_address_bar","position":"Top"}"#).is_err());
+        assert!(parse(r#"{"cmd":"set_sidebar_side","side":null}"#).is_err());
+        assert!(parse(r#"{"cmd":"set_top_bar_height","height":"big"}"#).is_err());
+        assert!(parse(r#"{"cmd":"set_top_bar_height","height":1e10}"#).is_err());
     }
 
     #[test]

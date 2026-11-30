@@ -24,7 +24,7 @@ use crate::prompts;
 #[cfg(target_os = "linux")]
 use crate::scope;
 use crate::session::{self, Container, ContainerId, Containers, Open, PrivateId, Session};
-use crate::settings::{self, Settings};
+use crate::settings::{self, AddressBar, Settings, SidebarSide};
 use crate::shield;
 use crate::spaces::{self, Group, GroupId, Spaces, Workspace, WorkspaceId};
 use crate::tabs::{self, TabId, TabList};
@@ -49,6 +49,13 @@ const SIDEBAR_WIDTH: i32 = 248;
 const COMPACT_SIDEBAR_WIDTH: i32 = 52;
 /// Gap between the page and the window edges, so the page sits on the window background.
 const PAGE_MARGIN: i32 = 8;
+/// Height of the top bar (navigation buttons and address bar) above the pages, in DIP,
+/// including the gap above the page.
+const TOP_BAR_HEIGHT: i32 = 50;
+/// Tallest the top bar grows while it lists address-bar suggestions, in DIP.
+const TOP_BAR_MAX_HEIGHT: i32 = 400;
+/// Window name the UI page gives its top bar (`window.open`), the only window it may open.
+const TOP_BAR_NAME: &str = "browser-top-bar";
 /// Window background behind the page, as ARGB, in the dark and light themes. They match
 /// `--ground` in `ui/src/styles.css`.
 const WINDOW_BACKGROUND: u32 = 0xFF1C_1C1E;
@@ -111,8 +118,21 @@ thread_local! {
 #[derive(Default)]
 struct Shell {
     window: Option<Window>,
+    /// The page column next to the sidebar: the top bar (when shown) above `content`.
+    column: Option<Panel>,
     content: Option<Panel>,
     content_layout: Option<BoxLayout>,
+    /// The top bar: a window the UI page opens and draws into (see `adopt_top_bar`).
+    /// Created the first time the address bar moves to the top; hidden, not closed,
+    /// when it moves back.
+    top_bar: Option<BrowserView>,
+    top_bar_browser: Option<Browser>,
+    /// Height the UI page asked for (see `Command::SetTopBarHeight`).
+    top_bar_height: i32,
+    /// DevTools message asking the UI page to open the top bar, until it answers.
+    top_bar_request: Option<i32>,
+    address_bar: AddressBar,
+    sidebar_side: SidebarSide,
     /// Corner masks, one set per page (two in split view).
     corner_masks: Vec<CornerMask>,
     /// Share of the page area the left page takes in split view; `None`: half.
@@ -385,6 +405,8 @@ struct UiSettings<'a> {
     /// The memory budget in MiB; `None` where the platform has no memory budget.
     #[cfg_attr(test, ts(type = "number | null"))]
     memory_budget_mb: Option<u64>,
+    address_bar: AddressBar,
+    sidebar_side: SidebarSide,
 }
 
 /// An address-bar suggestion; `tab` is set when the page is already open there.
@@ -468,6 +490,9 @@ pub fn open(
         s.memory = memory;
         s.download_dir = download_dir;
         s.compact = prefs.compact;
+        s.address_bar = prefs.address_bar;
+        s.sidebar_side = prefs.sidebar_side;
+        s.top_bar_height = TOP_BAR_HEIGHT;
         s.search = prefs.search;
         s.follow_system = prefs.follow_system;
         s.ad_blocking = prefs.ad_blocking;
@@ -597,25 +622,42 @@ fn data_url(html: &str) -> String {
     format!("data:text/html;charset=utf-8;base64,{encoded}")
 }
 
-/// Lays out the window: sidebar UI view on the left, content panel filling the rest
-/// with a margin around the page.
+/// The layout of the page area: pages side by side (one at a time, or two in split view
+/// with a gap between), with a margin on the side away from the sidebar, at the bottom
+/// and, without the top bar, at the top. The sidebar and the top bar bring their own gap.
+fn page_layout(side: SidebarSide, top_bar: bool) -> BoxLayoutSettings {
+    let (left, right) = match side {
+        SidebarSide::Left => (0, PAGE_MARGIN),
+        SidebarSide::Right => (PAGE_MARGIN, 0),
+    };
+    BoxLayoutSettings {
+        horizontal: 1,
+        between_child_spacing: PAGE_MARGIN,
+        cross_axis_alignment: AxisAlignment::STRETCH,
+        inside_border_insets: Insets {
+            top: if top_bar { 0 } else { PAGE_MARGIN },
+            left,
+            bottom: PAGE_MARGIN,
+            right,
+        },
+        ..Default::default()
+    }
+}
+
+/// Lays out the window: the sidebar UI view on one side, and the page column (the top
+/// bar when shown, above the content panel with the pages) filling the rest. The top
+/// bar spans the page column rather than the whole window: the sidebar keeps its full
+/// height, moving the sidebar to the other side only reorders the window's two
+/// children, and the sidebar view is untouched when the top bar comes or goes.
 fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
     let horizontal = BoxLayoutSettings {
         horizontal: 1,
         cross_axis_alignment: AxisAlignment::STRETCH,
         ..Default::default()
     };
-    // Pages side by side: one at a time, or two in split view with a gap between.
-    let pages = BoxLayoutSettings {
-        horizontal: 1,
-        between_child_spacing: PAGE_MARGIN,
+    let vertical = BoxLayoutSettings {
+        horizontal: 0,
         cross_axis_alignment: AxisAlignment::STRETCH,
-        inside_border_insets: Insets {
-            top: PAGE_MARGIN,
-            left: 0,
-            bottom: PAGE_MARGIN,
-            right: PAGE_MARGIN,
-        },
         ..Default::default()
     };
     View::from(&*window).set_background_color(background());
@@ -645,25 +687,131 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
     window.add_child_view(Some(&mut ui_as_view));
     layout.set_flex_for_view(Some(&mut ui_as_view), 0);
 
+    let column = panel_create(Some(&mut ColumnPanelDelegate::new()))
+        .ok_or("cannot create the page column")?;
+    let column_layout = column
+        .set_to_box_layout(Some(&vertical))
+        .ok_or("cannot set the page column layout")?;
+    let mut column_as_view = View::from(&column);
+    window.add_child_view(Some(&mut column_as_view));
+    layout.set_flex_for_view(Some(&mut column_as_view), 1);
+
     let mut panel_delegate = ContentPanelDelegate::new();
     let content =
         panel_create(Some(&mut panel_delegate)).ok_or("cannot create the content panel")?;
+    let side = with_shell(|s| s.sidebar_side);
     let content_layout = content
-        .set_to_box_layout(Some(&pages))
+        .set_to_box_layout(Some(&page_layout(side, false)))
         .ok_or("cannot set the content layout")?;
     let mut content_as_view = View::from(&content);
     content_as_view.set_background_color(background());
-    window.add_child_view(Some(&mut content_as_view));
-    layout.set_flex_for_view(Some(&mut content_as_view), 1);
+    column.add_child_view(Some(&mut content_as_view));
+    column_layout.set_flex_for_view(Some(&mut content_as_view), 1);
 
     with_shell(|s| {
         s.window = Some(window.clone());
+        s.column = Some(column);
         s.content = Some(content);
         s.content_layout = Some(content_layout);
         s.ui_view = Some(ui_view);
     });
+    if side == SidebarSide::Right {
+        // -1: the last place.
+        window.reorder_child_view(Some(&mut ui_as_view), -1);
+    }
 
     new_tab(start_url, Open::Normal, None)
+}
+
+/// Applies the layout settings: the sidebar's side, the top bar shown or hidden, and
+/// the page margins that go with them. The pages and their corners follow in the next
+/// layout (see `ContentPanelDelegate`).
+fn apply_layout() {
+    let (window, ui_view, content, top_bar, side, top) = with_shell(|s| {
+        (
+            s.window.clone(),
+            s.ui_view.clone(),
+            s.content.clone(),
+            s.top_bar.clone(),
+            s.sidebar_side,
+            s.address_bar == AddressBar::Top,
+        )
+    });
+    let (Some(window), Some(content)) = (window, content) else {
+        return;
+    };
+    if let Some(ui_view) = ui_view {
+        let index = match side {
+            SidebarSide::Left => 0,
+            // -1: the last place.
+            SidebarSide::Right => -1,
+        };
+        window.reorder_child_view(Some(&mut View::from(&ui_view)), index);
+    }
+    let bar_shown = top && top_bar.is_some();
+    if let Some(bar) = &top_bar {
+        View::from(bar).set_visible(i32::from(bar_shown));
+    }
+    // A box layout's margins are fixed when it is made. Flex weights belong to the
+    // layout; `layout_pages` sets them again for the pages on screen.
+    match content.set_to_box_layout(Some(&page_layout(side, bar_shown))) {
+        Some(layout) => with_shell(|s| s.content_layout = Some(layout)),
+        None => eprintln!("error: cannot set the page layout; the margins stay as they were"),
+    }
+    window.layout();
+    layout_pages();
+}
+
+/// Asks the UI page to open its top bar when the address bar is set to the top and
+/// there is none yet. Chromium lets a page open a window only during a user gesture
+/// (the popup blocker; lifting it would lift it for web pages too), and the bar must
+/// also open at startup, when the user did nothing. The request therefore runs as a
+/// gesture through DevTools, which here only the browser process can use; the answer
+/// is checked in `UiDevToolsObserver`.
+fn ensure_top_bar() {
+    let (ui, needed) = with_shell(|s| {
+        let needed =
+            s.address_bar == AddressBar::Top && s.top_bar.is_none() && s.top_bar_request.is_none();
+        (s.ui_browser.clone(), needed)
+    });
+    let Some(ui) = ui.filter(|_| needed) else {
+        return;
+    };
+    let Some(host) = ui.host() else {
+        return eprintln!("error: no host for the browser UI; the top bar cannot open");
+    };
+    let Some(mut params) = dictionary_value_create() else {
+        return eprintln!("error: cannot create the request to open the top bar");
+    };
+    params.set_string(
+        Some(&CefString::from("expression")),
+        Some(&CefString::from("openTopBar()")),
+    );
+    params.set_bool(Some(&CefString::from("userGesture")), 1);
+    params.set_bool(Some(&CefString::from("returnByValue")), 1);
+    let id = host.execute_dev_tools_method(
+        0,
+        Some(&CefString::from("Runtime.evaluate")),
+        Some(&mut params),
+    );
+    if id == 0 {
+        return eprintln!("error: cannot ask the browser UI to open the top bar");
+    }
+    with_shell(|s| s.top_bar_request = Some(id));
+}
+
+/// Puts the top bar the UI page opened (`window.open`, allowed only for it by
+/// `UiLifeSpanHandler::on_before_popup`) above the pages. As a popup of the UI page it
+/// shares the UI's renderer process instead of starting one, and the UI page draws
+/// into its document directly: one script and one state for both regions.
+fn adopt_top_bar(popup: &BrowserView) -> Result<(), String> {
+    let column = with_shell(|s| s.column.clone()).ok_or("the window is not ready")?;
+    let mut view = View::from(popup);
+    // Above the content panel, at its preferred height (flex 0).
+    column.add_child_view_at(Some(&mut view), 0);
+    with_shell(|s| s.top_bar = Some(popup.clone()));
+    apply_layout();
+    Ok(())
 }
 
 /// Gives the window the placeholder icon (see `icon`). Without it the desktop shows a
@@ -813,14 +961,13 @@ fn place_corner_masks() {
             mask.overlay.set_visible(0);
             continue;
         };
-        let right = page.x + page.width - PAGE_RADIUS;
-        let bottom = page.y + page.height - PAGE_RADIUS;
-        let (x, y) = match mask.corner {
-            Corner::TopLeft => (page.x, page.y),
-            Corner::TopRight => (right, page.y),
-            Corner::BottomLeft => (page.x, bottom),
-            Corner::BottomRight => (right, bottom),
+        let area = corners::Area {
+            x: page.x,
+            y: page.y,
+            width: page.width,
+            height: page.height,
         };
+        let (x, y) = corners::mask_origin(mask.corner, area, PAGE_RADIUS);
         mask.overlay.set_bounds(Some(&Rect {
             x,
             y,
@@ -952,11 +1099,18 @@ fn sync_divider() {
 /// Moves the split to the pointer's screen position, kept within `MIN_SPLIT` of either
 /// side; `None` puts it back in the middle.
 fn drag_split(screen_x: Option<i32>) -> Result<(), String> {
-    let content = with_shell(|s| s.content.clone()).ok_or("the window is not ready")?;
+    let (content, side) = with_shell(|s| (s.content.clone(), s.sidebar_side));
+    let content = content.ok_or("the window is not ready")?;
     let area = View::from(&content).bounds_in_screen();
     let usable = (area.width - 2 * PAGE_MARGIN).max(1);
+    // The page margin on the left: none next to a sidebar on the left.
+    let inset = match side {
+        SidebarSide::Left => 0,
+        SidebarSide::Right => PAGE_MARGIN,
+    };
     let ratio = screen_x.map(|x| {
-        (f64::from(x - area.x - PAGE_MARGIN) / f64::from(usable)).clamp(MIN_SPLIT, 1.0 - MIN_SPLIT)
+        (f64::from(x - area.x - inset - PAGE_MARGIN) / f64::from(usable))
+            .clamp(MIN_SPLIT, 1.0 - MIN_SPLIT)
     });
     with_shell(|s| s.split_ratio = ratio);
     layout_pages();
@@ -1548,7 +1702,7 @@ fn follow_service_workers(ui: &Browser) {
         );
         return;
     };
-    let mut observer = WorkerObserver::new();
+    let mut observer = UiDevToolsObserver::new();
     let Some(registration) = host.add_dev_tools_message_observer(Some(&mut observer)) else {
         eprintln!(
             "warning: cannot observe DevTools events; service workers of discarded tabs are left running"
@@ -1560,16 +1714,34 @@ fn follow_service_workers(ui: &Browser) {
 }
 
 wrap_dev_tools_message_observer! {
-    struct WorkerObserver {}
+    struct UiDevToolsObserver {}
 
     impl DevToolsMessageObserver {
         fn on_dev_tools_method_result(
             &self,
             _browser: Option<&mut Browser>,
-            _message_id: i32,
+            message_id: i32,
             success: i32,
             result: Option<&[u8]>,
         ) {
+            let top_bar = with_shell(|s| {
+                let ours = s.top_bar_request == Some(message_id);
+                if ours {
+                    s.top_bar_request = None;
+                }
+                ours
+            });
+            if top_bar {
+                // `openTopBar` returns whether the window opened (see `ensure_top_bar`).
+                let opened = success == 1
+                    && serde_json::from_slice::<serde_json::Value>(result.unwrap_or_default())
+                        .is_ok_and(|v| v["result"]["value"] == true);
+                if !opened {
+                    let detail = String::from_utf8_lossy(result.unwrap_or_default());
+                    eprintln!("error: the browser UI could not open the top bar: {detail}");
+                }
+                return;
+            }
             if success == 0 {
                 let detail = String::from_utf8_lossy(result.unwrap_or_default());
                 eprintln!("error: DevTools command on the browser UI failed: {detail}");
@@ -2188,6 +2360,31 @@ fn run(command: Command) {
             save_settings();
             Ok(())
         }
+        Command::SetAddressBar { position } => {
+            with_shell(|s| s.address_bar = position);
+            ensure_top_bar();
+            apply_layout();
+            settings_changed()
+        }
+        Command::SetSidebarSide { side } => {
+            with_shell(|s| s.sidebar_side = side);
+            apply_layout();
+            settings_changed()
+        }
+        Command::SetTopBarHeight { height } => {
+            let height = height.clamp(TOP_BAR_HEIGHT, TOP_BAR_MAX_HEIGHT);
+            let (bar, window) = with_shell(|s| {
+                let changed = s.top_bar_height != height;
+                s.top_bar_height = height;
+                (s.top_bar.clone().filter(|_| changed), s.window.clone())
+            });
+            // The bar's preferred height changed; relayout to apply it.
+            if let (Some(bar), Some(window)) = (bar, window) {
+                View::from(&bar).invalidate_layout();
+                window.layout();
+            }
+            Ok(())
+        }
         Command::AnswerPrompt { id, accept, text } => answer_prompt(id, accept, &text),
         Command::Suggest { input } => {
             with_shell(|s| {
@@ -2327,7 +2524,13 @@ fn focus_active_tab() {
 }
 
 fn focus_address_bar() {
-    let (view, subscriber) = with_shell(|s| (s.ui_view.clone(), s.subscriber.clone()));
+    let (view, subscriber) = with_shell(|s| {
+        let top_bar = s
+            .top_bar
+            .clone()
+            .filter(|_| s.address_bar == AddressBar::Top);
+        (top_bar.or_else(|| s.ui_view.clone()), s.subscriber.clone())
+    });
     if let Some(view) = view {
         View::from(&view).request_focus();
     }
@@ -2407,6 +2610,8 @@ fn push_state() {
                 custom_download_dir: s.custom_download_dir.is_some(),
                 memory_budget_mb: cfg!(target_os = "linux")
                     .then_some(s.policy.budget_bytes / (1024 * 1024)),
+                address_bar: s.address_bar,
+                sidebar_side: s.sidebar_side,
             },
             settings_open: s.settings_open,
             active_workspace: s.active_workspace,
@@ -2520,6 +2725,8 @@ impl BrowserSideHandler for UiQueryHandler {
             Ok(Command::Subscribe) if persistent => {
                 with_shell(|s| s.subscriber = Some(callback.clone()));
                 push_state();
+                // The UI page is ready: open the top bar if the settings put it there.
+                ensure_top_bar();
             }
             Ok(Command::Subscribe) => fail(400, "subscribe must be a persistent query"),
             Ok(command) => {
@@ -2604,6 +2811,7 @@ wrap_window_delegate! {
                 let mut all: Vec<Browser> = s.entries.values().filter_map(|e| e.browser.clone()).collect();
                 all.extend(s.ui_browser.clone());
                 all.extend(s.divider_browser.clone());
+                all.extend(s.top_bar_browser.clone());
                 all
             });
             if browsers.is_empty() {
@@ -2686,6 +2894,15 @@ wrap_panel_delegate! {
     impl PanelDelegate {}
 }
 
+// The page column: holds the top bar and the content panel, and paints nothing itself.
+wrap_panel_delegate! {
+    struct ColumnPanelDelegate {}
+
+    impl ViewDelegate {}
+
+    impl PanelDelegate {}
+}
+
 // A page corner mask; its image is redrawn in the window colour on CEF theme changes.
 wrap_button_delegate! {
     struct CornerButtonDelegate {
@@ -2717,6 +2934,55 @@ wrap_browser_view_delegate! {
                 _ => SIDEBAR_WIDTH,
             };
             Size { width, height: WINDOW_SIZE.height }
+        }
+    }
+
+    impl BrowserViewDelegate {
+        // The only popup the UI page may open is its top bar (see `on_before_popup`).
+        fn delegate_for_popup_browser_view(
+            &self,
+            _browser_view: Option<&mut BrowserView>,
+            _settings: Option<&BrowserSettings>,
+            _client: Option<&mut Client>,
+            is_devtools: i32,
+        ) -> Option<BrowserViewDelegate> {
+            (is_devtools == 0).then(TopBarViewDelegate::new)
+        }
+
+        fn on_popup_browser_view_created(
+            &self,
+            _browser_view: Option<&mut BrowserView>,
+            popup_browser_view: Option<&mut BrowserView>,
+            is_devtools: i32,
+        ) -> i32 {
+            // DevTools (remote debugging on a throwaway profile) get a window of their own.
+            let Some(popup) = popup_browser_view.filter(|_| is_devtools == 0) else {
+                return 0;
+            };
+            match adopt_top_bar(popup) {
+                Ok(()) => 1,
+                Err(e) => {
+                    eprintln!("error: cannot show the top bar: {e}");
+                    // CEF then shows it in a window of its own, which is visible and
+                    // can be closed, rather than losing it.
+                    0
+                }
+            }
+        }
+
+        fn browser_runtime_style(&self) -> RuntimeStyle {
+            RuntimeStyle::ALLOY
+        }
+    }
+}
+
+wrap_browser_view_delegate! {
+    struct TopBarViewDelegate {}
+
+    impl ViewDelegate {
+        // Stretched across the page column; tall enough for what the UI page shows.
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            Size { width: 1, height: with_shell(|s| s.top_bar_height) }
         }
     }
 
@@ -2803,22 +3069,43 @@ wrap_life_span_handler! {
     impl LifeSpanHandler {
         fn on_before_popup(
             &self,
-            _browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
             _popup_id: i32,
-            _target_url: Option<&CefString>,
-            _target_frame_name: Option<&CefString>,
+            target_url: Option<&CefString>,
+            target_frame_name: Option<&CefString>,
             _target_disposition: WindowOpenDisposition,
             _user_gesture: i32,
             _popup_features: Option<&PopupFeatures>,
             _window_info: Option<&mut WindowInfo>,
-            _client: Option<&mut Option<Client>>,
-            _settings: Option<&mut BrowserSettings>,
-            _extra_info: Option<&mut Option<DictionaryValue>>,
+            client: Option<&mut Option<Client>>,
+            settings: Option<&mut BrowserSettings>,
+            extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut i32>,
         ) -> i32 {
-            // The UI page never opens windows.
-            1
+            // The UI page opens one window, its top bar (see `adopt_top_bar`): a blank
+            // page, from its main frame, while the address bar is set to the top and
+            // there is no top bar yet.
+            let from_ui = browser.as_deref().is_some_and(is_ui_browser)
+                && frame.is_some_and(|f| f.is_main() == 1);
+            let url = target_url.map(|u| u.to_string()).unwrap_or_default();
+            let name = target_frame_name.map(|n| n.to_string()).unwrap_or_default();
+            let wanted = with_shell(|s| s.address_bar == AddressBar::Top && s.top_bar.is_none());
+            if !(from_ui && wanted && name == TOP_BAR_NAME && (url.is_empty() || url == "about:blank")) {
+                eprintln!("warning: blocked a window opened by the browser UI");
+                return 1;
+            }
+            if let Some(client) = client {
+                *client = Some(TopBarClient::new());
+            }
+            // Not the UI's marker: the top bar's document gets no bridge of its own.
+            if let Some(extra_info) = extra_info {
+                *extra_info = None;
+            }
+            if let Some(settings) = settings {
+                settings.background_color = background();
+            }
+            0
         }
 
         fn on_after_created(&self, browser: Option<&mut Browser>) {
@@ -2882,6 +3169,94 @@ wrap_request_handler! {
         ) {
             browser_router().on_render_process_terminated(browser.cloned());
             eprintln!("error: the browser UI process terminated");
+        }
+    }
+}
+
+// The top bar: a popup of the UI page that the UI page draws into. It runs no script
+// of its own and has no bridge; it may show only its blank page and opens nothing.
+wrap_client! {
+    pub struct TopBarClient;
+
+    impl Client {
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> {
+            Some(TopBarLifeSpanHandler::new())
+        }
+
+        fn request_handler(&self) -> Option<RequestHandler> {
+            Some(TopBarRequestHandler::new())
+        }
+
+        // Shortcuts work while the address bar there has the focus.
+        fn keyboard_handler(&self) -> Option<KeyboardHandler> {
+            Some(ShortcutHandler::new())
+        }
+    }
+}
+
+wrap_life_span_handler! {
+    struct TopBarLifeSpanHandler;
+
+    impl LifeSpanHandler {
+        fn on_before_popup(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _popup_id: i32,
+            _target_url: Option<&CefString>,
+            _target_frame_name: Option<&CefString>,
+            _target_disposition: WindowOpenDisposition,
+            _user_gesture: i32,
+            _popup_features: Option<&PopupFeatures>,
+            _window_info: Option<&mut WindowInfo>,
+            _client: Option<&mut Option<Client>>,
+            _settings: Option<&mut BrowserSettings>,
+            _extra_info: Option<&mut Option<DictionaryValue>>,
+            _no_javascript_access: Option<&mut i32>,
+        ) -> i32 {
+            1
+        }
+
+        fn on_after_created(&self, browser: Option<&mut Browser>) {
+            OPEN_BROWSERS.fetch_add(1, Ordering::SeqCst);
+            let browser = browser.cloned();
+            with_shell(|s| s.top_bar_browser = browser);
+        }
+
+        fn do_close(&self, _browser: Option<&mut Browser>) -> i32 {
+            let mut task = DetachTopBarTask::new();
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot schedule closing the top bar");
+            }
+            1
+        }
+
+        fn on_before_close(&self, _browser: Option<&mut Browser>) {
+            with_shell(|s| s.top_bar_browser = None);
+            browser_closed();
+        }
+    }
+}
+
+wrap_request_handler! {
+    struct TopBarRequestHandler;
+
+    impl RequestHandler {
+        fn on_before_browse(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+            _user_gesture: i32,
+            _is_redirect: i32,
+        ) -> i32 {
+            // Dropping a link on the bar would otherwise navigate it.
+            let url = request.map(|r| CefString::from(&r.url()).to_string()).unwrap_or_default();
+            if url != "about:blank" {
+                eprintln!("warning: blocked navigation of the top bar");
+                return 1;
+            }
+            0
         }
     }
 }
@@ -3354,20 +3729,21 @@ fn set_memory_budget(_mib: Option<u64>) -> Result<(), String> {
 }
 
 /// Shows the settings over the page area, or the pages again: the UI view takes the
-/// whole window while the content panel and its corner masks are hidden.
+/// whole window while the page column (top bar and pages) and the corner masks are
+/// hidden.
 fn show_settings(open: bool) {
-    let (view, content, window, masks, divider) = with_shell(|s| {
+    let (view, column, window, masks, divider) = with_shell(|s| {
         s.settings_open = open;
         (
             s.ui_view.clone(),
-            s.content.clone(),
+            s.column.clone(),
             s.window.clone(),
             s.corner_masks.clone(),
             s.divider.as_ref().map(|(_, o)| o.clone()),
         )
     });
-    if let Some(content) = content {
-        View::from(&content).set_visible(i32::from(!open));
+    if let Some(column) = column {
+        View::from(&column).set_visible(i32::from(!open));
     }
     for mask in &masks {
         mask.overlay.set_visible(i32::from(!open));
@@ -3403,6 +3779,9 @@ fn save_settings() {
                 memory_budget_mb: s.memory_budget_mb,
                 workspaces: s.spaces.saved(),
                 containers: s.containers.saved(),
+                address_bar: s.address_bar,
+                sidebar_side: s.sidebar_side,
+                rejected: Vec::new(),
             },
         )
     });
@@ -3725,6 +4104,24 @@ wrap_task! {
     impl Task {
         fn execute(&self) {
             detach_tab(self.browser_id);
+        }
+    }
+}
+
+wrap_task! {
+    struct DetachTopBarTask {}
+
+    impl Task {
+        fn execute(&self) {
+            let Some(view) = with_shell(|s| s.top_bar.take()) else { return };
+            let mut view = View::from(&view);
+            match view.parent_view().and_then(|p| p.as_panel()) {
+                Some(parent) => parent.remove_child_view(Some(&mut view)),
+                None => eprintln!("error: the top bar has no parent panel to leave"),
+            }
+            if !with_shell(|s| s.closing) {
+                apply_layout();
+            }
         }
     }
 }
