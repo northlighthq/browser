@@ -33,7 +33,7 @@ import "./shortcuts";
 import { deleteWorkspace, renameWorkspace, SpacesList, Switcher } from "./spaces";
 import { closeTab, setUi, ui } from "./store";
 import "./styles.css";
-import { captureRows, NewTabRow, PinnedGrid, renameGroup, shownTabs, TabRows } from "./tablist";
+import { captureRows, NewTabRow, PinnedGrid, renameGroup, rowsMoving, shownTabs, TabRows } from "./tablist";
 import { mountTopBar, TOP_BAR_HEIGHT, topBarShown } from "./topbar";
 import { ClockWidget, MediaWidget, SessionWidget } from "./widgets";
 
@@ -506,9 +506,12 @@ function Sidebar() {
   // One highlight for the active tab that slides between rows instead of each row
   // painting its own background. It is positioned through CSSOM properties, which the
   // page's Content-Security-Policy allows (inline style attributes are not).
+  // While rows move under a drag, it belongs to the active tab, not to a slot: the active
+  // row paints it and it is hidden (styles.css); the landing puts it back (tablist.tsx).
   let list!: HTMLDivElement;
   let highlight!: HTMLSpanElement;
   const placeHighlight = () => {
+    if (rowsMoving()) return;
     const row = list.querySelector<HTMLElement>(`.tab[data-id="${ui.active}"]`);
     highlight.classList.toggle("visible", !!row);
     if (!row) return;
@@ -522,6 +525,7 @@ function Sidebar() {
     void findOpen();
     void shownTabs().map((t) => `${t.id}:${t.pinned}:${t.group}`).join();
     void ui.groups.map((g) => `${g.id}:${g.collapsed}`).join();
+    void rowsMoving();
     queueMicrotask(placeHighlight);
   });
   const resize = new ResizeObserver(placeHighlight);
@@ -593,6 +597,7 @@ function Sidebar() {
       <PinnedGrid />
       <div
         class="list"
+        classList={{ moving: rowsMoving() }}
         ref={list}
         data-autoscroll
         // Middle-click and double-click on empty space run their gesture's binding. The

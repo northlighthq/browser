@@ -88,6 +88,10 @@ All notable changes to this project are documented in this file. The format is b
 - Tab groups: a tab's context menu puts it in a new group; groups have a name and a
   colour, collapse to their header and are dissolved or closed as a whole. Tabs join a
   group by dropping them on its header or among its tabs.
+- Tab groups move as a whole: drag a group's header to put it, with all its tabs,
+  elsewhere in the list (between ungrouped tabs or other groups, never inside one) or
+  drop it on a workspace to move it there, collapsed or not; resting on a workspace
+  shows its list to drop the group at an exact place.
 - Workspaces can be deleted (closing their tabs, after a confirmation), reordered by
   dragging and given an icon and a colour; their names, icons and colours are kept
   between sessions (their tabs are not).
@@ -253,6 +257,12 @@ All notable changes to this project are documented in this file. The format is b
 - Dragging a tab to reorder it was cancelled as soon as it started: pressing the tab
   moved the keyboard focus to the page, which released the press. The tab is now
   shown on press and the page gets the focus on release.
+- The selection highlight stayed behind at a dragged tab's old place while the other
+  rows made room, and the dragged image of the active tab was see-through. The
+  highlight now goes with the tab: the dragged image carries it, opaque, a row making
+  room keeps it, and on drop it glides with the tab from where it was let go into its
+  new place. Dropped rows no longer flash back to their old places for the moment the
+  move takes; this holds for several selected tabs and for groups too.
 
 ### Security
 

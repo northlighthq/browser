@@ -153,6 +153,7 @@ event_kinds! {
     GroupCollapsed = "group.collapsed" => needs(WorkspacesRead),
     GroupDissolved = "group.dissolved" => needs(WorkspacesRead),
     GroupClosed = "group.closed" => needs(WorkspacesRead),
+    GroupMoved = "group.moved" => needs(WorkspacesRead),
     SplitOpened = "split.opened" => needs(TabsRead),
     SplitClosed = "split.closed" => needs(TabsRead),
     SplitResized = "split.resized" => needs(TabsRead),
@@ -363,6 +364,14 @@ pub enum Event {
     /// The group's tabs were closed.
     #[serde(rename = "group.closed")]
     GroupClosed { group: GroupId },
+    /// The group and its tabs now sit just before tab `before` (`None`: at the end of
+    /// the list) in `workspace`.
+    #[serde(rename = "group.moved")]
+    GroupMoved {
+        group: GroupId,
+        before: Option<TabId>,
+        workspace: WorkspaceId,
+    },
     #[serde(rename = "split.opened")]
     SplitOpened { left: TabId, right: TabId },
     #[serde(rename = "split.closed")]
@@ -452,6 +461,7 @@ impl Event {
             Event::GroupCollapsed { .. } => EventKind::GroupCollapsed,
             Event::GroupDissolved { .. } => EventKind::GroupDissolved,
             Event::GroupClosed { .. } => EventKind::GroupClosed,
+            Event::GroupMoved { .. } => EventKind::GroupMoved,
             Event::SplitOpened { .. } => EventKind::SplitOpened,
             Event::SplitClosed { .. } => EventKind::SplitClosed,
             Event::SplitResized { .. } => EventKind::SplitResized,
@@ -622,6 +632,11 @@ pub mod tests {
             },
             Event::GroupDissolved { group: 2 },
             Event::GroupClosed { group: 2 },
+            Event::GroupMoved {
+                group: 2,
+                before: None,
+                workspace: 1,
+            },
             Event::SplitOpened { left: 1, right: 3 },
             Event::SplitClosed {},
             Event::SplitResized { percent: 40 },

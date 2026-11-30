@@ -130,6 +130,13 @@ pub enum Command {
         id: GroupId,
         collapsed: bool,
     },
+    /// Moves a group with all its tabs, in order, just before tab `before` (`None`: at
+    /// the end of the list), in `workspace` (`None`: the one it is in).
+    MoveGroup {
+        id: GroupId,
+        before: Option<TabId>,
+        workspace: Option<WorkspaceId>,
+    },
     /// Dissolves a group; its tabs stay where they are.
     Ungroup {
         id: GroupId,
@@ -396,6 +403,8 @@ pub fn announced(command: &Command) -> Announced {
         Command::SetGroupCollapsed { .. } => Emits(&[K::GroupCollapsed]),
         Command::Ungroup { .. } => Emits(&[K::GroupDissolved]),
         Command::CloseGroup { .. } => Emits(&[K::GroupClosed]),
+        // Moving the active tab's group away shows another tab of the workspace on screen.
+        Command::MoveGroup { .. } => Emits(&[K::GroupMoved, K::TabActivated, K::SplitClosed]),
         Command::SplitWith { .. } => Emits(&[K::SplitOpened]),
         Command::CloseSplit => Emits(&[K::SplitClosed]),
         Command::DragSplit { .. } => Emits(&[K::SplitResized]),
@@ -487,6 +496,14 @@ mod tests {
         assert_eq!(
             parse(r#"{"cmd":"close_tab","id":null}"#),
             Ok(Command::CloseTab { id: None })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"move_group","id":4,"before":null,"workspace":2}"#),
+            Ok(Command::MoveGroup {
+                id: 4,
+                before: None,
+                workspace: Some(2)
+            })
         );
         assert_eq!(
             parse(r#"{"cmd":"navigate","input":"example.org"}"#),

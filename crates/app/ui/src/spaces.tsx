@@ -1,7 +1,7 @@
 // Workspaces: the switcher at the bottom of the sidebar and the sheet that manages them.
 //
-// Dropping a tab on a workspace in the switcher moves it there; resting on one with a
-// dragged tab switches to it, so the tab can be dropped at an exact place in its list.
+// Dropping a tab or a group on a workspace in the switcher moves it there; resting on one
+// during the drag shows its list, so it can be dropped at an exact place in it.
 // Workspaces are reordered by dragging them in the switcher or in the sheet.
 
 import { createSignal, For, type JSX, Show } from "solid-js";
@@ -12,7 +12,7 @@ import { send } from "./bridge";
 import { BookIcon, BriefcaseIcon, CloseIcon, CodeIcon, HeartIcon, HomeIcon, PlusIcon, StarIcon } from "./icons";
 import { drag, draggable, type Payload, target } from "./interact";
 import { ui } from "./store";
-import { editInline, moveTabs, peekWorkspace, viewedWorkspace } from "./tablist";
+import { editInline, land, moveGroup, moveTabs, peekWorkspace, viewedWorkspace } from "./tablist";
 
 /** How long a dragged tab rests on a workspace before it is shown, in ms. */
 const SWITCH_DWELL_MS = 600;
@@ -35,17 +35,19 @@ export function WorkspaceIcon(props: { icon: Icon }) {
 
 const tabsIn = (workspace: number) => ui.tabs.filter((t) => t.workspace === workspace).length;
 
-/** A drop target that moves a dragged tab to `w`, or reorders a dragged workspace. */
+/** A drop target that moves dragged tabs or a group to `w`, or reorders a dragged workspace. */
 function workspaceTarget(el: HTMLElement, w: () => Workspace, horizontal: boolean) {
   target(el, {
-    accepts: (p: Payload) => (p.kind === "tab" && w().id !== viewedWorkspace()) || (p.kind === "workspace" && p.id !== w().id),
+    accepts: (p: Payload) => (p.kind !== "workspace" && w().id !== viewedWorkspace()) || (p.kind === "workspace" && p.id !== w().id),
     dwell: {
       ms: SWITCH_DWELL_MS,
-      run: (p) => p.kind === "tab" && peekWorkspace(w().id),
+      run: (p) => p.kind !== "workspace" && peekWorkspace(w().id),
     },
     drop: (p, x, y) => {
       if (p.kind === "tab") {
-        moveTabs(p.ids, { before: null, group: null }, w().id);
+        land(p, null, moveTabs(p.ids, { before: null, group: null }, w().id));
+      } else if (p.kind === "group") {
+        land(p, null, moveGroup(p.id, null, w().id));
       } else if (p.kind === "workspace") {
         const r = el.getBoundingClientRect();
         const after = horizontal ? x > r.left + r.width / 2 : y > r.top + r.height / 2;
@@ -66,7 +68,7 @@ const workspaceSource = (w: () => Workspace) => ({
 /** One click to change workspace (or Alt+1..9); the active one shows its name. */
 export function Switcher(props: { onManage: () => void; manageOpen: boolean; manageRef: (el: HTMLButtonElement) => void }) {
   return (
-    <div class="switcher" classList={{ armed: drag()?.payload.kind === "tab" }} role="tablist" aria-label="Workspaces">
+    <div class="switcher" classList={{ armed: !!drag() && drag()?.payload.kind !== "workspace" }} role="tablist" aria-label="Workspaces">
       <For each={ui.workspaces}>
         {(w, i) => (
           <button

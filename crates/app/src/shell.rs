@@ -1668,6 +1668,52 @@ fn move_tab(
     Ok(to != s.active_workspace && s.tabs.active() == Some(id))
 }
 
+/// Moves group `id` with its tabs (see `Command::MoveGroup` and `spaces::move_group`).
+/// Returns whether the active tab left the workspace on screen. On error nothing changes.
+fn move_group(
+    s: &mut Shell,
+    id: GroupId,
+    before: Option<TabId>,
+    workspace: Option<WorkspaceId>,
+) -> Result<bool, String> {
+    let placed = s
+        .tabs
+        .ids()
+        .iter()
+        .map(|&tab| {
+            let e = s
+                .entries
+                .get(&tab)
+                .ok_or(format!("no entry for tab {tab}"))?;
+            Ok(spaces::Placement {
+                tab,
+                workspace: e.workspace,
+                group: e.group,
+                pinned: e.pinned,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let from = s.spaces.group(id).map(|g| g.workspace);
+    // Applied to a copy first: `reorder` can still refuse, and then nothing changes.
+    let mut spaces = s.spaces.clone();
+    let moved = spaces.move_group(id, before, workspace, &placed)?;
+    if !s.tabs.reorder(moved.iter().map(|p| p.tab).collect()) {
+        return Err("the tab list changed during the move".to_string());
+    }
+    let to = spaces.group(id).map(|g| g.workspace);
+    s.spaces = spaces;
+    for p in &moved {
+        if let Some(entry) = s.entries.get_mut(&p.tab) {
+            entry.workspace = p.workspace;
+        }
+    }
+    let in_group = |s: &Shell, tab: TabId| s.entries.get(&tab).is_some_and(|e| e.group == Some(id));
+    if to != from && s.split.is_some_and(|t| in_group(s, t)) {
+        s.split = None;
+    }
+    Ok(to != Some(s.active_workspace) && s.tabs.active().is_some_and(|t| in_group(s, t)))
+}
+
 /// Puts `tab` in a new group of its own. A tab taken from the middle of another group is
 /// first moved after that group, so both groups stay in one block.
 fn new_group(s: &mut Shell, tab: TabId) -> Result<(), String> {
@@ -2595,6 +2641,32 @@ fn run(command: Command) {
             })
         })
         .map_err(|e| format!("cannot collapse group {id}: {e}")),
+        Command::MoveGroup {
+            id,
+            before,
+            workspace,
+        } => match with_shell(|s| move_group(s, id, before, workspace)) {
+            Ok(left_screen) => {
+                if let Some(to) = with_shell(|s| s.spaces.group(id).map(|g| g.workspace)) {
+                    emit(EventKind::GroupMoved, || Event::GroupMoved {
+                        group: id,
+                        before,
+                        workspace: to,
+                    });
+                }
+                // The active tab went to another workspace: show one of this workspace.
+                if left_screen {
+                    show_workspace(with_shell(|s| s.active_workspace), true)
+                } else {
+                    push_state();
+                    Ok(())
+                }
+            }
+            Err(e) => {
+                push_state();
+                Err(format!("cannot move group {id}: {e}"))
+            }
+        },
         Command::Ungroup { id } => spaces_changed(
             with_shell(|s| {
                 s.spaces.remove_group(id)?;
