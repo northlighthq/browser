@@ -21,7 +21,8 @@ in `<profile root>/settings.json` (`settings.rs`); browsing data stays in memory
 session until it can be kept in an encrypted store.
 
 - `settings.json` holds the theme (`light`, `follow_system`), `compact`, the search engine
-  (one of a fixed list, never a URL), `ad_blocking`, `download_dir`, `memory_budget_mb`
+  (one of a fixed list, never a URL), `ad_blocking`, `filter_lists` (names from a fixed
+  catalog, never URLs; see ADR 0005), `download_dir`, `memory_budget_mb`
   and the workspaces' names, icons and colours, but not their tabs. Unknown fields are
   rejected, so the file cannot silently grow into a store for something else, and
   values are validated on load (absolute download folder, budget floor, workspace name
@@ -32,8 +33,8 @@ session until it can be kept in an encrypted store.
   starts and written from a worker thread through a temporary file and a rename.
 - A missing file means first run. A corrupt or unreadable file is reported as a warning
   and the defaults are used; the browser does not stop.
-- History (`history.rs`), pinned tabs, workspaces and the closed-tab list live in memory
-  and end with the session.
+- History (`history.rs`), pinned tabs, workspaces, the closed-tab list and the sites
+  where ads are allowed live in memory and end with the session.
 
 ## Consequences
 
