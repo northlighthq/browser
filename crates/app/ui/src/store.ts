@@ -25,7 +25,19 @@ export const [ui, setUi] = createStore<UiState>({
   suggestions: [],
   workspaces: [],
   groups: [],
-  settings: { search: "duck_duck_go", customEngines: [], remoteSuggestions: false, followSystem: false, adBlocking: true, downloadDir: "", customDownloadDir: false, memoryBudgetMb: null, addressBar: "sidebar", sidebarSide: "left" },
+  settings: {
+    search: "duck_duck_go",
+    customEngines: [],
+    remoteSuggestions: false,
+    followSystem: false,
+    adBlocking: true,
+    filters: { lists: [], updating: false, error: null },
+    downloadDir: "",
+    customDownloadDir: false,
+    memoryBudgetMb: null,
+    addressBar: "sidebar",
+    sidebarSide: "left",
+  },
   settingsOpen: false,
   activeWorkspace: 0,
   split: null,
@@ -35,6 +47,7 @@ export const [ui, setUi] = createStore<UiState>({
   gestures: [],
   recording: null,
   shortcutNotice: null,
+  shield: { blocked: 0, applies: false, allowed: false },
 });
 
 /** Favicons arrive as PNGs re-encoded by the browser process; nothing else is shown. */

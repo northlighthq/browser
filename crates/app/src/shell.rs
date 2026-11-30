@@ -30,7 +30,7 @@ use crate::scope;
 use crate::search::{self, CustomEngine, CustomRef, EngineId, Template};
 use crate::session::{self, Container, ContainerId, Containers, Open, PrivateId, Session};
 use crate::settings::{self, AddressBar, Settings, SidebarSide};
-use crate::shield;
+use crate::shield::{self, inject, lists::FilterList};
 use crate::spaces::{self, Group, GroupId, Spaces, Workspace, WorkspaceId};
 use crate::suggest;
 use crate::tabs::{self, TabId, TabList};
@@ -89,6 +89,10 @@ const DIVIDER_KEY: &str = "browser_divider";
 const DIVIDER_HTML: &str = include_str!("../ui/dist/divider.html");
 /// Narrowest share of the page area either split page keeps.
 const MIN_SPLIT: f64 = 0.2;
+
+/// Delay before blocked-request counts are shown, so a page that triggers hundreds of
+/// blocks refreshes the UI a few times, not once per request.
+const BLOCKED_REFRESH_MS: i64 = 500;
 
 /// How often the governor re-evaluates background tabs.
 const GOVERNOR_INTERVAL_MS: i64 = 2000;
@@ -203,6 +207,9 @@ struct Shell {
     remote_suggestions: bool,
     follow_system: bool,
     ad_blocking: bool,
+    filter_lists: Vec<FilterList>,
+    /// What the filter-lists worker last reported.
+    filters: shield::FilterStatus,
     /// The download folder chosen in the settings, if any (`download_dir` is the one used).
     custom_download_dir: Option<std::path::PathBuf>,
     memory_budget_mb: Option<u64>,
@@ -440,6 +447,8 @@ struct UiState<'a> {
     /// The action waiting for a new shortcut (`Command::RecordShortcut`).
     recording: Option<actions::Action>,
     shortcut_notice: Option<UiShortcutNotice>,
+    /// Blocking in the active tab.
+    shield: UiShield,
 }
 
 /// An action's hotkeys as the settings show them.
@@ -473,6 +482,19 @@ struct UiShortcutNotice {
     reason: Option<String>,
 }
 
+/// Blocking in the active tab, as the address bar shows it.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiShield {
+    /// Requests blocked since the page started loading.
+    blocked: u32,
+    /// The page is a web page, so blocking can be allowed on its site.
+    applies: bool,
+    /// Blocking is allowed on the page's site for this session.
+    allowed: bool,
+}
+
 /// The settings as the UI shows them.
 #[derive(Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
@@ -483,6 +505,8 @@ struct UiSettings<'a> {
     remote_suggestions: bool,
     follow_system: bool,
     ad_blocking: bool,
+    /// The filter lists and their state.
+    filters: &'a shield::FilterStatus,
     /// The folder downloads go to, and whether it was chosen in the settings.
     download_dir: &'a str,
     custom_download_dir: bool,
@@ -668,7 +692,16 @@ pub fn open(
     }
     LIGHT_THEME.store(prefs.light, Ordering::Relaxed);
     browser_router();
-    shield::start(data_dir.join("filter-lists"));
+    shield::start(
+        data_dir.join("filter-lists"),
+        prefs.filter_lists.clone(),
+        |status| {
+            let mut task = FilterStatusTask::new(status);
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot post the filter lists' state to the UI thread");
+            }
+        },
+    );
     let ui_url = data_url(UI_HTML);
     let memory = memory_monitor();
     shield::set_enabled(prefs.ad_blocking);
@@ -692,6 +725,8 @@ pub fn open(
         s.remote_suggestions = prefs.remote_suggestions;
         s.follow_system = prefs.follow_system;
         s.ad_blocking = prefs.ad_blocking;
+        s.filters = shield::FilterStatus::starting(&prefs.filter_lists);
+        s.filter_lists = prefs.filter_lists.clone();
         s.custom_download_dir = prefs.download_dir.clone();
         s.memory_budget_mb = prefs.memory_budget_mb;
         s.spaces = Spaces::restore(&prefs.workspaces);
@@ -2921,6 +2956,43 @@ fn run(command: Command) {
             shield::set_enabled(enabled);
             settings_changed(Setting::AdBlocking)
         }
+        Command::SetFilterList { list, enabled } => {
+            let lists = with_shell(|s| {
+                s.filter_lists.retain(|l| *l != list);
+                if enabled {
+                    s.filter_lists.push(list);
+                }
+                s.filter_lists.clone()
+            });
+            shield::configure(lists);
+            settings_changed(Setting::FilterLists)
+        }
+        Command::UpdateFilterLists => {
+            shield::update_now();
+            Ok(())
+        }
+        Command::SetSiteAllowed { allowed } => {
+            let active = with_shell(|s| {
+                let id = s.tabs.active()?;
+                s.entries
+                    .get(&id)
+                    .map(|e| (e.url.clone(), e.browser.clone()))
+            });
+            match active.and_then(|(url, browser)| Some((shield::site(&url)?, browser))) {
+                Some((site, browser)) => {
+                    shield::set_site_allowed(&site, allowed);
+                    // Rules already applied to the page stay until it loads again.
+                    if let Some(browser) = browser {
+                        browser.reload();
+                    }
+                    push_state();
+                    Ok(())
+                }
+                None => {
+                    Err("the active tab shows no web page whose site could be allowed".to_string())
+                }
+            }
+        }
         Command::SetDownloadDir { path } => match path.map(std::path::PathBuf::from) {
             Some(dir) if !dir.is_absolute() => Err(format!(
                 "cannot save downloads in {}: not an absolute path",
@@ -3374,6 +3446,7 @@ fn push_state() {
                 remote_suggestions: s.remote_suggestions,
                 follow_system: s.follow_system,
                 ad_blocking: s.ad_blocking,
+                filters: &s.filters,
                 download_dir: s
                     .download_dir
                     .as_deref()
@@ -3414,6 +3487,16 @@ fn push_state() {
                 .collect(),
             recording: s.recording,
             shortcut_notice: s.shortcut_notice.clone(),
+            shield: {
+                let site = current.and_then(|e| shield::site(&e.url));
+                UiShield {
+                    blocked: current
+                        .and_then(|e| e.browser.as_ref())
+                        .map_or(0, |b| shield::blocked(b.identifier())),
+                    applies: site.is_some(),
+                    allowed: site.is_some_and(|s| shield::is_site_allowed(&s)),
+                }
+            },
             prompt: s
                 .prompts
                 .iter()
@@ -4264,6 +4347,22 @@ wrap_client! {
         fn request_handler(&self) -> Option<RequestHandler> {
             Some(TabRequestHandler::new())
         }
+
+        fn on_process_message_received(
+            &self,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            _source_process: ProcessId,
+            message: Option<&mut ProcessMessage>,
+        ) -> i32 {
+            // Tabs have no UI bridge; their renderers only ask for cosmetic rules.
+            match (browser, frame, message) {
+                (Some(browser), Some(frame), Some(message)) => {
+                    i32::from(inject::on_browser_message(browser, frame, message))
+                }
+                _ => 0,
+            }
+        }
     }
 }
 
@@ -4297,7 +4396,7 @@ wrap_resource_request_handler! {
         // Every path returns explicitly: the cef crate's default value means cancel.
         fn on_before_resource_load(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             frame: Option<&mut Frame>,
             request: Option<&mut Request>,
             _callback: Option<&mut Callback>,
@@ -4305,21 +4404,44 @@ wrap_resource_request_handler! {
             let Some(request) = request else {
                 return ReturnValue::CONTINUE;
             };
+            let browser_id = browser.as_deref().map(|b| b.identifier());
             let Some(kind) = shield::request_type(request.resource_type()) else {
+                // A top-level navigation: the count starts again with the new page.
+                if let Some(id) = browser_id {
+                    shield::reset_blocked(id);
+                }
                 return ReturnValue::CONTINUE;
             };
             let url = CefString::from(&request.url()).to_string();
+            let is_main = frame.as_deref().is_some_and(|f| f.is_main() == 1);
             let source = if self.initiator.is_empty() {
                 frame.map(|f| CefString::from(&f.url()).to_string()).unwrap_or_default()
             } else {
                 self.initiator.clone()
             };
-            let method = CefString::from(&request.method()).to_string();
-            if shield::should_block(&url, &source, kind, &method) {
-                ReturnValue::CANCEL
+            // Per-site exceptions follow the tab's top-level page. A main-frame request comes
+            // from that page (its initiator is current even while the browser's record of
+            // the frame still shows the previous page); a subframe's is asked of the browser.
+            let top = if is_main {
+                source.clone()
             } else {
-                ReturnValue::CONTINUE
+                browser
+                    .as_deref()
+                    .and_then(|b| b.main_frame())
+                    .map(|f| CefString::from(&f.url()).to_string())
+                    .unwrap_or_default()
+            };
+            let method = CefString::from(&request.method()).to_string();
+            if !shield::should_block(&url, &source, &top, kind, &method) {
+                return ReturnValue::CONTINUE;
             }
+            if let Some(id) = browser_id
+                && shield::record_blocked(id)
+            {
+                let mut task = BlockedCountTask::new();
+                post_delayed_task(ThreadId::UI, Some(&mut task), BLOCKED_REFRESH_MS);
+            }
+            ReturnValue::CANCEL
         }
     }
 }
@@ -4661,6 +4783,7 @@ fn save_settings() {
                 custom_engines: s.custom_engines.clone(),
                 remote_suggestions: s.remote_suggestions,
                 ad_blocking: s.ad_blocking,
+                filter_lists: s.filter_lists.clone(),
                 download_dir: s.custom_download_dir.clone(),
                 memory_budget_mb: s.memory_budget_mb,
                 workspaces: s.spaces.saved(),
@@ -4977,8 +5100,37 @@ wrap_life_span_handler! {
             1
         }
 
-        fn on_before_close(&self, _browser: Option<&mut Browser>) {
+        fn on_before_close(&self, browser: Option<&mut Browser>) {
+            if let Some(browser) = browser {
+                shield::reset_blocked(browser.identifier());
+            }
             browser_closed();
+        }
+    }
+}
+
+wrap_task! {
+    struct FilterStatusTask {
+        status: shield::FilterStatus,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            with_shell(|s| s.filters = self.status.clone());
+            push_state();
+        }
+    }
+}
+
+// Shows the latest blocked-request counts; posted at most once per `BLOCKED_REFRESH_MS`
+// (see `shield::record_blocked`).
+wrap_task! {
+    struct BlockedCountTask {}
+
+    impl Task {
+        fn execute(&self) {
+            shield::take_blocked_changes();
+            push_state();
         }
     }
 }
@@ -5374,7 +5526,16 @@ wrap_render_process_handler! {
                 && frame.as_deref().is_some_and(|f| f.is_main() == 1);
             if is_ui_main {
                 renderer_router().on_context_created(browser.cloned(), frame.cloned(), context.cloned());
+            } else if let Some(frame) = frame
+                && !browser.as_deref().is_some_and(renderer_is_ui)
+            {
+                // Web content: ask for the cosmetic rules of the new document.
+                inject::request_rules(frame);
             }
+        }
+
+        fn load_handler(&self) -> Option<LoadHandler> {
+            Some(RendererLoadHandler::new())
         }
 
         fn on_context_released(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
@@ -5392,12 +5553,34 @@ wrap_render_process_handler! {
             source_process: ProcessId,
             message: Option<&mut ProcessMessage>,
         ) -> i32 {
+            if let Some(message) = message.as_deref()
+                && !browser.as_deref().is_some_and(renderer_is_ui)
+                && inject::on_renderer_message(frame.as_deref(), message)
+            {
+                return 1;
+            }
             i32::from(renderer_router().on_process_message_received(
                 browser.cloned(),
                 frame.cloned(),
                 Some(source_process),
                 message.cloned(),
             ))
+        }
+    }
+}
+
+wrap_load_handler! {
+    struct RendererLoadHandler;
+
+    impl LoadHandler {
+        // Called in the renderer when a frame has loaded: its classes and ids select the
+        // generic cosmetic rules that apply to it.
+        fn on_load_end(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _http_status_code: i32) {
+            if let Some(frame) = frame
+                && !browser.as_deref().is_some_and(renderer_is_ui)
+            {
+                inject::report_classes(frame);
+            }
         }
     }
 }

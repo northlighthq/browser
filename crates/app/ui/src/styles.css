@@ -719,6 +719,47 @@ body.dragging * {
   color: var(--text);
 }
 
+/* Blocking in the active tab: requests blocked, and the per-site exception */
+
+.shield {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px;
+  border-radius: 5px;
+  color: var(--text-4);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.shield:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-2);
+}
+
+/* Allowed on this site: the shield is struck through. */
+.shield.allowed svg {
+  opacity: 0.5;
+}
+
+.shield.allowed::after {
+  content: "";
+  width: 12px;
+  height: 1.5px;
+  margin-left: -15px;
+  background: currentColor;
+  transform: rotate(-45deg);
+}
+
+.shield-count {
+  animation: badge-in 220ms var(--spring);
+}
+
+body.light .shield:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
 /* Link target under the pointer */
 
 .status {

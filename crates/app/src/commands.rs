@@ -7,6 +7,7 @@ use crate::keymap::Gesture;
 use crate::search::EngineId;
 use crate::session::ContainerId;
 use crate::settings::{AddressBar, SidebarSide};
+use crate::shield::lists::FilterList;
 use crate::spaces::{Color, GroupId, Icon, WorkspaceId};
 use crate::tabs::TabId;
 use serde::Deserialize;
@@ -237,6 +238,18 @@ pub enum Command {
     SetAdBlocking {
         enabled: bool,
     },
+    /// Uses a filter list from the catalog, or stops using it.
+    SetFilterList {
+        list: FilterList,
+        enabled: bool,
+    },
+    /// Downloads the enabled filter lists now.
+    UpdateFilterLists,
+    /// Allows ads on the active tab's site for this session (and reloads it), or blocks
+    /// them there again.
+    SetSiteAllowed {
+        allowed: bool,
+    },
     /// Saves downloads in `path` (absolute), or in the system's folder when `None`.
     SetDownloadDir {
         path: Option<String>,
@@ -446,6 +459,25 @@ mod tests {
             Ok(Command::Navigate {
                 input: "example.org".into()
             })
+        );
+    }
+
+    #[test]
+    fn filter_list_commands_name_catalog_lists_only() {
+        assert_eq!(
+            parse(r#"{"cmd":"set_filter_list","list":"ublock_filters","enabled":true}"#),
+            Ok(Command::SetFilterList {
+                list: FilterList::UblockFilters,
+                enabled: true
+            })
+        );
+        assert!(
+            parse(r#"{"cmd":"set_filter_list","list":"https://evil.test/l.txt","enabled":true}"#)
+                .is_err()
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"set_site_allowed","allowed":true}"#),
+            Ok(Command::SetSiteAllowed { allowed: true })
         );
     }
 

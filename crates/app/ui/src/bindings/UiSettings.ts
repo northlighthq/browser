@@ -2,12 +2,17 @@
 import type { AddressBar } from "./AddressBar";
 import type { CustomEngine } from "./CustomEngine";
 import type { EngineId } from "./EngineId";
+import type { FilterStatus } from "./FilterStatus";
 import type { SidebarSide } from "./SidebarSide";
 
 /**
  * The settings as the UI shows them.
  */
 export type UiSettings = { search: EngineId, customEngines: Array<CustomEngine>, remoteSuggestions: boolean, followSystem: boolean, adBlocking: boolean, 
+/**
+ * The filter lists and their state.
+ */
+filters: FilterStatus, 
 /**
  * The folder downloads go to, and whether it was chosen in the settings.
  */

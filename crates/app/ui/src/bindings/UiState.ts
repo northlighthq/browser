@@ -7,6 +7,7 @@ import type { UiFind } from "./UiFind";
 import type { UiGesture } from "./UiGesture";
 import type { UiPrompt } from "./UiPrompt";
 import type { UiSettings } from "./UiSettings";
+import type { UiShield } from "./UiShield";
 import type { UiShortcut } from "./UiShortcut";
 import type { UiShortcutNotice } from "./UiShortcutNotice";
 import type { UiSuggestion } from "./UiSuggestion";
@@ -41,4 +42,8 @@ shortcuts: Array<UiShortcut>, gestures: Array<UiGesture>,
 /**
  * The action waiting for a new shortcut (`Command::RecordShortcut`).
  */
-recording: Action | null, shortcutNotice: UiShortcutNotice | null, };
+recording: Action | null, shortcutNotice: UiShortcutNotice | null, 
+/**
+ * Blocking in the active tab.
+ */
+shield: UiShield, };

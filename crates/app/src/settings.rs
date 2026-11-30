@@ -8,6 +8,7 @@
 use crate::keymap::{Gestures, Keymap};
 use crate::search::{self, CustomEngine, CustomRef, EngineId};
 use crate::session::{Container, Containers};
+use crate::shield::lists::FilterList;
 use crate::spaces::SavedWorkspace;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -35,6 +36,8 @@ pub struct Settings {
     pub remote_suggestions: bool,
     /// Block ads and trackers.
     pub ad_blocking: bool,
+    /// Filter lists in use, from the fixed catalog (never a URL: see `shield::lists`).
+    pub filter_lists: Vec<FilterList>,
     /// Where downloads are saved; `None`: the system's download directory.
     pub download_dir: Option<PathBuf>,
     /// Memory budget of the tab governor in MiB (Linux); `None`: the default.
@@ -95,6 +98,7 @@ impl Default for Settings {
             custom_engines: Vec::new(),
             remote_suggestions: false,
             ad_blocking: true,
+            filter_lists: FilterList::DEFAULT.to_vec(),
             download_dir: None,
             memory_budget_mb: None,
             workspaces: Vec::new(),
@@ -190,6 +194,12 @@ impl Settings {
         let (gestures, gesture_warnings) = Gestures::restore(&self.gestures);
         warnings.extend(gesture_warnings);
         self.gestures = gestures.saved();
+        let mut seen = Vec::with_capacity(self.filter_lists.len());
+        self.filter_lists.retain(|list| {
+            let first = !seen.contains(list);
+            seen.push(*list);
+            first
+        });
         (self, warnings)
     }
 }
@@ -286,6 +296,23 @@ mod tests {
     fn remote_suggestions_are_off_by_default() {
         assert!(!Settings::default().remote_suggestions);
         assert!(!parse("{}").unwrap().remote_suggestions);
+    }
+
+    #[test]
+    fn filter_lists_come_from_the_catalog_only() {
+        assert_eq!(Settings::default().filter_lists, FilterList::DEFAULT);
+        let chosen =
+            parse(r#"{"filter_lists":["easy_list","ublock_filters","easy_list"]}"#).unwrap();
+        let (chosen, warnings) = chosen.sanitized();
+        assert_eq!(
+            chosen.filter_lists,
+            [FilterList::EasyList, FilterList::UblockFilters]
+        );
+        assert!(warnings.is_empty());
+        assert_eq!(parse(r#"{"filter_lists":[]}"#).unwrap().filter_lists, []);
+        // A URL would feed the engine rules from anywhere.
+        assert!(parse(r#"{"filter_lists":["https://evil.test/list.txt"]}"#).is_err());
+        assert!(parse(r#"{"filter_lists":["EasyList"]}"#).is_err());
     }
 
     #[test]
@@ -450,6 +477,7 @@ mod tests {
             }],
             remote_suggestions: true,
             ad_blocking: false,
+            filter_lists: vec![FilterList::UblockFilters],
             download_dir: Some(PathBuf::from("/home/u/dl")),
             memory_budget_mb: Some(2048),
             follow_system: true,

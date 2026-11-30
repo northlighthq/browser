@@ -23,6 +23,7 @@ import {
   ReloadIcon,
   SearchIcon,
   MoonIcon,
+  ShieldIcon,
   SidebarIcon,
   SunIcon,
 } from "./icons";
@@ -418,6 +419,27 @@ function Omnibox() {
             }}
           >
             {ui.zoom}%
+          </button>
+        </Show>
+        <Show when={ui.settings.adBlocking && ui.shield.applies && !focused()}>
+          <button
+            class="shield"
+            classList={{ allowed: ui.shield.allowed }}
+            title={
+              ui.shield.allowed
+                ? "Ads are allowed on this site until the browser closes. Click to block them again"
+                : `${ui.shield.blocked} ${ui.shield.blocked === 1 ? "request" : "requests"} blocked on this page. Click to allow ads on this site until the browser closes`
+            }
+            aria-label={ui.shield.allowed ? "Block ads on this site again" : `${ui.shield.blocked} blocked; allow ads on this site`}
+            onClick={(e) => {
+              e.preventDefault();
+              send({ cmd: "set_site_allowed", allowed: !ui.shield.allowed });
+            }}
+          >
+            <ShieldIcon />
+            <Show when={!ui.shield.allowed && ui.shield.blocked > 0}>
+              <span class="shield-count">{ui.shield.blocked > 999 ? "999+" : ui.shield.blocked}</span>
+            </Show>
           </button>
         </Show>
       </label>

@@ -230,3 +230,9 @@ export const KeyboardIcon = () => (
     <path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M6.5 14h.01M17.5 14h.01M10 14h4" />
   </Icon>
 );
+
+export const ShieldIcon = () => (
+  <Icon size={13} strokeWidth={1.75}>
+    <path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z" />
+  </Icon>
+);

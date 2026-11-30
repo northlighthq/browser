@@ -41,8 +41,14 @@ Chrome's or Google's user interface.
   switches that open debugging channels, load extensions or weaken isolation are refused on
   the real profile.
 - Downloads are saved to the XDG download directory under a sanitized, unique name.
-- Ad and tracker blocking (EasyList and EasyPrivacy, Brave's adblock engine). The lists
-  are downloaded from easylist.to on first start and refreshed daily.
+- Ad and tracker blocking with Brave's adblock engine: network requests are blocked and
+  matched page elements are hidden (cosmetic filtering; scriptlets are not supported).
+  EasyList and EasyPrivacy are on by default; uBlock filters and regional lists can be
+  turned on in the settings. Lists are downloaded over HTTPS on first start, checked,
+  kept in the profile and refreshed daily; no list ships with the browser, so a first
+  start without network blocks nothing until a download succeeds. The shield in the
+  address bar counts blocked requests and allows ads on a site for the session. See
+  `docs/adr/0005-*`.
 
 Known gaps: permission requests (camera, microphone, location, notifications) are denied
 because there is no permission prompt yet, so web push and periodic background sync do

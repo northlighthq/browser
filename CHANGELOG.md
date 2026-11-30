@@ -32,7 +32,21 @@ All notable changes to this project are documented in this file. The format is b
 - Ad and tracker blocking at the network level with Brave's adblock engine and the
   EasyList and EasyPrivacy lists. The lists are downloaded in the background, compiled
   once and cached in the profile, and refreshed daily. Page navigations are never
-  blocked. Cosmetic filtering (hiding empty ad slots) is not implemented yet.
+  blocked.
+- Cosmetic filtering: page elements that the filter lists' element-hiding rules (`##`)
+  select are hidden, in frames (each by its own site's rules) and on pages with a strict
+  Content-Security-Policy.
+  Site exceptions (`#@#`) and `$generichide` are honoured. Generic rules keyed by a class
+  or id apply to the classes and ids a page has when it finishes loading; elements added
+  later are matched only by the other rules. Procedural filters and scriptlets (`+js`)
+  are not applied.
+- Filter lists can be chosen in the settings (Privacy): EasyList and EasyPrivacy are on
+  by default; uBlock filters and EasyList Germany, Liste FR, EasyList Spanish, EasyList
+  Italy and EasyList Dutch are optional. Each list shows when it was last updated, and
+  "Update now" downloads them at once.
+- A shield in the address bar shows how many requests were blocked on the page; a click
+  allows ads on that site until the browser closes (the page reloads), and another click
+  blocks them again.
 - Tabs can be pinned from their context menu (right-click), which shows them as
   favicon tiles above the tab list; tabs are reordered by dragging. The context menu
   also opens a tab side by side, mutes it and closes it.
@@ -205,6 +219,10 @@ All notable changes to this project are documented in this file. The format is b
 - Downloads were cancelled: the cef crate's default download handler refuses every
   download. Files are now saved to the XDG download directory (`XDG_DOWNLOAD_DIR`,
   `user-dirs.dirs`, or `~/Downloads`) under a sanitized, unique name.
+- A captive portal or error page served instead of a filter list was compiled as the
+  list, which silently turned blocking off. Downloads are now checked (list header, at
+  least 100 rules, at most 16 MiB, HTTPS only) and a failure keeps the previous copy and
+  is shown in the settings.
 - The window could not be resized, maximized or minimized, and tiling window managers
   such as Hyprland floated it. It now resizes like any other window and carries the
   app id `northlight-browser` (Wayland) and WM class (X11), so window rules and
@@ -222,6 +240,10 @@ All notable changes to this project are documented in this file. The format is b
   weaken site isolation or TLS are refused unless the browser runs on a throwaway profile
   (`--user-data-dir` outside the real profile).
 - A warning is printed when `LD_PRELOAD` or `LD_AUDIT` is set.
+- Filter lists come only from a fixed catalog of HTTPS addresses; `settings.json` can
+  name lists but not addresses. Element-hiding rules are parsed as CSS when lists are
+  compiled and inserted one rule at a time, so a rule from a list cannot add other CSS
+  to a page. Sites where ads are allowed are kept in memory only.
 - Permission requests the browser cannot describe in plain words, or that bundle such a
   permission with others, are denied without asking. Prompts of a closed tab are
   declined. "Leave this page?" no longer shows the page's own text.
