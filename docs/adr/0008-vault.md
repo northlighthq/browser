@@ -240,9 +240,25 @@ methods: FIDO2 PIN retry counters, TPM dictionary-attack protection, Windows Hel
 
 - Removing a slot or changing a passphrase does **not** revoke a copy of the file taken
   before: the master secret is unchanged, so the old file still opens with the old
-  secret. A test documents this. Real revocation means rotating the master secret and
-  re-encrypting the keyring's data (`rekey`, phase 2), which the UI must offer after a
-  suspected compromise.
+  secret. A test documents this. Rotating the master secret (`rekey`) is what the UI
+  must offer after a suspected compromise.
+- `rekey` writes a new file with the same keyring id, the next generation, a fresh master
+  secret and one freshly enrolled slot per method the caller passes (fresh salts, a new
+  TPM seal, a new hmac-secret salt). Slots that are not re-enrolled are removed: a slot
+  wraps only the old secret, and re-deriving its key would reuse whatever the compromise
+  exposed. A rekey with no method is refused. Every blob the caller lists is opened under
+  the old secret first (any failure aborts with nothing changed) and sealed again under
+  the new one.
+- After a rekey, the old master secret opens none of the new blobs, and the new file does
+  not unlock with credentials that were not re-enrolled. Re-enrolling the same passphrase
+  keeps it working, so a leaked passphrase must be replaced, not re-enrolled. Copies of
+  the old file and old blobs taken before still open together with the old credentials.
+- The keyring file and the caller's blobs cannot be replaced atomically together, so the
+  rekey has two phases: `prepare_rekey` returns the new blobs without changing anything;
+  the caller stores them beside the old ones, then `commit_rekey` writes the keyring file
+  (refused if the file changed since the rekey was prepared), then the caller replaces
+  the old blobs. A crash before the commit leaves the old pair valid; a crash after it
+  leaves the new file with the new blobs already stored.
 - The file carries a generation counter, covered by the file tag. Detecting a rollback to
   an older, authentic file needs a counter stored elsewhere (TPM NV index, OS keyring, a
   FIDO2 large blob); until then rollback is undetected.
@@ -282,7 +298,8 @@ MIT, released 2026-09). The standard library has no Unicode normalization.
    `DirStore`, tests. Not used by the browser yet.
 2. Wiring for containers: keyrings created and unlocked from the UI, passphrase prompt,
    in-memory throttling; `mlock`/`MADV_DONTDUMP` for master secrets; `PR_SET_DUMPABLE=0`
-   (in `guard`, needs its own review); recovery codes; `rekey`.
+   (in `guard`, needs its own review). Recovery codes and `rekey` are implemented in the
+   crate.
 3. FIDO2 `hmac-secret` method (dependency decision between `libfido2` through FFI and a
    Rust CTAP crate, its own ADR or an amendment), tested against real devices.
 4. Saved credentials in a keyring; session restore and history moved out of memory-only

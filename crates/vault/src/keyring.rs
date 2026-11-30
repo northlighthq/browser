@@ -182,20 +182,7 @@ impl UnlockedKeyring {
         context: &[u8],
         plaintext: &[u8],
     ) -> Result<Vec<u8>, Error> {
-        let header = format::seal_header(&self.file.id);
-        let nonce: [u8; NONCE_LEN] = array(random)?;
-        let mut aad = Vec::with_capacity(header.len() + context.len());
-        aad.extend_from_slice(&header);
-        aad.extend_from_slice(context);
-        let mut buffer = Zeroizing::new(Vec::with_capacity(plaintext.len() + TAG_LEN));
-        buffer.extend_from_slice(plaintext);
-        crypto::seal(self.master.data_key(), &nonce, &aad, &mut buffer)
-            .map_err(|_| Error::Encrypt)?;
-        let mut out = Vec::with_capacity(header.len() + NONCE_LEN + buffer.len());
-        out.extend_from_slice(&header);
-        out.extend_from_slice(&nonce);
-        out.extend_from_slice(&buffer);
-        Ok(out)
+        seal_under(&self.master, &self.file.id, random, context, plaintext)
     }
 
     /// Decrypts data sealed by this keyring with the same `context`.
@@ -275,6 +262,82 @@ impl UnlockedKeyring {
         let (file, id) = self.with_replaced_slot(random, old, method)?;
         self.commit(file);
         Ok(id)
+    }
+
+    /// Prepares a rotation of the master secret, for after a suspected compromise (a
+    /// leaked master secret or a leaked slot credential). Nothing changes until the
+    /// result is committed ([`UnlockedKeyring::commit_rekey`] or
+    /// [`crate::Vault::commit_rekey`]).
+    ///
+    /// The new file has the same keyring id, the next generation, a fresh master secret,
+    /// and one fresh slot per entry of `methods`, in that order. Slots not re-enrolled
+    /// here are gone: a slot's key wraps only the old master secret, and re-deriving it
+    /// would reuse the salt or credential the compromise may have exposed. `sealed` lists
+    /// every blob sealed under this keyring with its context; each is opened under the
+    /// old secret and sealed again under the new one ([`PendingRekey::resealed`], same
+    /// order).
+    ///
+    /// Re-enrolling the same passphrase keeps it working: rekeying protects against a
+    /// leaked master secret, not against a leaked passphrase that is enrolled again.
+    ///
+    /// # Errors
+    /// - [`Error::NoMethods`] if `methods` is empty, [`Error::TooManySlots`] if it has
+    ///   more than [`MAX_SLOTS`] entries.
+    /// - The errors of [`UnlockedKeyring::open`] if any blob does not open; no blob is
+    ///   re-sealed then.
+    /// - Random or method failures.
+    pub fn prepare_rekey(
+        &self,
+        random: &mut dyn Random,
+        methods: &mut [&mut dyn UnlockMethod],
+        sealed: &[(&[u8], &[u8])],
+    ) -> Result<PendingRekey, Error> {
+        if methods.is_empty() {
+            return Err(Error::NoMethods);
+        }
+        if methods.len() > MAX_SLOTS {
+            return Err(Error::TooManySlots);
+        }
+        let plaintexts = sealed
+            .iter()
+            .map(|(context, blob)| self.open(context, blob))
+            .collect::<Result<Vec<_>, Error>>()?;
+        let id = self.file.id;
+        let master_bytes = Zeroizing::new(array::<MASTER_LEN>(random)?);
+        let master = MasterSecret::from_bytes(&master_bytes);
+        let mut slots = Vec::with_capacity(methods.len());
+        for method in methods.iter_mut() {
+            let slot = wrap_slot(random, &id, &master, &slots, &mut **method)?;
+            slots.push(slot);
+        }
+        let generation = self.next_generation()?;
+        let file = finish(random, id, generation, slots, &master)?;
+        let resealed = plaintexts
+            .iter()
+            .zip(sealed)
+            .map(|(plaintext, (context, _))| seal_under(&master, &id, random, context, plaintext))
+            .collect::<Result<Vec<_>, Error>>()?;
+        Ok(PendingRekey {
+            base: self.to_bytes(),
+            file,
+            master,
+            resealed,
+        })
+    }
+
+    /// Adopts a rekey prepared from this keyring's current file. After this the old
+    /// master secret is gone from memory; data sealed under it no longer opens through
+    /// this handle.
+    ///
+    /// # Errors
+    /// [`Error::Conflict`] if the keyring changed since the rekey was prepared.
+    pub fn commit_rekey(&mut self, pending: PendingRekey) -> Result<(), Error> {
+        if pending.base != self.to_bytes() {
+            return Err(Error::Conflict(self.file.id));
+        }
+        self.file = pending.file;
+        self.master = pending.master;
+        Ok(())
     }
 
     /// The file with a slot added, without changing `self`.
@@ -359,14 +422,95 @@ impl UnlockedKeyring {
     }
 
     fn rewrite(&self, random: &mut dyn Random, slots: Vec<Slot>) -> Result<KeyringFile, Error> {
-        let generation = self.file.generation.checked_add(1).ok_or_else(|| {
+        let generation = self.next_generation()?;
+        finish(random, self.file.id, generation, slots, &self.master)
+    }
+
+    fn next_generation(&self) -> Result<u64, Error> {
+        self.file.generation.checked_add(1).ok_or_else(|| {
             Error::Malformed(format!(
                 "keyring {} generation counter is exhausted",
                 self.file.id
             ))
-        })?;
-        finish(random, self.file.id, generation, slots, &self.master)
+        })
     }
+}
+
+/// A master-secret rotation that is prepared but not in effect yet.
+///
+/// Committing it and storing the re-sealed blobs cannot be one atomic step, so callers
+/// follow this order, which leaves a consistent pair of keyring file and blobs after a
+/// crash at any point:
+///
+/// 1. Store [`PendingRekey::resealed`] next to the old blobs (for example as new files),
+///    keeping the old ones.
+/// 2. Commit ([`crate::Vault::commit_rekey`]), which writes the new keyring file.
+/// 3. Replace the old blobs with the new ones, then delete the old ones.
+///
+/// A crash before step 2 leaves the old file and old blobs (discard the new blobs); a
+/// crash after it leaves the new file, whose blobs are the new ones (finish step 3).
+pub struct PendingRekey {
+    /// The keyring file the rekey was prepared from.
+    base: Vec<u8>,
+    file: KeyringFile,
+    master: MasterSecret,
+    resealed: Vec<Vec<u8>>,
+}
+
+impl PendingRekey {
+    /// The caller's blobs sealed under the new master secret, in the order given.
+    pub fn resealed(&self) -> &[Vec<u8>] {
+        &self.resealed
+    }
+
+    /// The new file's slots.
+    pub fn slots(&self) -> Vec<SlotInfo> {
+        slot_infos(&self.file)
+    }
+
+    /// The new keyring file.
+    pub(crate) fn to_bytes(&self) -> Vec<u8> {
+        self.file.to_bytes()
+    }
+
+    /// The keyring file the rekey was prepared from.
+    pub(crate) fn base(&self) -> &[u8] {
+        &self.base
+    }
+}
+
+impl fmt::Debug for PendingRekey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PendingRekey")
+            .field("id", &self.file.id)
+            .field("generation", &self.file.generation)
+            .field("slots", &self.slots())
+            .field("resealed", &self.resealed.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Seals `plaintext` under `master`'s data key for keyring `id`.
+fn seal_under(
+    master: &MasterSecret,
+    id: &KeyringId,
+    random: &mut dyn Random,
+    context: &[u8],
+    plaintext: &[u8],
+) -> Result<Vec<u8>, Error> {
+    let header = format::seal_header(id);
+    let nonce: [u8; NONCE_LEN] = array(random)?;
+    let mut aad = Vec::with_capacity(header.len() + context.len());
+    aad.extend_from_slice(&header);
+    aad.extend_from_slice(context);
+    let mut buffer = Zeroizing::new(Vec::with_capacity(plaintext.len() + TAG_LEN));
+    buffer.extend_from_slice(plaintext);
+    crypto::seal(master.data_key(), &nonce, &aad, &mut buffer).map_err(|_| Error::Encrypt)?;
+    let mut out = Vec::with_capacity(header.len() + NONCE_LEN + buffer.len());
+    out.extend_from_slice(&header);
+    out.extend_from_slice(&nonce);
+    out.extend_from_slice(&buffer);
+    Ok(out)
 }
 
 fn slot_infos(file: &KeyringFile) -> Vec<SlotInfo> {

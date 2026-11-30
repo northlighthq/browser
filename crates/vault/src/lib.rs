@@ -52,7 +52,7 @@ mod vault;
 pub use error::Error;
 pub use format::{MAX_FILE_LEN, MAX_PARAMS_LEN, MAX_SLOTS};
 pub use id::{KeyringId, SlotId};
-pub use keyring::{Keyring, SlotInfo, UnlockedKeyring};
+pub use keyring::{Keyring, PendingRekey, SlotInfo, UnlockedKeyring};
 pub use method::{Enrollment, MethodError, MethodKind, SlotContext, UnlockMethod};
 pub use password::{DEFAULT_PARAMS, KdfParams, MAX_PARAMS, MIN_PARAMS, Password};
 pub use random::{OsRandom, Random, RandomError};

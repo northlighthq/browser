@@ -569,3 +569,191 @@ fn a_recovery_code_unlocks_however_it_is_typed() {
         Err(Error::UnlockFailed)
     ));
 }
+
+/// Two blobs sealed under `keyring` with different contexts.
+fn two_blobs(keyring: &UnlockedKeyring) -> [(Vec<u8>, Vec<u8>); 2] {
+    [
+        (
+            b"container 1".to_vec(),
+            keyring
+                .seal(&mut OsRandom, b"container 1", b"first secret")
+                .unwrap(),
+        ),
+        (
+            b"container 2".to_vec(),
+            keyring
+                .seal(&mut OsRandom, b"container 2", b"second secret")
+                .unwrap(),
+        ),
+    ]
+}
+
+fn as_pairs(blobs: &[(Vec<u8>, Vec<u8>)]) -> Vec<(&[u8], &[u8])> {
+    blobs
+        .iter()
+        .map(|(context, blob)| (context.as_slice(), blob.as_slice()))
+        .collect()
+}
+
+#[test]
+fn rekey_rotates_the_master_secret_slots_and_data() {
+    let mut keyring = two_slot_keyring();
+    let old_bytes = keyring.to_bytes();
+    let old_slots = keyring.slots();
+    let blobs = two_blobs(&keyring);
+    let pending = keyring
+        .prepare_rekey(
+            &mut OsRandom,
+            &mut [&mut weak("gamma"), &mut weak("delta")],
+            &as_pairs(&blobs),
+        )
+        .unwrap();
+    // Nothing changes before the commit.
+    assert_eq!(keyring.to_bytes(), old_bytes);
+    let resealed = pending.resealed().to_vec();
+    keyring.commit_rekey(pending).unwrap();
+
+    let new_bytes = keyring.to_bytes();
+    assert_eq!(keyring.id(), Keyring::parse(&old_bytes).unwrap().id());
+    assert_eq!(keyring.generation(), 3);
+    let new_slots = keyring.slots();
+    assert_eq!(new_slots.len(), 2);
+    for slot in &new_slots {
+        assert!(old_slots.iter().all(|old| old.id != slot.id), "{slot:?}");
+    }
+
+    // The new file opens with the new methods only, and its data with it.
+    for passphrase in ["gamma", "delta"] {
+        let unlocked = unlock(&new_bytes, passphrase).unwrap();
+        assert_eq!(
+            unlocked
+                .open(b"container 1", &resealed[0])
+                .unwrap()
+                .as_slice(),
+            b"first secret"
+        );
+        assert_eq!(
+            unlocked
+                .open(b"container 2", &resealed[1])
+                .unwrap()
+                .as_slice(),
+            b"second secret"
+        );
+        // Old blobs were sealed under the old secret.
+        assert!(matches!(
+            unlocked.open(b"container 1", &blobs[0].1),
+            Err(Error::OpenFailed)
+        ));
+    }
+    for passphrase in ["alpha", "beta"] {
+        assert!(matches!(
+            unlock(&new_bytes, passphrase),
+            Err(Error::UnlockFailed)
+        ));
+    }
+
+    // Someone holding the old master secret (here: a handle unlocked from the old file)
+    // cannot open the re-sealed data.
+    let old_handle = unlock(&old_bytes, "alpha").unwrap();
+    assert!(matches!(
+        old_handle.open(b"container 1", &resealed[0]),
+        Err(Error::OpenFailed)
+    ));
+    // Known limit: the old file and old blobs still open together with old credentials.
+    assert_eq!(
+        old_handle
+            .open(b"container 1", &blobs[0].1)
+            .unwrap()
+            .as_slice(),
+        b"first secret"
+    );
+}
+
+#[test]
+fn rekey_keeps_the_contexts_of_resealed_data() {
+    let keyring = two_slot_keyring();
+    let blobs = two_blobs(&keyring);
+    let pending = keyring
+        .prepare_rekey(&mut OsRandom, &mut [&mut weak("gamma")], &as_pairs(&blobs))
+        .unwrap();
+    let resealed = pending.resealed().to_vec();
+    let mut keyring = keyring;
+    keyring.commit_rekey(pending).unwrap();
+    assert!(matches!(
+        keyring.open(b"container 2", &resealed[0]),
+        Err(Error::OpenFailed)
+    ));
+}
+
+#[test]
+fn rekey_is_refused_without_methods_or_with_too_many() {
+    let keyring = two_slot_keyring();
+    assert!(matches!(
+        keyring.prepare_rekey(&mut OsRandom, &mut [], &[]),
+        Err(Error::NoMethods)
+    ));
+    let mut methods: Vec<FakeMethod> = (0..=MAX_SLOTS).map(|_| FakeMethod::new(9)).collect();
+    let mut refs: Vec<&mut dyn UnlockMethod> = methods
+        .iter_mut()
+        .map(|method| method as &mut dyn UnlockMethod)
+        .collect();
+    assert!(matches!(
+        keyring.prepare_rekey(&mut OsRandom, &mut refs, &[]),
+        Err(Error::TooManySlots)
+    ));
+}
+
+#[test]
+fn rekey_is_all_or_nothing() {
+    let keyring = two_slot_keyring();
+    let before = keyring.to_bytes();
+    let blobs = two_blobs(&keyring);
+
+    // A blob given with the wrong context does not open: nothing is prepared.
+    let mut wrong = as_pairs(&blobs);
+    wrong[1].0 = b"container 1";
+    assert!(matches!(
+        keyring.prepare_rekey(&mut OsRandom, &mut [&mut weak("gamma")], &wrong),
+        Err(Error::OpenFailed)
+    ));
+
+    // A failing method aborts the rekey.
+    let mut failing = FakeMethod::new(9);
+    failing.error = Some(MethodError::Canceled);
+    assert!(matches!(
+        keyring.prepare_rekey(
+            &mut OsRandom,
+            &mut [&mut weak("gamma"), &mut failing],
+            &as_pairs(&blobs)
+        ),
+        Err(Error::Method(MethodError::Canceled))
+    ));
+    assert_eq!(keyring.to_bytes(), before);
+}
+
+#[test]
+fn a_rekey_prepared_from_an_older_file_is_refused() {
+    let mut keyring = two_slot_keyring();
+    let pending = keyring
+        .prepare_rekey(&mut OsRandom, &mut [&mut weak("gamma")], &[])
+        .unwrap();
+    keyring.add_slot(&mut OsRandom, &mut weak("delta")).unwrap();
+    let before = keyring.to_bytes();
+    assert!(matches!(
+        keyring.commit_rekey(pending),
+        Err(Error::Conflict(_))
+    ));
+    assert_eq!(keyring.to_bytes(), before);
+    assert!(unlock(&before, "delta").is_ok());
+}
+
+#[test]
+fn debug_output_of_a_pending_rekey_shows_no_secret() {
+    let keyring = two_slot_keyring();
+    let pending = keyring
+        .prepare_rekey(&mut OsRandom, &mut [&mut weak("gamma")], &[])
+        .unwrap();
+    let printed = format!("{pending:?}");
+    assert!(printed.contains("PendingRekey"), "{printed}");
+    assert!(!printed.contains("master"), "{printed}");
+}
