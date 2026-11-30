@@ -52,7 +52,8 @@ Constraints on drawing a menu:
     was removed five times (three interleaved runs each). A hidden overlay costs no
     measurable latency; this machine's spread between runs is larger than any
     difference. One run with the surface left visible outside the window: p50 4.6 ms
-    (UNVERIFIED); the surface no longer rests in that state (see the decision).
+    (UNVERIFIED); the surface no longer rests there (see the decision), and its
+    resting state, one pixel inside the window, was not measured (UNVERIFIED).
   - A view is opaque (`cef_types.h`, `background_color`), so a menu's rounded corners
     and shadow need what lies under them. `Page.captureScreenshot` of a page's whole
     view (`fromSurface`, PNG, `optimizeForSpeed`) took 170-200 ms on Wayland with the
@@ -81,11 +82,13 @@ back by item id to one function, `choose_menu_item`, which carries out the actio
 
 Every menu is drawn by the UI page on **the surface**: a blank popup of the UI page,
 opened once when the page is ready and kept in a window overlay for the browser's
-lifetime. Between menus it is hidden. While a menu is drawn into it, it waits
-outside the window, where it stays visible to its renderer on Wayland, so the menu is
-drawn before it moves in and no stale frame shows. It is not left there between menus:
-CEF 158 hit-tests a visible overlay outside the window as if it were at the window's
-top left, so the views under that rectangle stopped taking clicks.
+lifetime. While a menu is drawn into it, it waits outside the window, where it stays
+visible to its renderer on Wayland, so the menu is drawn before it moves in and no
+stale frame shows. Between menus it rests as one pixel in the window's top left
+corner, in the window's background colour. It is not left outside the window: CEF 158
+hit-tests a visible overlay there as if it were at the window's top left, at the size
+its page last had, so the views under that rectangle stopped taking clicks. It is not
+hidden either: showing an overlay that can take the focus takes it.
 
 - Opening a menu requests snapshots of the views near the pointer (UI, top bar,
   pages, divider) at once, while the UI page draws every panel of the menu out of

@@ -1112,9 +1112,8 @@ fn adopt_surface(popup: &BrowserView) -> Result<(), String> {
     let overlay = window
         .add_overlay_view(Some(&mut View::from(popup)), DockingMode::CUSTOM, 1)
         .ok_or("cannot add the surface overlay")?;
-    // Hidden between uses (see `parked`).
-    overlay.set_bounds(Some(&parked(1, 1)));
-    overlay.set_visible(0);
+    overlay.set_bounds(Some(&RESTING));
+    overlay.set_visible(1);
     // Out of the focus order until a menu takes the focus (`show_surface`).
     if let Some(view) = overlay.contents_view() {
         view.set_focusable(0);
@@ -1123,16 +1122,16 @@ fn adopt_surface(popup: &BrowserView) -> Result<(), String> {
     Ok(())
 }
 
-/// Bounds of the surface while the UI page draws the next menu into it: outside the
-/// window, where it is clipped away but stays visible to its renderer on Wayland, so
-/// it has drawn the menu before it moves in (a hidden view's document draws nothing,
-/// and showing it again could first show its last frame from the previous menu).
+/// Bounds of the surface while the UI page draws a menu into it: outside the window,
+/// where it is clipped away but stays visible to its renderer on Wayland, so it has
+/// drawn the menu before it moves in. A hidden view's document draws nothing, so showing
+/// it again could first show its last frame from the previous menu.
 ///
 /// A visible overlay outside the window still takes the pointer: CEF 158 hit-tests it
-/// as if it were at the window's top left, at its size (seen on X11: after a menu the
-/// sidebar under that rectangle took no clicks). So the surface waits there only while
-/// a use is being drawn, and is hidden at its smallest size between uses
-/// (`end_surface`).
+/// as if it sat at the window's top left, at the size its page last had (seen on X11:
+/// after a menu, the sidebar under that rectangle took no clicks). So between uses the
+/// surface rests at `RESTING`, inside the window, where its page is drawn and follows
+/// its size.
 fn parked(width: i32, height: i32) -> Rect {
     Rect {
         x: -width - SURFACE_PARK_GAP,
@@ -1142,8 +1141,18 @@ fn parked(width: i32, height: i32) -> Rect {
     }
 }
 
-/// How far left of the window the surface waits while put away, in DIP.
+/// How far left of the window the surface waits while a menu is drawn into it, in DIP.
 const SURFACE_PARK_GAP: i32 = 10_000;
+/// Where the surface rests between uses: one pixel in the window's top left corner, on
+/// the sidebar's or the top bar's margin, in the window background colour that its
+/// empty page has too (see `parked`). The overlay is never hidden: showing an overlay
+/// that can take the focus takes it.
+const RESTING: Rect = Rect {
+    x: 0,
+    y: 0,
+    width: 1,
+    height: 1,
+};
 /// Longest wait for the snapshots behind the surface; whatever has not arrived by then
 /// is drawn as the window background, with a warning.
 const SNAPSHOT_DEADLINE_MS: i64 = 400;
@@ -1745,7 +1754,6 @@ fn place_surface(token: u32, cover: surface::Area, panels: Vec<UiPanel>) {
         }));
     } else {
         overlay.set_bounds(Some(&parked(cover.width, cover.height)));
-        overlay.set_visible(1);
     }
     send_surface();
 }
@@ -1874,10 +1882,9 @@ fn end_surface() {
     let (Some(usage), Some(overlay)) = (usage, overlay) else {
         return;
     };
-    // Hidden and at its smallest: a visible overlay off the window still takes clicks
-    // (see `parked`).
-    overlay.set_bounds(Some(&parked(1, 1)));
-    overlay.set_visible(0);
+    // At rest in the window's corner: off the window it would take the clicks over its
+    // last size at the window's top left (see `parked`).
+    overlay.set_bounds(Some(&RESTING));
     // Out of the focus order while put away. Its document may still have the focus;
     // it goes back to the window's focused view.
     if let Some(view) = overlay.contents_view() {
