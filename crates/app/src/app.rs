@@ -73,6 +73,10 @@ wrap_browser_process_handler! {
     impl BrowserProcessHandler {
         fn on_context_initialized(&self) {
             crate::heap::spawn_trimmer();
+            // CEF has started the zygotes, whose sandbox setup needs this process
+            // dumpable; nothing secret has existed in it yet, and the key vault starts
+            // only if this succeeds (see `shell::open`).
+            crate::guard::apply_ptrace_plan();
             shell::open(
                 &self.start_url,
                 self.policy,

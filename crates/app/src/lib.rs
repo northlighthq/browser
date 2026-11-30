@@ -19,6 +19,8 @@ mod heap;
 mod history;
 mod icon;
 mod keymap;
+mod keys;
+mod logins;
 #[cfg(target_os = "linux")]
 mod memstat;
 mod menu_actions;
@@ -94,6 +96,19 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     } else {
         (None, false)
     };
+
+    // Made non-dumpable once CEF has started its zygotes (`app`), not here: the zygote
+    // sets up its user namespace in a child forked from this process, which cannot
+    // write its own uid_map while it is non-dumpable, and Chromium then aborts instead
+    // of running without its sandbox.
+    let deny_ptrace = is_browser_process && guard::denies_ptrace(&switches);
+    guard::plan_ptrace(deny_ptrace);
+    if is_browser_process && !deny_ptrace {
+        eprintln!(
+            "warning: --allow-ptrace: other programs of this user can read the browser's \
+             memory, including unlocked keyrings; use it only for debugging"
+        );
+    }
 
     // `args` stays alive as the fallback's storage.
     let args = Args::new();

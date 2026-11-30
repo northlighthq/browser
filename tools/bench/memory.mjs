@@ -96,8 +96,13 @@ function procInfo(pid) {
     return { pid, ppid, type, sub, noZygoteSandbox, threads, pss: field("Pss"), pssAnon: field("Pss_Anon"),
              pssFile: field("Pss_File"), pssShmem: field("Pss_Shmem"), rss: field("Rss"), swap: field("Swap"),
              swapPss: field("SwapPss"), cpuTicks };
-  } catch {
-    return null; // process exited
+  } catch (e) {
+    // A process that exited is gone; one whose memory cannot be read would make the
+    // totals silently low, so that stops the run.
+    if (e?.code === "EACCES" || e?.code === "EPERM") {
+      throw new Error(`cannot read /proc/${pid}: ${e.message}; the browser process needs --allow-ptrace to be measured`);
+    }
+    return null;
   }
 }
 function classify(procs) {
@@ -153,7 +158,10 @@ const idleBaseline = usedSystem();
 const swapsBefore = readFileSync("/proc/swaps", "utf8").trim().split("\n").slice(1);
 const unit = `browser-bench-${Date.now()}`;
 const child = spawn("systemd-run", ["--user", "--scope", "--quiet", `--unit=${unit}`, "--",
-  binary, `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, ...extra, urls[0]],
+  // The browser process makes itself non-dumpable, which hides its /proc files from
+  // other processes of the user; --allow-ptrace (throwaway profiles only) keeps them
+  // readable so its memory can be measured. It changes nothing else.
+  binary, `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "--allow-ptrace", ...extra, urls[0]],
   { env: { ...process.env, LD_LIBRARY_PATH: dirname(binary) }, stdio: ["ignore", "ignore", "pipe"] });
 let stderr = ""; child.stderr.on("data", (d) => { stderr += d; });
 const t0 = Date.now();
