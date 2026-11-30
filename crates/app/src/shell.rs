@@ -2460,11 +2460,13 @@ fn visit_cookies(browser: &Browser, token: u32, host: &str, delete: bool) -> Res
         delete,
         found: Mutex::new(Vec::new()),
         total: AtomicUsize::new(0),
+        started: AtomicBool::new(false),
     });
-    let mut visitor = SiteCookieVisitor::new(visit);
+    let mut visitor = SiteCookieVisitor::new(visit.clone());
     if manager.visit_all_cookies(Some(&mut visitor)) != 1 {
         return Err("the cookies cannot be read".to_string());
     }
+    visit.started.store(true, Ordering::Release);
     Ok(())
 }
 
@@ -2477,6 +2479,9 @@ struct CookieVisit {
     delete: bool,
     found: Mutex<Vec<CookieFields>>,
     total: AtomicUsize,
+    /// CEF accepted the visit. A refused one reports nothing: its caller reports the
+    /// failure, which an empty result must not overwrite.
+    started: AtomicBool,
 }
 
 /// What a finished visit found: the site's cookies (at most `MAX_COOKIES_READ`) and how
@@ -2488,6 +2493,9 @@ struct Visited {
 
 impl Drop for CookieVisit {
     fn drop(&mut self) {
+        if !*self.started.get_mut() {
+            return;
+        }
         let found = std::mem::take(self.found.get_mut().unwrap_or_else(|e| e.into_inner()));
         let total = *self.total.get_mut();
         let mut task = CookiesVisitedTask::new(
