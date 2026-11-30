@@ -326,11 +326,25 @@ mod tests {
             "mlock and MADV_DONTDUMP succeed for one page"
         );
         let smaps = std::fs::read_to_string("/proc/self/smaps").unwrap();
-        let start = format!("{a:x}-");
-        // VmFlags closes each entry, so the first one after the header is this page's.
+        // The kernel merges adjacent mappings with the same flags (other tests lock pages
+        // too), so look for the entry whose range contains the page, not one starting at
+        // it. VmFlags closes each entry, so the first one after the header is this page's.
+        let contains_page = |line: &str| {
+            let range = line.split_whitespace().next().unwrap_or_default();
+            let Some((start, end)) = range.split_once('-') else {
+                return false;
+            };
+            match (
+                usize::from_str_radix(start, 16),
+                usize::from_str_radix(end, 16),
+            ) {
+                (Ok(start), Ok(end)) => (start..end).contains(&a),
+                _ => false,
+            }
+        };
         let flags = smaps
             .lines()
-            .skip_while(|line| !line.starts_with(&start))
+            .skip_while(|line| !contains_page(line))
             .find(|line| line.starts_with("VmFlags"))
             .unwrap_or_default();
         assert!(flags.contains(" lo"), "locked: {flags}");
