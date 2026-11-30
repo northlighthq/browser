@@ -1465,6 +1465,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c107b6f4780854c8b126e228ea8869f4d7b71260f962fefb57b996b8959ba6b"
 
 [[package]]
+name = "sealer"
+version = "0.0.1"
+dependencies = [
+ "tss-esapi",
+ "vault",
+ "zeroize",
+]
+
+[[package]]
 name = "selectors"
 version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1936,7 +1945,6 @@ dependencies = [
  "argon2",
  "chacha20poly1305",
  "getrandom 0.4.3",
- "tss-esapi",
  "unicode-normalization",
  "zeroize",
 ]
