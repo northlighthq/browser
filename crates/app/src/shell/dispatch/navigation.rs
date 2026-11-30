@@ -20,12 +20,7 @@ pub(super) fn navigate(input: String) -> Result<(), String> {
     .inspect_err(|_| push_state())
     .map(|resolved| {
         if let Some(url) = resolved {
-            with_active_browser(|b| {
-                if let Some(frame) = b.main_frame() {
-                    frame.load_url(Some(&CefString::from(url.as_str())));
-                }
-            });
-            focus_active_tab();
+            load_in_active_tab(&url);
         }
     })
 }
@@ -45,31 +40,23 @@ pub(super) fn focus_find() -> Result<(), String> {
 /// Searches the active tab for `text`; empty text ends the search.
 pub(super) fn find(text: String, forward: bool, next: bool) -> Result<(), String> {
     if text.is_empty() {
-        with_active_browser(|b| {
-            if let Some(host) = b.host() {
-                host.stop_finding(1);
-            }
-        });
-        with_shell(|s| s.find = None);
-        push_state();
-        end_search();
-    } else {
-        with_active_browser(|b| {
-            if let Some(host) = b.host() {
-                let text = CefString::from(text.as_str());
-                host.find(Some(&text), i32::from(forward), 0, i32::from(next));
-            }
-        });
-        let started = with_shell(|s| {
-            let active = s.tabs.active()?;
-            (s.searching != Some(active)).then(|| {
-                s.searching = Some(active);
-                active
-            })
-        });
-        if let Some(tab) = started {
-            emit(EventKind::FindStarted, || Event::FindStarted { tab });
+        return stop_find();
+    }
+    with_active_browser(|b| {
+        if let Some(host) = b.host() {
+            let text = CefString::from(text.as_str());
+            host.find(Some(&text), i32::from(forward), 0, i32::from(next));
         }
+    });
+    let started = with_shell(|s| {
+        let active = s.tabs.active()?;
+        (s.searching != Some(active)).then(|| {
+            s.searching = Some(active);
+            active
+        })
+    });
+    if let Some(tab) = started {
+        emit(EventKind::FindStarted, || Event::FindStarted { tab });
     }
     Ok(())
 }
@@ -168,12 +155,15 @@ pub(super) fn go_home() -> Result<(), String> {
                 })
         }
     })
-    .map(|home| {
-        with_active_browser(|b| {
-            if let Some(frame) = b.main_frame() {
-                frame.load_url(Some(&CefString::from(home.as_str())));
-            }
-        });
-        focus_active_tab();
-    })
+    .map(|home| load_in_active_tab(&home))
+}
+
+/// Loads `url` in the active tab and gives the page the keyboard focus.
+fn load_in_active_tab(url: &str) {
+    with_active_browser(|b| {
+        if let Some(frame) = b.main_frame() {
+            frame.load_url(Some(&CefString::from(url)));
+        }
+    });
+    focus_active_tab();
 }
