@@ -3,16 +3,20 @@
 //! tells them apart. On Linux the `browser` executable calls [`run`]; on Windows CEF's
 //! bootstrap executable loads a DLL that does (see `docs/adr/0004-*`).
 
+mod actions;
 mod app;
+mod bus;
 mod commands;
 mod corners;
 mod downloads;
 mod error_page;
+mod events;
 mod governor;
 mod guard;
 mod heap;
 mod history;
 mod icon;
+mod keymap;
 #[cfg(target_os = "linux")]
 mod memstat;
 mod omnibox;
@@ -43,6 +47,12 @@ pub const FAILURE: u8 = 1;
 /// this crate.
 #[cfg(test)]
 const UI_BINDINGS: &str = "../ui/src/bindings/";
+
+/// Where `cargo test` writes the plugin SDK's TypeScript types (events and their
+/// parts), relative to `bindings/` in this crate. Separate from the UI page's types, so
+/// the plugin API and the UI can change on their own schedules.
+#[cfg(test)]
+const SDK_BINDINGS: &str = "../../../sdk/src/bindings/";
 
 /// Tunes glibc malloc in every process type (see `heap`). Called first in `main`, before
 /// anything allocates much.
@@ -137,12 +147,15 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     {
         policy.budget_bytes = mb * 1024 * 1024;
     }
+    // Refused on the real profile by `guard::check_switches`.
+    let log_events = switches.iter().any(|s| s.name == "log-events");
     let mut app = app::BrowserApp::new(
         start_url(&raw_args),
         policy,
         data_dir,
         settings,
         reserved_containers,
+        log_events,
     );
 
     // Subprocesses run to completion here; the browser process gets -1.

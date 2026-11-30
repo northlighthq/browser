@@ -5,11 +5,13 @@
 //! disk until it can be kept in an encrypted store, since readable browsing data on
 //! disk is what infostealers collect.
 
+use crate::keymap::{Gestures, Keymap};
 use crate::search::{self, CustomEngine, CustomRef, EngineId};
 use crate::session::{Container, Containers};
 use crate::spaces::SavedWorkspace;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// File name of the preferences, inside the profile root.
@@ -40,6 +42,14 @@ pub struct Settings {
     /// Names, icons and colours of the workspaces, but not their tabs (see
     /// `spaces::SavedWorkspace`). Validated by `spaces::Spaces::restore` when loaded.
     pub workspaces: Vec<SavedWorkspace>,
+    /// The user's keyboard shortcuts by action name, replacing that action's defaults
+    /// (`"reload": ["Ctrl+R"]`). Names and chords are kept as text and validated by
+    /// `keymap::Keymap::restore`, so one unknown entry is dropped instead of making the
+    /// whole file unreadable.
+    pub shortcuts: BTreeMap<String, Vec<String>>,
+    /// The user's sidebar gesture bindings by gesture name (`null`: off), validated by
+    /// `keymap::Gestures::restore`.
+    pub gestures: BTreeMap<String, Option<String>>,
     /// Names, colours and keyring ids of the containers, but nothing of what they hold
     /// (see `session::Container`).
     pub containers: Vec<Container>,
@@ -92,6 +102,8 @@ impl Default for Settings {
             address_bar: AddressBar::default(),
             sidebar_side: SidebarSide::default(),
             rejected: Vec::new(),
+            shortcuts: BTreeMap::new(),
+            gestures: BTreeMap::new(),
         }
     }
 }
@@ -172,6 +184,12 @@ impl Settings {
             ));
             self.search = EngineId::default();
         }
+        let (keymap, keymap_warnings) = Keymap::restore(&self.shortcuts);
+        warnings.extend(keymap_warnings);
+        self.shortcuts = keymap.saved();
+        let (gestures, gesture_warnings) = Gestures::restore(&self.gestures);
+        warnings.extend(gesture_warnings);
+        self.gestures = gestures.saved();
         (self, warnings)
     }
 }
@@ -369,6 +387,26 @@ mod tests {
     }
 
     #[test]
+    fn unusable_shortcuts_and_gestures_are_dropped_without_losing_the_rest() {
+        let text = r#"{"light":true,
+            "shortcuts":{"reload":["Ctrl+R","Q"],"launch_missiles":["Ctrl+M"]},
+            "gestures":{"sidebar_empty_middle_click":"navigate","sidebar_empty_double_click":null}}"#;
+        let (clean, warnings) = parse(text).unwrap().sanitized();
+        assert!(clean.light);
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
+        assert_eq!(
+            clean.shortcuts,
+            BTreeMap::from([("reload".to_string(), vec!["Ctrl+R".to_string()])])
+        );
+        assert_eq!(
+            clean.gestures,
+            BTreeMap::from([("sidebar_empty_double_click".to_string(), None)])
+        );
+        // Chords are text, never a command with arguments.
+        assert!(parse(r#"{"shortcuts":{"reload":[{"cmd":"navigate"}]}}"#).is_err());
+    }
+
+    #[test]
     fn rejects_unknown_fields_and_wrong_types() {
         assert!(parse(r#"{"light":true,"history":["https://x.test"]}"#).is_err());
         assert!(parse(r#"{"light":"yes"}"#).is_err());
@@ -418,6 +456,8 @@ mod tests {
             address_bar: AddressBar::Top,
             sidebar_side: SidebarSide::Right,
             rejected: Vec::new(),
+            shortcuts: [("reload".to_string(), vec!["Ctrl+R".to_string()])].into(),
+            gestures: [("sidebar_empty_middle_click".to_string(), None)].into(),
         };
         save(&file, &saved).unwrap();
         assert_eq!(load(&file), Ok(saved));

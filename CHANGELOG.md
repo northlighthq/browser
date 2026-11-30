@@ -128,6 +128,22 @@ All notable changes to this project are documented in this file. The format is b
   typing, and never for addresses, local paths, e-mail addresses, long text or what
   looks like a password or a number. The engine still sees the IP address and the
   text (see `docs/adr/0005-private-search-suggestions.md`).
+- Keyboard shortcuts can be changed in a new "Shortcuts" settings category: add a key
+  to any action by pressing it, remove one, or restore the defaults. A key another
+  action uses is reported, and can be moved over. A shortcut needs Ctrl or Alt, or is
+  a function key, so it never takes away typing. More actions can have a shortcut
+  (new workspace, compact sidebar, settings, close split view, stop, home). Changes
+  are kept in `settings.json`; entries the browser cannot use are dropped with a
+  warning instead of resetting the other settings.
+- Middle-click on empty space in the sidebar opens the copied web address in a new
+  tab, or a blank tab when the clipboard holds anything other than one `http` or
+  `https` address; double-click there opens a new tab. Both gestures can be changed or
+  turned off in the "Shortcuts" settings. The clipboard is read only for that gesture,
+  never the primary selection.
+- `--log-events` prints the browser's events (tabs, workspaces, groups, split view,
+  window, settings, gestures) to stderr, one JSON object per line, for developing
+  against the coming plugin interface. Events carry no addresses, titles or file
+  names. Like the debugging switches, it is refused on the real profile.
 
 ### Changed
 
@@ -221,3 +237,6 @@ All notable changes to this project are documented in this file. The format is b
 - Popups, `target=_blank` links and "Open link in new tab" open in the session of the
   page that opened them, so a page cannot carry a private tab's cookies into the
   default session; a popup whose opener is unknown is refused.
+- The browser's own UI page may read the clipboard, for the sidebar's clipboard
+  gesture; Chromium hands it over only while the page handles the user's input. Web
+  pages still cannot read it. Clipboard text is never logged.

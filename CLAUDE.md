@@ -34,7 +34,11 @@ crates/app/           binary `browser` (package `app`)
   src/main.rs         entry point, browser-process preflight, CEF init and message loop
   src/app.rs          CEF App shared by all processes; hands off to `shell`
   src/shell.rs        window, UI view, tab views, CEF handlers, UI <-> Rust bridge
-  src/commands.rs     browser commands from the UI and keyboard shortcuts (pure, tested)
+  src/commands.rs     browser commands from the UI, and the events each one emits (pure, tested)
+  src/actions.rs      bindable actions by stable name, for hotkeys, gestures and menus (pure, tested)
+  src/keymap.rs       hotkeys in layers (defaults, plugin suggestions, user) and gestures (pure, tested)
+  src/events.rs       event catalog, capabilities and redaction (pure, tested)
+  src/bus.rs          event subscriptions, per-receiver queues and batching (pure, tested)
   src/tabs.rs         tab order and selection (pure, tested)
   src/omnibox.rs      address-bar input to URL (pure, tested)
   src/search.rs       custom search engines, URL templates, keywords (pure, tested)
@@ -63,6 +67,8 @@ crates/app/           binary `browser` (package `app`)
   ui/src/settings.tsx settings view shown over the whole window
   ui/src/topbar.tsx   top bar: a popup of the UI page that the page draws into
   ui/src/engines.tsx  search engine list and editor in the settings
+  ui/src/shortcuts.tsx  "Shortcuts" settings category; ui/src/gestures.ts sidebar gestures
+sdk/src/bindings/     plugin SDK types (events) generated from the Rust types by `cargo test`
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools
 docs/adr/             architecture decision records, NNNN-title.md
 docs/security/        threat model and the register of public security claims

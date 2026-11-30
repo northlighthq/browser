@@ -1,5 +1,9 @@
 //! Browser commands, as sent by the UI page or produced by keyboard shortcuts.
 
+use crate::actions::Action;
+#[cfg(test)]
+use crate::events::EventKind;
+use crate::keymap::Gesture;
 use crate::search::EngineId;
 use crate::session::ContainerId;
 use crate::settings::{AddressBar, SidebarSide};
@@ -253,65 +257,145 @@ pub enum Command {
         accept: bool,
         text: String,
     },
+    /// Runs a bindable action, as a hotkey or a menu entry bound to it does. Actions
+    /// that need data only a gesture supplies (the clipboard) are refused.
+    RunAction {
+        action: Action,
+    },
+    /// A sidebar gesture the UI page recognised; the browser runs its binding.
+    /// `clipboard` is the clipboard's text, which the UI page reads while handling the
+    /// gesture, and only when the gesture is bound to an action that needs it. It is
+    /// never logged or passed on in events.
+    Gesture {
+        gesture: Gesture,
+        clipboard: Option<String>,
+    },
+    /// Takes the next key pressed in the UI as a new shortcut for `action` (Escape
+    /// cancels), or with `None` stops waiting for one. While waiting, keys pressed in
+    /// the UI run no shortcut.
+    RecordShortcut {
+        action: Option<Action>,
+    },
+    /// Adds `chord` (`Ctrl+Shift+T`) to `action`. A chord another action has is
+    /// refused unless `replace`, which takes it from that action.
+    BindShortcut {
+        action: Action,
+        chord: String,
+        replace: bool,
+    },
+    /// Removes `chord` from `action`.
+    UnbindShortcut {
+        action: Action,
+        chord: String,
+    },
+    /// Restores the default shortcuts of `action`, or of every action when `None`.
+    ResetShortcuts {
+        action: Option<Action>,
+    },
+    /// Binds a sidebar gesture to an action, or turns it off with `None`.
+    SetGesture {
+        gesture: Gesture,
+        action: Option<Action>,
+    },
 }
 
-/// Parses a UI request. Unknown or malformed commands are errors, never ignored.
+/// Parses a UI request. Unknown or malformed commands are errors, never ignored. The
+/// error never repeats the request, which can carry clipboard text or typed input.
 pub fn parse(request: &str) -> Result<Command, String> {
-    serde_json::from_str(request).map_err(|e| format!("invalid command {request:?}: {e}"))
+    serde_json::from_str(request).map_err(|e| format!("invalid command: {e}"))
 }
 
-// Windows virtual-key codes, which CEF reports on every platform.
-const VK_TAB: i32 = 0x09;
-const VK_LEFT: i32 = 0x25;
-const VK_RIGHT: i32 = 0x27;
-const VK_0: i32 = 0x30;
-const VK_1: i32 = 0x31;
-const VK_9: i32 = 0x39;
-const VK_F: i32 = 0x46;
-const VK_L: i32 = 0x4C;
-const VK_N: i32 = 0x4E;
-const VK_NUMPAD0: i32 = 0x60;
-const VK_ADD: i32 = 0x6B;
-const VK_SUBTRACT: i32 = 0x6D;
-/// `=`/`+` key on US layouts (and the key left of Backspace on others).
-const VK_OEM_PLUS: i32 = 0xBB;
-const VK_OEM_MINUS: i32 = 0xBD;
-const VK_R: i32 = 0x52;
-const VK_T: i32 = 0x54;
-const VK_W: i32 = 0x57;
-const VK_F5: i32 = 0x74;
+/// What a command reports on the event bus once it has taken effect.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Announced {
+    /// The events the command can emit (which one depends on the outcome).
+    Emits(&'static [EventKind]),
+    /// It emits nothing, for the stated reason.
+    Silent(&'static str),
+}
 
-// CEF event flags.
-const SHIFT: u32 = 1 << 1;
-const CONTROL: u32 = 1 << 2;
-const ALT: u32 = 1 << 3;
-
-/// Maps a raw key-down event to a browser shortcut.
-pub fn shortcut(key_code: i32, modifiers: u32) -> Option<Command> {
-    let mods = modifiers & (SHIFT | CONTROL | ALT);
-    match (mods, key_code) {
-        (CONTROL, VK_T) => Some(Command::NewTab),
-        (CONTROL, VK_W) => Some(Command::CloseTab { id: None }),
-        (CONTROL, VK_L) => Some(Command::FocusAddressBar),
-        (CONTROL, VK_F) => Some(Command::FocusFind),
-        (m, VK_T) if m == CONTROL | SHIFT => Some(Command::ReopenClosedTab),
-        (m, VK_N) if m == CONTROL | SHIFT => Some(Command::NewPrivateTab),
-        // Ctrl+Shift+= is how Ctrl++ arrives on layouts where + needs Shift.
-        (CONTROL, VK_OEM_PLUS | VK_ADD) => Some(Command::ZoomIn),
-        (m, VK_OEM_PLUS) if m == CONTROL | SHIFT => Some(Command::ZoomIn),
-        (CONTROL, VK_OEM_MINUS | VK_SUBTRACT) => Some(Command::ZoomOut),
-        (CONTROL, VK_0 | VK_NUMPAD0) => Some(Command::ZoomReset),
-        // Alt+1 to Alt+9: the first nine workspaces.
-        (ALT, k) if (VK_1..=VK_9).contains(&k) => Some(Command::SwitchWorkspaceAt {
-            // `k - VK_1` is 0 to 8.
-            index: (k - VK_1) as usize,
+/// The event decision for every command: a new command cannot be added without
+/// deciding which events it emits or why it emits none (the match has no catch-all).
+/// Compiled with the tests, which check it, so the decision is made before a change
+/// passes them.
+#[cfg(test)]
+pub fn announced(command: &Command) -> Announced {
+    use Announced::{Emits, Silent};
+    use EventKind as K;
+    match command {
+        Command::Subscribe => Silent("opens the UI page's own channel; changes nothing"),
+        Command::NewTab | Command::OpenTab { .. } | Command::ReopenClosedTab => {
+            Emits(&[K::TabCreated, K::TabActivated])
+        }
+        Command::CloseTab { .. } => Emits(&[K::TabClosed]),
+        Command::Activate { .. } | Command::NextTab | Command::PreviousTab => {
+            Emits(&[K::TabActivated, K::WorkspaceSwitched, K::SplitClosed])
+        }
+        Command::MoveTab { .. } => Emits(&[K::TabMoved]),
+        Command::SetPinned { .. } => Emits(&[K::TabPinned]),
+        Command::NewWorkspace => Emits(&[K::WorkspaceCreated, K::WorkspaceSwitched]),
+        Command::SwitchWorkspace { .. } | Command::SwitchWorkspaceAt { .. } => {
+            Emits(&[K::WorkspaceSwitched])
+        }
+        Command::RenameWorkspace { .. } => Emits(&[K::WorkspaceRenamed]),
+        Command::DeleteWorkspace { .. } => Emits(&[K::WorkspaceDeleted]),
+        Command::MoveWorkspace { .. } => Emits(&[K::WorkspaceMoved]),
+        Command::StyleWorkspace { .. } => Emits(&[K::WorkspaceStyled]),
+        Command::NewGroup { .. } => Emits(&[K::GroupCreated]),
+        Command::RenameGroup { .. } => Emits(&[K::GroupRenamed]),
+        Command::SetGroupColor { .. } => Emits(&[K::GroupRecoloured]),
+        Command::SetGroupCollapsed { .. } => Emits(&[K::GroupCollapsed]),
+        Command::Ungroup { .. } => Emits(&[K::GroupDissolved]),
+        Command::CloseGroup { .. } => Emits(&[K::GroupClosed]),
+        Command::SplitWith { .. } => Emits(&[K::SplitOpened]),
+        Command::CloseSplit => Emits(&[K::SplitClosed]),
+        Command::DragSplit { .. } => Emits(&[K::SplitResized]),
+        Command::Navigate { .. }
+        | Command::Back
+        | Command::Forward
+        | Command::Reload
+        | Command::Home => Silent("the navigation reports itself (navigation.committed)"),
+        Command::Stop => Silent("the tab reports its loading state (tab.loaded)"),
+        Command::FocusAddressBar | Command::FocusFind => {
+            Silent("moves the keyboard focus; typed text never produces events")
+        }
+        Command::Find { .. } => Emits(&[K::FindStarted, K::FindEnded]),
+        Command::StopFind => Emits(&[K::FindEnded]),
+        Command::ZoomIn | Command::ZoomOut | Command::ZoomReset => {
+            Emits(&[K::NavigationZoomChanged])
+        }
+        Command::SetMuted { .. } => Emits(&[K::TabMuted]),
+        Command::SetCompact { .. } => Emits(&[K::WindowCompactChanged]),
+        Command::Suggest { .. } => {
+            Silent("address-bar input is typed text, which never produces events")
+        }
+        Command::SetTheme { .. } => Emits(&[K::WindowThemeChanged]),
+        Command::SetFollowSystemTheme { .. }
+        | Command::SetSearchEngine { .. }
+        | Command::SetAdBlocking { .. }
+        | Command::SetDownloadDir { .. }
+        | Command::SetMemoryBudget { .. }
+        | Command::BindShortcut { .. }
+        | Command::UnbindShortcut { .. }
+        | Command::ResetShortcuts { .. }
+        | Command::SetGesture { .. } => Emits(&[K::SettingsChanged]),
+        Command::RecordShortcut { .. } => {
+            Silent("waits for a key; the binding it makes reports settings.changed")
+        }
+        Command::SetSettingsOpen { .. } => Emits(&[K::SettingsOpened, K::SettingsClosed]),
+        Command::CancelDownload { .. } => Emits(&[K::DownloadCanceled]),
+        Command::ShowDownloads => Silent("opens the file manager; nothing in the browser changes"),
+        Command::AnswerPrompt { .. } => {
+            Silent("page dialogs and permission requests would reveal what sites ask for")
+        }
+        Command::RunAction { .. } => {
+            Silent("runs the action's own command, which reports its events")
+        }
+        Command::Gesture { gesture, .. } => Emits(match gesture {
+            Gesture::SidebarEmptyMiddleClick => &[K::GestureSidebarEmptyMiddleClick],
+            Gesture::SidebarEmptyDoubleClick => &[K::GestureSidebarEmptyDoubleClick],
         }),
-        (CONTROL, VK_R) | (0, VK_F5) => Some(Command::Reload),
-        (CONTROL, VK_TAB) => Some(Command::NextTab),
-        (m, VK_TAB) if m == CONTROL | SHIFT => Some(Command::PreviousTab),
-        (ALT, VK_LEFT) => Some(Command::Back),
-        (ALT, VK_RIGHT) => Some(Command::Forward),
-        _ => None,
     }
 }
 
@@ -414,71 +498,6 @@ mod tests {
     }
 
     #[test]
-    fn maps_shortcuts() {
-        assert_eq!(shortcut(VK_T, CONTROL), Some(Command::NewTab));
-        assert_eq!(
-            shortcut(VK_W, CONTROL),
-            Some(Command::CloseTab { id: None })
-        );
-        assert_eq!(
-            shortcut(VK_TAB, CONTROL | SHIFT),
-            Some(Command::PreviousTab)
-        );
-        assert_eq!(shortcut(VK_F5, 0), Some(Command::Reload));
-        assert_eq!(shortcut(VK_LEFT, ALT), Some(Command::Back));
-        assert_eq!(
-            shortcut(VK_N, CONTROL | SHIFT),
-            Some(Command::NewPrivateTab)
-        );
-        assert_eq!(shortcut(VK_N, CONTROL), None);
-    }
-
-    #[test]
-    fn ignores_unrelated_keys_and_extra_modifiers() {
-        assert_eq!(shortcut(VK_T, 0), None);
-        assert_eq!(shortcut(VK_W, CONTROL | SHIFT), None);
-        assert_eq!(shortcut(VK_F, CONTROL | ALT), None);
-        assert_eq!(shortcut(VK_0, 0), None);
-        assert_eq!(shortcut(0x41, CONTROL), None);
-    }
-
-    #[test]
-    fn maps_find_zoom_and_reopen_shortcuts() {
-        assert_eq!(shortcut(VK_F, CONTROL), Some(Command::FocusFind));
-        assert_eq!(
-            shortcut(VK_T, CONTROL | SHIFT),
-            Some(Command::ReopenClosedTab)
-        );
-        for (key, mods) in [
-            (VK_OEM_PLUS, CONTROL),
-            (VK_OEM_PLUS, CONTROL | SHIFT),
-            (VK_ADD, CONTROL),
-        ] {
-            assert_eq!(shortcut(key, mods), Some(Command::ZoomIn), "{key:#x}");
-        }
-        for key in [VK_OEM_MINUS, VK_SUBTRACT] {
-            assert_eq!(shortcut(key, CONTROL), Some(Command::ZoomOut), "{key:#x}");
-        }
-        for key in [VK_0, VK_NUMPAD0] {
-            assert_eq!(shortcut(key, CONTROL), Some(Command::ZoomReset), "{key:#x}");
-        }
-    }
-
-    #[test]
-    fn alt_digits_switch_workspaces() {
-        for (key, index) in (VK_1..=VK_9).zip(0..) {
-            assert_eq!(
-                shortcut(key, ALT),
-                Some(Command::SwitchWorkspaceAt { index }),
-                "{key:#x}"
-            );
-        }
-        assert_eq!(shortcut(VK_0, ALT), None);
-        assert_eq!(shortcut(VK_1, 0), None);
-        assert_eq!(shortcut(VK_1, ALT | CONTROL), None);
-    }
-
-    #[test]
     fn find_requires_text_and_both_flags() {
         assert_eq!(
             parse(r#"{"cmd":"find","text":"rust","forward":true,"next":false}"#),
@@ -493,8 +512,214 @@ mod tests {
     }
 
     #[test]
-    fn ignores_non_modifier_flags() {
-        // Caps lock (bit 0) must not break shortcuts.
-        assert_eq!(shortcut(VK_T, CONTROL | 1), Some(Command::NewTab));
+    fn errors_never_repeat_the_request() {
+        let secret = "https://bank.test/reset?token=s3cr3t";
+        for request in [
+            format!(r#"{{"cmd":"navigat","input":"{secret}"}}"#),
+            format!(r#"{{"cmd":"navigate","input":"{secret}","extra":{{"#),
+            format!(r#"{{"cmd":"navigate","text":"{secret}"}}"#),
+        ] {
+            let error = parse(&request).unwrap_err();
+            assert!(!error.contains("s3cr3t"), "{error}");
+        }
+    }
+
+    #[test]
+    fn parses_gestures_and_shortcut_commands() {
+        assert_eq!(
+            parse(r#"{"cmd":"gesture","gesture":"sidebar_empty_middle_click","clipboard":null}"#),
+            Ok(Command::Gesture {
+                gesture: Gesture::SidebarEmptyMiddleClick,
+                clipboard: None
+            })
+        );
+        assert_eq!(
+            parse(
+                r#"{"cmd":"bind_shortcut","action":"reload","chord":"Ctrl+Alt+R","replace":false}"#
+            ),
+            Ok(Command::BindShortcut {
+                action: Action::Reload,
+                chord: "Ctrl+Alt+R".into(),
+                replace: false
+            })
+        );
+        assert!(parse(r#"{"cmd":"run_action","action":"navigate"}"#).is_err());
+        assert!(parse(r#"{"cmd":"gesture","gesture":"triple_click","clipboard":null}"#).is_err());
+        assert!(
+            parse(r#"{"cmd":"set_gesture","gesture":"sidebar_empty_double_click","action":5}"#)
+                .is_err()
+        );
+    }
+
+    /// One command of every variant. `announced` has no catch-all arm, so a new variant
+    /// does not compile without a decision; this list makes the test see it too.
+    fn one_of_each() -> Vec<Command> {
+        use crate::spaces::{Color, Icon};
+        vec![
+            Command::Subscribe,
+            Command::NewTab,
+            Command::OpenTab {
+                url: "https://a.test/".into(),
+            },
+            Command::CloseTab { id: None },
+            Command::Activate { id: 1, focus: true },
+            Command::MoveTab {
+                id: 1,
+                before: None,
+                workspace: None,
+                group: None,
+            },
+            Command::SetPinned {
+                id: 1,
+                pinned: true,
+            },
+            Command::NextTab,
+            Command::PreviousTab,
+            Command::NewWorkspace,
+            Command::SwitchWorkspace { id: 1, focus: true },
+            Command::SwitchWorkspaceAt { index: 0 },
+            Command::RenameWorkspace {
+                id: 1,
+                name: "a".into(),
+            },
+            Command::DeleteWorkspace { id: 1 },
+            Command::MoveWorkspace {
+                id: 1,
+                before: None,
+            },
+            Command::StyleWorkspace {
+                id: 1,
+                icon: Icon::Home,
+                color: Color::Blue,
+            },
+            Command::NewGroup { tab: 1 },
+            Command::RenameGroup {
+                id: 1,
+                name: "a".into(),
+            },
+            Command::SetGroupColor {
+                id: 1,
+                color: Color::Red,
+            },
+            Command::SetGroupCollapsed {
+                id: 1,
+                collapsed: true,
+            },
+            Command::Ungroup { id: 1 },
+            Command::CloseGroup { id: 1 },
+            Command::SplitWith { id: 1 },
+            Command::CloseSplit,
+            Command::DragSplit { screen_x: None },
+            Command::Navigate { input: "a".into() },
+            Command::Back,
+            Command::Forward,
+            Command::Reload,
+            Command::Stop,
+            Command::Home,
+            Command::FocusAddressBar,
+            Command::FocusFind,
+            Command::Find {
+                text: "a".into(),
+                forward: true,
+                next: false,
+            },
+            Command::StopFind,
+            Command::ZoomIn,
+            Command::ZoomOut,
+            Command::ZoomReset,
+            Command::ReopenClosedTab,
+            Command::SetMuted { id: 1, muted: true },
+            Command::SetCompact { compact: true },
+            Command::Suggest { input: "a".into() },
+            Command::SetTheme { light: true },
+            Command::SetFollowSystemTheme { follow: true },
+            Command::SetSettingsOpen { open: true },
+            Command::SetSearchEngine {
+                engine: SearchEngine::Brave,
+            },
+            Command::SetAdBlocking { enabled: true },
+            Command::SetDownloadDir { path: None },
+            Command::SetMemoryBudget { mib: None },
+            Command::CancelDownload { id: 1 },
+            Command::ShowDownloads,
+            Command::AnswerPrompt {
+                id: 1,
+                accept: true,
+                text: String::new(),
+            },
+            Command::RunAction {
+                action: Action::Reload,
+            },
+            Command::Gesture {
+                gesture: Gesture::SidebarEmptyMiddleClick,
+                clipboard: None,
+            },
+            Command::Gesture {
+                gesture: Gesture::SidebarEmptyDoubleClick,
+                clipboard: None,
+            },
+            Command::RecordShortcut { action: None },
+            Command::BindShortcut {
+                action: Action::Reload,
+                chord: "F7".into(),
+                replace: false,
+            },
+            Command::UnbindShortcut {
+                action: Action::Reload,
+                chord: "F5".into(),
+            },
+            Command::ResetShortcuts { action: None },
+            Command::SetGesture {
+                gesture: Gesture::SidebarEmptyMiddleClick,
+                action: None,
+            },
+        ]
+    }
+
+    #[test]
+    fn every_command_emits_events_or_says_why_not() {
+        for command in one_of_each() {
+            match announced(&command) {
+                Announced::Emits(kinds) => assert!(!kinds.is_empty(), "{command:?}"),
+                Announced::Silent(reason) => assert!(reason.len() > 10, "{command:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn commands_never_announce_internal_or_plugin_owned_events() {
+        use crate::events::Requirement;
+        for command in one_of_each() {
+            if let Announced::Emits(kinds) = announced(&command) {
+                for kind in kinds {
+                    assert!(
+                        matches!(kind.requirement(), Requirement::Capability(_)),
+                        "{command:?} {kind:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn typed_text_never_produces_events() {
+        for command in [
+            Command::Navigate {
+                input: "secret".into(),
+            },
+            Command::Suggest {
+                input: "secret".into(),
+            },
+            Command::AnswerPrompt {
+                id: 1,
+                accept: true,
+                text: "secret".into(),
+            },
+        ] {
+            assert!(
+                matches!(announced(&command), Announced::Silent(_)),
+                "{command:?}"
+            );
+        }
     }
 }

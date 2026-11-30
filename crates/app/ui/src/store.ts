@@ -31,6 +31,10 @@ export const [ui, setUi] = createStore<UiState>({
   split: null,
   containers: [],
   notice: null,
+  shortcuts: [],
+  gestures: [],
+  recording: null,
+  shortcutNotice: null,
 });
 
 /** Favicons arrive as PNGs re-encoded by the browser process; nothing else is shown. */

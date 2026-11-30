@@ -223,3 +223,10 @@ export const TrashIcon = () => (
     <path d="M6.5 7l1 12a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5l1-12M9.5 7V4.5h5V7" />
   </Icon>
 );
+
+export const KeyboardIcon = () => (
+  <Icon size={15}>
+    <rect x="2.5" y="6" width="19" height="12" rx="2.5" />
+    <path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M6.5 14h.01M17.5 14h.01M10 14h4" />
+  </Icon>
+);

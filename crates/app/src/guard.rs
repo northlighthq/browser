@@ -33,6 +33,9 @@ const DANGEROUS_SWITCHES: &[&str] = &[
     "ignore-certificate-errors",
     "ignore-certificate-errors-spki-list",
     "allow-running-insecure-content",
+    // Activity reporting: prints tab, workspace and window events to stderr, which a
+    // program that launches the browser could read.
+    "log-events",
 ];
 
 /// Switches that disable the sandbox. Refused on every profile, throwaway or not:
