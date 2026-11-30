@@ -1,0 +1,404 @@
+# Plugins: events, menus, hotkeys, gestures and settings
+
+Status: sections 1.5, 2 (menus as data), 3.3 and 3.4 describe what is implemented; the
+rest is proposed design. These sections keep the text and findings of the earlier
+single-file design (`docs/plugins.md`, sections 9, 11, 13 and 14), updated where the
+WASM plugin host replaces plugin pages: events, commands and component actions now reach
+a plugin as deliveries over the plugin host protocol ([ipc](ipc.md), section 4.3)
+instead of through a `pluginQuery` subscription, with the same batching and
+acknowledgement rules.
+
+## 1. Event bus
+
+
+### 1.1 Model
+
+Events are notifications about something that already happened. A plugin reacts by
+sending requests. When the user wants a different behaviour for an action (for example
+a gesture), the gesture is bound to another command (section 3); no plugin decides
+synchronously what the browser does.
+
+### 1.2 Catalog
+
+Event kinds use `domain.action` names. The catalog is a Rust enum; the TypeScript is
+generated. Initial catalog, with the base capability; fields that need a higher grade
+are listed.
+
+| Domain | Kinds | Base capability | Higher-grade fields |
+|---|---|---|---|
+| tab | `created`, `closed`, `activated`, `moved`, `pinned`, `muted`, `audible`, `slept`, `woke`, `discarded`, `loading`, `loaded` | `tabs.read` | origin (`tabs.origins`); address, title (`tabs.urls`) |
+| navigation | `committed`, `failed`, `zoom_changed` | `tabs.read` | origin, address, error page address |
+| find | `started`, `ended` | `tabs.read` | search text (`page.read`) |
+| workspace | `created`, `switched`, `renamed`, `moved`, `deleted`, `styled` | `workspaces.read` | - |
+| group | `created`, `renamed`, `recoloured`, `collapsed`, `dissolved`, `closed` | `workspaces.read` | - |
+| split | `opened`, `closed`, `resized` | `tabs.read` | - |
+| download | `started`, `progressed` (coalesced), `completed`, `canceled`, `failed` | `downloads.read` | - |
+| window | `focused`, `blurred`, `theme_changed`, `compact_changed` | `browser.events` | - |
+| settings | `opened`, `closed`, `changed` (which preference, never its value) | `browser.events` | - |
+| gesture | `sidebar_empty_middle_click`, `sidebar_empty_double_click`, `tab_middle_click`, ... | `browser.events` | target tab address (`tabs.urls`) |
+| drag | `started`, `dropped_on_contribution` | own contributions; payload by grant | tab addresses (`tabs.urls`) |
+| contribution | `command_invoked`, `menu_invoked`, `hotkey_pressed`, `component_action` | own contributions | gesture-scoped context |
+| plugin | `config_changed`, `capability_changed`, `events_dropped` | own | - |
+| widget | `placed`, `removed`, `resized`, `shown`, `hidden` (per placed copy) | own contributions | - |
+| modal | `closed` | own contributions | - |
+| omnibox | `input` (text typed after the plugin's keyword and a space; never other input) | `omnibox.keyword` | - |
+| automation | `session_started`, `session_stopped` (with who stopped it), `download_finished`, `file_chooser` | `automation` (own sessions only) | - |
+| browser | `started`, `idle`, `active`, `memory_pressure` | `browser.events` | - |
+
+Rules:
+
+- Every browser `Command` that changes state maps to an event or is listed as silent
+  with a reason. A unit test iterates over every `Command` variant and fails for a
+  variant with neither, so new commands get an event decision.
+- Page dialogs and permission requests do not produce events: they would reveal what
+  sites ask for and add nothing a plugin should act on.
+- Typed text, keystrokes outside a plugin's own hotkeys, form contents and the address
+  bar's input never produce events.
+- Hotkey events reach only the plugin whose binding fired.
+
+### 1.3 Rust architecture
+
+```
+UI thread                                 UI thread (posted task)
+---------                                 -----------------------
+emit(kind, || payload)                    flush()
+  if !SUBSCRIBED[kind] { return }           for each plugin with pending events:
+  let event = payload()                       take up to 64 events
+  for plugin in subscribers(kind):            serialize to one JSON array
+    if let Some(e) = redact(&event, grants)   callback.success_str(batch)
+      queue[plugin].push(e)  (coalesce)     if queues not empty: post flush() again
+  schedule_flush_once()
+```
+
+- `emit` takes a closure, so the payload is built only when someone subscribed. The
+  per-kind flag is an `AtomicBool` array indexed by event kind, so an event nobody
+  receives costs one atomic load. Whether that keeps emission cost negligible on hot
+  paths (tab updates while loading) is UNVERIFIED and checked in M1 by comparing the
+  benchmark's idle CPU with and without a subscribed test plugin.
+- Emission sites are in `shell::run` after a command has taken effect, and in CEF
+  handlers that change tab state. Emission never calls into CEF and never borrows the
+  shell state across a CEF call; delivery happens in a separate posted task.
+- `redact` is a pure function from an event and a grant set to an optional, possibly
+  reduced event. Unit tests iterate over every event kind and every grade: nothing is
+  delivered without the base capability, and no field of a higher grade survives
+  without its capability.
+- Each plugin has a bounded queue (initially 256 events). Events with a coalescing key
+  (`download.progressed` per download, `tab.loading` per tab, `split.resized`) replace
+  the queued event with the same key. When the queue is full, new events are dropped and
+  counted; the next delivered batch starts with `plugin.events_dropped { count }`, and
+  the plugin is expected to resynchronise through list requests.
+- A batch is delivered to a plugin as an `events` delivery over the plugin host protocol
+  ([ipc](ipc.md), section 4.3). The next batch for a plugin is sent only after it
+  acknowledged the previous one (the guest's `ack` request), so a slow plugin fills its
+  own queue and nothing else. (The earlier design delivered batches through a persistent
+  `Subscribe` query of a plugin page, the pattern the UI page uses.)
+- Flushes are rate-limited (at most one per 16 ms per plugin) so bursts are batched.
+- Queues are owned by the UI thread (state lives there already); no lock is needed on
+  the emission path. Serialization happens in the flush task, bounded by the batch size.
+  If measurement shows flushes taking noticeable UI-thread time, serialization moves to
+  a worker thread and only `success_str` stays on the UI thread.
+
+### 1.4 Delivery to first-party plugins
+
+First-party plugins compiled into the UI page receive events through the UI page's
+existing subscription (as part of `UiState` or as discrete messages), not through the
+bus's plugin-host path, and are subject to the same subscription declarations, so the
+manifest stays truthful. Not implemented yet: no first-party plugin in the UI page
+needs events so far.
+
+### 1.5 Implementation (M1)
+
+- `events.rs` holds the catalog (`Event`, `EventKind`), the event capabilities and
+  their grades, and `redact`. `bus.rs` holds subscriptions, the per-kind flags, the
+  queues and the flush logic, with the clock passed in. `ts-rs` writes `Event`,
+  `EventKind`, `Capability`, `Location` and `Setting` to `sdk/src/bindings/`.
+- The catalog contains only kinds the browser emits. Of the table in 9.2, these are
+  not emitted yet: `download.failed` (the browser does not tell interrupted downloads
+  apart yet; the downloads sheet shows them as running),
+  `gesture.tab_middle_click` (middle-click on a tab still closes it in the UI page),
+  `drag.*`, `contribution.command_invoked`, `menu_invoked` and `component_action`
+  (they need contributions), `plugin.config_changed` and `capability_changed` (they
+  need plugin configuration), and `browser.idle`, `active` and `memory_pressure`.
+  `contribution.hotkey_pressed` is emitted for confirmed plugin bindings, which only
+  tests create until plugins exist.
+- `find.started` is emitted once per search, not per typed letter, so the event does
+  not reveal typing.
+- Tabs of private sessions report their events like other tabs, so receivers can keep
+  their tab lists consistent, but their events never carry a location, whatever the
+  receiver's grants (`Location::of_tab`). Containers are not in the catalog: creating,
+  renaming, recolouring or binding one emits nothing, and deleting one reports only
+  the closing of its tabs. Layout, custom search engine and remote suggestion changes
+  report `settings.changed` with their own `setting` value.
+- Coalescing removes the queued event with the same key and queues the newest at the
+  end, so the queue stays in the order things happened.
+- A receiver whose grants shrink loses its queued events (they were redacted for the
+  old grants); switching a kind off drops that kind's queued events.
+- The bus lives in its own thread-local next to the shell state, so events can be
+  emitted while that state is borrowed; payloads are built only for listened kinds.
+  Batches are delivered from a posted UI-thread task.
+- Every `Command` has an entry in `commands::announced`, a match without a catch-all
+  arm: the events it emits or why it emits none. A unit test goes through one command
+  of every variant.
+- The only receiver today is a development one: `--log-events` (refused by `guard` on
+  the real profile) subscribes to every kind with `browser.events`, `tabs.read` and
+  `workspaces.read` and prints each delivered event to stderr, so it never sees an
+  address, a title or a download name. The end-to-end test uses it to check emission
+  and redaction.
+- Not done: the benchmark comparing idle CPU and governed memory with and without a
+  subscribed receiver (M1's last acceptance item). The cost of emission on hot paths
+  stays UNVERIFIED.
+
+## 2. Context menus
+
+
+Every menu, for pages and for the browser's own interface, is data: `menus.rs` holds
+one table of entries, each bound to a built-in action with a stable id
+(`menu_actions.rs`), and assembles a menu from the entries of its contexts whose `when`
+predicate holds. Plugin entries join the same table (ADR 0006).
+
+### 2.1 Contexts
+
+The contexts are `menus::Context`; their names are the contribution points:
+
+- page menus: `page` (nothing more specific under the pointer), `link`, `image`,
+  `media`, `selection`, `editable`, and `developer` (throwaway profiles only). A page
+  menu combines the contexts that apply, most specific first; `page` is added only
+  when none of the others is. Frames have no context of their own: a menu in a frame
+  is a page menu with that frame's facts.
+- interface menus: `tab` (pinned tabs included; `tab.pinned` tells them apart),
+  `group`, `workspace`, `switcher`, `new_tab_row`, `sidebar_empty`, `address_bar`,
+  `field` (other text fields of the interface), `settings`, `setting`, `download`,
+  `downloads`, `divider` (the split view divider).
+- later: `widget` and `plugin_component`, once plugin widgets and components exist.
+
+### 2.2 Contribution
+
+```json
+{ "context": "link", "command": "save-for-later", "title": "Save for later",
+  "icon": "save.png", "when": "link.scheme in [https, http]",
+  "receives": ["link.url"] }
+```
+
+- `when` is a small declarative predicate over context facts (scheme of the link, whether
+  there is a selection, whether the tab is pinned, editable or not), evaluated by the
+  browser. Menus open without a round trip to any plugin, so a slow or idle plugin never
+  delays a menu. The grammar (`menus::Expr`): facts combined with `!`, `&&`, `||` and
+  parentheses, `fact == value`, `fact != value` and `fact in [a, b]`, plus `true`,
+  `false` and `always`. Only facts listed in `menus::FACT_KEYS` are accepted; input is
+  limited to 512 bytes, 16 levels of nesting and 64 terms. Built-in entries also use
+  predicates for their enabled and checked states.
+- `receives` lists the context fields the plugin gets when its entry is activated
+  (`link.url`, `selection.text`, `page.url`, `tab.id`, `image.url`). These are page data
+  and delivered only on activation, as a gesture-scoped grant ([permissions](permissions.md), section 5), and only the
+  listed fields; fields not listed are never sent.
+- Placement: built-in entries first, then plugin entries in a section per plugin. A plugin
+  gets at most two top-level entries per context; more go into a submenu named after it.
+  The user can reorder or hide any plugin entry.
+- Native menu IDs: CEF reserves `MENU_ID_USER_FIRST` to `MENU_ID_USER_LAST` (26500 to
+  28500) for applications. Item ids are positions in the open menu (at most 1,900
+  items, then 100 submenu ids), mapped to native ids per menu and back when an item is
+  chosen, so the number of plugins is not limited by the range.
+- The menu is built on the UI thread from the in-memory table: for pages in
+  `run_context_menu` (CEF's own model is emptied in `on_before_context_menu`), for the
+  interface when the UI page reports what was right-clicked. No I/O and no plugin call
+  happens there.
+- Every choice, from either kind of menu, passes through `shell::choose_menu_item`;
+  that is where `contribution.menu_invoked` will be emitted.
+- Built-in entries are bound to actions by name from `actions.rs`, the closed list the
+  keymap and the gestures use too (`Command::RunAction` runs one). A stored binding
+  can only name an action from that list, never a `Command` with arguments.
+
+### 2.3 Rendering
+
+Every surface has a menu built from this model (ADR 0006). The same `menus::Built` is
+drawn by the UI page where it fits (the expanded sidebar and the settings, with the
+interface's motion and icons) and shown as a native CEF Views menu
+(`Window::show_menu`) where the UI page cannot draw: pages, the split view divider and
+the compact sidebar. A styled menu window over the page was tried and rejected: CEF
+158's Views windows cannot be translucent, so it showed as an opaque rectangle, and it
+cost a renderer. The contribution format, the `when` predicates and the `receives`
+rule stay the same whichever renders the menu; plugin icons appear only in menus the
+UI page draws.
+
+## 3. Hotkeys and gestures
+
+
+### 3.1 Keymap
+
+`commands::shortcut` is a fixed `match`. It becomes a keymap: a pure, tested table from a
+chord (key code plus modifiers, as CEF reports them) to an action, which is a browser
+`Command`, a built-in action from the allowlist or a plugin command.
+
+Layers, lowest to highest priority: built-in defaults, plugin suggestions, user
+bindings. Rules:
+
+- A plugin suggestion is never active until the user confirms it, on the consent sheet
+  or in the keyboard settings. It never replaces a built-in default or a user binding; a
+  conflicting suggestion is listed under "conflicts", where the user can assign the
+  command another chord.
+- Matching happens before the page sees the key, so a plugin binding could take a key
+  away from every page. A reserved set therefore cannot be bound by plugins at all, even
+  with confirmation:
+  - chords that keep the user in control of security-relevant interface: at least
+    `Ctrl+L` (focus the address bar), `Ctrl+W`, `Ctrl+T`, `Ctrl+Tab`,
+    `Ctrl+Shift+Tab`, `Escape`, `F5`/`Ctrl+R`;
+  - editing and clipboard chords Chromium handles in pages: `Ctrl+C`, `Ctrl+V`,
+    `Ctrl+X`, `Ctrl+A`, `Ctrl+Z`, `Ctrl+Shift+Z`, `Ctrl+Y`, and Chromium's own page
+    chords such as `Ctrl+F`, `Ctrl+P`, `Ctrl+S`;
+  - keys without a modifier (other than function keys `F1` to `F12` not used by the
+    browser), and `Shift` plus a printable key, which would capture typing;
+  - any chord the operating system or input method uses.
+  The reserved list is a constant with a comment per entry, and a test iterates over it.
+  The user can still bind any chord to a built-in command.
+- User bindings are preferences (they say nothing about browsing) and live in
+  `settings.json` after a schema extension in `settings.rs`, validated on load.
+- Matching happens in the keyboard handler's pre-key callback on the UI thread, by table
+  lookup. Plugins receive `contribution.hotkey_pressed` for their own bindings only;
+  they never receive a key stream. A key that matches nothing goes to the page as today.
+
+### 3.2 Gestures
+
+Gestures are recognised by the UI page in the sidebar (where it receives pointer input)
+and sent to the browser as a command carrying the gesture kind and target, never raw
+pointer streams. Initial gestures: middle-click on empty sidebar space, double-click on
+empty sidebar space, middle-click on a tab (today it closes the tab, `ui/src/tablist.tsx`;
+that becomes its default binding), wheel over the tab list with a modifier. The first
+two are implemented (`Command::Gesture`, `ui/src/gestures.ts`); the other two are not
+yet gestures.
+Gestures over page content are not available: CEF's client handlers report key events
+for windowed pages (`on_pre_key_event`) but no pointer events, and intercepting them
+would need page access.
+
+Each gesture is bound like a hotkey (same layers and conflict rules), and each emits a
+`gesture.*` event to subscribed plugins with `browser.events`, whatever it is bound to.
+
+### 3.3 Example: middle-click on empty sidebar space
+
+1. The UI page detects a middle-click (`auxclick`, button 1) on the tab list's empty
+   area (the press itself is kept from scrolling or moving the focus). It knows the
+   gesture's binding from the state the browser pushes; only when the binding is
+   `open_tab_from_clipboard` does it read the clipboard's text, inside that event
+   handler, and it sends a gesture command with the text (at most 8 KiB, otherwise
+   none).
+2. The browser emits `gesture.sidebar_empty_middle_click` to receivers that subscribed.
+   The event carries nothing about the clipboard, not even whether it held an address.
+3. The browser runs the binding. Default: the built-in action `open_tab_from_clipboard`
+   (`omnibox::clipboard_url`), which trims the text and opens it in a new tab only if
+   it is one absolute `http` or `https` URL with a plain host and no credentials,
+   whitespace, control or bidirectional formatting characters; anything else opens a
+   blank tab with the address bar focused. Clipboard text is never logged, not in
+   errors either (`commands::parse` does not repeat requests).
+4. A plugin that wants a different behaviour contributes a command and suggests it as the
+   gesture's binding; the user confirms the suggestion on the consent sheet or in the
+   settings. The default is replaced only by the user, who can already bind the gesture
+   to another built-in action or turn it off in the "Shortcuts" settings.
+
+Which clipboard: the clipboard, not the primary selection. The product owner chose it,
+which answered the earlier open question 5.
+
+How it is read: by the UI page, with `document.execCommand("paste")` and a `paste`
+listener. Findings with CEF 158 on Linux (Wayland, CEF's default there, and X11 with
+`--ozone-platform=x11`):
+
+- The Async Clipboard API is not available: the UI page is a `data:` URL, which is not
+  a secure context, so `navigator.clipboard` is undefined. Giving the UI page a secure
+  origin is a larger change to how it is loaded and trusted.
+- `execCommand("paste")` works once the UI browser, and only it, is created with
+  `BrowserSettings::javascript_access_clipboard` and `javascript_dom_paste` enabled
+  (both are needed; with only the latter it returns false). Tabs keep the defaults and
+  get `false` even inside a click (end-to-end test).
+- Chromium hands the text over only while the page has transient user activation: a
+  read about 6 s after the last input returns an empty string (end-to-end test). The
+  UI page therefore cannot read the clipboard in the background, although its scripts
+  are trusted anyway.
+- The read returns the clipboard and not the primary selection: with different values
+  in each (`wl-copy` and `wl-copy --primary`), the clipboard's came back.
+- No permission prompt is involved, so the fail-closed permission handler of tabs is
+  unchanged and the UI browser still has no permission handler.
+
+A platform clipboard crate was the alternative. It would add a dependency with X11 and
+Wayland back ends, read from a worker thread (reads wait for the owning application),
+and on Wayland only a focused client receives the clipboard anyway. Chromium's own
+clipboard code already handles both.
+
+UNVERIFIED: Windows. Reading another application's clipboard was checked with
+DevTools-driven input right after start, while the window had the focus; on Wayland
+the compositor offers the clipboard only to a focused window, which a real click gives.
+The end-to-end test puts its values on the clipboard from the UI page (`copy` inside a
+DevTools-dispatched click) and restores the previous text afterwards.
+
+### 3.4 Implementation (M1)
+
+- `keymap.rs` replaces the fixed `commands::shortcut`. A unit test compares the
+  default layer with the old table for every key code under every combination of the
+  low modifier flags.
+- Chords are stored and shown as text (`Ctrl+Shift+T`; `Plus` for the `=`/`+` key).
+  User bindings live in `settings.json` as `"shortcuts": {"reload": ["Ctrl+R"]}` and
+  replace that action's defaults; gesture bindings as `"gestures":
+  {"sidebar_empty_middle_click": null}` (`null`: off). Both are validated when loaded:
+  unknown actions or gestures, unreadable chords and conflicting chords are dropped with
+  a warning each, and the rest of the file still loads.
+- Deviation from 14.1: the user cannot bind every chord either. A chord is matched
+  before any text field sees it, also in the browser's own fields, so a user binding
+  needs Ctrl or Alt, or a function key; otherwise one binding could make typing
+  impossible everywhere, including in the settings needed to undo it.
+- `open_tab_from_clipboard` can be bound to gestures but not to keys: a hotkey is
+  handled in the browser process, where no page has the user activation Chromium
+  requires for the clipboard.
+- Recording a shortcut happens in the browser process: while the settings wait for one
+  (`Command::RecordShortcut`), the next key pressed in the UI page is taken as the new
+  chord instead of running a shortcut, so even a chord that is already bound can be
+  recorded and reported as a conflict. Escape cancels.
+- Plugin suggestions, confirmation, the reserved set and the conflict list are in the
+  keymap and covered by unit tests; nothing creates suggestions until plugin manifests
+  are loaded.
+
+## 4. Settings and configuration
+
+
+### 4.1 Schema
+
+A plugin's settings are declared as a typed schema, a deliberately small subset rather
+than full JSON Schema:
+
+| Type | Constraints | Rendered as (`SettingItem` kind) |
+|---|---|---|
+| `bool` | default | `toggle` |
+| `enum` | options with labels, default | `choice` (`list` or `segmented`) |
+| `integer` | min, max, step, default, unit | `range` |
+| `string` | max length (at most 1,000), optional pattern, default | text field (new kind, see below) |
+| `url` | `https` only, default | text field with validation |
+| `hotkey` | default | hotkey recorder (section 3) |
+| `list` | item type (`string`, `url`), max items | editable list (new kind) |
+
+Each key has a label, an optional note, and a section. The schema is validated when the
+package is loaded; a schema the browser cannot validate disables the plugin with a
+visible error.
+
+### 4.2 Rendering
+
+The UI page registers one category per plugin with `registerCategory`, built from the
+schema, with `order` after the built-in categories (which use multiples of 10) and the
+plugin's icon and name. The `custom` item kind renders arbitrary JSX inside the
+privileged page and is not available to third-party plugins. The `folder` kind exposes
+file system paths and is not available either. `string` and `list` need new
+`SettingItem` kinds, which built-in settings can then use too.
+
+A plugin may also place declarative widgets at the top of its own category (placement
+`settings.section`, [widgets](widgets.md)), for status a schema cannot show.
+
+Each plugin's category also shows, below its own settings and outside the plugin's
+control: its grants with revoke switches, its event switches, its audit counts, its
+memory use (Linux) and its state (running, idle, failed with reason).
+
+### 4.3 Validation and migrations
+
+- Values are validated in Rust against the schema on every change and on load; the UI
+  page's controls are a convenience, not the check.
+- A schema change increments `version`. Migrations are declarative steps
+  (`rename`, `remove`, `set_default`, `map_enum`), applied in order by a pure Rust
+  function and covered by golden tests with hand-written before and after values. A
+  failed migration keeps the old values, disables the plugin's settings and says why;
+  values are never silently reset.
+- Code migrations (a plugin function transforming values) are not part of the first
+  versions; they would need the host running at load time.
