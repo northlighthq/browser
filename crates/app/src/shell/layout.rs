@@ -1,0 +1,233 @@
+//! The page area: the pages shown (one, or two in split view), their margins, and where
+//! views are in the window.
+//!
+//! Overlays (corner masks, the divider, the surface) are positioned in window coordinates
+//! and do not follow the views under them, so they are placed again whenever the page
+//! area's layout changes.
+
+use super::*;
+
+/// Gap between the page and the window edges, so the page sits on the window background.
+pub(super) const PAGE_MARGIN: i32 = 8;
+
+/// The margins of the page area: on the side away from the sidebar, at the bottom and,
+/// without the top bar, at the top. The sidebar and the top bar bring their own gap.
+pub(super) fn page_margins(side: SidebarSide, top_bar: bool) -> surface::Margins {
+    let (left, right) = match side {
+        SidebarSide::Left => (0, PAGE_MARGIN),
+        SidebarSide::Right => (PAGE_MARGIN, 0),
+    };
+    surface::Margins {
+        top: if top_bar { 0 } else { PAGE_MARGIN },
+        left,
+        bottom: PAGE_MARGIN,
+        right,
+    }
+}
+
+/// The layout of the page area: pages side by side (one at a time, or two in split view
+/// with a gap between), inside `margins`.
+pub(super) fn page_layout(margins: surface::Margins) -> BoxLayoutSettings {
+    BoxLayoutSettings {
+        horizontal: 1,
+        between_child_spacing: PAGE_MARGIN,
+        cross_axis_alignment: AxisAlignment::STRETCH,
+        inside_border_insets: Insets {
+            top: margins.top,
+            left: margins.left,
+            bottom: margins.bottom,
+            right: margins.right,
+        },
+        ..Default::default()
+    }
+}
+
+/// The page area's margins without the dock.
+pub(super) fn base_margins(s: &Shell) -> surface::Margins {
+    page_margins(s.sidebar_side, s.top_bar.is_some())
+}
+
+/// The page area's margins now: none on the side of the dock while it is in the
+/// layout, where its splitter makes the gap.
+fn margins_now(s: &Shell) -> surface::Margins {
+    let base = base_margins(s);
+    if !(s.dock.open || s.dock.motion.is_some()) {
+        return base;
+    }
+    match s.dock.side {
+        DockSide::Right => surface::Margins { right: 0, ..base },
+        DockSide::Bottom => surface::Margins { bottom: 0, ..base },
+    }
+}
+
+/// Lays out the pages inside the page area's margins (see `margins_now`): `always`, or
+/// only when the margins changed. A box layout's margins are fixed when it is made, so
+/// a new one replaces it; flex weights belong to the layout, and `layout_pages` sets
+/// them again for the pages on screen.
+pub(super) fn set_page_margins(always: bool) {
+    let (content, margins, changed) = with_shell(|s| {
+        let margins = margins_now(s);
+        (s.content.clone(), margins, s.dock.margins != Some(margins))
+    });
+    let Some(content) = content.filter(|_| changed || always) else {
+        return;
+    };
+    if changed {
+        match content.set_to_box_layout(Some(&page_layout(margins))) {
+            Some(layout) => with_shell(|s| {
+                s.content_layout = Some(layout);
+                s.dock.margins = Some(margins);
+            }),
+            None => {
+                eprintln!("error: cannot set the page layout; the margins stay as they were")
+            }
+        }
+    }
+    layout_pages();
+}
+
+/// Size of the window's contents that the screen shows, in DIP: what menus and cards
+/// must fit in (see `surface::visible_size`). Without a display, the whole client area.
+pub(super) fn window_size(s: &Shell) -> Option<(i32, i32)> {
+    let window = s.window.as_ref()?;
+    let c = window.client_area_bounds_in_screen();
+    let client = surface::Area {
+        x: c.x,
+        y: c.y,
+        width: c.width,
+        height: c.height,
+    };
+    Some(match window.display() {
+        Some(display) => {
+            let w = display.work_area();
+            let work = surface::Area {
+                x: w.x,
+                y: w.y,
+                width: w.width,
+                height: w.height,
+            };
+            surface::visible_size(client, work)
+        }
+        None => (client.width, client.height),
+    })
+}
+
+/// Where the window's client area starts on screen, in DIP: the origin of every view
+/// and overlay placed in the window. The window's own bounds include the native frame
+/// on Windows (title bar and borders), which would shift everything placed from them by
+/// the frame's size.
+pub(super) fn client_origin(window: &Window) -> Rect {
+    window.client_area_bounds_in_screen()
+}
+
+/// Where `view` is in the window, in DIP. Taken from screen coordinates, as for the
+/// corner masks: `convert_point_to_window` reports (0, 0) for views in CEF 158.
+pub(super) fn area_in_window(s: &Shell, view: &View) -> surface::Area {
+    let origin = s.window.as_ref().map(client_origin).unwrap_or_default();
+    let b = view.bounds_in_screen();
+    surface::Area {
+        x: b.x - origin.x,
+        y: b.y - origin.y,
+        width: b.width,
+        height: b.height,
+    }
+}
+
+/// The page views shown now (the active tab, and the split tab in split view), left to
+/// right; none while the settings cover the page area.
+pub(super) fn visible_pages() -> Vec<View> {
+    let views = with_shell(|s| {
+        if s.settings_open {
+            return Vec::new();
+        }
+        let shown = [s.tabs.active(), s.split];
+        s.entries
+            .iter()
+            .filter(|(id, _)| shown.contains(&Some(**id)))
+            .filter_map(|(_, e)| e.view.clone())
+            .collect::<Vec<BrowserView>>()
+    });
+    let mut pages: Vec<View> = views
+        .iter()
+        .map(View::from)
+        .filter(|v| v.is_visible() == 1)
+        .collect();
+    pages.sort_by_key(|v| v.bounds_in_screen().x);
+    pages
+}
+
+/// Lays out the pages: in split view the left one takes the split ratio, the divider
+/// sits in the gap between them; then the corner masks follow the pages.
+pub(super) fn layout_pages() {
+    let (content, layout, ratio) = with_shell(|s| {
+        (
+            s.content.clone(),
+            s.content_layout.clone(),
+            s.split_ratio.unwrap_or(0.5),
+        )
+    });
+    let (Some(content), Some(layout)) = (content, layout) else {
+        return;
+    };
+    let mut pages = visible_pages();
+    if let [left, right] = pages.as_mut_slice() {
+        // Flex weights out of 1000 split the free width in the ratio.
+        let share = (ratio * 1000.0).round() as i32;
+        layout.set_flex_for_view(Some(left), share);
+        layout.set_flex_for_view(Some(right), 1000 - share);
+    } else {
+        for page in &mut pages {
+            layout.set_flex_for_view(Some(page), 1);
+        }
+    }
+    // Changing a flex weight does not mark the panel for layout; without this the
+    // pages keep their widths.
+    View::from(&content).invalidate_layout();
+    content.layout();
+    place_overlays();
+}
+
+/// Puts the divider in the gap between split pages and the corner masks on the pages
+/// and on the dock. Runs after every layout of the page area (see
+/// `ContentPanelDelegate`).
+fn place_overlays() {
+    let (divider, window) =
+        with_shell(|s| (s.divider.as_ref().map(|(_, o)| o.clone()), s.window.clone()));
+    if let (Some(divider), Some(window), [left, right]) =
+        (divider, window, visible_pages().as_slice())
+    {
+        let origin = client_origin(&window);
+        let (l, r) = (left.bounds_in_screen(), right.bounds_in_screen());
+        divider.set_bounds(Some(&Rect {
+            x: l.x + l.width - origin.x,
+            y: l.y - origin.y,
+            width: (r.x - (l.x + l.width)).max(1),
+            height: l.height,
+        }));
+        divider.set_visible(1);
+    }
+    place_corner_masks();
+    place_dock_masks();
+}
+
+wrap_panel_delegate! {
+    pub(super) struct ContentPanelDelegate {}
+
+    impl ViewDelegate {
+        fn on_layout_changed(&self, _view: Option<&mut View>, _new_bounds: Option<&Rect>) {
+            place_overlays();
+            // The pages moved or changed size under the surface's snapshots.
+            dismiss_menu();
+            refresh_dropdown();
+        }
+
+        // See `MainWindowDelegate::on_theme_changed`.
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            if let Some(view) = view {
+                view.set_background_color(background());
+            }
+        }
+    }
+
+    impl PanelDelegate {}
+}
