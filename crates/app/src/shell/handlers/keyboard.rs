@@ -1,0 +1,110 @@
+//! Hotkeys (see `keymap`), matched before pages and the UI page see the key, and the key a
+//! shortcut is being recorded from.
+
+use super::*;
+
+/// The native event CEF passes along with a key event.
+#[cfg(target_os = "linux")]
+pub(in crate::shell) type OsEvent = sys::XEvent;
+
+#[cfg(windows)]
+pub(in crate::shell) type OsEvent = sys::MSG;
+
+wrap_keyboard_handler! {
+    pub(in crate::shell) struct ShortcutHandler;
+
+    impl KeyboardHandler {
+        fn on_pre_key_event(
+            &self,
+            browser: Option<&mut Browser>,
+            event: Option<&KeyEvent>,
+            _os_event: Option<&mut OsEvent>,
+            _is_keyboard_shortcut: Option<&mut i32>,
+        ) -> i32 {
+            let Some(event) = event else {
+                return 0;
+            };
+            if event.type_ != KeyEventType::RAWKEYDOWN {
+                return 0;
+            }
+            // The login dropdown's keys, while it is open over a page (see `passwords`).
+            const SHIFT_CONTROL_ALT: u32 = (1 << 1) | (1 << 2) | (1 << 3);
+            if !browser.as_deref().is_some_and(is_ui_browser) && event.modifiers & SHIFT_CONTROL_ALT == 0 {
+                let key = match event.windows_key_code {
+                    0x28 => "Down",
+                    0x26 => "Up",
+                    0x0D => "Enter",
+                    0x1B => "Escape",
+                    _ => "",
+                };
+                if !key.is_empty() && passwords::dropdown_key(key) {
+                    return 1;
+                }
+            }
+            let chord = Chord::new(event.windows_key_code, event.modifiers);
+            // While the settings wait for a new shortcut, keys pressed in the UI are
+            // taken as that shortcut instead of running one.
+            let recording = browser.as_deref().is_some_and(is_ui_browser)
+                && with_shell(|s| s.recording.is_some());
+            if recording {
+                if !chord.is_modifier_key() {
+                    let mut task = RecordShortcutTask::new(event.windows_key_code, event.modifiers);
+                    if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                        eprintln!("error: cannot post a recorded shortcut to the UI thread");
+                    }
+                }
+                return 1;
+            }
+            let altgr = keymap::types_with_altgr(event.modifiers, cfg!(windows));
+            let target = with_shell(|s| {
+                s.keymap.lookup(chord).filter(|_| !altgr).map(|t| match t {
+                    Target::Action(action) => Ok(action),
+                    Target::Plugin { owner, command } => Err((owner.to_string(), command.to_string())),
+                })
+            });
+            match target {
+                Some(Ok(action)) => {
+                    post_action(action);
+                    1
+                }
+                // Only the plugin that owns the binding hears about it.
+                Some(Err((owner, command))) => {
+                    emit(EventKind::HotkeyPressed, || Event::HotkeyPressed { owner, command });
+                    1
+                }
+                None => {
+                    // Typing into a page's form: protect the tab from being discarded.
+                    if event.focus_on_editable_field == 1 {
+                        mark_tab(browser, |e| e.user_input = true);
+                    }
+                    0
+                }
+            }
+        }
+    }
+}
+
+/// Runs a hotkey's action as its own UI-thread task.
+pub(in crate::shell) fn post_action(action: actions::Action) {
+    post(Command::RunAction { action });
+}
+
+wrap_task! {
+    struct RecordShortcutTask {
+        key_code: i32,
+        modifiers: u32,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let chord = Chord::new(self.key_code, self.modifiers);
+            let Some(action) = with_shell(|s| s.recording) else { return };
+            if chord == keymap::CANCEL {
+                with_shell(|s| s.recording = None);
+                push_state();
+            } else if let Err(e) = bind_shortcut(action, chord, false) {
+                eprintln!("error: {e}");
+            }
+        }
+    }
+}

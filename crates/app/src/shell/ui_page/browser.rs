@@ -1,0 +1,408 @@
+//! The UI page's own browser: its view (the sidebar, or the settings over the whole
+//! window), its client and handlers, and its DevTools channel, through which the browser
+//! runs the page's functions as user gestures and follows service workers.
+
+use super::*;
+
+/// Runs `expression` in the UI page through DevTools as a user gesture and returns the
+/// message id its result arrives with (in `UiDevToolsObserver`).
+pub(in crate::shell) fn evaluate_as_gesture(ui: &Browser, expression: &str) -> Result<i32, String> {
+    let host = ui.host().ok_or("no host for the browser UI")?;
+    let mut params = dictionary_value_create().ok_or("cannot create DevTools parameters")?;
+    params.set_string(
+        Some(&CefString::from("expression")),
+        Some(&CefString::from(expression)),
+    );
+    params.set_bool(Some(&CefString::from("userGesture")), 1);
+    params.set_bool(Some(&CefString::from("returnByValue")), 1);
+    let id = host.execute_dev_tools_method(
+        0,
+        Some(&CefString::from("Runtime.evaluate")),
+        Some(&mut params),
+    );
+    if id == 0 {
+        return Err("DevTools refused the request".to_string());
+    }
+    Ok(id)
+}
+
+/// Follows service worker versions through the DevTools `ServiceWorker` domain on the
+/// UI browser, which reports the workers of every origin in the profile (see
+/// `workers`). Without it, discarding a tab leaves its running worker to Chromium's
+/// idle timeout.
+fn follow_service_workers(ui: &Browser) {
+    let Some(host) = ui.host() else {
+        eprintln!(
+            "warning: no host for the browser UI; service workers of discarded tabs are left running"
+        );
+        return;
+    };
+    let mut observer = UiDevToolsObserver::new();
+    let Some(registration) = host.add_dev_tools_message_observer(Some(&mut observer)) else {
+        eprintln!(
+            "warning: cannot observe DevTools events; service workers of discarded tabs are left running"
+        );
+        return;
+    };
+    with_shell(|s| s.worker_observer = Some(registration));
+    devtools(ui, "ServiceWorker.enable", &[]);
+}
+
+/// Whether a `Runtime.evaluate` of one of the UI page's window-opening functions
+/// (`openTopBar`, `openSurface`, `openDockHeader`, `openDockSplitter`) succeeded and the
+/// function returned `true`: the window opened.
+fn window_opened(success: i32, result: Option<&[u8]>) -> bool {
+    success == 1
+        && serde_json::from_slice::<serde_json::Value>(result.unwrap_or_default())
+            .is_ok_and(|v| v["result"]["value"] == true)
+}
+
+wrap_dev_tools_message_observer! {
+    struct UiDevToolsObserver {}
+
+    impl DevToolsMessageObserver {
+        fn on_dev_tools_method_result(
+            &self,
+            _browser: Option<&mut Browser>,
+            message_id: i32,
+            success: i32,
+            result: Option<&[u8]>,
+        ) {
+            let (top_bar, surface, dock_part) = with_shell(|s| {
+                let top_bar = s.top_bar_request == Some(message_id);
+                if top_bar {
+                    s.top_bar_request = None;
+                }
+                let surface = s.surface_request == Some(message_id);
+                if surface {
+                    s.surface_request = None;
+                }
+                let header = s.dock.header_request == Some(message_id);
+                if header {
+                    s.dock.header_request = None;
+                }
+                let splitter = s.dock.splitter_request == Some(message_id);
+                if splitter {
+                    s.dock.splitter_request = None;
+                }
+                (top_bar, surface, (header || splitter).then_some(if header { "header" } else { "splitter" }))
+            });
+            if let Some(part) = dock_part {
+                // `openDockHeader` and `openDockSplitter` return whether the window opened.
+                if !window_opened(success, result) {
+                    let detail = String::from_utf8_lossy(result.unwrap_or_default());
+                    eprintln!("error: the browser UI could not open the dock's {part}: {detail}");
+                }
+                return;
+            }
+            if surface {
+                if !window_opened(success, result) {
+                    let detail = String::from_utf8_lossy(result.unwrap_or_default());
+                    eprintln!("warning: the browser UI could not open its menu surface: {detail}; menus are native");
+                }
+                return;
+            }
+            if top_bar {
+                // `openTopBar` returns whether the window opened (see `ensure_top_bar`).
+                if !window_opened(success, result) {
+                    let detail = String::from_utf8_lossy(result.unwrap_or_default());
+                    eprintln!("error: the browser UI could not open the top bar: {detail}");
+                }
+                return;
+            }
+            if success == 0 {
+                let detail = String::from_utf8_lossy(result.unwrap_or_default());
+                eprintln!("error: DevTools command on the browser UI failed: {detail}");
+            }
+        }
+
+        fn on_dev_tools_event(&self, _browser: Option<&mut Browser>, method: Option<&CefString>, params: Option<&[u8]>) {
+            if method.is_some_and(|m| m.to_string() == "ServiceWorker.workerVersionUpdated")
+                && let Err(e) = with_shell(|s| s.workers.update(params.unwrap_or_default()))
+            {
+                eprintln!("error: {e}");
+            }
+        }
+    }
+}
+
+wrap_browser_view_delegate! {
+    pub(in crate::shell) struct UiViewDelegate {}
+
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            let (compact, open, window) = with_shell(|s| (s.compact, s.settings_open, s.window.clone()));
+            let width = match window {
+                // The settings cover the page area (see `show_settings`).
+                Some(window) if open => View::from(&window).size().width,
+                _ if compact => COMPACT_SIDEBAR_WIDTH,
+                _ => SIDEBAR_WIDTH,
+            };
+            Size { width, height: WINDOW_SIZE.height }
+        }
+    }
+
+    impl BrowserViewDelegate {
+        // The only popups the UI page may open are its top bar and its surface (see
+        // `on_before_popup`).
+        fn delegate_for_popup_browser_view(
+            &self,
+            _browser_view: Option<&mut BrowserView>,
+            _settings: Option<&BrowserSettings>,
+            _client: Option<&mut Client>,
+            is_devtools: i32,
+        ) -> Option<BrowserViewDelegate> {
+            if is_devtools != 0 {
+                return None;
+            }
+            match with_shell(|s| s.opening.front().copied()) {
+                Some(Popup::Surface) => Some(SurfaceViewDelegate::new()),
+                Some(Popup::DockHeader) => Some(DockPartViewDelegate::new(DOCK_HEADER_HEIGHT)),
+                Some(Popup::DockSplitter) => Some(DockPartViewDelegate::new(PAGE_MARGIN)),
+                _ => Some(TopBarViewDelegate::new()),
+            }
+        }
+
+        fn on_popup_browser_view_created(
+            &self,
+            _browser_view: Option<&mut BrowserView>,
+            popup_browser_view: Option<&mut BrowserView>,
+            is_devtools: i32,
+        ) -> i32 {
+            // DevTools (remote debugging on a throwaway profile) get a window of their own.
+            let Some(popup) = popup_browser_view.filter(|_| is_devtools == 0) else {
+                return 0;
+            };
+            let popup_kind = with_shell(|s| s.opening.pop_front());
+            if let Some(part @ (Popup::DockHeader | Popup::DockSplitter)) = popup_kind {
+                if let Err(e) = adopt_dock_part(popup, part) {
+                    eprintln!("error: cannot show a part of the dock: {e}");
+                    // Closed rather than shown as a stray window.
+                    if let Some(host) = popup.browser().and_then(|b| b.host()) {
+                        host.close_browser(1);
+                    }
+                }
+                return 1;
+            }
+            if popup_kind == Some(Popup::Surface) {
+                return match adopt_surface(popup) {
+                    Ok(()) => 1,
+                    Err(e) => {
+                        eprintln!("warning: {e}; menus are native");
+                        // Closed rather than shown as a stray window.
+                        if let Some(host) = popup.browser().and_then(|b| b.host()) {
+                            host.close_browser(1);
+                        }
+                        1
+                    }
+                };
+            }
+            match adopt_top_bar(popup) {
+                Ok(()) => 1,
+                Err(e) => {
+                    eprintln!("error: cannot show the top bar: {e}");
+                    // CEF then shows it in a window of its own, which is visible and
+                    // can be closed, rather than losing it.
+                    0
+                }
+            }
+        }
+
+        fn browser_runtime_style(&self) -> RuntimeStyle {
+            RuntimeStyle::ALLOY
+        }
+    }
+}
+
+wrap_client! {
+    pub struct UiClient;
+
+    impl Client {
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> {
+            Some(UiLifeSpanHandler::new())
+        }
+
+        fn request_handler(&self) -> Option<RequestHandler> {
+            Some(UiRequestHandler::new())
+        }
+
+        fn keyboard_handler(&self) -> Option<KeyboardHandler> {
+            Some(ShortcutHandler::new())
+        }
+
+        fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
+            Some(UiContextMenuHandler::new())
+        }
+
+        fn on_process_message_received(
+            &self,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            source_process: ProcessId,
+            message: Option<&mut ProcessMessage>,
+        ) -> i32 {
+            i32::from(browser_router().on_process_message_received(
+                browser.cloned(),
+                frame.cloned(),
+                source_process,
+                message.cloned(),
+            ))
+        }
+    }
+}
+
+wrap_life_span_handler! {
+    struct UiLifeSpanHandler;
+
+    impl LifeSpanHandler {
+        fn on_before_popup(
+            &self,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            _popup_id: i32,
+            target_url: Option<&CefString>,
+            target_frame_name: Option<&CefString>,
+            _target_disposition: WindowOpenDisposition,
+            _user_gesture: i32,
+            _popup_features: Option<&PopupFeatures>,
+            _window_info: Option<&mut WindowInfo>,
+            client: Option<&mut Option<Client>>,
+            settings: Option<&mut BrowserSettings>,
+            extra_info: Option<&mut Option<DictionaryValue>>,
+            _no_javascript_access: Option<&mut i32>,
+        ) -> i32 {
+            // The UI page opens two windows, both blank pages from its main frame: its
+            // top bar (see `adopt_top_bar`) while the address bar is set to the top and
+            // there is none yet, and its surface for menus (see `adopt_surface`) once.
+            let from_ui = browser.as_deref().is_some_and(is_ui_browser)
+                && frame.is_some_and(|f| f.is_main() == 1);
+            let url = target_url.map(|u| u.to_string()).unwrap_or_default();
+            let name = target_frame_name.map(|n| n.to_string()).unwrap_or_default();
+            let blank = url.is_empty() || url == "about:blank";
+            let popup = with_shell(|s| match name.as_str() {
+                TOP_BAR_NAME if s.top_bar.is_none() => {
+                    Some(Popup::TopBar)
+                }
+                SURFACE_NAME if s.surface.is_none() && s.surface_browser.is_none() => {
+                    Some(Popup::Surface)
+                }
+                // The dock exists on throwaway profiles only (see `build_window`).
+                DOCK_HEADER_NAME
+                    if s.dock.panel.is_some()
+                        && s.dock.header.is_none()
+                        && s.dock.header_browser.is_none() =>
+                {
+                    Some(Popup::DockHeader)
+                }
+                DOCK_SPLITTER_NAME
+                    if s.dock.panel.is_some()
+                        && s.dock.splitter.is_none()
+                        && s.dock.splitter_browser.is_none() =>
+                {
+                    Some(Popup::DockSplitter)
+                }
+                _ => None,
+            });
+            let Some(popup) = popup.filter(|_| from_ui && blank) else {
+                eprintln!("warning: blocked a window opened by the browser UI");
+                return 1;
+            };
+            with_shell(|s| s.opening.push_back(popup));
+            if let Some(client) = client {
+                *client = Some(match popup {
+                    Popup::TopBar => TopBarClient::new(),
+                    Popup::Surface => SurfaceClient::new(),
+                    Popup::DockHeader => DockPartClient::new(true),
+                    Popup::DockSplitter => DockPartClient::new(false),
+                });
+            }
+            // Not the UI's marker: the top bar's document gets no bridge of its own.
+            if let Some(extra_info) = extra_info {
+                *extra_info = None;
+            }
+            if let Some(settings) = settings {
+                settings.background_color = background();
+            }
+            0
+        }
+
+        fn on_after_created(&self, browser: Option<&mut Browser>) {
+            OPEN_BROWSERS.fetch_add(1, Ordering::SeqCst);
+            let browser = browser.cloned();
+            with_shell(|s| s.ui_browser = browser.clone());
+            if let Some(browser) = &browser {
+                follow_service_workers(browser);
+            }
+        }
+
+        fn do_close(&self, _browser: Option<&mut Browser>) -> i32 {
+            let mut task = DetachUiTask::new();
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot schedule closing the browser UI");
+            }
+            1
+        }
+
+        fn on_before_close(&self, browser: Option<&mut Browser>) {
+            browser_router().on_before_close(browser.cloned());
+            with_shell(|s| {
+                s.ui_browser = None;
+                s.subscriber = None;
+                s.worker_observer = None;
+            });
+            browser_closed();
+        }
+    }
+}
+
+wrap_request_handler! {
+    struct UiRequestHandler;
+
+    impl RequestHandler {
+        fn on_before_browse(
+            &self,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+            _user_gesture: i32,
+            _is_redirect: i32,
+        ) -> i32 {
+            // The UI browser may only ever show the embedded UI page.
+            let url = request.map(|r| CefString::from(&r.url()).to_string()).unwrap_or_default();
+            let allowed = with_shell(|s| url == s.ui_url);
+            if !allowed {
+                eprintln!("warning: blocked navigation of the browser UI");
+                return 1;
+            }
+            browser_router().on_before_browse(browser.cloned(), frame.cloned());
+            0
+        }
+
+        fn on_render_process_terminated(
+            &self,
+            browser: Option<&mut Browser>,
+            _status: TerminationStatus,
+            _error_code: i32,
+            _error_string: Option<&CefString>,
+        ) {
+            browser_router().on_render_process_terminated(browser.cloned());
+            eprintln!("error: the browser UI process terminated");
+        }
+    }
+}
+
+wrap_task! {
+    struct DetachUiTask {}
+
+    impl Task {
+        fn execute(&self) {
+            let Some(view) = with_shell(|s| s.ui_view.take()) else { return };
+            let mut view = View::from(&view);
+            // The UI view is a direct child of the window.
+            match view.parent_view().and_then(|p| p.as_panel()) {
+                Some(parent) => parent.remove_child_view(Some(&mut view)),
+                None => eprintln!("error: the browser UI view has no parent panel to leave"),
+            }
+        }
+    }
+}

@@ -1,0 +1,81 @@
+//! Tabs' loading state, and the browser's own error page for failed loads.
+
+use super::*;
+
+wrap_load_handler! {
+    pub(super) struct TabLoadHandler;
+
+    impl LoadHandler {
+        fn on_load_start(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
+            if frame.is_some_and(|f| f.is_main() == 1) {
+                // A menu over the page belonged to the previous document.
+                if browser.as_deref().and_then(tab_of).is_some_and(is_shown_tab) {
+                    dismiss_menu();
+                }
+                // A new document: typed input and audio belonged to the previous one.
+                mark_tab(browser, |e| {
+                    e.user_input = false;
+                    e.played_audio = false;
+                });
+            }
+        }
+
+        fn on_loading_state_change(
+            &self,
+            browser: Option<&mut Browser>,
+            is_loading: i32,
+            can_go_back: i32,
+            can_go_forward: i32,
+        ) {
+            let tab = browser.as_deref().and_then(tab_of);
+            update_tab(browser, |e| {
+                e.loading = is_loading == 1;
+                e.can_go_back = can_go_back == 1;
+                e.can_go_forward = can_go_forward == 1;
+            });
+            if is_loading == 0 && tab.is_some_and(is_shown_tab) {
+                // The suggestions' snapshots show the page as it was.
+                refresh_dropdown();
+            }
+            match (tab, is_loading == 1) {
+                (Some(tab), true) => emit(EventKind::TabLoading, || Event::TabLoading { tab }),
+                (Some(tab), false) => emit(EventKind::TabLoaded, || Event::TabLoaded { tab }),
+                (None, _) => {}
+            }
+        }
+
+        fn on_load_error(
+            &self,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            error_code: Errorcode,
+            error_text: Option<&CefString>,
+            failed_url: Option<&CefString>,
+        ) {
+            let code = sys::cef_errorcode_t::from(error_code);
+            // Aborted loads (stop button, downloads, replaced navigations) are not errors.
+            if code == sys::cef_errorcode_t::ERR_ABORTED {
+                return;
+            }
+            let Some(frame) = frame.filter(|f| f.is_main() == 1) else {
+                return;
+            };
+            let url = failed_url.map(|u| u.to_string()).unwrap_or_default();
+            let text = error_text.map(|t| t.to_string()).unwrap_or_default();
+            // A failed navigation never commits, so record the address that failed.
+            let failed = url.clone();
+            let tab = browser.as_deref().and_then(tab_of);
+            update_tab(browser, |e| e.url = failed);
+            if let Some(tab) = tab {
+                let private = is_private_tab(tab);
+                emit(EventKind::NavigationFailed, || Event::NavigationFailed {
+                    tab,
+                    error: code as i32,
+                    location: Location::of_tab(&url, "", private),
+                });
+            }
+            let page = data_url(&error_page::render(&url, &text, code as i32, LIGHT_THEME.load(Ordering::Relaxed)));
+            frame.load_url(Some(&CefString::from(page.as_str())));
+        }
+    }
+}

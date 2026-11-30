@@ -3,7 +3,7 @@
 //! Every tab belongs to one session for its whole life; a session never changes under a
 //! loaded page, because cookies and storage cannot be moved between CEF request contexts
 //! and a silent move would mix what the user meant to keep apart. Each session other than
-//! the default one is a CEF request context of its own (created in `shell.rs`); this
+//! the default one is a CEF request context of its own (created in `shell/tab_views.rs`); this
 //! module holds the rules, free of CEF so they can be tested: which session a new tab
 //! gets, which groups a tab may join, when a session ends, and which containers exist.
 //! See `docs/adr/0007-session-isolation.md`.

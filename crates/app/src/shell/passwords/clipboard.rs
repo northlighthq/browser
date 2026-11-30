@@ -1,0 +1,88 @@
+//! Copying a saved password: put on the clipboard by the UI page as a user gesture, and
+//! cleared again after a while unless something else was copied since.
+
+use super::*;
+
+/// How long a copied password stays on the clipboard, if nothing else was copied since.
+const CLIPBOARD_MS: i64 = 30_000;
+
+/// The last saved password copied (only which copy it was, never the text).
+pub(super) struct Clip {
+    token: u32,
+}
+
+pub(super) fn copy_password(password: Secret) {
+    let token = with_shell(|s| {
+        s.next_menu = s.next_menu.wrapping_add(1);
+        s.next_menu
+    });
+    with_shell(|s| {
+        s.passwords.clipboard = Some(Clip { token });
+        s.passwords.message =
+            Some("Password copied. It is cleared from the clipboard in 30 seconds.".into());
+    });
+    // After the card that asked for it has closed and the UI page has the focus again:
+    // Chromium copies only from a focused document.
+    schedule(CopyTask::new(password.0), COPY_DELAY_MS);
+    push_state();
+    schedule(ClipboardTask::new(token), CLIPBOARD_MS + COPY_DELAY_MS);
+}
+
+/// Puts `text` on the clipboard from the UI page, as a user gesture: Chromium lets a
+/// page write the clipboard only during one, and the click that asked for the copy was
+/// on the surface, a document of its own. The text crosses in the evaluated expression,
+/// in this process's DevTools channel to the UI page, which nothing logs.
+fn copy_secret(text: &str) {
+    let Some(ui) = with_shell(|s| s.ui_browser.clone()) else {
+        return eprintln!("error: the UI page is not there to copy a password");
+    };
+    let expression = Zeroizing::new(format!(
+        "copySecret({})",
+        serde_json::Value::String(text.to_string())
+    ));
+    if let Err(e) = evaluate_as_gesture(&ui, &expression) {
+        eprintln!("warning: cannot copy the password: {e}");
+    }
+}
+
+/// How long after the confirming card closes the password is copied, in ms.
+const COPY_DELAY_MS: i64 = 300;
+
+wrap_task! {
+    struct CopyTask {
+        text: Zeroizing<String>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            // The settings asked for it: the UI page takes the focus back from the card.
+            focus_opener(Opener::Ui);
+            copy_secret(&self.text);
+        }
+    }
+}
+
+wrap_task! {
+    struct ClipboardTask {
+        token: u32,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            // Cleared only if no later copy of a saved password replaced it. Whatever
+            // the user copied since in another program is cleared too: the browser
+            // cannot read the clipboard without the user's input to compare.
+            let last = with_shell(|s| {
+                s.passwords
+                    .clipboard
+                    .take_if(|c| c.token == self.token)
+                    .is_some()
+            });
+            if last {
+                copy_secret("");
+                with_shell(|s| s.passwords.message = None);
+                push_state();
+            }
+        }
+    }
+}
