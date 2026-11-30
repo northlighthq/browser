@@ -40,6 +40,16 @@ All notable changes to this project are documented in this file. The format is b
   or id apply to the classes and ids a page has when it finishes loading; elements added
   later are matched only by the other rules. Procedural filters and scriptlets (`+js`)
   are not applied.
+- Site cards in the address bar. The shield opens a card with what was blocked on the
+  page: requests per host (third-party hosts marked, never their addresses), hiding rules
+  applied, the filter lists in use and the switch that allows ads on the site. The lock
+  opens a card with the connection (protocol, certificate problems, content loaded
+  without encryption; plain http and certificate errors say "Not secure"), the
+  certificate (issuer, validity, names, SHA-256 fingerprint, chain), the site's cookies
+  (names and attributes, never their values), its storage use, the answers given to its
+  permission requests while the browser runs, and "Clear site data". Both float over the
+  page, name a private or container session, and close on Escape, a click outside, a tab
+  switch or a navigation.
 - Filter lists can be chosen in the settings (Privacy): EasyList and EasyPrivacy are on
   by default; uBlock filters and EasyList Germany, Liste FR, EasyList Spanish, EasyList
   Italy and EasyList Dutch are optional. Each list shows when it was last updated, and
@@ -188,6 +198,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- A click on the shield in the address bar opens its card; allowing ads on the site is a
+  switch in the card instead of the click itself.
 - Pages no longer show Chromium's own context menu; the browser's menu replaces it,
   in the browser's light or dark theme.
 
@@ -240,6 +252,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Clicking the lock or the shield in the address bar, or just beside them, could start
+  editing the address: the icons sat inside the field's label, and once an address had
+  been typed the field took the focus back with the next click anywhere in the sidebar
+  or the top bar. Only the field itself starts editing now. Moving the address bar
+  between the sidebar and the top bar no longer starts editing it either.
 - Middle-clicking a tab closed it and then opened a new tab, and double-clicking a tab's
   close button did the same: the click landed on the space the row left behind and ran
   the empty-space gesture. Gestures now need the press itself on empty space.

@@ -12,7 +12,9 @@
 
 use crate::actions;
 use crate::bus::{self, Bus, Subscription};
+use crate::certificate;
 use crate::commands::{self, Command};
+use crate::cookies::{self, CookieFields, CookieList};
 use crate::corners::{self, Corner};
 use crate::downloads;
 use crate::error_page;
@@ -36,6 +38,10 @@ use crate::search::{self, CustomEngine, CustomRef, EngineId, Template};
 use crate::session::{self, Container, ContainerId, Containers, Open, PrivateId, Session};
 use crate::settings::{self, AddressBar, Settings, SidebarSide};
 use crate::shield::{self, inject, lists::FilterList};
+use crate::sitecard::{
+    self, CardKind, CardSession, CertFacts, LockCard, Pending, PermissionAnswer, ShieldCard,
+    SiteAddress, SslFacts, StorageUse,
+};
 use crate::spaces::{self, Group, GroupId, Spaces, Workspace, WorkspaceId};
 use crate::suggest;
 use crate::surface;
@@ -243,6 +249,10 @@ struct Shell {
     /// The open context menu, or the last one (see `OpenMenu`).
     menu: Option<OpenMenu>,
     next_menu: u32,
+    /// The open site card, or the last one (see `OpenCard`).
+    card: Option<OpenCard>,
+    /// Answers to permission requests while the browser runs, for the lock card.
+    permission_answers: Vec<prompts::Answer>,
     /// The profile is a throwaway one (`guard::is_throwaway`): developer entries show.
     throwaway: bool,
     /// Hotkeys and sidebar gestures (see `keymap`).
@@ -481,6 +491,8 @@ struct UiState<'a> {
     shield: UiShield,
     /// The context menu on screen.
     menu: Option<UiMenu<'a>>,
+    /// The site card on screen (its contents come in `UiSiteCard`).
+    card: Option<UiCardRef>,
 }
 
 /// An action's hotkeys as the settings show them.
@@ -1555,7 +1567,8 @@ wrap_task! {
     impl Task {
         fn execute(&self) {
             let open = with_shell(|s| {
-                s.menu.as_ref().is_some_and(|m| m.token == self.token && m.open)
+                (s.menu.as_ref().is_some_and(|m| m.token == self.token && m.open)
+                    || s.card.as_ref().is_some_and(|c| c.token == self.token && c.open))
                     && s.surface_use.as_ref().is_some_and(|u| u.token == self.token)
             });
             if !open {
@@ -1815,8 +1828,9 @@ fn layout_menu(token: u32, root: (i32, i32), subs: &[commands::MenuMeasure]) -> 
 /// Moves surface use `token` onto the window, once the UI page drew it.
 fn show_surface(token: u32) {
     let shown = with_shell(|s| {
-        // A menu closed meanwhile (a navigation, a tab switch) is not shown at all.
-        let menu_open = s.menu.as_ref().is_some_and(|m| m.token == token && m.open);
+        // A menu or card closed meanwhile (a navigation, a tab switch) is not shown at all.
+        let menu_open = s.menu.as_ref().is_some_and(|m| m.token == token && m.open)
+            || s.card.as_ref().is_some_and(|c| c.token == token && c.open);
         let usage = s
             .surface_use
             .as_mut()
@@ -2007,8 +2021,10 @@ fn place_dropdown(area: Option<(i32, i32, i32, i32)>) -> Result<(), String> {
     let token = match current {
         Some(token) => token,
         None => {
-            if with_shell(|s| s.menu.as_ref().is_some_and(|m| m.open)) {
-                // A menu is on the surface; the suggestions wait for it to close.
+            if with_shell(|s| {
+                s.menu.as_ref().is_some_and(|m| m.open) || s.card.as_ref().is_some_and(|c| c.open)
+            }) {
+                // A menu or card is on the surface; the suggestions wait for it to close.
                 return Ok(());
             }
             let token = with_shell(|s| {
@@ -2066,6 +2082,857 @@ fn refresh_dropdown() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Site cards
+// ---------------------------------------------------------------------------
+
+/// Shadow margins of a site card: the menus' (`.site-card` uses the menu's shadow), but
+/// none at the top, where the address field is: a snapshot there would freeze the field
+/// and its icons (the icon of the open card is highlighted after the snapshot is taken).
+const CARD_SHADOW: surface::Margins = surface::Margins {
+    top: 0,
+    ..surface::SHADOW
+};
+/// Longest wait for the cookies and storage of a lock card before it is shown; what has
+/// not arrived by then shows as loading and fills in when it does.
+const CARD_DATA_DEADLINE_MS: i64 = 250;
+/// Most cookies read from a jar for one card; the count of the site's cookies stops
+/// there.
+const MAX_COOKIES_READ: usize = 10_000;
+
+/// The site card on screen, or the last one shown (see `sitecard`).
+struct OpenCard {
+    token: u32,
+    kind: CardKind,
+    open: bool,
+    /// The tab and browser it describes; the card closes when either changes.
+    tab: TabId,
+    browser: Browser,
+    address: SiteAddress,
+    session: CardSession,
+    /// The icon that opened it and the address field it opens below, in window
+    /// coordinates (DIP).
+    anchor: surface::Area,
+    field: surface::Area,
+    max_height: i32,
+    opener: Opener,
+    shield: Option<ShieldCard>,
+    lock: Option<LockCard>,
+    /// Observes the tab's DevTools answers (storage use, clearing), while open.
+    observer: Option<Registration>,
+    storage_request: Option<i32>,
+    /// Clearing the site's data: the DevTools request and whether the cookies are done.
+    clear_request: Option<i32>,
+    clearing_cookies: bool,
+    /// Why the site's storage could not be cleared, if it could not.
+    clear_failed: Option<String>,
+    /// Shown: sent to the UI page once, complete or at its deadline; every change is
+    /// sent from then on.
+    shown: bool,
+}
+
+/// The open card as the state names it, so the UI page knows which card to draw.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiCardRef {
+    token: u32,
+    card: CardKind,
+}
+
+/// What a site card shows: sent when it opens and whenever what it shows changes.
+/// It never holds a cookie value or a full URL; the UI page drops it when the card
+/// closes.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiSiteCard<'a> {
+    #[serde(rename = "type")]
+    #[cfg_attr(test, ts(type = "\"site_card\""))]
+    kind: &'static str,
+    token: u32,
+    card: CardKind,
+    /// The site's host (or the page's scheme when it has none).
+    site: &'a str,
+    session: &'a CardSession,
+    /// The icon that opened it, in window coordinates: x, y, width, height (DIP).
+    anchor: (i32, i32, i32, i32),
+    /// The tallest the card may be, in DIP.
+    max_height: i32,
+    shield: Option<&'a ShieldCard>,
+    lock: Option<&'a LockCard>,
+}
+
+fn card_session(s: &Shell, session: Session) -> CardSession {
+    match session {
+        Session::Default => CardSession::Default,
+        Session::Private { .. } => CardSession::Private,
+        Session::Container { id } => CardSession::Container {
+            name: s
+                .containers
+                .get(id)
+                .map_or_else(|| format!("Container {id}"), |c| c.name.clone()),
+        },
+    }
+}
+
+/// An area the UI page reports in its document, checked for range.
+fn ui_area((x, y, width, height): (i32, i32, i32, i32)) -> Result<surface::Area, String> {
+    const MAX: i32 = 100_000;
+    if x.abs() > MAX || y.abs() > MAX || !(0..MAX).contains(&width) || !(0..MAX).contains(&height) {
+        return Err("area out of range".to_string());
+    }
+    Ok(surface::Area {
+        x,
+        y,
+        width,
+        height,
+    })
+}
+
+/// Opens the shield or lock card of the active tab from the icon at `anchor`, below the
+/// address field at `field` (both in the UI page's document, or the top bar's).
+fn open_site_card(
+    kind: CardKind,
+    anchor: (i32, i32, i32, i32),
+    field: (i32, i32, i32, i32),
+    top_bar: bool,
+) -> Result<(), String> {
+    let anchor = ui_area(anchor).map_err(|e| format!("cannot open a site card: {e}"))?;
+    let field = ui_area(field).map_err(|e| format!("cannot open a site card: {e}"))?;
+    // A menu, the suggestions or another card make way.
+    dismiss_menu();
+    if with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.dropdown)) {
+        end_surface();
+    }
+    let found = with_shell(|s| {
+        let view = if top_bar {
+            View::from(s.top_bar.as_ref()?)
+        } else {
+            View::from(s.ui_view.as_ref()?)
+        };
+        let origin = area_in_window(s, &view);
+        let tab = s.tabs.active()?;
+        let entry = s.entries.get(&tab)?;
+        let in_window = |a: surface::Area| surface::Area {
+            x: origin.x + a.x,
+            y: origin.y + a.y,
+            ..a
+        };
+        Some((
+            in_window(anchor),
+            in_window(field),
+            window_size(s)?,
+            tab,
+            entry.browser.clone()?,
+            entry.url.clone(),
+            card_session(s, entry.session),
+            entry.session,
+        ))
+    });
+    let Some((anchor, field, window, tab, browser, url, card_session, session)) = found else {
+        return Err("cannot open a site card: there is no page in the active tab".to_string());
+    };
+    let address =
+        sitecard::site_address(&url).ok_or("cannot open a site card: the page has no address")?;
+    let token = with_shell(|s| {
+        s.next_menu = s.next_menu.wrapping_add(1);
+        s.next_menu
+    });
+    let reach = surface::Area {
+        x: 0,
+        y: 0,
+        width: window.0,
+        height: window.1,
+    };
+    if !begin_surface(token, false, false, reach) {
+        return Err("cannot open a site card: the surface is not available".to_string());
+    }
+    let observer = browser
+        .host()
+        .and_then(|h| h.add_dev_tools_message_observer(Some(&mut CardObserver::new())));
+    with_shell(|s| {
+        s.card = Some(OpenCard {
+            token,
+            kind,
+            open: true,
+            tab,
+            browser: browser.clone(),
+            address,
+            session: card_session,
+            anchor,
+            field,
+            max_height: surface::card_max_height(field, window).min(CARD_MAX_HEIGHT),
+            opener: if top_bar { Opener::TopBar } else { Opener::Ui },
+            shield: None,
+            lock: None,
+            observer,
+            storage_request: None,
+            clear_request: None,
+            clearing_cookies: false,
+            clear_failed: None,
+            shown: false,
+        });
+    });
+    // The state names the card first: the UI page takes its contents only for the
+    // card it knows is open.
+    push_state();
+    match kind {
+        CardKind::Shield => {
+            refresh_shield_card();
+        }
+        CardKind::Lock => {
+            let lock = lock_card_now(&browser, session, token);
+            with_shell(|s| {
+                if let Some(card) = s.card.as_mut().filter(|c| c.token == token) {
+                    card.lock = Some(lock);
+                }
+            });
+            gather_site_data(token);
+            schedule(CardDeadlineTask::new(token), CARD_DATA_DEADLINE_MS);
+        }
+    }
+    Ok(())
+}
+
+/// The tallest a card is, in DIP; its lists scroll inside it.
+const CARD_MAX_HEIGHT: i32 = 560;
+
+/// What the lock card can tell at once: the connection, the certificate and the
+/// permission answers. Cookies and storage are asked for separately.
+fn lock_card_now(browser: &Browser, session: Session, token: u32) -> LockCard {
+    let (scheme, origin) = with_shell(|s| {
+        s.card
+            .as_ref()
+            .filter(|c| c.token == token)
+            .map(|c| (c.address.scheme.clone(), c.address.origin.clone()))
+    })
+    .unwrap_or_default();
+    let (ssl, cert) = ssl_facts(browser);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+    let permissions = origin
+        .as_deref()
+        .map(|origin| {
+            with_shell(|s| {
+                prompts::answers_for(&s.permission_answers, session, origin)
+                    .map(|a| PermissionAnswer {
+                        what: a.what.clone(),
+                        allowed: a.allowed,
+                        automatic: a.automatic,
+                    })
+                    .collect()
+            })
+        })
+        .unwrap_or_default();
+    let web = origin.is_some();
+    LockCard {
+        connection: sitecard::connection(&scheme, ssl),
+        certificate: cert.map(|c| sitecard::certificate(&c, now)),
+        cookies: if web { Pending::Loading } else { Pending::None },
+        storage: if web { Pending::Loading } else { Pending::None },
+        permissions,
+        can_clear: web,
+        cleared: false,
+        clear_error: None,
+    }
+}
+
+/// The connection and certificate of the page `browser` shows, from its navigation
+/// entry; `None` for pages without an SSL status (plain http, browser pages).
+fn ssl_facts(browser: &Browser) -> (Option<SslFacts>, Option<CertFacts>) {
+    let Some(ssl) = browser
+        .host()
+        .and_then(|h| h.visible_navigation_entry())
+        .and_then(|e| e.sslstatus())
+    else {
+        return (None, None);
+    };
+    let (cert_status, version, content_status) = ssl_flags(&ssl);
+    let facts = SslFacts {
+        secure_connection: ssl.is_secure_connection() == 1,
+        cert_status,
+        version,
+        content_status,
+    };
+    let cert = ssl.x509_certificate().map(|c| {
+        let principal = |p: Option<X509CertPrincipal>| {
+            p.map(|p| {
+                let mut orgs = CefStringList::new();
+                p.organization_names(Some(&mut orgs));
+                let name = CefString::from(&p.display_name()).to_string();
+                (name, orgs.into_iter().take(8).collect::<Vec<String>>())
+            })
+            .unwrap_or_default()
+        };
+        let (subject, subject_org) = principal(c.subject());
+        let (issuer, issuer_org) = principal(c.issuer());
+        let der = c
+            .derencoded()
+            .map(|b| {
+                let mut bytes = vec![0; b.size()];
+                b.data(Some(&mut bytes), 0);
+                bytes
+            })
+            .unwrap_or_default();
+        CertFacts {
+            subject,
+            subject_org,
+            issuer,
+            issuer_org,
+            valid_from: certificate::basetime_to_unix(c.valid_start().val),
+            valid_until: certificate::basetime_to_unix(c.valid_expiry().val),
+            der,
+            issuers: c.issuer_chain_size(),
+        }
+    });
+    (Some(facts), cert)
+}
+
+/// `SslStatus::cert_status`, `sslversion` and `content_status` as the integers CEF
+/// returns. The cef crate types them as Rust enums, but CEF returns combinations of the
+/// status flags (an untrusted authority with an unchecked revocation, EV with revocation
+/// checking on), which are not values of those enums, and a newer Chromium may report a
+/// version the enum does not list: reading one as the enum would be undefined
+/// behaviour, so the raw getters are called as returning `u32`.
+fn ssl_flags(ssl: &Sslstatus) -> (u32, u32, u32) {
+    let raw = ssl.get_raw();
+    // SAFETY: `raw` points to the `cef_sslstatus_t` that `ssl` holds a reference to,
+    // alive for this call; CEF does not release `self` in these getters. Each getter
+    // returns a `#[repr(u32)]` enum, so calling it through a pointer typed to return
+    // `u32` has the same ABI, and the result is never turned into the enum type.
+    unsafe {
+        let status = &*raw;
+        let cert = status.get_cert_status.map_or(0, |f| {
+            let f: unsafe extern "C" fn(*mut sys::_cef_sslstatus_t) -> u32 = std::mem::transmute(f);
+            f(raw)
+        });
+        let version = status.get_sslversion.map_or(0, |f| {
+            let f: unsafe extern "C" fn(*mut sys::_cef_sslstatus_t) -> u32 = std::mem::transmute(f);
+            f(raw)
+        });
+        let content = status.get_content_status.map_or(0, |f| {
+            let f: unsafe extern "C" fn(*mut sys::_cef_sslstatus_t) -> u32 = std::mem::transmute(f);
+            f(raw)
+        });
+        (cert, version, content)
+    }
+}
+
+/// Asks for the cookies and the storage use of the lock card `token`'s site.
+fn gather_site_data(token: u32) {
+    let found = with_shell(|s| {
+        let card = s.card.as_ref().filter(|c| c.token == token && c.open)?;
+        Some((card.browser.clone(), card.address.clone()))
+    });
+    let Some((browser, address)) = found else {
+        return;
+    };
+    let Some(origin) = address.origin else {
+        return;
+    };
+    if let Err(e) = visit_cookies(&browser, token, &address.host, false) {
+        set_cookies(token, Pending::Failed(e));
+    }
+    let message = browser.host().map_or(0, |h| {
+        let mut params = dictionary_value_create();
+        if let Some(p) = params.as_mut() {
+            p.set_string(
+                Some(&CefString::from("origin")),
+                Some(&CefString::from(origin.as_str())),
+            );
+        }
+        h.execute_dev_tools_method(
+            0,
+            Some(&CefString::from("Storage.getUsageAndQuota")),
+            params.as_mut(),
+        )
+    });
+    if message == 0 {
+        set_storage(
+            token,
+            Pending::Failed("DevTools refused the request".to_string()),
+        );
+    } else {
+        with_shell(|s| {
+            if let Some(card) = s.card.as_mut().filter(|c| c.token == token) {
+                card.storage_request = Some(message);
+            }
+        });
+    }
+}
+
+/// Reads (or with `delete`, deletes) the cookies of `host` in the jar of `browser`'s
+/// request context, which is the tab's own: private and container tabs have theirs.
+/// The result arrives in `cookies_visited` once CEF has visited the whole jar.
+fn visit_cookies(browser: &Browser, token: u32, host: &str, delete: bool) -> Result<(), String> {
+    let manager = browser
+        .host()
+        .and_then(|h| h.request_context())
+        .and_then(|c| c.cookie_manager(None))
+        .ok_or("the tab has no cookie manager")?;
+    let visit = Arc::new(CookieVisit {
+        token,
+        host: host.to_string(),
+        delete,
+        found: Mutex::new(Vec::new()),
+        total: AtomicUsize::new(0),
+        started: AtomicBool::new(false),
+    });
+    let mut visitor = SiteCookieVisitor::new(visit.clone());
+    if manager.visit_all_cookies(Some(&mut visitor)) != 1 {
+        return Err("the cookies cannot be read".to_string());
+    }
+    visit.started.store(true, Ordering::Release);
+    Ok(())
+}
+
+/// One visit of a cookie jar. CEF calls the visitor on the UI thread once per cookie
+/// (or not at all for an empty jar) and releases it when the visit is over; the last
+/// reference going away reports the result.
+struct CookieVisit {
+    token: u32,
+    host: String,
+    delete: bool,
+    found: Mutex<Vec<CookieFields>>,
+    total: AtomicUsize,
+    /// CEF accepted the visit. A refused one reports nothing: its caller reports the
+    /// failure, which an empty result must not overwrite.
+    started: AtomicBool,
+}
+
+/// What a finished visit found: the site's cookies (at most `MAX_COOKIES_READ`) and how
+/// many it has.
+struct Visited {
+    found: Vec<CookieFields>,
+    total: usize,
+}
+
+impl Drop for CookieVisit {
+    fn drop(&mut self) {
+        if !*self.started.get_mut() {
+            return;
+        }
+        let found = std::mem::take(self.found.get_mut().unwrap_or_else(|e| e.into_inner()));
+        let total = *self.total.get_mut();
+        let mut task = CookiesVisitedTask::new(
+            self.token,
+            self.delete,
+            Arc::new(Mutex::new(Some(Visited { found, total }))),
+        );
+        if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+            eprintln!("error: cannot post the cookies of a site card");
+        }
+    }
+}
+
+wrap_cookie_visitor! {
+    struct SiteCookieVisitor {
+        visit: Arc<CookieVisit>,
+    }
+
+    impl CookieVisitor {
+        // Never reads `cookie.value`: the card shows names and attributes only.
+        fn visit(&self, cookie: Option<&Cookie>, _count: i32, _total: i32, delete_cookie: Option<&mut i32>) -> i32 {
+            let Some(cookie) = cookie else { return 1 };
+            let domain = cookie.domain.to_string();
+            if !cookies::belongs_to(&domain, &self.visit.host) {
+                return 1;
+            }
+            self.visit.total.fetch_add(1, Ordering::Relaxed);
+            if self.visit.delete {
+                if let Some(delete) = delete_cookie {
+                    *delete = 1;
+                }
+                return 1;
+            }
+            if let Ok(mut found) = self.visit.found.lock()
+                && found.len() < MAX_COOKIES_READ
+            {
+                found.push(CookieFields {
+                    name: cookie.name.to_string(),
+                    domain,
+                    path: cookie.path.to_string(),
+                    secure: cookie.secure == 1,
+                    http_only: cookie.httponly == 1,
+                    expires: (cookie.has_expires == 1)
+                        .then(|| certificate::basetime_to_unix(cookie.expires.val))
+                        .flatten(),
+                    same_site: *cookie.same_site.as_ref() as i32,
+                });
+            }
+            1
+        }
+    }
+}
+
+wrap_task! {
+    struct CookiesVisitedTask {
+        token: u32,
+        delete: bool,
+        result: Arc<Mutex<Option<Visited>>>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let Some(Visited { found, total }) = self.result.lock().ok().and_then(|mut r| r.take()) else {
+                return;
+            };
+            if self.delete {
+                cookies_cleared(self.token);
+            } else {
+                let mut list = cookies::list(&found);
+                list.total = u32::try_from(total).unwrap_or(u32::MAX);
+                set_cookies(self.token, Pending::Ready(list));
+            }
+        }
+    }
+}
+
+fn set_cookies(token: u32, cookies: Pending<CookieList>) {
+    with_shell(|s| {
+        if let Some(lock) = s
+            .card
+            .as_mut()
+            .filter(|c| c.token == token)
+            .and_then(|c| c.lock.as_mut())
+        {
+            lock.cookies = cookies;
+        }
+    });
+    card_data_changed(token);
+}
+
+fn set_storage(token: u32, storage: Pending<StorageUse>) {
+    with_shell(|s| {
+        if let Some(lock) = s
+            .card
+            .as_mut()
+            .filter(|c| c.token == token)
+            .and_then(|c| c.lock.as_mut())
+        {
+            lock.storage = storage;
+        }
+    });
+    card_data_changed(token);
+}
+
+/// Sends the card once everything it waits for has arrived (or its deadline passed),
+/// so that it opens at its full size, and again whenever it changes after that.
+fn card_data_changed(token: u32) {
+    let ready = with_shell(|s| {
+        let card = s.card.as_ref().filter(|c| c.token == token && c.open)?;
+        let waiting = card.lock.as_ref().is_some_and(|l| {
+            matches!(l.cookies, Pending::Loading) || matches!(l.storage, Pending::Loading)
+        });
+        Some(card.shown || !waiting)
+    });
+    if ready == Some(true) {
+        send_card(token);
+    }
+}
+
+wrap_task! {
+    struct CardDeadlineTask {
+        token: u32,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let late = with_shell(|s| {
+                s.card.as_ref().is_some_and(|c| c.token == self.token && c.open && !c.shown)
+            });
+            if late {
+                send_card(self.token);
+            }
+        }
+    }
+}
+
+/// Sends site card `token` to the UI page.
+fn send_card(token: u32) {
+    let message = with_shell(|s| {
+        let card = s.card.as_mut().filter(|c| c.token == token && c.open)?;
+        card.shown = true;
+        let card = s.card.as_ref()?;
+        let site = if card.address.host.is_empty() {
+            card.address.scheme.as_str()
+        } else {
+            card.address.host.as_str()
+        };
+        Some(serde_json::to_string(&UiSiteCard {
+            kind: "site_card",
+            token,
+            card: card.kind,
+            site,
+            session: &card.session,
+            anchor: (
+                card.anchor.x,
+                card.anchor.y,
+                card.anchor.width,
+                card.anchor.height,
+            ),
+            max_height: card.max_height,
+            shield: card.shield.as_ref(),
+            lock: card.lock.as_ref(),
+        }))
+    });
+    match message {
+        Some(Ok(json)) => match with_shell(|s| s.subscriber.clone()) {
+            Some(subscriber) => send(&subscriber, &json),
+            None => eprintln!("error: the UI page is not listening"),
+        },
+        Some(Err(e)) => eprintln!("error: cannot serialize a site card: {e}"),
+        None => {}
+    }
+}
+
+/// Fills the open shield card from what was blocked in its tab, and sends it.
+fn refresh_shield_card() {
+    let token = with_shell(|s| {
+        let filters = s.filters.clone();
+        let enabled = s.ad_blocking;
+        let card = s
+            .card
+            .as_mut()
+            .filter(|c| c.open && c.kind == CardKind::Shield)?;
+        let record = shield::page_record(card.browser.identifier());
+        let allowed = !card.address.host.is_empty() && shield::is_site_allowed(&card.address.host);
+        let shield = Some(sitecard::shield_card(
+            &record,
+            enabled,
+            allowed,
+            shield::active_lists(&filters),
+        ));
+        // Counts of other tabs change too; only a change of this card is sent.
+        if card.shield == shield {
+            return None;
+        }
+        card.shield = shield;
+        Some(card.token)
+    });
+    if let Some(token) = token {
+        send_card(token);
+    }
+}
+
+/// Places site card `token` from the size the UI page measured.
+fn layout_site_card(token: u32, (width, height): (i32, i32)) -> Result<(), String> {
+    const MAX: i32 = 100_000;
+    if !(0..MAX).contains(&width) || !(0..MAX).contains(&height) {
+        return Err("card size out of range".to_string());
+    }
+    let (field, from_right, window) = with_shell(|s| {
+        let card = s.card.as_ref().filter(|c| c.token == token && c.open)?;
+        // A card hangs from the side of the field its icon is on.
+        let from_right =
+            card.anchor.x + card.anchor.width / 2 > card.field.x + card.field.width / 2;
+        Some((card.field, from_right, window_size(s)?))
+    })
+    .ok_or_else(|| format!("site card {token} is not open"))?;
+    let placed = surface::place_card(field, from_right, (width, height), window);
+    let cover = surface::cover(&[placed.area], CARD_SHADOW, window).ok_or("the card is empty")?;
+    let panel = UiPanel {
+        path: Vec::new(),
+        x: placed.area.x - cover.x,
+        y: placed.area.y - cover.y,
+        from_right: placed.from_right,
+        from_bottom: placed.from_bottom,
+    };
+    place_surface(token, cover, vec![panel]);
+    Ok(())
+}
+
+/// Marks site card `token` closed; the UI page plays its closing animation and releases
+/// the surface (or the browser does after `SURFACE_RELEASE_MS`). With `refocus` the
+/// keyboard focus goes back to where the card was opened. Everything the card held is
+/// dropped.
+fn close_site_card(token: u32, refocus: bool) {
+    let opener = with_shell(|s| {
+        let card = s.card.as_mut().filter(|c| c.token == token && c.open)?;
+        card.open = false;
+        card.observer = None;
+        card.shield = None;
+        card.lock = None;
+        Some(card.opener)
+    });
+    let Some(opener) = opener else {
+        return;
+    };
+    if refocus {
+        focus_opener(opener);
+    }
+    schedule(ReleaseSurfaceTask::new(token), SURFACE_RELEASE_MS);
+    push_state();
+}
+
+/// Closes the open site card, if any: what it describes changed.
+fn dismiss_card() {
+    let token = with_shell(|s| s.card.as_ref().filter(|c| c.open).map(|c| c.token));
+    if let Some(token) = token {
+        close_site_card(token, false);
+    }
+}
+
+/// Clears the cookies and storage of the site in lock card `token`: the site the card
+/// was opened for, in the tab's own session, and only while the tab still shows it.
+/// The UI page names only the card, never a site.
+fn clear_site_data(token: u32) -> Result<(), String> {
+    let found = with_shell(|s| {
+        let card = s
+            .card
+            .as_ref()
+            .filter(|c| c.token == token && c.open && c.kind == CardKind::Lock)?;
+        let current = s.entries.get(&card.tab)?.url.clone();
+        Some((card.browser.clone(), card.address.clone(), current))
+    });
+    let (browser, address, current) =
+        found.ok_or_else(|| format!("lock card {token} is not open"))?;
+    let origin = address
+        .origin
+        .clone()
+        .ok_or("this page has no site data to clear")?;
+    if sitecard::site_address(&current)
+        .and_then(|a| a.origin)
+        .as_deref()
+        != Some(origin.as_str())
+    {
+        return Err("the tab no longer shows the site the card was opened for".to_string());
+    }
+    // The cookies first: if they cannot be cleared, nothing is.
+    visit_cookies(&browser, token, &address.host, true)
+        .map_err(|e| format!("cannot clear the site's cookies: {e}"))?;
+    let message = browser.host().map_or(0, |h| {
+        let mut params = dictionary_value_create();
+        if let Some(p) = params.as_mut() {
+            p.set_string(
+                Some(&CefString::from("origin")),
+                Some(&CefString::from(origin.as_str())),
+            );
+            p.set_string(
+                Some(&CefString::from("storageTypes")),
+                Some(&CefString::from("all")),
+            );
+        }
+        h.execute_dev_tools_method(
+            0,
+            Some(&CefString::from("Storage.clearDataForOrigin")),
+            params.as_mut(),
+        )
+    });
+    with_shell(|s| {
+        if let Some(card) = s.card.as_mut().filter(|c| c.token == token) {
+            card.clearing_cookies = true;
+            if message == 0 {
+                card.clear_failed = Some("DevTools refused the request".to_string());
+            } else {
+                card.clear_request = Some(message);
+            }
+        }
+    });
+    Ok(())
+}
+
+/// The site's cookies are deleted; the card reads the site again once its storage is
+/// cleared too.
+fn cookies_cleared(token: u32) {
+    let done = with_shell(|s| {
+        let card = s.card.as_mut().filter(|c| c.token == token)?;
+        card.clearing_cookies = false;
+        Some(card.clear_request.is_none())
+    });
+    if done == Some(true) {
+        site_data_cleared(token);
+    }
+}
+
+/// The site's data is cleared (or its storage failed to clear): the card says so and
+/// reads the site again (its lists stay as they were until the new ones arrive, so the
+/// card does not jump).
+fn site_data_cleared(token: u32) {
+    with_shell(|s| {
+        let Some(card) = s.card.as_mut().filter(|c| c.token == token) else {
+            return;
+        };
+        let failed = card.clear_failed.take();
+        if let Some(lock) = card.lock.as_mut() {
+            lock.cleared = failed.is_none();
+            lock.clear_error =
+                failed.map(|e| format!("The site's storage could not be cleared: {e}"));
+        }
+    });
+    card_data_changed(token);
+    gather_site_data(token);
+}
+
+wrap_dev_tools_message_observer! {
+    struct CardObserver {}
+
+    impl DevToolsMessageObserver {
+        fn on_dev_tools_method_result(
+            &self,
+            _browser: Option<&mut Browser>,
+            message_id: i32,
+            success: i32,
+            result: Option<&[u8]>,
+        ) {
+            card_answer(message_id, success == 1, result.unwrap_or_default());
+        }
+    }
+}
+
+/// Takes in a DevTools answer for the open site card; others are ignored. Never logs
+/// the answer: it describes the site's data.
+fn card_answer(message: i32, success: bool, result: &[u8]) {
+    let which = with_shell(|s| {
+        let card = s.card.as_mut().filter(|c| c.open)?;
+        if card.storage_request == Some(message) {
+            card.storage_request = None;
+            Some((card.token, true))
+        } else if card.clear_request == Some(message) {
+            card.clear_request = None;
+            Some((card.token, false))
+        } else {
+            None
+        }
+    });
+    let Some((token, storage)) = which else {
+        return;
+    };
+    let parsed = serde_json::from_slice::<serde_json::Value>(result).ok();
+    if storage {
+        let usage = match parsed.filter(|_| success) {
+            Some(v) => sitecard::storage_use(&v),
+            None => Err("DevTools could not read the storage use".to_string()),
+        };
+        set_storage(token, usage.map_or_else(Pending::Failed, Pending::Ready));
+        return;
+    }
+    if !success {
+        let reason = parsed
+            .as_ref()
+            .and_then(|v| v["message"].as_str())
+            .unwrap_or("no reason given")
+            .to_string();
+        eprintln!("error: cannot clear a site's storage: {reason}");
+        with_shell(|s| {
+            if let Some(card) = s.card.as_mut().filter(|c| c.token == token) {
+                card.clear_failed = Some(reason);
+            }
+        });
+    }
+    let cookies_done = with_shell(|s| {
+        s.card
+            .as_ref()
+            .filter(|c| c.token == token)
+            .is_some_and(|c| !c.clearing_cookies)
+    });
+    if cookies_done {
+        site_data_cleared(token);
+    }
+}
+
 /// Whether tab `id` is on screen (the active tab or the other split page).
 fn is_shown_tab(id: TabId) -> bool {
     with_shell(|s| s.tabs.active() == Some(id) || s.split == Some(id))
@@ -2091,6 +2958,9 @@ fn dismiss_menu() {
     if let Some(token) = token {
         close_menu(token, false);
     }
+    // A site card covers the same views from the same snapshots, so it closes for the
+    // same reasons.
+    dismiss_card();
 }
 
 /// Puts the top bar the UI page opened (`window.open`, allowed only for it by
@@ -3020,9 +3890,12 @@ fn remove_tab(id: TabId) {
         }
         // The last tab of a private session: release its context, which discards the
         // session's data once CEF has destroyed the tab's browser.
-        let ended = session::ends_with(entry.session, s.entries.values().map(|e| e.session))
-            .then(|| s.contexts.remove(&entry.session))
-            .flatten();
+        let ends = session::ends_with(entry.session, s.entries.values().map(|e| e.session));
+        let ended = ends.then(|| s.contexts.remove(&entry.session)).flatten();
+        if ends {
+            // What the session's sites were allowed ends with it.
+            s.permission_answers.retain(|a| a.session != entry.session);
+        }
         if s.split == Some(id) {
             s.split = None;
         }
@@ -4280,6 +5153,18 @@ fn run(command: Command) {
             Ok(())
         }
         Command::PlaceDropdown { area } => place_dropdown(area),
+        Command::OpenSiteCard {
+            card,
+            anchor,
+            field,
+            top_bar,
+        } => open_site_card(card, anchor, field, top_bar),
+        Command::CloseSiteCard { card, refocus } => {
+            close_site_card(card, refocus);
+            Ok(())
+        }
+        Command::LayoutSiteCard { card, size } => layout_site_card(card, size),
+        Command::ClearSiteData { card } => clear_site_data(card),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");
@@ -4670,6 +5555,10 @@ fn push_state() {
                     _ => None,
                 },
                 context: m.context,
+            }),
+            card: s.card.as_ref().filter(|c| c.open).map(|c| UiCardRef {
+                token: c.token,
+                card: c.kind,
             }),
             prompt: s
                 .prompts
@@ -5744,11 +6633,11 @@ wrap_resource_request_handler! {
                     .unwrap_or_default()
             };
             let method = CefString::from(&request.method()).to_string();
-            if !shield::should_block(&url, &source, &top, kind, &method) {
+            let Some(blocked) = shield::should_block(&url, &source, &top, kind, &method) else {
                 return ReturnValue::CONTINUE;
-            }
+            };
             if let Some(id) = browser_id
-                && shield::record_blocked(id)
+                && shield::record_blocked(id, &blocked)
             {
                 let mut task = BlockedCountTask::new();
                 post_delayed_task(ThreadId::UI, Some(&mut task), BLOCKED_REFRESH_MS);
@@ -5954,8 +6843,11 @@ wrap_permission_handler! {
                     String::new(),
                     PromptReply::Media(callback.clone(), requested_permissions),
                 ),
-                (_, result) => {
+                (tab, result) => {
                     log_denied(&origin, result.err().unwrap_or(0));
+                    if let Some(tab) = tab {
+                        remember_permission(tab, &origin, UNDESCRIBED_PERMISSION, false, true);
+                    }
                     callback.cancel();
                 }
             }
@@ -5981,8 +6873,11 @@ wrap_permission_handler! {
                     String::new(),
                     PromptReply::Permission(callback.clone()),
                 ),
-                (_, result) => {
+                (tab, result) => {
                     log_denied(&origin, result.err().unwrap_or(0));
+                    if let Some(tab) = tab {
+                        remember_permission(tab, &origin, UNDESCRIBED_PERMISSION, false, true);
+                    }
                     callback.cont(PermissionRequestResult::DENY);
                 }
             }
@@ -5990,6 +6885,9 @@ wrap_permission_handler! {
         }
     }
 }
+
+/// What the lock card says a site asked for when the browser could not describe it.
+const UNDESCRIBED_PERMISSION: &str = "use something the browser cannot describe";
 
 fn log_denied(origin: &str, unknown: u32) {
     eprintln!(
@@ -6230,9 +7128,31 @@ fn answer_prompt(id: u32, accept: bool, text: &str) -> Result<(), String> {
         Some(s.prompts.remove(index))
     })
     .ok_or_else(|| format!("cannot answer prompt {id}: no such prompt"))?;
+    if prompt.kind == PromptKind::Permission {
+        remember_permission(prompt.tab, &prompt.origin, &prompt.message, accept, false);
+    }
     reply(prompt.reply, accept, text);
     push_state();
     Ok(())
+}
+
+/// Remembers an answer to a permission request of tab `tab`'s page for the lock card.
+fn remember_permission(tab: TabId, origin: &str, what: &str, allowed: bool, automatic: bool) {
+    with_shell(|s| {
+        let Some(session) = s.entries.get(&tab).map(|e| e.session) else {
+            return;
+        };
+        prompts::remember(
+            &mut s.permission_answers,
+            prompts::Answer {
+                session,
+                origin: origin.to_string(),
+                what: what.to_string(),
+                allowed,
+                automatic,
+            },
+        );
+    });
 }
 
 /// Declines every waiting prompt that `which` selects (its tab closed, navigated or
@@ -6502,10 +7422,11 @@ fn show_menu(target: MenuSubject, built: Built, context: Context, anchor: Anchor
     if built.items.is_empty() {
         return;
     }
-    // Any suggestions on the surface make way for the menu.
+    // Any suggestions or site card on the surface make way for the menu.
     if with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.dropdown)) {
         end_surface();
     }
+    dismiss_card();
     let (token, opener_area) = with_shell(|s| {
         s.next_menu = s.next_menu.wrapping_add(1);
         (s.next_menu, area_in_window(s, &anchor.view))
@@ -7475,6 +8396,7 @@ wrap_task! {
         fn execute(&self) {
             shield::take_blocked_changes();
             push_state();
+            refresh_shield_card();
         }
     }
 }

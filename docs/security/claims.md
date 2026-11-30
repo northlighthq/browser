@@ -81,3 +81,17 @@ threat model: `docs/adr/0008-vault.md`. Tests are in `crates/vault/src/**` (unit
 | Claim | Test |
 | --- | --- |
 | Input with a user name and password (`user:pass@host`, in any word, after a keyword or in an `http`/`https`/`view-source:` address) or a name before `@` in a web address is neither opened nor searched, so it never reaches the search engine; the password is not logged. | `omnibox::tests::credentials_are_neither_opened_nor_searched`; `tools/e2e/smoke.mjs`: "credentials typed in the address bar are neither opened nor searched" |
+
+## Site cards (`docs/adr/0012-site-cards.md`)
+
+| Claim | Status | Tests |
+| --- | --- | --- |
+| Cookie values are never shown or sent to the UI page: the lock card lists cookie names and attributes only. | Verified | `cookies::tests::what_reaches_the_ui_page_is_attributes_and_never_a_value`; `tools/e2e/smoke.mjs`: "the lock card says an http page is not secure and lists cookie names, never values" (searches the card's document, its data and the UI state for a fixture cookie's value) |
+| The shield card shows the hosts of blocked requests, never their paths or query strings. | Verified | "clicking the shield opens its card with the blocked hosts, not the address field"; `shield::tests::blocked_requests_are_grouped_by_host_most_first` |
+| What a card records (blocked hosts per page, permission answers) is bounded however much a page does. | Verified | `shield::tests::huge_host_lists_are_bounded_and_the_rest_counted`, `shield::tests::counts_saturate_instead_of_wrapping`, `prompts::tests::the_log_is_bounded_and_forgets_the_oldest`, `cookies::tests::huge_jars_are_cut_and_counted_in_name_order` |
+| Blocked hosts and permission answers are kept in memory only, never written to the profile. | UNVERIFIED | No test inspects the profile for them. |
+| A certificate's names are read from its DER encoding without trusting its lengths: truncated, oversized or deeply repeated input is refused, never read past its end. | Verified | `certificate::tests::every_truncation_of_a_certificate_is_refused_or_read_without_names`, `certificate::tests::hostile_lengths_and_tags_are_refused`, `certificate::tests::a_certificate_with_too_many_elements_is_refused` |
+| The fingerprint shown is the SHA-256 of the certificate the server presented. | Verified | "the lock card shows an https page's certificate with its real fingerprint" |
+| "Clear site data" removes the site's cookies from the tab's jar. | Verified | "Clear site data in the lock card removes the site's cookie" |
+| The lock card of a private tab lists and clears that tab's own cookies, never the default jar's. | Verified | "a private tab's lock card shows and clears its own cookies, never the default jar's" |
+| The same holds for container tabs. | UNVERIFIED | Follows from using the tab's request context, as for private tabs; no test opens a card in a container tab. |

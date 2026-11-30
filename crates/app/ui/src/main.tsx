@@ -30,6 +30,7 @@ import {
 } from "./icons";
 import { copyText, fieldMenuOpen, MenuLayer, menuOpen, onContextMenu, onPerform, perform, placeMenu } from "./menu";
 import { SettingsView, performSetting } from "./settings";
+import { CardLayer, onSiteCard, openCard, openSiteCard } from "./sitecard";
 import "./shortcuts";
 import { deleteWorkspace, renameWorkspace, SpacesList, Switcher } from "./spaces";
 import { closeTab, setUi, ui } from "./store";
@@ -64,6 +65,8 @@ subscribe((message) => {
   } else if (message.type === "surface") {
     placeMenu(message);
     void onSurface(message);
+  } else if (message.type === "site_card") {
+    onSiteCard(message);
   } else if (message.type === "perform") {
     perform(message.action, message.target, message.value);
   } else if (message.type === "copy") {
@@ -175,6 +178,13 @@ function Omnibox(props: { bar?: boolean }) {
     setEditing(false);
     setFocused(false);
     clearSuggestions();
+    // The view lost the focus (to the page) while the field had it. Chromium gives the
+    // focus back to the field with the next press anywhere in this view, even on the
+    // shield or the lock, which would start an edit nobody asked for.
+    const doc = address.ownerDocument;
+    setTimeout(() => {
+      if (doc.activeElement === address && !doc.hasFocus()) address.blur();
+    }, 0);
   };
 
   createEffect(() => {
@@ -182,11 +192,18 @@ function Omnibox(props: { bar?: boolean }) {
     if (!editing()) address.value = shownAddress(url, focused());
   });
 
-  createEffect(() => {
-    if (focusAddress() === 0) return;
-    setEditing(false);
-    address.focus();
-  });
+  // Only requests made while this field exists: a field mounted later (the address bar
+  // moved between the sidebar and the top bar) must not take an old request as its own.
+  createEffect(
+    on(
+      focusAddress,
+      () => {
+        setEditing(false);
+        address.focus();
+      },
+      { defer: true },
+    ),
+  );
 
   const List = (props: { listRef?: (el: HTMLUListElement) => void }) => (
         <ul ref={props.listRef} class="suggestions" role="listbox" aria-label="Suggestions">
@@ -234,18 +251,31 @@ function Omnibox(props: { bar?: boolean }) {
 
   return (
     <div ref={wrap} class="omnibox-wrap">
-      <label class="omnibox" classList={{ loading: ui.loading, suggesting: suggestions().length > 0 }}>
-        <Switch>
-          <Match when={addressKind(ui.url, focused()) === "search"}>
-            <SearchIcon />
-          </Match>
-          <Match when={addressKind(ui.url, focused()) === "secure"}>
-            <LockIcon />
-          </Match>
-          <Match when={addressKind(ui.url, focused()) === "insecure"}>
-            <InsecureIcon />
-          </Match>
-        </Switch>
+      {/* Not a label: a label gives the field the focus on a click on any icon in it, or
+          next to one. Only the field itself starts editing; a press on the bar's own
+          background (its padding, the gaps between icons) leaves the focus where it is. */}
+      <div
+        class="omnibox"
+        classList={{ loading: ui.loading, suggesting: suggestions().length > 0 }}
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget) e.preventDefault();
+        }}
+      >
+        <Show when={addressKind(ui.url, focused()) !== "search"} fallback={<SearchIcon />}>
+          <button
+            class="site-button"
+            classList={{ open: openCard() === "lock", insecure: addressKind(ui.url, false) === "insecure" }}
+            title="Connection, certificate and site data"
+            aria-label={addressKind(ui.url, false) === "secure" ? "Connection is encrypted; show details" : "Connection is not secure; show details"}
+            aria-haspopup="dialog"
+            aria-expanded={openCard() === "lock"}
+            onClick={(e) => openSiteCard("lock", e.currentTarget, !!props.bar)}
+          >
+            <Show when={addressKind(ui.url, false) === "secure"} fallback={<InsecureIcon />}>
+              <LockIcon />
+            </Show>
+          </button>
+        </Show>
         <input
           ref={address}
           type="text"
@@ -321,17 +351,16 @@ function Omnibox(props: { bar?: boolean }) {
         <Show when={ui.settings.adBlocking && ui.shield.applies && !focused()}>
           <button
             class="shield"
-            classList={{ allowed: ui.shield.allowed }}
+            classList={{ allowed: ui.shield.allowed, open: openCard() === "shield" }}
             title={
               ui.shield.allowed
-                ? "Ads are allowed on this site until the browser closes. Click to block them again"
-                : `${ui.shield.blocked} ${ui.shield.blocked === 1 ? "request" : "requests"} blocked on this page. Click to allow ads on this site until the browser closes`
+                ? "Ads are allowed on this site until the browser closes"
+                : `${ui.shield.blocked} ${ui.shield.blocked === 1 ? "request" : "requests"} blocked on this page`
             }
-            aria-label={ui.shield.allowed ? "Block ads on this site again" : `${ui.shield.blocked} blocked; allow ads on this site`}
-            onClick={(e) => {
-              e.preventDefault();
-              send({ cmd: "set_site_allowed", allowed: !ui.shield.allowed });
-            }}
+            aria-label={ui.shield.allowed ? "Ads allowed on this site; show blocking" : `${ui.shield.blocked} blocked; show blocking on this site`}
+            aria-haspopup="dialog"
+            aria-expanded={openCard() === "shield"}
+            onClick={(e) => openSiteCard("shield", e.currentTarget, !!props.bar)}
           >
             <ShieldIcon />
             <Show when={!ui.shield.allowed && ui.shield.blocked > 0}>
@@ -339,7 +368,7 @@ function Omnibox(props: { bar?: boolean }) {
             </Show>
           </button>
         </Show>
-      </label>
+      </div>
       <Show when={suggestions().length > 0}>
         <Show when={props.bar} fallback={<List />}>
           <Dropdown wrap={wrap} items={suggestions} list={(ref) => <List listRef={ref} />} />
@@ -551,6 +580,7 @@ function Surface(props: { doc: Document }) {
   return (
     <>
       <MenuLayer doc={props.doc} />
+      <CardLayer doc={props.doc} />
       <div class="dropdown-layer" id="dropdown-layer" />
     </>
   );

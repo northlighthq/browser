@@ -187,6 +187,8 @@ pub fn on_browser_message(browser: &Browser, frame: &Frame, message: &ProcessMes
     } else {
         Vec::new()
     };
+    // Shown in the site card (`shield::page_record`), once per frame that gets them.
+    super::record_cosmetic(browser.identifier(), start_rules.len() + class_rules.len());
     // An empty answer to a document-start request is still sent: it tells the renderer
     // not to ask again at load end, and whether to scan the frame at all.
     if with_start || !class_rules.is_empty() {
