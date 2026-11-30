@@ -12,6 +12,7 @@
 
 import { createSignal, type JSX } from "solid-js";
 import { render } from "solid-js/web";
+import type { UiPanel } from "./bindings/UiPanel";
 import type { UiSurface } from "./bindings/UiSurface";
 import { send } from "./bridge";
 import { openChildDocument } from "./childdoc";
@@ -215,5 +216,33 @@ export function mountSurface(content: (doc: Document) => JSX.Element) {
     );
     setSurfaceDoc(doc);
     return true;
+  };
+}
+
+/**
+ * Moves `el` to where the browser placed the first panel of `use` on the surface, and
+ * returns that panel, or null if there is none. CSSOM properties are allowed by the
+ * page's Content-Security-Policy.
+ */
+export function placePanel(el: HTMLElement, use: UiSurface): UiPanel | null {
+  const at = use.panels[0];
+  if (!at) return null;
+  el.style.setProperty("--menu-x", `${at.x}px`);
+  el.style.setProperty("--menu-y", `${at.y}px`);
+  return at;
+}
+
+/**
+ * Returns a function that reports `el`'s size for the use `token` with `report`, only
+ * when it changed: the browser places a card again whenever it gets a size.
+ */
+export function sizeReporter(report: (token: number, size: [number, number]) => void) {
+  let reported = "";
+  return (el: HTMLElement, token: number) => {
+    const size: [number, number] = [el.offsetWidth, el.offsetHeight];
+    const key = `${token}:${size.join("x")}`;
+    if (key === reported) return;
+    reported = key;
+    report(token, size);
   };
 }

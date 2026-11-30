@@ -6,7 +6,7 @@ import { createEffect, type JSX, on, onCleanup, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { send } from "../bridge";
 import { menuOpen } from "../menu/state";
-import { current, endSurface, surfaceDoc } from "../surface";
+import { current, endSurface, placePanel, surfaceDoc } from "../surface";
 
 /**
  * Draws `list` on the surface below `wrap` (the field) and keeps the surface placed
@@ -40,10 +40,7 @@ export function Dropdown(props: {
   createEffect(() => {
     const use = current();
     if (!list || !use?.dropdown) return;
-    const at = use.panels[0];
-    if (!at) return;
-    list.style.setProperty("--menu-x", `${at.x}px`);
-    list.style.setProperty("--menu-y", `${at.y}px`);
+    placePanel(list, use);
   });
   onCleanup(() => {
     gone = true;

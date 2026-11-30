@@ -4,7 +4,7 @@ import { createEffect, Match, on, onCleanup, onMount, Show, Switch, untrack } fr
 import type { UiSiteCard } from "../bindings/UiSiteCard";
 import { send } from "../bridge";
 import { ui } from "../store";
-import { current, endSurface, visible } from "../surface";
+import { current, endSurface, placePanel, sizeReporter, visible } from "../surface";
 import { closedHere, closing, data, dismiss, finish, setClosing, setData, setShown, shown } from "./state";
 import { ShieldBody } from "./shield";
 import { LockBody } from "./lock";
@@ -45,16 +45,11 @@ export function CardLayer(props: { doc: Document }) {
     }
   });
 
-  /** The size last reported, per card: the browser places a card again only when it changes. */
-  let reported = "";
+  const report = sizeReporter((token, size) => send({ cmd: "layout_site_card", card: token, size }));
   const layout = () => {
     const card = untrack(shown);
     if (!el || !card || untrack(closing)) return;
-    const size: [number, number] = [el.offsetWidth, el.offsetHeight];
-    const key = `${card.token}:${size.join("x")}`;
-    if (key === reported) return;
-    reported = key;
-    send({ cmd: "layout_site_card", card: card.token, size });
+    report(el, card.token);
   };
 
   // Placed by the browser; CSSOM properties are allowed by the page's
@@ -64,10 +59,8 @@ export function CardLayer(props: { doc: Document }) {
     const card = shown();
     const d = data();
     if (!el || !use || !card || use.token !== card.token || !d) return;
-    const at = use.panels[0];
+    const at = placePanel(el, use);
     if (!at) return;
-    el.style.setProperty("--menu-x", `${at.x}px`);
-    el.style.setProperty("--menu-y", `${at.y}px`);
     const [ax, ay, aw, ah] = d.anchor;
     const originX = ax + aw / 2 - (use.x + at.x);
     const originY = ay + ah / 2 - (use.y + at.y);

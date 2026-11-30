@@ -3,7 +3,7 @@
 import { createEffect, Match, onCleanup, onMount, Show, Switch, untrack } from "solid-js";
 import type { UiCard } from "../bindings/UiCard";
 import { send } from "../bridge";
-import { current, visible } from "../surface";
+import { current, placePanel, sizeReporter, visible } from "../surface";
 import { act, card, type Card, closing } from "./state";
 import { VaultBody } from "./vault";
 import { SaveBody } from "./save";
@@ -19,24 +19,17 @@ export function PasswordLayer(props: { doc: Document }) {
   const win = doc.defaultView as Window & typeof globalThis;
   let el: HTMLDivElement | undefined;
   let observer: ResizeObserver | undefined;
-  let reported = "";
+  const report = sizeReporter((token, size) => send({ cmd: "layout_password_card", token, size }));
   const layout = () => {
     const c = untrack(card);
     if (!el || !c || untrack(closing)) return;
-    const size: [number, number] = [el.offsetWidth, el.offsetHeight];
-    const key = `${c.token}:${size.join("x")}`;
-    if (key === reported) return;
-    reported = key;
-    send({ cmd: "layout_password_card", token: c.token, size });
+    report(el, c.token);
   };
   createEffect(() => {
     const use = current();
     const c = card();
     if (!el || !use || !c || use.token !== c.token) return;
-    const at = use.panels[0];
-    if (!at) return;
-    el.style.setProperty("--menu-x", `${at.x}px`);
-    el.style.setProperty("--menu-y", `${at.y}px`);
+    placePanel(el, use);
   });
   // Cards take the keyboard; the dropdown leaves it in the page's field.
   createEffect(() => {
