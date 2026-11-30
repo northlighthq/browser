@@ -396,9 +396,10 @@ const uiState = async () => JSON.parse(await ui.eval("JSON.stringify(state)"));
 const command = (cmd) =>
   ui.eval(`new Promise((r) => cefQuery({ request: ${JSON.stringify(JSON.stringify(cmd))},
             onSuccess: r, onFailure: (c, m) => r("ERR " + c + " " + m) }))`);
-// Context menus: the open menu is part of the state, whether the UI page draws it or it
-// is native (pages, the divider, the compact sidebar). DevTools cannot click native
-// menus, so their items are chosen through the command the UI page sends.
+// Context menus: the open menu is part of the state. The UI page draws every menu on
+// the surface over the window (a popup of the UI page, a DevTools target of its own),
+// where its rows are clicked as a user does; items are also chosen through the command
+// the UI page sends.
 const findItem = (items, label) => {
   for (const item of items) {
     if (item.kind === "action" && item.label === label) return item;
@@ -410,6 +411,23 @@ const findItem = (items, label) => {
 const labelsOf = (items) => items.flatMap((i) => (i.kind === "separator" ? [] : i.kind === "submenu" ? [i.label, ...labelsOf(i.items)] : [i.label]));
 const openMenu = (context) => waitFor(`${context} menu`, async () => { const m = (await uiState()).menu; return m?.context === context ? m : null; });
 const menuClosed = () => waitFor("menu closed", async () => (await uiState()).menu === null);
+let surf;
+/** The open menu's root panel as drawn on the surface, in window coordinates, once shown. */
+const drawnMenu = (selector = ".menu-layer > .menu:not(.closing)") => surf.eval(`(() => {
+  const m = document.querySelector(${JSON.stringify(selector)}), place = document.body.dataset.place;
+  if (!m || !place || !document.body.classList.contains("shown")) return null;
+  const [x, y, , , ww, wh] = JSON.parse(place), r = m.getBoundingClientRect();
+  // On the surface itself too: what lies outside it is not shown.
+  const onSurface = r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
+  if (!onSurface) return null;
+  return { left: x + r.left, top: y + r.top, right: x + r.right, bottom: y + r.bottom, ww, wh, onSurface, role: m.getAttribute("role") }; })()`);
+const insideWindow = (r) => r.onSurface && r.left >= 0 && r.top >= 0 && r.right <= r.ww && r.bottom <= r.wh;
+/** The surface is put away: nothing drawn on it, no snapshot kept. */
+const surfaceAway = () => waitFor("surface put away", () => surf.eval(`!document.body.dataset.place && !document.body.classList.contains("shown")
+  && !document.querySelector(".menu-layer > .menu, .dropdown-layer .suggestions")`));
+/** Clicks the row labelled `label` of the menu drawn on the surface. */
+const clickRow = (label) => surf.eval(`(() => { const row = [...document.querySelectorAll(".menu-layer > .menu:not(.closing) .menu-item")]
+  .find((r) => r.querySelector(".menu-text")?.textContent === ${JSON.stringify(label)}); if (!row) return false; row.click(); return true; })()`);
 const chooseItem = async (menu, label) => {
   const item = findItem(menu.items, label);
   if (!item) throw new Error(`no "${label}" in ${JSON.stringify(labelsOf(menu.items))}`);
@@ -451,6 +469,9 @@ const activeTitle = async () => {
 try {
   const uiTarget = await waitFor("UI target", async () => (await targets()).find((t) => t.title === "Browser UI"));
   ui = new Session(uiTarget.webSocketDebuggerUrl);
+  // The surface menus are drawn on: opened once, when the UI page is ready.
+  const surfaceTarget = await waitFor("surface target", async () => (await targets()).find((t) => t.title === "Browser surface"));
+  surf = new Session(surfaceTarget.webSocketDebuggerUrl);
 
   await check("first tab loads the start URL", async () => {
     await waitFor("title One", async () => (await activeTitle()) === "Fixture One");
@@ -1006,25 +1027,42 @@ try {
     // Ctrl+L focuses the address bar where it is.
     await command({ cmd: "focus_address_bar" });
     await waitFor("focused in the top bar", async () => (await bar.eval("document.activeElement?.getAttribute('aria-label')")) === "Address and search bar");
-    // Suggestions cannot be drawn over the page: the bar grows while they show.
+    // Suggestions float over the page on the surface, below the field: the page never
+    // moves, and the field keeps the focus.
     await bar.eval(`(() => { const i = document.querySelector(".omnibox input"); i.focus(); i.value = "fixture";
       i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
-    await waitFor("bar grown for suggestions", async () => (await bar.eval("document.querySelectorAll('.suggestion').length")) > 0 && (await layout()).h < (await layout()).uiHeight - 58);
+    const dropdown = await waitFor("suggestions over the page", () => surf.eval(`(() => {
+      const l = document.querySelector(".dropdown-layer .suggestions"), place = document.body.dataset.place;
+      if (!l || !place || !document.body.classList.contains("shown") || !l.querySelector(".suggestion")) return null;
+      const [x, y] = JSON.parse(place), r = l.getBoundingClientRect();
+      // The surface follows the list as it grows: wait until it holds all of it.
+      const onSurface = r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
+      return onSurface && { top: y + r.top, rows: l.querySelectorAll(".suggestion").length }; })()`));
+    if (!(await belowBar())) throw new Error("the page moved for the suggestions");
+    if (dropdown.top < 40) throw new Error(`suggestions at ${dropdown.top}, over the address field`);
+    if ((await bar.eval("document.activeElement?.getAttribute('aria-label')")) !== "Address and search bar") throw new Error("the field lost the focus");
+    // The keyboard still walks the list from the field.
+    await press(bar, "ArrowDown");
+    await waitFor("first suggestion selected", () => surf.eval("!!document.querySelector('.dropdown-layer .suggestion.selected')"));
+    await press(bar, "Escape");
+    await surfaceAway();
     await bar.eval(`document.querySelector(".omnibox input").blur()`);
-    await waitFor("bar back to its height", belowBar);
-    // The top bar's address field gets the browser's menu, native (the UI page cannot
-    // draw over the pages), and its edit entries act on the top bar's field.
+    // The top bar's address field gets the browser's menu on the surface, which leaves
+    // the keyboard in the field; its edit entries act on the top bar's field.
     await bar.eval(`(() => { const i = document.querySelector(".omnibox input"); i.focus(); i.value = "menu words";
       i.setSelectionRange(0, 0); })()`);
     await rightClick(bar, await centerOf(bar, ".omnibox input"));
     const fieldMenu = await openMenu("address_bar");
-    if (!fieldMenu.native) throw new Error("the top bar's menu is drawn by the UI page");
+    if (fieldMenu.native) throw new Error("the top bar's menu is native");
+    const fieldDrawn = await waitFor("field menu drawn", () => drawnMenu());
+    if (!insideWindow(fieldDrawn)) throw new Error(`the field menu is cut off: ${JSON.stringify(fieldDrawn)}`);
     await chooseItem(fieldMenu, "Select all");
     await waitFor("selected in the top bar", () => bar.eval(`(() => { const i = document.querySelector(".omnibox input");
       return i.selectionStart === 0 && i.selectionEnd === i.value.length; })()`));
     await bar.eval(`(() => { const i = document.querySelector(".omnibox input"); i.value = "";
       i.dispatchEvent(new Event("input", { bubbles: true })); i.blur(); })()`);
-    await waitFor("bar back to its height after the menu", belowBar);
+    await surfaceAway();
+    if (!(await belowBar())) throw new Error("the page moved for the menu");
     // The sidebar moves to the other side: the page keeps its size.
     await command({ cmd: "set_sidebar_side", side: "right" });
     await waitFor("right", async () => (await uiState()).settings.sidebarSide === "right" && (await ui.eval("document.body.classList.contains('right')")));
@@ -1092,11 +1130,11 @@ try {
     const id = (await uiState()).active;
     await ui.eval(`document.querySelector('.tab[data-id="${id}"]').dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 200 })); true`);
-    await waitFor("menu", async () => ui.eval("!!document.querySelector('.menu')"));
-    await ui.eval(`[...document.querySelectorAll('.menu-item')].find((b) => b.textContent === "Pin tab").click(); true`);
+    await waitFor("menu", () => drawnMenu());
+    if (!(await clickRow("Pin tab"))) throw new Error("no Pin tab row");
     await waitFor("pinned", async () => (await uiState()).tabs.find((t) => t.id === id)?.pinned === true);
     await waitFor("tile", async () => ui.eval("!!document.querySelector('.pinned-grid .tile')"));
-    await waitFor("menu closed", async () => !(await ui.eval("!!document.querySelector('.menu')")), 1000);
+    await surfaceAway();
     await command({ cmd: "set_pinned", id, pinned: false });
     await waitFor("unpinned", async () => (await uiState()).tabs.every((t) => !t.pinned));
   });
@@ -1114,13 +1152,12 @@ try {
       await rightClick(ui, await centerOf(ui, selector));
       const menu = await openMenu(context);
       if (menu.native) throw new Error(`the ${context} menu is native in the wide sidebar`);
-      const drawn = await waitFor(`${context} menu drawn`, () => ui.eval(`(() => { const m = document.querySelector(".menu:not(.closing)");
-        if (!m) return null; const r = m.getBoundingClientRect();
-        return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight ? m.getAttribute("role") : "cut off"; })()`));
-      if (drawn !== "menu") throw new Error(`${context} menu: ${drawn}`);
-      await press(ui, "Escape");
+      const drawn = await waitFor(`${context} menu drawn`, () => drawnMenu());
+      if (drawn.role !== "menu" || !insideWindow(drawn)) throw new Error(`${context} menu: ${JSON.stringify(drawn)}`);
+      // A text field's menu leaves the keyboard in the field; the others take it.
+      await press(context === "address_bar" ? ui : surf, "Escape");
       await menuClosed();
-      await waitFor(`${context} menu gone`, async () => !(await ui.eval("!!document.querySelector('.menu')")));
+      await surfaceAway();
     }
   });
 
@@ -1128,36 +1165,42 @@ try {
     // No pointer position: opened as with the menu key, the first row highlighted.
     await ui.eval(`document.querySelector(".footer").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); true`);
     await openMenu("sidebar_empty");
-    const activeLabel = (panel) => ui.eval(`document.querySelector(${JSON.stringify(panel)} + " .menu-item.active .menu-text")?.textContent ?? null`);
+    const activeLabel = (panel) => surf.eval(`document.querySelector(".menu-layer > " + ${JSON.stringify(panel)} + " .menu-item.active .menu-text")?.textContent ?? null`);
     if ((await waitFor("first row", () => activeLabel(".menu"))) !== "New tab") throw new Error("first row not highlighted");
-    if (!(await ui.eval("document.activeElement.matches('.menu')"))) throw new Error("focus did not move into the menu");
-    await press(ui, "t");
+    await waitFor("focus in the menu", () => surf.eval("document.hasFocus() && document.activeElement.matches('.menu')"));
+    await press(surf, "t");
     if ((await activeLabel(".menu")) !== "Theme") throw new Error("type-ahead did not reach Theme");
-    await press(ui, "ArrowRight");
-    const sub = await waitFor("submenu", () => ui.eval(`(() => { const s = document.querySelector(".menu.sub"); if (!s) return null;
+    await press(surf, "ArrowRight");
+    const sub = await waitFor("submenu", () => surf.eval(`(() => { const s = document.querySelector(".menu-layer > .menu.sub"); if (!s) return null;
       return [...s.querySelectorAll(".menu-item")].map((i) => i.getAttribute("role") + ":" + i.getAttribute("aria-checked")); })()`));
     if (sub.length !== 3 || !sub.every((r) => r.startsWith("menuitemradio:")) || sub.filter((r) => r.endsWith("true")).length !== 1) {
       throw new Error(`theme choices: ${JSON.stringify(sub)}`);
     }
     if ((await activeLabel(".menu.sub")) !== "Follow the system") throw new Error("submenu opened without its first row");
-    await press(ui, "Escape");
-    await waitFor("submenu closed", async () => !(await ui.eval("!!document.querySelector('.menu.sub')")) && (await activeLabel(".menu")) === "Theme");
-    await press(ui, "Escape");
+    const subDrawn = await drawnMenu(".menu-layer > .menu.sub");
+    if (!subDrawn || !insideWindow(subDrawn)) throw new Error(`submenu cut off: ${JSON.stringify(subDrawn)}`);
+    await press(surf, "Escape");
+    await waitFor("submenu closed", async () => !(await surf.eval("!!document.querySelector('.menu-layer > .menu.sub')")) && (await activeLabel(".menu")) === "Theme");
+    await press(surf, "Escape");
     await menuClosed();
+    await surfaceAway();
+    // The focus went back to the sidebar.
+    await waitFor("focus back in the sidebar", () => ui.eval("document.hasFocus()"));
   });
 
-  await check("menus in the compact sidebar are native, so nothing cuts them off", async () => {
+  await check("menus in the compact sidebar are drawn over the page, so nothing cuts them off", async () => {
     await command({ cmd: "set_compact", compact: true });
     await waitFor("compact", async () => (await uiState()).compact && (await ui.eval("innerWidth")) < 100);
     const id = (await uiState()).active;
     await rightClick(ui, await centerOf(ui, `.tab[data-id="${id}"]`));
     const menu = await openMenu("tab");
-    if (!menu.native) throw new Error("drawn inside the 52 px sidebar");
-    // Give the UI page time to draw it, which it must not do.
-    await sleep(300);
-    if (await ui.eval("!!document.querySelector('.menu:not(.closing)')")) throw new Error("the UI page drew it as well");
+    if (menu.native) throw new Error("the compact sidebar's menu is native");
+    const drawn = await waitFor("drawn", () => drawnMenu());
+    const sidebarWidth = await ui.eval("innerWidth");
+    if (!insideWindow(drawn) || drawn.right <= sidebarWidth) throw new Error(`not over the page: ${JSON.stringify(drawn)}, sidebar ${sidebarWidth}`);
     if (!(await ui.eval(`document.querySelector('.tab[data-id="${id}"]').classList.contains("menu-target")`))) throw new Error("its tab is not marked");
-    await chooseItem(menu, "Pin tab");
+    if (!(await clickRow("Pin tab"))) throw new Error("no Pin tab row");
+    await menuClosed();
     await waitFor("pinned", async () => (await uiState()).tabs.find((t) => t.id === id)?.pinned === true);
     await command({ cmd: "set_pinned", id, pinned: false });
     await command({ cmd: "set_compact", compact: false });
@@ -1185,8 +1228,8 @@ try {
     const light = findItem(menu.items, "Light");
     if (!light?.radio || menu.native) throw new Error(`theme menu: ${JSON.stringify(labelsOf(menu.items))}`);
     // Chosen with a click on the drawn menu, as a user does.
-    await waitFor("drawn", () => ui.eval(`!!document.querySelector(".menu")`));
-    await ui.eval(`[...document.querySelectorAll(".menu .menu-item")].find((i) => i.textContent === "Light").click(); true`);
+    await waitFor("drawn", () => drawnMenu());
+    if (!(await clickRow("Light"))) throw new Error("no Light row");
     await waitFor("theme chosen", async () => (await uiState()).light === true);
     await rightClick(ui, await centerOf(ui, ".settings-title"));
     const view = await openMenu("settings");
@@ -1206,11 +1249,17 @@ try {
       const before = await linked();
       await rightClick(page, await centerOf(page, "#l"));
       let menu = await openMenu("link");
-      if (!menu.native) throw new Error("page menus are native");
+      if (menu.native) throw new Error("the page's menu is native");
       const privateEntry = findItem(menu.items, "Open link in private tab");
       if (!privateEntry?.enabled) throw new Error("the private tab entry is missing or disabled");
       if (!findItem(menu.items, "Inspect")) throw new Error("no Inspect on a throwaway profile");
-      await chooseItem(menu, "Open link in new tab");
+      // Drawn over the page, inside the window, and chosen with a click.
+      const drawn = await waitFor("page menu drawn", () => drawnMenu());
+      const sidebarWidth = await ui.eval("innerWidth");
+      if (!insideWindow(drawn) || drawn.left < sidebarWidth) throw new Error(`not over the page: ${JSON.stringify(drawn)}`);
+      if (!(await clickRow("Open link in new tab"))) throw new Error("no Open link in new tab row");
+      await menuClosed();
+      await surfaceAway();
       await waitFor("link opened in a new tab", async () => (await linked()) === before + 1);
       await command({ cmd: "activate", id: tab, focus: true });
       await waitFor("back on the menu page", async () => (await uiState()).active === tab);
@@ -1241,6 +1290,16 @@ try {
       if (!findItem(menu.items, "Search DuckDuckGo for “plain words”")) throw new Error(JSON.stringify(labelsOf(menu.items)));
       await command({ cmd: "close_menu", menu: menu.token });
       await menuClosed();
+      await surfaceAway();
+
+      // A web page cannot reach the surface's document by its window name.
+      const tabsBefore = new Set((await uiState()).tabs.map((t) => t.id));
+      const reached = await page.eval(`(() => { const w = window.open("", "browser-surface");
+        if (!w) return "blocked"; let title; try { title = w.document.title; } catch { title = "cross-origin"; } w.close(); return title; })()`, true);
+      if (reached === "Browser surface") throw new Error("a web page reached the surface");
+      for (const t of (await uiState()).tabs.filter((x) => !tabsBefore.has(x.id))) await command({ cmd: "close_tab", id: t.id });
+      await command({ cmd: "activate", id: tab, focus: true });
+      await waitFor("back on the menu page again", async () => (await uiState()).active === tab);
 
       // The page itself.
       await page.eval("getSelection().removeAllRanges(); true");
@@ -1307,7 +1366,9 @@ try {
     await waitFor("left page narrower again", async () => (await width(mainUrl)) < (await width(url)) * 0.5);
     await rightClick(divider, await divider.eval("({ x: innerWidth / 2, y: innerHeight / 2 })"));
     const dividerMenu = await openMenu("divider");
-    if (!dividerMenu.native) throw new Error("the divider menu is not native");
+    if (dividerMenu.native) throw new Error("the divider menu is native");
+    const dividerDrawn = await waitFor("divider menu drawn", () => drawnMenu());
+    if (!insideWindow(dividerDrawn)) throw new Error(`divider menu cut off: ${JSON.stringify(dividerDrawn)}`);
     await chooseItem(dividerMenu, "Center the divider");
     await waitFor("halves from the menu", async () => Math.abs((await width(mainUrl)) - (await width(url))) <= 4);
     // The divider may only move the split: anything else is refused.
@@ -1536,7 +1597,9 @@ try {
       if (!findItem(menu.items, label)) throw new Error(`no ${label}: ${JSON.stringify(labelsOf(menu.items))}`);
     }
     if (findItem(menu.items, "Cancel download")) throw new Error("a finished download offers to cancel");
-    await press(ui, "Escape");
+    // The menu has the keyboard; Escape closes it and gives the focus back to the sheet.
+    await waitFor("download menu drawn", () => drawnMenu());
+    await press(surf, "Escape");
     await menuClosed();
     await press(ui, "Escape");
     await waitFor("sheet closed", async () => !(await ui.eval("!!document.querySelector('.sheet.downloads')")));

@@ -1,20 +1,26 @@
 // Context menus. The browser builds every menu from its menu model (`menus.rs`): this
-// page only says what was right-clicked and draws the menu the browser sends back, or,
-// when the browser shows it natively (the compact sidebar, pages), only marks what it
-// belongs to. A choice goes back to the browser by item id; the few actions this page
-// carries out itself (renaming in place, closing a tab with its animation) come back
-// as "perform" messages.
+// page only says what was right-clicked and draws the menu the browser sends back on
+// the surface over the window (surface.tsx), for this page, the top bar, pages and the
+// split view divider alike. Its panels are measured out of sight first and placed by
+// the browser, which sizes the surface once for the menu and all its submenus. When
+// there is no surface the browser shows the menu natively and this page only marks
+// what it belongs to. A choice goes back to the browser by item id; the few actions
+// this page carries out itself (renaming in place, closing a tab with its animation)
+// come back as "perform" messages.
 //
-// A menu drawn here never takes the focus from a text field it belongs to, so the
-// field keeps its selection for cut, copy and paste; otherwise the focus moves into the
-// menu and returns to where it was when the menu closes.
+// A text field's menu leaves the keyboard focus in the field, so the field keeps its
+// selection for cut, copy and paste; otherwise the focus moves into the menu and the
+// browser gives it back to where it was when the menu closes.
 
 import { createEffect, createSignal, For, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
 import { unwrap } from "solid-js/store";
 import type { MenuIcon } from "./bindings/MenuIcon";
 import type { MenuItem } from "./bindings/MenuItem";
+import type { MenuMeasure } from "./bindings/MenuMeasure";
 import type { MenuTarget } from "./bindings/MenuTarget";
 import type { UiMenu } from "./bindings/UiMenu";
+import type { UiPanel } from "./bindings/UiPanel";
+import type { UiSurface } from "./bindings/UiSurface";
 import { send } from "./bridge";
 import {
   BackIcon,
@@ -45,6 +51,8 @@ import {
 } from "./icons";
 import { settingTarget } from "./settings";
 import { ui } from "./store";
+import { current, endSurface, visible } from "./surface";
+import { topBarDoc } from "./topbar";
 
 /** How long a menu's closing animation runs, in ms; matches styles.css. */
 const MENU_CLOSE_MS = 120;
@@ -54,8 +62,10 @@ const HOVER_MS = 140;
 const AIM_MS = 260;
 /** A right button released this long after the menu opened chooses the item under it. */
 const RELEASE_CHOOSE_MS = 220;
-/** Margin kept between a menu and the edges of the page, in px. */
-const EDGE = 6;
+/** How long a text field's document may lose the focus to the menu before the menu
+ * counts it as lost, in ms: the focus reaches the surface's document a little after it
+ * leaves the field's. */
+const BLUR_GRACE_MS = 60;
 
 const ICONS: Record<MenuIcon, () => JSX.Element> = {
   plus: PlusIcon,
@@ -130,8 +140,7 @@ function targetOf(el: Element): [MenuTarget, HTMLElement | null] {
 /**
  * Opens the menu for whatever was right-clicked (or chosen with the menu key or
  * Shift+F10). Installed on the document, and on the top bar's (`topBar`), so no element
- * of this page ever shows Chromium's own menu. Menus of the top bar are native: this
- * page cannot draw over the pages.
+ * of this page ever shows Chromium's own menu.
  */
 export function onContextMenu(e: MouseEvent, topBar = false) {
   e.preventDefault();
@@ -197,23 +206,34 @@ const [closing, setClosing] = createSignal(false);
 let closedHere = -1;
 let openedAt = 0;
 
+/** A menu is open on the surface; the documents it was opened from must not close sheets
+ * or forget their state when the focus moves into it. */
+export const menuOpen = () => shown() !== null;
+
+/** A text field's menu holds the field's state while the focus visits the surface. */
+export const fieldMenuOpen = () => shown() !== null && fieldTarget;
+
 function finish(focusBack: boolean) {
   const menu = untrack(shown);
   if (!menu) return;
   closedHere = menu.token;
-  if (focusBack && !fieldTarget) returnFocus?.focus({ preventScroll: true });
+  // A text field gets its focus back here; the browser gives it back to its view.
+  if (focusBack) returnFocus?.focus({ preventScroll: true });
   setClosing(true);
   setTimeout(() => {
-    if (untrack(shown)?.token === menu.token && untrack(closing)) setShown(null);
+    if (untrack(shown)?.token === menu.token && untrack(closing)) {
+      setShown(null);
+      endSurface(menu.token, true);
+    }
   }, MENU_CLOSE_MS);
 }
 
-/** Closes the menu without a choice. */
-function dismiss() {
+/** Closes the menu without a choice; `refocus` gives the focus back to its opener. */
+function dismiss(refocus = false) {
   const menu = untrack(shown);
   if (!menu || untrack(closing)) return;
-  finish(true);
-  send({ cmd: "close_menu", menu: menu.token });
+  finish(refocus);
+  send({ cmd: "close_menu", menu: menu.token, refocus });
 }
 
 function choose(id: number) {
@@ -246,13 +266,109 @@ function inTriangle(p: DOMPoint, a: DOMPoint, b: DOMPoint, c: DOMPoint) {
   return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
 }
 
+/** Where the browser placed each panel, by the path of submenu rows leading to it. */
+const [placed, setPlaced] = createSignal<Map<string, UiPanel>>(new Map());
+const pathKey = (path: number[]) => path.join(".");
+
+/** What a row shows: its mark, icon or colour dot, label, shortcut and chevron. */
+function RowContents(props: { item: MenuItem; marks: boolean; icons: boolean }) {
+  const item = props.item;
+  return (
+    <>
+      <Show when={props.marks}>
+        <span class="menu-mark">
+          <Show when={item.kind === "action" && item.checked}>
+            <Show when={item.kind === "action" && item.radio} fallback={<CheckIcon />}>
+              <span class="menu-radio" />
+            </Show>
+          </Show>
+        </span>
+      </Show>
+      <Show when={props.icons}>
+        <span class="menu-icon">
+          <Show when={(item as Row).icon} fallback={<Show when={item.kind === "action" && item.color}><span class="menu-dot" /></Show>}>
+            {(icon) => ICONS[icon()]()}
+          </Show>
+        </span>
+      </Show>
+      <span class="menu-text">{(item as Row).label}</span>
+      <Show when={item.kind === "action" && item.shortcut}>
+        {(shortcut) => <kbd class="menu-shortcut">{shortcut()}</kbd>}
+      </Show>
+      <Show when={item.kind === "submenu"}>
+        <span class="menu-chevron">
+          <ChevronRightIcon />
+        </span>
+      </Show>
+    </>
+  );
+}
+
+/** The rows of a panel being measured: the same elements as a shown panel's. */
+function Rows(props: { items: MenuItem[] }) {
+  const { marks, icons } = panelClasses(props.items);
+  return (
+    <For each={props.items}>
+      {(item) => (
+        <Show when={item.kind !== "separator"} fallback={<div class="menu-separator" />}>
+          <div class="menu-item" data-color={item.kind === "action" ? (item.color ?? undefined) : undefined}>
+            <RowContents item={item} marks={marks} icons={icons} />
+          </div>
+        </Show>
+      )}
+    </For>
+  );
+}
+
+const panelClasses = (items: MenuItem[]) => ({
+  marks: items.some((i) => i.kind === "action" && i.checked !== null),
+  icons: items.some((i) => i.kind !== "separator" && (i.icon !== null || (i.kind === "action" && i.color !== null))),
+});
+
+/**
+ * Every panel of a menu, drawn out of sight to be measured: the browser places them
+ * from these sizes (`LayoutMenu`), once, so the surface never moves while the menu is
+ * open and every submenu fits on it.
+ */
+function Measure(props: { menu: UiMenu }) {
+  let box!: HTMLDivElement;
+  const panel = (items: MenuItem[], path: number[]): JSX.Element => (
+    <>
+      <div class="menu" classList={{ sub: path.length > 0, ...panelClasses(items) }} data-path={pathKey(path)}>
+        <Rows items={items} />
+      </div>
+      <For each={items}>{(item, i) => (item.kind === "submenu" ? panel(item.items, [...path, i()]) : null)}</For>
+    </>
+  );
+  onMount(() => {
+    const byPath = new Map<string, HTMLElement>();
+    for (const el of box.querySelectorAll<HTMLElement>(".menu")) byPath.set(el.dataset.path ?? "", el);
+    const root = byPath.get("");
+    if (!root) return;
+    const subs: MenuMeasure[] = [];
+    for (const [key, el] of byPath) {
+      if (key === "") continue;
+      const path = key.split(".").map(Number);
+      const parent = byPath.get(pathKey(path.slice(0, -1)));
+      // One child per item, separators included.
+      const row = parent?.children[path[path.length - 1] as number] as HTMLElement | undefined;
+      if (!row) continue;
+      subs.push({ path, row: [row.offsetTop, row.offsetTop + row.offsetHeight], size: [el.offsetWidth, el.offsetHeight] });
+    }
+    send({ cmd: "layout_menu", menu: props.menu.token, root: [root.offsetWidth, root.offsetHeight], subs });
+  });
+  return (
+    <div ref={box} class="menu-measure" aria-hidden="true">
+      {panel(props.menu.items, [])}
+    </div>
+  );
+}
+
 interface PanelProps {
   items: MenuItem[];
-  level: number;
+  path: number[];
   token: number;
   label: string;
-  /** Root menus open at a point; submenus next to their row. */
-  at: { x: number; y: number } | { parent: HTMLElement; row: HTMLElement };
   activateFirst: boolean;
   /** Closes this submenu (root menus close the whole menu). */
   onBack: () => void;
@@ -266,10 +382,10 @@ function Panel(props: PanelProps): JSX.Element {
   let highlight!: HTMLSpanElement;
   let child: HTMLDivElement | undefined;
   const rows: HTMLElement[] = [];
+  const level = props.path.length;
+  const { marks, icons } = panelClasses(props.items);
   const [active, setActive] = createSignal(props.activateFirst ? nextEnabled(props.items, -1, 1) : -1);
   const [sub, setSub] = createSignal<{ index: number; first: boolean } | null>(null);
-  const marks = props.items.some((i) => i.kind === "action" && i.checked !== null);
-  const icons = props.items.some((i) => i.kind !== "separator" && (i.icon !== null || (i.kind === "action" && i.color !== null)));
   let timer: ReturnType<typeof setTimeout> | undefined;
   let last: DOMPoint | null = null;
   const focusHere = !fieldTarget;
@@ -338,7 +454,7 @@ function Panel(props: PanelProps): JSX.Element {
         if (items[active()]?.kind === "submenu") activate(active(), true);
         return true;
       case "ArrowLeft":
-        if (props.level > 0) props.onBack();
+        if (level > 0) props.onBack();
         return true;
       case "Escape":
         props.onBack();
@@ -348,7 +464,7 @@ function Panel(props: PanelProps): JSX.Element {
         if (active() >= 0) activate(active(), true);
         return true;
       case "Tab":
-        dismiss();
+        dismiss(true);
         return true;
     }
     if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
@@ -380,59 +496,23 @@ function Panel(props: PanelProps): JSX.Element {
     if (focusHere) el.setAttribute("aria-activedescendant", row.id);
   });
 
-  const place = () => {
-    const w = el.offsetWidth;
-    const h = el.offsetHeight;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    let x: number;
-    let y: number;
-    let fromRight = false;
-    let fromBottom = false;
-    if ("x" in props.at) {
-      x = props.at.x;
-      y = props.at.y;
-      if (x + w > vw - EDGE) {
-        x = Math.max(EDGE, vw - EDGE - w);
-        fromRight = true;
-      }
-      if (y + h > vh - EDGE) {
-        // Open upwards when there is room above, else as low as fits.
-        y = y - h >= EDGE ? y - h : Math.max(EDGE, vh - EDGE - h);
-        fromBottom = true;
-      }
-    } else {
-      const p = props.at.parent.getBoundingClientRect();
-      const r = props.at.row.getBoundingClientRect();
-      x = p.right - 4;
-      y = Math.max(EDGE, Math.min(r.top - 4, vh - EDGE - h));
-      if (x + w > vw - EDGE && p.left - w + 4 >= EDGE) {
-        // No room on the right: on the left.
-        x = p.left - w + 4;
-        fromRight = true;
-      } else if (x + w > vw - EDGE) {
-        // Room on neither side (the sidebar is narrower than two menus): cascade over
-        // the parent, below its row (above it near the bottom), so the row stays visible.
-        x = Math.max(EDGE, Math.min(p.left + 20, vw - EDGE - w));
-        if (r.bottom + h <= vh - EDGE) {
-          y = r.bottom;
-        } else {
-          y = Math.max(EDGE, r.top - h);
-          fromBottom = true;
-        }
-      }
-    }
-    // CSSOM properties are allowed by the page's Content-Security-Policy.
-    el.style.setProperty("--menu-x", `${Math.round(x)}px`);
-    el.style.setProperty("--menu-y", `${Math.round(y)}px`);
-    el.style.setProperty("--origin", `${fromBottom ? "bottom" : "top"} ${fromRight ? "right" : "left"}`);
-  };
-
-  onMount(() => {
-    place();
-    panels.push(handler);
-    if (focusHere) el.focus({ preventScroll: true });
+  // Placed by the browser (`Measure`); CSSOM properties are allowed by the page's
+  // Content-Security-Policy.
+  createEffect(() => {
+    const place = placed().get(pathKey(props.path));
+    if (!place) return;
+    el.style.setProperty("--menu-x", `${place.x}px`);
+    el.style.setProperty("--menu-y", `${place.y}px`);
+    el.style.setProperty("--origin", `${place.fromBottom ? "bottom" : "top"} ${place.fromRight ? "right" : "left"}`);
   });
+
+  // The focus moves into the menu when the surface is shown (`show_surface`), or, for a
+  // submenu, at once.
+  createEffect(() => {
+    if (visible() && focusHere) el.focus({ preventScroll: true });
+  });
+
+  onMount(() => panels.push(handler));
   onCleanup(() => {
     clearTimeout(timer);
     const i = panels.indexOf(handler);
@@ -447,7 +527,7 @@ function Panel(props: PanelProps): JSX.Element {
           props.ref?.(e);
         }}
         class="menu"
-        classList={{ sub: props.level > 0, closing: closing(), marks, icons }}
+        classList={{ sub: level > 0, closing: closing(), marks, icons }}
         role="menu"
         tabindex="-1"
         aria-label={props.label}
@@ -466,7 +546,7 @@ function Panel(props: PanelProps): JSX.Element {
             <Show when={item.kind !== "separator"} fallback={<div class="menu-separator" role="separator" />}>
               <div
                 ref={(r) => (rows[i()] = r)}
-                id={`menu-${props.token}-${props.level}-${i()}`}
+                id={`menu-${props.token}-${pathKey(props.path)}-${i()}`}
                 class="menu-item"
                 classList={{
                   active: active() === i(),
@@ -487,31 +567,7 @@ function Panel(props: PanelProps): JSX.Element {
                 }}
                 onClick={() => activate(i(), false)}
               >
-                <Show when={marks}>
-                  <span class="menu-mark">
-                    <Show when={item.kind === "action" && item.checked}>
-                      <Show when={item.kind === "action" && item.radio} fallback={<CheckIcon />}>
-                        <span class="menu-radio" />
-                      </Show>
-                    </Show>
-                  </span>
-                </Show>
-                <Show when={icons}>
-                  <span class="menu-icon">
-                    <Show when={(item as Row).icon} fallback={<Show when={item.kind === "action" && item.color}><span class="menu-dot" /></Show>}>
-                      {(icon) => ICONS[icon()]()}
-                    </Show>
-                  </span>
-                </Show>
-                <span class="menu-text">{(item as Row).label}</span>
-                <Show when={item.kind === "action" && item.shortcut}>
-                  {(shortcut) => <kbd class="menu-shortcut">{shortcut()}</kbd>}
-                </Show>
-                <Show when={item.kind === "submenu"}>
-                  <span class="menu-chevron">
-                    <ChevronRightIcon />
-                  </span>
-                </Show>
+                <RowContents item={item} marks={marks} icons={icons} />
               </div>
             </Show>
           )}
@@ -525,10 +581,9 @@ function Panel(props: PanelProps): JSX.Element {
               {(s) => (
                 <Panel
                   items={s().items}
-                  level={props.level + 1}
+                  path={[...props.path, open.index]}
                   token={props.token}
                   label={s().label}
-                  at={{ parent: el, row: rows[open.index] as HTMLElement }}
                   activateFirst={open.first}
                   onBack={closeSub}
                   onEnter={() => {
@@ -546,14 +601,22 @@ function Panel(props: PanelProps): JSX.Element {
   );
 }
 
-/** The open menu, drawn over the sidebar or the settings; mounted once. */
-export function MenuLayer() {
+/**
+ * The open menu, drawn on the surface over the window; mounted once in the surface's
+ * document. `opener` is the UI page's document and `topBar` the top bar's, which keep
+ * the keyboard for a text field's menu.
+ */
+export function MenuLayer(props: { doc: Document }) {
+  const doc = props.doc;
+  const win = doc.defaultView as Window;
   createEffect(() => {
     const menu = ui.menu;
     const current = untrack(shown);
     if (menu && !menu.native && menu.token !== closedHere) {
       if (current?.token !== menu.token) {
+        if (current) endSurface(current.token, false);
         setClosing(false);
+        setPlaced(new Map());
         openedAt = performance.now();
         setShown(structuredClone(unwrap(menu)));
       }
@@ -574,33 +637,67 @@ export function MenuLayer() {
       e.stopPropagation();
     }
   };
+  // A press on the surface outside the panels closes the menu; the press is not passed
+  // on to what the surface covers.
   const onPointerDown = (e: PointerEvent) => {
-    if (!(e.target instanceof Element && e.target.closest(".menu"))) dismiss();
+    if (!((e.target as Element | null)?.closest?.(".menu"))) dismiss(fieldTarget);
   };
-  document.addEventListener("keydown", onKey, true);
-  document.addEventListener("pointerdown", onPointerDown, true);
-  window.addEventListener("blur", dismiss);
-  onCleanup(() => {
-    document.removeEventListener("keydown", onKey, true);
-    document.removeEventListener("pointerdown", onPointerDown, true);
-    window.removeEventListener("blur", dismiss);
+  const onBlur = () => {
+    if (!fieldTarget) dismiss();
+  };
+  const onWheel = (e: WheelEvent) => {
+    if (!((e.target as Element | null)?.closest?.(".menu"))) dismiss(fieldTarget);
+  };
+  // The menu of a text field leaves the keyboard in the field's document; it closes
+  // when that document loses the focus to anything but the menu.
+  const onOpenerBlur = () => {
+    if (!fieldTarget || !untrack(shown)) return;
+    setTimeout(() => {
+      if (!doc.hasFocus()) dismiss();
+    }, BLUR_GRACE_MS);
+  };
+  const onOpenerScroll = () => untrack(shown) && dismiss();
+  const openers = () => [document, topBarDoc()].filter((d): d is Document => d !== null);
+  doc.addEventListener("keydown", onKey, true);
+  doc.addEventListener("pointerdown", onPointerDown, true);
+  doc.addEventListener("wheel", onWheel, { capture: true, passive: true });
+  win.addEventListener("blur", onBlur);
+  const listening = new Set<Document>();
+  createEffect(() => {
+    for (const d of openers()) {
+      if (listening.has(d)) continue;
+      listening.add(d);
+      d.addEventListener("keydown", onKey, true);
+      d.addEventListener("scroll", onOpenerScroll, true);
+      d.defaultView?.addEventListener("blur", onOpenerBlur);
+    }
   });
 
   return (
     <div class="menu-layer">
       <Show when={shown()} keyed>
         {(menu) => (
-          <Panel
-            items={menu.items}
-            level={0}
-            token={menu.token}
-            label={`${menu.context.replaceAll("_", " ")} menu`}
-            at={{ x: menu.x, y: menu.y }}
-            activateFirst={fromKeyboard}
-            onBack={dismiss}
-          />
+          <>
+            <Measure menu={menu} />
+            <Show when={current()?.token === menu.token}>
+              <Panel
+                items={menu.items}
+                path={[]}
+                token={menu.token}
+                label={`${menu.context.replaceAll("_", " ")} menu`}
+                activateFirst={fromKeyboard}
+                onBack={() => dismiss(true)}
+              />
+            </Show>
+          </>
         )}
       </Show>
     </div>
   );
+}
+
+/** Takes in the panels' places the browser sent with a menu's surface. */
+export function placeMenu(message: UiSurface) {
+  if (message.dropdown || untrack(shown)?.token !== message.token) return;
+  setPlaced(new Map(message.panels.map((p) => [pathKey(p.path), p])));
 }

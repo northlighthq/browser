@@ -586,7 +586,21 @@ let a human decide (for example a separate `style:` commit).
   input and frames by up to seconds. Keep overlays few; draw shapes as one image in a
   label button (`corners.rs`). Do not keep views such as that button in `Shell`: a
   reference dropped after CEF shut down destroys the view then, and Chromium's
-  accessibility code aborts (`AXPlatform::GetInstance`).
+  accessibility code aborts (`AXPlatform::GetInstance`). The menu surface is one more
+  overlay, a browser view that is never removed: between menus it waits outside the
+  window (`parked`), where it costs no measurable pointer latency and keeps drawing, so
+  it never shows a stale frame when it moves back in. A hidden view's document is
+  hidden and draws nothing until it is shown again.
+- **Snapshots of a page (`Page.captureScreenshot`):** never pass `clip`; Chromium
+  applies it by resizing the page's view and emulating the clipped viewport, which the
+  page can notice and which redraws it on screen for a frame. Take the whole view (it
+  comes at the device scale factor, independent of page zoom and scroll) and crop.
+  Chromium finishes a snapshot with the window's next frame; on Wayland an idle window
+  draws none for 170-200 ms, so `PokeTask` repaints a panel while snapshots are pending.
+- **Clicks move the focus into an overlay's browser view** even with `can_activate`
+  0, `set_focusable(0)` or a focus handler that refuses it (`on_set_focus` is not
+  called for clicks). A text field whose suggestions or menu are on the surface sees a
+  blur; the UI page holds its state until it knows where the focus went.
 - **A second interface region costs a renderer unless it is a popup:** every
   top-level browser view gets its own renderer process. The top bar is instead a blank
   `window.open` popup of the UI page, placed in the layout through

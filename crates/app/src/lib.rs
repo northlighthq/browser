@@ -33,6 +33,7 @@ mod shell;
 mod shield;
 mod spaces;
 mod suggest;
+mod surface;
 mod tabs;
 mod tuning;
 mod workers;

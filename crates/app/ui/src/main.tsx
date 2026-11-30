@@ -1,4 +1,5 @@
-import { createEffect, createRoot, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createRoot, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
+import { Portal } from "solid-js/web";
 import { reconcile } from "solid-js/store";
 import { render } from "solid-js/web";
 import { addressKind, formatBytes, shownAddress } from "./address";
@@ -27,15 +28,15 @@ import {
   SidebarIcon,
   SunIcon,
 } from "./icons";
-import { copyText, MenuLayer, onContextMenu, onPerform, perform } from "./menu";
+import { copyText, fieldMenuOpen, MenuLayer, menuOpen, onContextMenu, onPerform, perform, placeMenu } from "./menu";
 import { SettingsView, performSetting } from "./settings";
 import "./shortcuts";
 import { deleteWorkspace, renameWorkspace, SpacesList, Switcher } from "./spaces";
 import { closeTab, setUi, ui } from "./store";
 import "./styles.css";
 import { captureRows, NewTabRow, PinnedGrid, renameGroup, rowsMoving, shownTabs, TabRows } from "./tablist";
-import { mountSurface } from "./surface";
-import { mountTopBar, TOP_BAR_HEIGHT, topBarShown } from "./topbar";
+import { current, endSurface, mountSurface, onSurface, surfaceDoc, visible } from "./surface";
+import { mountTopBar, topBarShown } from "./topbar";
 import { ClockWidget, MediaWidget, SessionWidget } from "./widgets";
 
 declare global {
@@ -60,6 +61,9 @@ subscribe((message) => {
     setUi(reconcile(message, { key: "id" }));
     // Solid updates the DOM synchronously; measure the new layout and animate from the old.
     glide();
+  } else if (message.type === "surface") {
+    placeMenu(message);
+    void onSurface(message);
   } else if (message.type === "perform") {
     perform(message.action, message.target, message.value);
   } else if (message.type === "copy") {
@@ -134,8 +138,19 @@ function Download(props: { item: DownloadEntry }) {
   );
 }
 
-function Omnibox() {
+/** How long the address field may lose the focus to the suggestions on the surface
+ * before it counts as lost, in ms: a click there moves the focus to the surface. */
+const BLUR_GRACE_MS = 60;
+
+/**
+ * The address field and its suggestions. In the top bar (`bar`) the suggestions are
+ * drawn on the surface over the page, below the field, and the page never moves.
+ */
+function Omnibox(props: { bar?: boolean }) {
   let address!: HTMLInputElement;
+  let wrap!: HTMLDivElement;
+  // The focus went to the surface (a click on a suggestion); the field's state stays.
+  let away = false;
   // True while the user types: pushed state must not overwrite their input.
   const [editing, setEditing] = createSignal(false);
   const [focused, setFocused] = createSignal(false);
@@ -151,6 +166,14 @@ function Omnibox() {
     if (s.tab !== null) send({ cmd: "activate", id: s.tab, focus: true });
     else send({ cmd: "navigate", input: s.url });
     setEditing(false);
+    if (away) setFocused(false);
+    away = false;
+    clearSuggestions();
+  };
+  const blurred = () => {
+    away = false;
+    setEditing(false);
+    setFocused(false);
     clearSuggestions();
   };
 
@@ -165,6 +188,43 @@ function Omnibox() {
     address.focus();
   });
 
+  const List = (props: { listRef?: (el: HTMLUListElement) => void }) => (
+        <ul ref={props.listRef} class="suggestions" role="listbox" aria-label="Suggestions">
+          <For each={suggestions()}>
+            {(s, i) => (
+              <li
+                class="suggestion"
+                classList={{ selected: i() === selected(), search: s.kind === "search" }}
+                role="option"
+                aria-selected={i() === selected()}
+                // Keep focus in the address bar until the choice is made.
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  choose(s);
+                }}
+                onMouseEnter={() => setSelected(i())}
+              >
+                <Show
+                  when={s.kind === "search"}
+                  fallback={
+                    <>
+                      <span class="suggestion-title">{s.title || shownAddress(s.url, false)}</span>
+                      <span class="suggestion-url">{s.tab !== null ? "Switch to tab" : shownAddress(s.url, true).replace(/^https?:\/\//, "")}</span>
+                    </>
+                  }
+                >
+                  <span class="suggestion-title suggestion-query">
+                    <SearchIcon />
+                    {s.title}
+                  </span>
+                  <span class="suggestion-url">Search on {shownAddress(s.url, false)}</span>
+                </Show>
+              </li>
+            )}
+          </For>
+        </ul>
+  );
+
   // The browser has just pasted into the field (its menu's "Paste and go").
   onPerform("address.paste_and_go", () => {
     send({ cmd: "navigate", input: address.value });
@@ -173,7 +233,7 @@ function Omnibox() {
   });
 
   return (
-    <div class="omnibox-wrap">
+    <div ref={wrap} class="omnibox-wrap">
       <label class="omnibox" classList={{ loading: ui.loading, suggesting: suggestions().length > 0 }}>
         <Switch>
           <Match when={addressKind(ui.url, focused()) === "search"}>
@@ -196,6 +256,11 @@ function Omnibox() {
           aria-autocomplete="list"
           aria-expanded={suggestions().length > 0}
           onFocus={() => {
+            // Back from the suggestions or a menu on the surface: as it was left.
+            if (away || fieldMenuOpen()) {
+              away = false;
+              return;
+            }
             setFocused(true);
             address.value = shownAddress(ui.url, true);
             address.select();
@@ -206,9 +271,17 @@ function Omnibox() {
             send({ cmd: "suggest", input: address.value });
           }}
           onBlur={() => {
-            setEditing(false);
-            setFocused(false);
-            clearSuggestions();
+            // The focus going to the surface (a click on a suggestion, or on the field's
+            // menu) keeps the field as it is until it is clear where the focus went.
+            const doc = surfaceDoc();
+            if (doc && (fieldMenuOpen() || (props.bar && suggestions().length > 0))) {
+              away = true;
+              setTimeout(() => {
+                if (away && !doc.hasFocus() && !fieldMenuOpen()) blurred();
+              }, BLUR_GRACE_MS);
+              return;
+            }
+            blurred();
           }}
           onKeyDown={(e) => {
             const list = suggestions();
@@ -268,42 +341,72 @@ function Omnibox() {
         </Show>
       </label>
       <Show when={suggestions().length > 0}>
-        <ul class="suggestions" role="listbox" aria-label="Suggestions">
-          <For each={suggestions()}>
-            {(s, i) => (
-              <li
-                class="suggestion"
-                classList={{ selected: i() === selected(), search: s.kind === "search" }}
-                role="option"
-                aria-selected={i() === selected()}
-                // Keep focus in the address bar until the choice is made.
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  choose(s);
-                }}
-                onMouseEnter={() => setSelected(i())}
-              >
-                <Show
-                  when={s.kind === "search"}
-                  fallback={
-                    <>
-                      <span class="suggestion-title">{s.title || shownAddress(s.url, false)}</span>
-                      <span class="suggestion-url">{s.tab !== null ? "Switch to tab" : shownAddress(s.url, true).replace(/^https?:\/\//, "")}</span>
-                    </>
-                  }
-                >
-                  <span class="suggestion-title suggestion-query">
-                    <SearchIcon />
-                    {s.title}
-                  </span>
-                  <span class="suggestion-url">Search on {shownAddress(s.url, false)}</span>
-                </Show>
-              </li>
-            )}
-          </For>
-        </ul>
+        <Show when={props.bar} fallback={<List />}>
+          <Dropdown wrap={wrap} items={suggestions} list={(ref) => <List listRef={ref} />} />
+        </Show>
       </Show>
     </div>
+  );
+}
+
+/**
+ * The top bar's suggestions, drawn on the surface over the page, below the address
+ * field. The browser sizes the surface to the list as it grows and shrinks; the page
+ * below never moves.
+ */
+function Dropdown(props: {
+  wrap: HTMLElement;
+  items: () => UiSuggestion[];
+  list: (ref: (el: HTMLUListElement) => void) => JSX.Element;
+}) {
+  let list: HTMLUListElement | undefined;
+  let observer: ResizeObserver | undefined;
+  const place = () => {
+    if (!list) return;
+    const field = props.wrap.getBoundingClientRect();
+    send({
+      cmd: "place_dropdown",
+      area: [Math.round(field.left), Math.round(field.bottom + 4), Math.round(field.width), Math.ceil(list.getBoundingClientRect().height)],
+    });
+  };
+  const mount = () => surfaceDoc()?.getElementById("dropdown-layer") ?? undefined;
+  // A menu on the surface made the suggestions wait; they come back when it closes.
+  createEffect(on(menuOpen, (open) => open || place(), { defer: true }));
+  // Placed again when the list changes. The resize observer below also follows changes
+  // of its own, but it reports only while the surface draws, which it may not do while
+  // put away outside the window (X11).
+  createEffect(on(props.items, () => queueMicrotask(place)));
+  createEffect(() => {
+    const use = current();
+    if (!list || !use?.dropdown) return;
+    const at = use.panels[0];
+    if (!at) return;
+    list.style.setProperty("--menu-x", `${at.x}px`);
+    list.style.setProperty("--menu-y", `${at.y}px`);
+  });
+  onCleanup(() => {
+    observer?.disconnect();
+    send({ cmd: "place_dropdown", area: null });
+    const use = current();
+    if (use?.dropdown) endSurface(use.token, false);
+  });
+  return (
+    <Show when={mount()}>
+      {(layer) => (
+        <Portal mount={layer()}>
+          {props.list((el) => {
+            list = el;
+            el.style.setProperty("--dropdown-width", `${Math.round(props.wrap.getBoundingClientRect().width)}px`);
+            // Created from the surface's own window: Chromium delivers resize
+            // observations in the observing realm's frames, and this page may not draw
+            // while the surface does.
+            const Observer = (el.ownerDocument.defaultView as (Window & typeof globalThis) | null)?.ResizeObserver ?? ResizeObserver;
+            observer = new Observer(place);
+            observer.observe(el);
+          })}
+        </Portal>
+      )}
+    </Show>
   );
 }
 
@@ -438,6 +541,21 @@ function Nav() {
   );
 }
 
+/** What the surface over the window shows: the open menu, or the top bar's suggestions. */
+function Surface(props: { doc: Document }) {
+  createEffect(() => props.doc.body.classList.toggle("light", ui.light));
+  // Animations start when the surface is shown, not while it is drawn out of sight.
+  createEffect(() => props.doc.body.classList.toggle("shown", visible()));
+  // The suggestions show only while the surface is theirs (a menu can take it).
+  createEffect(() => props.doc.body.classList.toggle("dropdown", current()?.dropdown === true));
+  return (
+    <>
+      <MenuLayer doc={props.doc} />
+      <div class="dropdown-layer" id="dropdown-layer" />
+    </>
+  );
+}
+
 /**
  * The top bar's contents. The browser hides the bar while the settings are open, so
  * they mount when it shows and enter with their animation then.
@@ -453,37 +571,10 @@ function TopBar(props: { doc: Document }) {
 }
 
 function TopBarRow() {
-  let row!: HTMLDivElement;
-  // The bar cannot draw over the page, so it grows to show the suggestions, and keeps
-  // its largest height while the address bar has the focus: the page then moves once
-  // per search, not on every keystroke.
-  let requested = TOP_BAR_HEIGHT;
-  let focused = false;
-  const fit = () => {
-    const natural = Math.max(TOP_BAR_HEIGHT, Math.ceil(row.getBoundingClientRect().height));
-    const height = focused ? Math.max(requested, natural) : natural;
-    if (height === requested) return;
-    requested = height;
-    send({ cmd: "set_top_bar_height", height });
-  };
-  const resize = new ResizeObserver(fit);
-  onMount(() => resize.observe(row));
-  onCleanup(() => {
-    resize.disconnect();
-    if (requested !== TOP_BAR_HEIGHT) send({ cmd: "set_top_bar_height", height: TOP_BAR_HEIGHT });
-  });
   return (
-    <div
-      ref={row}
-      class="topbar-row"
-      onFocusIn={() => (focused = true)}
-      onFocusOut={() => {
-        focused = false;
-        queueMicrotask(fit);
-      }}
-    >
+    <div class="topbar-row">
       <Nav />
-      <Omnibox />
+      <Omnibox bar />
     </div>
   );
 }
@@ -572,11 +663,13 @@ function Sidebar() {
   };
   document.addEventListener("pointerdown", onPointerDown);
   document.addEventListener("keydown", onKeyDown);
-  window.addEventListener("blur", hideAll);
+  // The focus moving into a menu opened from a sheet does not close the sheet.
+  const onBlur = () => menuOpen() || hideAll();
+  window.addEventListener("blur", onBlur);
   onCleanup(() => {
     document.removeEventListener("pointerdown", onPointerDown);
     document.removeEventListener("keydown", onKeyDown);
-    window.removeEventListener("blur", hideAll);
+    window.removeEventListener("blur", onBlur);
   });
 
   return (
@@ -755,11 +848,10 @@ render(
       <Show when={ui.settingsOpen} fallback={<Sidebar />}>
         <SettingsView />
       </Show>
-      <MenuLayer />
     </>
   ),
   document.body,
 );
 
 mountTopBar((doc) => <TopBar doc={doc} />);
-mountSurface(() => null);
+mountSurface((doc) => <Surface doc={doc} />);

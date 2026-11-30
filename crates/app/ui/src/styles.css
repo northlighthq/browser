@@ -933,8 +933,8 @@ body.light .shield:hover {
 }
 
 /* The top bar: a document of its own above the page (see topbar.tsx), edge to edge
-   with the page below it. Its height is TOP_BAR_HEIGHT; it grows only to show
-   suggestions. */
+   with the page below it. Its height is TOP_BAR_HEIGHT; its suggestions are drawn on
+   the surface over the page. */
 
 body.topbar {
   display: block;
@@ -970,9 +970,64 @@ body.right .topbar-row {
   min-width: 0;
 }
 
-/* Nothing lies under the list but the bar itself: no drop shadow to cut off. */
-.topbar-row .suggestions {
-  box-shadow: inset 0 0 0 1px var(--hairline);
+/* The surface over the window (surface.tsx): a document of its own that the browser
+   moves onto the window while a menu or the top bar's suggestions are shown. The
+   canvas holds snapshots of what it covers; what it shows is drawn over them. */
+
+body.surface {
+  display: block;
+  padding: 0;
+}
+
+.surface-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+}
+
+/* Every panel of a menu, drawn out of sight to be measured (menu.tsx). */
+.menu-measure {
+  position: fixed;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.menu-measure .menu {
+  max-height: none;
+  animation: none;
+}
+
+/* Animations start when the surface is shown, not while it is drawn out of sight. */
+body.surface:not(.shown) .menu,
+body.surface:not(.shown) .suggestions {
+  animation: none;
+}
+
+/* Measured, but not shown, while the surface is not theirs. */
+body.surface:not(.dropdown) .dropdown-layer {
+  visibility: hidden;
+}
+
+body.surface .dropdown-layer .suggestions {
+  position: fixed;
+  top: var(--menu-y, 0);
+  right: auto;
+  left: var(--menu-x, 0);
+  width: var(--dropdown-width, 320px);
+  /* The same shadow as the menus: the surface's snapshot edge is sized for it. */
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 14px 36px rgba(0, 0, 0, 0.42);
+}
+
+body.surface.light .dropdown-layer .suggestions {
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 14px 36px rgba(0, 0, 0, 0.16);
 }
 
 /* Compact mode: icons only */
