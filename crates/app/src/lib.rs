@@ -111,34 +111,37 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     // Subprocesses never use the data directory; they get an empty path.
     let data_dir = paths.as_ref().map(|p| p.root.clone()).unwrap_or_default();
     // Read before CEF starts, so no CEF thread waits on the disk.
-    let (settings, loaded) = match paths
+    let mut settings = match paths
         .as_ref()
         .map(|p| settings::load(&settings::path(&p.root)))
     {
         Some(Err(e)) => {
             eprintln!("warning: {e}; using the default interface settings");
-            (settings::Settings::default(), false)
+            settings::Settings::default()
         }
         Some(Ok(s)) => {
             let (s, warnings) = s.sanitized();
             for w in warnings {
                 eprintln!("warning: {w}");
             }
-            (s, true)
+            s
         }
-        None => (settings::Settings::default(), false),
+        None => settings::Settings::default(),
     };
-    // Data of deleted containers goes before CEF starts, while no request context can
-    // use it; only with the container list read, or every container would look deleted.
+    // Data of containers the user deleted goes before CEF starts, while no request
+    // context can use it. Unreadable settings define and delete nothing (the defaults
+    // have no containers), so then every container's data is kept.
     let reserved_containers = match &paths {
         Some(p) => {
             let defined: Vec<_> = settings.containers.iter().map(|c| c.id).collect();
-            let (reserved, warnings) =
-                session::remove_leftovers(&p.root, loaded.then_some(defined.as_slice()));
-            for w in warnings {
+            let cleanup =
+                session::remove_leftovers(&p.root, &defined, &settings.deleted_containers);
+            for w in &cleanup.warnings {
                 eprintln!("warning: {w}");
             }
-            reserved
+            // Deletions carried out leave the list at the next save of the settings.
+            settings.deleted_containers = cleanup.pending;
+            cleanup.reserved
         }
         None => Vec::new(),
     };

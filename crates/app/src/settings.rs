@@ -7,7 +7,7 @@
 
 use crate::keymap::{Gestures, Keymap};
 use crate::search::{self, CustomEngine, CustomRef, EngineId};
-use crate::session::{Container, Containers};
+use crate::session::{Container, ContainerId, Containers, MAX_DELETED_CONTAINERS};
 use crate::shield::lists::FilterList;
 use crate::spaces::SavedWorkspace;
 use serde::de::DeserializeOwned;
@@ -56,6 +56,9 @@ pub struct Settings {
     /// Names, colours and keyring ids of the containers, but nothing of what they hold
     /// (see `session::Container`).
     pub containers: Vec<Container>,
+    /// Containers the user deleted whose data directories are still to be removed at
+    /// the next start (`session::remove_leftovers`). Only these are ever removed.
+    pub deleted_containers: Vec<ContainerId>,
     /// Where the address bar and the navigation buttons sit.
     pub address_bar: AddressBar,
     /// Which side of the window the sidebar is on.
@@ -103,6 +106,7 @@ impl Default for Settings {
             memory_budget_mb: None,
             workspaces: Vec::new(),
             containers: Vec::new(),
+            deleted_containers: Vec::new(),
             address_bar: AddressBar::default(),
             sidebar_side: SidebarSide::default(),
             rejected: Vec::new(),
@@ -153,6 +157,24 @@ impl Settings {
             }
         }
         self.containers = containers.saved();
+        let mut deleted: Vec<ContainerId> = Vec::new();
+        for id in std::mem::take(&mut self.deleted_containers) {
+            if id == 0 || deleted.contains(&id) {
+                continue;
+            }
+            if self.containers.iter().any(|c| c.id == id) {
+                warnings.push(format!(
+                    "container {id} is both defined and deleted; it is kept"
+                ));
+            } else if deleted.len() >= MAX_DELETED_CONTAINERS {
+                warnings.push(format!(
+                    "more than {MAX_DELETED_CONTAINERS} deleted containers; the data of container {id} is kept"
+                ));
+            } else {
+                deleted.push(id);
+            }
+        }
+        self.deleted_containers = deleted;
         let mut engines: Vec<CustomEngine> = Vec::new();
         for engine in std::mem::take(&mut self.custom_engines) {
             let problem = if engines.len() >= search::MAX_CUSTOM_ENGINES {
@@ -335,6 +357,33 @@ mod tests {
     }
 
     #[test]
+    fn deleted_containers_never_include_a_defined_one() {
+        let (clean, warnings) = parse(
+            r#"{"containers":[{"id":1,"name":"Work","color":"blue"}],
+                "deleted_containers":[3,1,3,0,4]}"#,
+        )
+        .unwrap()
+        .sanitized();
+        assert_eq!(
+            clean.deleted_containers,
+            [3, 4],
+            "defined, repeated and 0 dropped"
+        );
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("container 1"), "{warnings:?}");
+        assert!(parse(r#"{"deleted_containers":["3"]}"#).is_err());
+        assert!(parse(r#"{"deleted_containers":[-3]}"#).is_err());
+        let many: Vec<u32> = (1..=MAX_DELETED_CONTAINERS as u32 + 2).collect();
+        let (clean, warnings) = Settings {
+            deleted_containers: many,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(clean.deleted_containers.len(), MAX_DELETED_CONTAINERS);
+        assert_eq!(warnings.len(), 2, "the rest keep their data");
+    }
+
+    #[test]
     fn workspaces_lose_bindings_to_missing_or_protected_containers() {
         let hostile = parse(
             r#"{"containers":[
@@ -467,6 +516,7 @@ mod tests {
                 color: crate::spaces::Color::Blue,
                 keyring: None,
             }],
+            deleted_containers: vec![5],
             search: EngineId::Custom(CustomRef { custom: 9 }),
             custom_engines: vec![CustomEngine {
                 id: 9,

@@ -328,68 +328,111 @@ impl Containers {
     }
 }
 
-/// What to do with an entry of the containers directory at startup, given the ids of
-/// the containers defined. `Some(id)`: the directory of a container that no longer
-/// exists, to be removed. `None`: in use, or not a name the browser gives (left alone).
-pub fn leftover(name: &str, defined: &[ContainerId]) -> Option<ContainerId> {
-    let id: ContainerId = name.parse().ok()?;
-    // Only the canonical spelling: "07" or "+7" were not made by the browser.
-    (id > 0 && id.to_string() == name && !defined.contains(&id)).then_some(id)
+/// Most deleted containers whose data is still waiting to be removed that
+/// `settings.json` keeps; more are dropped from the list, and their directories are
+/// then left in place like any directory no container defines.
+pub const MAX_DELETED_CONTAINERS: usize = 256;
+
+/// What an entry of the containers directory is, at startup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Leftover {
+    /// The directory of a defined container. A definition always wins, also over a
+    /// deletion recorded for the same id.
+    InUse,
+    /// The directory of a container the user deleted: it is removed.
+    Deleted(ContainerId),
+    /// A container directory nothing defines or deleted, for example because
+    /// `settings.json` could not be read or lost its containers: it is kept, with its
+    /// id reserved, since only an explicit deletion may remove a container's data.
+    Unknown(ContainerId),
+    /// Not a name the browser gives (left alone).
+    Foreign,
 }
 
-/// Removes the directories of containers that were deleted, in the browser process
-/// before CEF starts, when no request context can be using them. Directories and links
-/// named like a container id that is not defined are removed (links themselves, never
-/// their targets); anything else is left with a warning. With `defined` unknown (the
-/// settings could not be read) nothing is removed. Returns the ids of container
-/// directories left in place without a definition, which new containers must not reuse
-/// since those directories still hold cookies, and the warnings to print.
-pub fn remove_leftovers(
-    root: &Path,
-    defined: Option<&[ContainerId]>,
-) -> (Vec<ContainerId>, Vec<String>) {
+/// Classifies an entry of the containers directory by its name, given the ids of the
+/// containers defined and of those the user deleted (see [`Leftover`]).
+pub fn leftover(name: &str, defined: &[ContainerId], deleted: &[ContainerId]) -> Leftover {
+    let Ok(id) = name.parse::<ContainerId>() else {
+        return Leftover::Foreign;
+    };
+    // Only the canonical spelling: "07" or "+7" were not made by the browser.
+    if id == 0 || id.to_string() != name {
+        Leftover::Foreign
+    } else if defined.contains(&id) {
+        Leftover::InUse
+    } else if deleted.contains(&id) {
+        Leftover::Deleted(id)
+    } else {
+        Leftover::Unknown(id)
+    }
+}
+
+/// What [`remove_leftovers`] did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Cleanup {
+    /// Ids new containers must not take: directories kept without a definition (they
+    /// still hold cookies) and deletions whose data could not be removed yet.
+    pub reserved: Vec<ContainerId>,
+    /// Deletions to keep recording, because their data could not be removed; the others
+    /// are done and drop out of `settings.json` at its next save.
+    pub pending: Vec<ContainerId>,
+    pub warnings: Vec<String>,
+}
+
+/// Removes the data of containers the user deleted (`deleted`, as recorded in
+/// `settings.json`), in the browser process before CEF starts, when no request context
+/// can be using it. Only an explicit deletion removes anything: a directory no
+/// container defines is kept and its id reserved, so settings that could not be read
+/// (pass no ids then) or that lost their containers never cost a container's data.
+/// Links named like a deleted container are removed themselves, never their targets.
+pub fn remove_leftovers(root: &Path, defined: &[ContainerId], deleted: &[ContainerId]) -> Cleanup {
     let dir = root.join(CONTAINERS_DIR);
-    let mut reserved = Vec::new();
-    let mut warnings = Vec::new();
+    let mut cleanup = Cleanup::default();
     let entries = match std::fs::read_dir(&dir) {
         Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (reserved, warnings),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return cleanup,
         Err(e) => {
-            warnings.push(format!(
+            cleanup.warnings.push(format!(
                 "cannot list {}: {e}; data of deleted containers is not removed",
                 dir.display()
             ));
-            return (reserved, warnings);
+            cleanup.pending = deleted.to_vec();
+            cleanup.reserved = deleted.to_vec();
+            return cleanup;
         }
     };
     for entry in entries {
         let entry = match entry {
             Ok(entry) => entry,
             Err(e) => {
-                warnings.push(format!("cannot list {}: {e}", dir.display()));
+                cleanup
+                    .warnings
+                    .push(format!("cannot list {}: {e}", dir.display()));
                 continue;
             }
         };
         let path = entry.path();
         let name = entry.file_name();
         let name = name.to_str().unwrap_or_default();
-        let Some(id) = leftover(name, defined.unwrap_or_default()) else {
-            if !defined
-                .unwrap_or_default()
-                .iter()
-                .any(|id| id.to_string() == name)
-            {
-                warnings.push(format!(
+        let id = match leftover(name, defined, deleted) {
+            Leftover::InUse => continue,
+            Leftover::Foreign => {
+                cleanup.warnings.push(format!(
                     "leaving {}: not a container directory",
                     path.display()
                 ));
+                continue;
             }
-            continue;
+            Leftover::Unknown(id) => {
+                cleanup.warnings.push(format!(
+                    "keeping {}: no container is defined for it and it was not deleted",
+                    path.display()
+                ));
+                cleanup.reserved.push(id);
+                continue;
+            }
+            Leftover::Deleted(id) => id,
         };
-        if defined.is_none() {
-            reserved.push(id);
-            continue;
-        }
         // `symlink_metadata` and `remove_dir_all` never follow a link at `path`.
         let removed = match std::fs::symlink_metadata(&path) {
             Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(&path),
@@ -397,14 +440,15 @@ pub fn remove_leftovers(
             Err(e) => Err(e),
         };
         if let Err(e) = removed {
-            warnings.push(format!(
-                "cannot remove {} of a deleted container: {e}",
+            cleanup.warnings.push(format!(
+                "cannot remove {} of a deleted container: {e}; trying again at the next start",
                 path.display()
             ));
-            reserved.push(id);
+            cleanup.reserved.push(id);
+            cleanup.pending.push(id);
         }
     }
-    (reserved, warnings)
+    cleanup
 }
 
 #[cfg(test)]
@@ -618,12 +662,40 @@ mod tests {
     }
 
     #[test]
-    fn only_canonical_ids_of_deleted_containers_are_leftovers() {
-        let defined = [1, 2];
-        assert_eq!(leftover("3", &defined), Some(3));
-        assert_eq!(leftover("2", &defined), None, "in use");
-        for name in ["0", "03", "+3", "-3", "3 ", "..", "a", "", "99999999999"] {
-            assert_eq!(leftover(name, &defined), None, "{name:?}");
+    fn only_explicitly_deleted_containers_lose_their_data() {
+        let (defined, deleted) = ([1, 2], [3, 2]);
+        assert_eq!(leftover("1", &defined, &deleted), Leftover::InUse);
+        assert_eq!(
+            leftover("2", &defined, &deleted),
+            Leftover::InUse,
+            "a definition wins over a deletion"
+        );
+        assert_eq!(leftover("3", &defined, &deleted), Leftover::Deleted(3));
+        assert_eq!(
+            leftover("4", &defined, &deleted),
+            Leftover::Unknown(4),
+            "neither defined nor deleted: kept"
+        );
+        // Settings that could not be read define and delete nothing: everything is kept.
+        assert_eq!(leftover("3", &[], &[]), Leftover::Unknown(3));
+        for name in [
+            "0",
+            "03",
+            "+3",
+            "-3",
+            "3 ",
+            "..",
+            "a",
+            "",
+            "99999999999",
+            "3/..",
+            "\u{0663}",
+        ] {
+            assert_eq!(
+                leftover(name, &defined, &[3]),
+                Leftover::Foreign,
+                "{name:?}"
+            );
         }
     }
 
@@ -635,42 +707,51 @@ mod tests {
         let outside = root.join("outside");
         std::fs::create_dir_all(dir.join("1")).unwrap();
         std::fs::create_dir_all(dir.join("5/Cookies")).unwrap();
+        std::fs::create_dir_all(dir.join("8/Cookies")).unwrap();
         std::fs::create_dir_all(dir.join("notes")).unwrap();
         std::fs::create_dir_all(&outside).unwrap();
         std::fs::write(outside.join("keep"), "x").unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink(&outside, dir.join("6")).unwrap();
-        let (reserved, warnings) = remove_leftovers(&root, None);
-        let mut reserved = reserved;
-        reserved.sort_unstable();
-        let expected = if cfg!(unix) {
-            vec![1, 5, 6]
+
+        // Unreadable settings: nothing defined, nothing deleted, nothing removed.
+        let mut cleanup = remove_leftovers(&root, &[], &[]);
+        cleanup.reserved.sort_unstable();
+        let every = if cfg!(unix) {
+            vec![1, 5, 6, 8]
         } else {
-            vec![1, 5]
+            vec![1, 5, 8]
         };
         assert_eq!(
-            reserved, expected,
+            cleanup.reserved, every,
             "every container directory is kept and reserved"
         );
-        assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert!(
-            dir.join("5").exists(),
-            "nothing is removed without the definitions"
+        assert!(cleanup.pending.is_empty());
+        assert!(dir.join("5").exists() && dir.join("1").exists());
+
+        // Deleted 5 and 6 (a link) and 9 (already gone); 8 is neither defined nor deleted.
+        let mut cleanup = remove_leftovers(&root, &[1], &[5, 6, 9]);
+        cleanup.reserved.sort_unstable();
+        assert_eq!(
+            cleanup.reserved,
+            vec![8],
+            "only the unknown directory is reserved"
         );
-        let (reserved, warnings) = remove_leftovers(&root, Some(&[1]));
-        assert!(reserved.is_empty());
+        assert!(cleanup.pending.is_empty(), "all deletions are done");
         assert!(dir.join("1").exists(), "defined");
         assert!(!dir.join("5").exists(), "deleted container");
+        assert!(dir.join("8").exists(), "kept without an explicit deletion");
         assert!(dir.join("notes").exists(), "not ours");
         assert!(outside.join("keep").exists(), "link target");
         assert!(
             std::fs::symlink_metadata(dir.join("6")).is_err(),
             "link itself"
         );
-        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        // A warning for "notes" and one for 8.
+        assert_eq!(cleanup.warnings.len(), 2, "{:?}", cleanup.warnings);
         assert_eq!(
-            remove_leftovers(&root.join("none"), Some(&[])),
-            (vec![], vec![])
+            remove_leftovers(&root.join("none"), &[], &[3]),
+            Cleanup::default()
         );
         std::fs::remove_dir_all(&root).unwrap();
     }

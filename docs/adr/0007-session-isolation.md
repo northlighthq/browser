@@ -118,17 +118,22 @@ offered.
 - Its cookies, storage and cache live in `<root>/containers/<id>/`, the context's
   `cache_path`, inside `root_cache_path` as CEF requires. The directory name is built
   only from the numeric id, never from user text.
-- Ids are never reused within a profile: a deleted container's directory still holds its
-  cookies, and a new container with the same id would inherit them. Deleting a container
-  closes its tabs and forgets it; its directory is removed at the next start, in the
-  browser process before CEF initializes, when no context can be using it. Directories
-  of unknown ids that cannot be removed keep their ids reserved. When `settings.json`
-  cannot be read, nothing is removed at that start (every container would look
-  deleted) and every container directory's id is reserved. The browser then runs on
-  default settings (ADR 0003), and the next save writes them without the containers,
-  so the start after that removes every container's data. Keeping an unreadable file
-  instead of overwriting it is a change to ADR 0003's behaviour and is left open. Entries that are not canonical numeric names
-  are left alone with a warning; symbolic links are removed, never followed.
+- Ids are not reused while a container's data may exist: a new container with the id
+  of a deleted one would inherit its cookies. Deleting a container closes its tabs,
+  forgets it and records its id in `deleted_containers` in `settings.json`, in the same
+  save. At the next start, in the browser process before CEF initializes, when no
+  context can be using them, the directories of recorded ids are removed and the ids
+  leave the list; an id whose directory cannot be removed stays recorded and reserved
+  and is tried again. Only a recorded deletion removes data (`session::leftover`, a pure
+  function): a directory that no container defines and no deletion records is kept,
+  with a warning, and its id reserved, and a definition wins over a deletion of the
+  same id. So when `settings.json` cannot be read, the browser runs on default
+  settings (ADR 0003), and the next save writes them without the containers, every
+  container's data stays on disk, out of reach of the interface until the file is
+  restored. Keeping an unreadable file instead of overwriting it is a change to ADR
+  0003's behaviour and is left open. Entries that are not canonical numeric names are
+  left alone with a warning; symbolic links are removed, never followed. At most 256
+  pending deletions are recorded; beyond that a container's data is kept.
 - A workspace can be bound to a container (`container` in the workspace's saved entry):
   new tabs from the user in that workspace open in it. A binding to an unknown or
   protected container is dropped on load with a warning, and binding to a protected

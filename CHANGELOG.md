@@ -121,8 +121,9 @@ All notable changes to this project are documented in this file. The format is b
   the new-tab row's right-click menu, shows the container's colour as a dot on its
   favicon, and its links and popups stay in it. A workspace can open all its new tabs
   in a container (workspace sheet, icon and colour). Deleting a container closes its
-  tabs; its data is removed the next time the browser starts. A container protected by
-  a passphrase cannot be opened yet: the browser says so instead of opening it
+  tabs; its data is removed the next time the browser starts, and never for any other
+  reason, also not when `settings.json` cannot be read. A container protected by a
+  passphrase cannot be opened yet: the browser says so instead of opening it
   unprotected.
 - Reopening a closed tab puts it back in the container it was in.
 - Layout settings (Settings, Appearance): the address bar and the navigation buttons

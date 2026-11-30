@@ -250,6 +250,9 @@ struct Shell {
     last_private: PrivateId,
     /// The profile's containers (see `session::Containers`).
     containers: Containers,
+    /// Containers deleted whose data directories are removed at the next start; kept in
+    /// `settings.json` until then (see `session::remove_leftovers`).
+    deleted_containers: Vec<ContainerId>,
     /// Root of the profile, where containers keep their data.
     data_dir: std::path::PathBuf,
     /// A message for the user that the UI shows until it is dismissed.
@@ -749,6 +752,7 @@ pub fn open(
             eprintln!("warning: {w}");
         }
         s.containers = containers;
+        s.deleted_containers = prefs.deleted_containers.clone();
         s.data_dir = data_dir.to_path_buf();
         s.settings_file = Some(settings::path(data_dir));
         // Validated by `Settings::sanitized`, which reported what it dropped.
@@ -1565,6 +1569,11 @@ fn delete_container(id: ContainerId) -> Result<(), String> {
     let session = Session::Container { id };
     let removed = with_shell(|s| {
         s.containers.remove(id)?;
+        // Recorded before the settings are saved, so the data goes at the next start
+        // and only because the user deleted the container.
+        if !s.deleted_containers.contains(&id) {
+            s.deleted_containers.push(id);
+        }
         s.spaces.forget_container(id);
         let tabs: Vec<TabId> = s
             .tabs
@@ -4841,6 +4850,7 @@ fn save_settings() {
                 memory_budget_mb: s.memory_budget_mb,
                 workspaces: s.spaces.saved(),
                 containers: s.containers.saved(),
+                deleted_containers: s.deleted_containers.clone(),
                 address_bar: s.address_bar,
                 sidebar_side: s.sidebar_side,
                 rejected: Vec::new(),

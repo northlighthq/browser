@@ -214,13 +214,19 @@ try {
 
 // ---------------------------------------------------------------- browser
 const profile = mkdtempSync(join(tmpdir(), "browser-e2e-"));
-// A protected container, which must stay locked, and the data of a deleted container
-// (id 99), which the browser must remove at start; "notes" is not the browser's.
+// A protected container, which must stay locked; the data of a deleted container (id 99),
+// which the browser must remove at start; the data of container 42, which nothing
+// defines or deleted (as after settings that could not be read), which must stay; and
+// "notes", which is not the browser's.
 const lockedKeyring = "0123456789abcdef0123456789abcdef";
-writeFileSync(join(profile, "settings.json"),
-  JSON.stringify({ containers: [{ id: 7, name: "Bank", color: "green", keyring: lockedKeyring }] }));
+writeFileSync(join(profile, "settings.json"), JSON.stringify({
+  containers: [{ id: 7, name: "Bank", color: "green", keyring: lockedKeyring }],
+  deleted_containers: [99],
+}));
 mkdirSync(join(profile, "containers", "99"), { recursive: true });
 writeFileSync(join(profile, "containers", "99", "Cookies"), "cookies of a deleted container");
+mkdirSync(join(profile, "containers", "42"), { recursive: true });
+writeFileSync(join(profile, "containers", "42", "Cookies"), "cookies of an undefined container");
 mkdirSync(join(profile, "containers", "notes"));
 // The default lists, stored and fresh: the browser compiles them and downloads nothing.
 mkdirSync(join(profile, "filter-lists"));
@@ -1737,8 +1743,9 @@ try {
     await waitFor("container deleted", async () => !(await uiState()).containers.some((c) => c.id === box.id));
   });
 
-  await check("data of deleted containers is removed at start, other files are left", async () => {
+  await check("data of deleted containers is removed at start, other data is left", async () => {
     if (existsSync(join(profile, "containers", "99"))) throw new Error("containers/99 is still there");
+    if (!existsSync(join(profile, "containers", "42", "Cookies"))) throw new Error("containers/42 was removed without a deletion");
     if (!existsSync(join(profile, "containers", "notes"))) throw new Error("containers/notes was removed");
     const bank = (await uiState()).containers.find((c) => c.id === 7);
     if (bank?.keyring !== lockedKeyring) throw new Error(`protected container ${JSON.stringify(bank)}`);
@@ -1824,7 +1831,12 @@ try {
       const s = await uiState();
       return !s.containers.some((c) => c.id === work.id) && !s.tabs.some((t) => t.session.kind === "container" && t.session.id === work.id);
     });
-    await waitFor("forgotten on disk", () => !JSON.parse(readFileSync(join(profile, "settings.json"), "utf8")).containers.some((c) => c.id === work.id));
+    // Forgotten, and recorded as deleted: its data goes at the next start.
+    await waitFor("forgotten on disk", () => {
+      const saved = JSON.parse(readFileSync(join(profile, "settings.json"), "utf8"));
+      return !saved.containers.some((c) => c.id === work.id) && saved.deleted_containers.includes(work.id);
+    });
+    if (!existsSync(join(profile, "containers", String(work.id)))) throw new Error("its data went before the next start");
   });
   await check("ad blocking and cosmetic rules apply in private and container tabs", async () => {
     const probe = async (label) => {
