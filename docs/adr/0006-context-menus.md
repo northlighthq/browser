@@ -77,7 +77,10 @@ menu that is still open.
   surface the page draws on.
 - The UI page may copy to the clipboard without a gesture of its own
   (`javascript_access_clipboard`), so native menu entries such as "Copy link address"
-  work; reading the clipboard stays off. Web pages are unaffected.
+  work. It may also read the clipboard (`javascript_dom_paste`), which the sidebar's
+  clipboard gesture needs (`docs/plugins.md`, section 14); Chromium hands the contents
+  over only while the page handles the user's own input. Web pages are unaffected:
+  tabs keep Chromium's defaults and cannot read the clipboard.
 - "Inspect" (developer tools) appears only on throwaway profiles and is checked
   again when chosen.
 - End-to-end tests cover native menus through their state and the choose command,

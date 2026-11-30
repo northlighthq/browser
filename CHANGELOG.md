@@ -280,6 +280,8 @@ All notable changes to this project are documented in this file. The format is b
 - Popups, `target=_blank` links and "Open link in new tab" open in the session of the
   page that opened them, so a page cannot carry a private tab's cookies into the
   default session; a popup whose opener is unknown is refused.
-- The browser's own UI page may read the clipboard, for the sidebar's clipboard
-  gesture; Chromium hands it over only while the page handles the user's input. Web
-  pages still cannot read it. Clipboard text is never logged.
+- The browser's own UI page may write the clipboard without a click of its own, for
+  menu entries such as "Copy link address", and read it for the sidebar's clipboard
+  gesture; Chromium hands the contents over only while the page handles the user's
+  input. Web pages keep Chromium's defaults and still cannot read it. Clipboard text
+  is never logged.
