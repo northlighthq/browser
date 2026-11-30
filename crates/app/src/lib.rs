@@ -10,6 +10,8 @@ mod certificate;
 mod commands;
 mod cookies;
 mod corners;
+mod devtools;
+mod dock;
 mod downloads;
 mod error_page;
 mod events;

@@ -56,11 +56,13 @@ pub enum Action {
     /// Opens the clipboard's text in a new tab if it is an `http` or `https` URL,
     /// otherwise a blank tab (see `omnibox::clipboard_url`).
     OpenTabFromClipboard,
+    /// Opens or closes the active tab's developer tools (throwaway profiles only).
+    ToggleDevTools,
 }
 
 impl Action {
     /// Every action, in the order the settings list them.
-    pub const ALL: [Action; 30] = [
+    pub const ALL: [Action; 31] = [
         Action::NewTab,
         Action::NewPrivateTab,
         Action::CloseTab,
@@ -91,6 +93,7 @@ impl Action {
         Action::ToggleCompact,
         Action::OpenSettings,
         Action::OpenTabFromClipboard,
+        Action::ToggleDevTools,
     ];
 
     /// The command that performs this action, when one command does it alone.
@@ -127,6 +130,7 @@ impl Action {
             Action::SwitchWorkspace9 => workspace(8),
             Action::CloseSplit => Some(Command::CloseSplit),
             Action::OpenSettings => Some(Command::SetSettingsOpen { open: true }),
+            Action::ToggleDevTools => Some(Command::ToggleDevTools),
             Action::ToggleCompact | Action::OpenTabFromClipboard => None,
         }
     }

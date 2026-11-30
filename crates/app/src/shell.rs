@@ -16,6 +16,8 @@ use crate::certificate;
 use crate::commands::{self, Command};
 use crate::cookies::{self, CookieFields, CookieList};
 use crate::corners::{self, Corner};
+use crate::devtools;
+use crate::dock::{self, DockSide};
 use crate::downloads;
 use crate::error_page;
 use crate::events::{Capability, Event, EventKind, Location, Setting};
@@ -77,6 +79,18 @@ const TOP_BAR_NAME: &str = "browser-top-bar";
 /// Window name of the surface the UI page draws menus and dropdowns into over the
 /// window (see `adopt_surface`).
 const SURFACE_NAME: &str = "browser-surface";
+/// Window names the UI page gives the dock's header and splitter (`window.open`); see
+/// `on_before_popup`.
+const DOCK_HEADER_NAME: &str = "browser-dock-header";
+const DOCK_SPLITTER_NAME: &str = "browser-dock-splitter";
+/// Height of the dock's header (its name, tools and buttons), in DIP: the height of
+/// `.dock-header` in `ui/src/styles.css`.
+const DOCK_HEADER_HEIGHT: i32 = 36;
+/// Interval of the dock's motion steps, in ms. Each step is placed by the time elapsed,
+/// so a late step skips ahead instead of slowing the motion down.
+const DOCK_STEP_MS: i64 = 8;
+/// How long the splitter rests before its new position is saved, in ms.
+const DOCK_SAVE_MS: i64 = 400;
 /// Window background behind the page, as ARGB, in the dark and light themes. They match
 /// `--ground` in `ui/src/styles.css`.
 const WINDOW_BACKGROUND: u32 = 0xFF1C_1C1E;
@@ -153,8 +167,12 @@ const LOG_RECEIVER: &str = "browser.log";
 #[derive(Default)]
 struct Shell {
     window: Option<Window>,
-    /// The page column next to the sidebar: the top bar (when shown) above `content`.
+    /// The page column next to the sidebar: the top bar (when shown) above the stage.
     column: Option<Panel>,
+    /// The pages (`content`) and, on throwaway profiles, the dock after them (see
+    /// `create_dock`).
+    stage: Option<Panel>,
+    stage_layout: Option<BoxLayout>,
     content: Option<Panel>,
     content_layout: Option<BoxLayout>,
     /// The top bar: a window the UI page opens and draws into (see `adopt_top_bar`).
@@ -183,6 +201,8 @@ struct Shell {
     /// The divider between split pages while split view is on, and its browser.
     divider: Option<(BrowserView, OverlayController)>,
     divider_browser: Option<Browser>,
+    /// The panel of developer tools beside or below the pages (see `dock`).
+    dock: Dock,
     ui_view: Option<BrowserView>,
     ui_browser: Option<Browser>,
     ui_url: String,
@@ -288,6 +308,72 @@ struct Shell {
 enum Popup {
     TopBar,
     Surface,
+    DockHeader,
+    DockSplitter,
+}
+
+/// The dock (see `dock`): built after the pages in the stage on throwaway profiles,
+/// hidden until DevTools open. It holds the splitter, the header and the DevTools of
+/// one tab.
+#[derive(Default)]
+struct Dock {
+    /// Before the dock: it takes the room the dock does not take yet (or any more)
+    /// while it moves, so the pages keep their size.
+    spacer: Option<Panel>,
+    /// The splitter beside (or above) the column; its layout follows the side.
+    panel: Option<Panel>,
+    panel_layout: Option<BoxLayout>,
+    /// The header above the tools.
+    column: Option<Panel>,
+    column_layout: Option<BoxLayout>,
+    /// The header and the splitter: windows the UI page opens and draws into, like the
+    /// top bar (see `adopt_dock_part`).
+    header: Option<BrowserView>,
+    header_browser: Option<Browser>,
+    header_request: Option<i32>,
+    splitter: Option<BrowserView>,
+    splitter_browser: Option<Browser>,
+    splitter_request: Option<i32>,
+    side: DockSide,
+    /// The share of the room the dock takes on each side, in permille (see `dock`).
+    share_right: u32,
+    share_bottom: u32,
+    /// The pages keep room for the dock: the active tab's DevTools are on screen.
+    open: bool,
+    /// How much of the dock is on screen, from 0 to 1.
+    shown: f64,
+    motion: Option<Motion>,
+    /// The page margins in use, with the room for the dock while it is open.
+    margins: Option<surface::Margins>,
+    /// The dock's length at rest along the stage's axis, without its outer margin
+    /// (see `measure_dock`).
+    rest: Option<i32>,
+    /// Masks for the bottom corners of the tools; the header rounds its own top ones.
+    /// Like the page masks, only their overlay controllers are kept.
+    masks: Vec<(Corner, OverlayController)>,
+    /// Counts drags of the splitter, so that only the last one is saved.
+    saves: u64,
+    /// DevTools of closed tabs, until their browser has closed.
+    closing: Vec<(Option<Browser>, BrowserView)>,
+}
+
+impl Dock {
+    fn share(&self) -> u32 {
+        match self.side {
+            DockSide::Right => self.share_right,
+            DockSide::Bottom => self.share_bottom,
+        }
+    }
+}
+
+/// The dock sliding in or out.
+struct Motion {
+    from: f64,
+    to: f64,
+    started: Instant,
+    duration: Duration,
+    /// The tab whose DevTools close once the dock has slid out.
+    close: Option<TabId>,
 }
 
 /// A remote suggestion request (see `suggest`): debounced, then running.
@@ -417,6 +503,11 @@ struct TabEntry {
     background_since: Option<Instant>,
     /// Cookie jar and storage of the tab, fixed for its life (see `session`).
     session: Session,
+    /// DevTools for this tab, shown in the dock while the tab is active (throwaway
+    /// profiles only), their browser, and the connection between them and the page.
+    devtools: Option<BrowserView>,
+    devtools_browser: Option<Browser>,
+    bridge: Option<Bridge>,
 }
 
 impl TabEntry {
@@ -442,6 +533,9 @@ impl TabEntry {
             group: None,
             user_input: false,
             background_since: None,
+            devtools: None,
+            devtools_browser: None,
+            bridge: None,
         }
     }
 
@@ -479,6 +573,8 @@ struct UiState<'a> {
     groups: &'a [Group],
     settings: UiSettings<'a>,
     settings_open: bool,
+    /// The dock shows the active tab's DevTools (see `dock`).
+    dock_open: bool,
     active_workspace: WorkspaceId,
     split: Option<TabId>,
     containers: &'a [Container],
@@ -565,6 +661,7 @@ struct UiSettings<'a> {
     memory_budget_mb: Option<u64>,
     address_bar: AddressBar,
     sidebar_side: SidebarSide,
+    dock_side: DockSide,
 }
 
 /// An address-bar suggestion; `tab` is set when the page is already open there.
@@ -617,6 +714,8 @@ struct UiTab<'a> {
     muted: bool,
     /// A question from this tab is waiting for the user.
     waiting: bool,
+    /// Its DevTools are open (shown in the dock while the tab is active).
+    devtools: bool,
     workspace: WorkspaceId,
     group: Option<GroupId>,
     session: Session,
@@ -776,6 +875,10 @@ pub fn open(
         s.compact = prefs.compact;
         s.address_bar = prefs.address_bar;
         s.sidebar_side = prefs.sidebar_side;
+        // Validated by `Settings::sanitized`.
+        s.dock.side = prefs.dock_side;
+        s.dock.share_right = prefs.dock_width;
+        s.dock.share_bottom = prefs.dock_height;
         s.search = prefs.search;
         s.custom_engines = prefs.custom_engines.clone();
         s.remote_suggestions = prefs.remote_suggestions;
@@ -916,23 +1019,33 @@ fn data_url(html: &str) -> String {
     format!("data:text/html;charset=utf-8;base64,{encoded}")
 }
 
-/// The layout of the page area: pages side by side (one at a time, or two in split view
-/// with a gap between), with a margin on the side away from the sidebar, at the bottom
-/// and, without the top bar, at the top. The sidebar and the top bar bring their own gap.
-fn page_layout(side: SidebarSide, top_bar: bool) -> BoxLayoutSettings {
+/// The margins of the page area: on the side away from the sidebar, at the bottom and,
+/// without the top bar, at the top. The sidebar and the top bar bring their own gap.
+fn page_margins(side: SidebarSide, top_bar: bool) -> surface::Margins {
     let (left, right) = match side {
         SidebarSide::Left => (0, PAGE_MARGIN),
         SidebarSide::Right => (PAGE_MARGIN, 0),
     };
+    surface::Margins {
+        top: if top_bar { 0 } else { PAGE_MARGIN },
+        left,
+        bottom: PAGE_MARGIN,
+        right,
+    }
+}
+
+/// The layout of the page area: pages side by side (one at a time, or two in split view
+/// with a gap between), inside `margins`.
+fn page_layout(margins: surface::Margins) -> BoxLayoutSettings {
     BoxLayoutSettings {
         horizontal: 1,
         between_child_spacing: PAGE_MARGIN,
         cross_axis_alignment: AxisAlignment::STRETCH,
         inside_border_insets: Insets {
-            top: if top_bar { 0 } else { PAGE_MARGIN },
-            left,
-            bottom: PAGE_MARGIN,
-            right,
+            top: margins.top,
+            left: margins.left,
+            bottom: margins.bottom,
+            right: margins.right,
         },
         ..Default::default()
     }
@@ -1002,19 +1115,39 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
     let content =
         panel_create(Some(&mut panel_delegate)).ok_or("cannot create the content panel")?;
     let side = with_shell(|s| s.sidebar_side);
+    let margins = page_margins(side, false);
     let content_layout = content
-        .set_to_box_layout(Some(&page_layout(side, false)))
+        .set_to_box_layout(Some(&page_layout(margins)))
         .ok_or("cannot set the content layout")?;
+    let stage =
+        panel_create(Some(&mut StagePanelDelegate::new())).ok_or("cannot create the page area")?;
+    let stage_layout = stage
+        .set_to_box_layout(Some(&horizontal))
+        .ok_or("cannot set the page area's layout")?;
+    let mut stage_as_view = View::from(&stage);
+    stage_as_view.set_background_color(background());
+    column.add_child_view(Some(&mut stage_as_view));
+    column_layout.set_flex_for_view(Some(&mut stage_as_view), 1);
     let mut content_as_view = View::from(&content);
     content_as_view.set_background_color(background());
-    column.add_child_view(Some(&mut content_as_view));
-    column_layout.set_flex_for_view(Some(&mut content_as_view), 1);
+    stage.add_child_view(Some(&mut content_as_view));
+    stage_layout.set_flex_for_view(Some(&mut content_as_view), 1);
+    with_shell(|s| {
+        s.stage = Some(stage.clone());
+        s.stage_layout = Some(stage_layout.clone());
+    });
+    if with_shell(|s| s.throwaway)
+        && let Err(e) = create_dock(&stage, &stage_layout)
+    {
+        eprintln!("error: {e}; developer tools are not available");
+    }
 
     with_shell(|s| {
         s.window = Some(window.clone());
         s.column = Some(column);
         s.content = Some(content);
         s.content_layout = Some(content_layout);
+        s.dock.margins = Some(margins);
         s.ui_view = Some(ui_view);
     });
     if side == SidebarSide::Right {
@@ -1022,6 +1155,10 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
         window.reorder_child_view(Some(&mut ui_as_view), -1);
     }
 
+    if with_shell(|s| s.dock.panel.is_some()) {
+        // The dock's margins follow the page area's.
+        set_stage_layout();
+    }
     new_tab(start_url, Open::Normal, None)
 }
 
@@ -1039,7 +1176,7 @@ fn apply_layout() {
             s.address_bar == AddressBar::Top,
         )
     });
-    let (Some(window), Some(content)) = (window, content) else {
+    let (Some(window), Some(_)) = (window, content) else {
         return;
     };
     if let Some(ui_view) = ui_view {
@@ -1054,13 +1191,56 @@ fn apply_layout() {
     if let Some(bar) = &top_bar {
         View::from(bar).set_visible(i32::from(bar_shown));
     }
-    // A box layout's margins are fixed when it is made. Flex weights belong to the
-    // layout; `layout_pages` sets them again for the pages on screen.
-    match content.set_to_box_layout(Some(&page_layout(side, bar_shown))) {
-        Some(layout) => with_shell(|s| s.content_layout = Some(layout)),
-        None => eprintln!("error: cannot set the page layout; the margins stay as they were"),
-    }
     window.layout();
+    set_page_margins(true);
+    if with_shell(|s| s.dock.panel.is_some()) {
+        // The dock's margins follow the page area's.
+        set_stage_layout();
+    }
+}
+
+/// The page area's margins without the dock.
+fn base_margins(s: &Shell) -> surface::Margins {
+    let top = s.address_bar == AddressBar::Top && s.top_bar.is_some();
+    page_margins(s.sidebar_side, top)
+}
+
+/// The page area's margins now: none on the side of the dock while it is in the
+/// layout, where its splitter makes the gap.
+fn margins_now(s: &Shell) -> surface::Margins {
+    let base = base_margins(s);
+    if !(s.dock.open || s.dock.motion.is_some()) {
+        return base;
+    }
+    match s.dock.side {
+        DockSide::Right => surface::Margins { right: 0, ..base },
+        DockSide::Bottom => surface::Margins { bottom: 0, ..base },
+    }
+}
+
+/// Lays out the pages inside the page area's margins (see `margins_now`): `always`, or
+/// only when the margins changed. A box layout's margins are fixed when it is made, so
+/// a new one replaces it; flex weights belong to the layout, and `layout_pages` sets
+/// them again for the pages on screen.
+fn set_page_margins(always: bool) {
+    let (content, margins, changed) = with_shell(|s| {
+        let margins = margins_now(s);
+        (s.content.clone(), margins, s.dock.margins != Some(margins))
+    });
+    let Some(content) = content.filter(|_| changed || always) else {
+        return;
+    };
+    if changed {
+        match content.set_to_box_layout(Some(&page_layout(margins))) {
+            Some(layout) => with_shell(|s| {
+                s.content_layout = Some(layout);
+                s.dock.margins = Some(margins);
+            }),
+            None => {
+                eprintln!("error: cannot set the page layout; the margins stay as they were")
+            }
+        }
+    }
     layout_pages();
 }
 
@@ -1382,6 +1562,24 @@ fn covered_views(s: &Shell) -> Vec<(surface::Area, Browser, bool)> {
         s.divider_browser.clone(),
         false,
     );
+    // The dock, over the pages: its splitter, header and the active tab's DevTools.
+    add(
+        s.dock.splitter.as_ref().map(View::from),
+        s.dock.splitter_browser.clone(),
+        false,
+    );
+    add(
+        s.dock.header.as_ref().map(View::from),
+        s.dock.header_browser.clone(),
+        false,
+    );
+    if let Some(entry) = s.tabs.active().and_then(|id| s.entries.get(&id)) {
+        add(
+            entry.devtools.as_ref().map(View::from),
+            entry.devtools_browser.clone(),
+            false,
+        );
+    }
     views
 }
 
@@ -3077,38 +3275,52 @@ fn add_corner_masks(window: &mut Window) -> Result<(), String> {
         ]
         .map(|corner| (page, corner))
     }) {
-        let mut delegate = CornerButtonDelegate::new(corner);
-        let button =
-            label_button_create(Some(&mut delegate), None).ok_or("cannot create a corner mask")?;
-        let side = Size {
-            width: PAGE_RADIUS,
-            height: PAGE_RADIUS,
-        };
-        button.set_minimum_size(Some(&side));
-        button.set_maximum_size(Some(&side));
-        button.set_ink_drop_enabled(0);
-        let mut view = View::from(&button);
-        // No border: the image must fill the overlay exactly.
-        view.set_insets(Some(&Insets::default()));
-        view.set_focusable(0);
-        paint_corner(&button, corner);
-        let overlay = window
-            .add_overlay_view(Some(&mut view), DockingMode::CUSTOM, 0)
-            .ok_or("cannot add a corner overlay")?;
         masks.push(CornerMask {
             page,
             corner,
-            overlay,
+            overlay: add_corner_mask(window, corner)?,
         });
+    }
+    // The bottom corners of the dock's DevTools.
+    let mut dock_masks = Vec::new();
+    if with_shell(|s| s.dock.panel.is_some()) {
+        for corner in [Corner::BottomLeft, Corner::BottomRight] {
+            let overlay = add_corner_mask(window, corner)?;
+            overlay.set_visible(0);
+            dock_masks.push((corner, overlay));
+        }
     }
     let content = with_shell(|s| {
         s.corner_masks = masks;
+        s.dock.masks = dock_masks;
         s.content.clone()
     });
     if content.is_some() {
         place_corner_masks();
     }
     Ok(())
+}
+
+/// Adds the overlay of one corner mask, a label button showing the corner's image.
+fn add_corner_mask(window: &mut Window, corner: Corner) -> Result<OverlayController, String> {
+    let mut delegate = CornerButtonDelegate::new(corner);
+    let button =
+        label_button_create(Some(&mut delegate), None).ok_or("cannot create a corner mask")?;
+    let side = Size {
+        width: PAGE_RADIUS,
+        height: PAGE_RADIUS,
+    };
+    button.set_minimum_size(Some(&side));
+    button.set_maximum_size(Some(&side));
+    button.set_ink_drop_enabled(0);
+    let mut view = View::from(&button);
+    // No border: the image must fill the overlay exactly.
+    view.set_insets(Some(&Insets::default()));
+    view.set_focusable(0);
+    paint_corner(&button, corner);
+    window
+        .add_overlay_view(Some(&mut view), DockingMode::CUSTOM, 0)
+        .ok_or_else(|| "cannot add a corner overlay".to_string())
 }
 
 /// Moves the corner masks onto the corners of the page. Overlays are positioned in
@@ -3209,8 +3421,9 @@ fn layout_pages() {
     place_overlays();
 }
 
-/// Puts the divider in the gap between split pages and the corner masks on the pages.
-/// Runs after every layout of the page area (see `ContentPanelDelegate`).
+/// Puts the divider in the gap between split pages and the corner masks on the pages
+/// and on the dock. Runs after every layout of the page area (see
+/// `ContentPanelDelegate`).
 fn place_overlays() {
     let (divider, window) =
         with_shell(|s| (s.divider.as_ref().map(|(_, o)| o.clone()), s.window.clone()));
@@ -3228,6 +3441,1366 @@ fn place_overlays() {
         divider.set_visible(1);
     }
     place_corner_masks();
+    place_dock_masks();
+}
+
+// ---------------------------------------------------------------------------
+// The dock: developer tools beside or below the pages (see `dock`)
+// ---------------------------------------------------------------------------
+
+/// A box layout along `side`'s axis, stretched across it, inside `insets`.
+fn dock_layout(side: DockSide, insets: Insets) -> BoxLayoutSettings {
+    BoxLayoutSettings {
+        horizontal: i32::from(side == DockSide::Right),
+        cross_axis_alignment: AxisAlignment::STRETCH,
+        inside_border_insets: insets,
+        ..Default::default()
+    }
+}
+
+/// The dock's margins: the page area's own on every side but the one facing the
+/// pages, where the splitter is.
+fn dock_insets(s: &Shell) -> Insets {
+    let m = base_margins(s);
+    match s.dock.side {
+        DockSide::Right => Insets {
+            top: m.top,
+            left: 0,
+            bottom: m.bottom,
+            right: m.right,
+        },
+        DockSide::Bottom => Insets {
+            top: 0,
+            left: m.left,
+            bottom: m.bottom,
+            right: m.right,
+        },
+    }
+}
+
+/// Builds the dock in the stage after the pages, hidden until DevTools open: a spacer,
+/// then the dock with the splitter and the column for the header and the tools.
+fn create_dock(stage: &Panel, stage_layout: &BoxLayout) -> Result<(), String> {
+    let side = with_shell(|s| s.dock.side);
+    let spacer =
+        panel_create(Some(&mut DockSpacerDelegate::new())).ok_or("cannot create the dock")?;
+    let panel =
+        panel_create(Some(&mut DockPanelDelegate::new())).ok_or("cannot create the dock")?;
+    let panel_layout = panel
+        .set_to_box_layout(Some(&dock_layout(side, Insets::default())))
+        .ok_or("cannot set the dock's layout")?;
+    let column =
+        panel_create(Some(&mut GroundPanelDelegate::new())).ok_or("cannot create the dock")?;
+    let column_layout = column
+        .set_to_box_layout(Some(&BoxLayoutSettings {
+            horizontal: 0,
+            cross_axis_alignment: AxisAlignment::STRETCH,
+            ..Default::default()
+        }))
+        .ok_or("cannot set the dock's layout")?;
+    let mut column_view = View::from(&column);
+    panel.add_child_view(Some(&mut column_view));
+    panel_layout.set_flex_for_view(Some(&mut column_view), 1);
+    for view in [View::from(&spacer), View::from(&panel)] {
+        let mut view = view;
+        view.set_visible(0);
+        stage.add_child_view(Some(&mut view));
+        stage_layout.set_flex_for_view(Some(&mut view), 0);
+    }
+    for view in [View::from(&spacer), View::from(&panel), column_view] {
+        view.set_background_color(background());
+    }
+    with_shell(|s| {
+        s.dock.spacer = Some(spacer);
+        s.dock.panel = Some(panel);
+        s.dock.panel_layout = Some(panel_layout);
+        s.dock.column = Some(column);
+        s.dock.column_layout = Some(column_layout);
+    });
+    Ok(())
+}
+
+/// Lays the stage out along the dock's side: `[pages][spacer][dock]` in a row for a
+/// dock on the right, in a column for one at the bottom. A new box layout forgets the
+/// flex weights of the old one, so they are set again.
+fn set_stage_layout() {
+    let (stage, content, spacer, panel, column, splitter, side, insets) = with_shell(|s| {
+        (
+            s.stage.clone(),
+            s.content.clone(),
+            s.dock.spacer.clone(),
+            s.dock.panel.clone(),
+            s.dock.column.clone(),
+            s.dock.splitter.clone(),
+            s.dock.side,
+            dock_insets(s),
+        )
+    });
+    let Some(stage) = stage else { return };
+    let settings = BoxLayoutSettings {
+        horizontal: i32::from(side == DockSide::Right),
+        cross_axis_alignment: AxisAlignment::STRETCH,
+        ..Default::default()
+    };
+    let Some(stage_layout) = stage.set_to_box_layout(Some(&settings)) else {
+        return eprintln!("error: cannot lay out the page area; it stays as it was");
+    };
+    if let Some(content) = &content {
+        stage_layout.set_flex_for_view(Some(&mut View::from(content)), 1);
+    }
+    for view in [
+        spacer.as_ref().map(View::from),
+        panel.as_ref().map(View::from),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let mut view = view;
+        stage_layout.set_flex_for_view(Some(&mut view), 0);
+    }
+    let panel_layout = panel
+        .as_ref()
+        .and_then(|p| p.set_to_box_layout(Some(&dock_layout(side, insets))));
+    if let (Some(layout), Some(column)) = (&panel_layout, &column) {
+        layout.set_flex_for_view(Some(&mut View::from(column)), 1);
+        if let Some(splitter) = &splitter {
+            layout.set_flex_for_view(Some(&mut View::from(splitter)), 0);
+        }
+    } else if panel.is_some() {
+        eprintln!("error: cannot lay out the dock");
+    }
+    with_shell(|s| {
+        s.stage_layout = Some(stage_layout);
+        s.dock.panel_layout = panel_layout;
+        // Measured again on the new axis.
+        s.dock.rest = None;
+    });
+    measure_dock();
+}
+
+/// Measures the dock's size at rest in the stage, and lays the stage out again when it
+/// changed (the window or the share changed). Its spacer and the dock take their
+/// preferred sizes from it (`DockSpacerDelegate`, `DockPanelDelegate`).
+fn measure_dock() {
+    let found = with_shell(|s| {
+        let stage = s.stage.as_ref()?;
+        let size = View::from(stage).size();
+        let area = surface::Area {
+            x: 0,
+            y: 0,
+            width: size.width,
+            height: size.height,
+        };
+        let rest = dock::rest_size(
+            area,
+            base_margins(s),
+            s.dock.side,
+            s.dock.share(),
+            PAGE_MARGIN,
+        );
+        let changed = s.dock.rest != Some(rest);
+        s.dock.rest = Some(rest);
+        changed.then(|| s.stage.clone()).flatten()
+    });
+    if let Some(stage) = found {
+        relayout_dock(&stage);
+    }
+}
+
+/// Lays the stage out after the spacer's or the dock's preferred size changed. Views
+/// caches preferred sizes until the view's layout is invalidated. The spacer and the
+/// dock show only while they have a length: CEF reads an empty preferred size as "use
+/// the default", which is the view's current size.
+fn relayout_dock(stage: &Panel) {
+    let (spacer, panel, content, lengths, in_layout) = with_shell(|s| {
+        (
+            s.dock.spacer.clone(),
+            s.dock.panel.clone(),
+            s.content.clone(),
+            dock_lengths(s),
+            s.dock.open || s.dock.motion.is_some(),
+        )
+    });
+    for (view, length) in [
+        (spacer.as_ref().map(View::from), lengths.0),
+        (panel.as_ref().map(View::from), lengths.1),
+    ] {
+        if let Some(view) = view {
+            view.set_visible(i32::from(in_layout && length > 0));
+            view.invalidate_layout();
+        }
+    }
+    if let Some(content) = &content {
+        View::from(content).invalidate_layout();
+    }
+    View::from(stage).invalidate_layout();
+    stage.layout();
+}
+
+/// The spacer's and the dock's lengths along the stage's axis now, the dock's margin on
+/// the outer edge included.
+fn dock_lengths(s: &Shell) -> (i32, i32) {
+    let (spacer, dock) = dock::split(s.dock.rest.unwrap_or(0), s.dock.shown);
+    let insets = dock_insets(s);
+    let outer = match s.dock.side {
+        DockSide::Right => insets.right,
+        DockSide::Bottom => insets.bottom,
+    };
+    (spacer, dock + outer)
+}
+
+/// A preferred size `length` long along the stage's axis. The other side is 1, never
+/// 0: CEF reads an empty size as "use the default", which is the view's current size.
+fn along_dock(s: &Shell, length: i32) -> Size {
+    match s.dock.side {
+        DockSide::Right => Size {
+            width: length,
+            height: 1,
+        },
+        DockSide::Bottom => Size {
+            width: 1,
+            height: length,
+        },
+    }
+}
+
+/// Shows or hides the spacer and the dock, gives the pages their margins, and sets
+/// whether DevTools or the header fill the column: while the dock moves, DevTools are
+/// hidden and the header draws the whole dock, so that nothing but the header is laid
+/// out on a frame of the motion.
+fn arrange_dock() {
+    measure_dock();
+    let (panel, header, devtools, column_layout, in_layout, moving) = with_shell(|s| {
+        let in_layout = s.dock.open || s.dock.motion.is_some();
+        let devtools = s
+            .tabs
+            .active()
+            .and_then(|id| s.entries.get(&id))
+            .and_then(|e| e.devtools.clone());
+        (
+            s.dock.panel.clone(),
+            s.dock.header.clone(),
+            devtools,
+            s.dock.column_layout.clone(),
+            in_layout,
+            s.dock.motion.is_some(),
+        )
+    });
+    if let (Some(layout), Some(header)) = (&column_layout, &header) {
+        layout.set_flex_for_view(Some(&mut View::from(header)), i32::from(moving));
+    }
+    // DevTools show only while their tab is active and the dock is at rest.
+    let all = with_shell(|s| {
+        s.entries
+            .values()
+            .filter_map(|e| e.devtools.clone())
+            .collect::<Vec<_>>()
+    });
+    for view in &all {
+        let mut view = View::from(view);
+        let active = devtools
+            .as_ref()
+            .is_some_and(|d| View::from(d).is_same(Some(&mut view)) == 1);
+        view.set_visible(i32::from(!moving && in_layout && active));
+    }
+    if let Some(panel) = &panel {
+        View::from(panel).invalidate_layout();
+    }
+    set_page_margins(false);
+    if let Some(stage) = with_shell(|s| s.stage.clone()) {
+        relayout_dock(&stage);
+    }
+    place_dock_masks();
+}
+
+/// Puts the masks on the bottom corners of DevTools at rest; hidden while the dock
+/// moves, when the header draws the whole dock with its corners.
+fn place_dock_masks() {
+    let (masks, window, devtools) = with_shell(|s| {
+        let devtools = s
+            .tabs
+            .active()
+            .and_then(|id| s.entries.get(&id))
+            .and_then(|e| e.devtools.clone())
+            .filter(|_| s.dock.open && s.dock.motion.is_none() && !s.settings_open);
+        (s.dock.masks.clone(), s.window.clone(), devtools)
+    });
+    let view = devtools
+        .map(|d| View::from(&d))
+        .filter(|v| v.is_drawn() == 1);
+    let (Some(window), Some(view)) = (window, view) else {
+        for (_, mask) in &masks {
+            mask.set_visible(0);
+        }
+        return;
+    };
+    let origin = View::from(&window).bounds_in_screen();
+    let b = view.bounds_in_screen();
+    let area = corners::Area {
+        x: b.x - origin.x,
+        y: b.y - origin.y,
+        width: b.width,
+        height: b.height,
+    };
+    for (corner, mask) in &masks {
+        let (x, y) = corners::mask_origin(*corner, area, PAGE_RADIUS);
+        mask.set_bounds(Some(&Rect {
+            x,
+            y,
+            width: PAGE_RADIUS,
+            height: PAGE_RADIUS,
+        }));
+        mask.set_visible(1);
+    }
+}
+
+/// Starts the dock sliding to `to` (1: in, 0: out) from where it is now. `close`: the
+/// tab whose DevTools close once the dock is out.
+fn move_dock(to: f64, close: Option<TabId>) {
+    let start = with_shell(|s| {
+        let from = s.dock.shown;
+        let ms = if to > from {
+            dock::OPEN_MS
+        } else {
+            dock::CLOSE_MS
+        };
+        let running = s.dock.motion.is_some();
+        s.dock.motion = Some(Motion {
+            from,
+            to,
+            started: Instant::now(),
+            duration: Duration::from_millis(ms),
+            close,
+        });
+        !running
+    });
+    if start {
+        arrange_dock();
+        step_dock();
+    }
+}
+
+/// One step of the dock's motion, at the time elapsed since it started; the next one
+/// is scheduled until the motion is over.
+fn step_dock() {
+    let (more, ended, close, stage) = with_shell(|s| {
+        let stage = s.stage.clone();
+        let Some(motion) = &s.dock.motion else {
+            return (false, false, None, stage);
+        };
+        let time = motion.started.elapsed().as_secs_f64() / motion.duration.as_secs_f64();
+        if time >= 1.0 {
+            s.dock.shown = motion.to;
+            let close = s.dock.motion.take().and_then(|m| m.close);
+            return (false, true, close, stage);
+        }
+        s.dock.shown = motion.from + (motion.to - motion.from) * dock::spring(time);
+        (true, false, None, stage)
+    });
+    if ended {
+        // DevTools come back (or the dock goes) and the pages take any room back.
+        arrange_dock();
+    } else if let Some(stage) = stage {
+        relayout_dock(&stage);
+    }
+    if let Some(tab) = close {
+        close_devtools(tab);
+    }
+    if more {
+        let mut task = DockStepTask::new();
+        if post_delayed_task(ThreadId::UI, Some(&mut task), DOCK_STEP_MS) != 1 {
+            eprintln!("error: cannot schedule the dock's motion; it stops where it is");
+            with_shell(|s| s.dock.motion = None);
+            arrange_dock();
+        }
+    }
+}
+
+wrap_task! {
+    struct DockStepTask {}
+
+    impl Task {
+        fn execute(&self) {
+            step_dock();
+        }
+    }
+}
+
+/// Shows the active tab's DevTools in the dock, or puts the dock away when the active
+/// tab has none, when they are closing or while the settings cover the page area.
+/// `slide`: the dock slides in or out (the user opened or closed it) instead of
+/// appearing or going at once (another tab became active).
+fn sync_dock(slide: bool) {
+    let (open, was_open, closing) = with_shell(|s| {
+        let active = s.tabs.active();
+        let closing = s.dock.motion.as_ref().and_then(|m| m.close);
+        let open = !s.settings_open
+            && closing.is_none_or(|t| Some(t) != active)
+            && active.is_some_and(|id| s.entries.get(&id).is_some_and(|e| e.devtools.is_some()));
+        let was_open = s.dock.open;
+        s.dock.open = open;
+        (open, was_open, closing)
+    });
+    if open != was_open && slide {
+        move_dock(if open { 1.0 } else { 0.0 }, None);
+        return;
+    }
+    if open != was_open {
+        with_shell(|s| {
+            s.dock.motion = None;
+            s.dock.shown = if open { 1.0 } else { 0.0 };
+        });
+        // DevTools that were sliding out close now.
+        if let Some(tab) = closing {
+            close_devtools(tab);
+        }
+    }
+    arrange_dock();
+}
+
+/// Whether developer tools may be used: only on a throwaway profile. On the real
+/// profile, anything able to drive DevTools would reach its cookies and storage.
+fn devtools_allowed() -> Result<(), String> {
+    let (throwaway, dock) = with_shell(|s| (s.throwaway, s.dock.panel.is_some()));
+    let (notice, reason) = match (throwaway, dock) {
+        (true, true) => return Ok(()),
+        (true, false) => (
+            "Developer tools are not available: their panel could not be built.",
+            "developer tools are not available: the dock was not built",
+        ),
+        (false, _) => (
+            "Developer tools are only available on a throwaway profile.",
+            "developer tools are only available on a throwaway profile",
+        ),
+    };
+    with_shell(|s| s.notice = Some(notice.into()));
+    push_state();
+    Err(reason.into())
+}
+
+/// Opens DevTools for `tab` in the dock, showing the element at `point` if given. When
+/// they are open already, they show that element, and the dock comes back if it was
+/// sliding out. Otherwise their connection to the page starts first (`Bridge`), and
+/// their view follows once it listens (`devtools_listening`).
+fn open_devtools(tab: TabId, point: Option<Point>) -> Result<(), String> {
+    devtools_allowed()?;
+    let state = with_shell(|s| {
+        // These DevTools stay if they were about to close.
+        if let Some(motion) = &mut s.dock.motion
+            && motion.close == Some(tab)
+        {
+            motion.close = None;
+        }
+        let entry = s
+            .entries
+            .get_mut(&tab)
+            .ok_or_else(|| format!("no tab {tab}"))?;
+        if entry.browser.is_none() {
+            return Err("the tab has no page to inspect".to_string());
+        }
+        Ok(match &mut entry.bridge {
+            Some(bridge) => {
+                bridge.inspect = point.clone().or(bridge.inspect.take());
+                (true, entry.devtools.is_some())
+            }
+            None => (false, false),
+        })
+    })?;
+    match state {
+        // Shown: the element is revealed and the dock comes back.
+        (true, true) => {
+            reveal_inspected(tab);
+            sync_dock(true);
+            Ok(())
+        }
+        // Starting: the element is revealed once they are connected.
+        (true, false) => Ok(()),
+        (false, _) => {
+            ensure_dock_parts();
+            start_bridge(tab, point, 1)
+        }
+    }
+}
+
+/// Opens the active tab's DevTools, or closes them when they are on screen.
+fn toggle_devtools() -> Result<(), String> {
+    devtools_allowed()?;
+    let (tab, shown) = with_shell(|s| {
+        let tab = s.tabs.active();
+        let has = tab.is_some_and(|t| s.entries.get(&t).is_some_and(|e| e.devtools.is_some()));
+        (tab, has && s.dock.open)
+    });
+    let tab = tab.ok_or("there is no tab to inspect")?;
+    if shown {
+        slide_devtools_out();
+        Ok(())
+    } else {
+        open_devtools(tab, None)
+    }
+}
+
+/// Slides the dock out and closes the active tab's DevTools once it is out.
+fn slide_devtools_out() {
+    let tab = with_shell(|s| {
+        let tab = s
+            .tabs
+            .active()
+            .filter(|t| s.entries.get(t).is_some_and(|e| e.devtools.is_some()))?;
+        s.dock.open = false;
+        Some(tab)
+    });
+    if let Some(tab) = tab {
+        move_dock(0.0, Some(tab));
+    }
+}
+
+/// Closes `tab`'s DevTools: their connection to the page ends at once, and their view
+/// leaves the dock once their browser has closed (`detach_devtools`).
+fn close_devtools(tab: TabId) {
+    let (browser, bridge) = with_shell(|s| {
+        let entry = s.entries.get_mut(&tab)?;
+        Some((
+            entry.devtools_browser.clone(),
+            entry.bridge.take().map(Bridge::stop),
+        ))
+    })
+    .unwrap_or_default();
+    drop(bridge);
+    if let Some(host) = browser.and_then(|b| b.host()) {
+        host.close_browser(1);
+    }
+}
+
+/// Takes DevTools whose browser closes out of the dock and their tab's entry.
+/// Removing the view is what destroys the browser in CEF Views.
+fn detach_devtools(browser_id: i32) {
+    let is_it = |b: &Option<Browser>| b.as_ref().is_some_and(|b| b.identifier() == browser_id);
+    let found = with_shell(|s| {
+        if let Some(at) = s.dock.closing.iter().position(|(b, _)| is_it(b)) {
+            return Some((s.dock.closing.remove(at).1, None));
+        }
+        let entry = s
+            .entries
+            .values_mut()
+            .find(|e| is_it(&e.devtools_browser))?;
+        entry.devtools_browser = None;
+        let bridge = entry.bridge.take().map(Bridge::stop);
+        Some((entry.devtools.take()?, bridge))
+    });
+    if let Some((view, bridge)) = found {
+        drop(bridge);
+        let mut view = View::from(&view);
+        if let Some(parent) = view.parent_view().and_then(|p| p.as_panel()) {
+            parent.remove_child_view(Some(&mut view));
+        }
+    }
+    if !with_shell(|s| s.closing) {
+        sync_dock(false);
+        push_state();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// DevTools' connection to the page they inspect
+// ---------------------------------------------------------------------------
+
+/// The WebSocket server between one tab's DevTools and its page (see `devtools`).
+#[derive(Default)]
+struct Bridge {
+    port: u16,
+    token: String,
+    server: Option<Server>,
+    connection: Option<i32>,
+    /// The inspected page, and the browser's watch on its DevTools session
+    /// (`BridgeObserver`).
+    page: Option<Browser>,
+    observer: Option<Registration>,
+    /// DevTools' own session in the page's (see `devtools`), once attached, and the
+    /// requests on the way to it: the page's target, then the attachment.
+    session: Option<String>,
+    target_request: Option<i32>,
+    attach_request: Option<i32>,
+    /// The frontend's messages that arrived before DevTools' session existed.
+    queue: Vec<Vec<u8>>,
+    /// The next id of the browser's own requests in DevTools' session.
+    next_id: i64,
+    /// The element to show once DevTools are ready, in the page's coordinates.
+    inspect: Option<Point>,
+    /// The frontend's `DOM.enable`, once forwarded, until it is answered.
+    dom_enable: Option<i64>,
+    /// The frontend's DOM domain is on: DevTools can show an element.
+    dom_ready: bool,
+    /// The browser's `DOM.getNodeForLocation` for `inspect`, on its way.
+    locate: Option<i64>,
+    /// A message from the frontend was refused (and logged) already.
+    refused: bool,
+}
+
+/// Most frontend messages kept while DevTools' session is being attached.
+const BRIDGE_QUEUE: usize = 1000;
+
+impl Bridge {
+    /// Stops listening. DevTools' session is detached when the result is dropped, which
+    /// the caller does outside the shell's borrow (it calls CEF).
+    fn stop(mut self) -> StoppedBridge {
+        if let Some(server) = self.server.take() {
+            server.shutdown();
+        }
+        StoppedBridge {
+            page: self.page.take(),
+            session: self.session.take(),
+            _observer: self.observer.take(),
+        }
+    }
+}
+
+/// A stopped bridge: dropping it detaches DevTools' session from the page, so that
+/// Chromium ends what DevTools turned on there (breakpoints, a pause, the element
+/// picker, enabled domains).
+struct StoppedBridge {
+    page: Option<Browser>,
+    session: Option<String>,
+    _observer: Option<Registration>,
+}
+
+impl Drop for StoppedBridge {
+    fn drop(&mut self) {
+        let (Some(host), Some(session)) =
+            (self.page.as_ref().and_then(|p| p.host()), &self.session)
+        else {
+            return;
+        };
+        let Some(mut params) = dictionary_value_create() else {
+            return eprintln!("error: cannot create DevTools parameters; DevTools' session stays");
+        };
+        params.set_string(
+            Some(&CefString::from("sessionId")),
+            Some(&CefString::from(session.as_str())),
+        );
+        let id = host.execute_dev_tools_method(
+            0,
+            Some(&CefString::from("Target.detachFromTarget")),
+            Some(&mut params),
+        );
+        if id == 0 {
+            eprintln!("error: cannot detach DevTools' session from the page");
+        }
+    }
+}
+
+/// Attempts at finding a free port for a bridge.
+const BRIDGE_ATTEMPTS: u32 = 5;
+
+/// `buf.len()` random bytes, in hex.
+fn random_hex(bytes: usize) -> Result<String, String> {
+    let mut buf = vec![0u8; bytes];
+    getrandom::fill(&mut buf).map_err(|e| format!("no randomness for DevTools: {e}"))?;
+    Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Starts the bridge for `tab`'s DevTools on a random port (attempt `attempt`).
+fn start_bridge(tab: TabId, point: Option<Point>, attempt: u32) -> Result<(), String> {
+    let token = random_hex(16)?;
+    let mut port_bytes = [0u8; 2];
+    getrandom::fill(&mut port_bytes).map_err(|e| format!("no randomness for DevTools: {e}"))?;
+    // Above the registered ports' usual range, below the ephemeral ones Linux hands out.
+    let port = 20_000 + u16::from_le_bytes(port_bytes) % 12_000;
+    with_shell(|s| {
+        let entry = s.entries.get_mut(&tab)?;
+        entry.bridge = Some(Bridge {
+            port,
+            token: token.clone(),
+            page: entry.browser.clone(),
+            next_id: devtools::ID_OFFSET,
+            inspect: point,
+            ..Bridge::default()
+        });
+        Some(())
+    })
+    .ok_or_else(|| format!("no tab {tab}"))?;
+    let mut handler = BridgeServerHandler::new(tab, attempt, token, Arc::new(Mutex::new(None)));
+    server_create(
+        Some(&CefString::from("127.0.0.1")),
+        port,
+        1,
+        Some(&mut handler),
+    );
+    Ok(())
+}
+
+/// The bridge's server started (`running`) or failed to: DevTools' view is created, or
+/// another port is tried.
+fn bridge_created(tab: TabId, attempt: u32, server: Option<Server>, running: bool) {
+    let found = with_shell(|s| {
+        let entry = s.entries.get_mut(&tab)?;
+        let bridge = entry.bridge.as_mut()?;
+        Some((
+            bridge.port,
+            bridge.token.clone(),
+            bridge.inspect.clone(),
+            entry.session,
+        ))
+    });
+    let Some((port, token, inspect, session)) = found else {
+        // The tab or its DevTools went meanwhile.
+        if let Some(server) = server {
+            server.shutdown();
+        }
+        return;
+    };
+    if !running {
+        with_shell(|s| s.entries.get_mut(&tab).map(|e| e.bridge = None));
+        let next = if attempt < BRIDGE_ATTEMPTS {
+            start_bridge(tab, inspect, attempt + 1)
+        } else {
+            Err(format!(
+                "no free port for DevTools after {BRIDGE_ATTEMPTS} attempts"
+            ))
+        };
+        if let Err(e) = next {
+            eprintln!("error: cannot open DevTools: {e}");
+            with_shell(|s| s.notice = Some(format!("Developer tools could not open: {e}.")));
+            push_state();
+        }
+        return;
+    }
+    with_shell(|s| {
+        if let Some(bridge) = s.entries.get_mut(&tab).and_then(|e| e.bridge.as_mut()) {
+            bridge.server = server;
+        }
+    });
+    if let Err(e) = create_devtools(tab, &devtools::frontend_url(port, &token), session) {
+        eprintln!("error: cannot open DevTools: {e}");
+        let bridge = with_shell(|s| s.entries.get_mut(&tab).and_then(|e| e.bridge.take()));
+        drop(bridge.map(Bridge::stop));
+    }
+}
+
+/// Creates `tab`'s DevTools view in the dock's column, in the tab's session (so a
+/// private tab's DevTools keep nothing on disk either), and watches the page's
+/// DevTools session for the bridge.
+fn create_devtools(tab: TabId, url: &str, session: Session) -> Result<(), String> {
+    let (column, layout, page) = with_shell(|s| {
+        (
+            s.dock.column.clone(),
+            s.dock.column_layout.clone(),
+            s.entries.get(&tab).and_then(|e| e.browser.clone()),
+        )
+    });
+    let (Some(column), Some(layout)) = (column, layout) else {
+        return Err("the dock is not ready".into());
+    };
+    let host = page
+        .and_then(|p| p.host())
+        .ok_or("the tab has no page to inspect")?;
+    let mut observer = BridgeObserver::new(tab);
+    let registration = host
+        .add_dev_tools_message_observer(Some(&mut observer))
+        .ok_or("cannot watch the page's DevTools session")?;
+    // DevTools get a session of their own in the page's: first its target id.
+    let target_request =
+        host.execute_dev_tools_method(0, Some(&CefString::from("Target.getTargetInfo")), None);
+    if target_request == 0 {
+        return Err("cannot ask the page for its DevTools target".into());
+    }
+    let mut context = request_context(session)?;
+    let view = browser_view_create(
+        Some(&mut DevToolsClient::new()),
+        Some(&CefString::from(url)),
+        Some(&BrowserSettings {
+            background_color: background(),
+            ..Default::default()
+        }),
+        None,
+        context.as_mut(),
+        Some(&mut DevToolsViewDelegate::new(tab)),
+    )
+    .ok_or("cannot create the DevTools view")?;
+    // Registered before the view joins the window, where CEF creates its browser.
+    with_shell(|s| {
+        let entry = s.entries.get_mut(&tab)?;
+        entry.devtools = Some(view.clone());
+        let bridge = entry.bridge.as_mut()?;
+        bridge.observer = Some(registration);
+        bridge.target_request = Some(target_request);
+        Some(())
+    })
+    .ok_or_else(|| format!("no tab {tab}"))?;
+    let mut as_view = View::from(&view);
+    as_view.set_visible(0);
+    column.add_child_view(Some(&mut as_view));
+    layout.set_flex_for_view(Some(&mut as_view), 1);
+    sync_dock(true);
+    push_state();
+    Ok(())
+}
+
+/// A message from `tab`'s DevTools frontend, passed to their session in the page (see
+/// `devtools::to_page`), or kept until that session exists.
+fn bridge_to_page(tab: TabId, data: &[u8]) {
+    let ready = with_shell(|s| {
+        let bridge = s.entries.get_mut(&tab)?.bridge.as_mut()?;
+        if bridge.session.is_some() {
+            return Some(true);
+        }
+        if bridge.queue.len() < BRIDGE_QUEUE {
+            bridge.queue.push(data.to_vec());
+        } else {
+            eprintln!("warning: dropped a message from DevTools: their session is not ready");
+        }
+        Some(false)
+    });
+    if ready != Some(true) {
+        return;
+    }
+    let found = with_shell(|s| {
+        let entry = s.entries.get_mut(&tab)?;
+        let bridge = entry.bridge.as_mut()?;
+        let message = devtools::to_page(data, bridge.session.as_deref()?);
+        if let Ok(m) = &message
+            && m.method == "DOM.enable"
+        {
+            bridge.dom_enable = Some(m.id);
+        }
+        Some((message, bridge.page.clone()))
+    });
+    let Some((message, page)) = found else { return };
+    let message = match message {
+        Ok(message) => message,
+        Err(refusal) => {
+            // Answered with an error; logged once per DevTools, as the frontend asks
+            // for some of these every time it starts (`Target.setRemoteLocations`).
+            let answer = refusal.answer();
+            let target = with_shell(|s| {
+                let b = s.entries.get_mut(&tab)?.bridge.as_mut()?;
+                if !std::mem::replace(&mut b.refused, true) {
+                    eprintln!(
+                        "warning: refused a message from DevTools: {} (further refusals are not logged)",
+                        refusal.reason
+                    );
+                }
+                Some((b.server.clone()?, b.connection?))
+            });
+            if let (Some(answer), Some((server, connection))) = (answer, target) {
+                server.send_web_socket_message(connection, Some(answer.as_bytes()));
+            }
+            return;
+        }
+    };
+    let Some(host) = page.and_then(|p| p.host()) else {
+        return;
+    };
+    if host.send_dev_tools_message(Some(message.message.as_bytes())) == 0 {
+        eprintln!("warning: a message from DevTools did not reach the page");
+    }
+}
+
+/// A message from the page, for `tab`'s DevTools or the browser (see
+/// `devtools::from_page`). The browser's own answers attach DevTools' session and show
+/// the element "Inspect" asked for.
+fn bridge_to_frontend(tab: TabId, data: &[u8]) {
+    let found = with_shell(|s| {
+        let b = s.entries.get(&tab)?.bridge.as_ref()?;
+        Some((
+            b.session.clone().unwrap_or_default(),
+            b.server.clone(),
+            b.connection,
+            (b.locate, b.dom_enable),
+        ))
+    });
+    let Some((session, server, connection, (locate, dom_enable))) = found else {
+        return;
+    };
+    let route = match devtools::from_page(data, &session) {
+        Ok(route) => route,
+        Err(e) => return eprintln!("warning: dropped a message for DevTools: {e}"),
+    };
+    match route {
+        // CEF can answer inside `execute_dev_tools_method`, before its id is known here:
+        // the answers to the bridge's own requests are looked at in a task of their own.
+        devtools::FromPage::Browser(Some(id), answer) if session.is_empty() || locate.is_some() => {
+            let mut task = BridgeAnswerTask::new(tab, id, answer.to_string());
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot schedule an answer for DevTools");
+            }
+        }
+        devtools::FromPage::Browser(..) => {}
+        devtools::FromPage::Frontend(out) => {
+            if let (Some(server), Some(connection)) = (server, connection) {
+                server.send_web_socket_message(connection, Some(&out));
+            }
+            // The frontend's DOM domain is on: DevTools can show an element now.
+            let ready = dom_enable.is_some()
+                && serde_json::from_slice::<serde_json::Value>(&out)
+                    .is_ok_and(|v| v["id"].as_i64() == dom_enable && v.get("sessionId").is_none());
+            if ready {
+                with_shell(|s| {
+                    if let Some(bridge) = s.entries.get_mut(&tab).and_then(|e| e.bridge.as_mut()) {
+                        bridge.dom_enable = None;
+                        bridge.dom_ready = true;
+                    }
+                });
+                reveal_inspected(tab);
+            }
+        }
+    }
+}
+
+/// An answer to one of the bridge's own requests (see `bridge_to_frontend`).
+fn bridge_answer(tab: TabId, id: i64, answer: &str) {
+    let Ok(answer) = serde_json::from_str::<serde_json::Value>(answer) else {
+        return;
+    };
+    let found = with_shell(|s| {
+        let b = s.entries.get(&tab)?.bridge.as_ref()?;
+        Some((b.target_request, b.attach_request, b.locate, b.page.clone()))
+    });
+    let Some((target, attach, locate, page)) = found else {
+        return;
+    };
+    if Some(id) == target.map(i64::from) {
+        attach_devtools(tab, page, &answer);
+    } else if Some(id) == attach.map(i64::from) {
+        devtools_attached(tab, &answer);
+    } else if Some(id) == locate {
+        show_located(tab, &answer);
+    }
+}
+
+wrap_task! {
+    struct BridgeAnswerTask {
+        tab: TabId,
+        id: i64,
+        answer: String,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            bridge_answer(self.tab, self.id, &self.answer);
+        }
+    }
+}
+
+/// The page told its target id: DevTools' own session is attached to it.
+fn attach_devtools(tab: TabId, page: Option<Browser>, answer: &serde_json::Value) {
+    let target = answer["result"]["targetInfo"]["targetId"].as_str();
+    let (Some(target), Some(host)) = (target, page.and_then(|p| p.host())) else {
+        return devtools_failed(tab, "the page did not tell its DevTools target");
+    };
+    let Some(mut params) = dictionary_value_create() else {
+        return devtools_failed(tab, "cannot create DevTools parameters");
+    };
+    params.set_string(
+        Some(&CefString::from("targetId")),
+        Some(&CefString::from(target)),
+    );
+    params.set_bool(Some(&CefString::from("flatten")), 1);
+    let id = host.execute_dev_tools_method(
+        0,
+        Some(&CefString::from("Target.attachToTarget")),
+        Some(&mut params),
+    );
+    if id == 0 {
+        return devtools_failed(tab, "cannot attach a DevTools session to the page");
+    }
+    with_shell(|s| {
+        if let Some(bridge) = s.entries.get_mut(&tab).and_then(|e| e.bridge.as_mut()) {
+            bridge.target_request = None;
+            bridge.attach_request = Some(id);
+        }
+    });
+}
+
+/// DevTools' session is attached: the frontend's waiting messages go to it.
+fn devtools_attached(tab: TabId, answer: &serde_json::Value) {
+    let Some(session) = answer["result"]["sessionId"].as_str() else {
+        let error = answer["error"]["message"].as_str().unwrap_or("no session");
+        return devtools_failed(
+            tab,
+            &format!("the page refused a DevTools session: {error}"),
+        );
+    };
+    let queued = with_shell(|s| {
+        let bridge = s.entries.get_mut(&tab)?.bridge.as_mut()?;
+        bridge.attach_request = None;
+        bridge.session = Some(session.to_string());
+        Some(std::mem::take(&mut bridge.queue))
+    })
+    .unwrap_or_default();
+    for message in queued {
+        bridge_to_page(tab, &message);
+    }
+}
+
+/// DevTools cannot reach the page: they close, and the UI says why.
+fn devtools_failed(tab: TabId, why: &str) {
+    eprintln!("error: {why}; DevTools close");
+    with_shell(|s| {
+        s.notice = Some(format!(
+            "Developer tools could not connect to the page: {why}."
+        ))
+    });
+    close_devtools(tab);
+    push_state();
+}
+
+/// Asks the page which element is at the point DevTools should show, once they can.
+fn reveal_inspected(tab: TabId) {
+    let found = with_shell(|s| {
+        let bridge = s.entries.get_mut(&tab)?.bridge.as_mut()?;
+        // Only once the frontend has enabled the DOM domain in its session.
+        if !bridge.dom_ready || bridge.connection.is_none() {
+            return None;
+        }
+        let point = bridge.inspect.take()?;
+        let session = bridge.session.clone()?;
+        let id = bridge.next_id;
+        bridge.next_id += 1;
+        bridge.locate = Some(id);
+        Some((point, session, id, bridge.page.clone()?))
+    });
+    let Some((point, session, id, page)) = found else {
+        return;
+    };
+    let request = devtools::in_session(
+        &session,
+        id,
+        "DOM.getNodeForLocation",
+        serde_json::json!({ "x": point.x, "y": point.y }),
+    );
+    let sent = page
+        .host()
+        .is_some_and(|h| h.send_dev_tools_message(Some(request.as_bytes())) == 1);
+    if !sent {
+        eprintln!("warning: DevTools cannot show the element under the pointer");
+    }
+}
+
+/// The page answered which element is at the point: DevTools are told to show it, as
+/// when the user picks it in the page.
+fn show_located(tab: TabId, answer: &serde_json::Value) {
+    let node = answer["result"]["backendNodeId"].as_i64();
+    let (server, connection) = with_shell(|s| {
+        let bridge = s.entries.get_mut(&tab).and_then(|e| e.bridge.as_mut());
+        bridge
+            .map(|b| {
+                b.locate = None;
+                (b.server.clone(), b.connection)
+            })
+            .unwrap_or_default()
+    });
+    let Some(node) = node else {
+        return eprintln!("warning: DevTools found no element under the pointer");
+    };
+    let event = devtools::inspect_event(node);
+    if let (Some(server), Some(connection)) = (server, connection) {
+        server.send_web_socket_message(connection, Some(event.as_bytes()));
+    }
+}
+
+// The bridge's server, on its own thread: it checks connections and hands messages to
+// the UI thread, where the shell's state lives. `connection` is the connection
+// accepted, while it lasts.
+wrap_server_handler! {
+    struct BridgeServerHandler {
+        tab: TabId,
+        attempt: u32,
+        token: String,
+        connection: Arc<Mutex<Option<i32>>>,
+    }
+
+    impl ServerHandler {
+        fn on_server_created(&self, server: Option<&mut Server>) {
+            let running = server.as_deref().is_some_and(|s| s.is_running() == 1);
+            let mut task = BridgeCreatedTask::new(self.tab, self.attempt, server.cloned(), running);
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot report the DevTools server to the UI thread");
+            }
+        }
+
+        fn on_http_request(
+            &self,
+            server: Option<&mut Server>,
+            connection_id: i32,
+            _client_address: Option<&CefString>,
+            _request: Option<&mut Request>,
+        ) {
+            if let Some(server) = server {
+                server.send_http404_response(connection_id);
+            }
+        }
+
+        fn on_web_socket_request(
+            &self,
+            _server: Option<&mut Server>,
+            connection_id: i32,
+            _client_address: Option<&CefString>,
+            request: Option<&mut Request>,
+            callback: Option<&mut Callback>,
+        ) {
+            let Some(callback) = callback else { return };
+            let allowed = request.is_some_and(|r| {
+                let url = CefString::from(&r.url()).to_string();
+                let origin = CefString::from(&r.header_by_name(Some(&CefString::from("Origin")))).to_string();
+                devtools::request_allowed(&url, &origin, &self.token)
+            });
+            let accepted = allowed
+                && self.connection.lock().is_ok_and(|mut c| {
+                    let free = c.is_none();
+                    if free {
+                        *c = Some(connection_id);
+                    }
+                    free
+                });
+            if accepted {
+                callback.cont();
+            } else {
+                eprintln!("warning: refused a connection to DevTools' server");
+                callback.cancel();
+            }
+        }
+
+        fn on_web_socket_connected(&self, _server: Option<&mut Server>, connection_id: i32) {
+            let mut task = BridgeConnectionTask::new(self.tab, Some(connection_id));
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot report the DevTools connection to the UI thread");
+            }
+        }
+
+        fn on_web_socket_message(&self, _server: Option<&mut Server>, connection_id: i32, data: Option<&[u8]>) {
+            let current = self.connection.lock().is_ok_and(|c| *c == Some(connection_id));
+            if !current {
+                return;
+            }
+            let mut task = BridgeMessageTask::new(self.tab, data.unwrap_or_default().to_vec());
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot pass a message from DevTools to the UI thread");
+            }
+        }
+
+        fn on_client_disconnected(&self, _server: Option<&mut Server>, connection_id: i32) {
+            let was = self.connection.lock().is_ok_and(|mut c| {
+                let was = *c == Some(connection_id);
+                if was {
+                    *c = None;
+                }
+                was
+            });
+            if was {
+                let mut task = BridgeConnectionTask::new(self.tab, None);
+                if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                    eprintln!("error: cannot report the DevTools connection to the UI thread");
+                }
+            }
+        }
+    }
+}
+
+wrap_task! {
+    struct BridgeCreatedTask {
+        tab: TabId,
+        attempt: u32,
+        server: Option<Server>,
+        running: bool,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            bridge_created(self.tab, self.attempt, self.server.clone(), self.running);
+        }
+    }
+}
+
+wrap_task! {
+    struct BridgeConnectionTask {
+        tab: TabId,
+        connection: Option<i32>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            with_shell(|s| {
+                if let Some(bridge) = s.entries.get_mut(&self.tab).and_then(|e| e.bridge.as_mut()) {
+                    bridge.connection = self.connection;
+                }
+            });
+            reveal_inspected(self.tab);
+        }
+    }
+}
+
+wrap_task! {
+    struct BridgeMessageTask {
+        tab: TabId,
+        data: Vec<u8>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            bridge_to_page(self.tab, &self.data);
+        }
+    }
+}
+
+// The inspected page's DevTools session, for the bridge (on the UI thread).
+wrap_dev_tools_message_observer! {
+    struct BridgeObserver {
+        tab: TabId,
+    }
+
+    impl DevToolsMessageObserver {
+        fn on_dev_tools_message(&self, _browser: Option<&mut Browser>, message: Option<&[u8]>) -> i32 {
+            bridge_to_frontend(self.tab, message.unwrap_or_default());
+            // Not consumed: the browser's own observers see their answers too.
+            0
+        }
+    }
+}
+
+/// Makes DevTools follow the browser's theme: their own theme setting follows the
+/// `prefers-color-scheme` media feature, which is emulated in their browser through
+/// the DevTools protocol (no script runs in them).
+fn theme_devtools(browser: &Browser) {
+    let Some(host) = browser.host() else {
+        return;
+    };
+    let scheme = if LIGHT_THEME.load(Ordering::Relaxed) {
+        "light"
+    } else {
+        "dark"
+    };
+    let message = serde_json::json!({
+        "id": 1,
+        "method": "Emulation.setEmulatedMedia",
+        "params": { "features": [{ "name": "prefers-color-scheme", "value": scheme }] },
+    })
+    .to_string();
+    if host.send_dev_tools_message(Some(message.as_bytes())) == 0 {
+        eprintln!("warning: cannot give DevTools the browser's theme; they follow the system's");
+    }
+}
+
+/// Moves the dock to `side`.
+fn set_dock_side(side: DockSide) {
+    with_shell(|s| s.dock.side = side);
+    set_page_margins(false);
+    set_stage_layout();
+    arrange_dock();
+}
+
+/// Moves the splitter to the pointer's screen position, kept within the limits of
+/// `dock`; `None` puts it back where it starts.
+fn drag_dock(screen: Option<(i32, i32)>) -> Result<(), String> {
+    with_shell(|s| {
+        let side = s.dock.side;
+        let share = match screen {
+            None => dock::default_share(side),
+            Some((x, y)) => {
+                let stage = s.stage.as_ref().ok_or("the window is not ready")?;
+                let b = View::from(stage).bounds_in_screen();
+                let area = surface::Area {
+                    x: b.x,
+                    y: b.y,
+                    width: b.width,
+                    height: b.height,
+                };
+                dock::share_at((x, y), area, base_margins(s), side, PAGE_MARGIN)
+            }
+        };
+        match side {
+            DockSide::Right => s.dock.share_right = share,
+            DockSide::Bottom => s.dock.share_bottom = share,
+        }
+        Ok::<(), String>(())
+    })?;
+    measure_dock();
+    place_dock_masks();
+    Ok(())
+}
+
+/// Saves the settings once the splitter has stopped moving for `DOCK_SAVE_MS`, rather
+/// than on every step of a drag.
+fn save_dock_later() {
+    let generation = with_shell(|s| {
+        s.dock.saves += 1;
+        s.dock.saves
+    });
+    let mut task = SaveDockTask::new(generation);
+    if post_delayed_task(ThreadId::UI, Some(&mut task), DOCK_SAVE_MS) != 1 {
+        eprintln!("error: cannot schedule saving the developer tools' size; it is not kept");
+    }
+}
+
+wrap_task! {
+    struct SaveDockTask {
+        generation: u64,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            if with_shell(|s| s.dock.saves == self.generation) {
+                save_settings();
+            }
+        }
+    }
+}
+
+/// Asks the UI page to open the dock's header and splitter, once, the first time
+/// DevTools open (as for the top bar, see `ensure_top_bar`). Until they arrive the
+/// dock shows DevTools alone.
+fn ensure_dock_parts() {
+    let (ui, header, splitter) = with_shell(|s| {
+        let d = &s.dock;
+        (
+            s.ui_browser.clone(),
+            d.header.is_none() && d.header_browser.is_none() && d.header_request.is_none(),
+            d.splitter.is_none() && d.splitter_browser.is_none() && d.splitter_request.is_none(),
+        )
+    });
+    let Some(ui) = ui else {
+        return;
+    };
+    if header {
+        match evaluate_as_gesture(&ui, "openDockHeader()") {
+            Ok(id) => with_shell(|s| s.dock.header_request = Some(id)),
+            Err(e) => eprintln!("error: cannot ask the browser UI to open the dock's header: {e}"),
+        }
+    }
+    if splitter {
+        match evaluate_as_gesture(&ui, "openDockSplitter()") {
+            Ok(id) => with_shell(|s| s.dock.splitter_request = Some(id)),
+            Err(e) => {
+                eprintln!("error: cannot ask the browser UI to open the dock's splitter: {e}")
+            }
+        }
+    }
+}
+
+/// Puts the dock's header (above the tools) or splitter (on the edge facing the pages),
+/// windows the UI page opened, in the dock. As popups of the UI page they share its
+/// renderer and the UI page draws into them, like the top bar.
+fn adopt_dock_part(popup: &BrowserView, part: Popup) -> Result<(), String> {
+    let (parent, layout) = with_shell(|s| match part {
+        Popup::DockHeader => (s.dock.column.clone(), s.dock.column_layout.clone()),
+        _ => (s.dock.panel.clone(), s.dock.panel_layout.clone()),
+    });
+    let (Some(parent), Some(layout)) = (parent, layout) else {
+        return Err("the dock is not ready".into());
+    };
+    let mut view = View::from(popup);
+    if part == Popup::DockSplitter {
+        // Dragged with the pointer only.
+        view.set_focusable(0);
+    }
+    // First: the header above the tools, the splitter before the column.
+    parent.add_child_view_at(Some(&mut view), 0);
+    layout.set_flex_for_view(Some(&mut view), 0);
+    with_shell(|s| match part {
+        Popup::DockHeader => s.dock.header = Some(popup.clone()),
+        _ => s.dock.splitter = Some(popup.clone()),
+    });
+    arrange_dock();
+    Ok(())
 }
 
 /// Creates the divider when split view starts and removes it when it ends. It is a
@@ -3835,6 +5408,7 @@ fn activate(id: TabId, focus: bool) {
     }
     if content.is_some() {
         sync_divider();
+        sync_dock(false);
         layout_pages();
     }
     if let Some((view, _)) = views.iter().find(|(_, visible)| *visible).filter(|_| focus) {
@@ -3915,6 +5489,8 @@ fn detach_tab(browser_id: i32) {
         content.remove_child_view(Some(&mut View::from(&view)));
     }
     if discarding {
+        // Their page is gone: its DevTools close too.
+        close_devtools(id);
         push_state();
     } else {
         remove_tab(id);
@@ -3958,6 +5534,9 @@ fn remove_tab(id: TabId) {
         }
         Some((
             entry.view,
+            entry.devtools,
+            entry.devtools_browser,
+            entry.bridge.map(Bridge::stop),
             s.content.clone(),
             next,
             s.tabs.is_empty(),
@@ -3966,7 +5545,19 @@ fn remove_tab(id: TabId) {
             ended,
         ))
     });
-    let Some((view, content, next, empty, closing, window, ended)) = removed else {
+    let Some((
+        view,
+        devtools,
+        devtools_browser,
+        bridge,
+        content,
+        next,
+        empty,
+        closing,
+        window,
+        ended,
+    )) = removed
+    else {
         return;
     };
     // Released outside the shell borrow: CEF objects may call back when they go.
@@ -3974,6 +5565,15 @@ fn remove_tab(id: TabId) {
     emit(EventKind::TabClosed, || Event::TabClosed { tab: id });
     if let (Some(content), Some(view)) = (content, view) {
         content.remove_child_view(Some(&mut View::from(&view)));
+    }
+    // Its DevTools close with it; their view leaves the dock once their browser closes
+    // (`detach_devtools`), as a tab's does.
+    drop(bridge);
+    if let Some(devtools) = devtools {
+        if let Some(host) = devtools_browser.as_ref().and_then(|b| b.host()) {
+            host.close_browser(1);
+        }
+        with_shell(|s| s.dock.closing.push((devtools_browser, devtools)));
     }
     if empty && !closing {
         // Closing the last tab closes the window, as in other browsers.
@@ -4042,7 +5642,7 @@ wrap_dev_tools_message_observer! {
             success: i32,
             result: Option<&[u8]>,
         ) {
-            let (top_bar, surface) = with_shell(|s| {
+            let (top_bar, surface, dock_part) = with_shell(|s| {
                 let top_bar = s.top_bar_request == Some(message_id);
                 if top_bar {
                     s.top_bar_request = None;
@@ -4051,8 +5651,27 @@ wrap_dev_tools_message_observer! {
                 if surface {
                     s.surface_request = None;
                 }
-                (top_bar, surface)
+                let header = s.dock.header_request == Some(message_id);
+                if header {
+                    s.dock.header_request = None;
+                }
+                let splitter = s.dock.splitter_request == Some(message_id);
+                if splitter {
+                    s.dock.splitter_request = None;
+                }
+                (top_bar, surface, (header || splitter).then_some(if header { "header" } else { "splitter" }))
             });
+            if let Some(part) = dock_part {
+                // `openDockHeader` and `openDockSplitter` return whether the window opened.
+                let opened = success == 1
+                    && serde_json::from_slice::<serde_json::Value>(result.unwrap_or_default())
+                        .is_ok_and(|v| v["result"]["value"] == true);
+                if !opened {
+                    let detail = String::from_utf8_lossy(result.unwrap_or_default());
+                    eprintln!("error: the browser UI could not open the dock's {part}: {detail}");
+                }
+                return;
+            }
             if surface {
                 let opened = success == 1
                     && serde_json::from_slice::<serde_json::Value>(result.unwrap_or_default())
@@ -4694,6 +6313,16 @@ fn run(command: Command) {
                 percent: (with_shell(|s| s.split_ratio).unwrap_or(0.5) * 100.0).round() as u32,
             })
         }),
+        Command::ToggleDevTools => toggle_devtools(),
+        Command::CloseDevTools => devtools_allowed().map(|()| slide_devtools_out()),
+        Command::SetDockSide { side } => devtools_allowed().map(|()| {
+            set_dock_side(side);
+            push_state();
+            save_settings();
+        }),
+        Command::DragDock { screen } => devtools_allowed()
+            .and_then(|()| drag_dock(screen))
+            .map(|()| save_dock_later()),
         Command::CloseSplit => {
             let (active, was_split) = with_shell(|s| (s.tabs.active(), s.split.take().is_some()));
             if let Some(active) = active {
@@ -4928,6 +6557,31 @@ fn run(command: Command) {
                 if let Some(button) = button.and_then(|b| b.as_label_button()) {
                     paint_corner(&button, mask.corner);
                 }
+            }
+            let (panels, dock_masks, devtools) = with_shell(|s| {
+                let d = &s.dock;
+                let panels: Vec<View> = [&s.stage, &d.spacer, &d.panel, &d.column]
+                    .into_iter()
+                    .filter_map(|p| p.as_ref().map(View::from))
+                    .collect();
+                let devtools: Vec<Browser> = s
+                    .entries
+                    .values()
+                    .filter_map(|e| e.devtools_browser.clone())
+                    .collect();
+                (panels, d.masks.clone(), devtools)
+            });
+            for panel in panels {
+                panel.set_background_color(background());
+            }
+            for (corner, mask) in dock_masks {
+                let button = mask.contents_view().and_then(|v| v.as_button());
+                if let Some(button) = button.and_then(|b| b.as_label_button()) {
+                    paint_corner(&button, corner);
+                }
+            }
+            for browser in &devtools {
+                theme_devtools(browser);
             }
             push_state();
             save_settings();
@@ -5514,6 +7168,7 @@ fn push_state() {
                         audible: e.audible,
                         muted: e.muted,
                         waiting: s.prompts.iter().any(|p| p.tab == *id),
+                        devtools: e.devtools.is_some(),
                         workspace: e.workspace,
                         group: e.group,
                         session: e.session,
@@ -5552,8 +7207,10 @@ fn push_state() {
                     .then_some(s.policy.budget_bytes / (1024 * 1024)),
                 address_bar: s.address_bar,
                 sidebar_side: s.sidebar_side,
+                dock_side: s.dock.side,
             },
             settings_open: s.settings_open,
+            dock_open: s.dock.open,
             active_workspace: s.active_workspace,
             split: s.split,
             containers: s.containers.list(),
@@ -5832,8 +7489,11 @@ wrap_window_delegate! {
             let browsers = with_shell(|s| {
                 s.closing = true;
                 let mut all: Vec<Browser> = s.entries.values().filter_map(|e| e.browser.clone()).collect();
+                all.extend(s.entries.values().filter_map(|e| e.devtools_browser.clone()));
                 all.extend(s.ui_browser.clone());
                 all.extend(s.divider_browser.clone());
+                all.extend(s.dock.header_browser.clone());
+                all.extend(s.dock.splitter_browser.clone());
                 all.extend(s.top_bar_browser.clone());
                 all.extend(s.surface_browser.clone());
                 // Its DevTools observers are CEF objects: released here, not after CEF
@@ -5990,6 +7650,8 @@ wrap_browser_view_delegate! {
             }
             match with_shell(|s| s.opening.front().copied()) {
                 Some(Popup::Surface) => Some(SurfaceViewDelegate::new()),
+                Some(Popup::DockHeader) => Some(DockPartViewDelegate::new(DOCK_HEADER_HEIGHT)),
+                Some(Popup::DockSplitter) => Some(DockPartViewDelegate::new(PAGE_MARGIN)),
                 _ => Some(TopBarViewDelegate::new()),
             }
         }
@@ -6004,7 +7666,18 @@ wrap_browser_view_delegate! {
             let Some(popup) = popup_browser_view.filter(|_| is_devtools == 0) else {
                 return 0;
             };
-            if with_shell(|s| s.opening.pop_front()) == Some(Popup::Surface) {
+            let popup_kind = with_shell(|s| s.opening.pop_front());
+            if let Some(part @ (Popup::DockHeader | Popup::DockSplitter)) = popup_kind {
+                if let Err(e) = adopt_dock_part(popup, part) {
+                    eprintln!("error: cannot show a part of the dock: {e}");
+                    // Closed rather than shown as a stray window.
+                    if let Some(host) = popup.browser().and_then(|b| b.host()) {
+                        host.close_browser(1);
+                    }
+                }
+                return 1;
+            }
+            if popup_kind == Some(Popup::Surface) {
                 return match adopt_surface(popup) {
                     Ok(()) => 1,
                     Err(e) => {
@@ -6091,10 +7764,144 @@ wrap_browser_view_delegate! {
             }
         }
 
+
         fn browser_runtime_style(&self) -> RuntimeStyle {
             RuntimeStyle::ALLOY
         }
     }
+}
+
+wrap_browser_view_delegate! {
+    struct DevToolsViewDelegate {
+        tab: TabId,
+    }
+
+    impl ViewDelegate {
+        // As small as a tab's: the dock's column gives them its room by flex weight.
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            Size { width: 1, height: 1 }
+        }
+    }
+
+    impl BrowserViewDelegate {
+        fn on_browser_created(&self, _browser_view: Option<&mut BrowserView>, browser: Option<&mut Browser>) {
+            let Some(browser) = browser else { return };
+            let bound = with_shell(|s| {
+                let entry = s.entries.get_mut(&self.tab)?;
+                entry.devtools_browser = Some(browser.clone());
+                Some(())
+            });
+            if bound.is_none() {
+                eprintln!("error: DevTools created for unknown tab {}", self.tab);
+            }
+            theme_devtools(browser);
+        }
+
+        fn browser_runtime_style(&self) -> RuntimeStyle {
+            RuntimeStyle::ALLOY
+        }
+    }
+}
+
+// The dock's header or splitter: a popup of the UI page (see `adopt_dock_part`).
+wrap_browser_view_delegate! {
+    // `size`: its height (header) or its width and height (splitter), in DIP; the
+    // dock's box layout uses the one along its axis.
+    struct DockPartViewDelegate {
+        size: i32,
+    }
+
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            Size { width: self.size, height: self.size }
+        }
+    }
+
+    impl BrowserViewDelegate {
+        fn browser_runtime_style(&self) -> RuntimeStyle {
+            RuntimeStyle::ALLOY
+        }
+    }
+}
+
+// A panel painted in the window colour: the dock's column.
+wrap_panel_delegate! {
+    struct GroundPanelDelegate {}
+
+    impl ViewDelegate {
+        // See `MainWindowDelegate::on_theme_changed`.
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            if let Some(view) = view {
+                view.set_background_color(background());
+            }
+        }
+    }
+
+    impl PanelDelegate {}
+}
+
+// The stage: the pages and the dock after them (see `create_dock`). When its size
+// changes, so does the dock's at rest.
+wrap_panel_delegate! {
+    struct StagePanelDelegate {}
+
+    impl ViewDelegate {
+        fn on_layout_changed(&self, _view: Option<&mut View>, _new_bounds: Option<&Rect>) {
+            if with_shell(|s| s.dock.open || s.dock.motion.is_some()) {
+                measure_dock();
+            }
+        }
+
+        // See `MainWindowDelegate::on_theme_changed`.
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            if let Some(view) = view {
+                view.set_background_color(background());
+            }
+        }
+    }
+
+    impl PanelDelegate {}
+}
+
+// The spacer before the dock: what the dock does not take of its room at rest while
+// it moves (see `dock::split`).
+wrap_panel_delegate! {
+    struct DockSpacerDelegate {}
+
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            with_shell(|s| along_dock(s, dock_lengths(s).0))
+        }
+
+        // See `MainWindowDelegate::on_theme_changed`.
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            if let Some(view) = view {
+                view.set_background_color(background());
+            }
+        }
+    }
+
+    impl PanelDelegate {}
+}
+
+// The dock: as long along the stage's axis as it is on screen (see `dock::split`).
+wrap_panel_delegate! {
+    struct DockPanelDelegate {}
+
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            with_shell(|s| along_dock(s, dock_lengths(s).1))
+        }
+
+        // See `MainWindowDelegate::on_theme_changed`.
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            if let Some(view) = view {
+                view.set_background_color(background());
+            }
+        }
+    }
+
+    impl PanelDelegate {}
 }
 
 // ---------------------------------------------------------------------------
@@ -6173,6 +7980,21 @@ wrap_life_span_handler! {
                 SURFACE_NAME if s.surface.is_none() && s.surface_browser.is_none() => {
                     Some(Popup::Surface)
                 }
+                // The dock exists on throwaway profiles only (see `build_window`).
+                DOCK_HEADER_NAME
+                    if s.dock.panel.is_some()
+                        && s.dock.header.is_none()
+                        && s.dock.header_browser.is_none() =>
+                {
+                    Some(Popup::DockHeader)
+                }
+                DOCK_SPLITTER_NAME
+                    if s.dock.panel.is_some()
+                        && s.dock.splitter.is_none()
+                        && s.dock.splitter_browser.is_none() =>
+                {
+                    Some(Popup::DockSplitter)
+                }
                 _ => None,
             });
             let Some(popup) = popup.filter(|_| from_ui && blank) else {
@@ -6184,6 +8006,8 @@ wrap_life_span_handler! {
                 *client = Some(match popup {
                     Popup::TopBar => TopBarClient::new(),
                     Popup::Surface => SurfaceClient::new(),
+                    Popup::DockHeader => DockPartClient::new(true),
+                    Popup::DockSplitter => DockPartClient::new(false),
                 });
             }
             // Not the UI's marker: the top bar's document gets no bridge of its own.
@@ -6421,6 +8245,262 @@ wrap_life_span_handler! {
         fn on_before_close(&self, _browser: Option<&mut Browser>) {
             with_shell(|s| s.surface_browser = None);
             browser_closed();
+        }
+    }
+}
+
+// DevTools of a tab, in the dock. Only DevTools' own pages load in them; addresses they
+// open become tabs next to the inspected one; of the shortcuts, only the one that
+// toggles them works there, so that DevTools keep their own keys (Ctrl+F, Ctrl+P,
+// Ctrl+Shift+C).
+wrap_client! {
+    pub struct DevToolsClient;
+
+    impl Client {
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> {
+            Some(DevToolsLifeSpanHandler::new())
+        }
+
+        fn request_handler(&self) -> Option<RequestHandler> {
+            Some(DevToolsRequestHandler::new())
+        }
+
+        fn keyboard_handler(&self) -> Option<KeyboardHandler> {
+            Some(DevToolsKeyboardHandler::new())
+        }
+
+        // Chromium's own menu, for their text fields and panels.
+    }
+}
+
+wrap_life_span_handler! {
+    struct DevToolsLifeSpanHandler;
+
+    impl LifeSpanHandler {
+        fn on_before_popup(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _popup_id: i32,
+            target_url: Option<&CefString>,
+            _target_frame_name: Option<&CefString>,
+            _target_disposition: WindowOpenDisposition,
+            _user_gesture: i32,
+            _popup_features: Option<&PopupFeatures>,
+            _window_info: Option<&mut WindowInfo>,
+            _client: Option<&mut Option<Client>>,
+            _settings: Option<&mut BrowserSettings>,
+            _extra_info: Option<&mut Option<DictionaryValue>>,
+            _no_javascript_access: Option<&mut i32>,
+        ) -> i32 {
+            // A web address opened from DevTools (a resource, a link in the console)
+            // opens as a tab in the inspected tab's session; nothing else opens.
+            let url = target_url.map(|u| u.to_string()).unwrap_or_default();
+            let id = browser.map(|b| b.identifier());
+            let inspected = with_shell(|s| {
+                s.entries
+                    .values()
+                    .find(|e| e.devtools_browser.as_ref().is_some_and(|d| Some(d.identifier()) == id))
+                    .and_then(|e| e.browser.clone())
+            });
+            match inspected {
+                Some(inspected) if is_web(&url) => open_from(Some(&inspected), url),
+                _ => eprintln!("warning: blocked a window opened by DevTools"),
+            }
+            1
+        }
+
+        fn on_after_created(&self, _browser: Option<&mut Browser>) {
+            OPEN_BROWSERS.fetch_add(1, Ordering::SeqCst);
+        }
+
+        fn do_close(&self, browser: Option<&mut Browser>) -> i32 {
+            // Their view leaves the dock, never closing the window (see the divider's
+            // `do_close`), in a task of its own.
+            if let Some(browser) = browser {
+                let mut task = DetachDevToolsTask::new(browser.identifier());
+                if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                    eprintln!("error: cannot schedule closing DevTools");
+                }
+            }
+            1
+        }
+
+        fn on_before_close(&self, _browser: Option<&mut Browser>) {
+            browser_closed();
+        }
+    }
+}
+
+wrap_request_handler! {
+    struct DevToolsRequestHandler;
+
+    impl RequestHandler {
+        fn on_before_browse(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+            _user_gesture: i32,
+            _is_redirect: i32,
+        ) -> i32 {
+            // The DevTools frontend is built into CEF; it never navigates away.
+            let url = request.map(|r| CefString::from(&r.url()).to_string()).unwrap_or_default();
+            if frame.is_some_and(|f| f.is_main() == 1) && !url.starts_with("devtools://") {
+                eprintln!("warning: blocked navigation of DevTools");
+                return 1;
+            }
+            0
+        }
+    }
+}
+
+wrap_keyboard_handler! {
+    struct DevToolsKeyboardHandler;
+
+    impl KeyboardHandler {
+        fn on_pre_key_event(
+            &self,
+            _browser: Option<&mut Browser>,
+            event: Option<&KeyEvent>,
+            _os_event: Option<&mut OsEvent>,
+            _is_keyboard_shortcut: Option<&mut i32>,
+        ) -> i32 {
+            let Some(event) = event.filter(|e| e.type_ == KeyEventType::RAWKEYDOWN) else {
+                return 0;
+            };
+            let chord = Chord::new(event.windows_key_code, event.modifiers);
+            let toggle = with_shell(|s| {
+                matches!(s.keymap.lookup(chord), Some(Target::Action(actions::Action::ToggleDevTools)))
+            });
+            if toggle {
+                post_action(actions::Action::ToggleDevTools);
+            }
+            i32::from(toggle)
+        }
+    }
+}
+
+wrap_task! {
+    struct DetachDevToolsTask {
+        browser_id: i32,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            detach_devtools(self.browser_id);
+        }
+    }
+}
+
+// The dock's header or splitter, popups of the UI page (see `adopt_dock_part`). Like
+// the top bar they run no script of their own, have no bridge, show only their blank
+// page and open nothing.
+wrap_client! {
+    pub struct DockPartClient {
+        header: bool,
+    }
+
+    impl Client {
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> {
+            Some(DockPartLifeSpanHandler::new(self.header))
+        }
+
+        fn request_handler(&self) -> Option<RequestHandler> {
+            Some(TopBarRequestHandler::new())
+        }
+
+        // Shortcuts work while the header has the focus.
+        fn keyboard_handler(&self) -> Option<KeyboardHandler> {
+            Some(ShortcutHandler::new())
+        }
+
+        fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
+            Some(UiContextMenuHandler::new())
+        }
+    }
+}
+
+wrap_life_span_handler! {
+    struct DockPartLifeSpanHandler {
+        header: bool,
+    }
+
+    impl LifeSpanHandler {
+        fn on_before_popup(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _popup_id: i32,
+            _target_url: Option<&CefString>,
+            _target_frame_name: Option<&CefString>,
+            _target_disposition: WindowOpenDisposition,
+            _user_gesture: i32,
+            _popup_features: Option<&PopupFeatures>,
+            _window_info: Option<&mut WindowInfo>,
+            _client: Option<&mut Option<Client>>,
+            _settings: Option<&mut BrowserSettings>,
+            _extra_info: Option<&mut Option<DictionaryValue>>,
+            _no_javascript_access: Option<&mut i32>,
+        ) -> i32 {
+            1
+        }
+
+        fn on_after_created(&self, browser: Option<&mut Browser>) {
+            OPEN_BROWSERS.fetch_add(1, Ordering::SeqCst);
+            let browser = browser.cloned();
+            with_shell(|s| {
+                if self.header {
+                    s.dock.header_browser = browser;
+                } else {
+                    s.dock.splitter_browser = browser;
+                }
+            });
+        }
+
+        fn do_close(&self, _browser: Option<&mut Browser>) -> i32 {
+            // It leaves the dock, never closing the window, in a task of its own as for
+            // the top bar (`DetachTopBarTask`).
+            let mut task = DetachDockPartTask::new(self.header);
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot schedule closing a part of the dock");
+            }
+            1
+        }
+
+        fn on_before_close(&self, _browser: Option<&mut Browser>) {
+            with_shell(|s| {
+                if self.header {
+                    s.dock.header_browser = None;
+                } else {
+                    s.dock.splitter_browser = None;
+                }
+            });
+            browser_closed();
+        }
+    }
+}
+
+wrap_task! {
+    struct DetachDockPartTask {
+        header: bool,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let view = with_shell(|s| {
+                if self.header {
+                    s.dock.header.take()
+                } else {
+                    s.dock.splitter.take()
+                }
+            });
+            let Some(view) = view else { return };
+            let mut view = View::from(&view);
+            match view.parent_view().and_then(|p| p.as_panel()) {
+                Some(parent) => parent.remove_child_view(Some(&mut view)),
+                None => eprintln!("error: a part of the dock has no panel to leave"),
+            }
         }
     }
 }
@@ -7021,6 +9101,7 @@ fn show_settings(open: bool) {
     if let Some(window) = window {
         window.layout();
     }
+    sync_dock(false);
     if !open {
         layout_pages();
     }
@@ -7054,6 +9135,9 @@ fn save_settings() {
                 deleted_containers: s.deleted_containers.clone(),
                 address_bar: s.address_bar,
                 sidebar_side: s.sidebar_side,
+                dock_side: s.dock.side,
+                dock_width: s.dock.share_right,
+                dock_height: s.dock.share_bottom,
                 rejected: Vec::new(),
                 shortcuts: s.keymap.saved(),
                 gestures: s.gestures.saved(),
@@ -7972,13 +10056,12 @@ fn perform(action: MenuAction, param: &Param, target: &MenuSubject) -> Result<()
             copy_text(&url);
         }
         MenuAction::PageInspect => {
-            // Checked again here: developer tools on the real profile would expose its
-            // cookies and storage to anything that can drive them.
-            if !with_shell(|s| s.throwaway) {
-                return Err("developer tools are only available on a throwaway profile".into());
-            }
-            let point = page.map(|p| p.point.clone());
-            host()?.show_dev_tools(None, None, None, point.as_ref());
+            // Checked again here (`devtools_allowed`): developer tools on the real
+            // profile would expose its cookies and storage to anything that can drive
+            // them.
+            let page = page.ok_or_else(|| need("a page"))?;
+            let tab = tab_of(&page.browser).ok_or_else(|| need("a tab"))?;
+            return open_devtools(tab, Some(page.point.clone()));
         }
         MenuAction::AddressPasteAndGo => {
             let frame = edit_frame(target).ok_or_else(|| need("the address bar"))?;

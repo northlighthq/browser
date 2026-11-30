@@ -44,6 +44,7 @@ const VK_9: i32 = 0x39;
 const VK_A: i32 = 0x41;
 const VK_C: i32 = 0x43;
 const VK_F: i32 = 0x46;
+const VK_I: i32 = 0x49;
 const VK_L: i32 = 0x4C;
 const VK_N: i32 = 0x4E;
 const VK_P: i32 = 0x50;
@@ -313,6 +314,9 @@ const DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::PreviousTab, VK_TAB, CONTROL | SHIFT),
     (Action::Back, VK_LEFT, ALT),
     (Action::Forward, VK_RIGHT, ALT),
+    // As in other browsers.
+    (Action::ToggleDevTools, VK_F12, 0),
+    (Action::ToggleDevTools, VK_I, CONTROL | SHIFT),
 ];
 
 /// Chords no plugin can bind, even with the user's confirmation, because a plugin
@@ -817,6 +821,9 @@ mod tests {
             (m, VK_TAB) if m == CONTROL | SHIFT => Some(Command::PreviousTab),
             (ALT, VK_LEFT) => Some(Command::Back),
             (ALT, VK_RIGHT) => Some(Command::Forward),
+            // Added with the dock of developer tools, the only new default chords.
+            (0, VK_F12) => Some(Command::ToggleDevTools),
+            (m, VK_I) if m == CONTROL | SHIFT => Some(Command::ToggleDevTools),
             _ => None,
         }
     }

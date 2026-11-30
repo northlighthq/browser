@@ -47,6 +47,9 @@ crates/app/           binary `browser` (package `app`)
   src/suggest.rs      remote search suggestions: send rules, parsing (tested), request
   src/error_page.rs   browser pages: error and new tab (pure, tested)
   src/corners.rs      rounded page corners: one overlay image each (pure pixels, tested)
+  src/dock.rs         dock of developer tools: size, splitter and motion math (pure, tested)
+  src/devtools.rs     DevTools' connection to the page: bridge rules, own session, refused
+                      commands (pure, tested)
   src/prompts.rs      words for permission requests; unknown ones are denied (pure, tested)
   src/zoom.rs         page zoom steps and CEF zoom levels (pure, tested)
   src/history.rs      session history and address-bar suggestions, memory only (pure, tested)
@@ -76,6 +79,7 @@ crates/app/           binary `browser` (package `app`)
   ui/src/tablist.tsx  tab list, groups, selection; ui/src/spaces.tsx workspaces
   ui/src/settings.tsx settings view shown over the whole window
   ui/src/topbar.tsx   top bar: a popup of the UI page that the page draws into
+  ui/src/dock.tsx     the dock's header and splitter, popups of the UI page like the top bar
   ui/src/engines.tsx  search engine list and editor in the settings
   ui/src/shortcuts.tsx  "Shortcuts" settings category; ui/src/gestures.ts sidebar gestures
   ui/src/menu.tsx     context menus the UI page draws; reports right-clicks to the browser
@@ -502,6 +506,22 @@ let a human decide (for example a separate `style:` commit).
   `prompts.rs` cannot describe is denied without asking (fail closed).
   Off-screen rendering also forces Alloy style. The style is chosen per view via
   `BrowserViewDelegate::browser_runtime_style` and per window via `window_runtime_style`.
+- **DevTools (CEF 158):** `show_dev_tools` creates a Chrome-style browser (Chrome's
+  `DevToolsWindow`) whatever the delegate asks, and it only works in a window of its
+  own: in our Alloy window or an overlay it crashes the browser, and in a Chrome-style
+  window it takes over the window (closing DevTools closes the window; refusing that
+  leaves a dead Chrome `Browser` that crashes Chrome's download code). The dock
+  therefore shows DevTools' frontend in an Alloy view of ours, connected to the page
+  through the browser's own WebSocket server (`devtools.rs`, ADR 0013). Do not call
+  `show_dev_tools` for tabs. The page's CEF DevTools session (`execute_dev_tools_method`)
+  lives as long as the page; anything that enables domains for a while gets a session
+  of its own (`Target.attachToTarget` with `flatten`) and detaches it. CEF can answer
+  inside `execute_dev_tools_method`, before its id is returned: match answers to ids in
+  a posted task.
+- **`BoxLayout` shrinks children:** a child larger than its panel's room is resized,
+  never clipped, so a panel cannot slide a view that keeps its size. A preferred size
+  with a zero side is "use the default" (the view's current size): hide a view instead
+  of giving it a length of 0.
 - **cef-rs `wrap_*!` macros:** the unit-struct form (`struct X;`) of delegate macros with
   more than one `impl` block drops the first block and fails to compile; use `struct X {}`.
 - **Re-entrancy:** CEF calls can synchronously invoke our handlers. Never hold the

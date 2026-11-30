@@ -125,6 +125,7 @@ version = "0.0.1"
 dependencies = [
  "adblock",
  "cef",
+ "getrandom 0.4.3",
  "ring",
  "serde",
  "serde_json",
