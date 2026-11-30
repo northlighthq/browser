@@ -44,6 +44,7 @@ mod fido2;
 mod format;
 mod id;
 mod keyring;
+mod locked;
 mod method;
 mod password;
 mod prompt;
