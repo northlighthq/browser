@@ -63,6 +63,14 @@ crates/app/           binary `browser` (package `app`)
   src/scope.rs        own systemd scope, one cgroup per renderer (Linux)
   src/argv.rs         original argv handed to CEF, so process titles name each process
   src/workers.rs      service workers of discarded tabs (pure, tested)
+  src/keys.rs         the vault's worker thread: keyrings, unlock methods, saved-login
+                      jobs; keys/policy.rs (method rules), keys/throttle.rs (pure,
+                      tested), keys/tpm.rs (client of the TPM helper)
+  src/logins/         saved logins: origin.rs (exact-origin rules), record.rs (sealed
+                      format), store.rs (files), capture.rs (renderer reports judged in
+                      the browser), generate.rs (strong passwords), all tested;
+                      inject.rs (the login script in tab renderers)
+  src/shell/passwords.rs  password cards, dropdown and settings glue of the shell
   src/shield.rs       ad and tracker blocking (Brave's `adblock`); src/shield/lists.rs filter
                       list catalog and updates, cosmetic.rs and inject.rs element hiding
   src/sitecard.rs     what the shield and lock cards show: site address, connection,
@@ -84,8 +92,10 @@ crates/app/           binary `browser` (package `app`)
   ui/src/shortcuts.tsx  "Shortcuts" settings category; ui/src/gestures.ts sidebar gestures
   ui/src/menu.tsx     context menus the UI page draws; reports right-clicks to the browser
   ui/src/sitecard.tsx the shield and lock cards drawn on the surface over the window
+  ui/src/passwords.tsx vault prompts, save card and login dropdown on the surface;
+                      the "Passwords & keys" settings
 crates/vault/         keyrings with several unlock methods, sealed data (pure, injected
-                      storage and randomness; not used by the browser yet): password and
+                      storage and randomness; used by `keys` in the browser): password and
                       recovery codes, FIDO2 hmac-secret (libfido2 loaded with dlopen),
                       TPM 2.0 with a PIN (backend injected; `tpm/wire.rs` is the helper's
                       message format)
@@ -606,7 +616,14 @@ let a human decide (for example a separate `style:` commit).
   being discarded crashed the browser (SIGSEGV in an `AlloyBrowserHostImpl` cookie-flush
   callback); do not call it. FedCM shows a Chrome dialog Alloy lacks and crashed the
   browser, so the `FedCm` feature is disabled. When a check fails, look at
-  `coredumpctl list browser` for crashes the test did not report.
+  `coredumpctl list browser` for crashes the test did not report. The browser process
+  itself is non-dumpable (`guard::deny_ptrace`), so its own crashes show there only for
+  root (with `fs.suid_dumpable` 2); renderers and other subprocesses are unaffected.
+- **Non-dumpable browser process:** `PR_SET_DUMPABLE` 0 is inherited by `fork`, and the
+  zygote's namespace sandbox is set up in a forked child that must write its own
+  `uid_map`; set at startup it made Chromium abort with the SUID-sandbox error. It is
+  set in `on_context_initialized`, after the zygotes exist. Debuggers, `perf` and the
+  memory benchmark need `--allow-ptrace` (throwaway profiles only).
 - **Benchmark shutdown noise:** stopping the benchmark's systemd scope kills the zygote
   before the browser, which then logs `GPU process launch failed` and aborts with
   `GPU process isn't usable`. That is an artifact of the harness, not a runtime bug.

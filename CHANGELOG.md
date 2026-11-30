@@ -7,6 +7,28 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Saved passwords. After a login form is submitted the browser offers to save the
+  password (Save, Never for this site, Not now); when a login field of the same site
+  gets the focus, a dropdown lists the saved user names, and choosing one fills the user
+  name and password. Nothing is ever filled when a page loads, only on the exact site
+  (scheme, host and port) it was saved on, only in that page's own frames, and never in
+  private tabs or on plain `http` pages (local addresses excepted). Sign-up forms are
+  offered a strong generated password.
+- Saved passwords are kept in an encrypted keyring that opens with any combination of a
+  password, a recovery code (shown once), a FIDO2 security key with a touch, and this
+  computer's TPM with a PIN. Nothing about the saved sites can be read from the profile
+  without unlocking it.
+- Settings › Passwords & keys: add or remove unlock methods (a password or recovery code
+  always stays), change the password, rotate the keys, lock now, lock automatically after
+  5 minutes to 4 hours without use, and search, edit, delete, reveal or copy saved
+  logins. Revealing or copying asks for an unlock method again; a copied password is
+  cleared from the clipboard after 30 seconds. There is no export.
+- Protected containers: "New protected container" creates a container with a keyring of
+  its own; its tabs open once the keyring is unlocked, and its passwords are saved in
+  it.
+- `--allow-ptrace` (throwaway profiles only) keeps the browser process open to
+  debuggers and profilers.
+
 - Browser window with its own UI: one bar with back, forward, reload/stop, address bar and
   tabs. No Chrome or Google interface.
 - Tabs: open, close, switch and cycle; popups and `target=_blank` links open as tabs.
@@ -296,6 +318,13 @@ All notable changes to this project are documented in this file. The format is b
   move takes; this holds for several selected tabs and for groups too.
 
 ### Security
+
+- The browser process can no longer be read by other programs of the user (it is
+  non-dumpable): an infostealer cannot read unlocked keyrings out of its memory through
+  `ptrace` or `/proc`. It also leaves no core dump the user can read.
+- Keyring keys are kept on locked memory pages, out of swap and core dumps.
+- The TPM is used through a small helper program next to the browser; the browser itself
+  loads no TPM or OpenSSL library.
 
 - The UI page's Content-Security-Policy allows only its own inlined script and styles,
   by hash, instead of any inline code.
