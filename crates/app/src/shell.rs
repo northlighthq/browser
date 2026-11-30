@@ -67,6 +67,9 @@ const TOP_BAR_HEIGHT: i32 = 50;
 const TOP_BAR_MAX_HEIGHT: i32 = 400;
 /// Window name the UI page gives its top bar (`window.open`), the only window it may open.
 const TOP_BAR_NAME: &str = "browser-top-bar";
+/// Window name of the surface the UI page draws menus and dropdowns into over the
+/// window (see `adopt_surface`).
+const SURFACE_NAME: &str = "browser-surface";
 /// Window background behind the page, as ARGB, in the dark and light themes. They match
 /// `--ground` in `ui/src/styles.css`.
 const WINDOW_BACKGROUND: u32 = 0xFF1C_1C1E;
@@ -156,6 +159,13 @@ struct Shell {
     top_bar_height: i32,
     /// DevTools message asking the UI page to open the top bar, until it answers.
     top_bar_request: Option<i32>,
+    /// The surface over the window that menus and dropdowns are drawn on (see
+    /// `adopt_surface`): only its overlay controller is kept, the view tree owns the view.
+    surface: Option<OverlayController>,
+    surface_browser: Option<Browser>,
+    surface_request: Option<i32>,
+    /// Which window the UI page is opening, from `on_before_popup` until its view exists.
+    opening: Option<Popup>,
     address_bar: AddressBar,
     sidebar_side: SidebarSide,
     /// Corner masks, one set per page (two in split view).
@@ -257,6 +267,13 @@ struct Shell {
     data_dir: std::path::PathBuf,
     /// A message for the user that the UI shows until it is dismissed.
     notice: Option<String>,
+}
+
+/// The windows the UI page may open.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Popup {
+    TopBar,
+    Surface,
 }
 
 /// A remote suggestion request (see `suggest`): debounced, then running.
@@ -1039,15 +1056,20 @@ fn ensure_top_bar() {
     let Some(ui) = ui.filter(|_| needed) else {
         return;
     };
-    let Some(host) = ui.host() else {
-        return eprintln!("error: no host for the browser UI; the top bar cannot open");
-    };
-    let Some(mut params) = dictionary_value_create() else {
-        return eprintln!("error: cannot create the request to open the top bar");
-    };
+    match evaluate_as_gesture(&ui, "openTopBar()") {
+        Ok(id) => with_shell(|s| s.top_bar_request = Some(id)),
+        Err(e) => eprintln!("error: cannot ask the browser UI to open the top bar: {e}"),
+    }
+}
+
+/// Runs `expression` in the UI page through DevTools as a user gesture and returns the
+/// message id its result arrives with (in `UiDevToolsObserver`).
+fn evaluate_as_gesture(ui: &Browser, expression: &str) -> Result<i32, String> {
+    let host = ui.host().ok_or("no host for the browser UI")?;
+    let mut params = dictionary_value_create().ok_or("cannot create DevTools parameters")?;
     params.set_string(
         Some(&CefString::from("expression")),
-        Some(&CefString::from("openTopBar()")),
+        Some(&CefString::from(expression)),
     );
     params.set_bool(Some(&CefString::from("userGesture")), 1);
     params.set_bool(Some(&CefString::from("returnByValue")), 1);
@@ -1057,9 +1079,43 @@ fn ensure_top_bar() {
         Some(&mut params),
     );
     if id == 0 {
-        return eprintln!("error: cannot ask the browser UI to open the top bar");
+        return Err("DevTools refused the request".to_string());
     }
-    with_shell(|s| s.top_bar_request = Some(id));
+    Ok(id)
+}
+
+/// Asks the UI page to open the surface it draws menus and dropdowns on, once, as soon
+/// as it is ready, so that no menu waits for a window to open (see `adopt_surface`).
+fn ensure_surface() {
+    let (ui, needed) = with_shell(|s| {
+        let needed =
+            s.surface_browser.is_none() && s.surface.is_none() && s.surface_request.is_none();
+        (s.ui_browser.clone(), needed)
+    });
+    let Some(ui) = ui.filter(|_| needed) else {
+        return;
+    };
+    match evaluate_as_gesture(&ui, "openSurface()") {
+        Ok(id) => with_shell(|s| s.surface_request = Some(id)),
+        Err(e) => eprintln!(
+            "warning: cannot ask the browser UI to open its menu surface: {e}; menus are native"
+        ),
+    }
+}
+
+/// Puts the surface the UI page opened (`window.open`, allowed only for it by
+/// `UiLifeSpanHandler::on_before_popup`) in an overlay over the window, hidden until a
+/// menu or dropdown is shown. As a popup of the UI page it shares the UI's renderer
+/// process, and the UI page draws into its document directly. Browser views cannot be
+/// transparent, so what the surface covers is painted under the menu from snapshots.
+fn adopt_surface(popup: &BrowserView) -> Result<(), String> {
+    let window = with_shell(|s| s.window.clone()).ok_or("the window is not ready")?;
+    let overlay = window
+        .add_overlay_view(Some(&mut View::from(popup)), DockingMode::CUSTOM, 1)
+        .ok_or("cannot add the surface overlay")?;
+    overlay.set_visible(0);
+    with_shell(|s| s.surface = Some(overlay));
+    Ok(())
 }
 
 /// Puts the top bar the UI page opened (`window.open`, allowed only for it by
@@ -2092,13 +2148,27 @@ wrap_dev_tools_message_observer! {
             success: i32,
             result: Option<&[u8]>,
         ) {
-            let top_bar = with_shell(|s| {
-                let ours = s.top_bar_request == Some(message_id);
-                if ours {
+            let (top_bar, surface) = with_shell(|s| {
+                let top_bar = s.top_bar_request == Some(message_id);
+                if top_bar {
                     s.top_bar_request = None;
                 }
-                ours
+                let surface = s.surface_request == Some(message_id);
+                if surface {
+                    s.surface_request = None;
+                }
+                (top_bar, surface)
             });
+            if surface {
+                let opened = success == 1
+                    && serde_json::from_slice::<serde_json::Value>(result.unwrap_or_default())
+                        .is_ok_and(|v| v["result"]["value"] == true);
+                if !opened {
+                    let detail = String::from_utf8_lossy(result.unwrap_or_default());
+                    eprintln!("warning: the browser UI could not open its menu surface: {detail}; menus are native");
+                }
+                return;
+            }
             if top_bar {
                 // `openTopBar` returns whether the window opened (see `ensure_top_bar`).
                 let opened = success == 1
@@ -3734,6 +3804,7 @@ impl BrowserSideHandler for UiQueryHandler {
                 push_state();
                 // The UI page is ready: open the top bar if the settings put it there.
                 ensure_top_bar();
+                ensure_surface();
             }
             Ok(Command::Subscribe) => fail(400, "subscribe must be a persistent query"),
             Ok(command) => match refusal(&command) {
@@ -3849,6 +3920,7 @@ wrap_window_delegate! {
                 all.extend(s.ui_browser.clone());
                 all.extend(s.divider_browser.clone());
                 all.extend(s.top_bar_browser.clone());
+                all.extend(s.surface_browser.clone());
                 all
             });
             if browsers.is_empty() {
@@ -3983,7 +4055,8 @@ wrap_browser_view_delegate! {
     }
 
     impl BrowserViewDelegate {
-        // The only popup the UI page may open is its top bar (see `on_before_popup`).
+        // The only popups the UI page may open are its top bar and its surface (see
+        // `on_before_popup`).
         fn delegate_for_popup_browser_view(
             &self,
             _browser_view: Option<&mut BrowserView>,
@@ -3991,7 +4064,13 @@ wrap_browser_view_delegate! {
             _client: Option<&mut Client>,
             is_devtools: i32,
         ) -> Option<BrowserViewDelegate> {
-            (is_devtools == 0).then(TopBarViewDelegate::new)
+            if is_devtools != 0 {
+                return None;
+            }
+            match with_shell(|s| s.opening) {
+                Some(Popup::Surface) => Some(SurfaceViewDelegate::new()),
+                _ => Some(TopBarViewDelegate::new()),
+            }
         }
 
         fn on_popup_browser_view_created(
@@ -4004,6 +4083,19 @@ wrap_browser_view_delegate! {
             let Some(popup) = popup_browser_view.filter(|_| is_devtools == 0) else {
                 return 0;
             };
+            if with_shell(|s| s.opening.take()) == Some(Popup::Surface) {
+                return match adopt_surface(popup) {
+                    Ok(()) => 1,
+                    Err(e) => {
+                        eprintln!("warning: {e}; menus are native");
+                        // Closed rather than shown as a stray window.
+                        if let Some(host) = popup.browser().and_then(|b| b.host()) {
+                            host.close_browser(1);
+                        }
+                        1
+                    }
+                };
+            }
             match adopt_top_bar(popup) {
                 Ok(()) => 1,
                 Err(e) => {
@@ -4030,6 +4122,18 @@ wrap_browser_view_delegate! {
             Size { width: 1, height: with_shell(|s| s.top_bar_height) }
         }
     }
+
+    impl BrowserViewDelegate {
+        fn browser_runtime_style(&self) -> RuntimeStyle {
+            RuntimeStyle::ALLOY
+        }
+    }
+}
+
+wrap_browser_view_delegate! {
+    struct SurfaceViewDelegate {}
+
+    impl ViewDelegate {}
 
     impl BrowserViewDelegate {
         fn browser_runtime_style(&self) -> RuntimeStyle {
@@ -4132,20 +4236,33 @@ wrap_life_span_handler! {
             extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut i32>,
         ) -> i32 {
-            // The UI page opens one window, its top bar (see `adopt_top_bar`): a blank
-            // page, from its main frame, while the address bar is set to the top and
-            // there is no top bar yet.
+            // The UI page opens two windows, both blank pages from its main frame: its
+            // top bar (see `adopt_top_bar`) while the address bar is set to the top and
+            // there is none yet, and its surface for menus (see `adopt_surface`) once.
             let from_ui = browser.as_deref().is_some_and(is_ui_browser)
                 && frame.is_some_and(|f| f.is_main() == 1);
             let url = target_url.map(|u| u.to_string()).unwrap_or_default();
             let name = target_frame_name.map(|n| n.to_string()).unwrap_or_default();
-            let wanted = with_shell(|s| s.address_bar == AddressBar::Top && s.top_bar.is_none());
-            if !(from_ui && wanted && name == TOP_BAR_NAME && (url.is_empty() || url == "about:blank")) {
+            let blank = url.is_empty() || url == "about:blank";
+            let popup = with_shell(|s| match name.as_str() {
+                TOP_BAR_NAME if s.address_bar == AddressBar::Top && s.top_bar.is_none() => {
+                    Some(Popup::TopBar)
+                }
+                SURFACE_NAME if s.surface.is_none() && s.surface_browser.is_none() => {
+                    Some(Popup::Surface)
+                }
+                _ => None,
+            });
+            let Some(popup) = popup.filter(|_| from_ui && blank) else {
                 eprintln!("warning: blocked a window opened by the browser UI");
                 return 1;
-            }
+            };
+            with_shell(|s| s.opening = Some(popup));
             if let Some(client) = client {
-                *client = Some(TopBarClient::new());
+                *client = Some(match popup {
+                    Popup::TopBar => TopBarClient::new(),
+                    Popup::Surface => SurfaceClient::new(),
+                });
             }
             // Not the UI's marker: the top bar's document gets no bridge of its own.
             if let Some(extra_info) = extra_info {
@@ -4311,6 +4428,71 @@ wrap_request_handler! {
                 return 1;
             }
             0
+        }
+    }
+}
+
+// The surface menus and dropdowns are drawn on: a popup of the UI page that the UI
+// page draws into, in an overlay over the window. Like the top bar it runs no script
+// of its own, has no bridge, shows only its blank page and opens nothing.
+wrap_client! {
+    pub struct SurfaceClient;
+
+    impl Client {
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> {
+            Some(SurfaceLifeSpanHandler::new())
+        }
+
+        fn request_handler(&self) -> Option<RequestHandler> {
+            Some(TopBarRequestHandler::new())
+        }
+
+        fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
+            Some(UiContextMenuHandler::new())
+        }
+    }
+}
+
+wrap_life_span_handler! {
+    struct SurfaceLifeSpanHandler;
+
+    impl LifeSpanHandler {
+        fn on_before_popup(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _popup_id: i32,
+            _target_url: Option<&CefString>,
+            _target_frame_name: Option<&CefString>,
+            _target_disposition: WindowOpenDisposition,
+            _user_gesture: i32,
+            _popup_features: Option<&PopupFeatures>,
+            _window_info: Option<&mut WindowInfo>,
+            _client: Option<&mut Option<Client>>,
+            _settings: Option<&mut BrowserSettings>,
+            _extra_info: Option<&mut Option<DictionaryValue>>,
+            _no_javascript_access: Option<&mut i32>,
+        ) -> i32 {
+            1
+        }
+
+        fn on_after_created(&self, browser: Option<&mut Browser>) {
+            OPEN_BROWSERS.fetch_add(1, Ordering::SeqCst);
+            let browser = browser.cloned();
+            with_shell(|s| s.surface_browser = browser);
+        }
+
+        fn do_close(&self, _browser: Option<&mut Browser>) -> i32 {
+            // Its overlay goes, never the window (see the divider's `do_close`).
+            if let Some(overlay) = with_shell(|s| s.surface.take()) {
+                overlay.destroy();
+            }
+            1
+        }
+
+        fn on_before_close(&self, _browser: Option<&mut Browser>) {
+            with_shell(|s| s.surface_browser = None);
+            browser_closed();
         }
     }
 }
