@@ -8,12 +8,12 @@
 
 use super::*;
 
-mod snapshots;
-pub(super) use snapshots::*;
-mod veil;
-pub(super) use veil::*;
 mod dropdown;
+mod snapshots;
+mod veil;
 pub(super) use dropdown::*;
+pub(super) use snapshots::*;
+pub(super) use veil::*;
 
 /// Window name of the surface the UI page draws menus and dropdowns into over the
 /// window (see `adopt_surface`).
