@@ -21,8 +21,10 @@ pub fn directory(
     let configured = lookup("XDG_DOWNLOAD_DIR")
         .or_else(|| user_dirs.and_then(parse_user_dirs))
         .map(|dir| dir.replace("$HOME", &home))
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute());
+        // Absolute in the Unix sense, checked on the string so that the rule is the same,
+        // and tested, on every platform.
+        .filter(|dir| dir.starts_with('/'))
+        .map(PathBuf::from);
     Some(configured.unwrap_or_else(|| PathBuf::from(home).join("Downloads")))
 }
 

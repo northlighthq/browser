@@ -394,9 +394,19 @@ mod tests {
         assert_eq!(clean.memory_budget_mb, None);
         assert_eq!(clean.search, EngineId::Builtin(SearchEngine::Bing));
         assert_eq!(warnings.len(), 2);
-        let fine = parse(r#"{"download_dir":"/home/u/dl","memory_budget_mb":128}"#).unwrap();
+        // Absolute as the platform understands it: `/home/u/dl` names no drive on Windows.
+        let absolute = if cfg!(windows) {
+            r"C:\Users\u\dl"
+        } else {
+            "/home/u/dl"
+        };
+        let fine = parse(&format!(
+            r#"{{"download_dir":{},"memory_budget_mb":128}}"#,
+            serde_json::to_string(absolute).unwrap()
+        ))
+        .unwrap();
         let (kept, warnings) = fine.sanitized();
-        assert_eq!(kept.download_dir, Some(PathBuf::from("/home/u/dl")));
+        assert_eq!(kept.download_dir, Some(PathBuf::from(absolute)));
         assert_eq!(kept.memory_budget_mb, Some(128));
         assert!(warnings.is_empty());
         // A URL is never an engine id; custom engines are listed and validated apart.
