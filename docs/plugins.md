@@ -59,8 +59,8 @@ infostealers, and must not raise resident memory noticeably when idle.
 ## 2. Design principles
 
 - **Plugin code never runs in the UI page.** The UI page's main frame may send every
-  `Command` (`UiQueryHandler` in `shell.rs`). Plugin code runs in pages of its own, in
-  separate sandboxed renderers, behind a separate bridge.
+  `Command` (`UiQueryHandler` in `shell/ui_page.rs`). Plugin code runs in pages of its
+  own, in separate sandboxed renderers, behind a separate bridge.
 - **Data before code.** Whatever can be declared (a menu entry, a hotkey, a settings
   schema, a widget card) is declared and executed by the browser. Code runs only when
   needed and stops when idle.
@@ -97,7 +97,7 @@ infostealers, and must not raise resident memory noticeably when idle.
 ```
  browser process (Rust, CEF UI thread owns state)
  +------------------------------------------------------------------------------+
- |  shell::run(Command) / CEF handlers --emit()--> bus (subscriptions, grants,   |
+ |  dispatch::run(Command) / CEF handlers --emit()--> bus (subscriptions, grants,|
  |        ^                                         per-plugin queues, flush)   |
  |        |                                              |                      |
  |  keymap / gestures / menus (contribution registry)    | batched events       |
@@ -448,8 +448,8 @@ emit(kind, || payload)                    flush()
   receives costs one atomic load. Whether that keeps emission cost negligible on hot
   paths (tab updates while loading) is UNVERIFIED and checked in M1 by comparing the
   benchmark's idle CPU with and without a subscribed test plugin.
-- Emission sites are in `shell::run` after a command has taken effect, and in CEF
-  handlers that change tab state. Emission never calls into CEF and never borrows the
+- Emission sites are in the command handlers (`shell::dispatch`) after a command has
+  taken effect, and in CEF handlers that change tab state. Emission never calls into CEF and never borrows the
   shell state across a CEF call; delivery happens in a separate posted task.
 - `redact` is a pure function from an event and a grant set to an optional, possibly
   reduced event. Unit tests iterate over every event kind and every grade: nothing is
@@ -762,7 +762,7 @@ The contexts are `menus::Context`; their names are the contribution points:
   `run_context_menu` (CEF's own model is emptied in `on_before_context_menu`), for the
   interface when the UI page reports what was right-clicked. No I/O and no plugin call
   happens there.
-- Every choice, from either kind of menu, passes through `shell::choose_menu_item`;
+- Every choice, from either kind of menu, passes through `shell::menu::choose_menu_item`;
   that is where `contribution.menu_invoked` will be emitted.
 - Built-in entries are bound to actions by name from `actions.rs`, the closed list the
   keymap and the gestures use too (`Command::RunAction` runs one). A stored binding
