@@ -16,13 +16,15 @@
 //!   and costs), so the authorization value reveals nothing practical about the PIN to
 //!   anyone who records TPM traffic or the TSS's logs, and the cost is the password
 //!   method's floor.
-//! - TPM access sits behind [`Tpm2`] (tpm2-tss through `tss-esapi` in production, a fake
-//!   in the tests).
+//! - TPM access sits behind [`Tpm2`], which the caller supplies: the browser talks to
+//!   the TPM through a separate helper process (`crates/sealer`, tpm2-tss through
+//!   `tss-esapi`), so that neither the vault nor the browser's executable links tpm2-tss
+//!   and OpenSSL's libcrypto into every process; the tests use a fake. [`wire`] is the
+//!   helper's message format.
 
-#[cfg(all(target_os = "linux", feature = "tpm"))]
-mod esapi;
 #[cfg(test)]
 mod tests;
+pub mod wire;
 
 use std::fmt;
 
@@ -38,21 +40,21 @@ use crate::random::{Random, array};
 use crate::secret::{KEK_LEN, Kek};
 
 /// Length of the sealed secret, which is the slot's KEK.
-pub(crate) const SECRET_LEN: usize = KEK_LEN;
+pub const SECRET_LEN: usize = KEK_LEN;
 
 /// Length of the authorization value (the TPM's SHA-256 name algorithm digest size).
-pub(crate) const AUTH_LEN: usize = 32;
+pub const AUTH_LEN: usize = 32;
 
 /// Version byte of the slot parameters.
 const PARAMS_VERSION: u8 = 1;
 
 /// Longest marshalled `TPMT_PUBLIC` accepted. A sealed data object's public area is
 /// about 50 bytes.
-const MAX_PUBLIC_LEN: usize = 256;
+pub const MAX_PUBLIC_LEN: usize = 256;
 
 /// Longest `TPM2B_PRIVATE` buffer accepted. A sealed 32-byte secret's private area is
 /// about 120 bytes.
-const MAX_PRIVATE_LEN: usize = 512;
+pub const MAX_PRIVATE_LEN: usize = 512;
 
 const _: () =
     assert!(1 + KDF_LEN + 2 + MAX_PUBLIC_LEN + 2 + MAX_PRIVATE_LEN <= crate::MAX_PARAMS_LEN);
@@ -61,9 +63,11 @@ const _: () =
 /// and its private area (`TPM2B_PRIVATE` contents, encrypted by the TPM under the
 /// storage key).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Sealed {
-    pub(crate) public: Vec<u8>,
-    pub(crate) private: Vec<u8>,
+pub struct Sealed {
+    /// Marshalled `TPMT_PUBLIC`, 1 to [`MAX_PUBLIC_LEN`] bytes.
+    pub public: Vec<u8>,
+    /// `TPM2B_PRIVATE` contents, 1 to [`MAX_PRIVATE_LEN`] bytes.
+    pub private: Vec<u8>,
 }
 
 /// What a TPM slot stores.
@@ -159,21 +163,18 @@ impl SlotParams {
 
 /// The TPM's dictionary-attack state, shared by every object the TPM protects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct DictionaryAttack {
+pub struct DictionaryAttack {
     /// Authorization failures counted now (`TPM_PT_LOCKOUT_COUNTER`).
-    pub(crate) failures: u32,
+    pub failures: u32,
     /// Failures at which the TPM locks out (`TPM_PT_MAX_AUTH_FAIL`).
-    pub(crate) max_failures: u32,
+    pub max_failures: u32,
     /// Seconds after which one failure is forgotten (`TPM_PT_LOCKOUT_INTERVAL`).
-    pub(crate) recovery_seconds: u32,
+    pub recovery_seconds: u32,
 }
 
-/// How a TPM operation failed.
-// Builds without the tpm2-tss backend construct only some variants; the method logic
-// handles all of them either way.
-#[cfg_attr(not(all(target_os = "linux", feature = "tpm")), allow(dead_code))]
+/// How a TPM operation failed. Messages name the situation, never key material.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum TpmError {
+pub enum TpmError {
     /// The machine has no TPM 2.0.
     NoDevice(String),
     /// The TPM cannot be used: no access, a password on the owner hierarchy, no support
@@ -194,7 +195,10 @@ pub(crate) enum TpmError {
 
 /// Access to a TPM 2.0. Every call blocks the calling (worker) thread for the duration
 /// of the TPM commands, typically a fraction of a second.
-pub(crate) trait Tpm2 {
+///
+/// Implementations never see the PIN: [`Tpm`] turns it into the authorization value
+/// with Argon2id before calling them.
+pub trait Tpm2 {
     /// Seals `secret` under the storage hierarchy with authorization value `auth`.
     fn seal(
         &mut self,
@@ -256,26 +260,11 @@ impl fmt::Debug for Tpm<'_> {
 }
 
 impl<'a> Tpm<'a> {
-    /// Uses this machine's TPM through the kernel's resource manager (`/dev/tpmrm0`)
-    /// and asks for PINs through `prompter`.
-    ///
-    /// Without the `tpm` feature, or on platforms other than Linux, every operation
-    /// fails with [`MethodError::Unavailable`].
-    pub fn new(prompter: &'a mut dyn Prompter) -> Self {
+    /// Uses the TPM behind `tpm` and asks for PINs through `prompter`.
+    pub fn new(prompter: &'a mut dyn Prompter, tpm: Box<dyn Tpm2 + 'a>) -> Self {
         Self {
             prompter,
-            tpm: kernel_tpm(),
-            policy: PRODUCTION,
-        }
-    }
-
-    /// Uses the `swtpm` TPM simulator listening on `127.0.0.1:port` (its control
-    /// channel on `port + 1`). For tests and manual checks only: a simulator protects
-    /// nothing.
-    pub fn with_simulator(prompter: &'a mut dyn Prompter, port: u16) -> Self {
-        Self {
-            prompter,
-            tpm: simulator_tpm(port),
+            tpm,
             policy: PRODUCTION,
         }
     }
@@ -415,61 +404,5 @@ impl UnlockMethod for Tpm<'_> {
                 Err(err) => return Err(tpm_error(err)),
             }
         }
-    }
-}
-
-#[cfg(all(target_os = "linux", feature = "tpm"))]
-fn kernel_tpm() -> Box<dyn Tpm2> {
-    Box::new(esapi::Esapi::kernel())
-}
-
-#[cfg(all(target_os = "linux", feature = "tpm"))]
-fn simulator_tpm(port: u16) -> Box<dyn Tpm2> {
-    Box::new(esapi::Esapi::simulator(port))
-}
-
-#[cfg(not(all(target_os = "linux", feature = "tpm")))]
-fn kernel_tpm() -> Box<dyn Tpm2> {
-    Box::new(Unsupported)
-}
-
-#[cfg(not(all(target_os = "linux", feature = "tpm")))]
-fn simulator_tpm(_port: u16) -> Box<dyn Tpm2> {
-    Box::new(Unsupported)
-}
-
-/// Every operation fails: this build has no TPM backend.
-#[cfg(not(all(target_os = "linux", feature = "tpm")))]
-struct Unsupported;
-
-#[cfg(not(all(target_os = "linux", feature = "tpm")))]
-impl Unsupported {
-    fn error() -> TpmError {
-        if cfg!(target_os = "linux") {
-            TpmError::Unavailable(
-                "this build has no TPM support (the vault crate's \"tpm\" feature is off)".into(),
-            )
-        } else {
-            TpmError::Unavailable(format!(
-                "TPM unlock is not supported on {} yet",
-                std::env::consts::OS
-            ))
-        }
-    }
-}
-
-#[cfg(not(all(target_os = "linux", feature = "tpm")))]
-impl Tpm2 for Unsupported {
-    fn seal(&mut self, _: &[u8; AUTH_LEN], _: &[u8; SECRET_LEN]) -> Result<Sealed, TpmError> {
-        Err(Self::error())
-    }
-    fn check_loads(&mut self, _: &Sealed) -> Result<(), TpmError> {
-        Err(Self::error())
-    }
-    fn unseal(&mut self, _: &Sealed, _: &[u8; AUTH_LEN]) -> Result<Zeroizing<Vec<u8>>, TpmError> {
-        Err(Self::error())
-    }
-    fn dictionary_attack(&mut self) -> Result<DictionaryAttack, TpmError> {
-        Err(Self::error())
     }
 }

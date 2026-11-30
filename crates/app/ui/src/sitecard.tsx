@@ -255,7 +255,7 @@ const sessionNote = (session: CardSession) =>
  * buttons send only their key.
  */
 function Component(props: { node: Node; section: string; token: number; index?: number }): JSX.Element {
-  const act = (key: string, on: boolean | null) => send({ cmd: "card_action", card: props.token, section: props.section, key, on });
+  const act = (key: string, on: boolean | null) => send({ cmd: "site_card_action", card: props.token, section: props.section, key, on });
   const n = props.node;
   switch (n.kind) {
     case "stack":

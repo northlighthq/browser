@@ -180,6 +180,14 @@ impl UnlockedKeyring {
         slot_infos(&self.file)
     }
 
+    /// Whether the master secret is locked in RAM (kept out of swap) and left out of core
+    /// dumps. `false` when the platform does not support it or the memory-lock limit
+    /// (`RLIMIT_MEMLOCK`) is reached; the keyring works either way, and the caller should
+    /// say that its key is less protected.
+    pub fn memory_protected(&self) -> bool {
+        self.master.protected()
+    }
+
     /// The keyring file as it should be stored.
     pub fn to_bytes(&self) -> Vec<u8> {
         self.file.to_bytes()

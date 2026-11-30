@@ -68,9 +68,11 @@ history UI or settings; Linux only.
   `rust-toolchain.toml`.
 - About 2 GB of free disk space for the CEF binaries downloaded by the first build.
 - Node.js 22.12 or newer, to build the UI and run the end-to-end tests.
-- tpm2-tss, to build (the encrypted keyring crate links it for its TPM unlock method).
-  libfido2 is optional at run time; FIDO2 security keys are used through it when it is
-  installed. Neither is used by the browser yet.
+- tpm2-tss, to build (the TPM helper process links it for the TPM unlock method of saved
+  passwords). The helper, `sealer`, must sit next to the `browser` executable; using the
+  TPM needs access to `/dev/tpmrm0` (on Arch: `sudo usermod -aG tss $USER`, then log in
+  again). libfido2 is optional at run time; FIDO2 security keys are used through it when
+  it is installed.
 
 ## Build and run
 

@@ -63,6 +63,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+mod passwords;
+
 /// Width of the sidebar UI view (navigation, address bar and tabs), in DIP.
 const SIDEBAR_WIDTH: i32 = 248;
 /// Width of the sidebar in compact mode (icons only), in DIP.
@@ -304,6 +306,8 @@ struct Shell {
     data_dir: std::path::PathBuf,
     /// A message for the user that the UI shows until it is dismissed.
     notice: Option<String>,
+    /// Saved passwords and keyrings (see `passwords`).
+    passwords: passwords::Passwords,
 }
 
 /// The windows the UI page may open.
@@ -596,6 +600,8 @@ struct UiState<'a> {
     menu: Option<UiMenu<'a>>,
     /// The site card on screen (its contents come in `UiSiteCard`).
     card: Option<UiCardRef>,
+    /// The "Passwords & keys" settings.
+    passwords: passwords::UiPasswords,
 }
 
 /// An action's hotkeys as the settings show them.
@@ -843,6 +849,12 @@ pub fn open(
     }
     LIGHT_THEME.store(prefs.light, Ordering::Relaxed);
     browser_router();
+    passwords::start(
+        data_dir,
+        prefs.auto_lock_minutes,
+        crate::guard::apply_ptrace_plan().clone(),
+        throwaway,
+    );
     shield::start(
         data_dir.join("filter-lists"),
         prefs.filter_lists.clone(),
@@ -2172,7 +2184,8 @@ fn show_surface(token: u32, veil: Option<&str>) {
     let shown = with_shell(|s| {
         // A menu or card closed meanwhile (a navigation, a tab switch) is not shown at all.
         let menu_open = s.menu.as_ref().is_some_and(|m| m.token == token && m.open)
-            || s.card.as_ref().is_some_and(|c| c.token == token && c.open);
+            || s.card.as_ref().is_some_and(|c| c.token == token && c.open)
+            || passwords::owns_surface(s, token);
         let usage = s
             .surface_use
             .as_mut()
@@ -2180,7 +2193,10 @@ fn show_surface(token: u32, veil: Option<&str>) {
         usage.on_window = true;
         let cover = usage.cover?;
         let watch = !usage.dropdown && usage.probes.is_empty();
-        Some((s.surface.clone()?, cover, usage.keep_focus, watch))
+        let keep_focus = usage.keep_focus;
+        // A login dropdown arms from the moment it is on screen.
+        passwords::surface_shown(s, token);
+        Some((s.surface.clone()?, cover, keep_focus, watch))
     });
     let Some((overlay, cover, keep_focus, watch)) = shown else {
         return;
@@ -3508,6 +3524,7 @@ fn dismiss_menu() {
     // A site card covers the same views from the same snapshots, so it closes for the
     // same reasons.
     dismiss_card();
+    passwords::page_changed();
 }
 
 /// Puts the top bar the UI page opened (`window.open`, allowed only for it by
@@ -5339,6 +5356,7 @@ fn drag_split(screen_x: Option<i32>) -> Result<(), String> {
 /// workspace; otherwise next to the active tab, or after the active tab's group so that
 /// every group stays in one block.
 fn new_tab(url: &str, open: Open, group: Option<GroupId>) -> Result<(), String> {
+    let mut closed = None;
     let opened = with_shell(|s| {
         let workspace = match group {
             Some(g) => s.spaces.group(g).ok_or("no such group")?.workspace,
@@ -5350,11 +5368,11 @@ fn new_tab(url: &str, open: Open, group: Option<GroupId>) -> Result<(), String> 
             last
         });
         if let Session::Container { id } = session
-            && let Err(e) = s.containers.unlock(id)
+            && let Err(e) = s.containers.unlock(id, &passwords::unlocked_keyrings(s))
         {
-            // Shown to the user: a locked container must not fail silently.
-            s.notice = Some(format!("Cannot open a tab: {e}."));
-            return Err(e);
+            let text = e.to_string();
+            closed = Some(e);
+            return Err(text);
         }
         s.spaces.check_placement(workspace, group, false, session)?;
         s.last_private = last;
@@ -5385,6 +5403,25 @@ fn new_tab(url: &str, open: Open, group: Option<GroupId>) -> Result<(), String> 
         }
         Ok::<_, String>((id, workspace))
     });
+    // A protected container opens once its keyring is unlocked; the tab opens then.
+    if let Some(session::Closed::Locked { keyring, name }) = closed {
+        let retry = url.to_string();
+        let asked = passwords::unlock_then(
+            &keyring,
+            Box::new(move || {
+                if let Err(e) = new_tab(&retry, open, group) {
+                    eprintln!("error: {e}");
+                }
+            }),
+        );
+        if let Err(e) = &asked {
+            // Shown to the user: a container that cannot be unlocked must not fail
+            // silently.
+            with_shell(|s| s.notice = Some(format!("Cannot open a tab in \"{name}\": {e}.")));
+            push_state();
+        }
+        return asked;
+    }
     let (id, workspace) = match opened {
         Ok(opened) => opened,
         Err(e) => {
@@ -5472,14 +5509,26 @@ fn request_context(session: Session) -> Result<Option<RequestContext>, String> {
         let cache_path = match session {
             Session::Container { id } => s
                 .containers
-                .unlock(id)
+                .unlock(id, &passwords::unlocked_keyrings(s))
                 .map(|()| Some(session::container_dir(&s.data_dir, id))),
             _ => Ok(None),
         };
         (s.contexts.get(&session).cloned(), cache_path)
     });
-    // The gate applies to every browser of a container, also when a tab is recreated.
-    let cache_path = cache_path?;
+    // The gate applies to every browser of a container, also when a tab is recreated:
+    // a locked keyring is asked for, and the tab is opened again by the user.
+    let cache_path = match cache_path {
+        Ok(path) => path,
+        Err(session::Closed::Locked { keyring, name }) => {
+            if let Err(e) = passwords::unlock_then(&keyring, Box::new(|| {})) {
+                eprintln!("error: {e}");
+            }
+            return Err(format!(
+                "the container \"{name}\" is locked; unlock its keyring and open the tab again"
+            ));
+        }
+        Err(e) => return Err(e.to_string()),
+    };
     if let Some(context) = existing {
         return Ok(Some(context));
     }
@@ -5879,6 +5928,9 @@ fn set_window_title(page_title: &str) {
 /// browser and is removed directly.
 fn close_tab(id: Option<TabId>) {
     dismiss_menu();
+    if let Some(id) = id.or_else(|| with_shell(|s| s.tabs.active())) {
+        passwords::tab_closed(id);
+    }
     let target = with_shell(|s| {
         let id = id.or(s.tabs.active())?;
         let entry = s.entries.get(&id)?;
@@ -6404,7 +6456,7 @@ fn run(command: Command) {
         Command::SetWorkspaceContainer { id, container } => {
             let bound = with_shell(|s| {
                 if let Some(c) = container {
-                    s.containers.bindable(c)?;
+                    s.containers.bindable(c, &passwords::unlocked_keyrings(s))?;
                 }
                 s.spaces.set_container(id, container)
             });
@@ -7302,7 +7354,7 @@ fn run(command: Command) {
         }
         Command::LayoutSiteCard { card, size } => layout_site_card(card, size),
         Command::ClearSiteData { card } => clear_site_data(card),
-        Command::CardAction {
+        Command::SiteCardAction {
             card,
             section,
             key,
@@ -7311,6 +7363,9 @@ fn run(command: Command) {
         Command::DeleteCookie { card, index } => delete_card_cookie(card, index),
         Command::ClearSiteStorage { card, storage } => clear_card_storage(card, storage),
         Command::CopyCertificate { card, index } => copy_card_certificate(card, index),
+        Command::PasswordCard { token, action } => passwords::card_action(token, action),
+        Command::LayoutPasswordCard { token, size } => passwords::layout_card(token, size),
+        Command::Passwords { action } => passwords::run_settings(action),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");
@@ -7705,6 +7760,7 @@ fn push_state() {
                 },
                 context: m.context,
             }),
+            passwords: passwords::ui_state(s),
             card: s.card.as_ref().filter(|c| c.open).map(|c| UiCardRef {
                 token: c.token,
                 card: c.kind,
@@ -9199,11 +9255,13 @@ wrap_client! {
             _source_process: ProcessId,
             message: Option<&mut ProcessMessage>,
         ) -> i32 {
-            // Tabs have no UI bridge; their renderers only ask for cosmetic rules.
+            // Tabs have no UI bridge; their renderers only ask for cosmetic rules and
+            // report login forms.
             match (browser, frame, message) {
-                (Some(browser), Some(frame), Some(message)) => {
-                    i32::from(inject::on_browser_message(browser, frame, message))
-                }
+                (Some(browser), Some(frame), Some(message)) => i32::from(
+                    passwords::on_tab_message(browser, frame, message)
+                        || inject::on_browser_message(browser, frame, message),
+                ),
                 _ => 0,
             }
         }
@@ -9652,6 +9710,7 @@ fn save_settings() {
                 rejected: Vec::new(),
                 shortcuts: s.keymap.saved(),
                 gestures: s.gestures.saved(),
+                auto_lock_minutes: s.passwords.auto_lock_minutes(),
             },
         )
     });
@@ -9926,7 +9985,10 @@ fn container_choices(s: &Shell) -> Vec<ContainerChoice> {
             id: c.id,
             name: c.name.clone(),
             color: c.color,
-            locked: s.containers.unlock(c.id).is_err(),
+            locked: s
+                .containers
+                .unlock(c.id, &passwords::unlocked_keyrings(s))
+                .is_err(),
         })
         .collect()
 }
@@ -11349,6 +11411,20 @@ wrap_keyboard_handler! {
             if event.type_ != KeyEventType::RAWKEYDOWN {
                 return 0;
             }
+            // The login dropdown's keys, while it is open over a page (see `passwords`).
+            const SHIFT_CONTROL_ALT: u32 = (1 << 1) | (1 << 2) | (1 << 3);
+            if !browser.as_deref().is_some_and(is_ui_browser) && event.modifiers & SHIFT_CONTROL_ALT == 0 {
+                let key = match event.windows_key_code {
+                    0x28 => "Down",
+                    0x26 => "Up",
+                    0x0D => "Enter",
+                    0x1B => "Escape",
+                    _ => "",
+                };
+                if !key.is_empty() && passwords::dropdown_key(key) {
+                    return 1;
+                }
+            }
             let chord = Chord::new(event.windows_key_code, event.modifiers);
             // While the settings wait for a new shortcut, keys pressed in the UI are
             // taken as that shortcut instead of running one.
@@ -11464,7 +11540,11 @@ wrap_render_process_handler! {
             } else if let Some(frame) = frame
                 && !browser.as_deref().is_some_and(renderer_is_ui)
             {
-                // Web content: ask for the cosmetic rules of the new document.
+                // Web content: the login script first, before any page script, then
+                // ask for the cosmetic rules of the new document.
+                if let Some(context) = context.as_deref() {
+                    crate::logins::inject::install(frame, context);
+                }
                 inject::request_rules(frame);
             }
         }
@@ -11478,6 +11558,10 @@ wrap_render_process_handler! {
                 && frame.as_deref().is_some_and(|f| f.is_main() == 1);
             if is_ui_main {
                 renderer_router().on_context_released(browser.cloned(), frame.cloned(), context.cloned());
+            } else if let Some(frame) = frame.as_deref()
+                && !browser.as_deref().is_some_and(renderer_is_ui)
+            {
+                crate::logins::inject::forget(frame);
             }
         }
 
@@ -11490,7 +11574,8 @@ wrap_render_process_handler! {
         ) -> i32 {
             if let Some(message) = message.as_deref()
                 && !browser.as_deref().is_some_and(renderer_is_ui)
-                && inject::on_renderer_message(frame.as_deref(), message)
+                && (inject::on_renderer_message(frame.as_deref(), message)
+                    || crate::logins::inject::on_renderer_message(frame.as_deref(), message))
             {
                 return 1;
             }

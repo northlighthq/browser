@@ -1,4 +1,4 @@
-//! The tpm2-tss backend of [`Tpm2`], through the `tss-esapi` crate.
+//! The tpm2-tss backend of the vault's [`Tpm2`], through the `tss-esapi` crate.
 //!
 //! Every operation opens its own ESYS context, recreates the storage primary key, runs
 //! its commands in a salted HMAC session with parameter encryption, and closes the
@@ -42,14 +42,17 @@ use tss_esapi::traits::{Marshall, UnMarshall};
 use tss_esapi::{Context, Error};
 use zeroize::Zeroizing;
 
-use super::{AUTH_LEN, DictionaryAttack, SECRET_LEN, Sealed, Tpm2, TpmError};
+use vault::{
+    DictionaryAttack, Sealed, TPM_AUTH_LEN as AUTH_LEN, TPM_SECRET_LEN as SECRET_LEN, Tpm2,
+    TpmError,
+};
 
 /// The kernel's TPM resource manager. Using it (rather than `/dev/tpm0`) lets several
 /// programs share the TPM; on most distributions it belongs to group `tss`.
 const KERNEL_DEVICE: &str = "/dev/tpmrm0";
 
 /// tpm2-tss through tss-esapi, on the kernel's TPM or the swtpm simulator.
-pub(crate) struct Esapi {
+pub struct Esapi {
     tcti: Tcti,
 }
 
@@ -59,11 +62,14 @@ enum Tcti {
 }
 
 impl Esapi {
-    pub(crate) fn kernel() -> Self {
+    /// This machine's TPM through the kernel's resource manager (`/dev/tpmrm0`).
+    pub fn kernel() -> Self {
         Self { tcti: Tcti::Kernel }
     }
 
-    pub(crate) fn simulator(port: u16) -> Self {
+    /// The `swtpm` simulator on `127.0.0.1:port` (control channel on `port + 1`). For
+    /// tests and manual checks only: a simulator protects nothing.
+    pub fn simulator(port: u16) -> Self {
         Self {
             tcti: Tcti::Simulator(port),
         }

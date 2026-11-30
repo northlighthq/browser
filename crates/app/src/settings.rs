@@ -64,6 +64,8 @@ pub struct Settings {
     pub address_bar: AddressBar,
     /// Which side of the window the sidebar is on.
     pub sidebar_side: SidebarSide,
+    /// Minutes without use after which unlocked keyrings lock (`keys::AUTO_LOCK_MINUTES`).
+    pub auto_lock_minutes: u32,
     /// Which side of the pages the developer tools' dock is on (see `dock`).
     pub dock_side: DockSide,
     /// The dock's share of the room beside the pages (its width) and below them (its
@@ -116,6 +118,7 @@ impl Default for Settings {
             deleted_containers: Vec::new(),
             address_bar: AddressBar::default(),
             sidebar_side: SidebarSide::default(),
+            auto_lock_minutes: crate::keys::DEFAULT_AUTO_LOCK_MINUTES,
             dock_side: DockSide::default(),
             dock_width: dock::DEFAULT_SHARE_RIGHT,
             dock_height: dock::DEFAULT_SHARE_BOTTOM,
@@ -143,6 +146,9 @@ impl Settings {
             ));
             self.download_dir = None;
         }
+        let (minutes, warning) = crate::keys::auto_lock_minutes(self.auto_lock_minutes);
+        self.auto_lock_minutes = minutes;
+        warnings.extend(warning);
         if let Some(mb) = self.memory_budget_mb
             && mb < MIN_MEMORY_BUDGET_MB
         {
@@ -157,7 +163,7 @@ impl Settings {
         // and open without a passphrase.
         for workspace in &mut self.workspaces {
             if let Some(id) = workspace.container
-                && let Err(e) = containers.bindable(id)
+                && let Err(e) = containers.bindable(id, &[])
             {
                 warnings.push(format!(
                     "workspace {:?} opens new tabs without a container: {e}",
@@ -331,6 +337,22 @@ mod tests {
                 ..Settings::default()
             })
         );
+    }
+
+    #[test]
+    fn auto_lock_times_outside_the_bounds_fall_back_to_the_default_with_a_warning() {
+        assert_eq!(Settings::default().auto_lock_minutes, 15);
+        let (kept, warnings) = parse(r#"{"auto_lock_minutes":5}"#).unwrap().sanitized();
+        assert_eq!((kept.auto_lock_minutes, warnings.len()), (5, 0));
+        for bad in ["0", "721", "4294967295"] {
+            let (s, warnings) = parse(&format!(r#"{{"auto_lock_minutes":{bad}}}"#))
+                .unwrap()
+                .sanitized();
+            assert_eq!(s.auto_lock_minutes, 15, "{bad}");
+            assert_eq!(warnings.len(), 1, "{bad}");
+        }
+        // Not a number of minutes: the file is unreadable, as for every typed field.
+        assert!(parse(r#"{"auto_lock_minutes":-1}"#).is_err());
     }
 
     #[test]
@@ -558,6 +580,7 @@ mod tests {
             follow_system: true,
             address_bar: AddressBar::Top,
             sidebar_side: SidebarSide::Right,
+            auto_lock_minutes: 30,
             dock_side: DockSide::Bottom,
             dock_width: 612,
             dock_height: 250,

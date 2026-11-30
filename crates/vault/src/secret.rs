@@ -8,6 +8,8 @@ use std::fmt;
 
 use zeroize::Zeroizing;
 
+use crate::locked::LockedArray;
+
 /// Length of a key-encryption key in bytes.
 pub const KEK_LEN: usize = 32;
 
@@ -39,20 +41,26 @@ impl fmt::Debug for Kek {
 }
 
 /// A keyring's master secret: the data key and the file authentication key, generated
-/// together and always wrapped together.
+/// together and always wrapped together. It lives as long as the keyring is unlocked,
+/// so each key sits on a locked page left out of core dumps (see `locked`).
 pub(crate) struct MasterSecret {
-    data: Zeroizing<[u8; 32]>,
-    auth: Zeroizing<[u8; 32]>,
+    data: LockedArray<32>,
+    auth: LockedArray<32>,
 }
 
 impl MasterSecret {
     /// Splits the 64 bytes unwrapped from a key slot: data key first, then auth key.
     pub(crate) fn from_bytes(bytes: &[u8; MASTER_LEN]) -> Self {
-        let mut data = Zeroizing::new([0u8; 32]);
-        let mut auth = Zeroizing::new([0u8; 32]);
+        let mut data = LockedArray::new();
+        let mut auth = LockedArray::new();
         data.copy_from_slice(&bytes[..32]);
         auth.copy_from_slice(&bytes[32..]);
         Self { data, auth }
+    }
+
+    /// Whether both keys are locked in RAM and left out of core dumps.
+    pub(crate) fn protected(&self) -> bool {
+        self.data.protected() && self.auth.protected()
     }
 
     /// The 64 bytes that key slots wrap, in a buffer that is zeroed on drop.

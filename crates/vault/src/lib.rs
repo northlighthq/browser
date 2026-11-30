@@ -44,6 +44,7 @@ mod fido2;
 mod format;
 mod id;
 mod keyring;
+mod locked;
 mod method;
 mod password;
 mod prompt;
@@ -68,6 +69,10 @@ pub use random::{OsRandom, Random, RandomError};
 pub use recovery::{RECOVERY_CODE_CHARS, RecoveryCode};
 pub use secret::{KEK_LEN, Kek};
 pub use store::{DirStore, MemoryStore, Store};
-pub use tpm::Tpm;
+pub use tpm::{
+    AUTH_LEN as TPM_AUTH_LEN, DictionaryAttack, MAX_PRIVATE_LEN as TPM_MAX_PRIVATE_LEN,
+    MAX_PUBLIC_LEN as TPM_MAX_PUBLIC_LEN, SECRET_LEN as TPM_SECRET_LEN, Sealed, Tpm, Tpm2,
+    TpmError, wire as tpm_wire,
+};
 pub use vault::Vault;
 pub use zeroize::Zeroizing;

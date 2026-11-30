@@ -641,7 +641,7 @@ A contribution:
   control, bidi or zero-width characters is refused, not cleaned. The vocabulary in use
   is `stack`, `divider`, `text`, `badge`, `meter` (a labelled bar, used for the blocked
   hosts), `list`, `toggle` and `button`.
-- A switch or button sends only its key and state (`Command::CardAction`); the browser
+- A switch or button sends only its key and state (`Command::SiteCardAction`); the browser
   accepts keys that the section it last drew contains. A plugin's would reach the plugin
   as `contribution.component_action`; until the plugin host exists, plugin sections are
   refused there and draw nothing.

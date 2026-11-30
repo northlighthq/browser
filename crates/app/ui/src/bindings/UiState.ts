@@ -7,6 +7,7 @@ import type { UiCardRef } from "./UiCardRef";
 import type { UiFind } from "./UiFind";
 import type { UiGesture } from "./UiGesture";
 import type { UiMenu } from "./UiMenu";
+import type { UiPasswords } from "./UiPasswords";
 import type { UiPrompt } from "./UiPrompt";
 import type { UiSettings } from "./UiSettings";
 import type { UiShield } from "./UiShield";
@@ -60,4 +61,8 @@ menu: UiMenu | null,
 /**
  * The site card on screen (its contents come in `UiSiteCard`).
  */
-card: UiCardRef | null, };
+card: UiCardRef | null, 
+/**
+ * The "Passwords & keys" settings.
+ */
+passwords: UiPasswords, };
