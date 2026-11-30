@@ -32,7 +32,31 @@ All notable changes to this project are documented in this file. The format is b
 - Ad and tracker blocking at the network level with Brave's adblock engine and the
   EasyList and EasyPrivacy lists. The lists are downloaded in the background, compiled
   once and cached in the profile, and refreshed daily. Page navigations are never
-  blocked. Cosmetic filtering (hiding empty ad slots) is not implemented yet.
+  blocked.
+- Cosmetic filtering: page elements that the filter lists' element-hiding rules (`##`)
+  select are hidden, in frames (each by its own site's rules) and on pages with a strict
+  Content-Security-Policy.
+  Site exceptions (`#@#`) and `$generichide` are honoured. Generic rules keyed by a class
+  or id apply to the classes and ids a page has when it finishes loading; elements added
+  later are matched only by the other rules. Procedural filters and scriptlets (`+js`)
+  are not applied.
+- Site cards in the address bar. The shield opens a card with what was blocked on the
+  page: requests per host (third-party hosts marked, never their addresses), hiding rules
+  applied, the filter lists in use and the switch that allows ads on the site. The lock
+  opens a card with the connection (protocol, certificate problems, content loaded
+  without encryption; plain http and certificate errors say "Not secure"), the
+  certificate (issuer, validity, names, SHA-256 fingerprint, chain), the site's cookies
+  (names and attributes, never their values), its storage use, the answers given to its
+  permission requests while the browser runs, and "Clear site data". Both float over the
+  page, name a private or container session, and close on Escape, a click outside, a tab
+  switch or a navigation.
+- Filter lists can be chosen in the settings (Privacy): EasyList and EasyPrivacy are on
+  by default; uBlock filters and EasyList Germany, Liste FR, EasyList Spanish, EasyList
+  Italy and EasyList Dutch are optional. Each list shows when it was last updated, and
+  "Update now" downloads them at once.
+- A shield in the address bar shows how many requests were blocked on the page; a click
+  allows ads on that site until the browser closes (the page reloads), and another click
+  blocks them again.
 - Tabs can be pinned from their context menu (right-click), which shows them as
   favicon tiles above the tab list; tabs are reordered by dragging. The context menu
   also opens a tab side by side, mutes it and closes it.
@@ -74,6 +98,10 @@ All notable changes to this project are documented in this file. The format is b
 - Tab groups: a tab's context menu puts it in a new group; groups have a name and a
   colour, collapse to their header and are dissolved or closed as a whole. Tabs join a
   group by dropping them on its header or among its tabs.
+- Tab groups move as a whole: drag a group's header to put it, with all its tabs,
+  elsewhere in the list (between ungrouped tabs or other groups, never inside one) or
+  drop it on a workspace to move it there, collapsed or not; resting on a workspace
+  shows its list to drop the group at an exact place.
 - Workspaces can be deleted (closing their tabs, after a confirmation), reordered by
   dragging and given an icon and a colour; their names, icons and colours are kept
   between sessions (their tabs are not).
@@ -87,18 +115,124 @@ All notable changes to this project are documented in this file. The format is b
   sidebar, search engine, download folder, ad blocking and, on Linux, the memory
   budget. Changes apply at once.
 
-- The new tab page lists the sites visited in this session (one per site, most recent
-  first) below the search box, which names the search engine. With no history yet it
-  says where sites will appear.
-- The address bar's list always starts with what Enter does with the typed text
-  (search with the chosen engine, or go to the address), shows favicons, marks open
-  tabs and lists the keys that move through it.
-- Profile menu (the avatar at the bottom left): settings, light or dark theme, and
-  compact or expanded sidebar.
-- The downloads sheet can be dragged up or down to resize it; dragged far down, it
-  closes.
+- Tab rows glide to their new place when a group opens or closes, a tab moves or
+  closes, in step with the active tab's highlight, instead of jumping.
+
+- Split view has a divider between the two pages: drag it to share the width
+  differently (each page keeps at least a fifth), double-click it to go back to
+  halves. Both pages now have rounded corners on every side.
+
+- Private tabs (Ctrl+Shift+N, the glasses on the new-tab row, or its right-click menu):
+  each keeps its cookies, storage, cache and permissions in memory, apart from every
+  other tab, and they are gone when it closes. A private group (new-tab row menu, or
+  "Add to new group" on a private tab) shares one such session between its tabs until
+  the last one closes. Private pages are never suggested in the address bar and cannot
+  be reopened once closed. A private tab shows glasses where the close button is, which
+  turn into the close button on hover; a private group shows them in its header.
+- A group's context menu opens a new tab in the group.
+- Containers: named, coloured sessions with their own cookies, storage and cache, kept
+  in the profile under `containers/<id>/` (Settings, Containers). A tab opens in one from
+  the new-tab row's right-click menu, shows the container's colour as a dot on its
+  favicon, and its links and popups stay in it. A workspace can open all its new tabs
+  in a container (workspace sheet, icon and colour). Deleting a container closes its
+  tabs; its data is removed the next time the browser starts, and never for any other
+  reason, also not when `settings.json` cannot be read. A container protected by a
+  passphrase cannot be opened yet: the browser says so instead of opening it
+  unprotected.
+- Reopening a closed tab puts it back in the container it was in.
+- Layout settings (Settings, Appearance): the address bar and the navigation buttons
+  can sit in a bar above the page instead of the sidebar, and the sidebar can be on the
+  right. A preview shows the chosen layout, changes apply at once and are kept in
+  `settings.json`; an unknown layout value there is ignored with a warning and the
+  other settings are kept. The top bar uses no extra process. Its address-bar
+  suggestions float over the page below the address field; the page never moves.
+- Custom search engines: add, edit, remove and choose them in the search settings,
+  next to the built-in ones. Each has a name, an https search URL with `%s` where the
+  query goes, an optional suggestion URL and an optional keyword: typing
+  `keyword query` in the address bar searches that engine. The new tab page searches
+  the chosen engine when its URL fits a plain search form, and otherwise points to the
+  address bar.
+- Suggestions from the search engine while typing, off unless turned on in the search
+  settings. They are sent without cookies, cache or referrer, after a short pause in
+  typing, and never for addresses, local paths, e-mail addresses, long text or what
+  looks like a password or a number. The engine still sees the IP address and the
+  text (see `docs/adr/0010-private-search-suggestions.md`).
+- Keyboard shortcuts can be changed in a new "Shortcuts" settings category: add a key
+  to any action by pressing it, remove one, or restore the defaults. A key another
+  action uses is reported, and can be moved over. A shortcut needs Ctrl or Alt, or is
+  a function key, so it never takes away typing. More actions can have a shortcut
+  (new workspace, compact sidebar, settings, close split view, stop, home). Changes
+  are kept in `settings.json`; entries the browser cannot use are dropped with a
+  warning instead of resetting the other settings.
+- Middle-click on empty space in the sidebar opens the copied web address in a new
+  tab, or a blank tab when the clipboard holds anything other than one `http` or
+  `https` address; double-click there opens a new tab. Both gestures can be changed or
+  turned off in the "Shortcuts" settings. The clipboard is read only for that gesture,
+  never the primary selection.
+- `--log-events` prints the browser's events (tabs, workspaces, groups, split view,
+  window, settings, gestures) to stderr, one JSON object per line, for developing
+  against the coming plugin interface. Events carry no addresses, titles or file
+  names. Like the debugging switches, it is refused on the real profile.
+- Context menus everywhere: tabs and pinned tabs, groups, workspaces and the workspace
+  switcher, the new-tab row, empty sidebar space, the address bar and the other text
+  fields, the settings and each setting, downloads, the split view divider and web
+  pages each have their own right-click menu, also opened with the menu key or
+  Shift+F10. Menus in the sidebar and the settings grow from the pointer, highlight the
+  row under the pointer or keyboard, open submenus on hover or with the arrow keys,
+  find rows by their first letter, and close with Escape, a click elsewhere or when
+  the window loses focus. Every menu, also in the compact sidebar, the top bar, over
+  pages and on the split view divider, is drawn over the whole window with the same
+  look, so none is cut off at the sidebar's edge. A menu also closes when the page
+  under it scrolls or navigates, on a tab or workspace switch, when the window is
+  resized and when the settings open. The click that closes a menu reaches what is
+  under it, except on the menu's own shadow.
+- Page menus offer, depending on what is under the pointer: opening, downloading and
+  copying links, images, video and audio; searching for the selected text; spelling
+  suggestions and editing in text fields; back, forward, reload and copying the page
+  address; and "Inspect" on throwaway profiles. Links, images, video, audio and
+  searches opened from a page stay in that page's session (private or container).
+  "Open link in private tab" opens a new private session, and "Open link in container
+  tab" lists the containers.
+- Menu entries show their keyboard shortcuts, as bound in the Shortcuts settings.
+- The top bar's address field has the browser's menu too.
+- Developer tools open inside the browser window, in a dock beside or below the page,
+  on throwaway profiles only: "Inspect" in the page menu, F12 or Ctrl+Shift+I. The dock
+  has its own header (move it below or beside the page, close it), a splitter to resize
+  it (double-click restores the size), and slides in and out. Its side and size are
+  kept. Developer tools take the browser's colours, accent and font, follow its light
+  or dark theme and belong to their tab: switching tabs shows that tab's, closing or
+  discarding the tab closes them. No remote debugging port is opened for them.
+
+- New tab page: a photo of Lago di Braies (Luca Bravo, CC0, `crates/app/assets/`)
+  behind the browser's provisional mark, a search box that names the search engine, the
+  pinned tabs and the sites visited in this session (one per site, most recent first),
+  each with a favicon when an open tab of that site has one. With no history yet it
+  says where sites will appear. Private tabs and containers never list the profile's
+  pinned tabs or sites.
+- The address bar's list starts with what Enter does with the typed text (search with
+  the default engine, or go to the address), shows favicons, marks open tabs and lists
+  the keys that move through it.
+- Profile menu (the avatar at the bottom left of the sidebar): settings, theme, compact
+  sidebar and, when there are containers, a new tab in one. It is drawn like every
+  other menu, also from the compact sidebar.
+- The downloads and workspace sheets snap when their header is dragged: up, they grow
+  tall and stay open through clicks elsewhere; down, they go back to their size, and
+  from there close.
+- Containers: a cube button beside "New tab" (and Ctrl+Shift+E, which can be rebound)
+  shows the containers to open a tab in, a workspace for each, and "New container". A
+  container tab has a stripe in its colour along its leading edge, and a workspace that
+  opens its tabs in a container shows its colour on its icon. The workspace sheet shows
+  each workspace's container and changes it with two clicks, and offers a workspace for
+  each container that has none: named and coloured after it, its new tabs open in it.
+- Search settings show each built-in engine's logo (Simple Icons, CC0); the settings sit
+  on a blurred photo of the lake and show the local profile at the bottom.
 
 ### Changed
+
+- A click on the shield in the address bar opens its card; allowing ads on the site is a
+  switch in the card instead of the click itself.
+- Pages no longer show Chromium's own context menu; the browser's menu replaces it,
+  in the browser's light or dark theme.
 
 - The browser UI is a sidebar on the left (navigation, address bar, tabs, downloads)
   instead of a bar on top, and the page sits on the window background with a margin
@@ -144,26 +278,64 @@ All notable changes to this project are documented in this file. The format is b
   HTML page. Only the parts of the bar that change are updated, instead of rebuilding
   every tab on each state change. The commands and state it exchanges with the browser
   are typed from the Rust definitions.
+- Links and popups opened from a tab in a group join that group, and a new tab opened
+  while the active tab is in a group goes after the group instead of splitting it.
 
-- Sidebar: the navigation buttons sit at the top right with the sidebar toggle at the
-  left; the current workspace is a button in the footer that opens the workspace list;
-  icons are Phosphor's; pages without a favicon show a globe; tab groups are cards with
-  an open or closed folder in the group's colour. While a tab is dragged, the
-  workspaces show above the footer as drop targets. The theme button and the settings
-  button left the footer for the profile menu.
-- Compact sidebar: the workspaces are a column of icons, and menus and sheets opened
-  from it widen the sidebar only while they are open.
+- The top bar is always shown across the whole window, above the sidebar and the
+  pages, as the window's title bar: home, back, forward and reload at the left, the address field centred over the page when it is set to the top, and on Windows
+  minimize, maximize and close at the right. On Windows the window has no system frame;
+  the bar's empty space moves the window, snaps it and maximizes it on a double-click
+  (see `docs/adr/0014-top-bar-as-the-window-title-bar.md`).
+- Sidebar: the widgets are gone; the workspaces sit in the footer between the profile
+  menu and downloads, without the add button, and clicking the current one opens the
+  workspace list; the link under the pointer floats above the footer. Icons are
+  Phosphor's; pages without a favicon show a globe; private tabs show an incognito hat;
+  tab groups are cards a step lighter than the sidebar, with an open or closed folder
+  and no tab count. The theme, settings and compact buttons left the footer for the
+  profile menu. The address bar's site button is a globe and the shield is filled;
+  their cards drop the coloured badge, put each section in a block of its own and fold
+  the certificate's details.
+- Compact sidebar: the workspaces are a column of icons.
 
 ### Fixed
 
+- A workspace's icon did not change in the sidebar after choosing another one.
+- Submenus of menus opened near the bottom of a maximized window on Windows were cut
+  off: menus now fit the part of the window the screen shows.
+- On Windows, the rounded page corners, menus, site cards, the address bar's suggestions
+  over the page and the split view divider were drawn lower than their place by the
+  height of the window's title bar: a dark notch showed inside the page and menus were
+  cut off.
+- After Escape in the top bar's address field, the surface over the page could stay
+  placed for suggestions that were gone, and take the clicks meant for the page there.
 - The settings showed the compact sidebar's icon-only layout when the sidebar was
   compact.
 - A collapsed group whose active tab stays visible is drawn as one card with that tab.
+- A context menu opening for the first time, or in a new place, flicked for a frame:
+  a plain or stretched rectangle showed before the menu. Menus now appear at their
+  size, with only their opening animation.
+- Clicking the lock or the shield in the address bar, or just beside them, could start
+  editing the address: the icons sat inside the field's label, and once an address had
+  been typed the field took the focus back with the next click anywhere in the sidebar
+  or the top bar. Only the field itself starts editing now. Moving the address bar
+  between the sidebar and the top bar no longer starts editing it either.
+- Middle-clicking a tab closed it and then opened a new tab, and double-clicking a tab's
+  close button did the same: the click landed on the space the row left behind and ran
+  the empty-space gesture. Gestures now need the press itself on empty space.
+- Address-bar suggestions in the sidebar pushed the tab list down; they now float over it.
+- Moving the pointer over the window made the whole browser lag, the sidebar and pages
+  alike, and on Wayland input and animations fell behind by up to seconds. The rounded
+  page corners were drawn with over a hundred tiny native views, each examined for every
+  pointer movement; each corner is now a single image.
 - A page using federated sign-in (FedCM) could crash the browser, because Alloy lacks
   the dialog it opens. FedCM is disabled.
 - Downloads were cancelled: the cef crate's default download handler refuses every
   download. Files are now saved to the XDG download directory (`XDG_DOWNLOAD_DIR`,
   `user-dirs.dirs`, or `~/Downloads`) under a sanitized, unique name.
+- A captive portal or error page served instead of a filter list was compiled as the
+  list, which silently turned blocking off. Downloads are now checked (list header, at
+  least 100 rules, at most 16 MiB, HTTPS only) and a failure keeps the previous copy and
+  is shown in the settings.
 - The window could not be resized, maximized or minimized, and tiling window managers
   such as Hyprland floated it. It now resizes like any other window and carries the
   app id `northlight-browser` (Wayland) and WM class (X11), so window rules and
@@ -171,6 +343,12 @@ All notable changes to this project are documented in this file. The format is b
 - Dragging a tab to reorder it was cancelled as soon as it started: pressing the tab
   moved the keyboard focus to the page, which released the press. The tab is now
   shown on press and the page gets the focus on release.
+- The selection highlight stayed behind at a dragged tab's old place while the other
+  rows made room, and the dragged image of the active tab was see-through. The
+  highlight now goes with the tab: the dragged image carries it, opaque, a row making
+  room keeps it, and on drop it glides with the tab from where it was let go into its
+  new place. Dropped rows no longer flash back to their old places for the moment the
+  move takes; this holds for several selected tabs and for groups too.
 
 ### Security
 
@@ -181,10 +359,31 @@ All notable changes to this project are documented in this file. The format is b
   weaken site isolation or TLS are refused unless the browser runs on a throwaway profile
   (`--user-data-dir` outside the real profile).
 - A warning is printed when `LD_PRELOAD` or `LD_AUDIT` is set.
+- Filter lists come only from a fixed catalog of HTTPS addresses; `settings.json` can
+  name lists but not addresses. Element-hiding rules are parsed as CSS when lists are
+  compiled and inserted one rule at a time, so a rule from a list cannot add other CSS
+  to a page. Sites where ads are allowed are kept in memory only.
 - Permission requests the browser cannot describe in plain words, or that bundle such a
   permission with others, are denied without asking. Prompts of a closed tab are
   declined. "Leave this page?" no longer shows the page's own text.
 - The UI's command channel is only exposed to the UI page, never to web content, and the UI
   page cannot be navigated away.
 - `javascript:` and `data:` input in the address bar is treated as a search.
+- Address-bar input with a user name and password (`user:pass@host`, also inside a
+  search or after a keyword) or a name before `@` in a web address
+  (`https://bank.test@evil.test/`) is neither opened nor searched; the browser says
+  why. It never reaches the search engine.
+- Search URL templates of custom engines are checked when added and when the settings
+  are loaded: https only, exactly one `%s` after the host, no user name or password,
+  printable ASCII and at most 2048 characters. Invalid engines are dropped with a
+  warning. Choosing a search suggestion always opens a search on that engine, never an
+  address it suggested; oversized or malformed suggestion answers are discarded.
 - Permission requests from websites are denied until permission prompts exist.
+- Popups, `target=_blank` links and "Open link in new tab" open in the session of the
+  page that opened them, so a page cannot carry a private tab's cookies into the
+  default session; a popup whose opener is unknown is refused.
+- The browser's own UI page may write the clipboard without a click of its own, for
+  menu entries such as "Copy link address", and read it for the sidebar's clipboard
+  gesture; Chromium hands the contents over only while the page handles the user's
+  input. Web pages keep Chromium's defaults and still cannot read it. Clipboard text
+  is never logged.

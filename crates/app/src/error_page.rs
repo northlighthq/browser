@@ -4,7 +4,8 @@
 //! its own. The failed URL and error text come from the network and must be escaped.
 //! Both pages follow the browser's theme (`light`) and run no script.
 
-use crate::history::{self, Visit};
+use crate::history;
+use crate::search::Template;
 
 /// Builds the HTML for a failed navigation.
 pub fn render(failed_url: &str, error_text: &str, error_code: i32, light: bool) -> String {
@@ -38,89 +39,199 @@ pub fn render(failed_url: &str, error_text: &str, error_code: i32, light: bool) 
     )
 }
 
-/// Page shown in a new tab: a search box that submits to the search engine and the
-/// sites visited recently in this session. It runs no script; the form is plain HTML
-/// and the sites are links. Only web addresses are linked, whatever `sites` holds.
-pub fn new_tab(engine: &str, search_url: &str, sites: &[&Visit], light: bool) -> String {
-    // `search_url` ends with the query parameter (`...?q=`): the form needs the base URL
-    // and the parameter name separately.
-    let (action, param) = search_url
-        .trim_end_matches('=')
-        .rsplit_once('?')
-        .unwrap_or((search_url, "q"));
-    let origin = action.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
-    let (action, param, origin, engine) = (
-        escape(action),
-        escape(param),
-        escape(&origin),
-        escape(engine),
-    );
+/// A site as the new tab page links it: a pinned tab or a recent site.
+pub struct Pinned<'a> {
+    pub title: &'a str,
+    pub url: &'a str,
+    /// A PNG `data:` URL; anything else is left out and the site's initial shows.
+    pub favicon: Option<&'a str>,
+}
+
+/// Prefix of the favicons the browser re-encodes (`favicon` in shell.rs).
+const FAVICON_PREFIX: &str = "data:image/png;base64,";
+
+/// Whether `favicon` is a PNG `data:` URL made only of base64 characters, so it cannot
+/// end the attribute it is written into or name anything but an inline image.
+fn safe_favicon(favicon: &str) -> bool {
+    favicon.strip_prefix(FAVICON_PREFIX).is_some_and(|data| {
+        !data.is_empty()
+            && data
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+    })
+}
+
+/// The first letter of `host`, upper case, for a site without a favicon.
+fn initial(host: &str) -> String {
+    host.chars()
+        .next()
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_default()
+}
+
+fn is_web(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://")
+}
+
+/// Prefix of the background photo `shell.rs` hands to `new_tab`.
+const PHOTO_PREFIX: &str = "data:image/jpeg;base64,";
+
+/// Whether `photo` is a JPEG `data:` URL made only of base64 characters.
+fn safe_photo(photo: &str) -> bool {
+    photo.strip_prefix(PHOTO_PREFIX).is_some_and(|data| {
+        !data.is_empty()
+            && data
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+    })
+}
+
+/// One site as an icon with its name below: pinned tabs and recent sites alike.
+fn tile(url: &str, label: &str, title: &str, favicon: Option<&str>) -> String {
+    let host = history::host_of(url);
+    let icon = match favicon.filter(|f| safe_favicon(f)) {
+        Some(src) => format!("<img alt=\"\" src=\"{src}\">"),
+        None => escape(&initial(host)),
+    };
+    format!(
+        "<a class=\"tile\" href=\"{url}\" title=\"{title}\"><span class=\"tile-icon\">{icon}</span>\
+         <span class=\"tile-name\">{label}</span></a>",
+        url = escape(url),
+        title = escape(title),
+        label = escape(label),
+    )
+}
+
+/// Page shown in a new tab: the browser's mark, a search box that submits to the search
+/// engine (`engine` names it), the pinned tabs and the sites visited recently (`recent`,
+/// named by their host; only web addresses are linked), over `photo` (a JPEG `data:` URL; without one the page keeps
+/// its plain colour). It runs no script; the form is plain HTML, so it exists only when
+/// the engine's template can be expressed as a form (`Template::form`). Otherwise the
+/// page points to the address bar.
+pub fn new_tab(
+    template: Template<'_>,
+    engine: &str,
+    pinned: &[Pinned<'_>],
+    recent: &[Pinned<'_>],
+    photo: Option<&str>,
+    light: bool,
+) -> String {
+    let origin = escape(template.origin());
+    let engine = escape(engine);
     let style = page_style(light);
-    let icon = SEARCH_ICON;
-    let tiles: String = sites
-        .iter()
-        .filter(|v| v.url.starts_with("http://") || v.url.starts_with("https://"))
-        .map(|v| {
-            let host = history::host_of(&v.url);
-            let letter: String = host.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
-            let label = if v.title.is_empty() { host } else { v.title.as_str() };
+    let search = match template.form() {
+        Some(form) => {
+            let hidden: String = form
+                .hidden
+                .iter()
+                .map(|(name, value)| {
+                    format!(
+                        "<input type=\"hidden\" name=\"{}\" value=\"{}\">",
+                        escape(name),
+                        escape(value)
+                    )
+                })
+                .collect();
             format!(
-                "<a class=\"site\" href=\"{url}\" title=\"{title}\"><span class=\"mark\">{letter}</span>                 <span class=\"name\">{label}</span><span class=\"host\">{host}</span></a>",
-                url = escape(&v.url),
-                title = escape(&v.title),
-                letter = escape(&letter),
-                label = escape(label),
-                host = escape(host),
+                "<form action=\"{}\" method=\"get\" role=\"search\">{SEARCH_ICON}{hidden}\
+                 <input name=\"{}\" type=\"search\" placeholder=\"Search the web\" aria-label=\"Search with {engine}\" autocomplete=\"off\">\
+                 <span class=\"engine\">{engine}</span></form>",
+                escape(form.action),
+                escape(form.param)
             )
+        }
+        None => "<p class=\"hint\">Type in the address bar to search</p>".to_string(),
+    };
+    let pins: String = pinned
+        .iter()
+        .filter(|p| is_web(p.url))
+        .map(|p| {
+            let label = if p.title.is_empty() {
+                history::host_of(p.url)
+            } else {
+                p.title
+            };
+            tile(p.url, label, label, p.favicon)
         })
         .collect();
-    let recent = if tiles.is_empty() {
-        "<p class=\"empty\">Sites you visit show up here. This session's history stays in memory          and is gone when the browser closes.</p>"
+    let pins = if pins.is_empty() {
+        String::new()
+    } else {
+        format!("<h2>Pinned</h2><nav class=\"tiles\" aria-label=\"Pinned tabs\">{pins}</nav>")
+    };
+    let recent: String = recent
+        .iter()
+        .filter(|v| is_web(v.url))
+        .map(|v| {
+            let host = history::host_of(v.url);
+            let title = if v.title.is_empty() { host } else { v.title };
+            tile(v.url, host, title, v.favicon)
+        })
+        .collect();
+    let recent = if recent.is_empty() {
+        "<p class=\"empty\">Sites you visit show up here. This session's history stays in \
+         memory and is gone when the browser closes.</p>"
             .to_string()
     } else {
-        format!("<h2>Recent in this session</h2><nav class=\"sites\">{tiles}</nav>")
+        format!(
+            "<h2>Recent in this session</h2><nav class=\"tiles\" aria-label=\"Recent sites\">{recent}</nav>"
+        )
+    };
+    let (backdrop, credit) = match photo.filter(|p| safe_photo(p)) {
+        Some(src) => (
+            format!("<img class=\"photo\" alt=\"\" src=\"{src}\">"),
+            "<p class=\"credit\">Lago di Braies. Photo: Luca Bravo, CC0</p>",
+        ),
+        None => (String::new(), ""),
     };
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width\">\
-         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; form-action {origin}\">\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action {origin}\">\
          <title>New tab</title><style>{style}\
-         body{{position:relative;overflow:hidden}}\
-         .aurora{{position:fixed;inset:-20%;z-index:-1;filter:blur(70px);opacity:var(--aurora);pointer-events:none}}\
-         .aurora i{{position:absolute;width:46vmax;height:46vmax;border-radius:50%}}\
-         .aurora i:nth-child(1){{top:4%;left:12%;background:#1f6f6b;animation:drift 26s ease-in-out infinite alternate}}\
-         .aurora i:nth-child(2){{top:30%;right:8%;background:#3b3f8f;animation:drift 32s ease-in-out infinite alternate-reverse}}\
-         .aurora i:nth-child(3){{bottom:0;left:38%;width:34vmax;height:34vmax;background:#2c5d86;animation:drift 38s ease-in-out infinite alternate}}\
-         @keyframes drift{{to{{transform:translate(6vmax,-4vmax) scale(1.12)}}}}\
-         @media (prefers-reduced-motion:reduce){{.aurora i{{animation:none}}}}\
-         main{{box-sizing:border-box;width:min(680px,100%);padding:24px}}\
-         form{{position:relative;margin:0 0 36px}}\
-         form svg{{position:absolute;z-index:1;top:17px;left:18px;width:18px;height:18px;fill:var(--text-3);pointer-events:none}}\
-         input{{box-sizing:border-box;width:100%;height:52px;padding:0 120px 0 48px;border:0;border-radius:12px;outline:none;\
-         background:var(--glass);box-shadow:inset 0 0 0 1px var(--line),inset 0 1px 0 var(--sheen),0 10px 30px rgba(0,0,0,.2);\
-         backdrop-filter:blur(24px) saturate(1.5);color:var(--text);font:inherit;font-size:15px;transition:box-shadow .16s}}\
-         input::placeholder{{color:var(--text-4)}}\
-         input:focus{{box-shadow:inset 0 0 0 1px var(--focus),inset 0 1px 0 var(--sheen),0 10px 30px rgba(0,0,0,.2)}}\
-         .engine{{position:absolute;top:14px;right:14px;padding:2px 8px;border-radius:6px;background:var(--fill);\
-         color:var(--text-3);font-size:12px;pointer-events:none}}\
-         h2{{margin:0 0 10px;color:var(--text-3);font-size:12px;font-weight:600}}\
-         .sites{{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}}\
-         .site{{display:grid;grid-template-columns:32px minmax(0,1fr);column-gap:10px;align-items:center;\
-         padding:10px;border-radius:9px;background:var(--glass);box-shadow:inset 0 0 0 1px var(--line);\
-         backdrop-filter:blur(24px);color:var(--text);text-decoration:none;transition:background-color .12s,transform .12s}}\
-         .site:hover{{background:var(--fill-hover)}}\
-         .site:active{{transform:scale(.98)}}\
-         .mark{{grid-row:span 2;display:flex;align-items:center;justify-content:center;width:32px;height:32px;\
-         border-radius:8px;background:var(--fill);color:var(--text-2);font-weight:600}}\
-         .name,.host{{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}}\
-         .name{{font-size:13px}}.host{{color:var(--text-4);font-size:11.5px}}\
-         .empty{{margin:0;color:var(--text-4);text-align:center}}\
-         </style></head><body><div class=\"aurora\" aria-hidden=\"true\"><i></i><i></i><i></i></div>\
-         <main><form action=\"{action}\" method=\"get\" role=\"search\">{icon}\
-         <input name=\"{param}\" type=\"search\" placeholder=\"Search the web or type a question\" aria-label=\"Search with {engine}\" autocomplete=\"off\">\
-         <span class=\"engine\">{engine}</span></form>{recent}</main></body></html>"
+         body{{position:relative;overflow:hidden;align-items:flex-start;background:#1b2330}}\
+         .photo{{position:fixed;inset:0;z-index:-2;width:100%;height:100%;object-fit:cover}}\
+         body::before{{content:\"\";position:fixed;inset:0;z-index:-1;\
+         background:linear-gradient(180deg,rgba(0,0,0,.5) 0%,rgba(0,0,0,.18) 45%,rgba(0,0,0,.5) 100%)}}\
+         main{{box-sizing:border-box;width:min(640px,100%);padding:16vh 24px 24px}}\
+         .brand{{display:flex;align-items:center;justify-content:center;gap:14px;margin:0 0 30px;\
+         color:#fff;font-size:44px;font-weight:600;letter-spacing:-.01em;text-shadow:0 1px 10px rgba(0,0,0,.3)}}\
+         .brand svg{{width:56px;height:56px}}\
+         form{{position:relative;margin:0 0 34px}}\
+         form svg{{position:absolute;z-index:1;top:15px;left:16px;width:18px;height:18px;fill:#5f6670;pointer-events:none}}\
+         input{{box-sizing:border-box;width:100%;height:48px;padding:0 116px 0 44px;border:0;border-radius:10px;outline:none;\
+         background:#fff;box-shadow:0 8px 28px rgba(0,0,0,.28);color:#1c1f24;font:inherit;font-size:15px}}\
+         input::placeholder{{color:#80868f}}\
+         input:focus{{box-shadow:0 0 0 3px rgba(255,255,255,.45),0 8px 28px rgba(0,0,0,.28)}}\
+         .engine{{position:absolute;top:13px;right:12px;padding:2px 8px;border-radius:6px;background:#eef0f3;\
+         color:#5f6670;font-size:12px;pointer-events:none}}\
+         .hint{{margin:0 0 34px;color:#fff;text-align:center}}\
+         h2{{margin:0 0 12px;color:rgba(255,255,255,.85);font-size:12px;font-weight:600;text-align:center;\
+         text-shadow:0 1px 6px rgba(0,0,0,.4)}}\
+         .tiles{{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:0 0 26px}}\
+         .tile{{display:flex;flex-direction:column;align-items:center;gap:7px;width:84px;padding:8px 0;border-radius:10px;\
+         color:#fff;text-decoration:none;font-size:11.5px;text-shadow:0 1px 6px rgba(0,0,0,.55);transition:background-color .12s}}\
+         .tile:hover{{background:rgba(255,255,255,.14)}}\
+         .tile-icon{{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;\
+         background:rgba(255,255,255,.92);box-shadow:0 4px 14px rgba(0,0,0,.25);color:#3a414b;font-size:17px;\
+         font-weight:600;text-shadow:none}}\
+         .tile-icon img{{width:22px;height:22px}}\
+         .tile-name{{max-width:76px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}}\
+         .empty{{margin:0;color:rgba(255,255,255,.85);text-align:center;text-shadow:0 1px 6px rgba(0,0,0,.5)}}\
+         .credit{{position:fixed;right:14px;bottom:10px;margin:0;color:rgba(255,255,255,.6);font-size:11px}}\
+         </style></head><body>{backdrop}\
+         <main><div class=\"brand\">{LOGO}<span>Browser</span></div>{search}{pins}{recent}</main>{credit}</body></html>"
     )
 }
+
+/// The browser's provisional mark: a point of light leaving a curved trail, white on a
+/// blue square.
+const LOGO: &str = "<svg viewBox=\"0 0 48 48\" aria-hidden=\"true\"><defs>\
+<linearGradient id=\"logo-fill\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\">\
+<stop offset=\"0\" stop-color=\"#4c8dff\"/><stop offset=\"1\" stop-color=\"#2f55d4\"/></linearGradient></defs>\
+<rect width=\"48\" height=\"48\" rx=\"13\" fill=\"url(#logo-fill)\"/>\
+<path d=\"M11 33 C17 20 26 14 35 13\" fill=\"none\" stroke=\"#fff\" stroke-width=\"3.2\" stroke-linecap=\"round\" opacity=\".55\"/>\
+<circle cx=\"35\" cy=\"13\" r=\"5\" fill=\"#fff\"/></svg>";
 
 /// Magnifying glass from Phosphor Icons (regular weight; MIT License, Copyright (c) 2023
 /// Phosphor Icons), the same icon the browser UI uses.
@@ -134,13 +245,13 @@ fn page_style(light: bool) -> String {
          --text:rgba(0,0,0,.88);--text-2:rgba(0,0,0,.66);--text-3:rgba(0,0,0,.5);\
          --text-4:rgba(0,0,0,.38);--fill:rgba(0,0,0,.06);--fill-hover:rgba(0,0,0,.1);\
          --focus:rgba(0,0,0,.3);--glass:rgba(255,255,255,.62);\
-         --sheen:rgba(255,255,255,.7);--aurora:.28"
+         --sheen:rgba(255,255,255,.7)"
     } else {
         "color-scheme:dark;--ground:#1c1c1e;--card:#232326;--line:rgba(255,255,255,.07);\
          --text:rgba(255,255,255,.92);--text-2:rgba(255,255,255,.72);--text-3:rgba(255,255,255,.55);\
          --text-4:rgba(255,255,255,.38);--fill:rgba(255,255,255,.1);--fill-hover:rgba(255,255,255,.16);\
          --focus:rgba(255,255,255,.3);--glass:rgba(40,40,46,.55);\
-         --sheen:rgba(255,255,255,.06);--aurora:.45"
+         --sheen:rgba(255,255,255,.06)"
     };
     format!(
         ":root{{{palette}}}\
@@ -168,6 +279,7 @@ fn escape(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::history::Visit;
 
     #[test]
     fn escapes_markup_in_url_and_text() {
@@ -221,14 +333,8 @@ mod tests {
         assert!(!html.contains("<script>"));
     }
 
-    #[test]
-    fn new_tab_form_submits_to_the_search_engine_only() {
-        let html = new_tab("DuckDuckGo", "https://duckduckgo.com/?q=", &[], false);
-        assert!(html.contains("action=\"https://duckduckgo.com/\""));
-        assert!(html.contains("name=\"q\""));
-        assert!(html.contains("form-action https://duckduckgo.com"));
-        assert!(html.contains("default-src 'none'"));
-        assert!(!html.contains("<script"));
+    fn template(text: &str) -> Template<'_> {
+        Template::parse(text).unwrap()
     }
 
     fn visit(url: &str, title: &str) -> Visit {
@@ -245,22 +351,173 @@ mod tests {
             visit("javascript:alert(1)", "evil"),
             visit("https://www.b.test/", ""),
         ];
-        let refs: Vec<&Visit> = sites.iter().collect();
-        let html = new_tab("DuckDuckGo", "https://duckduckgo.com/?q=", &refs, false);
+        let refs: Vec<Pinned> = sites
+            .iter()
+            .map(|v| Pinned {
+                title: &v.title,
+                url: &v.url,
+                favicon: None,
+            })
+            .collect();
+        let html = new_tab(
+            template("https://duckduckgo.com/?q=%s"),
+            "DuckDuckGo",
+            &[],
+            &refs,
+            None,
+            false,
+        );
         assert!(!html.contains("<script>") && !html.contains("<b>"));
         assert!(html.contains("href=\"https://a.test/&quot;&gt;&lt;script&gt;\""));
         assert!(!html.contains("javascript:"));
-        // Without a title the host names the site.
-        assert!(html.contains("<span class=\"name\">b.test</span>"));
-        assert!(html.contains("aria-label=\"Search with DuckDuckGo\""));
+        // Recent sites are named by their host.
+        assert!(html.contains("<span class=\"tile-name\">b.test</span>"));
         assert!(html.contains("<span class=\"engine\">DuckDuckGo</span>"));
     }
 
     #[test]
+    fn new_tab_links_pinned_web_tabs_with_safe_favicons_only() {
+        let pinned = [
+            Pinned {
+                title: "Mail",
+                url: "https://mail.test/",
+                favicon: Some("data:image/png;base64,iVBORw0KGgo="),
+            },
+            Pinned {
+                title: "Hostile icon",
+                url: "https://x.test/",
+                favicon: Some("data:image/png;base64,AAAA\"><script>"),
+            },
+            Pinned {
+                title: "Other scheme",
+                url: "https://y.test/",
+                favicon: Some("data:image/svg+xml,<svg>"),
+            },
+            Pinned {
+                title: "Script",
+                url: "javascript:alert(1)",
+                favicon: None,
+            },
+        ];
+        let html = new_tab(
+            template("https://duckduckgo.com/?q=%s"),
+            "DuckDuckGo",
+            &pinned,
+            &[],
+            None,
+            false,
+        );
+        assert!(html.contains("<img alt=\"\" src=\"data:image/png;base64,iVBORw0KGgo=\">"));
+        assert_eq!(html.matches("<img").count(), 1);
+        assert!(!html.contains("<script>") && !html.contains("svg+xml"));
+        assert!(!html.contains("javascript:"));
+        // A tab without a usable favicon shows its site's initial.
+        assert!(html.contains("<span class=\"tile-icon\">X</span>"));
+        assert!(html.contains("img-src data:"));
+    }
+
+    #[test]
+    fn new_tab_shows_only_a_jpeg_data_photo() {
+        let page = |photo| {
+            new_tab(
+                template("https://duckduckgo.com/?q=%s"),
+                "DuckDuckGo",
+                &[],
+                &[],
+                photo,
+                false,
+            )
+        };
+        assert!(page(Some("data:image/jpeg;base64,/9j/4AAQ")).contains("class=\"photo\""));
+        for hostile in [
+            "https://x.test/a.jpg",
+            "data:image/jpeg;base64,AA\"><script>",
+            "data:image/svg+xml,<svg>",
+        ] {
+            let html = page(Some(hostile));
+            assert!(!html.contains("class=\"photo\""), "{hostile}");
+            assert!(
+                !html.contains("<script>") && !html.contains("x.test"),
+                "{hostile}"
+            );
+        }
+        assert!(!page(None).contains("class=\"photo\""));
+    }
+
+    #[test]
+    fn new_tab_without_pinned_tabs_has_no_pinned_row() {
+        let html = new_tab(
+            template("https://duckduckgo.com/?q=%s"),
+            "DuckDuckGo",
+            &[],
+            &[],
+            None,
+            false,
+        );
+        assert!(!html.contains("aria-label=\"Pinned tabs\""));
+    }
+
+    #[test]
     fn new_tab_without_history_says_where_sites_will_appear() {
-        let html = new_tab("DuckDuckGo", "https://duckduckgo.com/?q=", &[], false);
+        let html = new_tab(
+            template("https://duckduckgo.com/?q=%s"),
+            "DuckDuckGo",
+            &[],
+            &[],
+            None,
+            false,
+        );
         assert!(html.contains("class=\"empty\""));
-        assert!(!html.contains("class=\"site\""));
+        assert!(!html.contains("aria-label=\"Recent sites\""));
+    }
+
+    #[test]
+    fn new_tab_form_submits_to_the_search_engine_only() {
+        let html = new_tab(
+            template("https://duckduckgo.com/?q=%s"),
+            "DuckDuckGo",
+            &[],
+            &[],
+            None,
+            false,
+        );
+        assert!(html.contains("action=\"https://duckduckgo.com/\""));
+        assert!(html.contains("name=\"q\""));
+        assert!(html.contains("form-action https://duckduckgo.com"));
+        assert!(html.contains("default-src 'none'"));
+        assert!(!html.contains("<script"));
+        assert!(!html.contains("type=\"hidden\""));
+    }
+
+    #[test]
+    fn new_tab_form_keeps_fixed_parameters() {
+        let html = new_tab(
+            template("https://s.example:8443/find?lang=en&q=%s"),
+            "DuckDuckGo",
+            &[],
+            &[],
+            None,
+            false,
+        );
+        assert!(html.contains("action=\"https://s.example:8443/find\""));
+        assert!(html.contains("<input type=\"hidden\" name=\"lang\" value=\"en\">"));
+        assert!(html.contains("name=\"q\" type=\"search\""));
+        assert!(html.contains("form-action https://s.example:8443\""));
+    }
+
+    #[test]
+    fn new_tab_without_a_form_when_the_template_cannot_be_one() {
+        let html = new_tab(
+            template("https://wiki.example/wiki/%s"),
+            "DuckDuckGo",
+            &[],
+            &[],
+            None,
+            false,
+        );
+        assert!(!html.contains("<form"));
+        assert!(html.contains("address bar"));
+        assert!(html.contains("form-action https://wiki.example\""));
     }
 
     #[test]
@@ -273,7 +530,15 @@ mod tests {
             };
             assert!(render("https://x.test", "e", -1, light).contains(scheme));
             assert!(
-                new_tab("DuckDuckGo", "https://duckduckgo.com/?q=", &[], light).contains(scheme)
+                new_tab(
+                    template("https://duckduckgo.com/?q=%s"),
+                    "DuckDuckGo",
+                    &[],
+                    &[],
+                    None,
+                    light
+                )
+                .contains(scheme)
             );
         }
     }

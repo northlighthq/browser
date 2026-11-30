@@ -18,7 +18,7 @@ function inputFiles(): string[] {
     readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
       e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)],
     );
-  const top = ["index.html", "package-lock.json", "tsconfig.json", "vite.config.ts"];
+  const top = ["devtools-theme.css", "divider.html", "index.html", "package-lock.json", "tsconfig.json", "vite.config.ts"];
   return [...top.map((f) => join(root, f)), ...walk(join(root, "src"))]
     .map((f) => relative(root, f).split("\\").join("/"))
     .sort();
@@ -82,6 +82,25 @@ function singleFile(): Plugin {
         () => `<head><meta http-equiv="Content-Security-Policy" content="${policy}">`,
       );
       page.source = html;
+
+      // The split view divider (`divider.html`): a static page with one inline script and
+      // one inline style, allowed by their hashes like the UI page's.
+      let divider = readFileSync(join(root, "divider.html"), "utf8");
+      const script = divider.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+      const style = divider.match(/<style>([\s\S]*?)<\/style>/)?.[1];
+      if (script === undefined || style === undefined) throw new Error("divider.html needs one <script> and one <style>");
+      const dividerPolicy = ["default-src 'none'", `script-src ${sha256(script)}`, `style-src ${sha256(style)}`].join("; ");
+      divider = divider.replace("<head>", () => `<head><meta http-equiv="Content-Security-Policy" content="${dividerPolicy}">`);
+      this.emitFile({ type: "asset", fileName: "divider.html", source: divider });
+
+      // DevTools' appearance (`devtools-theme.css`), applied by the browser to their
+      // frontend: its fonts become data: URLs, so that it loads nothing.
+      const theme = readFileSync(join(root, "devtools-theme.css"), "utf8").replace(
+        /url\("\.\/(node_modules\/[^"]+\.woff2)"\)/g,
+        (_, file: string) => `url("data:font/woff2;base64,${readFileSync(join(root, file)).toString("base64")}")`,
+      );
+      if (theme.includes("node_modules")) throw new Error("devtools-theme.css refers to a file that was not inlined");
+      this.emitFile({ type: "asset", fileName: "devtools-theme.css", source: theme });
     },
     closeBundle() {
       writeFileSync(join(root, "dist", "inputs.hash"), `${fingerprint()}\n`);

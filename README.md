@@ -19,7 +19,11 @@ Chrome's or Google's user interface.
 - A single slim bar: back, forward, reload/stop, address bar and tabs.
 - Tabs: open, close, switch, cycle; popups and `target=_blank` links open as tabs.
 - Address bar: URLs, bare host names and search queries. `javascript:` and `data:` input
-  is treated as a search.
+  is treated as a search; input with a user name and password (`user:pass@host`) is
+  refused rather than searched or opened.
+- Search engines: six built in, plus your own (https URL with `%s`, optional keyword
+  such as `w query`). Suggestions from the search engine are off unless turned on; see
+  `docs/adr/0010-private-search-suggestions.md` for what they send.
 - An error page for failed navigations.
 - A tab governor that keeps memory and CPU low. Background tabs are frozen after 30 s
   (no CPU use, state kept). When the browser exceeds its memory budget
@@ -28,14 +32,24 @@ Chrome's or Google's user interface.
   tabs are discarded and reload when you return to them. Tabs playing audio, loading or holding
   typed input are protected. A discarded tab's running service worker is stopped, so its
   process exits within seconds; it restarts when the site is used again.
-- Keyboard shortcuts: `Ctrl+T`, `Ctrl+W`, `Ctrl+L`, `Ctrl+Tab`, `Ctrl+Shift+Tab`,
-  `Ctrl+R`/`F5`, `Alt+Left`, `Alt+Right`.
+- Keyboard shortcuts: `Ctrl+T`, `Ctrl+Shift+N`, `Ctrl+W`, `Ctrl+L`, `Ctrl+Tab`,
+  `Ctrl+Shift+Tab`, `Ctrl+R`/`F5`, `Alt+Left`, `Alt+Right`.
+- Private tabs and private groups: cookies, storage and cache kept in memory, apart
+  from other tabs, and discarded when the session's last tab closes. Containers: named
+  sessions with their own cookies and storage in the profile, optionally the default of
+  a workspace (`docs/adr/0007-session-isolation.md`).
 - Startup hardening: the Chromium sandbox is always on, remote debugging is off, and
   switches that open debugging channels, load extensions or weaken isolation are refused on
   the real profile.
 - Downloads are saved to the XDG download directory under a sanitized, unique name.
-- Ad and tracker blocking (EasyList and EasyPrivacy, Brave's adblock engine). The lists
-  are downloaded from easylist.to on first start and refreshed daily.
+- Ad and tracker blocking with Brave's adblock engine: network requests are blocked and
+  matched page elements are hidden (cosmetic filtering; scriptlets are not supported).
+  EasyList and EasyPrivacy are on by default; uBlock filters and regional lists can be
+  turned on in the settings. Lists are downloaded over HTTPS on first start, checked,
+  kept in the profile and refreshed daily; no list ships with the browser, so a first
+  start without network blocks nothing until a download succeeds. The shield in the
+  address bar counts blocked requests and allows ads on a site for the session. See
+  `docs/adr/0011-cosmetic-filtering-and-filter-list-updates.md`.
 
 Known gaps: permission requests (camera, microphone, location, notifications) are denied
 because there is no permission prompt yet, so web push and periodic background sync do
@@ -54,6 +68,9 @@ history UI or settings; Linux only.
   `rust-toolchain.toml`.
 - About 2 GB of free disk space for the CEF binaries downloaded by the first build.
 - Node.js 22.12 or newer, to build the UI and run the end-to-end tests.
+- tpm2-tss, to build (the encrypted keyring crate links it for its TPM unlock method).
+  libfido2 is optional at run time; FIDO2 security keys are used through it when it is
+  installed. Neither is used by the browser yet.
 
 ## Build and run
 

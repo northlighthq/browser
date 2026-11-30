@@ -5,9 +5,15 @@
 //! disk until it can be kept in an encrypted store, since readable browsing data on
 //! disk is what infostealers collect.
 
-use crate::omnibox::SearchEngine;
+use crate::dock::{self, DockSide};
+use crate::keymap::{Gestures, Keymap};
+use crate::search::{self, CustomEngine, CustomRef, EngineId};
+use crate::session::{Container, ContainerId, Containers, MAX_DELETED_CONTAINERS};
+use crate::shield::lists::FilterList;
 use crate::spaces::SavedWorkspace;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// File name of the preferences, inside the profile root.
@@ -22,10 +28,17 @@ pub struct Settings {
     pub follow_system: bool,
     /// Sidebar shows icons only.
     pub compact: bool,
-    /// Where address-bar searches go.
-    pub search: SearchEngine,
+    /// Where address-bar searches go: a built-in engine or one of `custom_engines`.
+    pub search: EngineId,
+    /// Search engines added by the user, validated when loaded (`sanitized`).
+    pub custom_engines: Vec<CustomEngine>,
+    /// Ask the search engine for suggestions while typing (see `suggest`). Off unless
+    /// the user turns it on: it sends what is typed before Enter is pressed.
+    pub remote_suggestions: bool,
     /// Block ads and trackers.
     pub ad_blocking: bool,
+    /// Filter lists in use, from the fixed catalog (never a URL: see `shield::lists`).
+    pub filter_lists: Vec<FilterList>,
     /// Where downloads are saved; `None`: the system's download directory.
     pub download_dir: Option<PathBuf>,
     /// Memory budget of the tab governor in MiB (Linux); `None`: the default.
@@ -33,6 +46,56 @@ pub struct Settings {
     /// Names, icons and colours of the workspaces, but not their tabs (see
     /// `spaces::SavedWorkspace`). Validated by `spaces::Spaces::restore` when loaded.
     pub workspaces: Vec<SavedWorkspace>,
+    /// The user's keyboard shortcuts by action name, replacing that action's defaults
+    /// (`"reload": ["Ctrl+R"]`). Names and chords are kept as text and validated by
+    /// `keymap::Keymap::restore`, so one unknown entry is dropped instead of making the
+    /// whole file unreadable.
+    pub shortcuts: BTreeMap<String, Vec<String>>,
+    /// The user's sidebar gesture bindings by gesture name (`null`: off), validated by
+    /// `keymap::Gestures::restore`.
+    pub gestures: BTreeMap<String, Option<String>>,
+    /// Names, colours and keyring ids of the containers, but nothing of what they hold
+    /// (see `session::Container`).
+    pub containers: Vec<Container>,
+    /// Containers the user deleted whose data directories are still to be removed at
+    /// the next start (`session::remove_leftovers`). Only these are ever removed.
+    pub deleted_containers: Vec<ContainerId>,
+    /// Where the address bar and the navigation buttons sit.
+    pub address_bar: AddressBar,
+    /// Which side of the window the sidebar is on.
+    pub sidebar_side: SidebarSide,
+    /// Which side of the pages the developer tools' dock is on (see `dock`).
+    pub dock_side: DockSide,
+    /// The dock's share of the room beside the pages (its width) and below them (its
+    /// height), in permille, held to `dock::MIN_SHARE..=dock::MAX_SHARE` by `sanitized`.
+    pub dock_width: u32,
+    pub dock_height: u32,
+    /// Choices `parse` dropped because the file held unknown values, as warnings for
+    /// `sanitized` to report; never written back.
+    #[serde(skip)]
+    pub rejected: Vec<String>,
+}
+
+/// Where the address bar and the navigation buttons sit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum AddressBar {
+    /// At the top of the sidebar, above the tabs.
+    #[default]
+    Sidebar,
+    /// In a bar above the pages.
+    Top,
+}
+
+/// Which side of the window the sidebar is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum SidebarSide {
+    #[default]
+    Left,
+    Right,
 }
 
 impl Default for Settings {
@@ -41,11 +104,24 @@ impl Default for Settings {
             light: false,
             follow_system: false,
             compact: false,
-            search: SearchEngine::default(),
+            search: EngineId::default(),
+            custom_engines: Vec::new(),
+            remote_suggestions: false,
             ad_blocking: true,
+            filter_lists: FilterList::DEFAULT.to_vec(),
             download_dir: None,
             memory_budget_mb: None,
             workspaces: Vec::new(),
+            containers: Vec::new(),
+            deleted_containers: Vec::new(),
+            address_bar: AddressBar::default(),
+            sidebar_side: SidebarSide::default(),
+            dock_side: DockSide::default(),
+            dock_width: dock::DEFAULT_SHARE_RIGHT,
+            dock_height: dock::DEFAULT_SHARE_BOTTOM,
+            rejected: Vec::new(),
+            shortcuts: BTreeMap::new(),
+            gestures: BTreeMap::new(),
         }
     }
 }
@@ -57,7 +133,7 @@ impl Settings {
     /// Drops values that cannot be used, with a warning for each: the file is in the
     /// profile, which other programs can write.
     pub fn sanitized(mut self) -> (Self, Vec<String>) {
-        let mut warnings = Vec::new();
+        let mut warnings = std::mem::take(&mut self.rejected);
         if let Some(dir) = &self.download_dir
             && !dir.is_absolute()
         {
@@ -75,6 +151,101 @@ impl Settings {
             ));
             self.memory_budget_mb = None;
         }
+        let (containers, dropped) = Containers::restore(&self.containers, &[]);
+        warnings.extend(dropped);
+        // A workspace opens its new tabs in its container, so the container must exist
+        // and open without a passphrase.
+        for workspace in &mut self.workspaces {
+            if let Some(id) = workspace.container
+                && let Err(e) = containers.bindable(id)
+            {
+                warnings.push(format!(
+                    "workspace {:?} opens new tabs without a container: {e}",
+                    workspace.name
+                ));
+                workspace.container = None;
+            }
+        }
+        self.containers = containers.saved();
+        let mut deleted: Vec<ContainerId> = Vec::new();
+        for id in std::mem::take(&mut self.deleted_containers) {
+            if id == 0 || deleted.contains(&id) {
+                continue;
+            }
+            if self.containers.iter().any(|c| c.id == id) {
+                warnings.push(format!(
+                    "container {id} is both defined and deleted; it is kept"
+                ));
+            } else if deleted.len() >= MAX_DELETED_CONTAINERS {
+                warnings.push(format!(
+                    "more than {MAX_DELETED_CONTAINERS} deleted containers; the data of container {id} is kept"
+                ));
+            } else {
+                deleted.push(id);
+            }
+        }
+        self.deleted_containers = deleted;
+        let mut engines: Vec<CustomEngine> = Vec::new();
+        for engine in std::mem::take(&mut self.custom_engines) {
+            let problem = if engines.len() >= search::MAX_CUSTOM_ENGINES {
+                Err(format!(
+                    "there are more than {} engines",
+                    search::MAX_CUSTOM_ENGINES
+                ))
+            } else if engines.iter().any(|e| e.id == engine.id) {
+                Err(format!("its id {} is used twice", engine.id))
+            } else {
+                engine.check(&engines)
+            };
+            match problem {
+                Ok(()) => engines.push(engine),
+                // The name is shown truncated: it comes from a file anyone could write.
+                Err(e) => warnings.push(format!(
+                    "ignoring the search engine {:?}: {e}",
+                    engine
+                        .name
+                        .chars()
+                        .take(search::MAX_NAME_CHARS)
+                        .collect::<String>()
+                )),
+            }
+        }
+        self.custom_engines = engines;
+        if let EngineId::Custom(CustomRef { custom }) = self.search
+            && search::engine(self.search, &self.custom_engines).is_none()
+        {
+            warnings.push(format!(
+                "the default search engine (custom engine {custom}) is not available; searching with {} instead",
+                crate::omnibox::SearchEngine::default().name()
+            ));
+            self.search = EngineId::default();
+        }
+        let (keymap, keymap_warnings) = Keymap::restore(&self.shortcuts);
+        warnings.extend(keymap_warnings);
+        self.shortcuts = keymap.saved();
+        let (gestures, gesture_warnings) = Gestures::restore(&self.gestures);
+        warnings.extend(gesture_warnings);
+        self.gestures = gestures.saved();
+        for (share, what) in [
+            (&mut self.dock_width, "width"),
+            (&mut self.dock_height, "height"),
+        ] {
+            let held = (*share).clamp(dock::MIN_SHARE, dock::MAX_SHARE);
+            if held != *share {
+                warnings.push(format!(
+                    "the developer tools' {what} of {share} permille is outside {}..={}; using {held}",
+                    dock::MIN_SHARE,
+                    dock::MAX_SHARE
+                ));
+                *share = held;
+            }
+        }
+        let mut seen = Vec::with_capacity(self.filter_lists.len());
+        self.filter_lists.retain(|list| {
+            let first = !seen.contains(list);
+            seen.push(*list);
+            first
+        });
         (self, warnings)
     }
 }
@@ -85,9 +256,44 @@ pub fn path(root: &Path) -> PathBuf {
 }
 
 /// Parses stored preferences. Fields missing from the file take their defaults; unknown
-/// fields or malformed JSON are errors.
+/// fields, values of the wrong type or malformed JSON are errors. An unknown value of a
+/// layout choice drops only that choice, recorded in `Settings::rejected`: a layout
+/// written by a newer version must not cost the user the rest of the file.
 pub fn parse(text: &str) -> Result<Settings, String> {
-    serde_json::from_str(text).map_err(|e| format!("invalid settings: {e}"))
+    let invalid = |e: serde_json::Error| format!("invalid settings: {e}");
+    let mut value: serde_json::Value = serde_json::from_str(text).map_err(invalid)?;
+    let mut rejected = Vec::new();
+    if let Some(fields) = value.as_object_mut() {
+        drop_unknown::<AddressBar>(fields, "address_bar", "address bar position", &mut rejected);
+        drop_unknown::<SidebarSide>(fields, "sidebar_side", "sidebar side", &mut rejected);
+        drop_unknown::<DockSide>(fields, "dock_side", "developer tools' side", &mut rejected);
+    }
+    let mut settings: Settings = if rejected.is_empty() {
+        // From the text, so errors keep their line and column.
+        serde_json::from_str(text)
+    } else {
+        serde_json::from_value(value)
+    }
+    .map_err(invalid)?;
+    settings.rejected = rejected;
+    Ok(settings)
+}
+
+/// Removes `key` from `fields` if it holds a string that is not a value of `T`, with a
+/// warning in `rejected`. Other types stay, so the typed parse reports them as errors.
+fn drop_unknown<T: DeserializeOwned>(
+    fields: &mut serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    what: &str,
+    rejected: &mut Vec<String>,
+) {
+    let Some(value) = fields.get(key) else { return };
+    if value.is_string() && serde_json::from_value::<T>(value.clone()).is_err() {
+        rejected.push(format!(
+            "ignoring the {what} {value}: it is not one of the known values"
+        ));
+        fields.remove(key);
+    }
 }
 
 /// Reads the preferences at `file`. A missing file means first run and yields the
@@ -113,6 +319,7 @@ pub fn save(file: &Path, settings: &Settings) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::omnibox::SearchEngine;
 
     #[test]
     fn missing_fields_take_defaults() {
@@ -133,6 +340,29 @@ mod tests {
     }
 
     #[test]
+    fn remote_suggestions_are_off_by_default() {
+        assert!(!Settings::default().remote_suggestions);
+        assert!(!parse("{}").unwrap().remote_suggestions);
+    }
+
+    #[test]
+    fn filter_lists_come_from_the_catalog_only() {
+        assert_eq!(Settings::default().filter_lists, FilterList::DEFAULT);
+        let chosen =
+            parse(r#"{"filter_lists":["easy_list","ublock_filters","easy_list"]}"#).unwrap();
+        let (chosen, warnings) = chosen.sanitized();
+        assert_eq!(
+            chosen.filter_lists,
+            [FilterList::EasyList, FilterList::UblockFilters]
+        );
+        assert!(warnings.is_empty());
+        assert_eq!(parse(r#"{"filter_lists":[]}"#).unwrap().filter_lists, []);
+        // A URL would feed the engine rules from anywhere.
+        assert!(parse(r#"{"filter_lists":["https://evil.test/list.txt"]}"#).is_err());
+        assert!(parse(r#"{"filter_lists":["EasyList"]}"#).is_err());
+    }
+
+    #[test]
     fn unusable_values_are_dropped_with_a_warning() {
         let hostile =
             parse(r#"{"download_dir":"relative/dir","memory_budget_mb":64,"search":"bing"}"#)
@@ -140,15 +370,141 @@ mod tests {
         let (clean, warnings) = hostile.sanitized();
         assert_eq!(clean.download_dir, None);
         assert_eq!(clean.memory_budget_mb, None);
-        assert_eq!(clean.search, SearchEngine::Bing);
+        assert_eq!(clean.search, EngineId::Builtin(SearchEngine::Bing));
         assert_eq!(warnings.len(), 2);
         let fine = parse(r#"{"download_dir":"/home/u/dl","memory_budget_mb":128}"#).unwrap();
         let (kept, warnings) = fine.sanitized();
         assert_eq!(kept.download_dir, Some(PathBuf::from("/home/u/dl")));
         assert_eq!(kept.memory_budget_mb, Some(128));
         assert!(warnings.is_empty());
-        // Only the listed engines: a URL could send every query elsewhere.
+        // A URL is never an engine id; custom engines are listed and validated apart.
         assert!(parse(r#"{"search":"https://evil.test/?q="}"#).is_err());
+    }
+
+    #[test]
+    fn deleted_containers_never_include_a_defined_one() {
+        let (clean, warnings) = parse(
+            r#"{"containers":[{"id":1,"name":"Work","color":"blue"}],
+                "deleted_containers":[3,1,3,0,4]}"#,
+        )
+        .unwrap()
+        .sanitized();
+        assert_eq!(
+            clean.deleted_containers,
+            [3, 4],
+            "defined, repeated and 0 dropped"
+        );
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("container 1"), "{warnings:?}");
+        assert!(parse(r#"{"deleted_containers":["3"]}"#).is_err());
+        assert!(parse(r#"{"deleted_containers":[-3]}"#).is_err());
+        let many: Vec<u32> = (1..=MAX_DELETED_CONTAINERS as u32 + 2).collect();
+        let (clean, warnings) = Settings {
+            deleted_containers: many,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(clean.deleted_containers.len(), MAX_DELETED_CONTAINERS);
+        assert_eq!(warnings.len(), 2, "the rest keep their data");
+    }
+
+    #[test]
+    fn workspaces_lose_bindings_to_missing_or_protected_containers() {
+        let hostile = parse(
+            r#"{"containers":[
+                {"id":1,"name":"Work","color":"blue"},
+                {"id":2,"name":"Bank","color":"green","keyring":"0123456789abcdef0123456789abcdef"},
+                {"id":1,"name":"Twice","color":"red"}],
+              "workspaces":[
+                {"name":"a","icon":"home","color":"blue","container":1},
+                {"name":"b","icon":"home","color":"blue","container":2},
+                {"name":"c","icon":"home","color":"blue","container":9}]}"#,
+        )
+        .unwrap();
+        let (clean, warnings) = hostile.sanitized();
+        let bindings: Vec<Option<u32>> = clean.workspaces.iter().map(|w| w.container).collect();
+        assert_eq!(bindings, vec![Some(1), None, None]);
+        let ids: Vec<u32> = clean.containers.iter().map(|c| c.id).collect();
+        assert_eq!(
+            ids,
+            vec![1, 2],
+            "the protected one is kept, the duplicate is not"
+        );
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
+    }
+
+    #[test]
+    fn invalid_custom_engines_are_dropped_with_a_warning_each() {
+        let text = r#"{
+            "search": {"custom": 3},
+            "custom_engines": [
+                {"id": 1, "name": "Wiki", "search_url": "https://wiki.example/wiki/%s",
+                 "suggest_url": null, "keyword": "w"},
+                {"id": 2, "name": "Plain", "search_url": "http://plain.example/?q=%s",
+                 "suggest_url": null, "keyword": null},
+                {"id": 3, "name": "Script", "search_url": "https://s.example/?q=%s",
+                 "suggest_url": "javascript:%s", "keyword": null},
+                {"id": 1, "name": "Twin", "search_url": "https://t.example/?q=%s",
+                 "suggest_url": null, "keyword": null},
+                {"id": 4, "name": "Shadow", "search_url": "https://x.example/?q=%s",
+                 "suggest_url": null, "keyword": "W"}
+            ]
+        }"#;
+        let (clean, warnings) = parse(text).unwrap().sanitized();
+        let ids: Vec<u32> = clean.custom_engines.iter().map(|e| e.id).collect();
+        assert_eq!(ids, [1]);
+        // Four rejected engines, and the default that pointed at one of them.
+        assert_eq!(warnings.len(), 5, "{warnings:?}");
+        assert!(warnings.iter().any(|w| w.contains("\"Plain\"")));
+        assert_eq!(clean.search, EngineId::default());
+    }
+
+    #[test]
+    fn custom_engines_are_capped() {
+        let engines: Vec<CustomEngine> = (0..=search::MAX_CUSTOM_ENGINES as u32)
+            .map(|id| CustomEngine {
+                id,
+                name: format!("E{id}"),
+                search_url: "https://s.example/?q=%s".to_string(),
+                suggest_url: None,
+                keyword: None,
+            })
+            .collect();
+        let (clean, warnings) = Settings {
+            custom_engines: engines,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(clean.custom_engines.len(), search::MAX_CUSTOM_ENGINES);
+        assert_eq!(warnings.len(), 1);
+    }
+
+    #[test]
+    fn custom_engine_fields_are_checked_strictly() {
+        // Unknown fields (an engine smuggling extra data) and wrong types fail the file.
+        assert!(parse(r#"{"custom_engines":[{"id":1,"name":"a","search_url":"https://a.example/?q=%s","suggest_url":null,"keyword":null,"cookie":"x"}]}"#).is_err());
+        assert!(parse(r#"{"custom_engines":[{"id":"1","name":"a","search_url":"https://a.example/?q=%s","suggest_url":null,"keyword":null}]}"#).is_err());
+        assert!(parse(r#"{"remote_suggestions":"yes"}"#).is_err());
+    }
+
+    #[test]
+    fn unusable_shortcuts_and_gestures_are_dropped_without_losing_the_rest() {
+        let text = r#"{"light":true,
+            "shortcuts":{"reload":["Ctrl+R","Q"],"launch_missiles":["Ctrl+M"]},
+            "gestures":{"sidebar_empty_middle_click":"navigate","sidebar_empty_double_click":null}}"#;
+        let (clean, warnings) = parse(text).unwrap().sanitized();
+        assert!(clean.light);
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
+        assert_eq!(
+            clean.shortcuts,
+            BTreeMap::from([("reload".to_string(), vec!["Ctrl+R".to_string()])])
+        );
+        assert_eq!(
+            clean.gestures,
+            BTreeMap::from([("sidebar_empty_double_click".to_string(), None)])
+        );
+        // Chords are text, never a command with arguments.
+        assert!(parse(r#"{"shortcuts":{"reload":[{"cmd":"navigate"}]}}"#).is_err());
     }
 
     #[test]
@@ -177,16 +533,148 @@ mod tests {
                 name: "Reading".to_string(),
                 icon: crate::spaces::Icon::Book,
                 color: crate::spaces::Color::Green,
+                container: Some(2),
             }],
-            search: SearchEngine::Startpage,
+            containers: vec![Container {
+                id: 2,
+                name: "Work".to_string(),
+                color: crate::spaces::Color::Blue,
+                keyring: None,
+            }],
+            deleted_containers: vec![5],
+            search: EngineId::Custom(CustomRef { custom: 9 }),
+            custom_engines: vec![CustomEngine {
+                id: 9,
+                name: "Wiki".to_string(),
+                search_url: "https://wiki.example/wiki/%s".to_string(),
+                suggest_url: Some("https://wiki.example/suggest?q=%s".to_string()),
+                keyword: Some("w".to_string()),
+            }],
+            remote_suggestions: true,
             ad_blocking: false,
+            filter_lists: vec![FilterList::UblockFilters],
             download_dir: Some(PathBuf::from("/home/u/dl")),
             memory_budget_mb: Some(2048),
             follow_system: true,
+            address_bar: AddressBar::Top,
+            sidebar_side: SidebarSide::Right,
+            dock_side: DockSide::Bottom,
+            dock_width: 612,
+            dock_height: 250,
+            rejected: Vec::new(),
+            shortcuts: [("reload".to_string(), vec!["Ctrl+R".to_string()])].into(),
+            gestures: [("sidebar_empty_middle_click".to_string(), None)].into(),
         };
         save(&file, &saved).unwrap();
         assert_eq!(load(&file), Ok(saved));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn layout_defaults_to_the_address_bar_in_a_left_sidebar() {
+        let defaults = parse("{}").unwrap();
+        assert_eq!(defaults.address_bar, AddressBar::Sidebar);
+        assert_eq!(defaults.sidebar_side, SidebarSide::Left);
+        let chosen = parse(r#"{"address_bar":"top","sidebar_side":"right"}"#).unwrap();
+        assert_eq!(chosen.address_bar, AddressBar::Top);
+        assert_eq!(chosen.sidebar_side, SidebarSide::Right);
+        assert!(chosen.rejected.is_empty());
+    }
+
+    #[test]
+    fn unknown_layout_values_are_dropped_with_a_warning_and_the_rest_is_kept() {
+        let text = r#"{"light":true,"compact":true,"address_bar":"bottom","sidebar_side":"Right"}"#;
+        let (clean, warnings) = parse(text).unwrap().sanitized();
+        assert_eq!(clean.address_bar, AddressBar::Sidebar);
+        // Values are matched exactly: "Right" is not "right".
+        assert_eq!(clean.sidebar_side, SidebarSide::Left);
+        assert!(clean.light && clean.compact, "other fields lost: {clean:?}");
+        assert!(clean.rejected.is_empty());
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(warnings[0].contains("\"bottom\""), "{warnings:?}");
+        assert!(warnings[1].contains("\"Right\""), "{warnings:?}");
+        // One bad choice leaves the other one alone.
+        let (one, warnings) = parse(r#"{"address_bar":"top","sidebar_side":"middle"}"#)
+            .unwrap()
+            .sanitized();
+        assert_eq!(one.address_bar, AddressBar::Top);
+        assert_eq!(one.sidebar_side, SidebarSide::Left);
+        assert_eq!(warnings.len(), 1);
+    }
+
+    #[test]
+    fn dock_sizes_outside_the_limits_are_held_to_them_with_a_warning() {
+        let defaults = parse("{}").unwrap();
+        assert_eq!(defaults.dock_side, DockSide::Right);
+        assert_eq!(defaults.dock_width, dock::DEFAULT_SHARE_RIGHT);
+        assert_eq!(defaults.dock_height, dock::DEFAULT_SHARE_BOTTOM);
+        let text = r#"{"dock_side":"bottom","dock_width":0,"dock_height":4000000000}"#;
+        let (clean, warnings) = parse(text).unwrap().sanitized();
+        assert_eq!(clean.dock_side, DockSide::Bottom);
+        assert_eq!(clean.dock_width, dock::MIN_SHARE);
+        assert_eq!(clean.dock_height, dock::MAX_SHARE);
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        // Values inside the limits, the limits included, are kept as they are.
+        let text = format!(
+            r#"{{"dock_width":{},"dock_height":{}}}"#,
+            dock::MIN_SHARE,
+            dock::MAX_SHARE
+        );
+        let (kept, warnings) = parse(&text).unwrap().sanitized();
+        assert_eq!(
+            (kept.dock_width, kept.dock_height),
+            (dock::MIN_SHARE, dock::MAX_SHARE)
+        );
+        assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    #[test]
+    fn unknown_dock_sides_are_dropped_and_malformed_sizes_are_errors() {
+        let (clean, warnings) = parse(r#"{"dock_side":"left","light":true}"#)
+            .unwrap()
+            .sanitized();
+        assert_eq!(clean.dock_side, DockSide::Right);
+        assert!(clean.light);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        for text in [
+            r#"{"dock_width":-1}"#,
+            r#"{"dock_width":0.5}"#,
+            r#"{"dock_height":"400"}"#,
+            r#"{"dock_height":null}"#,
+            r#"{"dock_side":1}"#,
+        ] {
+            assert!(parse(text).is_err(), "accepted {text}");
+        }
+    }
+
+    #[test]
+    fn layout_values_of_the_wrong_type_are_errors() {
+        for text in [
+            r#"{"address_bar":1}"#,
+            r#"{"address_bar":null}"#,
+            r#"{"address_bar":{"top":true}}"#,
+            r#"{"sidebar_side":["left"]}"#,
+            r#"{"sidebar_side":true}"#,
+        ] {
+            assert!(parse(text).is_err(), "accepted {text}");
+        }
+    }
+
+    #[test]
+    fn dropped_layout_values_do_not_hide_other_errors() {
+        assert!(parse(r#"{"address_bar":"bottom","light":"yes"}"#).is_err());
+        assert!(parse(r#"{"address_bar":"bottom","history":[]}"#).is_err());
+    }
+
+    #[test]
+    fn rejected_values_are_never_saved() {
+        let settings = parse(r#"{"address_bar":"bottom"}"#).unwrap();
+        let json = serde_json::to_string(&settings).unwrap();
+        assert!(
+            !json.contains("rejected") && !json.contains("bottom"),
+            "{json}"
+        );
+        assert!(json.contains(r#""address_bar":"sidebar""#), "{json}");
     }
 
     #[test]

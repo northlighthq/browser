@@ -34,22 +34,43 @@ crates/app/           binary `browser` (package `app`)
   src/main.rs         entry point, browser-process preflight, CEF init and message loop
   src/app.rs          CEF App shared by all processes; hands off to `shell`
   src/shell.rs        window, UI view, tab views, CEF handlers, UI <-> Rust bridge
-  src/commands.rs     browser commands from the UI and keyboard shortcuts (pure, tested)
+  src/commands.rs     browser commands from the UI, and the events each one emits (pure, tested)
+  src/actions.rs      bindable actions by stable name, for hotkeys, gestures and menus (pure, tested)
+  src/keymap.rs       hotkeys in layers (defaults, plugin suggestions, user) and gestures (pure, tested)
+  src/events.rs       event catalog, capabilities and redaction (pure, tested)
+  src/bus.rs          event subscriptions, per-receiver queues and batching (pure, tested)
+  src/menus.rs        context menus of every surface: entries, `when` predicates (pure, tested)
+  src/menu_actions.rs menu actions by stable id, and the shortcut each entry shows (tested)
   src/tabs.rs         tab order and selection (pure, tested)
   src/omnibox.rs      address-bar input to URL (pure, tested)
+  src/search.rs       custom search engines, URL templates, keywords (pure, tested)
+  src/suggest.rs      remote search suggestions: send rules, parsing (tested), request
   src/error_page.rs   browser pages: error and new tab (pure, tested)
-  src/corners.rs      rounded page corners drawn by native overlays (pure rows, tested)
+  src/corners.rs      rounded page corners: one overlay image each (pure pixels, tested)
+  src/dock.rs         dock of developer tools: size, splitter and motion math (pure, tested)
+  src/devtools.rs     DevTools' connection to the page: bridge rules, own session, refused
+                      commands (pure, tested)
   src/prompts.rs      words for permission requests; unknown ones are denied (pure, tested)
   src/zoom.rs         page zoom steps and CEF zoom levels (pure, tested)
   src/history.rs      session history and address-bar suggestions, memory only (pure, tested)
   src/settings.rs     preferences in settings.json, validated on load (tested)
   src/spaces.rs       workspaces and tab groups, placement rules (pure, tested)
+  src/session.rs      sessions (private tabs, containers): one CEF request context each,
+                      container definitions, leftover container data (tested)
   src/icon.rs         placeholder window icon drawn in code (pure, tested)
   src/guard.rs        startup hardening: switch and environment checks (pure, tested)
   src/profile.rs      XDG profile location (pure, tested)
   src/scope.rs        own systemd scope, one cgroup per renderer (Linux)
   src/argv.rs         original argv handed to CEF, so process titles name each process
   src/workers.rs      service workers of discarded tabs (pure, tested)
+  src/shield.rs       ad and tracker blocking (Brave's `adblock`); src/shield/lists.rs filter
+                      list catalog and updates, cosmetic.rs and inject.rs element hiding
+  src/sitecard.rs     what the shield and lock cards show: site address, connection,
+                      certificate, storage use (pure, tested); gathered in shell.rs
+  src/certificate.rs  certificate facts: DER subject alternative names, dates, status
+                      words, SHA-256 fingerprint (pure, tested, hostile input)
+  src/cookies.rs      cookie names and attributes for the lock card, never values (pure,
+                      tested)
   build.rs            refuses a missing or stale UI build
   ui/                 the browser UI: SolidJS + TypeScript (TSX), built by Vite into
                       ui/dist/index.html, which is embedded at build time
@@ -57,6 +78,19 @@ crates/app/           binary `browser` (package `app`)
   ui/src/interact.ts  drag and drop: native drags, declared drop targets with dwell
   ui/src/tablist.tsx  tab list, groups, selection; ui/src/spaces.tsx workspaces
   ui/src/settings.tsx settings view shown over the whole window
+  ui/src/topbar.tsx   top bar: a popup of the UI page that the page draws into
+  ui/src/dock.tsx     the dock's header and splitter, popups of the UI page like the top bar
+  ui/devtools-theme.css  DevTools' appearance: overrides of their design tokens (ADR 0013)
+  ui/src/engines.tsx  search engine list and editor in the settings
+  ui/src/shortcuts.tsx  "Shortcuts" settings category; ui/src/gestures.ts sidebar gestures
+  ui/src/menu.tsx     context menus the UI page draws; reports right-clicks to the browser
+  ui/src/sitecard.tsx the shield and lock cards drawn on the surface over the window
+crates/vault/         keyrings with several unlock methods, sealed data (pure, injected
+                      storage and randomness; not used by the browser yet): password and
+                      recovery codes, FIDO2 hmac-secret (libfido2 loaded with dlopen),
+                      TPM 2.0 with a PIN (tss-esapi, feature `tpm`, on by default)
+  examples/           manual hardware checks: fido2_check.rs, tpm_check.rs
+sdk/src/bindings/     plugin SDK types (events) generated from the Rust types by `cargo test`
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools
 docs/adr/             architecture decision records, NNNN-title.md
 docs/security/        threat model and the register of public security claims
@@ -67,8 +101,8 @@ tools/                benchmark harness, usage-logger WebExtension (TypeScript),
 
 Planned crates, created only when a task needs them: `helper` (CEF subprocess logic),
 `memmgr` (cgroups, freeze, reclaim), `policy` and `predict` (pure logic, no I/O), `shield`
-(Brave `adblock` crate), `vault` (key broker, encrypted stores), `guard` (startup hardening,
-currently a module in `app`), `ipc` (shared message types). Directories listed above that do
+(Brave `adblock` crate, currently a module in `app`), `guard` (startup hardening, currently a
+module in `app`), `ipc` (shared message types). Directories listed above that do
 not exist yet are created by the first change that needs them.
 
 ## Setup and commands
@@ -83,11 +117,27 @@ cargo test                                    # all unit and integration tests
 cargo fmt --all -- --check                    # formatting
 cargo clippy --all-targets -- -D warnings     # lints, warnings are errors
 cargo test -p app guard::                     # one crate, filtered by test path
-node tools/e2e/smoke.mjs                      # end-to-end test (needs a display; Node >= 22)
+node tools/e2e/smoke.mjs                      # end-to-end test (Node >= 22; on Xvfb if installed, which also needs xdotool)
+BROWSER_E2E_DISPLAY=shared node tools/e2e/smoke.mjs   # the same on the desktop's display
 node tools/e2e/governor.mjs                   # freeze/discard end-to-end test (~1 minute)
 node tools/bench/memory.mjs --tabset tools/bench/tabsets/mixed-20.txt --label <name> [-- <switches>]
 node tools/bench/run.mjs --suite speedometer --browser release,chromium --runs 5 --name <name>
+cargo clippy -p vault --all-targets --no-default-features -- -D warnings  # vault without TPM
+cargo run -p vault --example fido2_check [-- --two-keys]   # manual: real security key(s)
+cargo run -p vault --example tpm_check [-- --wrong-pin]    # manual: this machine's TPM
+cargo run -p vault --example tpm_check -- --swtpm          # manual: two swtpm simulators
 ```
+
+Building the workspace needs tpm2-tss (headers and `.pc` files; the Arch package has
+them), because the vault's default `tpm` feature links it through `tss-esapi`. libfido2
+is not needed to build: the FIDO2 method loads `libfido2.so.1` when first used.
+
+The hardware checks are not part of `cargo test` (which only compiles them): they need a
+security key, access to `/dev/tpmrm0` (group `tss` on Arch), or a working `swtpm`, and
+they ask for touches and PINs. Each works in a throwaway directory, prints `[ok]` or
+`[FAIL]` per step and exits non-zero on failure. Run them after changing `fido2*`,
+`tpm*` or the prompt contract, and report which were run. Never run them against a
+browser profile, and never use a real PIN that protects anything else.
 
 The benchmark launches the browser in a systemd user scope, opens a tab set, settles and
 writes `results/<label>-<date>/run.json`. The browser moves itself into its own
@@ -99,6 +149,15 @@ The end-to-end test launches `target/debug/browser` on a throwaway profile with 
 port, serves fixture pages locally, drives the UI page and the tabs, and checks tab
 handling, navigation, popups, the error page, bridge isolation and clean exit. Run it after
 any change to `shell.rs`, `ui/` or startup code.
+
+On Linux it starts its own X server with `Xvfb :<n> -screen 0 1400x900x24 -nolisten tcp`
+and runs the browser there with `--ozone-platform=x11` (allowed on any profile), so the
+clipboard checks never touch the desktop's clipboard and no tiling compositor resizes
+the window mid-check. Without Xvfb, or with `BROWSER_E2E_DISPLAY=shared`, it uses the
+desktop and restores only the text the clipboard held. A headless Weston
+(`weston --backend=headless`) is not a substitute: it has no input seat, so focus and
+drag checks fail there. Each DevTools call is limited to 15 s and each check to 90 s; a
+check over its limit fails with a message and the run continues.
 
 Run the browser on a throwaway profile (never on your real profile while developing):
 
@@ -443,6 +502,24 @@ let a human decide (for example a separate `style:` commit).
   `prompts.rs` cannot describe is denied without asking (fail closed).
   Off-screen rendering also forces Alloy style. The style is chosen per view via
   `BrowserViewDelegate::browser_runtime_style` and per window via `window_runtime_style`.
+- **DevTools (CEF 158):** `show_dev_tools` creates a Chrome-style browser (Chrome's
+  `DevToolsWindow`) whatever the delegate asks, and it only works in a window of its
+  own: in our Alloy window or an overlay it crashes the browser, and in a Chrome-style
+  window it takes over the window (closing DevTools closes the window; refusing that
+  leaves a dead Chrome `Browser` that crashes Chrome's download code). The dock
+  therefore shows DevTools' frontend in an Alloy view of ours, connected to the page
+  through the browser's own WebSocket server (`devtools.rs`, ADR 0013). Do not call
+  `show_dev_tools` for tabs. The page's CEF DevTools session (`execute_dev_tools_method`)
+  lives as long as the page; anything that enables domains for a while gets a session
+  of its own (`Target.attachToTarget` with `flatten`) and detaches it. CEF can answer
+  inside `execute_dev_tools_method`, before its id is returned: match answers to ids in
+  a posted task. DevTools' appearance (`ui/devtools-theme.css`) overrides their design
+  tokens by name; on every CEF bump, check the names still exist in the frontend
+  (the dock's end-to-end check fails if they changed).
+- **`BoxLayout` shrinks children:** a child larger than its panel's room is resized,
+  never clipped, so a panel cannot slide a view that keeps its size. A preferred size
+  with a zero side is "use the default" (the view's current size): hide a view instead
+  of giving it a length of 0.
 - **cef-rs `wrap_*!` macros:** the unit-struct form (`struct X;`) of delegate macros with
   more than one `impl` block drops the first block and fails to compile; use `struct X {}`.
 - **Re-entrancy:** CEF calls can synchronously invoke our handlers. Never hold the
@@ -548,8 +625,50 @@ let a human decide (for example a separate `style:` commit).
   works (`results/sw-capabilities-2026-11-29`).
 - **`--process-per-tab` does nothing** in current Chromium; same-site tabs can share a
   renderer. Never assume one tab equals one process.
+- **Window coordinates:** place views and overlays relative to the window's client area
+  (`client_area_bounds_in_screen`), never `View::from(&window).bounds_in_screen()`: on
+  Windows the window's bounds include its native frame, which shifted corners, menus
+  and the surface down by the title bar's height.
 - **Wayland:** embedding a CEF browser as a child of a foreign native window is unsupported
   on Wayland; keep CEF-created top-level windows.
+- **Overlay views are hit-tested on every pointer motion:** for each motion event,
+  Chromium walks the window's view tree once per overlay (`add_overlay_view`) to find
+  the target, and on Wayland every motion event is dispatched (X11 coalesces them).
+  Corner masks made of one overlay per pixel row saturated the UI thread and delayed
+  input and frames by up to seconds. Keep overlays few; draw shapes as one image in a
+  label button (`corners.rs`). Do not keep views such as that button in `Shell`: a
+  reference dropped after CEF shut down destroys the view then, and Chromium's
+  accessibility code aborts (`AXPlatform::GetInstance`). The menu surface is one more
+  overlay, a browser view that is never removed: one pixel in the window's corner
+  (`RESTING`) until a menu is shown. CEF clips an overlay to the window, so a page in
+  one has its size only when the overlay is on the window, and draws at that size a
+  few frames later: moved and resized in one step, its first frame showed the bare
+  window colour (X11) or the old frame stretched, a flick. The veil, a label button
+  overlay showing the backdrop, covers the surface until it reports its first frame at
+  its size (`SurfaceDrawn`). A visible overlay outside the window still takes the
+  pointer: CEF 158 hit-tests it as if it sat at the window's top left at the size its
+  page last had, so the sidebar under that rectangle took no clicks. Do not hide the
+  surface instead: showing an overlay that can take the focus takes it (the address
+  field lost it to its suggestions), and a click on one that cannot leaves the window
+  without keyboard focus on X11.
+- **Snapshots of a page (`Page.captureScreenshot`):** never pass `clip`; Chromium
+  applies it by resizing the page's view and emulating the clipped viewport, which the
+  page can notice and which redraws it on screen for a frame. Take the whole view (it
+  comes at the device scale factor, independent of page zoom and scroll) and crop.
+  Chromium finishes a snapshot with the window's next frame; on Wayland an idle window
+  draws none for 170-200 ms, so `PokeTask` repaints a panel while snapshots are pending.
+- **Clicks move the focus into an overlay's browser view** even with `can_activate`
+  0, `set_focusable(0)` or a focus handler that refuses it (`on_set_focus` is not
+  called for clicks). A text field whose suggestions or menu are on the surface sees a
+  blur; the UI page holds its state until it knows where the focus went.
+- **A second interface region costs a renderer unless it is a popup:** every
+  top-level browser view gets its own renderer process. The top bar is instead a blank
+  `window.open` popup of the UI page, placed in the layout through
+  `on_popup_browser_view_created`, which shares the UI's renderer and document state
+  (ADR 0009). Chromium blocks `window.open` without a user gesture, so the browser
+  asks for it through DevTools `Runtime.evaluate` with `userGesture`; never lift the
+  popup blocker, which would lift it for web pages. Solid delegates events per
+  document: anything rendered into the popup needs `delegateEvents` on its document.
 - **Handler objects:** `wrap_*!` macros generate reference-counted CEF objects. Keep handler
   state small, and check CEF's documentation for the thread a callback runs on before
   sharing state between handlers.

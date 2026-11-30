@@ -1,4 +1,5 @@
-import { createEffect, createRoot, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createRoot, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
+import { Portal } from "solid-js/web";
 import { reconcile } from "solid-js/store";
 import { render } from "solid-js/web";
 import { addressKind, formatBytes, shownAddress } from "./address";
@@ -7,6 +8,7 @@ import type { UiPrompt } from "./bindings/UiPrompt";
 import type { UiState } from "./bindings/UiState";
 import type { UiSuggestion } from "./bindings/UiSuggestion";
 import { send, subscribe } from "./bridge";
+import { emptySpaceClicks, runGesture } from "./gestures";
 import {
   BackIcon,
   ChevronDownIcon,
@@ -15,26 +17,29 @@ import {
   DownloadIcon,
   FolderIcon,
   ForwardIcon,
-  GlobeIcon,
   HomeIcon,
   InsecureIcon,
-  LockIcon,
   ReloadIcon,
   SearchIcon,
-  SidebarIcon,
+  GlobeIcon,
+  MaximizeIcon,
+  MinimizeIcon,
+  ShieldFillIcon,
+  SiteIcon,
   UserIcon,
-  GearIcon,
-  SunIcon,
-  MoonIcon,
-  CaretUpDownIcon,
 } from "./icons";
-import { drag } from "./interact";
-import { ENGINES, SettingsView } from "./settings";
-import { SpacesList, Switcher, COLOR_NAMES, WorkspaceIcon } from "./spaces";
-import { closeTab, FAVICON_PREFIX, setTabMenu, setUi, tabMenu, ui } from "./store";
+import { copyText, fieldMenuOpen, MenuLayer, menuOpen, onContextMenu, onPerform, perform, placeMenu } from "./menu";
+import { SettingsView, performSetting } from "./settings";
+import { CardLayer, onSiteCard, openCard, openSiteCard } from "./sitecard";
+import "./shortcuts";
+import { deleteWorkspace, renameWorkspace, SpacesList, Switcher } from "./spaces";
+import { defaultEngine } from "./engines";
+import { closeTab, FAVICON_PREFIX, setUi, ui } from "./store";
 import "./styles.css";
-import { groupMenu, NewTabRow, PinnedGrid, setGroupMenu, shownTabs, TabRows } from "./tablist";
-import { ClockWidget, MediaWidget, SessionWidget } from "./widgets";
+import { captureRows, NewTabRow, PinnedGrid, renameGroup, rowsMoving, shownTabs, TabRows } from "./tablist";
+import { mountDock } from "./dock";
+import { current, endSurface, mountSurface, onSurface, surfaceDoc, visible } from "./surface";
+import { mountTopBar, topBarShown } from "./topbar";
 
 declare global {
   // The latest state, read by the end-to-end tests through DevTools. The UI page is
@@ -54,7 +59,19 @@ subscribe((message) => {
   if (message.type === "state") {
     globalThis.state = message;
     // Keyed by id: unchanged tabs keep their DOM nodes, changed fields update in place.
+    const glide = captureRows();
     setUi(reconcile(message, { key: "id" }));
+    // Solid updates the DOM synchronously; measure the new layout and animate from the old.
+    glide();
+  } else if (message.type === "surface") {
+    placeMenu(message);
+    void onSurface(message);
+  } else if (message.type === "site_card") {
+    onSiteCard(message);
+  } else if (message.type === "perform") {
+    perform(message.action, message.target, message.value);
+  } else if (message.type === "copy") {
+    copyText(message.text);
   } else if (message.type === "focus-find") {
     setFindOpen(true);
     setFocusFind((n) => n + 1);
@@ -67,15 +84,21 @@ subscribe((message) => {
 function createSheet() {
   const [open, setOpen] = createSignal(false);
   const [mounted, setMounted] = createSignal(false);
+  // Dragged up by its header: it stays open through clicks elsewhere until it is
+  // dragged down or closed.
+  const [held, setHeld] = createSignal(false);
   return {
     open,
     mounted,
+    held,
+    setHeld,
     show: () => {
       setMounted(true);
       setOpen(true);
     },
     hide: () => {
       if (!open()) return;
+      setHeld(false);
       setOpen(false);
       setTimeout(() => {
         if (!open()) setMounted(false);
@@ -84,155 +107,13 @@ function createSheet() {
   };
 }
 
-/** Keeps a menu inside the sidebar and focuses its first item. */
-function placeMenu(menu: HTMLElement, x: number, y: number) {
-  // CSSOM properties are allowed by the Content-Security-Policy.
-  menu.style.setProperty("--x", `${Math.max(6, Math.min(x, window.innerWidth - menu.offsetWidth - 6))}px`);
-  menu.style.setProperty("--y", `${Math.max(6, Math.min(y, window.innerHeight - menu.offsetHeight - 6))}px`);
-  menu.querySelector<HTMLButtonElement>("button")?.focus();
-}
-
-/** Actions for one tab, opened by right-clicking it. */
-function TabMenu(props: { menu: { id: number; x: number; y: number } }) {
-  let menu!: HTMLDivElement;
-  const tab = () => ui.tabs.find((t) => t.id === props.menu.id);
-  const others = () => ui.workspaces.filter((w) => w.id !== tab()?.workspace);
-  const run = (action: () => void) => {
-    action();
-    setTabMenu(null);
-  };
-  onMount(() => placeMenu(menu, props.menu.x, props.menu.y));
-  return (
-    <Show when={tab()}>
-      {(t) => (
-        <div ref={menu} class="menu" role="menu" aria-label="Tab actions" onKeyDown={(e) => e.key === "Escape" && setTabMenu(null)}>
-          <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "set_pinned", id: t().id, pinned: !t().pinned }))}>
-            {t().pinned ? "Unpin tab" : "Pin tab"}
-          </button>
-          <Show when={!t().pinned}>
-            <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "new_group", tab: t().id }))}>
-              Add to new group
-            </button>
-          </Show>
-          <Show when={t().group !== null}>
-            <button
-              class="menu-item"
-              role="menuitem"
-              onClick={() => run(() => send({ cmd: "move_tab", id: t().id, before: null, workspace: null, group: null }))}
-            >
-              Remove from group
-            </button>
-          </Show>
-          <Show when={t().id !== ui.active}>
-            <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "split_with", id: t().id }))}>
-              Open side by side
-            </button>
-          </Show>
-          <Show when={t().audible || t().muted}>
-            <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "set_muted", id: t().id, muted: !t().muted }))}>
-              {t().muted ? "Unmute tab" : "Mute tab"}
-            </button>
-          </Show>
-          <Show when={others().length > 0}>
-            <div class="menu-separator" />
-            <div class="menu-label">Move to workspace</div>
-            <For each={others()}>
-              {(w) => (
-                <button
-                  class="menu-item"
-                  role="menuitem"
-                  data-color={w.color}
-                  onClick={() =>
-                    run(() => {
-                      if (t().pinned) send({ cmd: "set_pinned", id: t().id, pinned: false });
-                      send({ cmd: "move_tab", id: t().id, before: null, workspace: w.id, group: null });
-                    })
-                  }
-                >
-                  <span class="menu-dot" />
-                  {w.name}
-                </button>
-              )}
-            </For>
-          </Show>
-          <div class="menu-separator" />
-          <button class="menu-item" role="menuitem" onClick={() => run(() => closeTab(t().id))}>
-            Close tab
-          </button>
-        </div>
-      )}
-    </Show>
-  );
-}
-
-/** Actions for one group, opened by right-clicking its header. */
-function GroupMenu(props: { menu: { id: number; x: number; y: number } }) {
-  let menu!: HTMLDivElement;
-  const group = () => ui.groups.find((g) => g.id === props.menu.id);
-  const run = (action: () => void) => {
-    action();
-    setGroupMenu(null);
-  };
-  onMount(() => placeMenu(menu, props.menu.x, props.menu.y));
-  return (
-    <Show when={group()}>
-      {(g) => (
-        <div ref={menu} class="menu" role="menu" aria-label="Group actions" onKeyDown={(e) => e.key === "Escape" && setGroupMenu(null)}>
-          <button
-            class="menu-item"
-            role="menuitem"
-            onClick={() => run(() => send({ cmd: "set_group_collapsed", id: g().id, collapsed: !g().collapsed }))}
-          >
-            {g().collapsed ? "Expand group" : "Collapse group"}
-          </button>
-          <button
-            class="menu-item"
-            role="menuitem"
-            onClick={() =>
-              run(() => {
-                const header = document.querySelector<HTMLElement>(`.group-header[data-group="${g().id}"] .title`);
-                header?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-              })
-            }
-          >
-            Rename group
-          </button>
-          <div class="menu-swatches" role="radiogroup" aria-label="Group colour">
-            <For each={COLOR_NAMES}>
-              {(color) => (
-                <button
-                  class="swatch color-swatch"
-                  title={`${color.charAt(0).toUpperCase()}${color.slice(1)}`}
-                  classList={{ selected: g().color === color }}
-                  data-color={color}
-                  role="radio"
-                  aria-checked={g().color === color}
-                  aria-label={color}
-                  onClick={() => run(() => send({ cmd: "set_group_color", id: g().id, color }))}
-                />
-              )}
-            </For>
-          </div>
-          <div class="menu-separator" />
-          <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "ungroup", id: g().id }))}>
-            Ungroup
-          </button>
-          <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "close_group", id: g().id }))}>
-            Close group
-          </button>
-        </div>
-      )}
-    </Show>
-  );
-}
-
 function Download(props: { item: DownloadEntry }) {
   const size = () =>
     props.item.total > 0
       ? `${formatBytes(props.item.received)} of ${formatBytes(props.item.total)}`
       : formatBytes(props.item.received);
   return (
-    <div class="download">
+    <div class="download" data-download={props.item.id}>
       <div class="download-head">
         <span class="name" title={props.item.name}>
           {props.item.name}
@@ -267,30 +148,37 @@ function Download(props: { item: DownloadEntry }) {
   );
 }
 
+/** How long the address field may lose the focus to the suggestions on the surface
+ * before it counts as lost, in ms: a click there moves the focus to the surface. */
+const BLUR_GRACE_MS = 60;
+
+/**
+ * The address field and its suggestions. In the top bar (`bar`) the suggestions are
+ * drawn on the surface over the page, below the field, and the page never moves.
+ */
 /** A row of the address bar's list: what Enter does with the typed text, or a suggestion. */
 type Row = UiSuggestion | { kind: "typed"; text: string };
 
 /** Mirrors the address bar's rule closely enough to label the first row: no spaces and a dot or scheme. */
-const looksLikeAddress = (text: string) => !/\s/.test(text) && (/^[a-z][a-z0-9+.-]*:/i.test(text) || /\.[a-z]{2,}(\/|:|$)/i.test(text) || text.startsWith("localhost"));
-
-const engineName = () => ENGINES.find((e) => e.value === ui.settings.search)?.label ?? "the web";
+const looksLikeAddress = (text: string) =>
+  !/\s/.test(text) && (/^[a-z][a-z0-9+.-]*:/i.test(text) || /\.[a-z]{2,}(\/|:|$)/i.test(text) || text.startsWith("localhost"));
 
 /**
- * The icon of a suggestion: an open tab's favicon, else the favicon of an open tab on the
- * same host (no favicon is stored for history), else a globe; the typed row shows what
- * Enter does.
+ * The icon of a row: an open tab's favicon, else the favicon of an open tab on the same
+ * host (no favicon is stored for history), else a globe; searches show a magnifier.
  */
 function SuggestionIcon(props: { row: Row }) {
   const favicon = () => {
     const row = props.row;
-    if ("kind" in row) return undefined;
+    if (row.kind === "typed" || row.kind === "search") return undefined;
     const host = (url: string) => url.replace(/^[a-z]+:\/\/(www\.)?/i, "").split(/[/?#:]/)[0];
     const tab = ui.tabs.find((t) => t.id === row.tab) ?? ui.tabs.find((t) => host(t.url) === host(row.url) && t.favicon);
     return tab?.favicon?.startsWith(FAVICON_PREFIX) ? tab.favicon : undefined;
   };
+  const searches = () => props.row.kind === "search" || (props.row.kind === "typed" && !looksLikeAddress(props.row.text));
   return (
     <Switch fallback={<GlobeIcon />}>
-      <Match when={"kind" in props.row && !looksLikeAddress((props.row as { text: string }).text)}>
+      <Match when={searches()}>
         <SearchIcon />
       </Match>
       <Match when={favicon()}>{(src) => <img class="favicon" alt="" src={src()} />}</Match>
@@ -298,16 +186,19 @@ function SuggestionIcon(props: { row: Row }) {
   );
 }
 
-function Omnibox() {
+function Omnibox(props: { bar?: boolean }) {
   let address!: HTMLInputElement;
+  let wrap!: HTMLDivElement;
+  // The focus went to the surface (a click on a suggestion); the field's state stays.
+  let away = false;
   // True while the user types: pushed state must not overwrite their input.
   const [editing, setEditing] = createSignal(false);
   const [focused, setFocused] = createSignal(false);
   // Highlighted suggestion, -1 for none (Enter then uses the typed text).
   const [selected, setSelected] = createSignal(-1);
   const [typed, setTyped] = createSignal("");
-  // The first row always says what Enter does with the typed text; history and open
-  // tabs follow.
+  // The first row always says what Enter does with the typed text; history, open tabs
+  // and the engine's suggestions follow.
   const suggestions = (): Row[] =>
     editing() && focused() && typed().trim() !== "" ? [{ kind: "typed", text: typed().trim() }, ...ui.suggestions] : [];
 
@@ -316,11 +207,26 @@ function Omnibox() {
     send({ cmd: "suggest", input: "" });
   };
   const choose = (s: Row) => {
-    if ("kind" in s) send({ cmd: "navigate", input: s.text });
+    if (s.kind === "typed") send({ cmd: "navigate", input: s.text });
     else if (s.tab !== null) send({ cmd: "activate", id: s.tab, focus: true });
     else send({ cmd: "navigate", input: s.url });
     setEditing(false);
+    if (away) setFocused(false);
+    away = false;
     clearSuggestions();
+  };
+  const blurred = () => {
+    away = false;
+    setEditing(false);
+    setFocused(false);
+    clearSuggestions();
+    // The view lost the focus (to the page) while the field had it. Chromium gives the
+    // focus back to the field with the next press anywhere in this view, even on the
+    // shield or the lock, which would start an edit nobody asked for.
+    const doc = address.ownerDocument;
+    setTimeout(() => {
+      if (doc.activeElement === address && !doc.hasFocus()) address.blur();
+    }, 0);
   };
 
   createEffect(() => {
@@ -328,26 +234,120 @@ function Omnibox() {
     if (!editing()) address.value = shownAddress(url, focused());
   });
 
-  createEffect(() => {
-    if (focusAddress() === 0) return;
+  // Only requests made while this field exists: a field mounted later (the address bar
+  // moved between the sidebar and the top bar) must not take an old request as its own.
+  createEffect(
+    on(
+      focusAddress,
+      () => {
+        setEditing(false);
+        address.focus();
+      },
+      { defer: true },
+    ),
+  );
+
+  const List = (props: { listRef?: (el: HTMLElement) => void }) => (
+    <div ref={props.listRef} class="suggestions">
+      <ul role="listbox" aria-label="Suggestions">
+        <For each={suggestions()}>
+          {(s, i) => (
+            <li
+              class="suggestion"
+              classList={{ selected: i() === selected(), search: s.kind === "search", typed: s.kind === "typed" }}
+              role="option"
+              aria-selected={i() === selected()}
+              title={s.kind === "typed" ? undefined : s.url}
+              // Keep focus in the address bar until the choice is made.
+              onMouseDown={(e) => {
+                e.preventDefault();
+                choose(s);
+              }}
+              onMouseEnter={() => setSelected(i())}
+            >
+              <span class="suggestion-icon">
+                <SuggestionIcon row={s} />
+              </span>
+              <span class="suggestion-text">
+                <Switch>
+                  <Match when={s.kind === "typed" && s}>
+                    {(t) => (
+                      <>
+                        <span class="suggestion-title">{t().text}</span>
+                        <span class="suggestion-url">{looksLikeAddress(t().text) ? "Go to this address" : `Search with ${defaultEngine().name}`}</span>
+                      </>
+                    )}
+                  </Match>
+                  <Match when={s.kind === "search" && (s as UiSuggestion)}>
+                    {(q) => (
+                      <>
+                        <span class="suggestion-title">{q().title}</span>
+                        <span class="suggestion-url">Search on {shownAddress(q().url, false)}</span>
+                      </>
+                    )}
+                  </Match>
+                  <Match when={s as UiSuggestion}>
+                    {(p) => (
+                      <>
+                        <span class="suggestion-title">{p().title || shownAddress(p().url, false)}</span>
+                        <span class="suggestion-url">{shownAddress(p().url, true).replace(/^https?:\/\//, "")}</span>
+                      </>
+                    )}
+                  </Match>
+                </Switch>
+              </span>
+              <Show when={s.kind !== "typed" && (s as UiSuggestion).tab !== null}>
+                <span class="suggestion-badge">Open tab</span>
+              </Show>
+            </li>
+          )}
+        </For>
+      </ul>
+      <div class="suggestions-hint" aria-hidden="true">
+        <span>
+          <kbd>↑↓</kbd> choose
+        </span>
+        <span>
+          <kbd>Enter</kbd> open
+        </span>
+      </div>
+    </div>
+  );
+
+  // The browser has just pasted into the field (its menu's "Paste and go").
+  onPerform("address.paste_and_go", () => {
+    send({ cmd: "navigate", input: address.value });
     setEditing(false);
-    address.focus();
+    clearSuggestions();
   });
 
   return (
-    <div class="omnibox-wrap">
-      <label class="omnibox" classList={{ loading: ui.loading, suggesting: suggestions().length > 0 }}>
-        <Switch>
-          <Match when={addressKind(ui.url, focused()) === "search"}>
-            <SearchIcon />
-          </Match>
-          <Match when={addressKind(ui.url, focused()) === "secure"}>
-            <LockIcon />
-          </Match>
-          <Match when={addressKind(ui.url, focused()) === "insecure"}>
-            <InsecureIcon />
-          </Match>
-        </Switch>
+    <div ref={wrap} class="omnibox-wrap">
+      {/* Not a label: a label gives the field the focus on a click on any icon in it, or
+          next to one. Only the field itself starts editing; a press on the bar's own
+          background (its padding, the gaps between icons) leaves the focus where it is. */}
+      <div
+        class="omnibox"
+        classList={{ loading: ui.loading, suggesting: suggestions().length > 0 }}
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget) e.preventDefault();
+        }}
+      >
+        <Show when={addressKind(ui.url, focused()) !== "search"} fallback={<SearchIcon />}>
+          <button
+            class="site-button"
+            classList={{ open: openCard() === "lock", insecure: addressKind(ui.url, false) === "insecure" }}
+            title="Connection, certificate and site data"
+            aria-label={addressKind(ui.url, false) === "secure" ? "Connection is encrypted; show details" : "Connection is not secure; show details"}
+            aria-haspopup="dialog"
+            aria-expanded={openCard() === "lock"}
+            onClick={(e) => openSiteCard("lock", e.currentTarget, !!props.bar)}
+          >
+            <Show when={addressKind(ui.url, false) === "secure"} fallback={<InsecureIcon />}>
+              <SiteIcon />
+            </Show>
+          </button>
+        </Show>
         <input
           ref={address}
           type="text"
@@ -358,6 +358,11 @@ function Omnibox() {
           aria-autocomplete="list"
           aria-expanded={suggestions().length > 0}
           onFocus={() => {
+            // Back from the suggestions or a menu on the surface: as it was left.
+            if (away || fieldMenuOpen()) {
+              away = false;
+              return;
+            }
             setFocused(true);
             address.value = shownAddress(ui.url, true);
             address.select();
@@ -369,9 +374,17 @@ function Omnibox() {
             send({ cmd: "suggest", input: address.value });
           }}
           onBlur={() => {
-            setEditing(false);
-            setFocused(false);
-            clearSuggestions();
+            // The focus going to the surface (a click on a suggestion, or on the field's
+            // menu) keeps the field as it is until it is clear where the focus went.
+            const doc = surfaceDoc();
+            if (doc && (fieldMenuOpen() || (props.bar && suggestions().length > 0))) {
+              away = true;
+              setTimeout(() => {
+                if (away && !doc.hasFocus() && !fieldMenuOpen()) blurred();
+              }, BLUR_GRACE_MS);
+              return;
+            }
+            blurred();
           }}
           onKeyDown={(e) => {
             const list = suggestions();
@@ -408,66 +421,98 @@ function Omnibox() {
             {ui.zoom}%
           </button>
         </Show>
-      </label>
+        <Show when={ui.settings.adBlocking && ui.shield.applies && !focused()}>
+          <button
+            class="shield"
+            classList={{ allowed: ui.shield.allowed, open: openCard() === "shield" }}
+            title={
+              ui.shield.allowed
+                ? "Ads are allowed on this site until the browser closes"
+                : `${ui.shield.blocked} ${ui.shield.blocked === 1 ? "request" : "requests"} blocked on this page`
+            }
+            aria-label={ui.shield.allowed ? "Ads allowed on this site; show blocking" : `${ui.shield.blocked} blocked; show blocking on this site`}
+            aria-haspopup="dialog"
+            aria-expanded={openCard() === "shield"}
+            onClick={(e) => openSiteCard("shield", e.currentTarget, !!props.bar)}
+          >
+            <ShieldFillIcon />
+            <Show when={!ui.shield.allowed && ui.shield.blocked > 0}>
+              <span class="shield-count">{ui.shield.blocked > 999 ? "999+" : ui.shield.blocked}</span>
+            </Show>
+          </button>
+        </Show>
+      </div>
       <Show when={suggestions().length > 0}>
-        <div class="suggestions">
-          <ul role="listbox" aria-label="Suggestions">
-            <For each={suggestions()}>
-              {(s, i) => (
-                <li
-                  class="suggestion"
-                  classList={{ selected: i() === selected(), typed: "kind" in s }}
-                  role="option"
-                  aria-selected={i() === selected()}
-                  title={"kind" in s ? undefined : (s as UiSuggestion).url}
-                  // Keep focus in the address bar until the choice is made.
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    choose(s);
-                  }}
-                  onMouseEnter={() => setSelected(i())}
-                >
-                  <span class="suggestion-icon">
-                    <SuggestionIcon row={s} />
-                  </span>
-                  <Show
-                    when={"kind" in s && s}
-                    fallback={
-                      <span class="suggestion-text">
-                        <span class="suggestion-title">{(s as UiSuggestion).title || shownAddress((s as UiSuggestion).url, false)}</span>
-                        <span class="suggestion-url">{shownAddress((s as UiSuggestion).url, true).replace(/^https?:\/\//, "")}</span>
-                      </span>
-                    }
-                  >
-                    {(t) => (
-                      <span class="suggestion-text">
-                        <span class="suggestion-title">{t().text}</span>
-                        <span class="suggestion-url">{looksLikeAddress(t().text) ? "Go to this address" : `Search with ${engineName()}`}</span>
-                      </span>
-                    )}
-                  </Show>
-                  <Show when={!("kind" in s) && (s as UiSuggestion).tab !== null}>
-                    <span class="suggestion-badge">Open tab</span>
-                  </Show>
-                </li>
-              )}
-            </For>
-          </ul>
-          <div class="suggestions-hint" aria-hidden="true">
-            <span>
-              <kbd>↑</kbd>
-              <kbd>↓</kbd> choose
-            </span>
-            <span>
-              <kbd>Enter</kbd> open
-            </span>
-            <span>
-              <kbd>Esc</kbd> close
-            </span>
-          </div>
-        </div>
+        <Show when={props.bar} fallback={<List />}>
+          <Dropdown wrap={wrap} items={suggestions} list={(ref) => <List listRef={ref} />} />
+        </Show>
       </Show>
     </div>
+  );
+}
+
+/**
+ * The top bar's suggestions, drawn on the surface over the page, below the address
+ * field. The browser sizes the surface to the list as it grows and shrinks; the page
+ * below never moves.
+ */
+function Dropdown(props: {
+  wrap: HTMLElement;
+  items: () => unknown[];
+  list: (ref: (el: HTMLElement) => void) => JSX.Element;
+}) {
+  let list: HTMLElement | undefined;
+  let observer: ResizeObserver | undefined;
+  // Set when the dropdown goes away: a placement queued just before (the list changed
+  // as it closed) must not ask for the surface again after the cleanup gave it back.
+  let gone = false;
+  const place = () => {
+    if (!list || gone) return;
+    const field = props.wrap.getBoundingClientRect();
+    send({
+      cmd: "place_dropdown",
+      area: [Math.round(field.left), Math.round(field.bottom + 4), Math.round(field.width), Math.ceil(list.getBoundingClientRect().height)],
+    });
+  };
+  const mount = () => surfaceDoc()?.getElementById("dropdown-layer") ?? undefined;
+  // A menu on the surface made the suggestions wait; they come back when it closes.
+  createEffect(on(menuOpen, (open) => open || place(), { defer: true }));
+  // Placed again when the list changes. The resize observer below also follows changes
+  // of its own, but it reports only while the surface draws, which it may not do while
+  // put away outside the window (X11).
+  createEffect(on(props.items, () => queueMicrotask(place)));
+  createEffect(() => {
+    const use = current();
+    if (!list || !use?.dropdown) return;
+    const at = use.panels[0];
+    if (!at) return;
+    list.style.setProperty("--menu-x", `${at.x}px`);
+    list.style.setProperty("--menu-y", `${at.y}px`);
+  });
+  onCleanup(() => {
+    gone = true;
+    observer?.disconnect();
+    send({ cmd: "place_dropdown", area: null });
+    const use = current();
+    if (use?.dropdown) endSurface(use.token, false);
+  });
+  return (
+    <Show when={mount()}>
+      {(layer) => (
+        <Portal mount={layer()}>
+          {props.list((el) => {
+            list = el;
+            el.style.setProperty("--dropdown-width", `${Math.round(props.wrap.getBoundingClientRect().width)}px`);
+            // Created from the surface's own window: Chromium delivers resize
+            // observations in the observing realm's frames, and this page may not draw
+            // while the surface does.
+            const Observer = (el.ownerDocument.defaultView as (Window & typeof globalThis) | null)?.ResizeObserver ?? ResizeObserver;
+            observer = new Observer(place);
+            observer.observe(el);
+          })}
+        </Portal>
+      )}
+    </Show>
   );
 }
 
@@ -575,16 +620,101 @@ function PromptSheet(props: { prompt: UiPrompt }) {
   );
 }
 
+/** Back, forward, reload or stop, and home: in the sidebar or the top bar. */
+/** Home, back, forward and reload, at the left of the top bar. */
+function Nav() {
+  return (
+    <nav class="nav">
+      <button class="icon" title="Home" aria-label="Home" onClick={() => send({ cmd: "home" })}>
+        <HomeIcon />
+      </button>
+      <button class="icon back" title="Back (Alt+Left)" aria-label="Back" disabled={!ui.canGoBack} onClick={() => send({ cmd: "back" })}>
+        <BackIcon />
+      </button>
+      <button class="icon" title="Forward (Alt+Right)" aria-label="Forward" disabled={!ui.canGoForward} onClick={() => send({ cmd: "forward" })}>
+        <ForwardIcon />
+      </button>
+      <button
+        class="icon"
+        title={ui.loading ? "Stop" : "Reload (Ctrl+R)"}
+        aria-label={ui.loading ? "Stop" : "Reload"}
+        onClick={() => send({ cmd: ui.loading ? "stop" : "reload" })}
+      >
+        <Show when={ui.loading} fallback={<ReloadIcon />}>
+          <CloseIcon size={13} />
+        </Show>
+      </button>
+    </nav>
+  );
+}
+
+/** What the surface over the window shows: the open menu, or the top bar's suggestions. */
+function Surface(props: { doc: Document }) {
+  createEffect(() => props.doc.body.classList.toggle("light", ui.light));
+  // Animations start when the surface is shown, not while it is drawn out of sight.
+  createEffect(() => props.doc.body.classList.toggle("shown", visible()));
+  // The suggestions show only while the surface is theirs (a menu can take it).
+  createEffect(() => props.doc.body.classList.toggle("dropdown", current()?.dropdown === true));
+  return (
+    <>
+      <MenuLayer doc={props.doc} />
+      <CardLayer doc={props.doc} />
+      <div class="dropdown-layer" id="dropdown-layer" />
+    </>
+  );
+}
+
+/**
+ * The top bar: the window's title bar across its whole width. The navigation buttons at
+ * the left, the address field in the middle when the settings put it there, and the
+ * window buttons at the right where the window has no frame of its own. Its empty space
+ * moves the window (`app-region: drag` in styles.css).
+ */
+function TopBar(props: { doc: Document }) {
+  createEffect(() => props.doc.body.classList.toggle("light", ui.light));
+  createEffect(() => props.doc.body.classList.toggle("right", ui.settings.sidebarSide === "right"));
+  createEffect(() => props.doc.body.classList.toggle("sidebar-compact", ui.compact));
+  return (
+    <div class="topbar-row">
+      <Nav />
+      <div class="topbar-middle">
+        <Show when={topBarShown() && !ui.settingsOpen}>
+          <Omnibox bar />
+        </Show>
+      </div>
+      <Show when={ui.windowButtons}>
+        <div class="window-buttons">
+          <button class="window-button" title="Minimize" aria-label="Minimize" onClick={() => send({ cmd: "minimize_window" })}>
+            <MinimizeIcon />
+          </button>
+          <button
+            class="window-button"
+            title="Maximize or restore"
+            aria-label="Maximize or restore"
+            onClick={() => send({ cmd: "toggle_maximize_window" })}
+          >
+            <MaximizeIcon />
+          </button>
+          <button class="window-button close" title="Close" aria-label="Close" onClick={() => send({ cmd: "close_window" })}>
+            <CloseIcon size={14} />
+          </button>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
 function Sidebar() {
   const downloads = createSheet();
   let panel: HTMLElement | undefined;
   let downloadsButton!: HTMLButtonElement;
   const downloading = () => ui.downloads.some((d) => d.state === "running");
   const setCompact = (compact: boolean) => send({ cmd: "set_compact", compact });
+  const emptyClicks = emptySpaceClicks();
 
   // The compact sidebar is too narrow for the address bar, the find bar, sheets and
-  // prompts: anything that needs them widens it first.
-  createEffect(on(focusAddress, () => ui.compact && setCompact(false), { defer: true }));
+  // prompts: anything that needs them widens it first (the top bar has its own room).
+  createEffect(on(focusAddress, () => ui.compact && !topBarShown() && setCompact(false), { defer: true }));
   createEffect(() => {
     if (ui.compact && (findOpen() || ui.prompt)) setCompact(false);
   });
@@ -592,9 +722,12 @@ function Sidebar() {
   // One highlight for the active tab that slides between rows instead of each row
   // painting its own background. It is positioned through CSSOM properties, which the
   // page's Content-Security-Policy allows (inline style attributes are not).
+  // While rows move under a drag, it belongs to the active tab, not to a slot: the active
+  // row paints it and it is hidden (styles.css); the landing puts it back (tablist.tsx).
   let list!: HTMLDivElement;
   let highlight!: HTMLSpanElement;
   const placeHighlight = () => {
+    if (rowsMoving()) return;
     const row = list.querySelector<HTMLElement>(`.tab[data-id="${ui.active}"]`);
     highlight.classList.toggle("visible", !!row);
     if (!row) return;
@@ -608,152 +741,132 @@ function Sidebar() {
     void findOpen();
     void shownTabs().map((t) => `${t.id}:${t.pinned}:${t.group}`).join();
     void ui.groups.map((g) => `${g.id}:${g.collapsed}`).join();
+    void rowsMoving();
     queueMicrotask(placeHighlight);
   });
   const resize = new ResizeObserver(placeHighlight);
   onMount(() => resize.observe(list));
   onCleanup(() => resize.disconnect());
 
-  const spaces = createSheet();
-  let spacesPanel: HTMLElement | undefined;
-  let spacesButton: HTMLButtonElement | undefined;
-  const profile = createSheet();
-  let profilePanel: HTMLElement | undefined;
-  let profileButton!: HTMLButtonElement;
-  const workspace = () => ui.workspaces.find((w) => w.id === ui.activeWorkspace);
-
-  // Sheets and menus need the expanded sidebar's width. Opened from the compact
-  // sidebar, they widen it while open and make it compact again when they close.
-  const [borrowed, setBorrowed] = createSignal(false);
-  const open = (sheet: ReturnType<typeof createSheet>) => {
-    for (const other of [downloads, spaces, profile]) if (other !== sheet) other.hide();
-    // Shown first: the effect below would otherwise see the room borrowed with nothing
-    // open and give it back at once.
-    sheet.show();
-    if (ui.compact) {
-      setBorrowed(true);
-      setCompact(false);
-    }
-  };
-  const toggle = (sheet: ReturnType<typeof createSheet>) => (sheet.open() ? sheet.hide() : open(sheet));
-  createEffect(() => {
-    if (borrowed() && !downloads.open() && !spaces.open() && !profile.open()) {
-      setBorrowed(false);
-      setCompact(true);
-    }
-  });
-
-  // The downloads sheet's height follows its header when dragged; dragged far down,
-  // it closes.
-  const resizeSheet = (e: PointerEvent) => {
-    if (e.button !== 0 || (e.target as Element).closest("button") || !panel) return;
-    const sheet = panel;
+  // A sheet's header snaps it: dragged up, it becomes tall and is held open through
+  // clicks elsewhere (see `createSheet`); dragged down, a tall sheet goes back to its
+  // size and a sheet at its size closes. It follows the pointer only a little meanwhile.
+  const resizeSheet = (e: PointerEvent, owner: ReturnType<typeof createSheet>, el: HTMLElement | undefined) => {
+    if (e.button !== 0 || (e.target as Element).closest("button") || !el) return;
+    const sheet = el;
     const start = e.clientY;
-    const height = sheet.offsetHeight;
     sheet.classList.add("resizing");
     const move = (m: PointerEvent) => {
-      const h = Math.max(96, Math.min(window.innerHeight * 0.85, height + start - m.clientY));
-      sheet.style.setProperty("--sheet-h", `${h}px`);
+      const pull = Math.max(-24, Math.min(24, (start - m.clientY) / 4));
+      sheet.style.setProperty("translate", `0 ${-pull}px`);
     };
     const up = (u: PointerEvent) => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       sheet.classList.remove("resizing");
-      if (height + start - u.clientY < 110) {
-        downloads.hide();
-        setTimeout(() => sheet.style.removeProperty("--sheet-h"), SHEET_CLOSE_MS);
+      sheet.style.removeProperty("translate");
+      const moved = start - u.clientY;
+      if (moved > 24) {
+        sheet.classList.add("tall");
+        owner.setHeld(true);
+      } else if (moved < -24) {
+        if (sheet.classList.contains("tall")) {
+          sheet.classList.remove("tall");
+          owner.setHeld(false);
+        } else {
+          owner.hide();
+        }
       }
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   };
 
+  const spaces = createSheet();
+  let spacesPanel: HTMLElement | undefined;
+  let spacesButton: HTMLButtonElement | undefined;
   const hideAll = () => {
     downloads.hide();
     spaces.hide();
-    profile.hide();
-    setTabMenu(null);
-    setGroupMenu(null);
   };
+  const showSpaces = () => {
+    if (ui.compact) setCompact(false);
+    downloads.hide();
+    spaces.show();
+  };
+  // Menu entries that need the workspaces sheet open; it renders before the next task.
+  onPerform("workspace.manage", showSpaces);
+  onPerform("workspace.rename", (target) => {
+    showSpaces();
+    if (target?.kind === "workspace") setTimeout(() => renameWorkspace(target.id));
+  });
+  onPerform("workspace.delete", (target) => {
+    if (target?.kind !== "workspace") return;
+    showSpaces();
+    setTimeout(() => deleteWorkspace(target.id));
+  });
 
   // Close sheets and menus on any click outside them. Clicks on the page never reach
   // this document, but they take focus from it, which `blur` reports.
   const onPointerDown = (e: PointerEvent) => {
     const target = e.target as Element;
-    if (!(panel?.contains(target) || downloadsButton.contains(target))) downloads.hide();
-    if (!(spacesPanel?.contains(target) || spacesButton?.contains(target))) spaces.hide();
-    if (!(profilePanel?.contains(target) || profileButton.contains(target))) profile.hide();
-    if (!target.closest(".menu")) {
-      setTabMenu(null);
-      setGroupMenu(null);
-    }
+    if (!(downloads.held() || panel?.contains(target) || downloadsButton.contains(target))) downloads.hide();
+    // A choice in a menu can open the workspaces sheet: the click that made it does
+    // not count as a click outside.
+    if (!(spaces.held() || spacesPanel?.contains(target) || spacesButton?.contains(target) || target.closest(".menu"))) spaces.hide();
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") hideAll();
   };
   document.addEventListener("pointerdown", onPointerDown);
   document.addEventListener("keydown", onKeyDown);
-  window.addEventListener("blur", hideAll);
+  // The focus moving into a menu opened from a sheet does not close the sheet.
+  const onBlur = () => {
+    if (menuOpen()) return;
+    if (!downloads.held()) downloads.hide();
+    if (!spaces.held()) spaces.hide();
+  };
+  window.addEventListener("blur", onBlur);
   onCleanup(() => {
     document.removeEventListener("pointerdown", onPointerDown);
     document.removeEventListener("keydown", onKeyDown);
-    window.removeEventListener("blur", hideAll);
+    window.removeEventListener("blur", onBlur);
   });
 
   return (
     <>
-      <div class="widgets" aria-label="Widgets">
-        <ClockWidget />
-        <SessionWidget tabs={ui.tabs} />
-        <MediaWidget tabs={ui.tabs} active={ui.active} />
-      </div>
-      <nav class="nav">
-        <button
-          class="icon sidebar-toggle"
-          title={ui.compact ? "Expand sidebar" : "Compact sidebar"}
-          aria-label={ui.compact ? "Expand sidebar" : "Compact sidebar"}
-          aria-pressed={ui.compact}
-          onClick={() => setCompact(!ui.compact)}
-        >
-          <SidebarIcon />
+      <Show when={!topBarShown()}>
+        <Omnibox />
+        <button class="icon compact-only" title="Search or type a URL (Ctrl+L)" aria-label="Search or type a URL" onClick={() => setFocusAddress((n) => n + 1)}>
+          <SearchIcon />
         </button>
-        <span class="spacer" />
-        <button class="icon back" title="Back (Alt+Left)" aria-label="Back" disabled={!ui.canGoBack} onClick={() => send({ cmd: "back" })}>
-          <BackIcon />
-        </button>
-        <button class="icon" title="Forward (Alt+Right)" aria-label="Forward" disabled={!ui.canGoForward} onClick={() => send({ cmd: "forward" })}>
-          <ForwardIcon />
-        </button>
-        <button
-          class="icon"
-          title={ui.loading ? "Stop" : "Reload (Ctrl+R)"}
-          aria-label={ui.loading ? "Stop" : "Reload"}
-          onClick={() => send({ cmd: ui.loading ? "stop" : "reload" })}
-        >
-          <Show when={ui.loading} fallback={<ReloadIcon />}>
-            <CloseIcon size={13} />
-          </Show>
-        </button>
-        <button class="icon" title="Home" aria-label="Home" onClick={() => send({ cmd: "home" })}>
-          <HomeIcon />
-        </button>
-      </nav>
-      <Omnibox />
-      <button class="icon compact-only" title="Search or type a URL (Ctrl+L)" aria-label="Search or type a URL" onClick={() => setFocusAddress((n) => n + 1)}>
-        <SearchIcon />
-      </button>
+      </Show>
       <Show when={findOpen()}>
         <FindBar />
       </Show>
       <PinnedGrid />
-      <div class="list" ref={list} data-autoscroll>
+      <div
+        class="list"
+        classList={{ moving: rowsMoving() }}
+        ref={list}
+        data-autoscroll
+        // Middle-click and double-click on empty space run their gesture's binding. The
+        // middle press itself is kept from scrolling or moving the focus.
+        onMouseDown={(e) => emptyClicks.press(e) && e.button === 1 && e.preventDefault()}
+        onAuxClick={(e) => emptyClicks.middle(e) && runGesture("sidebar_empty_middle_click")}
+        onDblClick={(e) => emptyClicks.double(e) && runGesture("sidebar_empty_double_click")}
+      >
         <span ref={highlight} class="highlight" aria-hidden="true" />
         <NewTabRow />
         <TabRows />
       </div>
       <Show when={downloads.mounted()}>
         <section ref={panel} class="sheet downloads" classList={{ closing: !downloads.open() }} aria-label="Downloads">
-          <header class="sheet-header resizable" title="Drag up or down to resize" onPointerDown={resizeSheet}>
+          <header
+            class="sheet-header resizable"
+            title="Drag up to keep it open, down to close it"
+            onPointerDown={(e) => resizeSheet(e, downloads, panel)}
+          >
             <span class="grabber" aria-hidden="true" />
             <span class="sheet-title">Downloads</span>
             <button class="icon small" title="Open downloads folder" aria-label="Open downloads folder" onClick={() => send({ cmd: "show_downloads" })}>
@@ -772,7 +885,11 @@ function Sidebar() {
       </Show>
       <Show when={spaces.mounted()}>
         <section ref={spacesPanel} class="sheet spaces-sheet" classList={{ closing: !spaces.open() }} aria-label="Workspaces">
-          <header class="sheet-header">
+          <header
+            class="sheet-header resizable"
+            title="Drag up to keep it open, down to close it"
+            onPointerDown={(e) => resizeSheet(e, spaces, spacesPanel)}
+          >
             <span class="grabber" aria-hidden="true" />
             <span class="sheet-title">Workspaces</span>
             <button class="icon small" title="Close" aria-label="Close workspaces" onClick={spaces.hide}>
@@ -785,105 +902,48 @@ function Sidebar() {
       <Show when={ui.prompt} keyed>
         {(prompt) => <PromptSheet prompt={prompt} />}
       </Show>
-      <Show when={tabMenu()} keyed>
-        {(menu) => <TabMenu menu={menu} />}
-      </Show>
-      <Show when={groupMenu()} keyed>
-        {(menu) => <GroupMenu menu={menu} />}
+      <Show when={!ui.prompt && ui.notice}>
+        {(notice) => (
+          <section class="sheet prompt notice" role="alert">
+            <span class="grabber" aria-hidden="true" />
+            <p class="prompt-message">{notice()}</p>
+            <div class="prompt-actions">
+              <button class="button primary" onClick={() => send({ cmd: "dismiss_notice" })}>
+                OK
+              </button>
+            </div>
+          </section>
+        )}
       </Show>
       <Show when={ui.split !== null}>
         <button class="chip" title="Show one page" onClick={() => send({ cmd: "close_split" })}>
           Close split view
         </button>
       </Show>
-      {/* The compact sidebar always shows the workspaces; the expanded one shows them
-          while a tab is dragged, so it can be dropped on one. */}
-      <div class="spaces-rail" classList={{ "compact-only": drag()?.payload.kind !== "tab", dropping: drag()?.payload.kind === "tab" }}>
-        <Switcher />
-      </div>
-      <Show when={profile.mounted()}>
-        <section ref={profilePanel} class="popover profile-menu" classList={{ closing: !profile.open() }} role="menu" aria-label="Profile">
-          <div class="profile-head">
-            <span class="avatar large">
-              <UserIcon />
-            </span>
-            <span class="profile-text">
-              <span class="profile-name">Local profile</span>
-              <span class="profile-note">No account, nothing is synced</span>
-            </span>
-          </div>
-          <div class="menu-separator" />
-          <button
-            class="menu-item"
-            role="menuitem"
-            title="Open the settings"
-            onClick={() => {
-              profile.hide();
-              send({ cmd: "set_settings_open", open: true });
-            }}
-          >
-            <GearIcon />
-            Settings
-          </button>
-          <button class="menu-item" role="menuitem" title="Switch between the light and dark theme" onClick={() => send({ cmd: "set_theme", light: !ui.light })}>
-            <Show when={ui.light} fallback={<MoonIcon />}>
-              <SunIcon />
-            </Show>
-            {ui.light ? "Dark theme" : "Light theme"}
-          </button>
-          <button
-            class="menu-item"
-            role="menuitem"
-            title="Show only icons in the sidebar, or names too"
-            onClick={() => {
-              const compact = !(ui.compact || borrowed());
-              setBorrowed(false);
-              profile.hide();
-              setCompact(compact);
-            }}
-          >
-            <SidebarIcon />
-            {ui.compact || borrowed() ? "Expand sidebar" : "Compact sidebar"}
-          </button>
-        </section>
-      </Show>
+      <span class="status" classList={{ visible: ui.status !== "" }} title={ui.status} aria-live="polite">
+        {ui.status}
+      </span>
       <footer class="footer">
         <button
-          ref={profileButton}
           class="icon profile"
-          classList={{ open: profile.open() }}
           title="Profile, settings and theme"
           aria-label="Profile menu"
           aria-haspopup="menu"
-          aria-expanded={profile.open()}
-          onClick={() => toggle(profile)}
+          onClick={(e) => {
+            // The browser draws this menu like every other one, over the whole window.
+            const r = e.currentTarget.getBoundingClientRect();
+            e.currentTarget.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 4, clientY: r.top - 4 }));
+          }}
         >
           <span class="avatar">
             <UserIcon />
           </span>
         </button>
-        <Show
-          when={ui.status === ""}
-          fallback={
-            <span class="status visible" title={ui.status}>
-              {ui.status}
-            </span>
-          }
-        >
-          <button
-            ref={spacesButton}
-            class="workspace-button"
-            classList={{ open: spaces.open() }}
-            title="Switch, add or edit workspaces"
-            aria-label={`Workspace ${workspace()?.name ?? ""}, change`}
-            aria-expanded={spaces.open()}
-            onClick={() => toggle(spaces)}
-          >
-            <Show when={workspace()}>{(w) => <WorkspaceIcon icon={w().icon} />}</Show>
-            <span class="workspace-name">{workspace()?.name}</span>
-            <CaretUpDownIcon />
-          </button>
-        </Show>
+        <Switcher
+          manageOpen={spaces.open()}
+          manageRef={(el) => (spacesButton = el)}
+          onManage={() => (spaces.open() ? spaces.hide() : showSpaces())}
+        />
         <button
           ref={downloadsButton}
           class="icon"
@@ -891,7 +951,12 @@ function Sidebar() {
           title="Downloads"
           aria-label="Downloads"
           aria-expanded={downloads.open()}
-          onClick={() => toggle(downloads)}
+          onClick={() => {
+            if (downloads.open()) return downloads.hide();
+            if (ui.compact) setCompact(false);
+            spaces.hide();
+            downloads.show();
+          }}
         >
           <DownloadIcon />
           <Show when={downloading()}>
@@ -902,12 +967,6 @@ function Sidebar() {
     </>
   );
 }
-
-// The settings cover the whole window, so the compact layout never applies to them.
-createRoot(() => {
-  createEffect(() => document.body.classList.toggle("compact", ui.compact && !ui.settingsOpen));
-  createEffect(() => document.body.classList.toggle("light", ui.light));
-});
 
 // With "follow the system" on, the theme tracks the system's colour scheme, which
 // Chromium reports to this page through prefers-color-scheme.
@@ -925,11 +984,37 @@ createRoot(() =>
   }),
 );
 
+// Layout classes for the styles; set here, as the settings follow the sidebar's side too.
+createRoot(() => {
+  createEffect(() => document.body.classList.toggle("right", ui.settings.sidebarSide === "right"));
+  createEffect(() => document.body.classList.toggle("top-bar", topBarShown()));
+});
+
+// Menu actions this page carries out itself.
+onPerform("tab.close", (target) => target?.kind === "tab" && closeTab(target.id));
+onPerform("group.rename", (target) => target?.kind === "group" && renameGroup(target.id));
+for (const action of ["setting.toggle", "setting.choose", "setting.reset"]) {
+  onPerform(action, (target, value) => target?.kind === "setting" && performSetting(action, target.key, value));
+}
+document.addEventListener("contextmenu", onContextMenu);
+
+// The settings cover the whole window, so the compact layout never applies to them.
+createRoot(() => {
+  createEffect(() => document.body.classList.toggle("compact", ui.compact && !ui.settingsOpen));
+  createEffect(() => document.body.classList.toggle("light", ui.light));
+});
+
 render(
   () => (
-    <Show when={ui.settingsOpen} fallback={<Sidebar />}>
-      <SettingsView />
-    </Show>
+    <>
+      <Show when={ui.settingsOpen} fallback={<Sidebar />}>
+        <SettingsView />
+      </Show>
+    </>
   ),
   document.body,
 );
+
+mountTopBar((doc) => <TopBar doc={doc} />);
+mountSurface((doc) => <Surface doc={doc} />);
+mountDock();

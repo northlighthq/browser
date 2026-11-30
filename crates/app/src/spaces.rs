@@ -6,6 +6,7 @@
 //! file and therefore external input. Groups are not kept between sessions: they only
 //! exist through their tabs, and tabs are browsing data (see ADR 0003).
 
+use crate::session::{self, ContainerId, PrivateId, Session};
 use crate::tabs::{self, TabId};
 use serde::{Deserialize, Serialize};
 
@@ -75,6 +76,8 @@ pub struct Workspace {
     pub name: String,
     pub icon: Icon,
     pub color: Color,
+    /// The container new tabs of this workspace open in; `None`: the default session.
+    pub container: Option<ContainerId>,
 }
 
 /// Tabs of one workspace shown together under a header that can be collapsed.
@@ -86,6 +89,8 @@ pub struct Group {
     pub name: String,
     pub color: Color,
     pub collapsed: bool,
+    /// The private session all the group's tabs share; `None` for an ordinary group.
+    pub private: Option<PrivateId>,
 }
 
 /// A workspace as kept between sessions: no id (ids last one session) and no tabs.
@@ -95,6 +100,10 @@ pub struct SavedWorkspace {
     pub name: String,
     pub icon: Icon,
     pub color: Color,
+    /// See `Workspace::container`; checked against the containers by
+    /// `settings::Settings::sanitized`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<ContainerId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,6 +138,7 @@ impl Spaces {
                     name,
                     icon: entry.icon,
                     color: entry.color,
+                    container: entry.container,
                 });
             }
         }
@@ -139,6 +149,7 @@ impl Spaces {
                 name: "Main".to_string(),
                 icon: ICONS[0],
                 color: COLORS[0],
+                container: None,
             });
         }
         spaces
@@ -152,6 +163,7 @@ impl Spaces {
                 name: w.name.clone(),
                 icon: w.icon,
                 color: w.color,
+                container: w.container,
             })
             .collect()
     }
@@ -215,8 +227,39 @@ impl Spaces {
             name: format!("Space {}", n + 1),
             icon: unused_icon.unwrap_or(ICONS[n % ICONS.len()]),
             color: unused_color.unwrap_or(COLORS[n % COLORS.len()]),
+            container: None,
         });
         Ok(id)
+    }
+
+    /// The container new tabs of `id` open in, if any.
+    pub fn container_of(&self, id: WorkspaceId) -> Option<ContainerId> {
+        self.workspaces
+            .iter()
+            .find(|w| w.id == id)
+            .and_then(|w| w.container)
+    }
+
+    /// Makes new tabs of `id` open in `container` (`None`: the default session). The
+    /// caller checks that the container may be a default (`session::Containers::bindable`).
+    pub fn set_container(
+        &mut self,
+        id: WorkspaceId,
+        container: Option<ContainerId>,
+    ) -> Result<(), String> {
+        self.workspace_mut(id)?.container = container;
+        Ok(())
+    }
+
+    /// Unbinds every workspace from a container that was deleted.
+    pub fn forget_container(&mut self, container: ContainerId) {
+        for w in self
+            .workspaces
+            .iter_mut()
+            .filter(|w| w.container == Some(container))
+        {
+            w.container = None;
+        }
     }
 
     pub fn rename_workspace(&mut self, id: WorkspaceId, name: &str) -> Result<(), String> {
@@ -277,8 +320,13 @@ impl Spaces {
     }
 
     /// Adds an empty group to `workspace`, with the first colour no other group of that
-    /// workspace uses. The caller puts a tab in it.
-    pub fn add_group(&mut self, workspace: WorkspaceId) -> Result<GroupId, String> {
+    /// workspace uses; `private` is the private session its tabs will share. The caller
+    /// puts a tab in it.
+    pub fn add_group(
+        &mut self,
+        workspace: WorkspaceId,
+        private: Option<PrivateId>,
+    ) -> Result<GroupId, String> {
         if !self.has_workspace(workspace) {
             return Err(format!("no workspace {workspace}"));
         }
@@ -299,9 +347,15 @@ impl Spaces {
         self.groups.push(Group {
             id,
             workspace,
-            name: "Group".to_string(),
+            name: if private.is_some() {
+                "Private"
+            } else {
+                "Group"
+            }
+            .to_string(),
             color,
             collapsed: false,
+            private,
         });
         Ok(id)
     }
@@ -336,13 +390,15 @@ impl Spaces {
         self.groups.retain(|g| in_use(g.id));
     }
 
-    /// Whether a tab may be placed in `group` of `workspace`: the group exists and belongs
-    /// to that workspace, and the tab is not pinned (pinned tabs are listed apart).
+    /// Whether a tab of `session` may be placed in `group` of `workspace`: the group exists
+    /// and belongs to that workspace, the tab is not pinned (pinned tabs are listed apart)
+    /// and its session may join the group (see `session::may_join`).
     pub fn check_placement(
         &self,
         workspace: WorkspaceId,
         group: Option<GroupId>,
         pinned: bool,
+        session: Session,
     ) -> Result<(), String> {
         if !self.has_workspace(workspace) {
             return Err(format!("no workspace {workspace}"));
@@ -354,11 +410,95 @@ impl Spaces {
             return Err("pinned tabs cannot be in a group".to_string());
         }
         match self.group(group) {
-            Some(g) if g.workspace == workspace => Ok(()),
+            Some(g) if g.workspace == workspace => session::may_join(session, g.private),
             Some(_) => Err(format!("group {group} belongs to another workspace")),
             None => Err(format!("no group {group}")),
         }
     }
+
+    /// Moves group `id` with all its tabs to just before `before` (`None`: the end of
+    /// the list) in `workspace` (`None`: the group's own). `tabs` lists every tab in
+    /// list order; the result is that list after the move (see `move_group`), and the
+    /// group then belongs to the target workspace. On error nothing changes.
+    pub fn move_group(
+        &mut self,
+        id: GroupId,
+        before: Option<TabId>,
+        workspace: Option<WorkspaceId>,
+        tabs: &[Placement],
+    ) -> Result<Vec<Placement>, String> {
+        let group = self.group(id).ok_or_else(|| format!("no group {id}"))?;
+        let to = workspace.unwrap_or(group.workspace);
+        if !self.has_workspace(to) {
+            return Err(format!("no workspace {to}"));
+        }
+        let moved = move_group(tabs, id, before, to)?;
+        self.group_mut(id)?.workspace = to;
+        Ok(moved)
+    }
+}
+
+/// Where a tab is, as the placement rules see it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Placement {
+    pub tab: TabId,
+    pub workspace: WorkspaceId,
+    pub group: Option<GroupId>,
+    pub pinned: bool,
+}
+
+/// The tabs `tabs` (every tab, in list order) after moving the tabs of `group`, in their
+/// order, to just before `before` (`None`: the end of the list) in workspace `to`.
+///
+/// A group lands only between blocks: before an ungrouped tab, before another group's
+/// first tab or at the end, never among pinned tabs or inside another group (hidden tabs
+/// of a collapsed group count). Landing before one of its own tabs changes nothing.
+/// Fails when the group has no tabs or `before` is not a tab of `to`.
+pub fn move_group(
+    tabs: &[Placement],
+    group: GroupId,
+    before: Option<TabId>,
+    to: WorkspaceId,
+) -> Result<Vec<Placement>, String> {
+    let (mut members, mut rest): (Vec<Placement>, Vec<Placement>) =
+        tabs.iter().partition(|t| t.group == Some(group));
+    let Some(from) = members.first().map(|t| t.workspace) else {
+        return Err(format!("group {group} has no tabs"));
+    };
+    let at = match before {
+        None => rest.len(),
+        Some(b) => match rest.iter().position(|t| t.tab == b) {
+            Some(i) if rest[i].workspace == to => i,
+            Some(_) => return Err(format!("tab {b} is not in workspace {to}")),
+            None if members.iter().any(|t| t.tab == b) && from == to => {
+                return Ok(tabs.to_vec());
+            }
+            None if members.iter().any(|t| t.tab == b) => {
+                return Err(format!("tab {b} is not in workspace {to}"));
+            }
+            None => return Err(format!("no tab {b}")),
+        },
+    };
+    for member in &mut members {
+        member.workspace = to;
+    }
+    rest.splice(at..at, members);
+    if !tabs::pinned_first(&rest.iter().map(|t| t.pinned).collect::<Vec<_>>()) {
+        return Err("pinned tabs stay first".to_string());
+    }
+    let blocks_ok = [from, to].iter().all(|&w| {
+        groups_contiguous(
+            &rest
+                .iter()
+                .filter(|t| t.workspace == w)
+                .map(|t| t.group)
+                .collect::<Vec<_>>(),
+        )
+    });
+    if !blocks_ok {
+        return Err("a group's tabs stay together".to_string());
+    }
+    Ok(rest)
 }
 
 /// The `before` target that puts a tab at the end of a group: the tab that follows the
@@ -398,6 +538,7 @@ mod tests {
             name: name.to_string(),
             icon: Icon::Code,
             color: Color::Red,
+            container: None,
         }
     }
 
@@ -448,6 +589,36 @@ mod tests {
     }
 
     #[test]
+    fn workspaces_keep_their_container_and_lose_it_when_it_is_deleted() {
+        let mut bound = saved("Work");
+        bound.container = Some(3);
+        let mut spaces = Spaces::restore(&[bound, saved("Home")]);
+        let (work, home) = (spaces.workspaces()[0].id, spaces.workspaces()[1].id);
+        assert_eq!(spaces.container_of(work), Some(3));
+        assert_eq!(spaces.container_of(home), None);
+        spaces.set_container(home, Some(3)).unwrap();
+        assert!(spaces.set_container(99, Some(3)).is_err());
+        let json = serde_json::to_string(&spaces.saved()).unwrap();
+        let back: Vec<SavedWorkspace> = serde_json::from_str(&json).unwrap();
+        assert_eq!(back[1].container, Some(3));
+        spaces.forget_container(3);
+        assert_eq!(spaces.container_of(work), None);
+        assert_eq!(spaces.container_of(home), None);
+        // Unbound workspaces are written as before, so older files stay valid.
+        assert!(
+            !serde_json::to_string(&spaces.saved())
+                .unwrap()
+                .contains("container")
+        );
+        assert!(
+            serde_json::from_str::<Vec<SavedWorkspace>>(
+                r#"[{"name":"a","icon":"home","color":"blue","container":"../x"}]"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn new_workspaces_take_unused_icons_and_colors_up_to_the_limit() {
         let mut spaces = Spaces::default();
         let id = spaces.add_workspace().unwrap();
@@ -468,7 +639,7 @@ mod tests {
         let main = spaces.first();
         assert!(spaces.remove_workspace(main).is_err());
         let other = spaces.add_workspace().unwrap();
-        let group = spaces.add_group(other).unwrap();
+        let group = spaces.add_group(other, None).unwrap();
         spaces.remove_workspace(other).unwrap();
         assert!(spaces.group(group).is_none());
         assert!(spaces.remove_workspace(other).is_err());
@@ -496,8 +667,8 @@ mod tests {
     fn groups_get_distinct_colors_and_clean_names() {
         let mut spaces = Spaces::default();
         let w = spaces.first();
-        let g1 = spaces.add_group(w).unwrap();
-        let g2 = spaces.add_group(w).unwrap();
+        let g1 = spaces.add_group(w, None).unwrap();
+        let g2 = spaces.add_group(w, None).unwrap();
         assert_ne!(
             spaces.group(g1).unwrap().color,
             spaces.group(g2).unwrap().color
@@ -507,15 +678,15 @@ mod tests {
         assert!(spaces.rename_group(g1, "\n").is_err());
         spaces.collapse_group(g1, true).unwrap();
         assert!(spaces.group(g1).unwrap().collapsed);
-        assert!(spaces.add_group(99).is_err());
+        assert!(spaces.add_group(99, None).is_err());
     }
 
     #[test]
     fn empty_groups_are_pruned() {
         let mut spaces = Spaces::default();
         let w = spaces.first();
-        let kept = spaces.add_group(w).unwrap();
-        let empty = spaces.add_group(w).unwrap();
+        let kept = spaces.add_group(w, None).unwrap();
+        let empty = spaces.add_group(w, None).unwrap();
         spaces.prune_groups(|g| g == kept);
         assert!(spaces.group(kept).is_some());
         assert!(spaces.group(empty).is_none());
@@ -523,19 +694,53 @@ mod tests {
 
     #[test]
     fn placement_rules() {
+        let normal = Session::Default;
         let mut spaces = Spaces::default();
         let a = spaces.first();
         let b = spaces.add_workspace().unwrap();
-        let ga = spaces.add_group(a).unwrap();
-        assert!(spaces.check_placement(a, None, true).is_ok());
-        assert!(spaces.check_placement(a, Some(ga), false).is_ok());
-        assert!(spaces.check_placement(a, Some(ga), true).is_err(), "pinned");
+        let ga = spaces.add_group(a, None).unwrap();
+        assert!(spaces.check_placement(a, None, true, normal).is_ok());
+        assert!(spaces.check_placement(a, Some(ga), false, normal).is_ok());
         assert!(
-            spaces.check_placement(b, Some(ga), false).is_err(),
+            spaces.check_placement(a, Some(ga), true, normal).is_err(),
+            "pinned"
+        );
+        assert!(
+            spaces.check_placement(b, Some(ga), false, normal).is_err(),
             "other workspace"
         );
-        assert!(spaces.check_placement(a, Some(99), false).is_err());
-        assert!(spaces.check_placement(99, None, false).is_err());
+        assert!(spaces.check_placement(a, Some(99), false, normal).is_err());
+        assert!(spaces.check_placement(99, None, false, normal).is_err());
+    }
+
+    #[test]
+    fn private_groups_take_only_tabs_of_their_session() {
+        let mut spaces = Spaces::default();
+        let w = spaces.first();
+        let private = spaces.add_group(w, Some(7)).unwrap();
+        let ordinary = spaces.add_group(w, None).unwrap();
+        assert_eq!(spaces.group(private).unwrap().private, Some(7));
+        assert_eq!(spaces.group(private).unwrap().name, "Private");
+        let own = Session::Private { id: 7 };
+        let other = Session::Private { id: 8 };
+        assert!(spaces.check_placement(w, Some(private), false, own).is_ok());
+        assert!(
+            spaces
+                .check_placement(w, Some(private), false, other)
+                .is_err()
+        );
+        assert!(
+            spaces
+                .check_placement(w, Some(private), false, Session::Default)
+                .is_err()
+        );
+        assert!(
+            spaces
+                .check_placement(w, Some(ordinary), false, own)
+                .is_err()
+        );
+        // Out of any group, every session is fine.
+        assert!(spaces.check_placement(w, None, false, own).is_ok());
     }
 
     #[test]
@@ -545,6 +750,184 @@ mod tests {
         assert_eq!(group_end(&order, &[3, 2]), Some(4));
         assert_eq!(group_end(&order, &[5]), None);
         assert_eq!(group_end(&order, &[]), None);
+    }
+
+    /// Workspaces `a` and `b` (and an empty `c`), groups `g1` and `g2` in `a`, and tabs:
+    /// 1 pinned, 2, 3 and 4 in g1, 5, 6 and 7 in g2 (all in `a`), then 8 in `b`.
+    struct Fixture {
+        spaces: Spaces,
+        a: WorkspaceId,
+        b: WorkspaceId,
+        c: WorkspaceId,
+        g1: GroupId,
+        g2: GroupId,
+        tabs: Vec<Placement>,
+    }
+
+    fn fixture() -> Fixture {
+        let mut spaces = Spaces::default();
+        let a = spaces.first();
+        let b = spaces.add_workspace().unwrap();
+        let c = spaces.add_workspace().unwrap();
+        let g1 = spaces.add_group(a, None).unwrap();
+        let g2 = spaces.add_group(a, None).unwrap();
+        let tab = |tab, workspace, group, pinned| Placement {
+            tab,
+            workspace,
+            group,
+            pinned,
+        };
+        let tabs = vec![
+            tab(1, a, None, true),
+            tab(2, a, None, false),
+            tab(3, a, Some(g1), false),
+            tab(4, a, Some(g1), false),
+            tab(5, a, None, false),
+            tab(6, a, Some(g2), false),
+            tab(7, a, Some(g2), false),
+            tab(8, b, None, false),
+        ];
+        Fixture {
+            spaces,
+            a,
+            b,
+            c,
+            g1,
+            g2,
+            tabs,
+        }
+    }
+
+    fn order(tabs: &[Placement]) -> Vec<TabId> {
+        tabs.iter().map(|t| t.tab).collect()
+    }
+
+    #[test]
+    fn a_group_moves_to_the_start_after_the_pinned_tabs() {
+        let f = fixture();
+        let moved = move_group(&f.tabs, f.g2, Some(2), f.a).unwrap();
+        assert_eq!(order(&moved), vec![1, 6, 7, 2, 3, 4, 5, 8]);
+        assert!(move_group(&f.tabs, f.g2, Some(1), f.a).is_err(), "pinned");
+    }
+
+    #[test]
+    fn a_group_moves_to_the_end_of_the_list() {
+        let f = fixture();
+        let moved = move_group(&f.tabs, f.g1, None, f.a).unwrap();
+        assert_eq!(order(&moved), vec![1, 2, 5, 6, 7, 8, 3, 4]);
+        assert!(
+            moved
+                .iter()
+                .all(|t| t.workspace == f.tabs[t.tab as usize - 1].workspace)
+        );
+    }
+
+    #[test]
+    fn a_group_lands_between_ungrouped_tabs_or_just_before_another_group() {
+        let f = fixture();
+        let moved = move_group(&f.tabs, f.g1, Some(6), f.a).unwrap();
+        assert_eq!(order(&moved), vec![1, 2, 5, 3, 4, 6, 7, 8]);
+        let moved = move_group(&f.tabs, f.g2, Some(3), f.a).unwrap();
+        assert_eq!(order(&moved), vec![1, 2, 6, 7, 3, 4, 5, 8]);
+        let moved = move_group(&f.tabs, f.g2, Some(5), f.a).unwrap();
+        assert_eq!(order(&moved), vec![1, 2, 3, 4, 6, 7, 5, 8]);
+    }
+
+    #[test]
+    fn a_group_never_lands_inside_another_even_a_collapsed_one() {
+        let mut f = fixture();
+        assert!(move_group(&f.tabs, f.g2, Some(4), f.a).is_err());
+        // Collapsed, g1 shows one row, but its hidden tab 4 still splits it.
+        f.spaces.collapse_group(f.g1, true).unwrap();
+        let before = f.spaces.clone();
+        assert!(f.spaces.move_group(f.g2, Some(4), None, &f.tabs).is_err());
+        assert_eq!(f.spaces, before, "nothing changes on error");
+    }
+
+    #[test]
+    fn landing_on_itself_changes_nothing() {
+        let f = fixture();
+        for target in [Some(3), Some(4), Some(5)] {
+            let moved = move_group(&f.tabs, f.g1, target, f.a).unwrap();
+            assert_eq!(moved, f.tabs, "before {target:?}");
+        }
+        // Already last in `a`: the order of `a` stays (the list's end is after `b`'s tab).
+        let moved = move_group(&f.tabs, f.g2, None, f.a).unwrap();
+        assert_eq!(order(&moved), vec![1, 2, 3, 4, 5, 8, 6, 7]);
+    }
+
+    #[test]
+    fn a_group_moves_to_another_workspace_even_an_empty_one() {
+        let mut f = fixture();
+        let moved = f.spaces.move_group(f.g1, None, Some(f.c), &f.tabs).unwrap();
+        assert_eq!(order(&moved), vec![1, 2, 5, 6, 7, 8, 3, 4]);
+        assert!(
+            moved[6..]
+                .iter()
+                .all(|t| t.workspace == f.c && t.group == Some(f.g1))
+        );
+        assert_eq!(f.spaces.group(f.g1).unwrap().workspace, f.c);
+        // Before a tab of another workspace that holds tabs.
+        let moved = f
+            .spaces
+            .move_group(f.g2, Some(8), Some(f.b), &f.tabs)
+            .unwrap();
+        assert_eq!(order(&moved), vec![1, 2, 3, 4, 5, 6, 7, 8]);
+        assert!(moved[5..7].iter().all(|t| t.workspace == f.b));
+        assert_eq!(f.spaces.group(f.g2).unwrap().workspace, f.b);
+    }
+
+    #[test]
+    fn a_collapsed_group_stays_collapsed_and_takes_its_hidden_tabs() {
+        let mut f = fixture();
+        f.spaces.collapse_group(f.g2, true).unwrap();
+        let moved = f.spaces.move_group(f.g2, None, Some(f.b), &f.tabs).unwrap();
+        let members: Vec<&Placement> = moved.iter().filter(|t| t.group == Some(f.g2)).collect();
+        assert_eq!(
+            members.iter().map(|t| t.tab).collect::<Vec<_>>(),
+            vec![6, 7]
+        );
+        assert!(members.iter().all(|t| t.workspace == f.b));
+        assert!(f.spaces.group(f.g2).unwrap().collapsed);
+    }
+
+    #[test]
+    fn group_moves_with_unknown_or_foreign_targets_are_refused() {
+        let mut f = fixture();
+        let before = f.spaces.clone();
+        let tabs = f.tabs.clone();
+        assert!(f.spaces.move_group(99, None, None, &tabs).is_err(), "group");
+        assert!(
+            f.spaces.move_group(f.g1, None, Some(99), &tabs).is_err(),
+            "workspace"
+        );
+        assert!(
+            f.spaces.move_group(f.g1, Some(99), None, &tabs).is_err(),
+            "tab"
+        );
+        assert!(
+            f.spaces.move_group(f.g1, Some(8), None, &tabs).is_err(),
+            "tab of b"
+        );
+        assert!(
+            f.spaces
+                .move_group(f.g1, Some(2), Some(f.b), &tabs)
+                .is_err(),
+            "tab of a"
+        );
+        assert!(
+            f.spaces
+                .move_group(f.g1, Some(3), Some(f.b), &tabs)
+                .is_err(),
+            "own tab, b"
+        );
+        let empty = f.spaces.add_group(f.a, None).unwrap();
+        assert!(
+            f.spaces.move_group(empty, None, None, &tabs).is_err(),
+            "no tabs"
+        );
+        f.spaces.remove_group(empty).unwrap();
+        assert_eq!(f.spaces.groups(), before.groups());
     }
 
     #[test]

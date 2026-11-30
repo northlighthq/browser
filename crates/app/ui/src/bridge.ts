@@ -2,10 +2,14 @@
 // the browser injects into this page and never into web content.
 
 import type { Command } from "./bindings/Command";
+import type { UiCopy } from "./bindings/UiCopy";
+import type { UiPerform } from "./bindings/UiPerform";
+import type { UiSiteCard } from "./bindings/UiSiteCard";
 import type { UiState } from "./bindings/UiState";
+import type { UiSurface } from "./bindings/UiSurface";
 
 /** Messages the browser pushes through the subscription. */
-export type UiMessage = UiState | { type: "focus-address-bar" } | { type: "focus-find" };
+export type UiMessage = UiState | UiSurface | UiPerform | UiCopy | UiSiteCard | { type: "focus-address-bar" } | { type: "focus-find" };
 
 interface QueryOptions {
   request: string;
@@ -25,6 +29,17 @@ export function send(command: Command): void {
     request: JSON.stringify(command),
     onSuccess: () => {},
     onFailure: (code, message) => console.error(`command failed (${code}): ${message}`),
+  });
+}
+
+/** Sends a command; resolves once the browser accepted it, rejects with its reason when it refused. */
+export function ask(command: Command): Promise<void> {
+  return new Promise((resolve, reject) => {
+    window.cefQuery({
+      request: JSON.stringify(command),
+      onSuccess: () => resolve(),
+      onFailure: (_code, message) => reject(new Error(message)),
+    });
   });
 }
 

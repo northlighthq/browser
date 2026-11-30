@@ -19,7 +19,7 @@
 
 import { createSignal } from "solid-js";
 
-export type Payload = { kind: "tab"; ids: number[] } | { kind: "workspace"; id: number };
+export type Payload = { kind: "tab"; ids: number[] } | { kind: "group"; id: number } | { kind: "workspace"; id: number };
 
 export interface Target {
   accepts(payload: Payload): boolean;
@@ -35,10 +35,18 @@ export interface Drag {
   payload: Payload;
   /** The element of the target under the pointer, if it accepts the payload. */
   over: HTMLElement | null;
+  /** Where the pointer holds the drag image, from its top left corner. */
+  grab: { x: number; y: number };
 }
 
 /** Media type of the browser's own tab drags, for drops between its windows. */
 export const TAB_MIME = "application/x-northlight-tabs";
+/** Media types of the browser's own drags, by payload kind. */
+const MIME: Record<Payload["kind"], string> = {
+  tab: TAB_MIME,
+  group: "application/x-northlight-group",
+  workspace: "application/x-northlight-workspace",
+};
 
 const [current, setCurrent] = createSignal<Drag | null>(null);
 /** The drag in progress inside this window, or `null`. */
@@ -101,6 +109,7 @@ function finish() {
   sources = [];
   document.querySelectorAll(".drag-source").forEach((el) => el.classList.remove("drag-source"));
   document.body.classList.remove("dragging");
+  delete document.body.dataset.drag;
   setCurrent(null);
 }
 
@@ -115,7 +124,7 @@ function onDragOver(e: DragEvent) {
     const id = addOnShift(e.target as Element);
     if (id !== null && !d.payload.ids.includes(id)) {
       const payload: Payload = { kind: "tab", ids: [...d.payload.ids, id] };
-      setCurrent({ payload, over: d.over });
+      setCurrent({ ...d, payload });
       const row = document.querySelector<HTMLElement>(`[data-id="${id}"]`);
       if (row) {
         row.classList.add("drag-source");
@@ -132,7 +141,7 @@ function onDragOver(e: DragEvent) {
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
     found[1].over?.(payload, e.clientX, e.clientY, found[0]);
   }
-  if (current()?.over !== (over?.[0] ?? null)) setCurrent({ payload, over: over?.[0] ?? null });
+  if (current()?.over !== (over?.[0] ?? null)) setCurrent({ ...d, payload, over: over?.[0] ?? null });
 }
 document.addEventListener("dragenter", onDragOver);
 document.addEventListener("dragover", onDragOver);
@@ -154,6 +163,8 @@ export interface DragSource {
   urls?(payload: Payload): string[];
   /** How many items the drag carries beyond the one grabbed (shown as "+N"). */
   extra?(payload: Payload): number;
+  /** The elements the drag takes along (marked `drag-source`); by default the grabbed one. */
+  lifted?(payload: Payload): HTMLElement[];
 }
 
 /**
@@ -170,15 +181,16 @@ export function draggable(el: HTMLElement, source: DragSource) {
       dt.setData("text/uri-list", urls.join("\r\n"));
       dt.setData("text/plain", urls.join("\n"));
     }
-    dt.setData(payload.kind === "tab" ? TAB_MIME : "application/x-northlight-workspace", JSON.stringify(payload));
+    dt.setData(MIME[payload.kind], JSON.stringify(payload));
     dt.effectAllowed = "copyMove";
     // The drag image is a copy of the grabbed element itself, held where it was grabbed,
     // so what moves under the pointer is the tab (or workspace), not a label. Several
-    // tabs show as a stack with a count.
+    // tabs show as a stack with a count. The active tab keeps its `active` class, so its
+    // image carries the selection highlight (styles.css); the Shift selection is not shown.
     const rect = el.getBoundingClientRect();
     const image = el.cloneNode(true) as HTMLElement;
     image.classList.add("drag-image");
-    image.classList.remove("drag-source", "shift-up", "shift-down", "drag-over");
+    image.classList.remove("drag-source", "shift-up", "shift-down", "drag-over", "selected");
     image.style.setProperty("--w", `${rect.width}px`);
     image.style.setProperty("--h", `${rect.height}px`);
     const extra = source.extra?.(payload) ?? 0;
@@ -193,17 +205,11 @@ export function draggable(el: HTMLElement, source: DragSource) {
     dt.setDragImage(image, e.clientX - rect.left, e.clientY - rect.top);
     setTimeout(() => image.remove(), 0);
     shiftWasDown = e.shiftKey;
-    sources = payload.kind === "tab"
-      ? payload.ids.map((id) => document.querySelector<HTMLElement>(`[data-id="${id}"]`)).filter((x): x is HTMLElement => !!x)
-      : [el];
+    sources = source.lifted?.(payload) ?? [el];
     for (const s of sources) s.classList.add("drag-source");
     document.body.classList.add("dragging");
-    setCurrent({ payload, over: null });
+    // What is dragged, for styles that differ by kind (`body[data-drag="tab"]`).
+    document.body.dataset.drag = payload.kind;
+    setCurrent({ payload, over: null, grab: { x: e.clientX - rect.left, y: e.clientY - rect.top } });
   });
-}
-
-/** Whether `y` is in the lower half of `el`. */
-export function lowerHalf(el: HTMLElement, y: number): boolean {
-  const r = el.getBoundingClientRect();
-  return y > r.top + r.height / 2;
 }

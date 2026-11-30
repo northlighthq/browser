@@ -3,27 +3,42 @@
 //! tells them apart. On Linux the `browser` executable calls [`run`]; on Windows CEF's
 //! bootstrap executable loads a DLL that does (see `docs/adr/0004-*`).
 
+mod actions;
 mod app;
+mod bus;
+mod certificate;
 mod commands;
+mod cookies;
 mod corners;
+mod devtools;
+mod dock;
 mod downloads;
 mod error_page;
+mod events;
 mod governor;
 mod guard;
 mod heap;
 mod history;
 mod icon;
+mod keymap;
 #[cfg(target_os = "linux")]
 mod memstat;
+mod menu_actions;
+mod menus;
 mod omnibox;
 mod profile;
 mod prompts;
 #[cfg(target_os = "linux")]
 mod scope;
+mod search;
+mod session;
 mod settings;
 mod shell;
 mod shield;
+mod sitecard;
 mod spaces;
+mod suggest;
+mod surface;
 mod tabs;
 mod tuning;
 mod workers;
@@ -40,6 +55,12 @@ pub const FAILURE: u8 = 1;
 /// this crate.
 #[cfg(test)]
 const UI_BINDINGS: &str = "../ui/src/bindings/";
+
+/// Where `cargo test` writes the plugin SDK's TypeScript types (events and their
+/// parts), relative to `bindings/` in this crate. Separate from the UI page's types, so
+/// the plugin API and the UI can change on their own schedules.
+#[cfg(test)]
+const SDK_BINDINGS: &str = "../../../sdk/src/bindings/";
 
 /// Tunes glibc malloc in every process type (see `heap`). Called first in `main`, before
 /// anything allocates much.
@@ -64,16 +85,16 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     }
 
     // Resolve the profile and run startup checks before CEF touches anything.
-    let paths = if is_browser_process {
+    let (paths, throwaway) = if is_browser_process {
         match browser_process_preflight(&switches) {
-            Ok(paths) => Some(paths),
+            Ok((paths, throwaway)) => (Some(paths), throwaway),
             Err(message) => {
                 eprintln!("{message}");
                 return FAILURE;
             }
         }
     } else {
-        None
+        (None, false)
     };
 
     // `args` stays alive as the fallback's storage.
@@ -96,7 +117,7 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     // Subprocesses never use the data directory; they get an empty path.
     let data_dir = paths.as_ref().map(|p| p.root.clone()).unwrap_or_default();
     // Read before CEF starts, so no CEF thread waits on the disk.
-    let settings = match paths
+    let mut settings = match paths
         .as_ref()
         .map(|p| settings::load(&settings::path(&p.root)))
     {
@@ -113,6 +134,23 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         }
         None => settings::Settings::default(),
     };
+    // Data of containers the user deleted goes before CEF starts, while no request
+    // context can use it. Unreadable settings define and delete nothing (the defaults
+    // have no containers), so then every container's data is kept.
+    let reserved_containers = match &paths {
+        Some(p) => {
+            let defined: Vec<_> = settings.containers.iter().map(|c| c.id).collect();
+            let cleanup =
+                session::remove_leftovers(&p.root, &defined, &settings.deleted_containers);
+            for w in &cleanup.warnings {
+                eprintln!("warning: {w}");
+            }
+            // Deletions carried out leave the list at the next save of the settings.
+            settings.deleted_containers = cleanup.pending;
+            cleanup.reserved
+        }
+        None => Vec::new(),
+    };
     // The switch wins over the setting, so a test or a user can override it per launch.
     let mut policy = policy;
     if !switches.iter().any(|s| s.name == "memory-budget-mb")
@@ -120,7 +158,17 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     {
         policy.budget_bytes = mb * 1024 * 1024;
     }
-    let mut app = app::BrowserApp::new(start_url(&raw_args), policy, data_dir, settings);
+    // Refused on the real profile by `guard::check_switches`.
+    let log_events = switches.iter().any(|s| s.name == "log-events");
+    let mut app = app::BrowserApp::new(
+        start_url(&raw_args),
+        policy,
+        data_dir,
+        settings,
+        reserved_containers,
+        log_events,
+        throwaway,
+    );
 
     // Subprocesses run to completion here; the browser process gets -1.
     let code = execute_process(Some(&main_args), Some(&mut app), sandbox_info);
@@ -166,10 +214,14 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
 }
 
 /// Profile resolution and startup checks for the browser process.
-fn browser_process_preflight(switches: &[guard::Switch]) -> Result<profile::ProfilePaths, String> {
+/// Returns the profile paths and whether the profile is a throwaway one.
+fn browser_process_preflight(
+    switches: &[guard::Switch],
+) -> Result<(profile::ProfilePaths, bool), String> {
     let env = |k: &str| std::env::var(k).ok();
     let real = profile::resolve(env).map_err(|e| format!("error: {e}"))?;
     guard::check_switches(switches, &real.root).map_err(|e| format!("error: {e}"))?;
+    let throwaway = guard::is_throwaway(switches, &real.root);
 
     // CEF takes its profile location from Settings, not from --user-data-dir, so a
     // throwaway directory must be applied explicitly; otherwise switches allowed for
@@ -201,7 +253,7 @@ fn browser_process_preflight(switches: &[guard::Switch]) -> Result<profile::Prof
             paths.cache.display()
         )
     })?;
-    Ok(paths)
+    Ok((paths, throwaway))
 }
 
 /// Tab governor policy, with the memory budget from `--memory-budget-mb=<MiB>`.

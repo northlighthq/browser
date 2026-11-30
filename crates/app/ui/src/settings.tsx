@@ -12,10 +12,18 @@
 // programs can write.
 
 import { createMemo, createSignal, For, type JSX, Match, onMount, Show, Switch } from "solid-js";
-import type { SearchEngine } from "./bindings/SearchEngine";
+import type { AddressBar } from "./bindings/AddressBar";
+import type { Container } from "./bindings/Container";
+import type { FilterList } from "./bindings/FilterList";
+import type { MenuTarget } from "./bindings/MenuTarget";
+import type { SidebarSide } from "./bindings/SidebarSide";
 import { send } from "./bridge";
-import { BackIcon, DownloadIcon, LayersIcon, LockIcon, SearchIcon, SunIcon } from "./icons";
+import { EngineList, SuggestionToggle, suggestionNote } from "./engines";
+import { BackIcon, BoxIcon, DownloadIcon, LayersIcon, LockIcon, PlusIcon, SearchIcon, SunIcon, UserIcon } from "./icons";
+import { COLOR_NAMES } from "./spaces";
 import { ui } from "./store";
+import { editInline } from "./tablist";
+import { topBarShown } from "./topbar";
 
 // ------------------------------------------------------------------ registry
 
@@ -76,6 +84,40 @@ const [registry, setRegistry] = createSignal<SettingsCategory[]>([]);
 export function registerCategory(category: SettingsCategory): () => void {
   setRegistry((all) => [...all.filter((c) => c.id !== category.id), category].sort((a, b) => a.order - b.order));
   return () => setRegistry((all) => all.filter((c) => c.id !== category.id));
+}
+
+/** The item registered under `key` (`category/item`). */
+function itemByKey(key: string): SettingItem | undefined {
+  const [category, id] = key.split("/");
+  const c = registry().find((c) => c.id === category);
+  return c?.sections().flatMap((s) => s.items).find((i) => i.id === id);
+}
+
+/** What the browser needs to build an item's context menu. */
+export function settingTarget(key: string): MenuTarget | null {
+  const item = itemByKey(key);
+  if (!item) return null;
+  return {
+    kind: "setting",
+    key,
+    label: item.label,
+    setting: item.kind,
+    on: item.kind === "toggle" && item.value(),
+    choice: item.kind === "choice" ? item.value() : "",
+    options: item.kind === "choice" ? item.options.map((o) => ({ value: o.value, label: o.label })) : [],
+    resettable: (item.kind === "range" && !!item.reset) || (item.kind === "folder" && item.chosen()),
+  };
+}
+
+/** Carries out a settings item's menu entry (`setting.toggle`, `.choose`, `.reset`). */
+export function performSetting(action: string, key: string, value: string | null) {
+  const item = itemByKey(key);
+  if (!item) return console.error(`no setting ${key}`);
+  if (action === "setting.toggle" && item.kind === "toggle") item.set(!item.value());
+  else if (action === "setting.choose" && item.kind === "choice" && value !== null) item.set(value);
+  else if (action === "setting.reset" && item.kind === "range") item.reset?.();
+  else if (action === "setting.reset" && item.kind === "folder") item.set(null);
+  else console.error(`setting ${key} has no ${action}`);
 }
 
 // ------------------------------------------------------------------ view
@@ -314,7 +356,13 @@ function Page(props: { category: SettingsCategory; sections: SettingsSection[] }
               <h2>{section.title}</h2>
             </Show>
             <div class="settings-card">
-              <For each={section.items}>{(item) => <Item item={item} />}</For>
+              <For each={section.items}>
+                {(item) => (
+                  <div class="setting-slot" data-setting={`${props.category.id}/${item.id}`}>
+                    <Item item={item} />
+                  </div>
+                )}
+              </For>
             </div>
           </section>
         )}
@@ -402,7 +450,13 @@ export function SettingsView() {
           </For>
         </div>
         <footer class="footer settings-footer">
-          <span class="setting-note">Changes apply at once</span>
+          <span class="avatar large">
+            <UserIcon />
+          </span>
+          <span class="settings-account">
+            <span class="settings-account-name">Local profile</span>
+            <span class="setting-note">Nothing is synced</span>
+          </span>
         </footer>
       </aside>
       <main class="settings-page">
@@ -416,14 +470,31 @@ export function SettingsView() {
 
 // ------------------------------------------------------------------ built-in categories
 
-export const ENGINES: { value: SearchEngine; label: string; note: string }[] = [
-  { value: "duck_duck_go", label: "DuckDuckGo", note: "No search history kept" },
-  { value: "brave", label: "Brave Search", note: "Own independent index" },
-  { value: "startpage", label: "Startpage", note: "Google results without tracking" },
-  { value: "ecosia", label: "Ecosia", note: "Bing results, funds tree planting" },
-  { value: "google", label: "Google", note: "Tracks searches to your account" },
-  { value: "bing", label: "Bing", note: "Microsoft" },
-];
+/**
+ * A small drawing of the window in the chosen layout. The window itself is hidden
+ * behind the settings, so this is where a layout change is seen as it happens: its
+ * parts glide to their new places.
+ */
+function LayoutPreview() {
+  return (
+    <div
+      class="layout-preview"
+      classList={{ right: ui.settings.sidebarSide === "right", top: topBarShown(), compact: ui.compact }}
+      aria-hidden="true"
+    >
+      <div class="preview-sidebar">
+        <span class="preview-address" />
+        <span class="preview-tab" />
+        <span class="preview-tab" />
+        <span class="preview-tab" />
+      </div>
+      <div class="preview-column">
+        <span class="preview-address" />
+        <div class="preview-page" />
+      </div>
+    </div>
+  );
+}
 
 /** Smallest memory budget, in MiB; matches `settings::MIN_MEMORY_BUDGET_MB`. */
 const MIN_BUDGET_MB = 128;
@@ -458,13 +529,42 @@ registerCategory({
       ],
     },
     {
-      title: "Sidebar",
+      title: "Layout",
       items: [
+        { kind: "custom", id: "layout-preview", label: "Layout preview", render: () => <LayoutPreview /> },
+        {
+          kind: "choice",
+          id: "address-bar",
+          label: "Address bar",
+          note: "With the navigation buttons, above the tabs or above the page",
+          layout: "segmented",
+          options: [
+            { value: "sidebar", label: "Sidebar" },
+            { value: "top", label: "Top" },
+          ],
+          value: () => ui.settings.addressBar,
+          set: (position) => send({ cmd: "set_address_bar", position: position as AddressBar }),
+        },
+        {
+          kind: "choice",
+          id: "sidebar-side",
+          label: "Sidebar position",
+          layout: "segmented",
+          options: [
+            { value: "left", label: "Left" },
+            { value: "right", label: "Right" },
+          ],
+          value: () => ui.settings.sidebarSide,
+          set: (side) => send({ cmd: "set_sidebar_side", side: side as SidebarSide }),
+        },
         {
           kind: "toggle",
           id: "compact",
           label: "Compact sidebar",
-          note: "Icons only; it widens when the address bar or a sheet needs room",
+          note: () =>
+            topBarShown()
+              ? "Icons only; it widens when a sheet needs room"
+              : "Icons only; it widens when the address bar or a sheet needs room",
           value: () => ui.compact,
           set: (compact) => send({ cmd: "set_compact", compact }),
         },
@@ -483,13 +583,23 @@ registerCategory({
     {
       items: [
         {
-          kind: "choice",
+          kind: "custom",
           id: "engine",
           label: "Search engine",
-          layout: "list",
-          options: ENGINES,
-          value: () => ui.settings.search,
-          set: (engine) => send({ cmd: "set_search_engine", engine: engine as SearchEngine }),
+          note: "Add, edit or remove engines and their keywords",
+          render: () => <EngineList />,
+        },
+      ],
+    },
+    {
+      title: "Suggestions",
+      items: [
+        {
+          kind: "custom",
+          id: "remote-suggestions",
+          label: "Suggestions from the search engine",
+          note: suggestionNote,
+          render: () => <SuggestionToggle />,
         },
       ],
     },
@@ -533,9 +643,161 @@ registerCategory({
           kind: "toggle",
           id: "ad-blocking",
           label: "Block ads and trackers",
-          note: "EasyList and EasyPrivacy, at the network level",
+          note: "Requests and page elements that the filter lists below match. The shield in the address bar allows ads on a site until the browser closes",
           value: () => ui.settings.adBlocking,
           set: (enabled) => send({ cmd: "set_ad_blocking", enabled }),
+        },
+      ],
+    },
+    {
+      title: "Filter lists",
+      items: [
+        ...ui.settings.filters.lists.map(
+          (entry): SettingItem => ({
+            kind: "toggle",
+            id: `list-${entry.list}`,
+            label: entry.name,
+            note: () => listNote(entry.list),
+            value: () => listState(entry.list)?.enabled ?? false,
+            set: (enabled) => send({ cmd: "set_filter_list", list: entry.list, enabled }),
+          }),
+        ),
+        { kind: "custom", id: "lists-update", label: "Update filter lists now", render: () => <ListsUpdate /> },
+      ],
+    },
+  ],
+});
+
+/** The container whose delete waits for a second click. */
+const [deleting, setDeleting] = createSignal<number | null>(null);
+
+/** One container: name (double-click to rename), colour, and delete. */
+function ContainerSetting(props: { container: Container }) {
+  const c = () => props.container;
+  const locked = () => !!c().keyring;
+  const tabs = () => ui.tabs.filter((t) => t.session.kind === "container" && t.session.id === c().id).length;
+  let name!: HTMLSpanElement;
+  return (
+    <div class="setting column container-setting" data-color={c().color}>
+      <div class="setting-row">
+        <span class="container-dot" />
+        <span class="setting-text">
+          <span
+            ref={name}
+            class="setting-label"
+            title="Double-click to rename"
+            onDblClick={() => editInline(name, c().name, "Container name", (value) => send({ cmd: "rename_container", id: c().id, name: value }))}
+          >
+            {c().name}
+          </span>
+          <span class="setting-note">
+            {locked()
+              ? "Protected by a passphrase: it stays locked until the key vault is available"
+              : `Own cookies and site data${tabs() ? `, ${tabs()} open tab${tabs() === 1 ? "" : "s"}` : ""}`}
+          </span>
+        </span>
+        <Show when={locked()}>
+          <span class="container-lock" title="Locked">
+            <LockIcon />
+          </span>
+        </Show>
+        <button
+          class="button"
+          classList={{ danger: deleting() === c().id }}
+          title={deleting() === c().id ? "Closes its tabs; its data is removed when the browser next starts" : "Delete container"}
+          onClick={() => {
+            if (deleting() !== c().id) return setDeleting(c().id);
+            setDeleting(null);
+            send({ cmd: "delete_container", id: c().id });
+          }}
+          onBlur={() => deleting() === c().id && setDeleting(null)}
+        >
+          {deleting() === c().id ? "Delete?" : "Delete"}
+        </button>
+      </div>
+      <div class="swatches" role="radiogroup" aria-label="Colour">
+        <For each={COLOR_NAMES}>
+          {(color) => (
+            <button
+              class="swatch color-swatch"
+              classList={{ selected: c().color === color }}
+              data-color={color}
+              role="radio"
+              aria-checked={c().color === color}
+              aria-label={color}
+              onClick={() => send({ cmd: "set_container_color", id: c().id, color })}
+            />
+          )}
+        </For>
+      </div>
+    </div>
+  );
+}
+
+const listState = (list: FilterList) => ui.settings.filters.lists.find((l) => l.list === list);
+
+/** "3 hours ago" for a time in seconds since 1970. */
+function ago(seconds: number): string {
+  const minutes = Math.max(0, Math.round((Date.now() / 1000 - seconds) / 60));
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} days ago`;
+}
+
+function listNote(list: FilterList): string {
+  const state = listState(list);
+  if (!state) return "";
+  const updated = state.updated === null ? null : `updated ${ago(state.updated)}`;
+  if (state.error) return updated ? `Update failed, using the copy ${updated}: ${state.error}` : `Not available: ${state.error}`;
+  if (updated) return `U${updated.slice(1)}`;
+  if (!state.enabled) return "Off";
+  return ui.settings.filters.updating ? "Downloading" : "Not downloaded yet";
+}
+
+function ListsUpdate() {
+  return (
+    <div class="setting">
+      <span class="setting-text">
+        <span class="setting-label">Lists are checked for updates daily</span>
+        <Show
+          when={ui.settings.filters.error}
+          fallback={<span class="setting-note">{ui.settings.filters.updating ? "Updating" : "Downloaded over HTTPS and checked before use"}</span>}
+        >
+          {(error) => <span class="setting-error">{error()}</span>}
+        </Show>
+      </span>
+      <button class="button" disabled={ui.settings.filters.updating} onClick={() => send({ cmd: "update_filter_lists" })}>
+        Update now
+      </button>
+    </div>
+  );
+}
+
+registerCategory({
+  id: "containers",
+  title: "Containers",
+  description:
+    "Each container keeps its own cookies and site data in the profile, so sites see separate identities. Open one from the new tab row's right-click menu, or make it a workspace's default.",
+  icon: BoxIcon,
+  order: 45,
+  sections: () => [
+    {
+      items: [
+        ...ui.containers.map(
+          (c): SettingItem => ({ kind: "custom", id: `container-${c.id}`, label: c.name, render: () => <ContainerSetting container={c} /> }),
+        ),
+        {
+          kind: "custom",
+          id: "new-container",
+          label: "New container",
+          render: () => (
+            <button class="setting container-add" onClick={() => send({ cmd: "new_container" })}>
+              <PlusIcon />
+              <span class="setting-label">New container</span>
+            </button>
+          ),
         },
       ],
     },

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Split divider</title>
+<style>
+  html,
+  body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    cursor: col-resize;
+    user-select: none;
+  }
+
+  /* A grip that grows and brightens on hover and while dragged, with the browser's spring. */
+  .grip {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 4px;
+    height: 28px;
+    margin: -14px 0 0 -2px;
+    border-radius: 2px;
+    background: rgba(128, 128, 128, 0.35);
+    transition:
+      height 210ms cubic-bezier(0.22, 1.18, 0.36, 1),
+      margin 210ms cubic-bezier(0.22, 1.18, 0.36, 1),
+      background-color 160ms ease;
+  }
+
+  body:hover .grip,
+  body.dragging .grip {
+    height: 64px;
+    margin-top: -32px;
+    background: rgba(160, 160, 160, 0.75);
+  }
+</style>
+</head>
+<body>
+<div class="grip"></div>
+<script>
+  // Reports where the divider is dragged to (screen x); the browser turns it into the
+  // pages' ratio (Command::DragSplit). Double-click puts it back in the middle.
+  let dragging = false;
+  const send = (screen_x) =>
+    window.cefQuery({ request: JSON.stringify({ cmd: "drag_split", screen_x }), onSuccess() {}, onFailure() {} });
+  addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    dragging = true;
+    document.body.classList.add("dragging");
+    document.body.setPointerCapture(e.pointerId);
+  });
+  addEventListener("pointermove", (e) => {
+    if (dragging) send(Math.round(e.screenX));
+  });
+  const end = () => {
+    dragging = false;
+    document.body.classList.remove("dragging");
+  };
+  addEventListener("pointerup", end);
+  addEventListener("pointercancel", end);
+  addEventListener("dblclick", () => send(null));
+</script>
+</body>
+</html>

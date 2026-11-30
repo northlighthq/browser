@@ -14,6 +14,10 @@ wrap_app! {
         policy: Policy,
         data_dir: std::path::PathBuf,
         settings: Settings,
+        reserved_containers: Vec<u32>,
+        // Print events to stderr (`--log-events`, throwaway profiles only).
+        log_events: bool,
+        throwaway: bool,
     }
 
     impl App {
@@ -42,6 +46,9 @@ wrap_app! {
                 self.policy,
                 self.data_dir.clone(),
                 self.settings.clone(),
+                self.reserved_containers.clone(),
+                self.log_events,
+                self.throwaway,
             ))
         }
 
@@ -57,12 +64,24 @@ wrap_browser_process_handler! {
         policy: Policy,
         data_dir: std::path::PathBuf,
         settings: Settings,
+        reserved_containers: Vec<u32>,
+        // Print events to stderr (`--log-events`, throwaway profiles only).
+        log_events: bool,
+        throwaway: bool,
     }
 
     impl BrowserProcessHandler {
         fn on_context_initialized(&self) {
             crate::heap::spawn_trimmer();
-            shell::open(&self.start_url, self.policy, &self.data_dir, self.settings.clone());
+            shell::open(
+                &self.start_url,
+                self.policy,
+                &self.data_dir,
+                self.settings.clone(),
+                &self.reserved_containers,
+                self.log_events,
+                self.throwaway,
+            );
         }
 
         fn on_before_child_process_launch(&self, command_line: Option<&mut CommandLine>) {

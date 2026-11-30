@@ -1,0 +1,23 @@
+[package]
+name = "vault"
+version = "0.0.1"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+argon2.workspace = true
+chacha20poly1305.workspace = true
+zeroize.workspace = true
+getrandom.workspace = true
+unicode-normalization.workspace = true
+
+# tpm2-tss is used only on Linux; elsewhere the TPM method reports itself unsupported and
+# the build does not look for the C library.
+[target.'cfg(target_os = "linux")'.dependencies]
+tss-esapi = { workspace = true, optional = true }
+
+[features]
+# The TPM unlock method's backend. It links tpm2-tss (libtss2-esys and the libraries it
+# needs) at build time; without it the method compiles and reports itself unavailable.
+default = ["tpm"]
+tpm = ["dep:tss-esapi"]
