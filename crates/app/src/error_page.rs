@@ -103,7 +103,7 @@ fn tile(url: &str, label: &str, title: &str, favicon: Option<&str>) -> String {
 }
 
 /// Page shown in a new tab: the browser's mark, a search box that submits to the search
-/// engine (`engine` names it), the pinned tabs and the sites visited recently (`recent`,
+/// engine (`engine` names it), the bookmarks, the pinned tabs and the sites visited recently (`recent`,
 /// named by their host; only web addresses are linked), over `photo` (a JPEG `data:` URL; without one the page keeps
 /// its plain colour). It runs no script; the form is plain HTML, so it exists only when
 /// the engine's template can be expressed as a form (`Template::form`). Otherwise the
@@ -111,6 +111,7 @@ fn tile(url: &str, label: &str, title: &str, favicon: Option<&str>) -> String {
 pub fn new_tab(
     template: Template<'_>,
     engine: &str,
+    bookmarks: &[Pinned<'_>],
     pinned: &[Pinned<'_>],
     recent: &[Pinned<'_>],
     photo: Option<&str>,
@@ -154,6 +155,20 @@ pub fn new_tab(
             tile(p.url, label, label, p.favicon)
         })
         .collect();
+    let marks: String = bookmarks
+        .iter()
+        .filter(|b| is_web(b.url))
+        .map(|b| {
+            let host = history::host_of(b.url);
+            let label = if b.title.is_empty() { host } else { b.title };
+            tile(b.url, label, label, b.favicon)
+        })
+        .collect();
+    let marks = if marks.is_empty() {
+        String::new()
+    } else {
+        format!("<h2>Bookmarks</h2><nav class=\"tiles\" aria-label=\"Bookmarks\">{marks}</nav>")
+    };
     let pins = if pins.is_empty() {
         String::new()
     } else {
@@ -220,7 +235,7 @@ pub fn new_tab(
          .empty{{margin:0;color:rgba(255,255,255,.85);text-align:center;text-shadow:0 1px 6px rgba(0,0,0,.5)}}\
          .credit{{position:fixed;right:14px;bottom:10px;margin:0;color:rgba(255,255,255,.6);font-size:11px}}\
          </style></head><body>{backdrop}\
-         <main><div class=\"brand\">{LOGO}<span>Browser</span></div>{search}{pins}{recent}</main>{credit}</body></html>"
+         <main><div class=\"brand\">{LOGO}<span>Browser</span></div>{search}{marks}{pins}{recent}</main>{credit}</body></html>"
     )
 }
 
@@ -363,6 +378,7 @@ mod tests {
             template("https://duckduckgo.com/?q=%s"),
             "DuckDuckGo",
             &[],
+            &[],
             &refs,
             None,
             false,
@@ -402,6 +418,7 @@ mod tests {
         let html = new_tab(
             template("https://duckduckgo.com/?q=%s"),
             "DuckDuckGo",
+            &[],
             &pinned,
             &[],
             None,
@@ -422,6 +439,7 @@ mod tests {
             new_tab(
                 template("https://duckduckgo.com/?q=%s"),
                 "DuckDuckGo",
+                &[],
                 &[],
                 &[],
                 photo,
@@ -445,10 +463,49 @@ mod tests {
     }
 
     #[test]
+    fn new_tab_lists_bookmarks_before_the_pinned_tabs() {
+        let marks = [Pinned {
+            title: "Docs",
+            url: "https://docs.test/",
+            favicon: None,
+        }];
+        let pins = [Pinned {
+            title: "Mail",
+            url: "https://mail.test/",
+            favicon: None,
+        }];
+        let html = new_tab(
+            template("https://duckduckgo.com/?q=%s"),
+            "DuckDuckGo",
+            &marks,
+            &pins,
+            &[],
+            None,
+            false,
+        );
+        let (b, p) = (
+            html.find("aria-label=\"Bookmarks\"").unwrap(),
+            html.find("aria-label=\"Pinned tabs\"").unwrap(),
+        );
+        assert!(b < p);
+        let none = new_tab(
+            template("https://duckduckgo.com/?q=%s"),
+            "DuckDuckGo",
+            &[],
+            &[],
+            &[],
+            None,
+            false,
+        );
+        assert!(!none.contains("aria-label=\"Bookmarks\""));
+    }
+
+    #[test]
     fn new_tab_without_pinned_tabs_has_no_pinned_row() {
         let html = new_tab(
             template("https://duckduckgo.com/?q=%s"),
             "DuckDuckGo",
+            &[],
             &[],
             &[],
             None,
@@ -464,6 +521,7 @@ mod tests {
             "DuckDuckGo",
             &[],
             &[],
+            &[],
             None,
             false,
         );
@@ -476,6 +534,7 @@ mod tests {
         let html = new_tab(
             template("https://duckduckgo.com/?q=%s"),
             "DuckDuckGo",
+            &[],
             &[],
             &[],
             None,
@@ -496,6 +555,7 @@ mod tests {
             "DuckDuckGo",
             &[],
             &[],
+            &[],
             None,
             false,
         );
@@ -510,6 +570,7 @@ mod tests {
         let html = new_tab(
             template("https://wiki.example/wiki/%s"),
             "DuckDuckGo",
+            &[],
             &[],
             &[],
             None,
@@ -533,6 +594,7 @@ mod tests {
                 new_tab(
                     template("https://duckduckgo.com/?q=%s"),
                     "DuckDuckGo",
+                    &[],
                     &[],
                     &[],
                     None,

@@ -88,6 +88,10 @@ pub enum Command {
     PreviousTab,
     /// Creates a workspace with one new tab and shows it.
     NewWorkspace,
+    /// Bookmarks the page of tab `id`, or removes its bookmark (see `bookmarks`).
+    ToggleBookmark {
+        id: TabId,
+    },
     /// Adds a workspace named and coloured after `container`, whose new tabs open in
     /// it, and switches to it.
     NewContainerWorkspace {
@@ -483,6 +487,9 @@ pub fn announced(command: &Command) -> Announced {
         }
         Command::MoveTab { .. } => Emits(&[K::TabMoved]),
         Command::SetPinned { .. } => Emits(&[K::TabPinned]),
+        Command::ToggleBookmark { .. } => {
+            Silent("bookmarks are not in the event catalog: an event would carry the address")
+        }
         Command::NewWorkspace | Command::NewContainerWorkspace { .. } => {
             Emits(&[K::WorkspaceCreated, K::WorkspaceSwitched])
         }
@@ -905,6 +912,7 @@ mod tests {
             Command::PreviousTab,
             Command::NewWorkspace,
             Command::NewContainerWorkspace { container: 1 },
+            Command::ToggleBookmark { id: 1 },
             Command::SwitchWorkspace { id: 1, focus: true },
             Command::SwitchWorkspaceAt { index: 0 },
             Command::RenameWorkspace {

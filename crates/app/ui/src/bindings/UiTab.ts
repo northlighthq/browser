@@ -13,4 +13,8 @@ waiting: boolean,
 /**
  * Its DevTools are open (shown in the dock while the tab is active).
  */
-devtools: boolean, workspace: number, group: number | null, session: Session, };
+devtools: boolean, workspace: number, group: number | null, session: Session, 
+/**
+ * Its page is bookmarked.
+ */
+bookmarked: boolean, };

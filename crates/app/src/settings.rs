@@ -5,6 +5,7 @@
 //! disk until it can be kept in an encrypted store, since readable browsing data on
 //! disk is what infostealers collect.
 
+use crate::bookmarks::{self, Bookmark};
 use crate::dock::{self, DockSide};
 use crate::keymap::{Gestures, Keymap};
 use crate::search::{self, CustomEngine, CustomRef, EngineId};
@@ -32,6 +33,9 @@ pub struct Settings {
     pub search: EngineId,
     /// Search engines added by the user, validated when loaded (`sanitized`).
     pub custom_engines: Vec<CustomEngine>,
+    /// Pages the user bookmarked, newest first, validated when loaded
+    /// (`bookmarks::sanitized`; ADR 0015).
+    pub bookmarks: Vec<Bookmark>,
     /// Ask the search engine for suggestions while typing (see `suggest`). Off unless
     /// the user turns it on: it sends what is typed before Enter is pressed.
     pub remote_suggestions: bool,
@@ -106,6 +110,7 @@ impl Default for Settings {
             compact: false,
             search: EngineId::default(),
             custom_engines: Vec::new(),
+            bookmarks: Vec::new(),
             remote_suggestions: false,
             ad_blocking: true,
             filter_lists: FilterList::DEFAULT.to_vec(),
@@ -134,6 +139,9 @@ impl Settings {
     /// profile, which other programs can write.
     pub fn sanitized(mut self) -> (Self, Vec<String>) {
         let mut warnings = std::mem::take(&mut self.rejected);
+        let (kept, bookmark_warnings) = bookmarks::sanitized(std::mem::take(&mut self.bookmarks));
+        self.bookmarks = kept;
+        warnings.extend(bookmark_warnings);
         if let Some(dir) = &self.download_dir
             && !dir.is_absolute()
         {
@@ -529,6 +537,10 @@ mod tests {
         let saved = Settings {
             light: true,
             compact: true,
+            bookmarks: vec![Bookmark {
+                url: "https://docs.test/".to_string(),
+                title: "Docs".to_string(),
+            }],
             workspaces: vec![SavedWorkspace {
                 name: "Reading".to_string(),
                 icon: crate::spaces::Icon::Book,

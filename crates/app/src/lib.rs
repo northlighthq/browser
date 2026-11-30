@@ -5,6 +5,7 @@
 
 mod actions;
 mod app;
+mod bookmarks;
 mod bus;
 mod certificate;
 mod commands;

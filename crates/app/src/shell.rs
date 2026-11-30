@@ -11,6 +11,7 @@
 //! post a [`Command`] to run as a separate UI-thread task.
 
 use crate::actions;
+use crate::bookmarks;
 use crate::bus::{self, Bus, Subscription};
 use crate::certificate;
 use crate::commands::{self, Command};
@@ -261,6 +262,8 @@ struct Shell {
     /// Settings the UI shows and changes (see `settings::Settings`).
     search: EngineId,
     custom_engines: Vec<CustomEngine>,
+    /// The user's bookmarks, newest first (see `bookmarks`).
+    bookmarks: Vec<bookmarks::Bookmark>,
     remote_suggestions: bool,
     follow_system: bool,
     ad_blocking: bool,
@@ -732,6 +735,8 @@ struct UiTab<'a> {
     workspace: WorkspaceId,
     group: Option<GroupId>,
     session: Session,
+    /// Its page is bookmarked.
+    bookmarked: bool,
 }
 
 fn with_shell<R>(f: impl FnOnce(&mut Shell) -> R) -> R {
@@ -888,6 +893,7 @@ pub fn open(
         s.dock.share_bottom = prefs.dock_height;
         s.search = prefs.search;
         s.custom_engines = prefs.custom_engines.clone();
+        s.bookmarks = prefs.bookmarks.clone();
         s.remote_suggestions = prefs.remote_suggestions;
         s.follow_system = prefs.follow_system;
         s.ad_blocking = prefs.ad_blocking;
@@ -5303,7 +5309,7 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
                 .map_err(|e| format!("cannot show the new tab page: the search URL {e}"))?;
             // Only the profile's own session lists recent sites: a private tab or a
             // container must not show what was browsed elsewhere.
-            let (pinned, sites) = if session == Session::Default {
+            let (marks, pinned, sites) = if session == Session::Default {
                 let pinned: Vec<error_page::Pinned> = s
                     .tabs
                     .ids()
@@ -5339,13 +5345,24 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
                         favicon: favicon_of(&v.url),
                     })
                     .collect();
-                (pinned, recent)
+                let marks = s
+                    .bookmarks
+                    .iter()
+                    .take(NEW_TAB_SITES)
+                    .map(|b| error_page::Pinned {
+                        title: &b.title,
+                        url: &b.url,
+                        favicon: favicon_of(&b.url),
+                    })
+                    .collect();
+                (marks, pinned, recent)
             } else {
-                (Vec::new(), Vec::new())
+                (Vec::new(), Vec::new(), Vec::new())
             };
             Ok::<_, String>(error_page::new_tab(
                 template,
                 engine.name,
+                &marks,
                 &pinned,
                 &sites,
                 new_tab_photo(),
@@ -6436,6 +6453,21 @@ fn run(command: Command) {
                     new_tab(NEW_TAB_URL, Open::Normal, None).map(|()| focus_address_bar())
                 }
                 Err(e) => Err(format!("cannot add a workspace: {e}")),
+            }
+        }
+        Command::ToggleBookmark { id } => {
+            let toggled = with_shell(|s| {
+                let entry = s.entries.get(&id).ok_or_else(|| format!("no tab {id}"))?;
+                let (url, title) = (entry.url.clone(), entry.title.clone());
+                bookmarks::toggle(&mut s.bookmarks, &url, &title)
+            });
+            match toggled {
+                Ok(_) => {
+                    save_settings();
+                    push_state();
+                    Ok(())
+                }
+                Err(e) => Err(format!("cannot bookmark tab {id}: {e}")),
             }
         }
         Command::NewContainerWorkspace { container } => {
@@ -7594,6 +7626,7 @@ fn push_state() {
                         workspace: e.workspace,
                         group: e.group,
                         session: e.session,
+                        bookmarked: bookmarks::contains(&s.bookmarks, &e.url),
                     })
                 })
                 .collect(),
@@ -9650,6 +9683,7 @@ fn save_settings() {
                 compact: s.compact,
                 search: s.search,
                 custom_engines: s.custom_engines.clone(),
+                bookmarks: s.bookmarks.clone(),
                 remote_suggestions: s.remote_suggestions,
                 ad_blocking: s.ad_blocking,
                 filter_lists: s.filter_lists.clone(),
