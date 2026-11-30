@@ -755,9 +755,15 @@ impl Keys {
                 }
                 if !keyring.memory_protected() {
                     out(Event::Warning(
-                        "the keyring's key could not be locked in memory: it may be written to \
-                         swap or a core dump (raise the memory-lock limit, RLIMIT_MEMLOCK)"
-                            .into(),
+                        if cfg!(windows) {
+                            "the keyring's key could not be locked in memory: it may be written \
+                             to the page file (more keys are locked than the process's minimum \
+                             working set allows)"
+                        } else {
+                            "the keyring's key could not be locked in memory: it may be written \
+                             to swap or a core dump (raise the memory-lock limit, RLIMIT_MEMLOCK)"
+                        }
+                        .into(),
                     ));
                 }
                 self.unlocked.insert(id, keyring);
