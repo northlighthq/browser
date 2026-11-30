@@ -773,6 +773,109 @@ try {
     if (new Set(seen).size !== 1 || seen[0] === "") throw new Error(`rows moved between events: ${JSON.stringify(seen)}`);
   });
 
+  // A native drag held step by step, to look at the list between events.
+  const heldDrag = async (from) => {
+    await ui.send("Input.setInterceptDrags", { enabled: true });
+    const intercepted = ui.once("Input.dragIntercepted");
+    await mouse("mousePressed", from.x, from.y);
+    for (let i = 1; i <= 4; i++) await mouse("mouseMoved", from.x, from.y + i * 3);
+    const { data } = await Promise.race([intercepted, sleep(3000).then(() => { throw new Error("no drag started"); })]);
+    const event = (type, p) => ui.send("Input.dispatchDragEvent", { type, x: p.x, y: p.y, data });
+    await event("dragEnter", from);
+    const end = async (type, p) => {
+      await event(type, p);
+      await mouse("mouseReleased", p.x, p.y);
+      await ui.send("Input.setInterceptDrags", { enabled: false });
+    };
+    return { over: (p) => event("dragOver", p), drop: (p) => end("drop", p), cancel: (p) => end("dragCancel", p) };
+  };
+  // The highlight shape and the active row: where each is seen, and whether the shape shows.
+  const highlightAndActive = () => ui.eval(`(() => {
+    const h = document.querySelector(".list > .highlight"), row = document.querySelector('.tab[data-id="' + state.active + '"]');
+    if (!h || !row) return null;
+    const a = h.getBoundingClientRect(), b = row.getBoundingClientRect();
+    return { opacity: getComputedStyle(h).opacity, dy: a.top - b.top, dh: a.height - b.height,
+      rowFill: getComputedStyle(row).backgroundColor, rowShifted: row.classList.contains("shift-down") }; })()`);
+  const highlightSettles = () => waitFor("the highlight on the active row", async () => {
+    const h = await highlightAndActive();
+    return h && h.opacity === "1" && Math.abs(h.dy) < 1 && Math.abs(h.dh) < 1;
+  }, 3000);
+
+  await check("the selection highlight goes with a dragged tab and settles into its new slot", async () => {
+    // The active tab's drag image carries the highlight, opaque.
+    const [image, fill] = await ui.eval(`(() => { const e = document.createElement("div"); e.className = "row tab active drag-image";
+      document.body.append(e); const s = getComputedStyle(e); const r = [s.backgroundImage, s.backgroundColor]; e.remove(); return r; })()`);
+    if (!image.includes("gradient") || !fill.startsWith("rgb(")) throw new Error(`the drag image is not opaque: ${image} over ${fill}`);
+    const start = await uiState();
+    const order = start.tabs.map((t) => t.id);
+    const rows = await tabRows();
+    if (rows.length < 3) throw new Error("needs three tabs");
+    const [first, second, last] = [rows[0], rows[1], rows.at(-1)];
+    // Record where each glide starts (the row's final top plus its first offset).
+    await ui.eval(`window.glides = []; window.realAnimate = Element.prototype.animate;
+      Element.prototype.animate = function (keys, options) {
+        const dy = Number(/translate\\([^,]+,\\s*(-?[\\d.]+)px/.exec(keys?.[0]?.transform ?? "")?.[1] ?? NaN);
+        glides.push({ id: Number(this.dataset.id), start: this.getBoundingClientRect().top + dy });
+        return realAnimate.call(this, keys, options); }; true`);
+    try {
+      // The press makes the first tab active; dragging it lifts its row, and the
+      // highlight goes with it instead of staying at its slot.
+      const held = await heldDrag(first);
+      await waitFor("first tab active", async () => (await uiState()).active === first.id);
+      await held.over(first);
+      await sleep(250);
+      // The lower half of the last row where the layout puts it once the dragged row has
+      // folded: the end of the list.
+      const point = await ui.eval(`(() => { const e = document.querySelector('.tab[data-id="${last.id}"]');
+        const r = e.getBoundingClientRect(); const dy = new DOMMatrix(getComputedStyle(e).transform).m42;
+        return { x: r.x + r.width / 2, y: r.y - dy + r.height * 0.75 }; })()`);
+      await held.over(point);
+      await sleep(150);
+      await held.over(point);
+      const during = await ui.eval(`({ shape: getComputedStyle(document.querySelector(".list > .highlight")).opacity,
+        lifted: document.querySelector('.tab[data-id="${first.id}"]').classList.contains("drag-source") })`);
+      await held.drop(point);
+      if (during.shape !== "0" || !during.lifted) throw new Error(`while dragged: ${JSON.stringify(during)}`);
+      await waitFor("moved to the end", async () => (await uiState()).tabs.filter((t) => !t.pinned).at(-1)?.id === first.id);
+      // It glides into place from where it was dropped, not from its old slot.
+      const glide = await waitFor("the dropped row's glide", () => ui.eval(`glides.find((g) => g.id === ${first.id} && Number.isFinite(g.start))`), 2000);
+      if (Math.abs(glide.start + first.h / 2 - point.y) > first.h) throw new Error(`glided from ${glide.start}, dropped at ${point.y}`);
+      await highlightSettles();
+    } finally {
+      await ui.eval(`Element.prototype.animate = realAnimate; true`);
+    }
+    await command({ cmd: "move_tab", id: first.id, before: second.id, workspace: null, group: null });
+    await waitFor("order restored", async () => (await uiState()).tabs.map((t) => t.id).join(",") === order.join(","));
+    await command({ cmd: "activate", id: start.active, focus: true });
+    await waitFor("previous tab active", async () => (await uiState()).active === start.active);
+  });
+
+  await check("the active row keeps the highlight while it makes room for a dragged group", async () => {
+    const { g, ids } = await groupOfLastTwo(4);
+    const t0 = ids.at(-4);
+    await command({ cmd: "activate", id: t0, focus: true });
+    await waitFor("tab active", async () => (await uiState()).active === t0);
+    await highlightSettles();
+    const from = await rectOf(`.group-header[data-group="${g}"]`);
+    const row = await rectOf(`.tab[data-id="${t0}"]`);
+    const held = await heldDrag(from);
+    // The group's rows fold below the active tab, which keeps its place.
+    const point = { x: row.x, y: row.y - row.h * 0.25 };
+    for (let i = 0; i < 3; i++) { await held.over(point); await sleep(80); }
+    const during = await highlightAndActive();
+    await held.drop(point);
+    if (!during?.rowShifted) throw new Error(`the active row did not make room: ${JSON.stringify(during)}`);
+    if (during.opacity !== "0" || /rgba\(0, 0, 0, 0\)|transparent/.test(during.rowFill)) throw new Error(`the highlight stayed at the slot: ${JSON.stringify(during)}`);
+    await waitFor("group before the active tab", async () => {
+      const x = await uiState();
+      const shown = shownIn(x, x.activeWorkspace).map((t) => t.group === g ? "g" : t.id);
+      return shown.indexOf("g") === shown.indexOf(t0) - 2;
+    });
+    await highlightSettles();
+    await command({ cmd: "ungroup", id: g });
+    await waitFor("ungrouped", async () => !(await uiState()).groups.some((gr) => gr.id === g));
+  });
+
   let reading;
   await check("workspaces can be created, restyled, renamed and reordered, and are kept on disk", async () => {
     const before = await uiState();

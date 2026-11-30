@@ -163,6 +163,12 @@ All notable changes to this project are documented in this file. The format is b
 - Dragging a tab to reorder it was cancelled as soon as it started: pressing the tab
   moved the keyboard focus to the page, which released the press. The tab is now
   shown on press and the page gets the focus on release.
+- The selection highlight stayed behind at a dragged tab's old place while the other
+  rows made room, and the dragged image of the active tab was see-through. The
+  highlight now goes with the tab: the dragged image carries it, opaque, a row making
+  room keeps it, and on drop it glides with the tab from where it was let go into its
+  new place. Dropped rows no longer flash back to their old places for the moment the
+  move takes; this holds for several selected tabs and for groups too.
 
 ### Security
 

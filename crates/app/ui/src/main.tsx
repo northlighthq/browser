@@ -29,7 +29,7 @@ import { SettingsView } from "./settings";
 import { SpacesList, Switcher, COLOR_NAMES } from "./spaces";
 import { closeTab, setTabMenu, setUi, tabMenu, ui } from "./store";
 import "./styles.css";
-import { captureRows, groupMenu, NewTabRow, PinnedGrid, setGroupMenu, shownTabs, TabRows } from "./tablist";
+import { captureRows, groupMenu, NewTabRow, PinnedGrid, rowsMoving, setGroupMenu, shownTabs, TabRows } from "./tablist";
 import { ClockWidget, MediaWidget, SessionWidget } from "./widgets";
 
 declare global {
@@ -520,9 +520,12 @@ function Sidebar() {
   // One highlight for the active tab that slides between rows instead of each row
   // painting its own background. It is positioned through CSSOM properties, which the
   // page's Content-Security-Policy allows (inline style attributes are not).
+  // While rows move under a drag, it belongs to the active tab, not to a slot: the active
+  // row paints it and it is hidden (styles.css); the landing puts it back (tablist.tsx).
   let list!: HTMLDivElement;
   let highlight!: HTMLSpanElement;
   const placeHighlight = () => {
+    if (rowsMoving()) return;
     const row = list.querySelector<HTMLElement>(`.tab[data-id="${ui.active}"]`);
     highlight.classList.toggle("visible", !!row);
     if (!row) return;
@@ -536,6 +539,7 @@ function Sidebar() {
     void findOpen();
     void shownTabs().map((t) => `${t.id}:${t.pinned}:${t.group}`).join();
     void ui.groups.map((g) => `${g.id}:${g.collapsed}`).join();
+    void rowsMoving();
     queueMicrotask(placeHighlight);
   });
   const resize = new ResizeObserver(placeHighlight);
@@ -611,7 +615,7 @@ function Sidebar() {
         <FindBar />
       </Show>
       <PinnedGrid />
-      <div class="list" ref={list} data-autoscroll>
+      <div class="list" classList={{ moving: rowsMoving() }} ref={list} data-autoscroll>
         <span ref={highlight} class="highlight" aria-hidden="true" />
         <NewTabRow />
         <TabRows />

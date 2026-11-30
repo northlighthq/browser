@@ -12,7 +12,7 @@ import { send } from "./bridge";
 import { BookIcon, BriefcaseIcon, CloseIcon, CodeIcon, HeartIcon, HomeIcon, PlusIcon, StarIcon } from "./icons";
 import { drag, draggable, type Payload, target } from "./interact";
 import { ui } from "./store";
-import { editInline, moveGroup, moveTabs, peekWorkspace, viewedWorkspace } from "./tablist";
+import { editInline, land, moveGroup, moveTabs, peekWorkspace, viewedWorkspace } from "./tablist";
 
 /** How long a dragged tab rests on a workspace before it is shown, in ms. */
 const SWITCH_DWELL_MS = 600;
@@ -45,9 +45,9 @@ function workspaceTarget(el: HTMLElement, w: () => Workspace, horizontal: boolea
     },
     drop: (p, x, y) => {
       if (p.kind === "tab") {
-        moveTabs(p.ids, { before: null, group: null }, w().id);
+        land(p, null, moveTabs(p.ids, { before: null, group: null }, w().id));
       } else if (p.kind === "group") {
-        moveGroup(p.id, null, w().id);
+        land(p, null, moveGroup(p.id, null, w().id));
       } else if (p.kind === "workspace") {
         const r = el.getBoundingClientRect();
         const after = horizontal ? x > r.left + r.width / 2 : y > r.top + r.height / 2;

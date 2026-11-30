@@ -35,6 +35,8 @@ export interface Drag {
   payload: Payload;
   /** The element of the target under the pointer, if it accepts the payload. */
   over: HTMLElement | null;
+  /** Where the pointer holds the drag image, from its top left corner. */
+  grab: { x: number; y: number };
 }
 
 /** Media type of the browser's own tab drags, for drops between its windows. */
@@ -122,7 +124,7 @@ function onDragOver(e: DragEvent) {
     const id = addOnShift(e.target as Element);
     if (id !== null && !d.payload.ids.includes(id)) {
       const payload: Payload = { kind: "tab", ids: [...d.payload.ids, id] };
-      setCurrent({ payload, over: d.over });
+      setCurrent({ ...d, payload });
       const row = document.querySelector<HTMLElement>(`[data-id="${id}"]`);
       if (row) {
         row.classList.add("drag-source");
@@ -139,7 +141,7 @@ function onDragOver(e: DragEvent) {
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
     found[1].over?.(payload, e.clientX, e.clientY, found[0]);
   }
-  if (current()?.over !== (over?.[0] ?? null)) setCurrent({ payload, over: over?.[0] ?? null });
+  if (current()?.over !== (over?.[0] ?? null)) setCurrent({ ...d, payload, over: over?.[0] ?? null });
 }
 document.addEventListener("dragenter", onDragOver);
 document.addEventListener("dragover", onDragOver);
@@ -183,11 +185,12 @@ export function draggable(el: HTMLElement, source: DragSource) {
     dt.effectAllowed = "copyMove";
     // The drag image is a copy of the grabbed element itself, held where it was grabbed,
     // so what moves under the pointer is the tab (or workspace), not a label. Several
-    // tabs show as a stack with a count.
+    // tabs show as a stack with a count. The active tab keeps its `active` class, so its
+    // image carries the selection highlight (styles.css); the Shift selection is not shown.
     const rect = el.getBoundingClientRect();
     const image = el.cloneNode(true) as HTMLElement;
     image.classList.add("drag-image");
-    image.classList.remove("drag-source", "shift-up", "shift-down", "drag-over");
+    image.classList.remove("drag-source", "shift-up", "shift-down", "drag-over", "selected");
     image.style.setProperty("--w", `${rect.width}px`);
     image.style.setProperty("--h", `${rect.height}px`);
     const extra = source.extra?.(payload) ?? 0;
@@ -207,6 +210,6 @@ export function draggable(el: HTMLElement, source: DragSource) {
     document.body.classList.add("dragging");
     // What is dragged, for styles that differ by kind (`body[data-drag="tab"]`).
     document.body.dataset.drag = payload.kind;
-    setCurrent({ payload, over: null });
+    setCurrent({ payload, over: null, grab: { x: e.clientX - rect.left, y: e.clientY - rect.top } });
   });
 }
