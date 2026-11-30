@@ -96,8 +96,10 @@ structured, accessibility-tree-like view of the page:
   (`Accessibility.getFullAXTree`, which returns `backendDOMNodeId` per node) and, for
   bounds, visibility and text, `DOMSnapshot.captureSnapshot`. Ignored nodes are pruned
   and generic containers with one child collapsed, so the tree stays small.
-- Limits: 5,000 nodes by default, at most 20,000; 512 KiB of text in total; `truncated`
-  says when a limit cut it (breadth-first, viewport first).
+- Limits: 5,000 nodes by default, at most 20,000; 512 KiB of text in total; at most
+  8 MiB serialized; `truncated` says when a limit cut it (breadth-first, viewport first).
+  The snapshot is delivered as a JSON attachment of the reply, since it can exceed a
+  protocol message ([ipc](ipc.md), section 2).
 - Parsing CDP's answers and building the snapshot happens on a worker thread, never on
   the UI thread.
 - The same snapshot, without refs that can be acted on, is what `page_snapshot` returns
@@ -137,7 +139,7 @@ with an invisible overlay.
 | `automation_scroll { ref?, dx, dy }` | Mouse wheel at the element or the viewport centre | |
 | `automation_select { ref, values }` | Selects options of a `select` by value or label, through clicks and keys | |
 | `automation_check { ref, checked }`, `automation_hover { ref }`, `automation_focus { ref }` | As named | |
-| `automation_screenshot { area, format, max_width }` | `viewport`, an element's box, or `full_page` (at most 10,000 CSS pixels high), PNG or JPEG, scaled to at most 1,600 pixels wide (`Page.captureScreenshot`) | 1 per second; arrives as an attachment |
+| `automation_screenshot { area, format, max_width }` | `viewport`, an element's box, or `full_page` (at most 10,000 CSS pixels high), PNG or JPEG, scaled to at most 1,600 pixels wide (`Page.captureScreenshot`) | 1 per second; arrives as an attachment; re-encoded at lower JPEG quality, then a smaller width, until it fits in 8 MiB, otherwise 413 |
 | `automation_downloads { }` | Downloads started from agent tabs: names, sizes, states | Never paths or contents |
 | `automation_dialog_answer { accept, text? }` | Answers a page dialog in an agent tab | Section 7 |
 | `automation_ask { question, choices }` | Asks the user in a modal framed "<plugin> asks" | One at a time; the session waits |

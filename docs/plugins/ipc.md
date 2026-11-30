@@ -39,9 +39,14 @@ frame
   an unknown kind, non-zero flags or reserved bytes, or an attachment that no message
   announced is a protocol violation.
 - An attachment carries bytes that do not belong in JSON (a module, a screenshot, a
-  re-encoded image). The message before it announces it with
+  re-encoded image, a request or response body). The message before it announces it with
   `"attachment": { "len": <bytes>, "sha256": "<hex>" }`; the next frame must be that
-  attachment, with that length and digest.
+  attachment, with that length and digest. A message has at most one attachment.
+- Every limit elsewhere in these documents fits these frames: a JSON message never
+  needs more than 256 KiB (component trees are capped at 192 KiB serialized,
+  [components](components.md), section 1), and bodies, modules and images travel as
+  attachments of at most 8 MiB (request bodies 1 MiB, responses 4 MiB, screenshots
+  re-encoded until they fit, [automation](automation.md), section 6).
 - Messages are UTF-8 JSON objects, decoded with `serde_json` into tagged enums with
   `deny_unknown_fields`. Structs refuse duplicate fields (serde's derive does); the
   protocol uses no JSON maps with free keys, so "last duplicate wins" never applies.
@@ -102,7 +107,9 @@ A delivery is one invocation of the guest's `handle` export.
 | `modal_closed` | `modal`, `reason` (`action`, `dismissed`, `replaced`) | A modal the plugin opened closed |
 | `net_chunk` | `call`, `seq`, `data` (at most 64 KiB), `done` | A streamed `net_fetch` |
 | `omnibox_input` | `input`, `text` | Keyword-mode address bar input ([widgets](widgets.md), section 3.4) |
-| `automation` | `session`, `event` (`stopped_by_user`, `tab_closed`, `download_finished`, `file_chooser`, ...) | An agent session's notifications ([automation](automation.md)) |
+| `automation` | `session`, `event` (`session_stopped` with who stopped it, `tab_parked`, `tab_resumed`, `takeover`, `tab_closed`, `download_finished`, `file_chooser`, `dialog`) | An agent session's notifications ([automation](automation.md)) |
+| `widget` | `widget`, `instance_key`, `event` (`placed`, `removed`, `resized` with the size, `shown`, `hidden`) | A placed copy of its widget changed |
+| `config_changed`, `grants_changed` | the new values or grant names | The user changed its configuration or grants |
 
 ### 4.4 Errors
 
@@ -111,11 +118,12 @@ the numeric meanings of the earlier design so logs read the same:
 
 | Code | Name | Meaning |
 |---|---|---|
-| 400 | `invalid` | The request parsed but an argument is out of range or malformed |
+| 400 | `invalid` | The request does not parse, or an argument is out of range or malformed |
 | 403 | `denied` | No grant, a grant revoked, a site outside scope, or the user said no |
 | 404 | `not_found` | The tab, element ref, handle or key does not exist (any more) |
 | 408 | `timeout` | The operation did not finish in its time limit |
 | 409 | `conflict` | State changed under the request (navigation, element detached) |
+| 413 | `too_large` | The message or its attachment is over its limit |
 | 423 | `locked` | Needs a vault keyring the user has not unlocked |
 | 429 | `rate_limited` | Over a rate limit |
 | 499 | `canceled` | The user stopped it (stop button, dismissed card) |
@@ -130,13 +138,14 @@ grant for) and never contains secrets.
 ```json
 {"t":"request","instance":7,"call":12,
  "request":{"req":"net_fetch","url":"https://api.example.org/v1/weather?city=Oslo",
-            "method":"GET","headers":[["accept","application/json"]],"body":null}}
+            "method":"GET","headers":[["accept","application/json"]]}}
 
 {"t":"deliver","instance":7,
  "delivery":{"d":"reply","call":12,
              "result":{"ok":{"res":"net_response","status":200,
-                             "headers":[["content-type","application/json"]],
-                             "body_text":"{\"temp\":3.5}"}}}}
+                             "headers":[["content-type","application/json"]]}}},
+ "attachment":{"len":13,"sha256":"<64 hex>"}}
+<attachment frame: the 13 bytes of the body>
 ```
 
 ## 6. Validation in the browser

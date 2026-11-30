@@ -58,10 +58,11 @@ The seccomp allowlist is what the runtime and the Rust standard library need for
 already-started process: `read`, `write`, `recvmsg`, `sendmsg` (only fd 3 and the stderr
 pipe), `mmap`, `munmap`, `mremap`, `madvise`, `brk`, `mprotect` (all three without
 `PROT_EXEC`), `futex`, `clock_gettime`, `clock_nanosleep`, `getrandom`, `sched_yield`,
-`rt_sigreturn`, `rt_sigprocmask`, `sigaltstack`, `exit`, `exit_group`, `clone3`/`clone`
-with thread flags only (the worker threads are created before the filter is installed,
-so even this can be dropped if the start order allows; UNVERIFIED), `set_robust_list`,
-`rseq`. No `socket`, `connect`, `open`, `openat`, `execve`, `ptrace`, `process_vm_*`,
+`rt_sigreturn`, `rt_sigprocmask`, `sigaltstack`, `exit`, `exit_group`, `clone` with
+thread flags only, `set_robust_list`, `rseq`. `clone3` takes its flags through a pointer,
+which seccomp cannot inspect, so it is answered with `ENOSYS` and the C library falls
+back to `clone`. The worker threads are created before the filter is installed, so even
+`clone` may be droppable if the start order allows (UNVERIFIED). No `socket`, `connect`, `open`, `openat`, `execve`, `ptrace`, `process_vm_*`,
 `bpf`, `io_uring_*`, `userfaultfd`, `perf_event_open`. The exact list is produced by the
 sandbox work package from `strace -f` of the host under the test plugins and kept as a
 constant with a comment per entry; a test runs the host with each removed call and

@@ -106,6 +106,10 @@ a zero byte, and the exact bytes of `index.json`.
 - **When**: only when the user opens the marketplace view or presses Refresh, when the
   user presses "Check for updates", and once a day for plugins from that marketplace
   that have automatic updates on. Never at start-up, never in the background otherwise.
+  The daily fetch for automatic updates goes beyond "fetch only when the marketplace is
+  opened"; it is this design's reading of the two decisions together, since an update
+  cannot be found without the index, and it happens only for users who turned
+  automatic updates on for a plugin.
 - **How**: the plugin network client on a worker thread: `https` only, no cookies, no
   referrer, a generic user agent, no `ETag`/`If-None-Match` (an ETag can be a
   per-client identifier); `If-Modified-Since` with the server's last `Last-Modified` is

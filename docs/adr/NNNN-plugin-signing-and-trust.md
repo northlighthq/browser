@@ -54,7 +54,8 @@ a successor key the pinned key signed a rotation statement for.
 ## Consequences
 
 - No new cryptographic dependency; `devkit` signs with the same library the browser
-  verifies with.
+  verifies with, and protects key files with the Argon2id and XChaCha20-Poly1305 crates
+  the vault already uses (`ring` reads only unencrypted PKCS#8).
 - Trust on first use: the first install trusts whatever key the package carries. The
   install card shows the fingerprint and whether the key is known; marketplace indexes
   give a second opinion but never override a pin.

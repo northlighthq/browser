@@ -37,14 +37,34 @@ are listed.
 | window | `focused`, `blurred`, `theme_changed`, `compact_changed` | `browser.events` | - |
 | settings | `opened`, `closed`, `changed` (which preference, never its value) | `browser.events` | - |
 | gesture | `sidebar_empty_middle_click`, `sidebar_empty_double_click`, `tab_middle_click`, ... | `browser.events` | target tab address (`tabs.urls`) |
-| drag | `started`, `dropped_on_contribution` | own contributions; payload by grant | tab addresses (`tabs.urls`) |
-| contribution | `command_invoked`, `menu_invoked`, `hotkey_pressed`, `component_action` | own contributions | gesture-scoped context |
-| plugin | `config_changed`, `capability_changed`, `events_dropped` | own | - |
-| widget | `placed`, `removed`, `resized`, `shown`, `hidden` (per placed copy) | own contributions | - |
-| modal | `closed` | own contributions | - |
-| omnibox | `input` (text typed after the plugin's keyword and a space; never other input) | `omnibox.keyword` | - |
-| automation | `session_started`, `session_stopped` (with who stopped it), `download_finished`, `file_chooser` | `automation` (own sessions only) | - |
+| drag | `started` | `tabs.read` | tab addresses (`tabs.urls`) |
+| contribution | `hotkey_pressed` (implemented; see below) | own contributions | - |
+| plugin | `events_dropped` | own | - |
 | browser | `started`, `idle`, `active`, `memory_pressure` | `browser.events` | - |
+
+**One channel per notification.** The bus carries what happened in the browser, to
+every receiver that subscribed and holds the capability. What concerns only one plugin's
+own contributions, requests or sessions reaches that plugin as a direct delivery over
+the plugin host protocol ([ipc](ipc.md), section 4.3), never through the bus:
+
+| Notification | Delivery |
+|---|---|
+| A command, menu entry, hotkey or gesture bound to the plugin ran | `command` (with the declared context fields) |
+| A control in its widget, modal or menu was used; a tab or workspace was dropped on its widget | `component_action` |
+| Its widget copy was placed, removed, resized, shown or hidden | `widget` |
+| Its modal closed | `modal_closed` |
+| The user typed after its keyword | `omnibox_input` |
+| Its agent session changed (stopped, tab parked or resumed, user takeover, download finished, file chooser, page dialog) | `automation` |
+| Its configuration or grants changed | `config_changed`, `grants_changed` |
+
+The earlier catalog listed these as `contribution.*`, `plugin.config_changed`,
+`plugin.capability_changed` and `drag.dropped_on_contribution` events; they move to
+deliveries. `contribution.hotkey_pressed` is already emitted (section 1.5) and only the
+development receiver (`--log-events`) and tests receive it; when plugin contributions
+are implemented (work package U1), a plugin's hotkey reaches it as a `command`
+delivery, and the event kind stays only for in-browser receivers or is removed, decided
+there. `plugin.events_dropped` stays on the bus because it describes the bus's own
+queue.
 
 Rules:
 
@@ -205,7 +225,7 @@ The contexts are `menus::Context`; their names are the contribution points:
   interface when the UI page reports what was right-clicked. No I/O and no plugin call
   happens there.
 - Every choice, from either kind of menu, passes through `shell::choose_menu_item`;
-  that is where `contribution.menu_invoked` will be emitted.
+  that is where a plugin entry's `command` delivery will be sent (section 1.2).
 - Built-in entries are bound to actions by name from `actions.rs`, the closed list the
   keymap and the gestures use too (`Command::RunAction` runs one). A stored binding
   can only name an action from that list, never a `Command` with arguments.

@@ -48,7 +48,8 @@ section 5): any text, number, value or list field may be `{"bind": "<JSON pointe
 last data the source returned; a missing value renders as an em dash, never as the
 pointer.
 
-Limits: 500 nodes, depth 12, 2,000 characters per text node, 50 updates per second per
+Limits: 500 nodes, depth 12, 2,000 characters per text node, 192 KiB serialized (so a
+tree fits in one protocol message, [ipc](ipc.md), section 2), 50 updates per second per
 plugin (coalesced per animation frame). Updates are keyed patches, so the UI page can
 animate insertions, removals and moves like the tab list does.
 
@@ -81,7 +82,7 @@ animate insertions, removals and moves like the tab list does.
 
 Plugin components can be drop targets for tabs and workspaces through the existing
 framework (`target()` in `ui/src/interact.ts`), declared in the component tree
-(`accepts: ["tab"]`). A drop sends `drag.dropped_on_contribution` with the tab IDs, and
+(`accepts: ["tab"]`). A drop sends a `component_action` delivery with the tab IDs, and
 addresses only with `tabs.urls`. Plugins cannot start drags carrying browser payloads;
 plugin list items can be reordered within their own list.
 

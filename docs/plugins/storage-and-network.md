@@ -19,7 +19,7 @@ The manifest declares `"storage": { "mode": "...", "quota_mib": n }`:
 | Mode | Kept | Allowed for | While the keyring is locked |
 |---|---|---|---|
 | `session` (default) | In the browser's memory; gone when the browser exits | Every plugin | Available |
-| `local` | `<profile>/plugins/<id>/store.json`, mode 0600, written like `settings.json` | Plugins holding no High, Critical or sensitive capability (they cannot read browsing data to store) | Available |
+| `local` | `<profile>/plugins/<id>/store.json`, mode 0600, written like `settings.json` | Plugins that receive no browsing data in any form: no High, Critical or sensitive capability, no `omnibox.keyword` (typed queries), no menu entry, gesture or control that `receives` context fields (`page.url`, `link.url`, `selection.text`, ...), no `page_snapshot`; the manifest is checked for all of these at install and on every update | Available |
 | `sealed` | `<profile>/plugins/<id>/store.sealed`, one vault-sealed blob, context `plugin store v1|<id>|<publisher key fingerprint>` | Every plugin; required for plugins with High or higher capabilities that want persistence | Requests get 423 `locked`; the plugin may ask the user to unlock (the browser's own unlock card, naming the plugin, during a gesture) |
 
 - The keyring used for sealed stores and sensitive grants is the plugins keyring: by
@@ -28,14 +28,15 @@ The manifest declares `"storage": { "mode": "...", "quota_mib": n }`:
   or the same id under another key, cannot open it.
 - Writes are debounced (2 s) and done on a worker thread with a temporary file and a
   rename; a sealed store is re-sealed whole (stores are small, see quotas).
-- If an update's manifest raises the grade so that `local` is no longer allowed, the
+- If an update's manifest adds anything that rules out `local`, the
   update asks for consent (it adds capabilities) and migrates the store to `sealed` on
   the next unlock; until then the store is read-only.
 
 ### 1.3 Requests and quotas
 
 - `storage_get { key }`, `storage_set { key, value }`, `storage_delete { key }`,
-  `storage_list { prefix?, after?, limit }`, `storage_usage`.
+  `storage_list { prefix?, after?, limit }` (keys only, at most 1,000 per call),
+  `storage_usage`.
 - Keys: 1 to 128 bytes of `[A-Za-z0-9._:/-]`. Values: JSON, at most 64 KiB serialized.
 - Quota: 1 MiB by default; a manifest may declare up to 16 MiB (shown on the install card
   above 1 MiB); at most 10,000 keys. Exceeding it fails with 507 and is shown on the

@@ -15,13 +15,13 @@ Exports the module must provide:
 | `memory` | linear memory | |
 | `nl_alloc` | `(len: i32) -> i32` | By the host, to get a buffer in guest memory for a message; 0 means failure (the invocation traps as `memory`) |
 | `nl_start` | `(ptr: i32, len: i32) -> i32` | Once after instantiation, with a JSON `Start` |
-| `nl_handle` | `(ptr: i32, len: i32) -> i32` | Once per delivery, with a JSON `Delivery`; a non-zero result is logged as a guest error |
+| `nl_handle` | `(ptr: i32, len: i32, data_ptr: i32, data_len: i32) -> i32` | Once per delivery, with a JSON `Delivery` and, when the delivery announces an attachment (a response body, a screenshot), its bytes in a second buffer from `nl_alloc` (`0, 0` otherwise); a non-zero result is logged as a guest error |
 
 Imports the host provides, module name `nl`:
 
 | Import | Signature | Does |
 |---|---|---|
-| `nl_send` | `(ptr: i32, len: i32) -> i32` | Queues a JSON `{"call": u32, "request": PluginRequest}`. Returns 0, or an error code at once: 400 (does not parse), 429 (32 calls outstanding). Never blocks; the answer arrives later as a `reply` delivery |
+| `nl_send` | `(ptr: i32, len: i32, data_ptr: i32, data_len: i32) -> i32` | Queues a JSON `{"call": u32, "request": PluginRequest}` with optional bytes (a request body; `0, 0` for none). Returns 0, or an error code at once: 400 (does not parse), 413 (message over 256 KiB or bytes over the request's limit), 429 (32 calls outstanding). Never blocks; the answer arrives later as a `reply` delivery |
 | `nl_log` | `(level: i32, ptr: i32, len: i32)` | Log line (UTF-8, cut at 2,000 characters) |
 | `nl_monotonic_ms` | `() -> i64` | Monotonic milliseconds since the instance started |
 | `nl_wall_ms` | `() -> i64` | Wall-clock milliseconds since the Unix epoch, rounded to 1 s (enough for a clock widget, coarse for timing attacks) |
@@ -34,6 +34,10 @@ Rules:
 
 - The host reads guest memory only within `memory`'s bounds and copies messages out
   before acting; a pointer or length outside the memory traps the invocation.
+- The host parses and size-checks every guest message itself (with the `ipc` decoder)
+  before forwarding it, and answers 400 or 413 to the guest; a malformed guest message
+  therefore never reaches the browser as a protocol violation, which would kill the
+  host for every plugin.
 - Every invocation runs to completion within its fuel. No import blocks, so an
   instance never holds a worker while waiting for the browser.
 - The SDK hides the ABI: requests are `async` functions, and a small executor in the

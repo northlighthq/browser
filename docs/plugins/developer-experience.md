@@ -57,7 +57,7 @@ name (provisional).
 | `check` | Validates the manifest and every contribution with the browser's own code, and prints the install card the user will see (capabilities by grade, sentences, placements) |
 | `build [--release] [--reproducible]` | Builds the module, validates it, refuses imports outside `nl`, reports size; `--reproducible` uses the pinned toolchain in a clean environment and prints the module's digest |
 | `pack` | Writes the package container |
-| `key new`, `key show`, `key rotate` | Publisher keys (PKCS#8, encrypted with a passphrase); `rotate` writes a rotation statement |
+| `key new`, `key show`, `key rotate` | Publisher keys (PKCS#8 sealed with a passphrase through Argon2id and XChaCha20-Poly1305, [packages](packages.md), section 3); `rotate` writes a rotation statement |
 | `sign --key <file>` | Signs the package |
 | `dev [<dir>]` | Starts the browser on a new throwaway profile with `--load-plugin=<dir>` and the plugin inspector open, rebuilding on changes (section 4) |
 | `test` | Runs the plugin's tests against `sdk::testing` |

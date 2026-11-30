@@ -112,8 +112,12 @@ package
 - Key fingerprint: SHA-256 of the 32-byte public key, shown as the first 20 characters
   of its base32 encoding in groups of four (`K7QF-2M4D-...`), and in full on the
   plugin's page.
-- Publisher keys are generated and kept by authors (`devkit key new`, a PKCS#8 file
-  protected by a passphrase; [developer-experience](developer-experience.md)).
+- Publisher keys are generated and kept by authors (`devkit key new`,
+  [developer-experience](developer-experience.md)). `ring` reads only unencrypted
+  PKCS#8, so the key file is the PKCS#8 document sealed with a passphrase the way the
+  vault seals data: Argon2id (the vault's password costs) and XChaCha20-Poly1305, with
+  the `argon2` and `chacha20poly1305` crates the workspace already uses. The unencrypted
+  document exists only in memory while signing.
 
 ### 3.1 Key pinning (trust on first use)
 
@@ -128,6 +132,10 @@ package
   pinned key ([marketplaces](marketplaces.md), section 4).
 
 ### 3.2 Key rotation
+
+This is a proposed refinement of the decision that updates are signed by the same key:
+without it, a publisher who must replace a key loses every user's pin. It needs the
+product owner's confirmation ([open-questions](open-questions.md)).
 
 A package may contain `key-rotation.json`:
 `{ "id", "old_key", "new_key", "signature" }`, where `signature` is the old key's

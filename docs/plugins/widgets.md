@@ -61,7 +61,7 @@ Referenced from the manifest's `contributes.widgets`:
 | `config` | Optional path to a schema (the settings schema types) for per-copy configuration |
 | `logic` | `true` if the plugin's instance renders it; needs `logic` in the manifest |
 | `multiple` | Whether the user may place several copies (each with its own configuration) |
-| `pause_when_hidden` | Data refreshes and `widget.shown`/`hidden` events follow visibility |
+| `pause_when_hidden` | Data refreshes and `widget` deliveries (`shown`, `hidden`) follow visibility |
 
 ## 2. Size classes
 

@@ -49,8 +49,11 @@ Each names the work package that needs the answer.
    should automation (not credentials) be exempt? Needed by D7, A1.
 8. **`ask_each_session` default**: on (proposed) or off for automation? The product
    decision puts responsibility on the user after hold-to-confirm. Needed by A1.
-9. **Plain `local` storage**: allowed for plugins that cannot read browsing data
-   (proposed), or should every persistent store be sealed? Needed by D7.
+9. **Plain `local` storage**: allowed only for plugins that receive no browsing data in
+   any form, checked from the manifest (no High or higher capability, no address-bar
+   keyword, no gesture-scoped context fields; proposed), or should every persistent store
+   be sealed? The rule's value is that such plugins hold only what the user typed into
+   their own controls and what they fetched from their own hosts. Needed by D7.
 10. **Local model servers**: agents talking to a model server on loopback (Ollama and
     similar) are refused on the real profile by the network rules. Allow `net:localhost`
     as a sensitive grant? Needed by A4.
@@ -81,5 +84,8 @@ Each names the work package that needs the answer.
 22. **OS integration for install links**: registering the scheme in the desktop file and
     passing a link to a running browser (single-instance behaviour is UNVERIFIED).
     Needed by D2.
-23. **Plugin web content**: the earlier design's surfaces (a plugin's own web page in a
+23. **Key rotation**: updates signed by a new publisher key are accepted when the
+    pinned key signed a rotation statement for it ([packages](packages.md), section 3.2).
+    This refines "updates must be signed by the same key"; confirm or drop. Needed by P3.
+24. **Plugin web content**: the earlier design's surfaces (a plugin's own web page in a
     view) are dropped. Is there any case that needs them back? Needed only if requested.
