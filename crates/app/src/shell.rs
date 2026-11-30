@@ -64,6 +64,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 mod passwords;
+mod state;
+use state::*;
+mod event_bus;
+use event_bus::*;
 
 /// Width of the sidebar UI view (navigation, address bar and tabs), in DIP.
 const SIDEBAR_WIDTH: i32 = 248;
@@ -140,8 +144,6 @@ const COMPRESS_COOLDOWN: Duration = Duration::from_secs(6);
 /// After a compression frees too little, discarding is used for this long instead.
 const COMPRESS_BACKOFF: Duration = Duration::from_secs(60);
 
-/// Live browsers (UI + tabs). The message loop quits when the count reaches zero.
-static OPEN_BROWSERS: AtomicUsize = AtomicUsize::new(0);
 /// The light theme is on; the window background follows it (see `background`).
 static LIGHT_THEME: AtomicBool = AtomicBool::new(false);
 
@@ -158,175 +160,6 @@ static BROWSER_ROUTER: OnceLock<Arc<BrowserSideRouter>> = OnceLock::new();
 static RENDERER_ROUTER: OnceLock<Arc<RendererSideRouter>> = OnceLock::new();
 /// Renderer-process record of which browsers are the UI (set from `extra_info`).
 static UI_BROWSERS: Mutex<Option<HashSet<i32>>> = Mutex::new(None);
-
-thread_local! {
-    static SHELL: RefCell<Shell> = RefCell::new(Shell::default());
-    /// The event bus, apart from `SHELL` so that events can be emitted while the shell
-    /// state is borrowed (see `emit`).
-    static BUS: RefCell<Bus> = RefCell::new(Bus::new());
-    /// A flush of the bus is posted and has not run yet.
-    static FLUSH_POSTED: Cell<bool> = const { Cell::new(false) };
-}
-
-/// Name of the built-in event receiver that prints events (`--log-events`).
-const LOG_RECEIVER: &str = "browser.log";
-
-#[derive(Default)]
-struct Shell {
-    window: Option<Window>,
-    /// The page column next to the sidebar: the top bar (when shown) above the stage.
-    column: Option<Panel>,
-    /// The pages (`content`) and, on throwaway profiles, the dock after them (see
-    /// `create_dock`).
-    stage: Option<Panel>,
-    stage_layout: Option<BoxLayout>,
-    content: Option<Panel>,
-    content_layout: Option<BoxLayout>,
-    /// The row below the top bar: the sidebar and the page column.
-    row: Option<Panel>,
-    /// The top bar: a window the UI page opens and draws into (see `adopt_top_bar`).
-    /// Created the first time the address bar moves to the top; hidden, not closed,
-    /// when it moves back.
-    top_bar: Option<BrowserView>,
-    top_bar_browser: Option<Browser>,
-    /// DevTools message asking the UI page to open the top bar, until it answers.
-    top_bar_request: Option<i32>,
-    /// The surface over the window that menus and dropdowns are drawn on (see
-    /// `adopt_surface`): only its overlay controller is kept, the view tree owns the view.
-    surface: Option<OverlayController>,
-    surface_browser: Option<Browser>,
-    surface_request: Option<i32>,
-    /// The windows the UI page is opening, in order, from `on_before_popup` until their
-    /// views exist: at startup it may open the top bar and the surface back to back.
-    opening: std::collections::VecDeque<Popup>,
-    /// What the surface shows now (see `SurfaceUse`).
-    surface_use: Option<SurfaceUse>,
-    /// The overlay that covers the surface while it gets its size (see `add_veil`), and
-    /// the use it covers.
-    veil: Option<OverlayController>,
-    veil_token: Option<u32>,
-    address_bar: AddressBar,
-    sidebar_side: SidebarSide,
-    /// Corner masks, one set per page (two in split view).
-    corner_masks: Vec<CornerMask>,
-    /// Share of the page area the left page takes in split view; `None`: half.
-    split_ratio: Option<f64>,
-    /// The divider between split pages while split view is on, and its browser.
-    divider: Option<(BrowserView, OverlayController)>,
-    divider_browser: Option<Browser>,
-    /// The panel of developer tools beside or below the pages (see `dock`).
-    dock: Dock,
-    /// DevTools frontends being given the browser's appearance, by browser id (see
-    /// `style_devtools`).
-    devtools_styles: HashMap<i32, StyleRun>,
-    ui_view: Option<BrowserView>,
-    ui_browser: Option<Browser>,
-    ui_url: String,
-    subscriber: Option<Arc<Mutex<dyn BrowserSideCallback>>>,
-    tabs: TabList,
-    entries: HashMap<TabId, TabEntry>,
-    next_id: TabId,
-    closing: bool,
-    policy: Policy,
-    memory: Option<Monitor>,
-    last_discard: Option<Instant>,
-    /// Last compression: when, the governed memory before it, and the bytes requested.
-    last_compress: Option<(Instant, u64, u64)>,
-    compress_backoff_until: Option<Instant>,
-    download_dir: Option<std::path::PathBuf>,
-    /// Downloads of this session, oldest first.
-    downloads: Vec<DownloadEntry>,
-    /// The sidebar shows icons only.
-    compact: bool,
-    /// URLs of closed tabs and their sessions, most recent last, for Ctrl+Shift+T.
-    closed: Vec<(String, Session)>,
-    /// Result of the search in the active tab while the find bar is open.
-    find: Option<UiFind>,
-    /// The tab being searched since the search started (`find.started`), so that each
-    /// typed letter does not report a new search.
-    searching: Option<TabId>,
-    /// Target of the link under the pointer in the active tab (empty: none).
-    status: String,
-    /// Questions waiting for the user, oldest first.
-    prompts: Vec<Prompt>,
-    next_prompt: u32,
-    /// Where interface preferences are saved; `None` until `open`.
-    settings_file: Option<std::path::PathBuf>,
-    /// Pages visited in this session (memory only, see `history`).
-    history: Vec<Visit>,
-    /// Address-bar suggestions for the input the UI last asked about.
-    suggestions: Vec<UiSuggestion>,
-    /// Counts address-bar inputs, so an answer for older input is recognised and dropped.
-    suggest_generation: u64,
-    /// The remote suggestion request for the current input, waiting or running.
-    suggest_pending: Option<PendingSuggest>,
-    /// Settings the UI shows and changes (see `settings::Settings`).
-    search: EngineId,
-    custom_engines: Vec<CustomEngine>,
-    remote_suggestions: bool,
-    follow_system: bool,
-    ad_blocking: bool,
-    filter_lists: Vec<FilterList>,
-    /// What the filter-lists worker last reported.
-    filters: shield::FilterStatus,
-    /// The download folder chosen in the settings, if any (`download_dir` is the one used).
-    custom_download_dir: Option<std::path::PathBuf>,
-    memory_budget_mb: Option<u64>,
-    /// The settings cover the page area.
-    settings_open: bool,
-    /// Workspaces and tab groups (see `spaces`), and the workspace on screen.
-    spaces: Spaces,
-    active_workspace: WorkspaceId,
-    /// Tab shown next to the active one in split view.
-    split: Option<TabId>,
-    /// Service worker versions, followed through DevTools on the UI browser.
-    workers: Workers,
-    worker_observer: Option<Registration>,
-    /// Tabs being discarded whose service workers are stopped once the tab is closed.
-    worker_stops: Vec<TabId>,
-    /// The open context menu, or the last one (see `OpenMenu`).
-    menu: Option<OpenMenu>,
-    next_menu: u32,
-    /// The open site card, or the last one (see `OpenCard`).
-    card: Option<OpenCard>,
-    /// Answers to permission requests while the browser runs, for the lock card.
-    permission_answers: Vec<prompts::Answer>,
-    /// The profile is a throwaway one (`guard::is_throwaway`): developer entries show.
-    throwaway: bool,
-    /// Hotkeys and sidebar gestures (see `keymap`).
-    keymap: Keymap,
-    gestures: Gestures,
-    /// The action whose new shortcut the next key pressed in the UI becomes.
-    recording: Option<actions::Action>,
-    /// Why the last shortcut the user recorded was not bound, until the next attempt.
-    shortcut_notice: Option<UiShortcutNotice>,
-    /// Request contexts of the sessions other than the default one, kept while any tab
-    /// (discarded ones included) belongs to the session. Dropping a private session's
-    /// context, once its browsers are gone, is what discards its data.
-    contexts: HashMap<Session, RequestContext>,
-    /// Last private session id handed out; ids are never reused.
-    last_private: PrivateId,
-    /// The profile's containers (see `session::Containers`).
-    containers: Containers,
-    /// Containers deleted whose data directories are removed at the next start; kept in
-    /// `settings.json` until then (see `session::remove_leftovers`).
-    deleted_containers: Vec<ContainerId>,
-    /// Root of the profile, where containers keep their data.
-    data_dir: std::path::PathBuf,
-    /// A message for the user that the UI shows until it is dismissed.
-    notice: Option<String>,
-    /// Saved passwords and keyrings (see `passwords`).
-    passwords: passwords::Passwords,
-}
-
-/// The windows the UI page may open.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Popup {
-    TopBar,
-    Surface,
-    DockHeader,
-    DockSplitter,
-}
 
 /// The dock (see `dock`): built after the pages in the stage on throwaway profiles,
 /// hidden until DevTools open. It holds the splitter, the header and the DevTools of
@@ -485,79 +318,6 @@ enum DownloadState {
     Running,
     Done,
     Canceled,
-}
-
-struct TabEntry {
-    /// `None` while the tab is discarded.
-    view: Option<BrowserView>,
-    browser: Option<Browser>,
-    title: String,
-    url: String,
-    loading: bool,
-    can_go_back: bool,
-    can_go_forward: bool,
-    frozen: bool,
-    /// The user pinned this tab; the UI lists pinned tabs above the others.
-    pinned: bool,
-    /// The page's favicon as a PNG `data:` URL, re-encoded by the browser process.
-    favicon: Option<String>,
-    /// The browser is being closed to discard the tab; keep the tab entry.
-    discarding: bool,
-    /// The page started an audio stream since it last navigated.
-    played_audio: bool,
-    /// Audio streams are playing now (`played_audio` remembers any since navigation).
-    audible: bool,
-    muted: bool,
-    /// Zoom level requested for this tab (see `zoom`).
-    zoom: f64,
-    /// Workspace the tab belongs to.
-    workspace: WorkspaceId,
-    /// Group the tab belongs to, always one of its workspace.
-    group: Option<GroupId>,
-    /// The user typed into an editable field since the page last navigated.
-    user_input: bool,
-    background_since: Option<Instant>,
-    /// Cookie jar and storage of the tab, fixed for its life (see `session`).
-    session: Session,
-    /// DevTools for this tab, shown in the dock while the tab is active (throwaway
-    /// profiles only), their browser, and the connection between them and the page.
-    devtools: Option<BrowserView>,
-    devtools_browser: Option<Browser>,
-    bridge: Option<Bridge>,
-}
-
-impl TabEntry {
-    fn new(url: &str, session: Session) -> Self {
-        Self {
-            session,
-            view: None,
-            browser: None,
-            title: String::new(),
-            url: url.to_string(),
-            loading: true,
-            can_go_back: false,
-            can_go_forward: false,
-            frozen: false,
-            pinned: false,
-            favicon: None,
-            discarding: false,
-            played_audio: false,
-            audible: false,
-            muted: false,
-            zoom: 0.0,
-            workspace: 0,
-            group: None,
-            user_input: false,
-            background_since: None,
-            devtools: None,
-            devtools_browser: None,
-            bridge: None,
-        }
-    }
-
-    fn discarded(&self) -> bool {
-        self.view.is_none()
-    }
 }
 
 /// State pushed to the UI page as JSON.
@@ -740,97 +500,9 @@ struct UiTab<'a> {
     session: Session,
 }
 
-fn with_shell<R>(f: impl FnOnce(&mut Shell) -> R) -> R {
-    SHELL.with(|s| f(&mut s.borrow_mut()))
-}
-
 // ---------------------------------------------------------------------------
 // Events
 // ---------------------------------------------------------------------------
-
-/// Reports that something happened. `payload` runs only if a receiver gets `kind`,
-/// so an event nobody receives costs one atomic load. Call it after the change took
-/// effect, on the UI thread, outside `with_shell` if `payload` reads the shell state;
-/// `payload` must not emit. Delivery happens later, in a posted task.
-fn emit(kind: EventKind, payload: impl FnOnce() -> Event) {
-    debug_assert_ne!(currently_on(ThreadId::UI), 0);
-    if BUS.with(|bus| bus.borrow_mut().emit(kind, payload)) {
-        post_flush(0);
-    }
-}
-
-/// Posts one flush of the bus, unless one is already on its way.
-fn post_flush(delay_ms: i64) {
-    if FLUSH_POSTED.with(|posted| posted.replace(true)) {
-        return;
-    }
-    let mut task = FlushEventsTask::new();
-    if post_delayed_task(ThreadId::UI, Some(&mut task), delay_ms) != 1 {
-        FLUSH_POSTED.with(|posted| posted.set(false));
-        eprintln!("error: cannot post an event delivery to the UI thread");
-    }
-}
-
-/// Delivers the batches that are due and schedules the next flush.
-fn flush_events() {
-    FLUSH_POSTED.with(|posted| posted.set(false));
-    let now = Instant::now();
-    let flush = BUS.with(|bus| bus.borrow_mut().flush(now));
-    let mut more = false;
-    for batch in flush.batches {
-        match batch.receiver.as_str() {
-            LOG_RECEIVER => {
-                for event in &batch.events {
-                    match serde_json::to_string(event) {
-                        Ok(json) => eprintln!("event: {json}"),
-                        Err(e) => eprintln!("error: cannot serialize an event: {e}"),
-                    }
-                }
-            }
-            // Plugin hosts, which receive batches through their own subscription, do
-            // not exist yet; the bus has no other receivers.
-            other => eprintln!("error: no delivery path for event receiver {other}"),
-        }
-        match BUS.with(|bus| bus.borrow_mut().ack(&batch.receiver, batch.id)) {
-            Ok(pending) => more |= pending,
-            Err(e) => eprintln!("error: {e}"),
-        }
-    }
-    let next = flush
-        .next
-        .map(|at| at.saturating_duration_since(now))
-        .or(more.then_some(bus::FLUSH_INTERVAL));
-    if let Some(delay) = next {
-        post_flush(i64::try_from(delay.as_millis()).unwrap_or(i64::MAX).max(1));
-    }
-}
-
-/// The built-in receiver behind `--log-events`: every event a plugin with low- and
-/// medium-grade capabilities could receive, printed to stderr. Addresses, titles and
-/// download names need High-grade capabilities, so they never reach the log.
-fn log_subscription() -> Subscription {
-    Subscription {
-        receiver: LOG_RECEIVER.to_string(),
-        grants: [
-            Capability::BrowserEvents,
-            Capability::TabsRead,
-            Capability::WorkspacesRead,
-        ]
-        .into(),
-        events: EventKind::ALL.iter().copied().collect(),
-        switches: Default::default(),
-    }
-}
-
-wrap_task! {
-    struct FlushEventsTask {}
-
-    impl Task {
-        fn execute(&self) {
-            flush_events();
-        }
-    }
-}
 
 fn browser_router() -> &'static Arc<BrowserSideRouter> {
     BROWSER_ROUTER.get_or_init(|| {
@@ -3539,11 +3211,6 @@ fn card_answer(message: i32, success: bool, result: &[u8]) {
     if cookies_done {
         site_data_cleared(token);
     }
-}
-
-/// Whether tab `id` is on screen (the active tab or the other split page).
-fn is_shown_tab(id: TabId) -> bool {
-    with_shell(|s| s.tabs.active() == Some(id) || s.split == Some(id))
 }
 
 /// Gives the keyboard focus back to where a menu was opened.
@@ -6503,16 +6170,6 @@ fn govern() {
     }
 }
 
-fn with_active_browser(f: impl FnOnce(&Browser)) {
-    let browser = with_shell(|s| {
-        let id = s.tabs.active()?;
-        s.entries.get(&id).and_then(|e| e.browser.clone())
-    });
-    if let Some(browser) = browser {
-        f(&browser);
-    }
-}
-
 /// Executes a command on the UI thread, outside any handler.
 fn run(command: Command) {
     let result = match command {
@@ -7973,23 +7630,6 @@ fn push_state() {
     }
 }
 
-/// Applies `f` to the tab entry owning `browser`, then refreshes the UI.
-/// Returns whether that tab is the active one, or `None` if no tab owns `browser`.
-fn update_tab(browser: Option<&mut Browser>, f: impl FnOnce(&mut TabEntry)) -> Option<bool> {
-    let browser_id = browser.map(|b| b.identifier())?;
-    let is_active = with_shell(|s| {
-        let (&id, entry) = s.entries.iter_mut().find(|(_, e)| {
-            e.browser
-                .as_ref()
-                .is_some_and(|b| b.identifier() == browser_id)
-        })?;
-        f(entry);
-        Some(s.tabs.active() == Some(id))
-    })?;
-    push_state();
-    Some(is_active)
-}
-
 fn is_ui_browser(browser: &Browser) -> bool {
     with_shell(|s| {
         s.ui_browser
@@ -8449,7 +8089,6 @@ wrap_browser_view_delegate! {
                 eprintln!("error: browser created for unknown tab {}", self.tab);
             }
         }
-
 
         fn browser_runtime_style(&self) -> RuntimeStyle {
             RuntimeStyle::ALLOY
@@ -9720,22 +9359,6 @@ wrap_find_handler! {
     }
 }
 
-/// Updates a tab's entry without refreshing the UI.
-fn mark_tab(browser: Option<&mut Browser>, f: impl FnOnce(&mut TabEntry)) {
-    let Some(browser_id) = browser.map(|b| b.identifier()) else {
-        return;
-    };
-    with_shell(|s| {
-        if let Some(entry) = s.entries.values_mut().find(|e| {
-            e.browser
-                .as_ref()
-                .is_some_and(|b| b.identifier() == browser_id)
-        }) {
-            f(entry);
-        }
-    });
-}
-
 wrap_permission_handler! {
     struct PromptPermissionHandler;
 
@@ -9944,30 +9567,6 @@ fn save_settings() {
             "warning: cannot start the settings thread: {e}; interface settings are not kept"
         );
     }
-}
-
-/// The tab that owns `browser`.
-/// Whether tab `id` belongs to a private session, whose pages events never describe.
-fn is_private_tab(id: TabId) -> bool {
-    with_shell(|s| {
-        s.entries
-            .get(&id)
-            .is_some_and(|e| e.session.private_id().is_some())
-    })
-}
-
-fn tab_of(browser: &Browser) -> Option<TabId> {
-    let browser_id = browser.identifier();
-    with_shell(|s| {
-        s.entries
-            .iter()
-            .find(|(_, e)| {
-                e.browser
-                    .as_ref()
-                    .is_some_and(|b| b.identifier() == browser_id)
-            })
-            .map(|(&id, _)| id)
-    })
 }
 
 /// Opens `url`, which the page in `opener` asked for, in a new tab of the opener's
@@ -11404,16 +11003,6 @@ wrap_task! {
                 None => eprintln!("error: the browser UI view has no parent panel to leave"),
             }
         }
-    }
-}
-
-fn browser_closed() {
-    if OPEN_BROWSERS.fetch_sub(1, Ordering::SeqCst) == 1 {
-        // Request contexts are CEF objects: released after CEF shut down (with the
-        // thread-local shell), they would crash.
-        let contexts = with_shell(|s| std::mem::take(&mut s.contexts));
-        drop(contexts);
-        quit_message_loop();
     }
 }
 
