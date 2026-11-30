@@ -6,7 +6,9 @@
 mod actions;
 mod app;
 mod bus;
+mod certificate;
 mod commands;
+mod cookies;
 mod corners;
 mod downloads;
 mod error_page;
@@ -31,6 +33,7 @@ mod session;
 mod settings;
 mod shell;
 mod shield;
+mod sitecard;
 mod spaces;
 mod suggest;
 mod surface;

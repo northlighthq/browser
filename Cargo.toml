@@ -22,6 +22,8 @@ serde_json = "1"
 adblock = { version = "0.13.6", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling", "css-validation"] }
 # Small blocking HTTP client (with rustls) to download filter lists on a background thread.
 ureq = "3.5.2"
+# SHA-256 for certificate fingerprints; already built for ureq's TLS (rustls).
+ring = "0.17.14"
 # TypeScript types for the UI page, generated from the Rust types by `cargo test`.
 ts-rs = "12.0.1"
 # Encrypted keyrings (`vault`): RustCrypto's Argon2id password KDF and XChaCha20-Poly1305

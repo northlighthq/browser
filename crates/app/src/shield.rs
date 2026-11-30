@@ -36,8 +36,10 @@ static ENGINE: RwLock<Option<Arc<Engine>>> = RwLock::new(None);
 static ENABLED: AtomicBool = AtomicBool::new(true);
 /// Sites (host names) where nothing is blocked or hidden, for this session.
 static ALLOWED_SITES: RwLock<Option<HashSet<String>>> = RwLock::new(None);
-/// Requests blocked per browser since its last top-level navigation.
-static BLOCKED: Mutex<Option<HashMap<i32, u32>>> = Mutex::new(None);
+/// What was blocked per browser since its last top-level navigation. Kept in memory
+/// only, bounded (see [`PageRecord`]), and never logged: the hosts a page talks to are
+/// browsing data.
+static BLOCKED: Mutex<Option<HashMap<i32, PageRecord>>> = Mutex::new(None);
 /// Set when a count changed and the UI has not been refreshed since.
 static BLOCKED_DIRTY: AtomicBool = AtomicBool::new(false);
 /// Commands for the filter-lists worker.
@@ -336,24 +338,35 @@ fn engine_for(top_url: &str) -> Option<Arc<Engine>> {
     ENGINE.read().ok()?.clone()
 }
 
-/// Whether a subresource request should be blocked. `request_type` is one of the
-/// adblock request types (see [`request_type`]); `source_url` is the document that
-/// makes the request and `top_url` the tab's top-level document.
+/// A request that was blocked: only its host, never the rest of its URL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blocked {
+    pub host: String,
+    /// The host is not the site of the document that made the request.
+    pub third_party: bool,
+}
+
+/// Whether a subresource request should be blocked, and what to record if so.
+/// `request_type` is one of the adblock request types (see [`request_type`]);
+/// `source_url` is the document that makes the request and `top_url` the tab's
+/// top-level document.
 pub fn should_block(
     url: &str,
     source_url: &str,
     top_url: &str,
     request_type: &str,
     method: &str,
-) -> bool {
-    let Some(engine) = engine_for(top_url) else {
-        return false;
-    };
-    match Request::new(url, source_url, request_type, method) {
-        Ok(request) => engine.check_network_request(&request).should_block(),
-        // URLs without a host (data:, blob:) are never blocked.
-        Err(_) => false,
-    }
+) -> Option<Blocked> {
+    let engine = engine_for(top_url)?;
+    // URLs without a host (data:, blob:) are never blocked.
+    let request = Request::new(url, source_url, request_type, method).ok()?;
+    engine
+        .check_network_request(&request)
+        .should_block()
+        .then(|| Blocked {
+            host: request.hostname.to_ascii_lowercase(),
+            third_party: request.is_third_party,
+        })
 }
 
 /// CSS rule texts that hide the elements cosmetic rules select in a frame at `url` (see
@@ -410,16 +423,91 @@ pub fn is_site_allowed(site: &str) -> bool {
         .is_ok_and(|s| s.as_ref().is_some_and(|s| s.contains(site)))
 }
 
-/// Counts a blocked request of a browser. Returns true when the UI should be refreshed
+/// Most hosts recorded per page; requests to further hosts are only counted.
+pub const MAX_HOSTS: usize = 64;
+/// Longest host name recorded; DNS names are at most 253 characters.
+const MAX_HOST_LEN: usize = 253;
+
+/// What was blocked in one page: requests per host (at most [`MAX_HOSTS`]) and the
+/// cosmetic rules sent to its frames. Counts saturate instead of wrapping.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PageRecord {
+    pub requests: u32,
+    /// Host, requests blocked and whether it is third-party, in order of first block.
+    pub hosts: Vec<(String, u32, bool)>,
+    /// Requests to hosts beyond [`MAX_HOSTS`].
+    pub other_requests: u32,
+    /// Cosmetic rules sent to the page's frames (a rule sent to two frames counts twice).
+    pub cosmetic_rules: u32,
+}
+
+impl PageRecord {
+    pub fn add(&mut self, blocked: &Blocked) {
+        self.requests = self.requests.saturating_add(1);
+        let host: String = blocked.host.chars().take(MAX_HOST_LEN).collect();
+        if let Some(entry) = self.hosts.iter_mut().find(|(h, ..)| *h == host) {
+            entry.1 = entry.1.saturating_add(1);
+            entry.2 |= blocked.third_party;
+        } else if self.hosts.len() < MAX_HOSTS {
+            self.hosts.push((host, 1, blocked.third_party));
+        } else {
+            self.other_requests = self.other_requests.saturating_add(1);
+        }
+    }
+
+    /// The hosts by requests blocked, most first, then by name.
+    pub fn by_count(&self) -> Vec<(String, u32, bool)> {
+        let mut hosts = self.hosts.clone();
+        hosts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        hosts
+    }
+}
+
+/// Records a blocked request of a browser. Returns true when the UI should be refreshed
 /// soon: the first change since the last [`take_blocked_changes`].
-pub fn record_blocked(browser: i32) -> bool {
-    if let Ok(mut counts) = BLOCKED.lock() {
-        *counts
+pub fn record_blocked(browser: i32, blocked: &Blocked) -> bool {
+    if let Ok(mut pages) = BLOCKED.lock() {
+        pages
             .get_or_insert_with(HashMap::new)
             .entry(browser)
-            .or_default() += 1;
+            .or_default()
+            .add(blocked);
     }
     !BLOCKED_DIRTY.swap(true, Ordering::AcqRel)
+}
+
+/// Records that `rules` cosmetic rules were sent to a frame of a browser's page.
+pub fn record_cosmetic(browser: i32, rules: usize) {
+    if rules == 0 {
+        return;
+    }
+    if let Ok(mut pages) = BLOCKED.lock() {
+        let page = pages
+            .get_or_insert_with(HashMap::new)
+            .entry(browser)
+            .or_default();
+        let rules = u32::try_from(rules).unwrap_or(u32::MAX);
+        page.cosmetic_rules = page.cosmetic_rules.saturating_add(rules);
+    }
+}
+
+/// What was blocked in a browser's page since its last top-level navigation.
+pub fn page_record(browser: i32) -> PageRecord {
+    BLOCKED
+        .lock()
+        .ok()
+        .and_then(|pages| pages.as_ref().and_then(|p| p.get(&browser).cloned()))
+        .unwrap_or_default()
+}
+
+/// The names of the enabled filter lists that are loaded into the engine.
+pub fn active_lists(status: &FilterStatus) -> Vec<String> {
+    status
+        .lists
+        .iter()
+        .filter(|l| l.enabled && l.updated.is_some())
+        .map(|l| l.name.clone())
+        .collect()
 }
 
 /// Starts a browser's count again (a new top-level document), or forgets it (`closed`).
@@ -436,7 +524,7 @@ pub fn blocked(browser: i32) -> u32 {
     BLOCKED
         .lock()
         .ok()
-        .and_then(|c| c.as_ref().and_then(|c| c.get(&browser).copied()))
+        .and_then(|c| c.as_ref().and_then(|c| c.get(&browser).map(|p| p.requests)))
         .unwrap_or(0)
 }
 
@@ -693,17 +781,80 @@ mod tests {
         assert!(!is_site_allowed("allowed.test"));
     }
 
+    fn hit(host: &str, third_party: bool) -> Blocked {
+        Blocked {
+            host: host.to_string(),
+            third_party,
+        }
+    }
+
     #[test]
     fn blocked_counts_are_per_browser_and_refresh_the_ui_once() {
         take_blocked_changes();
-        assert!(record_blocked(9001));
-        assert!(!record_blocked(9001));
-        assert!(!record_blocked(9002));
+        assert!(record_blocked(9001, &hit("ads.test", true)));
+        assert!(!record_blocked(9001, &hit("ads.test", true)));
+        assert!(!record_blocked(9002, &hit("ads.test", true)));
         assert_eq!((blocked(9001), blocked(9002)), (2, 1));
         take_blocked_changes();
-        assert!(record_blocked(9002));
+        assert!(record_blocked(9002, &hit("ads.test", true)));
+        record_cosmetic(9001, 3);
         reset_blocked(9001);
         assert_eq!((blocked(9001), blocked(9002)), (0, 2));
+        // A new page starts with nothing recorded.
+        assert_eq!(page_record(9001), PageRecord::default());
+    }
+
+    #[test]
+    fn blocked_requests_are_grouped_by_host_most_first() {
+        let mut page = PageRecord::default();
+        for host in [
+            "b.test",
+            "a.test",
+            "c.test",
+            "a.test",
+            "c.test",
+            "site.test",
+        ] {
+            page.add(&hit(host, host != "site.test"));
+        }
+        assert_eq!(page.requests, 6);
+        assert_eq!(
+            page.by_count(),
+            [
+                ("a.test".to_string(), 2, true),
+                ("c.test".to_string(), 2, true),
+                ("b.test".to_string(), 1, true),
+                ("site.test".to_string(), 1, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn huge_host_lists_are_bounded_and_the_rest_counted() {
+        let mut page = PageRecord::default();
+        for i in 0..10_000 {
+            page.add(&hit(&format!("h{}.test", i % 500), true));
+        }
+        assert_eq!(page.hosts.len(), MAX_HOSTS);
+        assert_eq!(page.requests, 10_000);
+        let listed: u32 = page.hosts.iter().map(|h| h.1).sum();
+        assert_eq!(listed + page.other_requests, 10_000);
+        // A huge host name is cut.
+        page.add(&hit(&"x".repeat(100_000), true));
+        assert!(page.hosts.iter().all(|h| h.0.len() <= MAX_HOST_LEN));
+    }
+
+    #[test]
+    fn counts_saturate_instead_of_wrapping() {
+        let mut page = PageRecord {
+            requests: u32::MAX,
+            hosts: vec![("a.test".to_string(), u32::MAX, false)],
+            other_requests: 0,
+            cosmetic_rules: 0,
+        };
+        page.add(&hit("a.test", true));
+        assert_eq!(page.requests, u32::MAX);
+        assert_eq!(page.hosts[0], ("a.test".to_string(), u32::MAX, true));
     }
 
     #[test]

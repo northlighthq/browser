@@ -3263,3 +3263,487 @@ body.compact .new-tab-row .new-private {
 .suggestion-query svg {
   color: var(--text-4);
 }
+
+/* Address-bar icons that open the site cards (sitecard.tsx). */
+
+.site-button {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin: 0 -5px 0 -5px;
+  border-radius: 6px;
+  color: var(--text-3);
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    transform 180ms var(--spring);
+}
+
+.site-button.insecure {
+  color: var(--bad);
+}
+
+.site-button:hover,
+.site-button.open,
+.shield.open {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+
+.site-button:active,
+.shield:active {
+  transform: scale(0.9);
+  transition-duration: 80ms;
+}
+
+body.light .site-button:hover,
+body.light .site-button.open,
+body.light .shield.open {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+/* Site cards: drawn on the surface like the menus, placed below their icon by the
+   browser, and springing open from it. Lists scroll inside the card, which is never
+   taller than the room below the icon. */
+
+:root {
+  --bad: #ff7b72;
+  --good: #6cc597;
+}
+
+body.light {
+  --bad: #c9362c;
+  --good: #2f8a5b;
+}
+
+.card-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+}
+
+.site-card {
+  position: fixed;
+  top: var(--menu-y, 0);
+  left: var(--menu-x, 0);
+  display: flex;
+  flex-direction: column;
+  width: 344px;
+  border-radius: 14px;
+  background: var(--surface);
+  /* The same shadow as the menus: the surface's snapshot edge is sized for it. */
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 14px 36px rgba(0, 0, 0, 0.42);
+  color: var(--text);
+  outline: none;
+  pointer-events: auto;
+  user-select: text;
+  transform-origin: var(--origin, top left);
+  animation: card-in 260ms var(--spring);
+}
+
+body.light .site-card {
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 14px 36px rgba(0, 0, 0, 0.16);
+}
+
+/* Measured where it is, but shown only once the browser has placed it. */
+.site-card:not(.placed) {
+  visibility: hidden;
+}
+
+.site-card:not(.placed),
+body.surface:not(.shown) .site-card {
+  animation: none;
+}
+
+.site-card.closing {
+  pointer-events: none;
+  animation: menu-out 120ms ease forwards;
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
+.site-card-scroll {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 14px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: inherit;
+}
+
+.site-card-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.site-card-scroll::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14) padding-box;
+}
+
+body.light .site-card-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.16) padding-box;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.card-badge {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: rgba(108, 197, 151, 0.16);
+  color: var(--good);
+}
+
+.card-badge.off {
+  background: var(--fill-active);
+  color: var(--text-3);
+}
+
+.card-badge.warn {
+  background: rgba(255, 123, 114, 0.15);
+  color: var(--bad);
+}
+
+body.light .card-badge {
+  background: rgba(47, 138, 91, 0.12);
+}
+
+body.light .card-badge.off {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+body.light .card-badge.warn {
+  background: rgba(201, 54, 44, 0.1);
+}
+
+.card-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.card-title h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.card-site {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 11.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.card-summary {
+  margin: 12px 0 0;
+  color: var(--text-2);
+  line-height: 1.45;
+}
+
+.card-summary.warn {
+  color: var(--bad);
+}
+
+.card-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--fill);
+}
+
+.card-toggle-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.card-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.card-section h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 2px;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.card-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 20px;
+  line-height: 1.4;
+}
+
+.card-row.top {
+  align-items: flex-start;
+}
+
+.card-row.sub .card-label {
+  padding-left: 10px;
+}
+
+.card-label {
+  flex: none;
+  width: 84px;
+  color: var(--text-3);
+}
+
+.card-label.permission {
+  flex: 1;
+  width: auto;
+  color: var(--text-2);
+}
+
+.card-value {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.card-row:not(.top) .card-value {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
+.card-label.permission + .card-value {
+  flex: none;
+  color: var(--text-3);
+}
+
+.card-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card-list.hosts {
+  gap: 2px;
+}
+
+.card-row.host {
+  min-height: 24px;
+}
+
+.card-key {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.card-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  /* Not --fill-active, which is the card's own white in the light theme. */
+  background: rgba(127, 127, 127, 0.16);
+  color: var(--text-3);
+  font-size: 10.5px;
+}
+
+.card-tag.warn {
+  background: rgba(255, 123, 114, 0.15);
+  color: var(--bad);
+}
+
+.card-count {
+  flex: none;
+  min-width: 24px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.card-section h3 .card-count {
+  color: var(--text-3);
+}
+
+.card-quiet {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.card-more {
+  padding-top: 2px;
+}
+
+.card-problem {
+  margin: 0;
+  color: var(--bad);
+  line-height: 1.4;
+}
+
+.card-problem.minor {
+  color: var(--text-2);
+}
+
+.card-bad {
+  color: var(--bad);
+}
+
+.card-value.card-good {
+  color: var(--good);
+}
+
+.card-mono {
+  font-family: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  font-size: 11px;
+}
+
+.card-hash {
+  display: block;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.card-names {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.card-link {
+  align-self: flex-start;
+  margin-top: 2px;
+  color: var(--text-2);
+  font-size: 11.5px;
+  text-decoration: underline;
+  text-decoration-color: var(--text-4);
+  text-underline-offset: 2px;
+}
+
+.card-link:hover {
+  color: var(--text);
+}
+
+.card-list.cookies {
+  gap: 8px;
+}
+
+.cookie {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cookie-name {
+  overflow: hidden;
+  color: var(--text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cookie-meta {
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.card-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.card-note svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.card-done {
+  flex: 1;
+  color: var(--good);
+}
+
+.card-confirm {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--text-2);
+  line-height: 1.45;
+}
+
+.card-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.card-foot .button {
+  height: 28px;
+  padding: 0 12px;
+}

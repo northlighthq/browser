@@ -30,6 +30,7 @@ import {
 } from "./icons";
 import { copyText, fieldMenuOpen, MenuLayer, menuOpen, onContextMenu, onPerform, perform, placeMenu } from "./menu";
 import { SettingsView, performSetting } from "./settings";
+import { CardLayer, onSiteCard, openCard, openSiteCard } from "./sitecard";
 import "./shortcuts";
 import { deleteWorkspace, renameWorkspace, SpacesList, Switcher } from "./spaces";
 import { closeTab, setUi, ui } from "./store";
@@ -64,6 +65,8 @@ subscribe((message) => {
   } else if (message.type === "surface") {
     placeMenu(message);
     void onSurface(message);
+  } else if (message.type === "site_card") {
+    onSiteCard(message);
   } else if (message.type === "perform") {
     perform(message.action, message.target, message.value);
   } else if (message.type === "copy") {
@@ -258,17 +261,21 @@ function Omnibox(props: { bar?: boolean }) {
           if (e.target === e.currentTarget) e.preventDefault();
         }}
       >
-        <Switch>
-          <Match when={addressKind(ui.url, focused()) === "search"}>
-            <SearchIcon />
-          </Match>
-          <Match when={addressKind(ui.url, focused()) === "secure"}>
-            <LockIcon />
-          </Match>
-          <Match when={addressKind(ui.url, focused()) === "insecure"}>
-            <InsecureIcon />
-          </Match>
-        </Switch>
+        <Show when={addressKind(ui.url, focused()) !== "search"} fallback={<SearchIcon />}>
+          <button
+            class="site-button"
+            classList={{ open: openCard() === "lock", insecure: addressKind(ui.url, false) === "insecure" }}
+            title="Connection, certificate and site data"
+            aria-label={addressKind(ui.url, false) === "secure" ? "Connection is encrypted; show details" : "Connection is not secure; show details"}
+            aria-haspopup="dialog"
+            aria-expanded={openCard() === "lock"}
+            onClick={(e) => openSiteCard("lock", e.currentTarget, !!props.bar)}
+          >
+            <Show when={addressKind(ui.url, false) === "secure"} fallback={<InsecureIcon />}>
+              <LockIcon />
+            </Show>
+          </button>
+        </Show>
         <input
           ref={address}
           type="text"
@@ -344,17 +351,16 @@ function Omnibox(props: { bar?: boolean }) {
         <Show when={ui.settings.adBlocking && ui.shield.applies && !focused()}>
           <button
             class="shield"
-            classList={{ allowed: ui.shield.allowed }}
+            classList={{ allowed: ui.shield.allowed, open: openCard() === "shield" }}
             title={
               ui.shield.allowed
-                ? "Ads are allowed on this site until the browser closes. Click to block them again"
-                : `${ui.shield.blocked} ${ui.shield.blocked === 1 ? "request" : "requests"} blocked on this page. Click to allow ads on this site until the browser closes`
+                ? "Ads are allowed on this site until the browser closes"
+                : `${ui.shield.blocked} ${ui.shield.blocked === 1 ? "request" : "requests"} blocked on this page`
             }
-            aria-label={ui.shield.allowed ? "Block ads on this site again" : `${ui.shield.blocked} blocked; allow ads on this site`}
-            onClick={(e) => {
-              e.preventDefault();
-              send({ cmd: "set_site_allowed", allowed: !ui.shield.allowed });
-            }}
+            aria-label={ui.shield.allowed ? "Ads allowed on this site; show blocking" : `${ui.shield.blocked} blocked; show blocking on this site`}
+            aria-haspopup="dialog"
+            aria-expanded={openCard() === "shield"}
+            onClick={(e) => openSiteCard("shield", e.currentTarget, !!props.bar)}
           >
             <ShieldIcon />
             <Show when={!ui.shield.allowed && ui.shield.blocked > 0}>
@@ -574,6 +580,7 @@ function Surface(props: { doc: Document }) {
   return (
     <>
       <MenuLayer doc={props.doc} />
+      <CardLayer doc={props.doc} />
       <div class="dropdown-layer" id="dropdown-layer" />
     </>
   );

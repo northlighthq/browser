@@ -62,6 +62,12 @@ crates/app/           binary `browser` (package `app`)
   src/workers.rs      service workers of discarded tabs (pure, tested)
   src/shield.rs       ad and tracker blocking (Brave's `adblock`); src/shield/lists.rs filter
                       list catalog and updates, cosmetic.rs and inject.rs element hiding
+  src/sitecard.rs     what the shield and lock cards show: site address, connection,
+                      certificate, storage use (pure, tested); gathered in shell.rs
+  src/certificate.rs  certificate facts: DER subject alternative names, dates, status
+                      words, SHA-256 fingerprint (pure, tested, hostile input)
+  src/cookies.rs      cookie names and attributes for the lock card, never values (pure,
+                      tested)
   build.rs            refuses a missing or stale UI build
   ui/                 the browser UI: SolidJS + TypeScript (TSX), built by Vite into
                       ui/dist/index.html, which is embedded at build time
@@ -73,6 +79,7 @@ crates/app/           binary `browser` (package `app`)
   ui/src/engines.tsx  search engine list and editor in the settings
   ui/src/shortcuts.tsx  "Shortcuts" settings category; ui/src/gestures.ts sidebar gestures
   ui/src/menu.tsx     context menus the UI page draws; reports right-clicks to the browser
+  ui/src/sitecard.tsx the shield and lock cards drawn on the surface over the window
 crates/vault/         keyrings with several unlock methods, sealed data (pure, injected
                       storage and randomness; not used by the browser yet)
 sdk/src/bindings/     plugin SDK types (events) generated from the Rust types by `cargo test`
