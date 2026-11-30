@@ -232,3 +232,26 @@ pub(super) fn workspace_tabs(s: &Shell, workspace: u32) -> Vec<TabId> {
         .filter(|id| s.entries.get(id).is_some_and(|e| e.workspace == workspace))
         .collect()
 }
+
+/// Reports the group `tab` was just put in, if it is in one.
+pub(super) fn report_new_group(tab: TabId) {
+    let placed = with_shell(|s| s.entries.get(&tab).map(|e| (e.group, e.workspace)));
+    if let Some((Some(group), workspace)) = placed {
+        emit(EventKind::GroupCreated, || Event::GroupCreated {
+            group,
+            workspace,
+        });
+    }
+}
+
+/// Updates the window after tabs moved: when the active tab went to another workspace
+/// (`left_screen`), shows a tab of the workspace on screen; otherwise only the state is
+/// pushed.
+pub(super) fn show_after_move(left_screen: bool) -> Result<(), String> {
+    if left_screen {
+        show_workspace(with_shell(|s| s.active_workspace), true)
+    } else {
+        push_state();
+        Ok(())
+    }
+}

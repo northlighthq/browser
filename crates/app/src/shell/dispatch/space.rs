@@ -202,15 +202,7 @@ pub(super) fn style_workspace(
 /// Puts `tab` in a new group of its own.
 pub(super) fn group_tab(tab: TabId) -> Result<(), String> {
     spaces_changed(with_shell(|s| new_group(s, tab)), false)
-        .map(|()| {
-            let placed = with_shell(|s| s.entries.get(&tab).map(|e| (e.group, e.workspace)));
-            if let Some((Some(group), workspace)) = placed {
-                emit(EventKind::GroupCreated, || Event::GroupCreated {
-                    group,
-                    workspace,
-                });
-            }
-        })
+        .map(|()| report_new_group(tab))
         .map_err(|e| format!("cannot group tab {tab}: {e}"))
 }
 
@@ -271,13 +263,7 @@ pub(super) fn place_group(
                     workspace: to,
                 });
             }
-            // The active tab went to another workspace: show one of this workspace.
-            if left_screen {
-                show_workspace(with_shell(|s| s.active_workspace), true)
-            } else {
-                push_state();
-                Ok(())
-            }
+            show_after_move(left_screen)
         }
         Err(e) => {
             push_state();

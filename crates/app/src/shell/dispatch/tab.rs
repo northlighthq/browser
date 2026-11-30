@@ -12,14 +12,8 @@ pub(super) fn new_private_group() -> Result<(), String> {
         let tab = grouped.as_ref().ok().copied();
         spaces_changed(grouped.map(|_| ()), false)
             .map(|()| {
-                let placed = tab.and_then(|t| {
-                    with_shell(|s| s.entries.get(&t).map(|e| (e.group, e.workspace)))
-                });
-                if let Some((Some(group), workspace)) = placed {
-                    emit(EventKind::GroupCreated, || Event::GroupCreated {
-                        group,
-                        workspace,
-                    });
+                if let Some(tab) = tab {
+                    report_new_group(tab);
                 }
                 focus_address_bar();
             })
@@ -91,13 +85,7 @@ pub(super) fn place_tab(
                     group,
                 });
             }
-            // The active tab went to another workspace: show one of this workspace.
-            if left_screen {
-                show_workspace(with_shell(|s| s.active_workspace), true)
-            } else {
-                push_state();
-                Ok(())
-            }
+            show_after_move(left_screen)
         }
         Err(e) => {
             push_state();
