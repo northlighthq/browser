@@ -39,6 +39,8 @@ crates/app/           binary `browser` (package `app`)
   src/keymap.rs       hotkeys in layers (defaults, plugin suggestions, user) and gestures (pure, tested)
   src/events.rs       event catalog, capabilities and redaction (pure, tested)
   src/bus.rs          event subscriptions, per-receiver queues and batching (pure, tested)
+  src/menus.rs        context menus of every surface: entries, `when` predicates (pure, tested)
+  src/menu_actions.rs menu actions by stable id, and the shortcut each entry shows (tested)
   src/tabs.rs         tab order and selection (pure, tested)
   src/omnibox.rs      address-bar input to URL (pure, tested)
   src/search.rs       custom search engines, URL templates, keywords (pure, tested)
@@ -58,6 +60,8 @@ crates/app/           binary `browser` (package `app`)
   src/scope.rs        own systemd scope, one cgroup per renderer (Linux)
   src/argv.rs         original argv handed to CEF, so process titles name each process
   src/workers.rs      service workers of discarded tabs (pure, tested)
+  src/shield.rs       ad and tracker blocking (Brave's `adblock`); src/shield/lists.rs filter
+                      list catalog and updates, cosmetic.rs and inject.rs element hiding
   build.rs            refuses a missing or stale UI build
   ui/                 the browser UI: SolidJS + TypeScript (TSX), built by Vite into
                       ui/dist/index.html, which is embedded at build time
@@ -68,6 +72,9 @@ crates/app/           binary `browser` (package `app`)
   ui/src/topbar.tsx   top bar: a popup of the UI page that the page draws into
   ui/src/engines.tsx  search engine list and editor in the settings
   ui/src/shortcuts.tsx  "Shortcuts" settings category; ui/src/gestures.ts sidebar gestures
+  ui/src/menu.tsx     context menus the UI page draws; reports right-clicks to the browser
+crates/vault/         keyrings with several unlock methods, sealed data (pure, injected
+                      storage and randomness; not used by the browser yet)
 sdk/src/bindings/     plugin SDK types (events) generated from the Rust types by `cargo test`
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools
 docs/adr/             architecture decision records, NNNN-title.md
@@ -79,8 +86,8 @@ tools/                benchmark harness, usage-logger WebExtension (TypeScript),
 
 Planned crates, created only when a task needs them: `helper` (CEF subprocess logic),
 `memmgr` (cgroups, freeze, reclaim), `policy` and `predict` (pure logic, no I/O), `shield`
-(Brave `adblock` crate), `vault` (key broker, encrypted stores), `guard` (startup hardening,
-currently a module in `app`), `ipc` (shared message types). Directories listed above that do
+(Brave `adblock` crate, currently a module in `app`), `guard` (startup hardening, currently a
+module in `app`), `ipc` (shared message types). Directories listed above that do
 not exist yet are created by the first change that needs them.
 
 ## Setup and commands

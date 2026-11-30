@@ -175,7 +175,8 @@ All notable changes to this project are documented in this file. The format is b
   searches opened from a page stay in that page's session (private or container).
   "Open link in private tab" opens a new private session, and "Open link in container
   tab" lists the containers.
-- Menu entries show their keyboard shortcuts.
+- Menu entries show their keyboard shortcuts, as bound in the Shortcuts settings.
+- The top bar's address field has the browser's menu too, shown natively.
 
 ### Changed
 
