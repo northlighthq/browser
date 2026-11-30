@@ -10,6 +10,7 @@
 //! are never made while the state is borrowed: handlers either update plain data or
 //! post a [`Command`] to run as a separate UI-thread task.
 
+use crate::actions;
 use crate::bus::{self, Bus, Subscription};
 use crate::commands::{self, Command};
 use crate::corners::{self, Corner};
@@ -19,6 +20,7 @@ use crate::events::{Capability, Event, EventKind, Location, Setting};
 use crate::governor::{self, Action, Policy, TabFacts};
 use crate::history::{self, Visit};
 use crate::icon;
+use crate::keymap::{self, BindError, Chord, Keymap, Target};
 #[cfg(target_os = "linux")]
 use crate::memstat::{self, Monitor};
 use crate::omnibox::{self, SearchEngine};
@@ -185,6 +187,12 @@ struct Shell {
     worker_observer: Option<Registration>,
     /// Tabs being discarded whose service workers are stopped once the tab is closed.
     worker_stops: Vec<TabId>,
+    /// Hotkeys (see `keymap`).
+    keymap: Keymap,
+    /// The action whose new shortcut the next key pressed in the UI becomes.
+    recording: Option<actions::Action>,
+    /// Why the last shortcut the user recorded was not bound, until the next attempt.
+    shortcut_notice: Option<UiShortcutNotice>,
 }
 
 /// One rounded corner of a page, an image in the window colour drawn over the page.
@@ -362,6 +370,33 @@ struct UiState<'a> {
     settings_open: bool,
     active_workspace: WorkspaceId,
     split: Option<TabId>,
+    /// Every action a hotkey can run, with its chords.
+    shortcuts: Vec<UiShortcut>,
+    /// The action waiting for a new shortcut (`Command::RecordShortcut`).
+    recording: Option<actions::Action>,
+    shortcut_notice: Option<UiShortcutNotice>,
+}
+
+/// An action's hotkeys as the settings show them.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+struct UiShortcut {
+    action: actions::Action,
+    /// Chords as the browser prints them (`Ctrl+Shift+T`).
+    chords: Vec<String>,
+    /// The user changed them; the defaults can be restored.
+    customized: bool,
+}
+
+/// Why a recorded shortcut was not bound: another action has it (`conflict`, which
+/// the user can replace) or it cannot be a shortcut (`reason`).
+#[derive(Serialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+struct UiShortcutNotice {
+    action: actions::Action,
+    chord: String,
+    conflict: Option<actions::Action>,
+    reason: Option<String>,
 }
 
 /// The settings as the UI shows them.
@@ -560,6 +595,8 @@ pub fn open(
         s.spaces = Spaces::restore(&prefs.workspaces);
         s.active_workspace = s.spaces.first();
         s.settings_file = Some(settings::path(data_dir));
+        // Validated by `Settings::sanitized`, which reported what it dropped.
+        s.keymap = Keymap::restore(&prefs.shortcuts).0;
     });
     schedule_governor();
     // Before the window, whose first tab reports itself.
@@ -2366,9 +2403,90 @@ fn run(command: Command) {
             focus_address_bar();
             Ok(())
         }
+        Command::RunAction { action } => run_action(action),
+        Command::RecordShortcut { action } => {
+            with_shell(|s| {
+                s.recording = action;
+                s.shortcut_notice = None;
+            });
+            push_state();
+            Ok(())
+        }
+        Command::BindShortcut {
+            action,
+            chord,
+            replace,
+        } => match chord.parse::<Chord>() {
+            Ok(chord) => bind_shortcut(action, chord, replace),
+            Err(e) => Err(format!("cannot bind a shortcut to {action:?}: {e}")),
+        },
+        Command::UnbindShortcut { action, chord } => match chord.parse::<Chord>() {
+            Ok(chord) => {
+                with_shell(|s| {
+                    s.keymap.unbind(action, chord);
+                    s.shortcut_notice = None;
+                });
+                settings_changed(Setting::Shortcuts)
+            }
+            Err(e) => Err(format!("cannot unbind a shortcut of {action:?}: {e}")),
+        },
+        Command::ResetShortcuts { action } => {
+            with_shell(|s| {
+                s.keymap.reset(action);
+                s.shortcut_notice = None;
+            });
+            settings_changed(Setting::Shortcuts)
+        }
     };
     if let Err(e) = result {
         eprintln!("error: {e}");
+    }
+}
+
+/// Runs a bindable action.
+fn run_action(action: actions::Action) -> Result<(), String> {
+    match (action, action.command()) {
+        (_, Some(command)) => {
+            run(command);
+            Ok(())
+        }
+        (actions::Action::ToggleCompact, None) => {
+            let compact = with_shell(|s| !s.compact);
+            run(Command::SetCompact { compact });
+            Ok(())
+        }
+        (other, None) => Err(format!("cannot run {other:?}: it has no command")),
+    }
+}
+
+/// Binds a recorded or chosen chord, or keeps the reason it was not bound for the
+/// settings to show (which is not an error: the user is told there).
+fn bind_shortcut(action: actions::Action, chord: Chord, replace: bool) -> Result<(), String> {
+    let bound = with_shell(|s| {
+        s.recording = None;
+        let result = s.keymap.bind(action, chord, replace);
+        s.shortcut_notice = match &result {
+            Ok(()) => None,
+            Err(BindError::Conflict(other)) => Some(UiShortcutNotice {
+                action,
+                chord: chord.to_string(),
+                conflict: Some(*other),
+                reason: None,
+            }),
+            Err(BindError::Refused(why)) => Some(UiShortcutNotice {
+                action,
+                chord: chord.to_string(),
+                conflict: None,
+                reason: Some(why.clone()),
+            }),
+        };
+        result.is_ok()
+    });
+    if bound {
+        settings_changed(Setting::Shortcuts)
+    } else {
+        push_state();
+        Ok(())
     }
 }
 
@@ -2466,6 +2584,21 @@ fn push_state() {
             settings_open: s.settings_open,
             active_workspace: s.active_workspace,
             split: s.split,
+            shortcuts: actions::Action::ALL
+                .into_iter()
+                .map(|action| UiShortcut {
+                    action,
+                    chords: s
+                        .keymap
+                        .chords(action)
+                        .iter()
+                        .map(Chord::to_string)
+                        .collect(),
+                    customized: s.keymap.is_customized(action),
+                })
+                .collect(),
+            recording: s.recording,
+            shortcut_notice: s.shortcut_notice.clone(),
             prompt: s
                 .prompts
                 .iter()
@@ -3513,6 +3646,7 @@ fn save_settings() {
                 download_dir: s.custom_download_dir.clone(),
                 memory_budget_mb: s.memory_budget_mb,
                 workspaces: s.spaces.saved(),
+                shortcuts: s.keymap.saved(),
             },
         )
     });
@@ -4025,9 +4159,34 @@ wrap_keyboard_handler! {
             if event.type_ != KeyEventType::RAWKEYDOWN {
                 return 0;
             }
-            match commands::shortcut(event.windows_key_code, event.modifiers) {
-                Some(command) => {
-                    post(command);
+            let chord = Chord::new(event.windows_key_code, event.modifiers);
+            // While the settings wait for a new shortcut, keys pressed in the UI are
+            // taken as that shortcut instead of running one.
+            let recording = browser.as_deref().is_some_and(is_ui_browser)
+                && with_shell(|s| s.recording.is_some());
+            if recording {
+                if !chord.is_modifier_key() {
+                    let mut task = RecordShortcutTask::new(event.windows_key_code, event.modifiers);
+                    if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                        eprintln!("error: cannot post a recorded shortcut to the UI thread");
+                    }
+                }
+                return 1;
+            }
+            let target = with_shell(|s| {
+                s.keymap.lookup(chord).map(|t| match t {
+                    Target::Action(action) => Ok(action),
+                    Target::Plugin { owner, command } => Err((owner.to_string(), command.to_string())),
+                })
+            });
+            match target {
+                Some(Ok(action)) => {
+                    post_action(action);
+                    1
+                }
+                // Only the plugin that owns the binding hears about it.
+                Some(Err((owner, command))) => {
+                    emit(EventKind::HotkeyPressed, || Event::HotkeyPressed { owner, command });
                     1
                 }
                 None => {
@@ -4037,6 +4196,31 @@ wrap_keyboard_handler! {
                     }
                     0
                 }
+            }
+        }
+    }
+}
+
+/// Runs a hotkey's action as its own UI-thread task.
+fn post_action(action: actions::Action) {
+    post(Command::RunAction { action });
+}
+
+wrap_task! {
+    struct RecordShortcutTask {
+        key_code: i32,
+        modifiers: u32,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let chord = Chord::new(self.key_code, self.modifiers);
+            let Some(action) = with_shell(|s| s.recording) else { return };
+            if chord == keymap::CANCEL {
+                with_shell(|s| s.recording = None);
+                push_state();
+            } else if let Err(e) = bind_shortcut(action, chord, false) {
+                eprintln!("error: {e}");
             }
         }
     }

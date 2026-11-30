@@ -1,0 +1,239 @@
+// The "Shortcuts" settings category: keyboard shortcuts.
+//
+// The browser owns the keymap (`keymap.rs`): this page shows it, and changes go back
+// as commands. Recording a shortcut happens in the browser process too, which takes the
+// next key pressed in this page while `ui.recording` is set: shortcuts are matched
+// before any page sees a key, so this page could not record one that is already bound.
+
+import { createMemo, For, onCleanup, Show } from "solid-js";
+import type { Action } from "./bindings/Action";
+import { send } from "./bridge";
+import { CloseIcon, KeyboardIcon, PlusIcon } from "./icons";
+import { registerCategory, type SettingItem, type SettingsSection } from "./settings";
+import { ui } from "./store";
+
+/** What each action does, in the words the settings use. */
+export const ACTION_LABELS: Record<Action, string> = {
+  new_tab: "New tab",
+  close_tab: "Close tab",
+  reopen_closed_tab: "Reopen closed tab",
+  next_tab: "Next tab",
+  previous_tab: "Previous tab",
+  back: "Back",
+  forward: "Forward",
+  reload: "Reload",
+  stop: "Stop loading",
+  home: "Home page",
+  focus_address_bar: "Focus the address bar",
+  focus_find: "Find in page",
+  zoom_in: "Zoom in",
+  zoom_out: "Zoom out",
+  zoom_reset: "Actual size",
+  new_workspace: "New workspace",
+  switch_workspace_1: "Workspace 1",
+  switch_workspace_2: "Workspace 2",
+  switch_workspace_3: "Workspace 3",
+  switch_workspace_4: "Workspace 4",
+  switch_workspace_5: "Workspace 5",
+  switch_workspace_6: "Workspace 6",
+  switch_workspace_7: "Workspace 7",
+  switch_workspace_8: "Workspace 8",
+  switch_workspace_9: "Workspace 9",
+  close_split: "Close split view",
+  toggle_compact: "Compact sidebar on or off",
+  open_settings: "Open settings",
+};
+
+const GROUPS: { title: string; actions: Action[] }[] = [
+  { title: "Tabs", actions: ["new_tab", "close_tab", "reopen_closed_tab", "next_tab", "previous_tab", "close_split"] },
+  { title: "Navigation", actions: ["back", "forward", "reload", "stop", "home", "focus_address_bar", "focus_find"] },
+  { title: "Zoom", actions: ["zoom_in", "zoom_out", "zoom_reset"] },
+  {
+    title: "Workspaces",
+    actions: [
+      "new_workspace",
+      "switch_workspace_1",
+      "switch_workspace_2",
+      "switch_workspace_3",
+      "switch_workspace_4",
+      "switch_workspace_5",
+      "switch_workspace_6",
+      "switch_workspace_7",
+      "switch_workspace_8",
+      "switch_workspace_9",
+    ],
+  },
+  { title: "Interface", actions: ["toggle_compact", "open_settings"] },
+];
+
+/** Keys drawn as symbols; the rest keep the browser's names (`Ctrl`, `F5`, `T`). */
+const KEY_SYMBOLS: Record<string, string> = {
+  Plus: "+",
+  Minus: "−",
+  Left: "←",
+  Right: "→",
+  Up: "↑",
+  Down: "↓",
+  NumpadAdd: "Num +",
+  NumpadSubtract: "Num −",
+  NumpadMultiply: "Num ×",
+  NumpadDivide: "Num ÷",
+  NumpadDecimal: "Num .",
+  Backquote: "`",
+  Comma: ",",
+  Period: ".",
+  Slash: "/",
+  Backslash: "\\",
+  Semicolon: ";",
+  Quote: "'",
+  BracketLeft: "[",
+  BracketRight: "]",
+};
+
+const keyLabel = (key: string) => KEY_SYMBOLS[key] ?? key.replace(/^Numpad(\d)$/, "Num $1");
+
+/** A chord as key caps, with a button that removes it. */
+function Chord(props: { chord: string; action: Action }) {
+  return (
+    <span class="chord" title={props.chord}>
+      <For each={props.chord.split("+")}>{(key) => <kbd>{keyLabel(key)}</kbd>}</For>
+      <button
+        class="chord-remove"
+        title={`Remove ${props.chord}`}
+        aria-label={`Remove ${props.chord}`}
+        onClick={() => send({ cmd: "unbind_shortcut", action: props.action, chord: props.chord })}
+      >
+        <CloseIcon size={9} />
+      </button>
+    </span>
+  );
+}
+
+function ShortcutRow(props: { action: Action }) {
+  const entry = createMemo(() => ui.shortcuts.find((s) => s.action === props.action));
+  const recording = () => ui.recording === props.action;
+  const notice = () => (ui.shortcutNotice?.action === props.action ? ui.shortcutNotice : null);
+  // Leaving the settings (or the category) stops waiting for keys: they would otherwise
+  // keep being taken as a shortcut.
+  onCleanup(() => {
+    if (recording() || notice()) send({ cmd: "record_shortcut", action: null });
+  });
+  return (
+    <div class="setting shortcut" classList={{ recording: recording() }}>
+      <span class="setting-text">
+        <span class="setting-label">{ACTION_LABELS[props.action]}</span>
+        <Show when={entry()?.customized}>
+          <span class="setting-note">Changed</span>
+        </Show>
+      </span>
+      <div class="chords">
+        <For each={entry()?.chords ?? []}>{(chord) => <Chord chord={chord} action={props.action} />}</For>
+        <Show
+          when={recording()}
+          fallback={
+            <button
+              class="chord-add"
+              title="Add a shortcut"
+              aria-label={`Add a shortcut for ${ACTION_LABELS[props.action]}`}
+              onClick={() => send({ cmd: "record_shortcut", action: props.action })}
+            >
+              <PlusIcon />
+            </button>
+          }
+        >
+          <button
+            class="chord-listening"
+            title="Press the keys, or Esc to cancel"
+            onClick={() => send({ cmd: "record_shortcut", action: null })}
+          >
+            Press keys…
+          </button>
+        </Show>
+        <Show when={entry()?.customized}>
+          <button class="button small" onClick={() => send({ cmd: "reset_shortcuts", action: props.action })}>
+            Reset
+          </button>
+        </Show>
+      </div>
+      <Show when={notice()} keyed>
+        {(n) => (
+          <div class="shortcut-notice" role="status">
+            <Show
+              when={n.conflict}
+              fallback={
+                <>
+                  <span>{n.reason}</span>
+                  <button class="button small" onClick={() => send({ cmd: "record_shortcut", action: null })}>
+                    OK
+                  </button>
+                </>
+              }
+            >
+              {(other) => (
+                <>
+                  <span>
+                    {n.chord} is used by <b>{ACTION_LABELS[other()]}</b>
+                  </span>
+                  <button
+                    class="button small primary"
+                    onClick={() => send({ cmd: "bind_shortcut", action: n.action, chord: n.chord, replace: true })}
+                  >
+                    Replace
+                  </button>
+                  <button class="button small" onClick={() => send({ cmd: "record_shortcut", action: null })}>
+                    Cancel
+                  </button>
+                </>
+              )}
+            </Show>
+          </div>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+registerCategory({
+  id: "shortcuts",
+  title: "Shortcuts",
+  description: "Shortcuts work everywhere, in pages too; each needs Ctrl or Alt, or a function key.",
+  icon: KeyboardIcon,
+  order: 60,
+  sections: (): SettingsSection[] => [
+    ...GROUPS.map((group) => ({
+      title: group.title,
+      items: group.actions.map(
+        (action): SettingItem => ({
+          kind: "custom",
+          id: `shortcut-${action}`,
+          label: ACTION_LABELS[action],
+          note: () => ui.shortcuts.find((s) => s.action === action)?.chords.join(" ") ?? "",
+          render: () => <ShortcutRow action={action} />,
+        }),
+      ),
+    })),
+    {
+      items: [
+        {
+          kind: "custom",
+          id: "shortcuts-reset",
+          label: "Restore default shortcuts",
+          render: () => (
+            <div class="setting">
+              <span class="setting-text">
+                <span class="setting-label">Restore default shortcuts</span>
+              </span>
+              <button
+                class="button"
+                disabled={!ui.shortcuts.some((s) => s.customized)}
+                onClick={() => send({ cmd: "reset_shortcuts", action: null })}
+              >
+                Restore all
+              </button>
+            </div>
+          ),
+        },
+      ],
+    },
+  ],
+});

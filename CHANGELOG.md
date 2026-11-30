@@ -94,6 +94,13 @@ All notable changes to this project are documented in this file. The format is b
   differently (each page keeps at least a fifth), double-click it to go back to
   halves. Both pages now have rounded corners on every side.
 
+- Keyboard shortcuts can be changed in a new "Shortcuts" settings category: add a key
+  to any action by pressing it, remove one, or restore the defaults. A key another
+  action uses is reported, and can be moved over. A shortcut needs Ctrl or Alt, or is
+  a function key, so it never takes away typing. More actions can have a shortcut
+  (new workspace, compact sidebar, settings, close split view, stop, home). Changes
+  are kept in `settings.json`; entries the browser cannot use are dropped with a
+  warning instead of resetting the other settings.
 - `--log-events` prints the browser's events (tabs, workspaces, groups, split view,
   window, settings) to stderr, one JSON object per line, for developing
   against the coming plugin interface. Events carry no addresses, titles or file

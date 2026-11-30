@@ -5,9 +5,11 @@
 //! disk until it can be kept in an encrypted store, since readable browsing data on
 //! disk is what infostealers collect.
 
+use crate::keymap::Keymap;
 use crate::omnibox::SearchEngine;
 use crate::spaces::SavedWorkspace;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// File name of the preferences, inside the profile root.
@@ -33,6 +35,11 @@ pub struct Settings {
     /// Names, icons and colours of the workspaces, but not their tabs (see
     /// `spaces::SavedWorkspace`). Validated by `spaces::Spaces::restore` when loaded.
     pub workspaces: Vec<SavedWorkspace>,
+    /// The user's keyboard shortcuts by action name, replacing that action's defaults
+    /// (`"reload": ["Ctrl+R"]`). Names and chords are kept as text and validated by
+    /// `keymap::Keymap::restore`, so one unknown entry is dropped instead of making the
+    /// whole file unreadable.
+    pub shortcuts: BTreeMap<String, Vec<String>>,
 }
 
 impl Default for Settings {
@@ -46,6 +53,7 @@ impl Default for Settings {
             download_dir: None,
             memory_budget_mb: None,
             workspaces: Vec::new(),
+            shortcuts: BTreeMap::new(),
         }
     }
 }
@@ -75,6 +83,9 @@ impl Settings {
             ));
             self.memory_budget_mb = None;
         }
+        let (keymap, keymap_warnings) = Keymap::restore(&self.shortcuts);
+        warnings.extend(keymap_warnings);
+        self.shortcuts = keymap.saved();
         (self, warnings)
     }
 }
@@ -152,6 +163,21 @@ mod tests {
     }
 
     #[test]
+    fn unusable_shortcuts_are_dropped_without_losing_the_rest() {
+        let text = r#"{"light":true,
+            "shortcuts":{"reload":["Ctrl+R","Q"],"launch_missiles":["Ctrl+M"]}}"#;
+        let (clean, warnings) = parse(text).unwrap().sanitized();
+        assert!(clean.light);
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert_eq!(
+            clean.shortcuts,
+            BTreeMap::from([("reload".to_string(), vec!["Ctrl+R".to_string()])])
+        );
+        // Chords are text, never a command with arguments.
+        assert!(parse(r#"{"shortcuts":{"reload":[{"cmd":"navigate"}]}}"#).is_err());
+    }
+
+    #[test]
     fn rejects_unknown_fields_and_wrong_types() {
         assert!(parse(r#"{"light":true,"history":["https://x.test"]}"#).is_err());
         assert!(parse(r#"{"light":"yes"}"#).is_err());
@@ -183,6 +209,7 @@ mod tests {
             download_dir: Some(PathBuf::from("/home/u/dl")),
             memory_budget_mb: Some(2048),
             follow_system: true,
+            shortcuts: [("reload".to_string(), vec!["Ctrl+R".to_string()])].into(),
         };
         save(&file, &saved).unwrap();
         assert_eq!(load(&file), Ok(saved));

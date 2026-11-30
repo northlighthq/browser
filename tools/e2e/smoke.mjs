@@ -747,7 +747,7 @@ try {
     });
   });
 
-  // ------------------------------------------------------------ events
+  // ------------------------------------------------------------ events and shortcuts
   const loggedEvents = () => stderr.split("\n").filter((l) => l.startsWith("event: ")).map((l) => JSON.parse(l.slice(7)));
 
   await check("events are logged, without addresses or titles", async () => {
@@ -763,6 +763,66 @@ try {
     }
     const leaked = stderr.split("\n").filter((l) => l.startsWith("event: ") && l.includes("127.0.0.1"));
     if (leaked.length) throw new Error(`addresses in the event log: ${leaked[0]}`);
+  });
+
+  const key = async (target, type, windowsVirtualKeyCode, modifiers) =>
+    target.send("Input.dispatchKeyEvent", { type, windowsVirtualKeyCode, nativeVirtualKeyCode: windowsVirtualKeyCode, modifiers });
+  // DevTools modifiers: Alt 1, Ctrl 2, Shift 8.
+  const press = async (target, code, modifiers) => {
+    await key(target, "rawKeyDown", code, modifiers);
+    await key(target, "keyUp", code, modifiers);
+  };
+  const shortcutOf = async (action) => (await uiState()).shortcuts.find((x) => x.action === action);
+
+  await check("shortcuts are recorded in the settings, run, conflict, and are saved", async () => {
+    await command({ cmd: "set_settings_open", open: true });
+    await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
+    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Shortcuts")).click(), 1`);
+    await waitFor("shortcut rows", () => ui.eval("document.querySelectorAll('.shortcut').length >= 20"));
+    if (!(await ui.eval(`[...document.querySelectorAll(".shortcut")].some((r) => r.textContent.includes("New tab") && r.querySelector("kbd"))`))) {
+      throw new Error("New tab shows no key caps");
+    }
+    // The + button of "Compact sidebar on or off" waits for keys; Escape cancels.
+    const plus = `[...document.querySelectorAll(".shortcut")].find((r) => r.textContent.includes("Compact sidebar")).querySelector(".chord-add")`;
+    await ui.eval(`${plus}.click(), 1`);
+    await waitFor("recording", async () => (await uiState()).recording === "toggle_compact" && (await ui.eval("!!document.querySelector('.chord-listening')")));
+    await press(ui, 0x1b, 0);
+    await waitFor("cancelled", async () => (await uiState()).recording === null);
+    // Recorded keys are taken by the browser, even a chord that is already bound...
+    const tabsBefore = (await uiState()).tabs.length;
+    await ui.eval(`${plus}.click(), 1`);
+    await waitFor("recording again", async () => (await uiState()).recording === "toggle_compact");
+    await press(ui, 0x54, 2); // Ctrl+T, New tab's
+    const notice = await waitFor("conflict", async () => (await uiState()).shortcutNotice);
+    if (notice.conflict !== "new_tab" || notice.chord !== "Ctrl+T") throw new Error(`notice ${JSON.stringify(notice)}`);
+    if ((await uiState()).tabs.length !== tabsBefore) throw new Error("Ctrl+T opened a tab while recording");
+    // ...and a free chord is bound.
+    await ui.eval(`${plus}.click(), 1`);
+    await waitFor("recording a third time", async () => (await uiState()).recording === "toggle_compact");
+    await press(ui, 0x4b, 3); // Ctrl+Alt+K
+    await waitFor("bound", async () => (await shortcutOf("toggle_compact"))?.chords.includes("Ctrl+Alt+K"));
+    await waitFor("saved", () => {
+      try { return JSON.parse(readFileSync(join(profile, "settings.json"), "utf8")).shortcuts?.toggle_compact?.includes("Ctrl+Alt+K"); } catch { return false; }
+    });
+    await command({ cmd: "set_settings_open", open: false });
+    await waitFor("settings closed", async () => !(await uiState()).settingsOpen);
+    // The new chord runs its action, in a page too.
+    const page = new Session((await targets()).find((t) => t.url.startsWith(origin)).webSocketDebuggerUrl);
+    await press(page, 0x4b, 3);
+    await waitFor("compact by shortcut", async () => (await uiState()).compact === true);
+    await press(ui, 0x4b, 3);
+    await waitFor("wide by shortcut", async () => (await uiState()).compact === false);
+    page.close();
+    // A typing key is refused; a chord taken from another action with replace moves it.
+    await command({ cmd: "bind_shortcut", action: "home", chord: "Q", replace: false });
+    await waitFor("refused", async () => (await uiState()).shortcutNotice?.reason?.includes("types text"));
+    await command({ cmd: "bind_shortcut", action: "home", chord: "Ctrl+Alt+K", replace: true });
+    await waitFor("moved", async () => (await shortcutOf("home"))?.chords.includes("Ctrl+Alt+K") && !(await shortcutOf("toggle_compact"))?.chords.includes("Ctrl+Alt+K"));
+    await command({ cmd: "reset_shortcuts", action: null });
+    await waitFor("defaults", async () => (await uiState()).shortcuts.every((x) => !x.customized));
+    if ((await shortcutOf("new_tab")).chords.join() !== "Ctrl+T") throw new Error("New tab lost Ctrl+T");
+    const events = loggedEvents().filter((e) => e.kind === "settings.changed" && e.setting === "shortcuts");
+    if (!events.length) throw new Error("no settings.changed event for shortcuts");
   });
 
   await check("closing every tab exits the browser cleanly", async () => {

@@ -1,5 +1,6 @@
 //! Browser commands, as sent by the UI page or produced by keyboard shortcuts.
 
+use crate::actions::Action;
 #[cfg(test)]
 use crate::events::EventKind;
 use crate::omnibox::SearchEngine;
@@ -187,6 +188,32 @@ pub enum Command {
         accept: bool,
         text: String,
     },
+    /// Runs a bindable action, as a hotkey or a menu entry bound to it does.
+    RunAction {
+        action: Action,
+    },
+    /// Takes the next key pressed in the UI as a new shortcut for `action` (Escape
+    /// cancels), or with `None` stops waiting for one. While waiting, keys pressed in
+    /// the UI run no shortcut.
+    RecordShortcut {
+        action: Option<Action>,
+    },
+    /// Adds `chord` (`Ctrl+Shift+T`) to `action`. A chord another action has is
+    /// refused unless `replace`, which takes it from that action.
+    BindShortcut {
+        action: Action,
+        chord: String,
+        replace: bool,
+    },
+    /// Removes `chord` from `action`.
+    UnbindShortcut {
+        action: Action,
+        chord: String,
+    },
+    /// Restores the default shortcuts of `action`, or of every action when `None`.
+    ResetShortcuts {
+        action: Option<Action>,
+    },
 }
 
 /// Parses a UI request. Unknown or malformed commands are errors, never ignored. The
@@ -265,66 +292,22 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetSearchEngine { .. }
         | Command::SetAdBlocking { .. }
         | Command::SetDownloadDir { .. }
-        | Command::SetMemoryBudget { .. } => Emits(&[K::SettingsChanged]),
+        | Command::SetMemoryBudget { .. }
+        | Command::BindShortcut { .. }
+        | Command::UnbindShortcut { .. }
+        | Command::ResetShortcuts { .. } => Emits(&[K::SettingsChanged]),
+        Command::RecordShortcut { .. } => {
+            Silent("waits for a key; the binding it makes reports settings.changed")
+        }
         Command::SetSettingsOpen { .. } => Emits(&[K::SettingsOpened, K::SettingsClosed]),
         Command::CancelDownload { .. } => Emits(&[K::DownloadCanceled]),
         Command::ShowDownloads => Silent("opens the file manager; nothing in the browser changes"),
         Command::AnswerPrompt { .. } => {
             Silent("page dialogs and permission requests would reveal what sites ask for")
         }
-    }
-}
-
-// Windows virtual-key codes, which CEF reports on every platform.
-const VK_TAB: i32 = 0x09;
-const VK_LEFT: i32 = 0x25;
-const VK_RIGHT: i32 = 0x27;
-const VK_0: i32 = 0x30;
-const VK_1: i32 = 0x31;
-const VK_9: i32 = 0x39;
-const VK_F: i32 = 0x46;
-const VK_L: i32 = 0x4C;
-const VK_NUMPAD0: i32 = 0x60;
-const VK_ADD: i32 = 0x6B;
-const VK_SUBTRACT: i32 = 0x6D;
-/// `=`/`+` key on US layouts (and the key left of Backspace on others).
-const VK_OEM_PLUS: i32 = 0xBB;
-const VK_OEM_MINUS: i32 = 0xBD;
-const VK_R: i32 = 0x52;
-const VK_T: i32 = 0x54;
-const VK_W: i32 = 0x57;
-const VK_F5: i32 = 0x74;
-
-// CEF event flags.
-const SHIFT: u32 = 1 << 1;
-const CONTROL: u32 = 1 << 2;
-const ALT: u32 = 1 << 3;
-
-/// Maps a raw key-down event to a browser shortcut.
-pub fn shortcut(key_code: i32, modifiers: u32) -> Option<Command> {
-    let mods = modifiers & (SHIFT | CONTROL | ALT);
-    match (mods, key_code) {
-        (CONTROL, VK_T) => Some(Command::NewTab),
-        (CONTROL, VK_W) => Some(Command::CloseTab { id: None }),
-        (CONTROL, VK_L) => Some(Command::FocusAddressBar),
-        (CONTROL, VK_F) => Some(Command::FocusFind),
-        (m, VK_T) if m == CONTROL | SHIFT => Some(Command::ReopenClosedTab),
-        // Ctrl+Shift+= is how Ctrl++ arrives on layouts where + needs Shift.
-        (CONTROL, VK_OEM_PLUS | VK_ADD) => Some(Command::ZoomIn),
-        (m, VK_OEM_PLUS) if m == CONTROL | SHIFT => Some(Command::ZoomIn),
-        (CONTROL, VK_OEM_MINUS | VK_SUBTRACT) => Some(Command::ZoomOut),
-        (CONTROL, VK_0 | VK_NUMPAD0) => Some(Command::ZoomReset),
-        // Alt+1 to Alt+9: the first nine workspaces.
-        (ALT, k) if (VK_1..=VK_9).contains(&k) => Some(Command::SwitchWorkspaceAt {
-            // `k - VK_1` is 0 to 8.
-            index: (k - VK_1) as usize,
-        }),
-        (CONTROL, VK_R) | (0, VK_F5) => Some(Command::Reload),
-        (CONTROL, VK_TAB) => Some(Command::NextTab),
-        (m, VK_TAB) if m == CONTROL | SHIFT => Some(Command::PreviousTab),
-        (ALT, VK_LEFT) => Some(Command::Back),
-        (ALT, VK_RIGHT) => Some(Command::Forward),
-        _ => None,
+        Command::RunAction { .. } => {
+            Silent("runs the action's own command, which reports its events")
+        }
     }
 }
 
@@ -376,66 +359,6 @@ mod tests {
     }
 
     #[test]
-    fn maps_shortcuts() {
-        assert_eq!(shortcut(VK_T, CONTROL), Some(Command::NewTab));
-        assert_eq!(
-            shortcut(VK_W, CONTROL),
-            Some(Command::CloseTab { id: None })
-        );
-        assert_eq!(
-            shortcut(VK_TAB, CONTROL | SHIFT),
-            Some(Command::PreviousTab)
-        );
-        assert_eq!(shortcut(VK_F5, 0), Some(Command::Reload));
-        assert_eq!(shortcut(VK_LEFT, ALT), Some(Command::Back));
-    }
-
-    #[test]
-    fn ignores_unrelated_keys_and_extra_modifiers() {
-        assert_eq!(shortcut(VK_T, 0), None);
-        assert_eq!(shortcut(VK_W, CONTROL | SHIFT), None);
-        assert_eq!(shortcut(VK_F, CONTROL | ALT), None);
-        assert_eq!(shortcut(VK_0, 0), None);
-        assert_eq!(shortcut(0x41, CONTROL), None);
-    }
-
-    #[test]
-    fn maps_find_zoom_and_reopen_shortcuts() {
-        assert_eq!(shortcut(VK_F, CONTROL), Some(Command::FocusFind));
-        assert_eq!(
-            shortcut(VK_T, CONTROL | SHIFT),
-            Some(Command::ReopenClosedTab)
-        );
-        for (key, mods) in [
-            (VK_OEM_PLUS, CONTROL),
-            (VK_OEM_PLUS, CONTROL | SHIFT),
-            (VK_ADD, CONTROL),
-        ] {
-            assert_eq!(shortcut(key, mods), Some(Command::ZoomIn), "{key:#x}");
-        }
-        for key in [VK_OEM_MINUS, VK_SUBTRACT] {
-            assert_eq!(shortcut(key, CONTROL), Some(Command::ZoomOut), "{key:#x}");
-        }
-        for key in [VK_0, VK_NUMPAD0] {
-            assert_eq!(shortcut(key, CONTROL), Some(Command::ZoomReset), "{key:#x}");
-        }
-    }
-
-    #[test]
-    fn alt_digits_switch_workspaces() {
-        for (key, index) in (VK_1..=VK_9).zip(0..) {
-            assert_eq!(
-                shortcut(key, ALT),
-                Some(Command::SwitchWorkspaceAt { index }),
-                "{key:#x}"
-            );
-        }
-        assert_eq!(shortcut(VK_0, ALT), None);
-        assert_eq!(shortcut(VK_1, 0), None);
-        assert_eq!(shortcut(VK_1, ALT | CONTROL), None);
-    }
-
-    #[test]
     fn find_requires_text_and_both_flags() {
         assert_eq!(
             parse(r#"{"cmd":"find","text":"rust","forward":true,"next":false}"#),
@@ -450,12 +373,6 @@ mod tests {
     }
 
     #[test]
-    fn ignores_non_modifier_flags() {
-        // Caps lock (bit 0) must not break shortcuts.
-        assert_eq!(shortcut(VK_T, CONTROL | 1), Some(Command::NewTab));
-    }
-
-    #[test]
     fn errors_never_repeat_the_request() {
         let secret = "https://bank.test/reset?token=s3cr3t";
         for request in [
@@ -466,6 +383,21 @@ mod tests {
             let error = parse(&request).unwrap_err();
             assert!(!error.contains("s3cr3t"), "{error}");
         }
+    }
+
+    #[test]
+    fn parses_shortcut_commands() {
+        assert_eq!(
+            parse(
+                r#"{"cmd":"bind_shortcut","action":"reload","chord":"Ctrl+Alt+R","replace":false}"#
+            ),
+            Ok(Command::BindShortcut {
+                action: Action::Reload,
+                chord: "Ctrl+Alt+R".into(),
+                replace: false
+            })
+        );
+        assert!(parse(r#"{"cmd":"run_action","action":"navigate"}"#).is_err());
     }
 
     /// One command of every variant. `announced` has no catch-all arm, so a new variant
@@ -564,6 +496,20 @@ mod tests {
                 accept: true,
                 text: String::new(),
             },
+            Command::RunAction {
+                action: Action::Reload,
+            },
+            Command::RecordShortcut { action: None },
+            Command::BindShortcut {
+                action: Action::Reload,
+                chord: "F7".into(),
+                replace: false,
+            },
+            Command::UnbindShortcut {
+                action: Action::Reload,
+                chord: "F5".into(),
+            },
+            Command::ResetShortcuts { action: None },
         ]
     }
 

@@ -26,6 +26,7 @@ import {
   SunIcon,
 } from "./icons";
 import { SettingsView } from "./settings";
+import "./shortcuts";
 import { SpacesList, Switcher, COLOR_NAMES } from "./spaces";
 import { closeTab, setTabMenu, setUi, tabMenu, ui } from "./store";
 import "./styles.css";

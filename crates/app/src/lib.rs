@@ -3,6 +3,7 @@
 //! tells them apart. On Linux the `browser` executable calls [`run`]; on Windows CEF's
 //! bootstrap executable loads a DLL that does (see `docs/adr/0004-*`).
 
+mod actions;
 mod app;
 mod bus;
 mod commands;
@@ -15,6 +16,7 @@ mod guard;
 mod heap;
 mod history;
 mod icon;
+mod keymap;
 #[cfg(target_os = "linux")]
 mod memstat;
 mod omnibox;
