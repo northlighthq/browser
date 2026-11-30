@@ -540,3 +540,32 @@ fn debug_output_of_an_unlocked_keyring_shows_no_secret() {
     assert!(!printed.contains("alpha"));
     assert!(!printed.contains("master"));
 }
+
+#[test]
+fn a_recovery_code_unlocks_however_it_is_typed() {
+    // The first slot is another method, so only the recovery slot is a password slot
+    // and the test runs Argon2 at production cost a few times only.
+    let mut keyring = Keyring::create(&mut OsRandom, &mut FakeMethod::new(9)).unwrap();
+    let sealed = keyring.seal(&mut OsRandom, b"ctx", b"data").unwrap();
+    let (slot, code) = keyring.add_recovery_code(&mut OsRandom).unwrap();
+    assert_eq!(
+        keyring.slots()[1],
+        SlotInfo {
+            id: slot,
+            method: MethodKind::PASSWORD
+        }
+    );
+    let bytes = keyring.to_bytes();
+    let typed = code.to_display().to_lowercase().replace('-', " ");
+    let mut typed = RecoveryCode::parse(&typed).unwrap().to_password();
+    let unlocked = Keyring::parse(&bytes).unwrap().unlock(&mut typed).unwrap();
+    assert_eq!(unlocked.open(b"ctx", &sealed).unwrap().as_slice(), b"data");
+
+    let other = RecoveryCode::generate(&mut OsRandom).unwrap();
+    assert!(matches!(
+        Keyring::parse(&bytes)
+            .unwrap()
+            .unlock(&mut other.to_password()),
+        Err(Error::UnlockFailed)
+    ));
+}

@@ -17,6 +17,7 @@ use crate::format::{self, KeyringFile, MAX_PARAMS_LEN, MAX_SLOTS, SealedBlob, Sl
 use crate::id::{KeyringId, SlotId};
 use crate::method::{MethodError, MethodKind, SlotContext, UnlockMethod};
 use crate::random::{Random, array};
+use crate::recovery::RecoveryCode;
 use crate::secret::{MASTER_LEN, MasterSecret};
 
 /// A slot as shown to callers: enough to list unlock methods, nothing secret.
@@ -235,6 +236,20 @@ impl UnlockedKeyring {
         Ok(id)
     }
 
+    /// Adds a slot for a newly generated recovery code and returns the code. The code
+    /// exists nowhere else: the caller shows it to the user once and drops it.
+    ///
+    /// # Errors
+    /// [`Error::TooManySlots`] at [`MAX_SLOTS`], or a random or KDF failure.
+    pub fn add_recovery_code(
+        &mut self,
+        random: &mut dyn Random,
+    ) -> Result<(SlotId, RecoveryCode), Error> {
+        let (file, id, code) = self.with_recovery_code(random)?;
+        self.commit(file);
+        Ok((id, code))
+    }
+
     /// Removes a slot. Copies of the file taken before still contain it (see
     /// `docs/adr/0008-vault.md`, revocation).
     ///
@@ -282,6 +297,16 @@ impl UnlockedKeyring {
         let mut slots = self.file.slots.clone();
         slots.push(slot);
         Ok((self.rewrite(random, slots)?, id))
+    }
+
+    /// The file with a recovery-code slot added, without changing `self`.
+    pub(crate) fn with_recovery_code(
+        &self,
+        random: &mut dyn Random,
+    ) -> Result<(KeyringFile, SlotId, RecoveryCode), Error> {
+        let code = RecoveryCode::generate(random)?;
+        let (file, id) = self.with_added_slot(random, &mut code.to_password())?;
+        Ok((file, id, code))
     }
 
     /// The file with a slot removed, without changing `self`.

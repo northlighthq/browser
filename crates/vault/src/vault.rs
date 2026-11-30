@@ -14,6 +14,7 @@ use crate::id::{KeyringId, SlotId};
 use crate::keyring::{Keyring, UnlockedKeyring};
 use crate::method::UnlockMethod;
 use crate::random::Random;
+use crate::recovery::RecoveryCode;
 use crate::store::Store;
 
 /// Keyrings in a store, with the randomness to create and change them.
@@ -111,6 +112,22 @@ impl<S: Store, R: Random> Vault<S, R> {
         let (file, slot) = keyring.with_added_slot(&mut self.random, method)?;
         self.persist(keyring, file)?;
         Ok(slot)
+    }
+
+    /// Adds a slot for a newly generated recovery code, stores the keyring and returns
+    /// the code, which the caller shows to the user once; see
+    /// [`UnlockedKeyring::add_recovery_code`].
+    ///
+    /// # Errors
+    /// [`Error::Conflict`] as for [`Vault::add_slot`], and the errors of
+    /// [`UnlockedKeyring::add_recovery_code`] and the store.
+    pub fn add_recovery_code(
+        &mut self,
+        keyring: &mut UnlockedKeyring,
+    ) -> Result<(SlotId, RecoveryCode), Error> {
+        let (file, slot, code) = keyring.with_recovery_code(&mut self.random)?;
+        self.persist(keyring, file)?;
+        Ok((slot, code))
     }
 
     /// Removes a slot and stores the keyring.

@@ -165,6 +165,21 @@ by the tests, so the format description and the code cannot drift apart unnotice
 - Argon2's working memory (64 MiB) is allocated by the vault, zeroed after use, and
   allocation failure is an error instead of an abort.
 
+### Recovery codes
+
+- A recovery code is 28 characters of Crockford's base32 (140 bits from the system's
+  CSPRNG, one random byte's low five bits per character), shown once as seven groups of
+  four (`0123-4567-89AB-CDEF-GHJK-MNPQ-RSTV`) and never stored by the vault.
+- It is an ordinary password slot (method 1, algorithm 2) whose passphrase is the code in
+  canonical form: uppercase, without separators. Input is canonicalized before hashing:
+  case is ignored, hyphens and ASCII whitespace are dropped, and I and L read as 1, O as
+  0, as Crockford's base32 specifies. Any other character, or a length other than 28, is
+  refused before Argon2 runs; the error names the position, never the characters.
+- Argon2id runs at the same cost as for passphrases. The code would not need it, but one
+  code path is easier to review than two.
+- Slots do not record whether they hold a passphrase or a recovery code; the UI keeps that
+  label if it needs one.
+
 ### Unlock method matrix
 
 "Protects against a same-user infostealer" means: an infostealer that copies the profile
@@ -174,7 +189,7 @@ user (touch, biometric, typed secret) that it cannot perform itself.
 | Method | Platform | Releases a key? | Same-user infostealer | Offline copy of the profile | Rate limiting | Status |
 |---|---|---|---|---|---|---|
 | Password (Argon2id) | all | yes (KDF) | copy-and-leave: only by guessing, at Argon2 cost; resident: keylogger or memory read defeats it | guessing at Argon2 cost | none real (offline) | implemented |
-| Recovery code (generated, ≥128 bits, shown once) | all | yes (password slot) | same as password, but unguessable | unguessable | not needed | designed |
+| Recovery code (generated, 140 bits, shown once) | all | yes (password slot) | same as password, but unguessable | unguessable | not needed | implemented |
 | FIDO2 security key, `hmac-secret`/PRF | Linux, Windows, macOS | yes (from the device) | needs the device and a physical touch per unlock; malware can only ask the user to touch (noisy) | useless without the device | on the device (PIN retries) | designed, first next step |
 | Passkey on a phone (hybrid transport + PRF) | all, needs CTAP 2.2 hybrid | yes | as FIDO2 | as FIDO2 | on the phone | designed, later; large implementation |
 | TPM 2.0 sealed key with PIN (authValue) | Linux, Windows | yes | needs the PIN; TPM dictionary-attack lockout limits guessing; access to `/dev/tpmrm0` varies by distribution | bound to this machine's TPM | yes, in hardware | designed, later |
