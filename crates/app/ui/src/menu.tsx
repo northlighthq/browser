@@ -19,6 +19,7 @@ import { send } from "./bridge";
 import {
   BackIcon,
   BookIcon,
+  BoxIcon,
   BriefcaseIcon,
   CheckIcon,
   ChevronRightIcon,
@@ -29,8 +30,10 @@ import {
   GearIcon,
   HeartIcon,
   HomeIcon,
+  IncognitoIcon,
   LayersIcon,
   LinkIcon,
+  LockIcon,
   MutedIcon,
   PinIcon,
   PlusIcon,
@@ -76,6 +79,9 @@ const ICONS: Record<MenuIcon, () => JSX.Element> = {
   code: CodeIcon,
   star: StarIcon,
   heart: HeartIcon,
+  private: () => <IncognitoIcon size={14} />,
+  container: BoxIcon,
+  lock: LockIcon,
 };
 
 // ------------------------------------------------------------------ opening

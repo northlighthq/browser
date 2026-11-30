@@ -1086,8 +1086,8 @@ try {
       await rightClick(page, await centerOf(page, "#l"));
       let menu = await openMenu("link");
       if (!menu.native) throw new Error("page menus are native");
-      const placeholder = findItem(menu.items, "Open link in private tab");
-      if (!placeholder || placeholder.enabled) throw new Error("the private tab entry is missing or enabled");
+      const privateEntry = findItem(menu.items, "Open link in private tab");
+      if (!privateEntry?.enabled) throw new Error("the private tab entry is missing or disabled");
       if (!findItem(menu.items, "Inspect")) throw new Error("no Inspect on a throwaway profile");
       await chooseItem(menu, "Open link in new tab");
       await waitFor("link opened in a new tab", async () => (await linked()) === before + 1);
@@ -1576,6 +1576,58 @@ try {
     await closeAndWait((await activeTab()).id);
     await command({ cmd: "close_group", id: group.id });
     await waitFor("group closed", async () => !(await uiState()).groups.some((g) => g.id === group.id));
+  });
+
+  await check("menus open links in the page's session, a private tab or a container", async () => {
+    // Each page has its own fragment, so its DevTools target is told apart from others.
+    const privateUrl = `${origin}/menu.html#private`;
+    const boxUrl = `${origin}/menu.html#container`;
+    const linkTabs = async () => (await uiState()).tabs.filter((t) => t.url === `${origin}/two.html`);
+    // Right-clicks the link of the menu page at `url` and chooses `label` in its menu.
+    const openLinkWith = async (url, label) => {
+      const target = await waitFor(`target of ${url}`, async () => (await targets()).find((x) => x.url === url));
+      const page = new Session(target.webSocketDebuggerUrl);
+      try {
+        await waitFor("loaded", () => page.eval("document.readyState === 'complete'"));
+        const before = new Set((await linkTabs()).map((t) => t.id));
+        await rightClick(page, await centerOf(page, "#l"));
+        await chooseItem(await openMenu("link"), label);
+        return await waitFor(`link opened with "${label}"`, async () => (await linkTabs()).find((t) => !before.has(t.id)));
+      } finally {
+        page.close();
+      }
+    };
+    await command({ cmd: "new_private_tab" });
+    const priv = await waitFor("private tab", async () => { const t = await activeTab(); return t?.session.kind === "private" && t; });
+    await command({ cmd: "navigate", input: privateUrl });
+    await waitFor("menu page in the private tab", async () => (await activeTab())?.url === privateUrl);
+    const inside = await openLinkWith(privateUrl, "Open link in new tab");
+    if (inside.session.kind !== "private" || inside.session.id !== priv.session.id) {
+      throw new Error(`a link from a private tab opened in ${JSON.stringify(inside.session)}`);
+    }
+    await closeAndWait(inside.id);
+    await command({ cmd: "activate", id: priv.id, focus: true });
+    await waitFor("back on the private tab", async () => (await uiState()).active === priv.id);
+    const fresh = await openLinkWith(privateUrl, "Open link in private tab");
+    if (fresh.session.kind !== "private" || fresh.session.id === priv.session.id) {
+      throw new Error(`"Open link in private tab" opened in ${JSON.stringify(fresh.session)}`);
+    }
+    await closeAndWait(fresh.id);
+    await closeAndWait(priv.id);
+    // From a normal page into a container, through the container submenu.
+    const known = new Set((await uiState()).containers.map((c) => c.id));
+    await command({ cmd: "new_container" });
+    const box = await waitFor("a new container", async () => (await uiState()).containers.find((c) => !known.has(c.id)));
+    await command({ cmd: "open_tab", url: boxUrl });
+    await waitFor("menu page", async () => (await activeTab())?.url === boxUrl);
+    const boxed = await openLinkWith(boxUrl, box.name);
+    if (boxed.session.kind !== "container" || boxed.session.id !== box.id) {
+      throw new Error(`the container entry opened in ${JSON.stringify(boxed.session)}`);
+    }
+    await closeAndWait(boxed.id);
+    await closeAndWait(tabWith(await uiState(), boxUrl).id);
+    await command({ cmd: "delete_container", id: box.id });
+    await waitFor("container deleted", async () => !(await uiState()).containers.some((c) => c.id === box.id));
   });
 
   await check("data of deleted containers is removed at start, other files are left", async () => {

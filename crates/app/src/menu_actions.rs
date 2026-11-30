@@ -37,8 +37,10 @@ macro_rules! actions {
 
 actions! {
     TabNew = "tab.new",
-    /// Placeholder until private tabs exist; shown disabled.
     TabNewPrivate = "tab.new_private",
+    TabNewPrivateGroup = "tab.new_private_group",
+    /// Takes a container parameter.
+    TabNewInContainer = "tab.new_in_container",
     TabReopen = "tab.reopen",
     TabDuplicate = "tab.duplicate",
     TabSplit = "tab.split",
@@ -56,6 +58,7 @@ actions! {
     GroupCollapse = "group.collapse",
     GroupExpand = "group.expand",
     GroupRename = "group.rename",
+    GroupNewTab = "group.new_tab",
     /// Takes a colour parameter.
     GroupSetColor = "group.set_color",
     GroupUngroup = "group.ungroup",
@@ -93,9 +96,8 @@ actions! {
     PageInspect = "page.inspect",
     AddressPasteAndGo = "address.paste_and_go",
     LinkOpenInNewTab = "link.open_in_new_tab",
-    /// Placeholder until private tabs exist; shown disabled.
     LinkOpenInPrivateTab = "link.open_in_private_tab",
-    /// Placeholder until container tabs exist; shown disabled.
+    /// Takes a container parameter.
     LinkOpenInContainerTab = "link.open_in_container_tab",
     LinkDownload = "link.download",
     LinkCopy = "link.copy",

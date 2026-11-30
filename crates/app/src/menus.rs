@@ -14,6 +14,7 @@
 //! maps a chosen id back to its action and parameter (see [`Built::actions`]).
 
 use crate::menu_actions::{Chord, MenuAction as Action};
+use crate::session::ContainerId;
 use crate::spaces::{self, Color, GroupId, Icon, WorkspaceId};
 use crate::tabs::TabId;
 use serde::{Deserialize, Serialize};
@@ -127,6 +128,10 @@ pub const FACT_KEYS: &[&str] = &[
     "group.collapsed",
     "workspace.active",
     "workspace.last",
+    // Sessions (see `session`): the tab or group is private; containers are defined.
+    "tab.private",
+    "group.private",
+    "containers",
     // Interface state.
     "compact",
     "theme.light",
@@ -479,6 +484,9 @@ pub enum MenuIcon {
     Code,
     Star,
     Heart,
+    Private,
+    Container,
+    Lock,
 }
 
 impl From<Icon> for MenuIcon {
@@ -529,6 +537,7 @@ pub enum MenuItem {
 pub enum Param {
     None,
     Workspace(WorkspaceId),
+    Container(ContainerId),
     Color(Color),
     Icon(Icon),
     Text(String),
@@ -542,11 +551,23 @@ pub struct WorkspaceChoice {
     pub color: Color,
 }
 
+/// A container offered for a new tab. A locked one is offered too: choosing it says
+/// why it cannot be opened (`session::Containers::unlock`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ContainerChoice {
+    pub id: ContainerId,
+    pub name: String,
+    pub color: Color,
+    pub locked: bool,
+}
+
 /// Lists a menu shows that are not facts: destinations and choices.
 #[derive(Debug, Clone, Default)]
 pub struct MenuData {
     /// Workspaces a tab can move to.
     pub workspaces: Vec<WorkspaceChoice>,
+    /// Containers a new tab or a link can open in.
+    pub containers: Vec<ContainerChoice>,
     /// Current colour and icon of the group or workspace.
     pub color: Option<Color>,
     pub icon: Option<Icon>,
@@ -765,6 +786,10 @@ pub fn item_of_native(command_id: i32) -> Option<u32> {
 #[derive(Debug, Clone, Copy)]
 enum Generator {
     MoveToWorkspace,
+    /// A new tab in each container (`TabNewInContainer`).
+    NewTabInContainer,
+    /// The link in each container (`LinkOpenInContainerTab`).
+    LinkInContainer,
     GroupColors,
     WorkspaceColors,
     WorkspaceIcons,
@@ -923,8 +948,8 @@ use MenuIcon as I;
 const ENTRIES: &[Entry] = &[
     // Links.
     item(C::Link, 0, A::LinkOpenInNewTab, "Open link in new tab").when("link.web").icon(I::Plus),
-    item(C::Link, 0, A::LinkOpenInPrivateTab, "Open link in private tab").when("link.web").enabled("false"),
-    item(C::Link, 0, A::LinkOpenInContainerTab, "Open link in container tab").when("link.web").enabled("false"),
+    item(C::Link, 0, A::LinkOpenInPrivateTab, "Open link in private tab").when("link.web").icon(I::Private),
+    submenu(C::Link, 0, "Open link in container tab", Generator::LinkInContainer).when("link.web && containers").icon(I::Container),
     item(C::Link, 1, A::LinkDownload, "Download link").when("link.web"),
     item(C::Link, 1, A::LinkCopy, "Copy link address").icon(I::Link),
     // Images.
@@ -967,7 +992,8 @@ const ENTRIES: &[Entry] = &[
     item(C::Tab, 1, A::TabUnpin, "Unpin tab").when("tab.pinned").icon(I::Pin),
     item(C::Tab, 1, A::TabMute, "Mute tab").when("tab.audible && !tab.muted").icon(I::Muted),
     item(C::Tab, 1, A::TabUnmute, "Unmute tab").when("tab.muted").icon(I::Speaker),
-    item(C::Tab, 2, A::TabNewGroup, "Add to new group").when("!tab.pinned && !tab.grouped").icon(I::Group),
+    item(C::Tab, 2, A::TabNewGroup, "Add to new group").when("!tab.pinned && !tab.grouped && !tab.private").icon(I::Group),
+    item(C::Tab, 2, A::TabNewGroup, "Add to new private group").when("!tab.pinned && !tab.grouped && tab.private").icon(I::Private),
     item(C::Tab, 2, A::TabUngroup, "Remove from group").when("tab.grouped").icon(I::Group),
     submenu(C::Tab, 2, "Move to workspace", Generator::MoveToWorkspace).when("workspaces.others").icon(I::Workspace),
     item(C::Tab, 3, A::TabCopyAddress, "Copy address").when("tab.web").icon(I::Link),
@@ -976,6 +1002,8 @@ const ENTRIES: &[Entry] = &[
     // Tab groups.
     item(C::Group, 0, A::GroupCollapse, "Collapse group").when("!group.collapsed"),
     item(C::Group, 0, A::GroupExpand, "Expand group").when("group.collapsed"),
+    item(C::Group, 0, A::GroupNewTab, "New tab in group").when("!group.private").icon(I::Plus),
+    item(C::Group, 0, A::GroupNewTab, "New private tab in group").when("group.private").icon(I::Private),
     item(C::Group, 0, A::GroupRename, "Rename group…"),
     submenu(C::Group, 0, "Color", Generator::GroupColors),
     item(C::Group, 1, A::GroupUngroup, "Ungroup").icon(I::Group),
@@ -992,11 +1020,14 @@ const ENTRIES: &[Entry] = &[
     item(C::Switcher, 0, A::WorkspaceManage, "Manage workspaces…").icon(I::Workspace),
     // The new-tab row.
     item(C::NewTabRow, 0, A::TabNew, "New tab").icon(I::Plus),
-    item(C::NewTabRow, 0, A::TabNewPrivate, "New private tab").enabled("false"),
+    item(C::NewTabRow, 0, A::TabNewPrivate, "New private tab").icon(I::Private),
+    item(C::NewTabRow, 0, A::TabNewPrivateGroup, "New private group").icon(I::Group),
+    submenu(C::NewTabRow, 0, "New tab in container", Generator::NewTabInContainer).when("containers").icon(I::Container),
     item(C::NewTabRow, 1, A::TabReopen, "Reopen closed tab").enabled("closed_tabs"),
     item(C::NewTabRow, 1, A::WorkspaceNew, "New workspace").icon(I::Workspace),
     // Empty sidebar space.
     item(C::Sidebar, 0, A::TabNew, "New tab").icon(I::Plus),
+    item(C::Sidebar, 0, A::TabNewPrivate, "New private tab").icon(I::Private),
     item(C::Sidebar, 0, A::TabReopen, "Reopen closed tab").enabled("closed_tabs"),
     item(C::Sidebar, 1, A::SidebarToggleCompact, "Compact sidebar").checked("compact").icon(I::Sidebar),
     submenu(C::Sidebar, 1, "Theme", Generator::Theme).icon(I::Sun),
@@ -1176,6 +1207,26 @@ impl Assembler<'_> {
                         label,
                         None,
                         Some(w.color),
+                        None,
+                        false,
+                        true,
+                    );
+                }
+            }
+            Generator::NewTabInContainer | Generator::LinkInContainer => {
+                let action = match generator {
+                    Generator::NewTabInContainer => A::TabNewInContainer,
+                    _ => A::LinkOpenInContainerTab,
+                };
+                for c in &data.containers {
+                    let icon = c.locked.then_some(MenuIcon::Lock);
+                    self.push(
+                        out,
+                        action,
+                        Param::Container(c.id),
+                        c.name.clone(),
+                        icon,
+                        Some(c.color),
                         None,
                         false,
                         true,
@@ -1557,6 +1608,50 @@ mod tests {
     }
 
     #[test]
+    fn session_entries_follow_private_tabs_groups_and_containers() {
+        let private = facts(&[("tab.private", true)]);
+        let menu = build(&[C::Tab], &private, &MenuData::default());
+        let labels_of = |m: &Built| labels(&m.items);
+        assert!(labels_of(&menu).contains(&"Add to new private group".to_string()));
+        assert!(!labels_of(&menu).contains(&"Add to new group".to_string()));
+        let menu = build(
+            &[C::Group],
+            &facts(&[("group.private", true)]),
+            &MenuData::default(),
+        );
+        assert!(labels_of(&menu).contains(&"New private tab in group".to_string()));
+        let menu = build(&[C::Group], &Facts::default(), &MenuData::default());
+        assert!(labels_of(&menu).contains(&"New tab in group".to_string()));
+        let row = build(&[C::NewTabRow], &Facts::default(), &MenuData::default());
+        assert_eq!(
+            labels_of(&row),
+            [
+                "New tab",
+                "New private tab",
+                "New private group",
+                "-",
+                "Reopen closed tab",
+                "New workspace"
+            ]
+        );
+        let data = MenuData {
+            containers: vec![ContainerChoice {
+                id: 2,
+                name: "Work".into(),
+                color: Color::Blue,
+                locked: false,
+            }],
+            ..Default::default()
+        };
+        let row = build(&[C::NewTabRow], &facts(&[("containers", true)]), &data);
+        assert!(labels_of(&row).contains(&">New tab in container".to_string()));
+        assert!(
+            row.actions
+                .contains(&(A::TabNewInContainer, Param::Container(2)))
+        );
+    }
+
+    #[test]
     fn item_ids_map_to_actions_and_parameters() {
         let f = facts(&[("workspaces.others", true), ("tab.active", true)]);
         let data = MenuData {
@@ -1627,7 +1722,7 @@ mod tests {
     }
 
     #[test]
-    fn link_menu_offers_placeholders_disabled() {
+    fn link_menu_opens_links_in_private_and_container_tabs() {
         let f = facts(&[("link", true), ("link.web", true)]);
         let menu = build(&page_contexts(&f, false), &f, &MenuData::default());
         let enabled: Vec<(String, bool)> = menu
@@ -1642,11 +1737,49 @@ mod tests {
             enabled,
             [
                 ("Open link in new tab".to_string(), true),
-                ("Open link in private tab".to_string(), false),
-                ("Open link in container tab".to_string(), false),
+                ("Open link in private tab".to_string(), true),
                 ("Download link".to_string(), true),
                 ("Copy link address".to_string(), true),
             ]
+        );
+        // With containers, a submenu lists each one, locked ones marked.
+        let f = facts(&[("link", true), ("link.web", true), ("containers", true)]);
+        let data = MenuData {
+            containers: vec![
+                ContainerChoice {
+                    id: 3,
+                    name: "Work".into(),
+                    color: Color::Blue,
+                    locked: false,
+                },
+                ContainerChoice {
+                    id: 5,
+                    name: "Bank".into(),
+                    color: Color::Green,
+                    locked: true,
+                },
+            ],
+            ..Default::default()
+        };
+        let menu = build(&page_contexts(&f, false), &f, &data);
+        let Some(MenuItem::Submenu { label, items, .. }) = menu
+            .items
+            .iter()
+            .find(|i| matches!(i, MenuItem::Submenu { .. }))
+        else {
+            panic!("no container submenu");
+        };
+        assert_eq!(label, "Open link in container tab");
+        let MenuItem::Action {
+            id, icon, color, ..
+        } = &items[1]
+        else {
+            panic!()
+        };
+        assert_eq!((*icon, *color), (Some(MenuIcon::Lock), Some(Color::Green)));
+        assert_eq!(
+            menu.actions[*id as usize],
+            (A::LinkOpenInContainerTab, Param::Container(5))
         );
         // A `javascript:` link can only be copied.
         let f = facts(&[("link", true)]);
@@ -1795,8 +1928,8 @@ mod tests {
             "inside a submenu"
         );
         assert!(
-            !is_enabled(&menu.items, position(A::TabNewPrivate)),
-            "placeholder"
+            !is_enabled(&menu.items, position(A::TabReopen)),
+            "nothing to reopen"
         );
         assert!(!is_enabled(&menu.items, menu.actions.len() as u32));
     }

@@ -170,8 +170,10 @@ All notable changes to this project are documented in this file. The format is b
 - Page menus offer, depending on what is under the pointer: opening, downloading and
   copying links, images, video and audio; searching for the selected text; spelling
   suggestions and editing in text fields; back, forward, reload and copying the page
-  address; and "Inspect" on throwaway profiles. "Open link in private tab" and "Open
-  link in container tab" are shown disabled until those features exist.
+  address; and "Inspect" on throwaway profiles. Links, images, video, audio and
+  searches opened from a page stay in that page's session (private or container).
+  "Open link in private tab" opens a new private session, and "Open link in container
+  tab" lists the containers.
 - Menu entries show their keyboard shortcuts.
 
 ### Changed

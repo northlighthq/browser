@@ -25,7 +25,8 @@ use crate::keymap::{self, BindError, Chord, Gesture, Gestures, Keymap, Target};
 use crate::memstat::{self, Monitor};
 use crate::menu_actions::MenuAction;
 use crate::menus::{
-    self, Built, Context, Facts, MenuData, MenuItem, MenuTarget, Param, WorkspaceChoice,
+    self, Built, ContainerChoice, Context, Facts, MenuData, MenuItem, MenuTarget, Param,
+    WorkspaceChoice,
 };
 use crate::omnibox::{self, SearchEngine};
 use crate::prompts;
@@ -5065,6 +5066,20 @@ fn is_web(url: &str) -> bool {
 /// Longest selection shown in a menu label, in characters.
 const MENU_SELECTION_CHARS: usize = 32;
 
+/// The containers a menu offers new tabs and links in.
+fn container_choices(s: &Shell) -> Vec<ContainerChoice> {
+    s.containers
+        .list()
+        .iter()
+        .map(|c| ContainerChoice {
+            id: c.id,
+            name: c.name.clone(),
+            color: c.color,
+            locked: s.containers.unlock(c.id).is_err(),
+        })
+        .collect()
+}
+
 /// Facts and lists for a menu in the interface, from the UI page's target and the
 /// browser's state.
 fn ui_menu_parts(
@@ -5072,8 +5087,12 @@ fn ui_menu_parts(
     target: &MenuTarget,
 ) -> Result<(Vec<Context>, Facts, MenuData), String> {
     let mut facts = Facts::default();
-    let mut data = MenuData::default();
+    let mut data = MenuData {
+        containers: container_choices(s),
+        ..MenuData::default()
+    };
     let contexts = target.describe(&mut facts, &mut data);
+    facts.set("containers", !data.containers.is_empty());
     let page_url = s
         .tabs
         .active()
@@ -5101,6 +5120,7 @@ fn ui_menu_parts(
                 .set("tab.muted", entry.muted)
                 .set("tab.audible", entry.audible)
                 .set("tab.grouped", entry.group.is_some())
+                .set("tab.private", entry.session.private_id().is_some())
                 .set("tab.web", is_web(&entry.url))
                 .set("tabs.others", others);
             data.workspaces = s
@@ -5121,7 +5141,9 @@ fn ui_menu_parts(
                 .spaces
                 .group(*id)
                 .ok_or_else(|| format!("no group {id}"))?;
-            facts.set("group.collapsed", group.collapsed);
+            facts
+                .set("group.collapsed", group.collapsed)
+                .set("group.private", group.private.is_some());
             data.color = Some(group.color);
         }
         MenuTarget::Workspace { id } => {
@@ -5435,10 +5457,31 @@ fn perform(action: MenuAction, param: &Param, target: &MenuSubject) -> Result<()
     match action {
         MenuAction::TabNew => run(Command::NewTab),
         MenuAction::TabReopen => run(Command::ReopenClosedTab),
-        MenuAction::TabNewPrivate | MenuAction::LinkOpenInPrivateTab => {
-            return Err("private tabs do not exist yet".into());
+        MenuAction::TabNewPrivate => run(Command::NewPrivateTab),
+        MenuAction::TabNewPrivateGroup => run(Command::NewPrivateGroup),
+        MenuAction::TabNewInContainer => {
+            let Param::Container(container) = param else {
+                return Err(need("a container"));
+            };
+            run(Command::NewContainerTab {
+                container: *container,
+            });
         }
-        MenuAction::LinkOpenInContainerTab => return Err("container tabs do not exist yet".into()),
+        MenuAction::GroupNewTab => run(Command::NewTabInGroup {
+            group: group.ok_or_else(|| need("a group"))?,
+        }),
+        MenuAction::LinkOpenInPrivateTab | MenuAction::LinkOpenInContainerTab => {
+            let link = &page.ok_or_else(|| need("a link"))?.link;
+            if !is_web(link) {
+                return Err(format!("{link:?} is not a web address"));
+            }
+            let open = match (action, param) {
+                (MenuAction::LinkOpenInPrivateTab, _) => Open::Private,
+                (_, Param::Container(container)) => Open::InContainer(*container),
+                _ => return Err(need("a container")),
+            };
+            return new_tab(link, open, None);
+        }
         MenuAction::TabDuplicate => {
             let id = tab.ok_or_else(|| need("a tab"))?;
             return open_web(&tab_url(id).unwrap_or_default());
@@ -5699,13 +5742,14 @@ fn open_page_menu(browser: &Browser, frame: Option<&Frame>, params: &ContextMenu
     let media =
         media_type == ContextMenuMediaType::VIDEO || media_type == ContextMenuMediaType::AUDIO;
     let id = browser.identifier();
-    let (engine, throwaway, view, tab) = with_shell(|s| {
+    let (engine, containers, throwaway, view, tab) = with_shell(|s| {
         let tab = s
             .entries
             .iter()
             .find(|(_, e)| e.browser.as_ref().is_some_and(|b| b.identifier() == id));
         (
             default_engine(s).name.to_string(),
+            container_choices(s),
             s.throwaway,
             tab.and_then(|(_, e)| e.view.clone()),
             tab.map(|(_, e)| (e.loading, e.can_go_back, e.can_go_forward)),
@@ -5759,12 +5803,14 @@ fn open_page_menu(browser: &Browser, frame: Option<&Frame>, params: &ContextMenu
         .set("can_go_forward", can_go_forward)
         .set("loading", loading)
         .set("page.has_address", !page_url.is_empty())
-        .set("search.engine", engine);
+        .set("search.engine", engine)
+        .set("containers", !containers.is_empty());
     let data = MenuData {
         suggestions: suggestions
             .into_iter()
             .take(MAX_SPELLING_SUGGESTIONS)
             .collect(),
+        containers,
         ..Default::default()
     };
     let mut contexts = menus::page_contexts(&facts, throwaway);
