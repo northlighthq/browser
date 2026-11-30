@@ -237,6 +237,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Middle-clicking a tab closed it and then opened a new tab, and double-clicking a tab's
+  close button did the same: the click landed on the space the row left behind and ran
+  the empty-space gesture. Gestures now need the press itself on empty space.
 - Moving the pointer over the window made the whole browser lag, the sidebar and pages
   alike, and on Wayland input and animations fell behind by up to seconds. The rounded
   page corners were drawn with over a hundred tiny native views, each examined for every

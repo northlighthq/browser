@@ -2284,6 +2284,34 @@ try {
     if (!loggedEvents().some((e) => e.kind === "gesture.sidebar_empty_double_click")) throw new Error("no double-click event");
   });
 
+  await check("middle-clicking a tab closes only that tab, and double-clicking its close button opens nothing", async () => {
+    // The row leaves under the pointer, so the release or second click lands on the
+    // empty space it left; that must not count as a gesture there.
+    const rowOf = (id) => ui.eval(`(() => { const r = document.querySelector('.list .tab[data-id="${id}"]')?.getBoundingClientRect();
+      return r && { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const closeOf = (id) => ui.eval(`(() => { const r = document.querySelector('.list .tab[data-id="${id}"] .close')?.getBoundingClientRect();
+      return r && { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    for (const how of ["middle", "close button"]) {
+      await command({ cmd: "open_tab", url: `${origin}/one.html?${how.replace(" ", "-")}` });
+      const s = await waitFor("a tab to close", async () => { const x = await uiState(); return x.tabs.length >= 2 && x; });
+      const before = s.tabs.length;
+      const id = s.active;
+      await atRest(ui);
+      if (how === "middle") {
+        await click(ui, await waitFor("its row", () => rowOf(id)), "middle");
+      } else {
+        await ui.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...(await waitFor("its row", () => rowOf(id))) });
+        const p = await waitFor("its close button", () => closeOf(id));
+        await click(ui, p, "left", 1);
+        await click(ui, p, "left", 2);
+      }
+      await waitFor("closed", async () => !(await uiState()).tabs.some((t) => t.id === id));
+      await sleep(600);
+      const after = (await uiState()).tabs.length;
+      if (after !== before - 1) throw new Error(`${how}: ${before} tabs before, ${after} after`);
+    }
+  });
+
   // On the shared desktop, put the user's clipboard text back (other formats it held are
   // not restored); an isolated display's clipboard is the display's own.
   if (!display && savedClipboard !== null) await copy(savedClipboard).catch(() => {});

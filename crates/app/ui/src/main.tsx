@@ -7,7 +7,7 @@ import type { UiPrompt } from "./bindings/UiPrompt";
 import type { UiState } from "./bindings/UiState";
 import type { UiSuggestion } from "./bindings/UiSuggestion";
 import { send, subscribe } from "./bridge";
-import { onEmptySpace, runGesture } from "./gestures";
+import { emptySpaceClicks, runGesture } from "./gestures";
 import {
   BackIcon,
   ChevronDownIcon,
@@ -493,6 +493,7 @@ function Sidebar() {
   let downloadsButton!: HTMLButtonElement;
   const downloading = () => ui.downloads.some((d) => d.state === "running");
   const setCompact = (compact: boolean) => send({ cmd: "set_compact", compact });
+  const emptyClicks = emptySpaceClicks();
 
   createEffect(() => document.body.classList.toggle("compact", ui.compact));
   createEffect(() => document.body.classList.toggle("light", ui.light));
@@ -602,9 +603,9 @@ function Sidebar() {
         data-autoscroll
         // Middle-click and double-click on empty space run their gesture's binding. The
         // middle press itself is kept from scrolling or moving the focus.
-        onMouseDown={(e) => e.button === 1 && onEmptySpace(e) && e.preventDefault()}
-        onAuxClick={(e) => e.button === 1 && onEmptySpace(e) && runGesture("sidebar_empty_middle_click")}
-        onDblClick={(e) => e.button === 0 && onEmptySpace(e) && runGesture("sidebar_empty_double_click")}
+        onMouseDown={(e) => emptyClicks.press(e) && e.button === 1 && e.preventDefault()}
+        onAuxClick={(e) => emptyClicks.middle(e) && runGesture("sidebar_empty_middle_click")}
+        onDblClick={(e) => emptyClicks.double(e) && runGesture("sidebar_empty_double_click")}
       >
         <span ref={highlight} class="highlight" aria-hidden="true" />
         <NewTabRow />
