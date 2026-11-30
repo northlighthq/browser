@@ -199,11 +199,6 @@ pub enum Command {
     SetSidebarSide {
         side: SidebarSide,
     },
-    /// Height the top bar needs, in DIP: taller while it shows address-bar suggestions,
-    /// which cannot be drawn over the page. Kept within the bar's limits.
-    SetTopBarHeight {
-        height: i32,
-    },
     /// Asks for address-bar suggestions for what the user is typing (empty: none).
     Suggest {
         input: String,
@@ -332,10 +327,44 @@ pub enum Command {
         menu: u32,
         item: u32,
     },
-    /// Menu `menu` was closed without a choice.
+    /// Menu `menu` was closed without a choice. With `refocus` (Escape, Tab) the
+    /// keyboard focus goes back to the view the menu was opened from.
     CloseMenu {
         menu: u32,
+        #[serde(default)]
+        refocus: bool,
     },
+    /// The sizes of menu `menu`'s panels as the UI page drew them on the surface, in
+    /// DIP: the root, and every submenu (see `MenuMeasure`). The browser places them.
+    LayoutMenu {
+        menu: u32,
+        root: (i32, i32),
+        subs: Vec<MenuMeasure>,
+    },
+    /// The UI page has drawn surface use `token` (see `UiSurface`); it can be shown.
+    ShowSurface {
+        token: u32,
+    },
+    /// Surface use `token` has finished its closing animation; the surface is put away.
+    ReleaseSurface {
+        token: u32,
+    },
+    /// Shows the address-bar suggestions below the top bar's address field, over the
+    /// page: `area` in the top bar's document (DIP), or `None` to hide them.
+    PlaceDropdown {
+        area: Option<(i32, i32, i32, i32)>,
+    },
+}
+
+/// A submenu's size, and the row it belongs to: `path` holds the index of the submenu
+/// row in each menu from the root down, and `row` the row's top and bottom in its
+/// panel (DIP from the panel's top).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub struct MenuMeasure {
+    pub path: Vec<u32>,
+    pub row: (i32, i32),
+    pub size: (i32, i32),
 }
 
 /// Parses a UI request. Unknown or malformed commands are errors, never ignored. The
@@ -424,9 +453,6 @@ pub fn announced(command: &Command) -> Announced {
         }
         Command::SetMuted { .. } => Emits(&[K::TabMuted]),
         Command::SetCompact { .. } => Emits(&[K::WindowCompactChanged]),
-        Command::SetTopBarHeight { .. } => Silent(
-            "the UI page sizing its top bar for the suggestions it lists, which follow typed text",
-        ),
         Command::Suggest { .. } => {
             Silent("address-bar input is typed text, which never produces events")
         }
@@ -464,8 +490,13 @@ pub fn announced(command: &Command) -> Announced {
         Command::RunAction { .. } => {
             Silent("runs the action's own command, which reports its events")
         }
-        Command::OpenMenu { .. } | Command::CloseMenu { .. } => {
-            Silent("shows or hides a menu; nothing in the browser changes")
+        Command::OpenMenu { .. }
+        | Command::CloseMenu { .. }
+        | Command::LayoutMenu { .. }
+        | Command::ShowSurface { .. }
+        | Command::ReleaseSurface { .. }
+        | Command::PlaceDropdown { .. } => {
+            Silent("shows or hides a menu or a dropdown; nothing in the browser changes")
         }
         // Built-in entries have no event of their own: plugin-owned
         // `contribution.menu_invoked` is for plugin entries, which do not exist yet.
@@ -633,8 +664,9 @@ mod tests {
         assert!(parse(r#"{"cmd":"set_address_bar","position":"bottom"}"#).is_err());
         assert!(parse(r#"{"cmd":"set_address_bar","position":"Top"}"#).is_err());
         assert!(parse(r#"{"cmd":"set_sidebar_side","side":null}"#).is_err());
-        assert!(parse(r#"{"cmd":"set_top_bar_height","height":"big"}"#).is_err());
-        assert!(parse(r#"{"cmd":"set_top_bar_height","height":1e10}"#).is_err());
+        assert!(parse(r#"{"cmd":"place_dropdown","area":[1,2,3]}"#).is_err());
+        assert!(parse(r#"{"cmd":"place_dropdown","area":[1,2,3,1e10]}"#).is_err());
+        assert!(parse(r#"{"cmd":"layout_menu","menu":1,"root":[1,2],"subs":[{"path":[-1],"row":[0,1],"size":[1,1]}]}"#).is_err());
     }
 
     #[test]
@@ -724,7 +756,6 @@ mod tests {
             Command::SetSidebarSide {
                 side: SidebarSide::Right,
             },
-            Command::SetTopBarHeight { height: 100 },
             Command::SaveSearchEngine {
                 id: None,
                 name: "a".into(),
@@ -862,7 +893,18 @@ mod tests {
                 top_bar: false,
             },
             Command::ChooseMenuItem { menu: 1, item: 0 },
-            Command::CloseMenu { menu: 1 },
+            Command::CloseMenu {
+                menu: 1,
+                refocus: false,
+            },
+            Command::LayoutMenu {
+                menu: 1,
+                root: (200, 300),
+                subs: Vec::new(),
+            },
+            Command::ShowSurface { token: 1 },
+            Command::ReleaseSurface { token: 1 },
+            Command::PlaceDropdown { area: None },
         ]
     }
 

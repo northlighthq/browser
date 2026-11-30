@@ -38,9 +38,10 @@ and placed by the browser in a column above the content panel. The sidebar view 
 the full window height, so moving the sidebar to the other side only reorders the
 window's two children.
 
-- `UiLifeSpanHandler::on_before_popup` allows exactly this popup: from the UI page's
-  main frame, a blank URL with that window name, while the address bar is set to the
-  top and no top bar exists. Everything else stays blocked.
+- `UiLifeSpanHandler::on_before_popup` allows this popup: from the UI page's main
+  frame, a blank URL with that window name, while the address bar is set to the top
+  and no top bar exists. The only other window it allows is the UI page's surface for
+  menus (ADR 0006), under the same conditions and once. Everything else stays blocked.
 - The popup gets its own client: it shows only `about:blank`, opens nothing, has the
   keyboard shortcuts and no extra info, so the renderer does not inject the bridge into
   it. The UI page renders the bar's contents into its document with the same Solid
@@ -52,19 +53,26 @@ window's two children.
   the UI browser, and checks the answer. The popup blocker stays on for web pages.
 - The bar is opened the first time it is needed and hidden, not closed, when the
   address bar moves back, so switching is immediate both ways.
-- Address-bar suggestions cannot be drawn over the page: the bar grows to show them
-  and keeps its largest height while the address bar has the focus, so the page moves
-  once per search rather than on every keystroke.
+- Address-bar suggestions are drawn over the page on the UI page's surface, the
+  overlay that also shows its menus (ADR 0006): the UI page reports the list's place
+  below the address field (`PlaceDropdown`) as it grows and shrinks, and the browser
+  sizes the surface to it. The surface starts below the field, so its snapshots never
+  hold the text being typed, and they are taken again only when the suggestions
+  appear, the page under them finishes loading, the tab changes or the window is
+  resized; size changes per keystroke reuse them. The keyboard stays in the address
+  field; a click on a suggestion moves the focus to the surface, and the UI page keeps
+  the field's state until it knows where the focus went.
 
 ## Consequences
 
 - No extra renderer process and a single copy of the interface's script and state.
-- The page area moves down while suggestions are shown in the top bar.
+- The page never moves for suggestions; what they cover is frozen while they show.
 - If the UI page's renderer process ends, the top bar ends with it.
 - The bar depends on CEF placing popups of a browser view in the client's layout and
   on `Runtime.evaluate` granting a user gesture; a CEF bump that changes either breaks
   the top bar, which the end-to-end test covers.
-- This changes the process model of the interface and lets the UI page open one window,
-  so it is security-sensitive and needs review by both maintainers.
+- This changes the process model of the interface and lets the UI page open a window
+  (two with the surface of ADR 0006), so it is security-sensitive and needs review by
+  both maintainers.
 - Revisit if CEF gains a way to draw a view over another, or to open such a popup
   without a gesture.

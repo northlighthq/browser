@@ -488,6 +488,14 @@ pub enum MenuIcon {
     Private,
     Container,
     Lock,
+    Forward,
+    Reload,
+    Search,
+    Download,
+    Edit,
+    Trash,
+    Collapse,
+    Expand,
 }
 
 impl From<Icon> for MenuIcon {
@@ -529,6 +537,8 @@ pub enum MenuItem {
     Submenu {
         label: String,
         icon: Option<MenuIcon>,
+        /// A colour dot: the current colour, for a submenu of colours.
+        color: Option<Color>,
         items: Vec<MenuItem>,
     },
 }
@@ -953,116 +963,116 @@ const ENTRIES: &[Entry] = &[
     item(C::Link, 0, A::LinkOpenInNewTab, "Open link in new tab").when("link.web").icon(I::Plus),
     item(C::Link, 0, A::LinkOpenInPrivateTab, "Open link in private tab").when("link.web").icon(I::Private),
     submenu(C::Link, 0, "Open link in container tab", Generator::LinkInContainer).when("link.web && containers").icon(I::Container),
-    item(C::Link, 1, A::LinkDownload, "Download link").when("link.web"),
+    item(C::Link, 1, A::LinkDownload, "Download link").when("link.web").icon(I::Download),
     item(C::Link, 1, A::LinkCopy, "Copy link address").icon(I::Link),
     // Images.
-    item(C::Image, 0, A::ImageOpenInNewTab, "Open image in new tab").when("image.web"),
-    item(C::Image, 0, A::ImageDownload, "Download image").when("image.web"),
-    item(C::Image, 0, A::ImageCopyAddress, "Copy image address").when("image.has_address"),
+    item(C::Image, 0, A::ImageOpenInNewTab, "Open image in new tab").when("image.web").icon(I::Plus),
+    item(C::Image, 0, A::ImageDownload, "Download image").when("image.web").icon(I::Download),
+    item(C::Image, 0, A::ImageCopyAddress, "Copy image address").when("image.has_address").icon(I::Link),
     // Video and audio.
-    item(C::Media, 0, A::MediaOpenInNewTab, "Open {media.noun} in new tab").when("media.web"),
-    item(C::Media, 0, A::MediaDownload, "Download {media.noun}").when("media.web"),
-    item(C::Media, 0, A::MediaCopyAddress, "Copy {media.noun} address").when("media.has_address"),
+    item(C::Media, 0, A::MediaOpenInNewTab, "Open {media.noun} in new tab").when("media.web").icon(I::Plus),
+    item(C::Media, 0, A::MediaDownload, "Download {media.noun}").when("media.web").icon(I::Download),
+    item(C::Media, 0, A::MediaCopyAddress, "Copy {media.noun} address").when("media.has_address").icon(I::Link),
     // Selected text outside text fields.
     item(C::Selection, 0, A::EditCopy, "Copy").enabled("can_copy").icon(I::Copy),
-    item(C::Selection, 0, A::SelectionSearch, "Search {search.engine} for “{selection.text}”"),
-    // Text fields in pages.
+    item(C::Selection, 0, A::SelectionSearch, "Search {search.engine} for “{selection.text}”").icon(I::Search),
+    // Text fields in pages: edit entries, like the system's, have no icons.
     inline(C::Editable, 0, Generator::Spelling).when("misspelled"),
     item(C::Editable, 0, A::SpellingAddWord, "Add to dictionary").when("misspelled"),
     item(C::Editable, 1, A::EditUndo, "Undo").enabled("can_undo"),
     item(C::Editable, 1, A::EditRedo, "Redo").enabled("can_redo"),
     item(C::Editable, 2, A::EditCut, "Cut").enabled("can_cut"),
-    item(C::Editable, 2, A::EditCopy, "Copy").enabled("can_copy").icon(I::Copy),
+    item(C::Editable, 2, A::EditCopy, "Copy").enabled("can_copy"),
     item(C::Editable, 2, A::EditPaste, "Paste").enabled("can_paste"),
     item(C::Editable, 2, A::EditPastePlain, "Paste as plain text").enabled("can_paste"),
     item(C::Editable, 2, A::EditDelete, "Delete").enabled("can_delete"),
-    item(C::Editable, 3, A::EditSelectAll, "Select all").enabled("can_select_all"),
-    item(C::Editable, 4, A::SelectionSearch, "Search {search.engine} for “{selection.text}”").when("selection"),
+    item(C::Editable, 2, A::EditSelectAll, "Select all").enabled("can_select_all"),
+    item(C::Editable, 3, A::SelectionSearch, "Search {search.engine} for “{selection.text}”").when("selection"),
     // Pages.
-    item(C::Page, 0, A::NavBack, "Back").enabled("can_go_back"),
-    item(C::Page, 0, A::NavForward, "Forward").enabled("can_go_forward"),
-    item(C::Page, 0, A::NavReload, "Reload").when("!loading"),
-    item(C::Page, 0, A::NavStop, "Stop").when("loading"),
+    item(C::Page, 0, A::NavBack, "Back").enabled("can_go_back").icon(I::Back),
+    item(C::Page, 0, A::NavForward, "Forward").enabled("can_go_forward").icon(I::Forward),
+    item(C::Page, 0, A::NavReload, "Reload").when("!loading").icon(I::Reload),
+    item(C::Page, 0, A::NavStop, "Stop").when("loading").icon(I::Close),
     item(C::Page, 1, A::PageCopyAddress, "Copy page address").when("page.has_address").icon(I::Link),
-    item(C::Developer, 0, A::PageInspect, "Inspect"),
+    item(C::Developer, 0, A::PageInspect, "Inspect").icon(I::Code),
     // The split view divider.
-    item(C::Divider, 0, A::SplitCenter, "Center the divider"),
-    item(C::Divider, 0, A::SplitClose, "Close split view"),
-    // Tabs.
+    item(C::Divider, 0, A::SplitCenter, "Center the divider").icon(I::Split),
+    item(C::Divider, 0, A::SplitClose, "Close split view").icon(I::Close),
+    // Tabs: the tab itself, where it belongs, closing.
     item(C::Tab, 0, A::TabSplit, "Open side by side").when("!tab.active").icon(I::Split),
     item(C::Tab, 0, A::TabDuplicate, "Duplicate tab").when("tab.web").icon(I::Plus),
+    item(C::Tab, 0, A::TabCopyAddress, "Copy address").when("tab.web").icon(I::Link),
     item(C::Tab, 1, A::TabPin, "Pin tab").when("!tab.pinned").icon(I::Pin),
     item(C::Tab, 1, A::TabUnpin, "Unpin tab").when("tab.pinned").icon(I::Pin),
     item(C::Tab, 1, A::TabMute, "Mute tab").when("tab.audible && !tab.muted").icon(I::Muted),
     item(C::Tab, 1, A::TabUnmute, "Unmute tab").when("tab.muted").icon(I::Speaker),
-    item(C::Tab, 2, A::TabNewGroup, "Add to new group").when("!tab.pinned && !tab.grouped && !tab.private").icon(I::Group),
-    item(C::Tab, 2, A::TabNewGroup, "Add to new private group").when("!tab.pinned && !tab.grouped && tab.private").icon(I::Private),
-    item(C::Tab, 2, A::TabUngroup, "Remove from group").when("tab.grouped").icon(I::Group),
-    submenu(C::Tab, 2, "Move to workspace", Generator::MoveToWorkspace).when("workspaces.others").icon(I::Workspace),
-    item(C::Tab, 3, A::TabCopyAddress, "Copy address").when("tab.web").icon(I::Link),
-    item(C::Tab, 4, A::TabCloseOthers, "Close other tabs").when("tabs.others"),
-    item(C::Tab, 4, A::TabClose, "Close tab").icon(I::Close),
+    item(C::Tab, 1, A::TabNewGroup, "Add to new group").when("!tab.pinned && !tab.grouped && !tab.private").icon(I::Group),
+    item(C::Tab, 1, A::TabNewGroup, "Add to new private group").when("!tab.pinned && !tab.grouped && tab.private").icon(I::Private),
+    item(C::Tab, 1, A::TabUngroup, "Remove from group").when("tab.grouped").icon(I::Group),
+    submenu(C::Tab, 1, "Move to workspace", Generator::MoveToWorkspace).when("workspaces.others").icon(I::Workspace),
+    item(C::Tab, 2, A::TabCloseOthers, "Close other tabs").when("tabs.others").icon(I::Close),
+    item(C::Tab, 2, A::TabClose, "Close tab").icon(I::Close),
     // Tab groups.
-    item(C::Group, 0, A::GroupCollapse, "Collapse group").when("!group.collapsed"),
-    item(C::Group, 0, A::GroupExpand, "Expand group").when("group.collapsed"),
+    item(C::Group, 0, A::GroupCollapse, "Collapse group").when("!group.collapsed").icon(I::Collapse),
+    item(C::Group, 0, A::GroupExpand, "Expand group").when("group.collapsed").icon(I::Expand),
     item(C::Group, 0, A::GroupNewTab, "New tab in group").when("!group.private").icon(I::Plus),
     item(C::Group, 0, A::GroupNewTab, "New private tab in group").when("group.private").icon(I::Private),
-    item(C::Group, 0, A::GroupRename, "Rename group…"),
+    item(C::Group, 0, A::GroupRename, "Rename group…").icon(I::Edit),
     submenu(C::Group, 0, "Color", Generator::GroupColors),
     item(C::Group, 1, A::GroupUngroup, "Ungroup").icon(I::Group),
     item(C::Group, 1, A::GroupClose, "Close group").icon(I::Close),
     // Workspaces.
-    item(C::Workspace, 0, A::WorkspaceSwitch, "Switch to workspace").when("!workspace.active"),
-    item(C::Workspace, 0, A::WorkspaceRename, "Rename workspace…"),
-    submenu(C::Workspace, 0, "Icon", Generator::WorkspaceIcons),
+    item(C::Workspace, 0, A::WorkspaceSwitch, "Switch to workspace").when("!workspace.active").icon(I::Workspace),
+    item(C::Workspace, 0, A::WorkspaceRename, "Rename workspace…").icon(I::Edit),
+    submenu(C::Workspace, 0, "Icon", Generator::WorkspaceIcons).icon(I::Star),
     submenu(C::Workspace, 0, "Color", Generator::WorkspaceColors),
     item(C::Workspace, 1, A::WorkspaceNew, "New workspace").icon(I::Plus),
-    item(C::Workspace, 1, A::WorkspaceManage, "Manage workspaces…").icon(I::Workspace),
-    item(C::Workspace, 2, A::WorkspaceDelete, "Delete workspace…").enabled("!workspace.last").icon(I::Close),
+    item(C::Workspace, 1, A::WorkspaceManage, "Manage workspaces…").icon(I::Gear),
+    item(C::Workspace, 2, A::WorkspaceDelete, "Delete workspace…").enabled("!workspace.last").icon(I::Trash),
     item(C::Switcher, 0, A::WorkspaceNew, "New workspace").icon(I::Plus),
-    item(C::Switcher, 0, A::WorkspaceManage, "Manage workspaces…").icon(I::Workspace),
+    item(C::Switcher, 0, A::WorkspaceManage, "Manage workspaces…").icon(I::Gear),
     // The new-tab row.
     item(C::NewTabRow, 0, A::TabNew, "New tab").icon(I::Plus),
     item(C::NewTabRow, 0, A::TabNewPrivate, "New private tab").icon(I::Private),
     item(C::NewTabRow, 0, A::TabNewPrivateGroup, "New private group").icon(I::Group),
     submenu(C::NewTabRow, 0, "New tab in container", Generator::NewTabInContainer).when("containers").icon(I::Container),
-    item(C::NewTabRow, 1, A::TabReopen, "Reopen closed tab").enabled("closed_tabs"),
+    item(C::NewTabRow, 1, A::TabReopen, "Reopen closed tab").enabled("closed_tabs").icon(I::Reload),
     item(C::NewTabRow, 1, A::WorkspaceNew, "New workspace").icon(I::Workspace),
-    // Empty sidebar space.
+    // Empty sidebar space: new tabs, then the interface.
     item(C::Sidebar, 0, A::TabNew, "New tab").icon(I::Plus),
     item(C::Sidebar, 0, A::TabNewPrivate, "New private tab").icon(I::Private),
-    item(C::Sidebar, 0, A::TabReopen, "Reopen closed tab").enabled("closed_tabs"),
+    item(C::Sidebar, 0, A::TabReopen, "Reopen closed tab").enabled("closed_tabs").icon(I::Reload),
     item(C::Sidebar, 1, A::SidebarToggleCompact, "Compact sidebar").checked("compact").icon(I::Sidebar),
     submenu(C::Sidebar, 1, "Theme", Generator::Theme).icon(I::Sun),
-    item(C::Sidebar, 2, A::SettingsOpen, "Settings").icon(I::Gear),
-    // The address bar.
+    item(C::Sidebar, 1, A::SettingsOpen, "Settings").icon(I::Gear),
+    // The address bar: edit entries, like the system's, have no icons.
     item(C::AddressBar, 0, A::EditUndo, "Undo"),
     item(C::AddressBar, 0, A::EditRedo, "Redo"),
     item(C::AddressBar, 1, A::EditCut, "Cut").enabled("field.selection"),
-    item(C::AddressBar, 1, A::EditCopy, "Copy").enabled("field.selection").icon(I::Copy),
+    item(C::AddressBar, 1, A::EditCopy, "Copy").enabled("field.selection"),
     item(C::AddressBar, 1, A::EditPaste, "Paste"),
     item(C::AddressBar, 1, A::AddressPasteAndGo, "Paste and go"),
     item(C::AddressBar, 1, A::EditDelete, "Delete").enabled("field.selection"),
-    item(C::AddressBar, 2, A::EditSelectAll, "Select all").enabled("!field.empty"),
-    item(C::AddressBar, 3, A::PageCopyAddress, "Copy page address").when("page.has_address").icon(I::Link),
+    item(C::AddressBar, 1, A::EditSelectAll, "Select all").enabled("!field.empty"),
+    item(C::AddressBar, 2, A::PageCopyAddress, "Copy page address").when("page.has_address"),
     // Other text fields of the interface.
     item(C::Field, 0, A::EditUndo, "Undo"),
     item(C::Field, 0, A::EditRedo, "Redo"),
     item(C::Field, 1, A::EditCut, "Cut").enabled("field.selection"),
-    item(C::Field, 1, A::EditCopy, "Copy").enabled("field.selection").icon(I::Copy),
+    item(C::Field, 1, A::EditCopy, "Copy").enabled("field.selection"),
     item(C::Field, 1, A::EditPaste, "Paste"),
     item(C::Field, 1, A::EditDelete, "Delete").enabled("field.selection"),
-    item(C::Field, 2, A::EditSelectAll, "Select all").enabled("!field.empty"),
-    // Settings.
+    item(C::Field, 1, A::EditSelectAll, "Select all").enabled("!field.empty"),
+    // Settings: the setting's own choices have marks, so no row has an icon.
     item(C::Setting, 0, A::SettingToggle, "{setting.label}").when("setting.kind == toggle").checked("setting.on"),
     inline(C::Setting, 0, Generator::SettingOptions).when("setting.kind == choice"),
     item(C::Setting, 1, A::SettingReset, "Reset to default").when("setting.resettable"),
-    item(C::Setting, 2, A::SettingsClose, "Close settings").icon(I::Back),
+    item(C::Setting, 1, A::SettingsClose, "Close settings"),
     item(C::Settings, 0, A::SettingsClose, "Close settings").icon(I::Back),
     // Downloads.
     item(C::Download, 0, A::DownloadCancel, "Cancel download").when("download.running").icon(I::Close),
     item(C::Download, 0, A::DownloadCopyName, "Copy file name").icon(I::Copy),
-    item(C::Download, 1, A::DownloadsShowFolder, "Show in folder").icon(I::Folder),
+    item(C::Download, 0, A::DownloadsShowFolder, "Show in folder").icon(I::Folder),
     item(C::Downloads, 0, A::DownloadsShowFolder, "Open downloads folder").icon(I::Folder),
 ];
 
@@ -1398,10 +1408,17 @@ pub fn build(contexts: &[Context], facts: &Facts, data: &MenuData) -> Built {
                 } => {
                     let mut children = Vec::new();
                     asm.generate(&mut children, generator);
+                    // Colour and icon choices show the current one on their row.
+                    let (icon, color) = match generator {
+                        Generator::GroupColors | Generator::WorkspaceColors => (None, data.color),
+                        Generator::WorkspaceIcons => (data.icon.map(MenuIcon::from).or(icon), None),
+                        _ => (icon, None),
+                    };
                     if !children.is_empty() {
                         items.push(MenuItem::Submenu {
                             label: fill(label, facts),
                             icon,
+                            color,
                             items: children,
                         });
                     }
@@ -1419,9 +1436,37 @@ pub fn build(contexts: &[Context], facts: &Facts, data: &MenuData) -> Built {
     while items.last() == Some(&MenuItem::Separator) {
         items.pop();
     }
+    even_icons(&mut items);
     Built {
         items,
         actions: asm.actions,
+    }
+}
+
+/// Makes every panel show an icon or colour dot on each of its rows, or on none: a
+/// panel where only some rows have one (a page menu that takes in a text field's edit
+/// entries, which have none) loses its icons. Colour dots stay; they are the choice.
+fn even_icons(items: &mut [MenuItem]) {
+    let glyphs: Vec<bool> = items
+        .iter()
+        .filter_map(|item| match item {
+            MenuItem::Action { icon, color, .. } => Some(icon.is_some() || color.is_some()),
+            MenuItem::Submenu { icon, color, .. } => Some(icon.is_some() || color.is_some()),
+            MenuItem::Separator => None,
+        })
+        .collect();
+    let mixed = glyphs.contains(&true) && glyphs.contains(&false);
+    for item in items.iter_mut() {
+        match item {
+            MenuItem::Action { icon, .. } if mixed => *icon = None,
+            MenuItem::Submenu { icon, items, .. } => {
+                if mixed {
+                    *icon = None;
+                }
+                even_icons(items);
+            }
+            _ => {}
+        }
     }
 }
 
@@ -1470,6 +1515,110 @@ mod tests {
                 MenuItem::Submenu { label, .. } => format!(">{label}"),
             })
             .collect()
+    }
+
+    /// Whether each row of a panel shows an icon or a colour dot.
+    fn glyphs(items: &[MenuItem]) -> Vec<bool> {
+        items
+            .iter()
+            .filter_map(|i| match i {
+                MenuItem::Action { icon, color, .. } | MenuItem::Submenu { icon, color, .. } => {
+                    Some(icon.is_some() || color.is_some())
+                }
+                MenuItem::Separator => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn entries_of_menus_with_icons_all_have_one() {
+        // Edit entries, like the system's, have none; so do settings, whose choices
+        // have marks. Colour submenus show the current colour instead.
+        let plain = [C::Editable, C::AddressBar, C::Field, C::Setting];
+        for entry in ENTRIES {
+            let has = match entry.def {
+                Def::Item { icon, .. } => icon.is_some(),
+                Def::Submenu { icon, items, .. } => {
+                    icon.is_some()
+                        || matches!(items, Generator::GroupColors | Generator::WorkspaceColors)
+                }
+                Def::Inline(_) => continue,
+            };
+            assert_eq!(has, !plain.contains(&entry.context), "{entry:?}");
+        }
+    }
+
+    #[test]
+    fn labels_that_ask_for_more_end_with_an_ellipsis_character() {
+        for entry in ENTRIES {
+            if let Def::Item { label, .. } | Def::Submenu { label, .. } = entry.def {
+                assert!(!label.contains("..."), "{label}");
+            }
+        }
+        for (context, label) in [
+            (C::Group, "Rename group…"),
+            (C::Workspace, "Rename workspace…"),
+            (C::Workspace, "Manage workspaces…"),
+            (C::Workspace, "Delete workspace…"),
+        ] {
+            let built = build(&[context], &Facts::default(), &MenuData::default());
+            assert!(labels(&built.items).contains(&label.to_string()), "{label}");
+        }
+    }
+
+    #[test]
+    fn a_menu_mixing_rows_with_and_without_icons_shows_none() {
+        // A text field in a page, on a throwaway profile: edit entries and "Inspect".
+        let built = build(
+            &[C::Editable, C::Developer],
+            &facts(&[("can_copy", true)]),
+            &MenuData::default(),
+        );
+        assert!(glyphs(&built.items).iter().all(|g| !g), "{:?}", built.items);
+        // A selection on a page keeps its icons, "Inspect" included.
+        let built = build(
+            &[C::Selection, C::Developer],
+            &Facts::default(),
+            &MenuData::default(),
+        );
+        assert!(glyphs(&built.items).iter().all(|g| *g), "{:?}", built.items);
+    }
+
+    #[test]
+    fn colour_submenus_show_the_current_colour() {
+        let data = MenuData {
+            color: Some(Color::Green),
+            ..MenuData::default()
+        };
+        let built = build(&[C::Group], &Facts::default(), &data);
+        let color = built.items.iter().find_map(|i| match i {
+            MenuItem::Submenu { label, color, .. } if label == "Color" => Some(*color),
+            _ => None,
+        });
+        assert_eq!(color, Some(Some(Color::Green)));
+        assert!(glyphs(&built.items).iter().all(|g| *g), "{:?}", built.items);
+    }
+
+    #[test]
+    fn a_tab_menu_has_three_sections() {
+        let built = build(
+            &[C::Tab],
+            &facts(&[("tab.web", true)]),
+            &MenuData::default(),
+        );
+        assert_eq!(
+            labels(&built.items),
+            [
+                "Open side by side",
+                "Duplicate tab",
+                "Copy address",
+                "-",
+                "Pin tab",
+                "Add to new group",
+                "-",
+                "Close tab"
+            ]
+        );
     }
 
     #[test]
@@ -1585,13 +1734,11 @@ mod tests {
             [
                 "Open side by side",
                 "Duplicate tab",
+                "Copy address",
                 "-",
                 "Pin tab",
-                "-",
                 "Add to new group",
                 ">Move to workspace",
-                "-",
-                "Copy address",
                 "-",
                 "Close other tabs",
                 "Close tab"

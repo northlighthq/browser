@@ -38,6 +38,7 @@ use crate::settings::{self, AddressBar, Settings, SidebarSide};
 use crate::shield::{self, inject, lists::FilterList};
 use crate::spaces::{self, Group, GroupId, Spaces, Workspace, WorkspaceId};
 use crate::suggest;
+use crate::surface;
 use crate::tabs::{self, TabId, TabList};
 use crate::workers::Workers;
 use crate::zoom;
@@ -63,10 +64,11 @@ const PAGE_MARGIN: i32 = 8;
 /// Height of the top bar (navigation buttons and address bar) above the pages, in DIP,
 /// including the gap above the page.
 const TOP_BAR_HEIGHT: i32 = 50;
-/// Tallest the top bar grows while it lists address-bar suggestions, in DIP.
-const TOP_BAR_MAX_HEIGHT: i32 = 400;
-/// Window name the UI page gives its top bar (`window.open`), the only window it may open.
+/// Window name the UI page gives its top bar (`window.open`); see `on_before_popup`.
 const TOP_BAR_NAME: &str = "browser-top-bar";
+/// Window name of the surface the UI page draws menus and dropdowns into over the
+/// window (see `adopt_surface`).
+const SURFACE_NAME: &str = "browser-surface";
 /// Window background behind the page, as ARGB, in the dark and light themes. They match
 /// `--ground` in `ui/src/styles.css`.
 const WINDOW_BACKGROUND: u32 = 0xFF1C_1C1E;
@@ -152,10 +154,18 @@ struct Shell {
     /// when it moves back.
     top_bar: Option<BrowserView>,
     top_bar_browser: Option<Browser>,
-    /// Height the UI page asked for (see `Command::SetTopBarHeight`).
-    top_bar_height: i32,
     /// DevTools message asking the UI page to open the top bar, until it answers.
     top_bar_request: Option<i32>,
+    /// The surface over the window that menus and dropdowns are drawn on (see
+    /// `adopt_surface`): only its overlay controller is kept, the view tree owns the view.
+    surface: Option<OverlayController>,
+    surface_browser: Option<Browser>,
+    surface_request: Option<i32>,
+    /// The windows the UI page is opening, in order, from `on_before_popup` until their
+    /// views exist: at startup it may open the top bar and the surface back to back.
+    opening: std::collections::VecDeque<Popup>,
+    /// What the surface shows now (see `SurfaceUse`).
+    surface_use: Option<SurfaceUse>,
     address_bar: AddressBar,
     sidebar_side: SidebarSide,
     /// Corner masks, one set per page (two in split view).
@@ -257,6 +267,13 @@ struct Shell {
     data_dir: std::path::PathBuf,
     /// A message for the user that the UI shows until it is dismissed.
     notice: Option<String>,
+}
+
+/// The windows the UI page may open.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Popup {
+    TopBar,
+    Surface,
 }
 
 /// A remote suggestion request (see `suggest`): debounced, then running.
@@ -735,7 +752,6 @@ pub fn open(
         s.compact = prefs.compact;
         s.address_bar = prefs.address_bar;
         s.sidebar_side = prefs.sidebar_side;
-        s.top_bar_height = TOP_BAR_HEIGHT;
         s.search = prefs.search;
         s.custom_engines = prefs.custom_engines.clone();
         s.remote_suggestions = prefs.remote_suggestions;
@@ -1039,15 +1055,20 @@ fn ensure_top_bar() {
     let Some(ui) = ui.filter(|_| needed) else {
         return;
     };
-    let Some(host) = ui.host() else {
-        return eprintln!("error: no host for the browser UI; the top bar cannot open");
-    };
-    let Some(mut params) = dictionary_value_create() else {
-        return eprintln!("error: cannot create the request to open the top bar");
-    };
+    match evaluate_as_gesture(&ui, "openTopBar()") {
+        Ok(id) => with_shell(|s| s.top_bar_request = Some(id)),
+        Err(e) => eprintln!("error: cannot ask the browser UI to open the top bar: {e}"),
+    }
+}
+
+/// Runs `expression` in the UI page through DevTools as a user gesture and returns the
+/// message id its result arrives with (in `UiDevToolsObserver`).
+fn evaluate_as_gesture(ui: &Browser, expression: &str) -> Result<i32, String> {
+    let host = ui.host().ok_or("no host for the browser UI")?;
+    let mut params = dictionary_value_create().ok_or("cannot create DevTools parameters")?;
     params.set_string(
         Some(&CefString::from("expression")),
-        Some(&CefString::from("openTopBar()")),
+        Some(&CefString::from(expression)),
     );
     params.set_bool(Some(&CefString::from("userGesture")), 1);
     params.set_bool(Some(&CefString::from("returnByValue")), 1);
@@ -1057,9 +1078,1019 @@ fn ensure_top_bar() {
         Some(&mut params),
     );
     if id == 0 {
-        return eprintln!("error: cannot ask the browser UI to open the top bar");
+        return Err("DevTools refused the request".to_string());
     }
-    with_shell(|s| s.top_bar_request = Some(id));
+    Ok(id)
+}
+
+/// Asks the UI page to open the surface it draws menus and dropdowns on, once, as soon
+/// as it is ready, so that no menu waits for a window to open (see `adopt_surface`).
+fn ensure_surface() {
+    let (ui, needed) = with_shell(|s| {
+        let needed =
+            s.surface_browser.is_none() && s.surface.is_none() && s.surface_request.is_none();
+        (s.ui_browser.clone(), needed)
+    });
+    let Some(ui) = ui.filter(|_| needed) else {
+        return;
+    };
+    match evaluate_as_gesture(&ui, "openSurface()") {
+        Ok(id) => with_shell(|s| s.surface_request = Some(id)),
+        Err(e) => eprintln!(
+            "warning: cannot ask the browser UI to open its menu surface: {e}; menus are native"
+        ),
+    }
+}
+
+/// Puts the surface the UI page opened (`window.open`, allowed only for it by
+/// `UiLifeSpanHandler::on_before_popup`) in an overlay over the window, hidden until a
+/// menu or dropdown is shown. As a popup of the UI page it shares the UI's renderer
+/// process, and the UI page draws into its document directly. Browser views cannot be
+/// transparent, so what the surface covers is painted under the menu from snapshots.
+fn adopt_surface(popup: &BrowserView) -> Result<(), String> {
+    let window = with_shell(|s| s.window.clone()).ok_or("the window is not ready")?;
+    let overlay = window
+        .add_overlay_view(Some(&mut View::from(popup)), DockingMode::CUSTOM, 1)
+        .ok_or("cannot add the surface overlay")?;
+    overlay.set_bounds(Some(&RESTING));
+    overlay.set_visible(1);
+    // Out of the focus order until a menu takes the focus (`show_surface`).
+    if let Some(view) = overlay.contents_view() {
+        view.set_focusable(0);
+    }
+    with_shell(|s| s.surface = Some(overlay));
+    Ok(())
+}
+
+/// Bounds of the surface while the UI page draws a menu into it: outside the window,
+/// where it is clipped away but stays visible to its renderer on Wayland, so it has
+/// drawn the menu before it moves in. A hidden view's document draws nothing, so showing
+/// it again could first show its last frame from the previous menu.
+///
+/// A visible overlay outside the window still takes the pointer: CEF 158 hit-tests it
+/// as if it sat at the window's top left, at the size its page last had (seen on X11:
+/// after a menu, the sidebar under that rectangle took no clicks). So between uses the
+/// surface rests at `RESTING`, inside the window, where its page is drawn and follows
+/// its size.
+fn parked(width: i32, height: i32) -> Rect {
+    Rect {
+        x: -width - SURFACE_PARK_GAP,
+        y: 0,
+        width: width.max(1),
+        height: height.max(1),
+    }
+}
+
+/// How far left of the window the surface waits while a menu is drawn into it, in DIP.
+const SURFACE_PARK_GAP: i32 = 10_000;
+/// Where the surface rests between uses: one pixel in the window's top left corner, on
+/// the sidebar's or the top bar's margin, in the window background colour that its
+/// empty page has too (see `parked`). The overlay is never hidden: showing an overlay
+/// that can take the focus takes it.
+const RESTING: Rect = Rect {
+    x: 0,
+    y: 0,
+    width: 1,
+    height: 1,
+};
+/// Longest wait for the snapshots behind the surface; whatever has not arrived by then
+/// is drawn as the window background, with a warning.
+const SNAPSHOT_DEADLINE_MS: i64 = 400;
+/// Longest wait for the UI page's closing animation before the surface is put away.
+const SURFACE_RELEASE_MS: i64 = 400;
+/// Interval of the repaints that keep the window drawing while snapshots are pending
+/// (see `PokeTask`), in ms.
+const SNAPSHOT_POKE_MS: i64 = 7;
+/// How far from a menu's anchor views are captured, in DIP: a menu is at most 320 DIP
+/// wide (`max-width` in styles.css) and may be moved left by its width to fit, plus its
+/// shadow; a submenu on either side doubles that.
+const MENU_REACH: i32 = 320 + surface::SHADOW.left;
+const MENU_REACH_WITH_SUBMENUS: i32 = 2 * 320 + surface::SHADOW.left;
+/// Shadow margins of the address-bar suggestions: none at the top, where the address
+/// field is (a snapshot there would freeze the text being typed).
+const DROPDOWN_SHADOW: surface::Margins = surface::Margins {
+    top: 0,
+    ..surface::SHADOW
+};
+
+/// Where a menu was opened from, to give the keyboard focus back to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Opener {
+    Ui,
+    TopBar,
+    Tab(TabId),
+    Divider,
+}
+
+/// What the surface shows now: one menu or the address-bar suggestions.
+struct SurfaceUse {
+    token: u32,
+    /// The address-bar suggestions rather than a menu.
+    dropdown: bool,
+    /// The keyboard focus stays where it is (a text field's menu, the suggestions):
+    /// the surface refuses it (`SurfaceFocusHandler`).
+    keep_focus: bool,
+    /// Where it goes in the window, once known (menus: once the UI page measured them).
+    cover: Option<surface::Area>,
+    panels: Vec<UiPanel>,
+    /// Snapshots of the views below, in the order they are painted.
+    pieces: Vec<Piece>,
+    captures: Vec<Capture>,
+    /// Observers of finished captures, released with the use (not from inside their
+    /// own callback).
+    finished: Vec<Registration>,
+    /// Scroll positions of the pages a menu covers, watched while it is open.
+    probes: Vec<ScrollProbe>,
+    /// The snapshots were sent and have not changed since.
+    sent: bool,
+    /// On the window (moved in by `show_surface`); it then changes size in place.
+    on_window: bool,
+    started: Instant,
+}
+
+/// A snapshot of one view behind the surface.
+struct Piece {
+    area: surface::Area,
+    /// A page: drawn with the page's rounded corners.
+    rounded: bool,
+    /// The PNG, base64-encoded as DevTools returns it; `None` until it arrives, or when
+    /// it failed (the window background is drawn there instead).
+    png: Option<String>,
+    failed: bool,
+    /// Device pixels per DIP, to check the image's size.
+    scale: f32,
+}
+
+/// Watches a page's scroll position (`Page.getLayoutMetrics`) while a menu covers it:
+/// the snapshots under the menu show the page where it was, so the menu closes when
+/// the page scrolls (wheel, keyboard, script or pinch).
+struct ScrollProbe {
+    browser: Browser,
+    _registration: Registration,
+    /// The request on its way.
+    pending: Option<i32>,
+    /// The position when the menu opened: page offset and visual viewport scale.
+    at: Option<(f64, f64, f64)>,
+}
+
+/// How often the pages under an open menu are asked where they are scrolled, in ms.
+const SCROLL_PROBE_MS: i64 = 120;
+
+/// A pending `Page.captureScreenshot`.
+struct Capture {
+    browser_id: i32,
+    message: i32,
+    piece: usize,
+    registration: Registration,
+}
+
+/// A panel's place on the surface, relative to the surface (DIP).
+#[derive(Serialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiPanel {
+    /// Submenu rows from the root down; empty for the root (or the suggestions).
+    path: Vec<u32>,
+    x: i32,
+    y: i32,
+    from_right: bool,
+    from_bottom: bool,
+}
+
+/// One snapshot under the surface, in window coordinates (DIP).
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiPiece<'a> {
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    rounded: bool,
+    /// Base64 PNG; `None`: draw the window background.
+    png: Option<&'a str>,
+}
+
+/// What the UI page draws on the surface: its place in the window, the panels on it,
+/// and the snapshots of what it covers. Pixels of pages reach the UI page this way, in
+/// memory only: they are never logged or written anywhere, and the UI page drops them
+/// when the surface is put away.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiSurface<'a> {
+    #[serde(rename = "type")]
+    #[cfg_attr(test, ts(type = "\"surface\""))]
+    kind: &'static str,
+    token: u32,
+    dropdown: bool,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    panels: &'a [UiPanel],
+    /// Empty when the snapshots sent before still apply (the suggestions changed size).
+    pieces: Vec<UiPiece<'a>>,
+    /// The window's size, in DIP.
+    window_width: i32,
+    window_height: i32,
+}
+
+/// Size of the window's contents, in DIP.
+fn window_size(s: &Shell) -> Option<(i32, i32)> {
+    let window = s.window.as_ref()?;
+    let size = View::from(window).size();
+    Some((size.width, size.height))
+}
+
+/// Where `view` is in the window, in DIP. Taken from screen coordinates, as for the
+/// corner masks: `convert_point_to_window` reports (0, 0) for views in CEF 158.
+fn area_in_window(s: &Shell, view: &View) -> surface::Area {
+    let origin = s
+        .window
+        .as_ref()
+        .map(|w| View::from(w).bounds_in_screen())
+        .unwrap_or_default();
+    let b = view.bounds_in_screen();
+    surface::Area {
+        x: b.x - origin.x,
+        y: b.y - origin.y,
+        width: b.width,
+        height: b.height,
+    }
+}
+
+/// The views a surface can cover, with their browsers, in the order they are painted:
+/// the UI, the top bar, the pages (rounded) and the split view divider over them.
+fn covered_views(s: &Shell) -> Vec<(surface::Area, Browser, bool)> {
+    let mut views = Vec::new();
+    let mut add = |view: Option<View>, browser: Option<Browser>, rounded: bool| {
+        if let (Some(view), Some(browser)) = (view, browser)
+            && view.is_drawn() == 1
+        {
+            let area = area_in_window(s, &view);
+            if area.width > 0 && area.height > 0 {
+                views.push((area, browser, rounded));
+            }
+        }
+    };
+    add(
+        s.ui_view.as_ref().map(View::from),
+        s.ui_browser.clone(),
+        false,
+    );
+    add(
+        s.top_bar.as_ref().map(View::from),
+        s.top_bar_browser.clone(),
+        false,
+    );
+    for id in [s.tabs.active(), s.split].into_iter().flatten() {
+        if let Some(entry) = s.entries.get(&id) {
+            add(
+                entry.view.as_ref().map(View::from),
+                entry.browser.clone(),
+                true,
+            );
+        }
+    }
+    add(
+        s.divider.as_ref().map(|(v, _)| View::from(v)),
+        s.divider_browser.clone(),
+        false,
+    );
+    views
+}
+
+/// Starts using the surface for a menu or the suggestions: snapshots of the views
+/// within `reach` are requested at once, so they are on their way while the UI page
+/// measures what it draws. `false` when there is no surface.
+fn begin_surface(token: u32, dropdown: bool, keep_focus: bool, reach: surface::Area) -> bool {
+    let views = with_shell(|s| {
+        if s.surface.is_none() || s.surface_browser.is_none() {
+            return None;
+        }
+        Some(covered_views(s))
+    });
+    let Some(views) = views else {
+        return false;
+    };
+    // The same use takes new snapshots in place (the suggestions, while they show).
+    let renew = with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.token == token));
+    if !renew {
+        end_surface();
+    }
+    let scale = with_shell(|s| s.window.as_ref().and_then(|w| w.display()))
+        .map(|d| d.device_scale_factor())
+        .unwrap_or(1.0);
+    let mut pieces = Vec::new();
+    let mut captures = Vec::new();
+    for (area, browser, rounded) in views {
+        if area.intersect(&reach).is_none() {
+            continue;
+        }
+        let index = pieces.len();
+        pieces.push(Piece {
+            area,
+            rounded,
+            png: None,
+            failed: false,
+            scale,
+        });
+        match capture(&browser) {
+            Ok((message, registration)) => captures.push(Capture {
+                browser_id: browser.identifier(),
+                message,
+                piece: index,
+                registration,
+            }),
+            Err(e) => {
+                eprintln!(
+                    "warning: cannot take a snapshot under the menu: {e}; its edge there is drawn plain"
+                );
+                pieces[index].failed = true;
+            }
+        }
+    }
+    let pending = !captures.is_empty();
+    with_shell(
+        |s| match s.surface_use.as_mut().filter(|u| u.token == token) {
+            Some(usage) => {
+                usage.pieces = pieces;
+                let old = std::mem::replace(&mut usage.captures, captures);
+                usage
+                    .finished
+                    .extend(old.into_iter().map(|c| c.registration));
+                usage.sent = false;
+                usage.started = Instant::now();
+            }
+            None => {
+                s.surface_use = Some(SurfaceUse {
+                    token,
+                    dropdown,
+                    keep_focus,
+                    cover: None,
+                    panels: Vec::new(),
+                    pieces,
+                    captures,
+                    finished: Vec::new(),
+                    probes: Vec::new(),
+                    sent: false,
+                    on_window: false,
+                    started: Instant::now(),
+                });
+            }
+        },
+    );
+    if pending {
+        schedule(PokeTask::new(token), SNAPSHOT_POKE_MS);
+        schedule(SnapshotDeadlineTask::new(token), SNAPSHOT_DEADLINE_MS);
+    }
+    true
+}
+
+/// Posts `task` to run on the UI thread after `delay_ms`.
+fn schedule(mut task: Task, delay_ms: i64) {
+    if post_delayed_task(ThreadId::UI, Some(&mut task), delay_ms) != 1 {
+        eprintln!("error: cannot schedule a task for the menu surface");
+    }
+}
+
+/// Asks `browser` for a snapshot of its whole view. A clip would be cheaper to encode,
+/// but Chromium applies one by resizing the page's view and emulating the clip's
+/// viewport, which the page can notice and which redraws it on screen.
+fn capture(browser: &Browser) -> Result<(i32, Registration), String> {
+    let host = browser.host().ok_or("the page has no host")?;
+    let registration = host
+        .add_dev_tools_message_observer(Some(&mut CaptureObserver::new()))
+        .ok_or("cannot observe DevTools results")?;
+    let mut params = dictionary_value_create().ok_or("cannot create DevTools parameters")?;
+    params.set_string(
+        Some(&CefString::from("format")),
+        Some(&CefString::from("png")),
+    );
+    params.set_bool(Some(&CefString::from("fromSurface")), 1);
+    params.set_bool(Some(&CefString::from("captureBeyondViewport")), 0);
+    // The fastest PNG compression: the image goes to another process in memory.
+    params.set_bool(Some(&CefString::from("optimizeForSpeed")), 1);
+    let message = host.execute_dev_tools_method(
+        0,
+        Some(&CefString::from("Page.captureScreenshot")),
+        Some(&mut params),
+    );
+    if message == 0 {
+        return Err("DevTools refused the request".to_string());
+    }
+    Ok((message, registration))
+}
+
+wrap_dev_tools_message_observer! {
+    struct CaptureObserver {}
+
+    impl DevToolsMessageObserver {
+        fn on_dev_tools_method_result(
+            &self,
+            browser: Option<&mut Browser>,
+            message_id: i32,
+            success: i32,
+            result: Option<&[u8]>,
+        ) {
+            let Some(browser) = browser else { return };
+            let result = result.unwrap_or_default();
+            if !probed(browser.identifier(), message_id, success == 1, result) {
+                captured(browser.identifier(), message_id, success == 1, result);
+            }
+        }
+    }
+}
+
+/// Starts watching the scroll position of the pages under menu `token`.
+fn watch_scroll(token: u32) {
+    let browsers = with_shell(|s| {
+        if !s
+            .surface_use
+            .as_ref()
+            .is_some_and(|u| u.token == token && !u.dropdown)
+        {
+            return Vec::new();
+        }
+        [s.tabs.active(), s.split]
+            .into_iter()
+            .flatten()
+            .filter_map(|id| s.entries.get(&id)?.browser.clone())
+            .collect()
+    });
+    let mut probes = Vec::new();
+    for browser in browsers {
+        let registration = browser
+            .host()
+            .and_then(|h| h.add_dev_tools_message_observer(Some(&mut CaptureObserver::new())));
+        match registration {
+            Some(registration) => probes.push(ScrollProbe {
+                browser,
+                _registration: registration,
+                pending: None,
+                at: None,
+            }),
+            None => eprintln!(
+                "warning: cannot watch a page under the menu; the menu stays open if it scrolls"
+            ),
+        }
+    }
+    if probes.is_empty() {
+        return;
+    }
+    with_shell(|s| {
+        if let Some(usage) = s.surface_use.as_mut().filter(|u| u.token == token) {
+            usage.probes = probes;
+        }
+    });
+    schedule(ScrollProbeTask::new(token), 0);
+}
+
+wrap_task! {
+    struct ScrollProbeTask {
+        token: u32,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let open = with_shell(|s| {
+                s.menu.as_ref().is_some_and(|m| m.token == self.token && m.open)
+                    && s.surface_use.as_ref().is_some_and(|u| u.token == self.token)
+            });
+            if !open {
+                return;
+            }
+            let idle: Vec<Browser> = with_shell(|s| {
+                let usage = s.surface_use.as_ref()?;
+                Some(usage.probes.iter().filter(|p| p.pending.is_none()).map(|p| p.browser.clone()).collect())
+            })
+            .unwrap_or_default();
+            for browser in idle {
+                let message = browser.host().map_or(0, |h| {
+                    h.execute_dev_tools_method(0, Some(&CefString::from("Page.getLayoutMetrics")), None)
+                });
+                if message != 0 {
+                    let id = browser.identifier();
+                    with_shell(|s| {
+                        let probe = s.surface_use.as_mut()?.probes.iter_mut().find(|p| p.browser.identifier() == id)?;
+                        probe.pending = Some(message);
+                        Some(())
+                    });
+                }
+            }
+            schedule(ScrollProbeTask::new(self.token), SCROLL_PROBE_MS);
+        }
+    }
+}
+
+/// Takes in a scroll probe's answer; `false` if `message` is not one. A page that moved
+/// since the menu opened closes the menu.
+fn probed(browser_id: i32, message: i32, success: bool, result: &[u8]) -> bool {
+    let moved = with_shell(|s| {
+        let probe = s
+            .surface_use
+            .as_mut()?
+            .probes
+            .iter_mut()
+            .find(|p| p.browser.identifier() == browser_id && p.pending == Some(message))?;
+        probe.pending = None;
+        let position = serde_json::from_slice::<serde_json::Value>(result)
+            .ok()
+            .filter(|_| success)
+            .and_then(|v| {
+                let viewport = &v["cssVisualViewport"];
+                Some((
+                    viewport["pageX"].as_f64()?,
+                    viewport["pageY"].as_f64()?,
+                    viewport["scale"].as_f64()?,
+                ))
+            });
+        let Some(now) = position else {
+            return Some(false);
+        };
+        let at = *probe.at.get_or_insert(now);
+        // Half a CSS pixel absorbs rounding; a scroll moves whole pixels.
+        Some(
+            (at.0 - now.0).abs() > 0.5
+                || (at.1 - now.1).abs() > 0.5
+                || (at.2 - now.2).abs() > 0.001,
+        )
+    });
+    if moved == Some(true) {
+        dismiss_menu();
+    }
+    moved.is_some()
+}
+
+/// Takes in the result of a capture. Never logs the image: it shows a page.
+fn captured(browser_id: i32, message: i32, success: bool, result: &[u8]) {
+    let done = with_shell(|s| {
+        let usage = s.surface_use.as_mut()?;
+        let at = usage
+            .captures
+            .iter()
+            .position(|c| c.browser_id == browser_id && c.message == message)?;
+        let capture = usage.captures.remove(at);
+        usage.finished.push(capture.registration);
+        let piece = usage.pieces.get_mut(capture.piece)?;
+        let parsed = serde_json::from_slice::<serde_json::Value>(result).ok();
+        let png = parsed
+            .as_ref()
+            .filter(|_| success)
+            .and_then(|v| v["data"].as_str());
+        let checked = png.ok_or_else(|| {
+            // An error result holds only DevTools' message, never pixels.
+            parsed
+                .as_ref()
+                .and_then(|v| v["message"].as_str())
+                .unwrap_or("no image")
+                .to_string()
+        });
+        let checked = checked.and_then(|png| {
+            // The first 32 base64 characters hold the 24 header bytes.
+            let head = base64_decode(Some(&CefString::from(png.get(..32).unwrap_or(png))))
+                .map(|b| {
+                    let mut bytes = vec![0; b.size()];
+                    b.data(Some(&mut bytes), 0);
+                    bytes
+                })
+                .unwrap_or_default();
+            match surface::png_size(&head) {
+                Some(size) if surface::snapshot_fits(size, &piece.area, piece.scale) => Ok(png),
+                Some((w, h)) => Err(format!(
+                    "the image is {w}x{h} pixels for a view of {}x{} DIP at scale {}",
+                    piece.area.width, piece.area.height, piece.scale
+                )),
+                None => Err("the image is not a PNG".to_string()),
+            }
+        });
+        match checked {
+            Ok(png) => piece.png = Some(png.to_string()),
+            Err(e) => {
+                piece.failed = true;
+                eprintln!(
+                    "warning: snapshot under the menu failed: {e}; its edge there is drawn plain"
+                );
+            }
+        }
+        Some(usage.captures.is_empty())
+    });
+    if done == Some(true) {
+        send_surface();
+    }
+}
+
+/// Sends the surface's contents to the UI page once both its place and its snapshots
+/// are known.
+fn send_surface() {
+    let message = with_shell(|s| {
+        let (window_width, window_height) = window_size(s).unwrap_or_default();
+        let usage = s.surface_use.as_mut()?;
+        let cover = usage.cover?;
+        if !usage.captures.is_empty() {
+            return None;
+        }
+        let pieces = if usage.sent {
+            Vec::new()
+        } else {
+            usage
+                .pieces
+                .iter()
+                .map(|p| UiPiece {
+                    x: p.area.x,
+                    y: p.area.y,
+                    width: p.area.width,
+                    height: p.area.height,
+                    rounded: p.rounded,
+                    png: p.png.as_deref(),
+                })
+                .collect()
+        };
+        let json = serde_json::to_string(&UiSurface {
+            kind: "surface",
+            token: usage.token,
+            dropdown: usage.dropdown,
+            x: cover.x,
+            y: cover.y,
+            width: cover.width,
+            height: cover.height,
+            panels: &usage.panels,
+            pieces,
+            window_width,
+            window_height,
+        });
+        usage.sent = true;
+        Some((json, s.subscriber.clone()))
+    });
+    match message {
+        Some((Ok(json), Some(subscriber))) => send(&subscriber, &json),
+        Some((Err(e), _)) => eprintln!("error: cannot serialize the menu surface: {e}"),
+        Some((_, None)) => eprintln!("error: the UI page is not listening"),
+        None => {}
+    }
+}
+
+/// Gives the surface its place in the window (still put away) and sends what the UI
+/// page needs to draw it.
+fn place_surface(token: u32, cover: surface::Area, panels: Vec<UiPanel>) {
+    let placed = with_shell(|s| {
+        let usage = s.surface_use.as_mut().filter(|u| u.token == token)?;
+        usage.cover = Some(cover);
+        usage.panels = panels;
+        Some((s.surface.clone()?, usage.on_window))
+    });
+    let Some((overlay, on_window)) = placed else {
+        return;
+    };
+    if on_window {
+        // The suggestions changed size: they stay where they are, and the UI page draws
+        // them again from the snapshots it has.
+        overlay.set_bounds(Some(&Rect {
+            x: cover.x,
+            y: cover.y,
+            width: cover.width,
+            height: cover.height,
+        }));
+    } else {
+        overlay.set_bounds(Some(&parked(cover.width, cover.height)));
+    }
+    send_surface();
+}
+
+/// Places menu `token`'s panels from the sizes the UI page measured.
+fn layout_menu(token: u32, root: (i32, i32), subs: &[commands::MenuMeasure]) -> Result<(), String> {
+    const MAX: i32 = 100_000;
+    let valid = |(w, h): (i32, i32)| (0..MAX).contains(&w) && (0..MAX).contains(&h);
+    if !valid(root)
+        || subs.len() > 256
+        || !subs
+            .iter()
+            .all(|m| valid(m.size) && valid(m.row) && m.path.len() <= 8)
+    {
+        return Err("menu sizes out of range".to_string());
+    }
+    let (anchor, window) = with_shell(|s| {
+        let menu = s
+            .menu
+            .as_ref()
+            .filter(|m| m.token == token && m.open && !m.native)?;
+        Some(((menu.x, menu.y), window_size(s)?))
+    })
+    .ok_or_else(|| format!("menu {token} is not open on the surface"))?;
+    let root_place = surface::place_root(anchor, root, window);
+    let mut placed: HashMap<Vec<u32>, surface::Area> = HashMap::new();
+    placed.insert(Vec::new(), root_place.area);
+    let mut panels = vec![(Vec::new(), root_place)];
+    let mut ordered: Vec<&commands::MenuMeasure> = subs.iter().collect();
+    ordered.sort_by_key(|m| m.path.len());
+    for sub in ordered {
+        let Some((_, parent_path)) = sub.path.split_last() else {
+            continue;
+        };
+        let Some(parent) = placed.get(parent_path).copied() else {
+            continue;
+        };
+        let row = (parent.y + sub.row.0, parent.y + sub.row.1);
+        let place = surface::place_sub(parent, row, sub.size, window);
+        placed.insert(sub.path.clone(), place.area);
+        panels.push((sub.path.clone(), place));
+    }
+    let areas: Vec<surface::Area> = panels.iter().map(|(_, p)| p.area).collect();
+    let cover = surface::cover(&areas, surface::SHADOW, window).ok_or("the menu has no panels")?;
+    let panels = panels
+        .into_iter()
+        .map(|(path, p)| UiPanel {
+            path,
+            x: p.area.x - cover.x,
+            y: p.area.y - cover.y,
+            from_right: p.from_right,
+            from_bottom: p.from_bottom,
+        })
+        .collect();
+    place_surface(token, cover, panels);
+    Ok(())
+}
+
+/// Moves surface use `token` onto the window, once the UI page drew it.
+fn show_surface(token: u32) {
+    let shown = with_shell(|s| {
+        // A menu closed meanwhile (a navigation, a tab switch) is not shown at all.
+        let menu_open = s.menu.as_ref().is_some_and(|m| m.token == token && m.open);
+        let usage = s
+            .surface_use
+            .as_mut()
+            .filter(|u| u.token == token && u.sent && (u.dropdown || menu_open))?;
+        usage.on_window = true;
+        let cover = usage.cover?;
+        let watch = !usage.dropdown && usage.probes.is_empty();
+        Some((s.surface.clone()?, cover, usage.keep_focus, watch))
+    });
+    let Some((overlay, cover, keep_focus, watch)) = shown else {
+        return;
+    };
+    if watch {
+        watch_scroll(token);
+    }
+    overlay.set_bounds(Some(&Rect {
+        x: cover.x,
+        y: cover.y,
+        width: cover.width,
+        height: cover.height,
+    }));
+    if !keep_focus && let Some(view) = overlay.contents_view() {
+        view.set_focusable(1);
+        view.request_focus();
+    }
+}
+
+/// Puts the surface above the overlays added since it was (the split view divider):
+/// its view moves to a new overlay, which is drawn above all others. The view is held
+/// only for the move; afterwards the view tree owns it again.
+fn restack_surface() {
+    let (overlay, window) = with_shell(|s| (s.surface.take(), s.window.clone()));
+    let (Some(overlay), Some(window)) = (overlay, window) else {
+        return;
+    };
+    let Some(mut view) = overlay.contents_view() else {
+        return eprintln!("warning: the menu surface has no view; menus are native");
+    };
+    let bounds = overlay.bounds();
+    let visible = overlay.is_visible();
+    overlay.destroy();
+    match window.add_overlay_view(Some(&mut view), DockingMode::CUSTOM, 1) {
+        Some(overlay) => {
+            overlay.set_bounds(Some(&bounds));
+            overlay.set_visible(visible);
+            with_shell(|s| s.surface = Some(overlay));
+        }
+        None => {
+            eprintln!(
+                "warning: cannot put the menu surface back over the window; menus are native"
+            );
+            if let Some(host) = with_shell(|s| s.surface_browser.clone()).and_then(|b| b.host()) {
+                host.close_browser(1);
+            }
+        }
+    }
+}
+
+/// Ends the current use of the surface and puts it away: off the window, its snapshots
+/// released. The UI page drops its copy when it sees the use end.
+fn end_surface() {
+    let (usage, overlay) = with_shell(|s| (s.surface_use.take(), s.surface.clone()));
+    let (Some(usage), Some(overlay)) = (usage, overlay) else {
+        return;
+    };
+    // At rest in the window's corner: off the window it would take the clicks over its
+    // last size at the window's top left (see `parked`).
+    overlay.set_bounds(Some(&RESTING));
+    // Out of the focus order while put away. Its document may still have the focus;
+    // it goes back to the window's focused view.
+    if let Some(view) = overlay.contents_view() {
+        view.set_focusable(0);
+    }
+    drop(usage);
+}
+
+/// Puts the surface away after its closing animation (`ReleaseSurface`), or after
+/// `SURFACE_RELEASE_MS` if the UI page does not say so.
+fn release_surface(token: u32) {
+    if with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.token == token)) {
+        end_surface();
+    }
+}
+
+wrap_task! {
+    struct ReleaseSurfaceTask {
+        token: u32,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            release_surface(self.token);
+        }
+    }
+}
+
+// Chromium completes a snapshot with the window's next frame, and on Wayland an idle
+// window draws none for a long time: measured on Hyprland (CEF 158), a snapshot of a
+// still page took 170-200 ms, and 35-45 ms while a panel was repainted every few ms;
+// on X11 (Xvfb) it took 17-31 ms either way. Repainting the content panel's background
+// (behind the pages, in the same colour) makes the window draw at once.
+wrap_task! {
+    struct PokeTask {
+        token: u32,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let pending = with_shell(|s| {
+                let usage = s.surface_use.as_ref().filter(|u| u.token == self.token)?;
+                let late = usage.started.elapsed() > Duration::from_millis(SNAPSHOT_DEADLINE_MS as u64);
+                (!usage.captures.is_empty() && !late).then(|| s.content.clone()).flatten()
+            });
+            let Some(content) = pending else { return };
+            let view = View::from(&content);
+            let color = view.background_color();
+            view.set_background_color(color ^ 1);
+            view.set_background_color(color);
+            schedule(PokeTask::new(self.token), SNAPSHOT_POKE_MS);
+        }
+    }
+}
+
+wrap_task! {
+    struct SnapshotDeadlineTask {
+        token: u32,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let late = with_shell(|s| {
+                let usage = s.surface_use.as_mut().filter(|u| u.token == self.token)?;
+                if usage.captures.is_empty() {
+                    return None;
+                }
+                for capture in std::mem::take(&mut usage.captures) {
+                    if let Some(piece) = usage.pieces.get_mut(capture.piece) {
+                        piece.failed = true;
+                    }
+                    usage.finished.push(capture.registration);
+                }
+                Some(())
+            });
+            if late.is_some() {
+                eprintln!(
+                    "warning: snapshots under the menu took longer than {SNAPSHOT_DEADLINE_MS} ms; its edge is drawn plain there"
+                );
+                send_surface();
+            }
+        }
+    }
+}
+
+/// Shows, resizes or hides the address-bar suggestions over the page, below the top
+/// bar's address field (`area` in the top bar's document).
+fn place_dropdown(area: Option<(i32, i32, i32, i32)>) -> Result<(), String> {
+    let Some((x, y, width, height)) = area else {
+        if with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.dropdown)) {
+            end_surface();
+        }
+        return Ok(());
+    };
+    const MAX: i32 = 100_000;
+    if !(0..MAX).contains(&width) || !(0..MAX).contains(&height) || x.abs() > MAX || y.abs() > MAX {
+        return Err("dropdown area out of range".to_string());
+    }
+    let found = with_shell(|s| {
+        let bar = area_in_window(s, &View::from(s.top_bar.as_ref()?));
+        Some((
+            bar,
+            window_size(s)?,
+            s.surface_use
+                .as_ref()
+                .filter(|u| u.dropdown)
+                .map(|u| u.token),
+        ))
+    });
+    let Some((bar, window, current)) = found else {
+        return Err("there is no top bar".to_string());
+    };
+    let list = surface::Area {
+        x: bar.x + x,
+        y: bar.y + y,
+        width,
+        height,
+    };
+    let cover = surface::cover(&[list], DROPDOWN_SHADOW, window).ok_or("the dropdown is empty")?;
+    let token = match current {
+        Some(token) => token,
+        None => {
+            if with_shell(|s| s.menu.as_ref().is_some_and(|m| m.open)) {
+                // A menu is on the surface; the suggestions wait for it to close.
+                return Ok(());
+            }
+            let token = with_shell(|s| {
+                s.next_menu = s.next_menu.wrapping_add(1);
+                s.next_menu
+            });
+            // Everything below the address field down to the window's bottom: the
+            // suggestions grow and shrink as the user types, and are drawn again from
+            // these snapshots.
+            let reach = surface::Area {
+                x: cover.x,
+                y: cover.y,
+                width: cover.width,
+                height: window.1 - cover.y,
+            };
+            if !begin_surface(token, true, true, reach) {
+                return Err("the menu surface is not available".to_string());
+            }
+            token
+        }
+    };
+    let panel = UiPanel {
+        path: Vec::new(),
+        x: list.x - cover.x,
+        y: list.y - cover.y,
+        from_right: false,
+        from_bottom: false,
+    };
+    place_surface(token, cover, vec![panel]);
+    Ok(())
+}
+
+/// Takes new snapshots under the suggestions, when what they cover may have changed (a
+/// page loaded, another tab, a new window size).
+fn refresh_dropdown() {
+    let current = with_shell(|s| {
+        let usage = s.surface_use.as_ref().filter(|u| u.dropdown)?;
+        Some((
+            usage.token,
+            usage.cover?,
+            usage.panels.clone(),
+            window_size(s)?,
+        ))
+    });
+    let Some((token, cover, panels, window)) = current else {
+        return;
+    };
+    let reach = surface::Area {
+        height: window.1 - cover.y,
+        ..cover
+    };
+    // The suggestions stay on screen while the new snapshots come.
+    if begin_surface(token, true, true, reach) {
+        place_surface(token, cover, panels);
+    }
+}
+
+/// Whether tab `id` is on screen (the active tab or the other split page).
+fn is_shown_tab(id: TabId) -> bool {
+    with_shell(|s| s.tabs.active() == Some(id) || s.split == Some(id))
+}
+
+/// Gives the keyboard focus back to where a menu was opened.
+fn focus_opener(opener: Opener) {
+    let view = with_shell(|s| match opener {
+        Opener::Ui => s.ui_view.as_ref().map(View::from),
+        Opener::TopBar => s.top_bar.as_ref().map(View::from),
+        Opener::Tab(id) => s.entries.get(&id)?.view.as_ref().map(View::from),
+        Opener::Divider => None,
+    });
+    if let Some(view) = view {
+        view.request_focus();
+    }
+}
+
+/// Closes the open menu, if any, without a choice: what it was opened over changed
+/// (another tab, a navigation, a new window size, the settings).
+fn dismiss_menu() {
+    let token = with_shell(|s| s.menu.as_ref().filter(|m| m.open).map(|m| m.token));
+    if let Some(token) = token {
+        close_menu(token, false);
+    }
 }
 
 /// Puts the top bar the UI page opened (`window.open`, allowed only for it by
@@ -1356,6 +2387,8 @@ fn sync_divider() {
         return eprintln!("error: cannot add the split view divider");
     };
     with_shell(|s| s.divider = Some((view, overlay)));
+    // Overlays added later are drawn above: menus go over the divider.
+    restack_surface();
 }
 
 /// Moves the split to the pointer's screen position, kept within `MIN_SPLIT` of either
@@ -1810,6 +2843,7 @@ fn revive(id: TabId, recreate: Option<String>, resume: Option<Browser>) {
 /// Shows the given tab, hides the others and focuses its content. A discarded tab is
 /// recreated; a frozen tab is resumed.
 fn activate(id: TabId, focus: bool) {
+    dismiss_menu();
     let now = Instant::now();
     let mut changes = (None, None, false);
     let mut searched = None;
@@ -1921,6 +2955,7 @@ fn set_window_title(page_title: &str) {
 /// `do_close`, where the view is detached (see `detach_tab`). A discarded tab has no
 /// browser and is removed directly.
 fn close_tab(id: Option<TabId>) {
+    dismiss_menu();
     let target = with_shell(|s| {
         let id = id.or(s.tabs.active())?;
         let entry = s.entries.get(&id)?;
@@ -2092,13 +3127,27 @@ wrap_dev_tools_message_observer! {
             success: i32,
             result: Option<&[u8]>,
         ) {
-            let top_bar = with_shell(|s| {
-                let ours = s.top_bar_request == Some(message_id);
-                if ours {
+            let (top_bar, surface) = with_shell(|s| {
+                let top_bar = s.top_bar_request == Some(message_id);
+                if top_bar {
                     s.top_bar_request = None;
                 }
-                ours
+                let surface = s.surface_request == Some(message_id);
+                if surface {
+                    s.surface_request = None;
+                }
+                (top_bar, surface)
             });
+            if surface {
+                let opened = success == 1
+                    && serde_json::from_slice::<serde_json::Value>(result.unwrap_or_default())
+                        .is_ok_and(|v| v["result"]["value"] == true);
+                if !opened {
+                    let detail = String::from_utf8_lossy(result.unwrap_or_default());
+                    eprintln!("warning: the browser UI could not open its menu surface: {detail}; menus are native");
+                }
+                return;
+            }
             if top_bar {
                 // `openTopBar` returns whether the window opened (see `ensure_top_bar`).
                 let opened = success == 1
@@ -2915,20 +3964,6 @@ fn run(command: Command) {
             apply_layout();
             settings_changed(Setting::SidebarSide)
         }
-        Command::SetTopBarHeight { height } => {
-            let height = height.clamp(TOP_BAR_HEIGHT, TOP_BAR_MAX_HEIGHT);
-            let (bar, window) = with_shell(|s| {
-                let changed = s.top_bar_height != height;
-                s.top_bar_height = height;
-                (s.top_bar.clone().filter(|_| changed), s.window.clone())
-            });
-            // The bar's preferred height changed; relayout to apply it.
-            if let (Some(bar), Some(window)) = (bar, window) {
-                View::from(&bar).invalidate_layout();
-                window.layout();
-            }
-            Ok(())
-        }
         Command::AnswerPrompt { id, accept, text } => answer_prompt(id, accept, &text),
         Command::Suggest { input } => {
             with_shell(|s| {
@@ -3231,10 +4266,20 @@ fn run(command: Command) {
             top_bar,
         } => open_ui_menu(target, x, y, top_bar),
         Command::ChooseMenuItem { menu, item } => choose_menu_item(menu, item),
-        Command::CloseMenu { menu } => {
-            close_menu(menu);
+        Command::CloseMenu { menu, refocus } => {
+            close_menu(menu, refocus);
             Ok(())
         }
+        Command::LayoutMenu { menu, root, subs } => layout_menu(menu, root, &subs),
+        Command::ShowSurface { token } => {
+            show_surface(token);
+            Ok(())
+        }
+        Command::ReleaseSurface { token } => {
+            release_surface(token);
+            Ok(())
+        }
+        Command::PlaceDropdown { area } => place_dropdown(area),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");
@@ -3619,6 +4664,7 @@ fn push_state() {
                 x: m.x,
                 y: m.y,
                 native: m.native,
+                keep_focus: m.keep_focus,
                 target: match &m.target {
                     MenuSubject::Ui { target, .. } => Some(target),
                     _ => None,
@@ -3734,6 +4780,7 @@ impl BrowserSideHandler for UiQueryHandler {
                 push_state();
                 // The UI page is ready: open the top bar if the settings put it there.
                 ensure_top_bar();
+                ensure_surface();
             }
             Ok(Command::Subscribe) => fail(400, "subscribe must be a persistent query"),
             Ok(command) => match refusal(&command) {
@@ -3849,6 +4896,10 @@ wrap_window_delegate! {
                 all.extend(s.ui_browser.clone());
                 all.extend(s.divider_browser.clone());
                 all.extend(s.top_bar_browser.clone());
+                all.extend(s.surface_browser.clone());
+                // Its DevTools observers are CEF objects: released here, not after CEF
+                // shut down with the thread-local shell.
+                s.surface_use = None;
                 all
             });
             if browsers.is_empty() {
@@ -3926,6 +4977,9 @@ wrap_panel_delegate! {
     impl ViewDelegate {
         fn on_layout_changed(&self, _view: Option<&mut View>, _new_bounds: Option<&Rect>) {
             place_overlays();
+            // The pages moved or changed size under the surface's snapshots.
+            dismiss_menu();
+            refresh_dropdown();
         }
 
         // See `MainWindowDelegate::on_theme_changed`.
@@ -3983,7 +5037,8 @@ wrap_browser_view_delegate! {
     }
 
     impl BrowserViewDelegate {
-        // The only popup the UI page may open is its top bar (see `on_before_popup`).
+        // The only popups the UI page may open are its top bar and its surface (see
+        // `on_before_popup`).
         fn delegate_for_popup_browser_view(
             &self,
             _browser_view: Option<&mut BrowserView>,
@@ -3991,7 +5046,13 @@ wrap_browser_view_delegate! {
             _client: Option<&mut Client>,
             is_devtools: i32,
         ) -> Option<BrowserViewDelegate> {
-            (is_devtools == 0).then(TopBarViewDelegate::new)
+            if is_devtools != 0 {
+                return None;
+            }
+            match with_shell(|s| s.opening.front().copied()) {
+                Some(Popup::Surface) => Some(SurfaceViewDelegate::new()),
+                _ => Some(TopBarViewDelegate::new()),
+            }
         }
 
         fn on_popup_browser_view_created(
@@ -4004,6 +5065,19 @@ wrap_browser_view_delegate! {
             let Some(popup) = popup_browser_view.filter(|_| is_devtools == 0) else {
                 return 0;
             };
+            if with_shell(|s| s.opening.pop_front()) == Some(Popup::Surface) {
+                return match adopt_surface(popup) {
+                    Ok(()) => 1,
+                    Err(e) => {
+                        eprintln!("warning: {e}; menus are native");
+                        // Closed rather than shown as a stray window.
+                        if let Some(host) = popup.browser().and_then(|b| b.host()) {
+                            host.close_browser(1);
+                        }
+                        1
+                    }
+                };
+            }
             match adopt_top_bar(popup) {
                 Ok(()) => 1,
                 Err(e) => {
@@ -4025,11 +5099,24 @@ wrap_browser_view_delegate! {
     struct TopBarViewDelegate {}
 
     impl ViewDelegate {
-        // Stretched across the page column; tall enough for what the UI page shows.
+        // Stretched across the page column. Address-bar suggestions do not fit in it;
+        // they are drawn on the surface over the page (`place_dropdown`).
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
-            Size { width: 1, height: with_shell(|s| s.top_bar_height) }
+            Size { width: 1, height: TOP_BAR_HEIGHT }
         }
     }
+
+    impl BrowserViewDelegate {
+        fn browser_runtime_style(&self) -> RuntimeStyle {
+            RuntimeStyle::ALLOY
+        }
+    }
+}
+
+wrap_browser_view_delegate! {
+    struct SurfaceViewDelegate {}
+
+    impl ViewDelegate {}
 
     impl BrowserViewDelegate {
         fn browser_runtime_style(&self) -> RuntimeStyle {
@@ -4132,20 +5219,33 @@ wrap_life_span_handler! {
             extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut i32>,
         ) -> i32 {
-            // The UI page opens one window, its top bar (see `adopt_top_bar`): a blank
-            // page, from its main frame, while the address bar is set to the top and
-            // there is no top bar yet.
+            // The UI page opens two windows, both blank pages from its main frame: its
+            // top bar (see `adopt_top_bar`) while the address bar is set to the top and
+            // there is none yet, and its surface for menus (see `adopt_surface`) once.
             let from_ui = browser.as_deref().is_some_and(is_ui_browser)
                 && frame.is_some_and(|f| f.is_main() == 1);
             let url = target_url.map(|u| u.to_string()).unwrap_or_default();
             let name = target_frame_name.map(|n| n.to_string()).unwrap_or_default();
-            let wanted = with_shell(|s| s.address_bar == AddressBar::Top && s.top_bar.is_none());
-            if !(from_ui && wanted && name == TOP_BAR_NAME && (url.is_empty() || url == "about:blank")) {
+            let blank = url.is_empty() || url == "about:blank";
+            let popup = with_shell(|s| match name.as_str() {
+                TOP_BAR_NAME if s.address_bar == AddressBar::Top && s.top_bar.is_none() => {
+                    Some(Popup::TopBar)
+                }
+                SURFACE_NAME if s.surface.is_none() && s.surface_browser.is_none() => {
+                    Some(Popup::Surface)
+                }
+                _ => None,
+            });
+            let Some(popup) = popup.filter(|_| from_ui && blank) else {
                 eprintln!("warning: blocked a window opened by the browser UI");
                 return 1;
-            }
+            };
+            with_shell(|s| s.opening.push_back(popup));
             if let Some(client) = client {
-                *client = Some(TopBarClient::new());
+                *client = Some(match popup {
+                    Popup::TopBar => TopBarClient::new(),
+                    Popup::Surface => SurfaceClient::new(),
+                });
             }
             // Not the UI's marker: the top bar's document gets no bridge of its own.
             if let Some(extra_info) = extra_info {
@@ -4311,6 +5411,77 @@ wrap_request_handler! {
                 return 1;
             }
             0
+        }
+    }
+}
+
+// The surface menus and dropdowns are drawn on: a popup of the UI page that the UI
+// page draws into, in an overlay over the window. Like the top bar it runs no script
+// of its own, has no bridge, shows only its blank page and opens nothing.
+wrap_client! {
+    pub struct SurfaceClient;
+
+    impl Client {
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> {
+            Some(SurfaceLifeSpanHandler::new())
+        }
+
+        fn request_handler(&self) -> Option<RequestHandler> {
+            Some(TopBarRequestHandler::new())
+        }
+
+        fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
+            Some(UiContextMenuHandler::new())
+        }
+    }
+}
+
+wrap_life_span_handler! {
+    struct SurfaceLifeSpanHandler;
+
+    impl LifeSpanHandler {
+        fn on_before_popup(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _popup_id: i32,
+            _target_url: Option<&CefString>,
+            _target_frame_name: Option<&CefString>,
+            _target_disposition: WindowOpenDisposition,
+            _user_gesture: i32,
+            _popup_features: Option<&PopupFeatures>,
+            _window_info: Option<&mut WindowInfo>,
+            _client: Option<&mut Option<Client>>,
+            _settings: Option<&mut BrowserSettings>,
+            _extra_info: Option<&mut Option<DictionaryValue>>,
+            _no_javascript_access: Option<&mut i32>,
+        ) -> i32 {
+            1
+        }
+
+        fn on_after_created(&self, browser: Option<&mut Browser>) {
+            OPEN_BROWSERS.fetch_add(1, Ordering::SeqCst);
+            let browser = browser.cloned();
+            with_shell(|s| s.surface_browser = browser);
+        }
+
+        fn do_close(&self, _browser: Option<&mut Browser>) -> i32 {
+            // Its overlay goes, never the window (see the divider's `do_close`). The view
+            // is held while the overlay lets go of it, so that releasing it here destroys
+            // it, and with it the browser.
+            // Its overlay goes, never the window, in a task of its own as for the top bar
+            // (`DetachTopBarTask`): removing the view from inside `do_close` leaves the
+            // browser open.
+            let mut task = DetachSurfaceTask::new();
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot schedule closing the menu surface");
+            }
+            1
+        }
+
+        fn on_before_close(&self, _browser: Option<&mut Browser>) {
+            with_shell(|s| s.surface_browser = None);
+            browser_closed();
         }
     }
 }
@@ -4872,6 +6043,7 @@ fn set_memory_budget(_mib: Option<u64>) -> Result<(), String> {
 /// whole window while the page column (top bar and pages) and the corner masks are
 /// hidden.
 fn show_settings(open: bool) {
+    dismiss_menu();
     let (view, column, window, masks, divider, changed) = with_shell(|s| {
         let changed = s.settings_open != open;
         s.settings_open = open;
@@ -5088,13 +6260,17 @@ struct OpenMenu {
     built: Built,
     /// Still on screen.
     open: bool,
-    /// Shown by CEF as a native menu rather than drawn by the UI page.
+    /// Shown by CEF as a native menu, because the surface is not available, rather
+    /// than drawn by the UI page on the surface.
     native: bool,
-    /// Where it opened, in UI page coordinates (DIP); unused for native menus.
+    /// Where it opened, in window coordinates (DIP).
     x: i32,
     y: i32,
+    opener: Opener,
     /// The first context, so tests can tell which menu is open.
     context: &'static str,
+    /// It belongs to a text field, which keeps the keyboard focus.
+    keep_focus: bool,
 }
 
 /// What a menu was opened for.
@@ -5134,8 +6310,11 @@ struct UiMenu<'a> {
     items: &'a [MenuItem],
     x: i32,
     y: i32,
-    /// Shown as a native menu: the UI page draws nothing, but can mark the target.
+    /// Shown as a native menu (the surface is not available): the UI page draws
+    /// nothing, but can mark the target.
     native: bool,
+    /// The menu belongs to a text field, which keeps the keyboard focus.
+    keep_focus: bool,
     target: Option<&'a MenuTarget>,
     context: &'static str,
 }
@@ -5276,76 +6455,109 @@ fn ui_menu_parts(
     Ok((contexts, facts, data))
 }
 
-/// Opens the menu for something in the interface. In the compact sidebar a menu drawn
-/// by the UI page would be cut off at the sidebar's edge, so it is shown natively.
+/// Opens the menu for something in the interface, at `x`, `y` in the UI page's
+/// document, or the top bar's.
 fn open_ui_menu(target: MenuTarget, x: i32, y: i32, top_bar: bool) -> Result<(), String> {
     target.validate()?;
-    let (built, contexts, native, view) = with_shell(|s| {
+    let keep_focus = matches!(target, MenuTarget::Field { .. });
+    let (built, contexts, view) = with_shell(|s| {
         let (contexts, facts, data) = ui_menu_parts(s, &target)?;
         let built = menus::build(&contexts, &facts, &data);
-        // The top bar is too short for a menu drawn in it, and the UI page cannot draw
-        // over the pages, so its menus are native, placed from its own view.
-        let (native, view) = if top_bar {
-            let bar = s.top_bar.clone().ok_or("there is no top bar")?;
-            (true, bar)
+        let view = if top_bar {
+            View::from(&s.top_bar.clone().ok_or("there is no top bar")?)
         } else {
-            let view = s.ui_view.clone().ok_or("the window is not ready")?;
-            (s.compact && !s.settings_open, view)
+            View::from(&s.ui_view.clone().ok_or("the window is not ready")?)
         };
-        Ok::<_, String>((built, contexts, native, Some(view)))
+        Ok::<_, String>((built, contexts, view))
     })
     .map_err(|e| format!("cannot open a menu: {e}"))?;
-    let point = view.map(|v| {
-        let origin = View::from(&v).bounds_in_screen();
-        Point {
-            x: origin.x + x,
-            y: origin.y + y,
-        }
-    });
+    let opener = if top_bar { Opener::TopBar } else { Opener::Ui };
     show_menu(
         MenuSubject::Ui { target, top_bar },
         built,
         contexts[0],
-        native,
-        (x, y),
-        point,
+        Anchor {
+            view,
+            x,
+            y,
+            opener,
+            keep_focus,
+        },
     );
     Ok(())
 }
 
-/// Records a menu as the open one, tells the UI page, and shows it natively at
-/// `screen` if it is native.
-fn show_menu(
-    target: MenuSubject,
-    built: Built,
-    context: Context,
-    native: bool,
-    (x, y): (i32, i32),
-    screen: Option<Point>,
-) {
+/// Where a menu opens: at `x`, `y` (DIP) in `view`, which `opener` names.
+struct Anchor {
+    view: View,
+    x: i32,
+    y: i32,
+    opener: Opener,
+    keep_focus: bool,
+}
+
+/// Records a menu as the open one and shows it: drawn by the UI page on the surface,
+/// or as a native menu when there is no surface (with a warning).
+fn show_menu(target: MenuSubject, built: Built, context: Context, anchor: Anchor) {
     if built.items.is_empty() {
         return;
     }
-    let (token, window) = with_shell(|s| {
+    // Any suggestions on the surface make way for the menu.
+    if with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.dropdown)) {
+        end_surface();
+    }
+    let (token, opener_area) = with_shell(|s| {
         s.next_menu = s.next_menu.wrapping_add(1);
-        let token = s.next_menu;
+        (s.next_menu, area_in_window(s, &anchor.view))
+    });
+    let at = Point {
+        x: opener_area.x + anchor.x,
+        y: opener_area.y + anchor.y,
+    };
+    let has_submenus = built
+        .items
+        .iter()
+        .any(|i| matches!(i, MenuItem::Submenu { .. }));
+    let reach_x = if has_submenus {
+        MENU_REACH_WITH_SUBMENUS
+    } else {
+        MENU_REACH
+    };
+    let reach = surface::Area {
+        x: at.x - reach_x,
+        y: 0,
+        width: 2 * reach_x,
+        height: i32::MAX / 2,
+    };
+    let on_surface = begin_surface(token, false, anchor.keep_focus, reach);
+    if !on_surface {
+        eprintln!("warning: the menu surface is not available; showing a native menu");
+    }
+    let window = with_shell(|s| {
         s.menu = Some(OpenMenu {
             token,
             target,
             built,
             open: true,
-            native,
-            x,
-            y,
+            native: !on_surface,
+            x: at.x,
+            y: at.y,
+            opener: anchor.opener,
             context: context.name(),
+            keep_focus: anchor.keep_focus,
         });
-        (token, s.window.clone())
+        s.window.clone()
     });
     push_state();
-    if !native {
+    if on_surface {
         return;
     }
-    let (Some(window), Some(screen)) = (window, screen) else {
+    let origin = anchor.view.bounds_in_screen();
+    let screen = Point {
+        x: origin.x + anchor.x,
+        y: origin.y + anchor.y,
+    };
+    let Some(window) = window else {
         return eprintln!("error: cannot show a menu: the window is not ready");
     };
     let Some(mut model) = menu_model_create(Some(&mut NativeMenuDelegate::new(token))) else {
@@ -5431,27 +6643,38 @@ wrap_menu_model_delegate! {
         }
 
         fn menu_closed(&self, _model: Option<&mut MenuModel>) {
-            post(Command::CloseMenu { menu: self.token });
+            post(Command::CloseMenu { menu: self.token, refocus: false });
         }
     }
 }
 
 /// Marks menu `token` closed. A native menu still on screen (when the UI page or a test
-/// closes it) is taken down; after it closed by itself, that does nothing.
-fn close_menu(token: u32) {
+/// closes it) is taken down; after it closed by itself, that does nothing. A menu on
+/// the surface plays its closing animation; the UI page then releases the surface (or
+/// the browser does after `SURFACE_RELEASE_MS`). With `refocus`, the keyboard focus
+/// goes back to where the menu was opened.
+fn close_menu(token: u32, refocus: bool) {
     let changed = with_shell(|s| match s.menu.as_mut() {
         Some(m) if m.token == token && m.open => {
             m.open = false;
-            Some(m.native.then(|| s.window.clone()).flatten())
+            let window = m.native.then(|| s.window.clone()).flatten();
+            Some((window, m.native, m.opener, m.keep_focus))
         }
         _ => None,
     });
-    if let Some(window) = changed {
-        if let Some(window) = window {
-            window.cancel_menu();
-        }
-        push_state();
+    let Some((window, native, opener, keep_focus)) = changed else {
+        return;
+    };
+    if let Some(window) = window {
+        window.cancel_menu();
     }
+    if !native {
+        if refocus && !keep_focus {
+            focus_opener(opener);
+        }
+        schedule(ReleaseSurfaceTask::new(token), SURFACE_RELEASE_MS);
+    }
+    push_state();
 }
 
 /// Runs the chosen item of a menu, wherever it was shown. This is the one place every
@@ -5468,14 +6691,20 @@ fn choose_menu_item(token: u32, item: u32) -> Result<(), String> {
         let cancel = (menu.native && menu.open)
             .then(|| s.window.clone())
             .flatten();
+        let surface = (!menu.native && menu.open).then_some(menu.opener);
         menu.open = false;
-        Some((action, param, menu.target.clone(), cancel))
+        Some((action, param, menu.target.clone(), cancel, surface))
     });
-    let Some((action, param, target, cancel)) = chosen else {
+    let Some((action, param, target, cancel, surface)) = chosen else {
         return Err(format!("menu {token} has no item {item} to choose"));
     };
     if let Some(window) = cancel {
         window.cancel_menu();
+    }
+    // The focus goes back first: edits (cut, paste) act on the opener's focused frame.
+    if let Some(opener) = surface {
+        focus_opener(opener);
+        schedule(ReleaseSurfaceTask::new(token), SURFACE_RELEASE_MS);
     }
     push_state();
     // Event bus: once it exists, emit the activation (`contribution.menu_invoked`,
@@ -5869,7 +7098,7 @@ fn open_page_menu(browser: &Browser, frame: Option<&Frame>, params: &ContextMenu
             container_choices(s),
             s.keymap.clone(),
             s.throwaway,
-            tab.and_then(|(_, e)| e.view.clone()),
+            tab.and_then(|(id, e)| Some((*id, e.view.clone()?))),
             tab.map(|(_, e)| (e.loading, e.can_go_back, e.can_go_forward)),
         )
     });
@@ -5944,13 +7173,9 @@ fn open_page_menu(browser: &Browser, frame: Option<&Frame>, params: &ContextMenu
         contexts = menus::page_contexts(&facts, throwaway);
         built = menus::build(&contexts, &facts, &data);
     }
-    let screen = view.map(|v| {
-        let origin = View::from(&v).bounds_in_screen();
-        Point {
-            x: origin.x + x,
-            y: origin.y + y,
-        }
-    });
+    let Some((tab_id, view)) = view else {
+        return eprintln!("error: context menu for a tab that has no view");
+    };
     let page = PageMenu {
         browser: browser.clone(),
         frame: frame.cloned(),
@@ -5965,9 +7190,13 @@ fn open_page_menu(browser: &Browser, frame: Option<&Frame>, params: &ContextMenu
         MenuSubject::Page(Box::new(page)),
         built,
         contexts[0],
-        true,
-        (0, 0),
-        screen,
+        Anchor {
+            view: View::from(&view),
+            x,
+            y,
+            opener: Opener::Tab(tab_id),
+            keep_focus: false,
+        },
     );
 }
 
@@ -6086,14 +7315,16 @@ wrap_context_menu_handler! {
             }
             let Some(params) = params else { return 1 };
             let (x, y) = (params.xcoord(), params.ycoord());
-            let screen = with_shell(|s| s.divider.as_ref().map(|(v, _)| View::from(v).bounds_in_screen()))
-                .map(|origin| Point { x: origin.x + x, y: origin.y + y });
+            let Some(view) = with_shell(|s| s.divider.as_ref().map(|(v, _)| View::from(v))) else {
+                return 1;
+            };
             let data = MenuData {
                 keymap: with_shell(|s| s.keymap.clone()),
                 ..MenuData::default()
             };
             let built = menus::build(&[Context::Divider], &Facts::default(), &data);
-            show_menu(MenuSubject::Divider, built, Context::Divider, true, (0, 0), screen);
+            let anchor = Anchor { view, x, y, opener: Opener::Divider, keep_focus: false };
+            show_menu(MenuSubject::Divider, built, Context::Divider, anchor);
             1
         }
     }
@@ -6289,6 +7520,21 @@ wrap_task! {
 }
 
 wrap_task! {
+    struct DetachSurfaceTask {}
+
+    impl Task {
+        fn execute(&self) {
+            let Some(overlay) = with_shell(|s| s.surface.take()) else { return };
+            // Held while the overlay lets go of it, so that releasing it here destroys
+            // the view, and with it the browser.
+            let view = overlay.contents_view();
+            overlay.destroy();
+            drop(view);
+        }
+    }
+}
+
+wrap_task! {
     struct DetachUiTask {}
 
     impl Task {
@@ -6440,6 +7686,10 @@ wrap_load_handler! {
     impl LoadHandler {
         fn on_load_start(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
             if frame.is_some_and(|f| f.is_main() == 1) {
+                // A menu over the page belonged to the previous document.
+                if browser.as_deref().and_then(tab_of).is_some_and(is_shown_tab) {
+                    dismiss_menu();
+                }
                 // A new document: typed input and audio belonged to the previous one.
                 mark_tab(browser, |e| {
                     e.user_input = false;
@@ -6461,6 +7711,10 @@ wrap_load_handler! {
                 e.can_go_back = can_go_back == 1;
                 e.can_go_forward = can_go_forward == 1;
             });
+            if is_loading == 0 && tab.is_some_and(is_shown_tab) {
+                // The suggestions' snapshots show the page as it was.
+                refresh_dropdown();
+            }
             match (tab, is_loading == 1) {
                 (Some(tab), true) => emit(EventKind::TabLoading, || Event::TabLoading { tab }),
                 (Some(tab), false) => emit(EventKind::TabLoaded, || Event::TabLoaded { tab }),

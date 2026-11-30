@@ -1,0 +1,217 @@
+// The surface: a window this page opens once with `window.open`, which the browser
+// keeps in an overlay over its window and moves onto it while a menu or the top bar's
+// address suggestions are shown. Like the top bar, it shares this page's renderer
+// process and this page draws into its document, with one script and one state.
+//
+// A browser view is opaque, so the surface covers only what it shows and its shadow,
+// and paints under them the snapshots of the views it covers, which the browser sends
+// with each use (`UiSurface`). Those are pixels of pages: they stay in memory here,
+// only while the surface is in use, and are dropped (`ImageBitmap.close`) when it is
+// put away. They are decoded with `createImageBitmap` and drawn on a canvas, so the
+// page's Content-Security-Policy needs no `img-src` for them.
+
+import { createSignal, type JSX } from "solid-js";
+import { DelegatedEvents, delegateEvents, render } from "solid-js/web";
+import type { UiSurface } from "./bindings/UiSurface";
+import { send } from "./bridge";
+
+declare global {
+  // Called by the browser process (`ensure_surface` in shell.rs) as a user gesture:
+  // Chromium lets a page open a window only during one. Web content never reaches
+  // this page.
+  var openSurface: () => boolean;
+}
+
+/** The window name the browser accepts for it; `SURFACE_NAME` in shell.rs. */
+const SURFACE_NAME = "browser-surface";
+/** Corner radius of the pages, in DIP; `PAGE_RADIUS` in shell.rs. */
+const PAGE_RADIUS = 10;
+
+/** The surface's document, once it is open. */
+export const [surfaceDoc, setSurfaceDoc] = createSignal<Document | null>(null);
+/** The use drawn now: its place in the window and the panels on it. */
+export const [current, setCurrent] = createSignal<UiSurface | null>(null);
+/** The use on screen: its animations start when it becomes visible. */
+export const [visible, setVisible] = createSignal(false);
+
+interface Snapshot {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rounded: boolean;
+  bitmap: ImageBitmap | null;
+}
+
+/** Uses that have ended: snapshots decoded for them late are dropped at once. */
+const ended = new Set<number>();
+
+/** The snapshots of the use drawn now, kept to draw it again when its size changes. */
+let snapshots: Snapshot[] = [];
+let snapshotsToken = -1;
+let canvas: HTMLCanvasElement | undefined;
+
+function dropSnapshots() {
+  for (const s of snapshots) s.bitmap?.close();
+  snapshots = [];
+  snapshotsToken = -1;
+}
+
+/** Decodes base64 with the engine's own decoder (`Uint8Array.fromBase64`). */
+const fromBase64 = (text: string): Uint8Array<ArrayBuffer> =>
+  (Uint8Array as unknown as { fromBase64: (s: string) => Uint8Array<ArrayBuffer> }).fromBase64(text);
+
+async function decode(message: UiSurface): Promise<Snapshot[]> {
+  return Promise.all(
+    message.pieces.map(async (p) => {
+      let bitmap: ImageBitmap | null = null;
+      if (p.png !== null) {
+        try {
+          const bytes = fromBase64(p.png);
+          bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+        } catch (e) {
+          console.error(`cannot decode a snapshot under the surface: ${e}`);
+        }
+      }
+      return { x: p.x, y: p.y, width: p.width, height: p.height, rounded: p.rounded, bitmap };
+    }),
+  );
+}
+
+/** Paints the window background and the snapshots under the surface at `message`'s place. */
+function paint(doc: Document, message: UiSurface) {
+  if (!canvas) return;
+  const dpr = doc.defaultView?.devicePixelRatio ?? 1;
+  canvas.width = Math.round(message.width * dpr);
+  canvas.height = Math.round(message.height * dpr);
+  // CSSOM properties are allowed by the page's Content-Security-Policy.
+  canvas.style.setProperty("width", `${message.width}px`);
+  canvas.style.setProperty("height", `${message.height}px`);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.fillStyle = getComputedStyle(doc.body).getPropertyValue("--ground").trim() || "#000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  for (const s of snapshots) {
+    if (!s.bitmap) continue;
+    // The part of the view under the surface, in the snapshot's pixels and the canvas's.
+    const left = Math.max(s.x, message.x);
+    const top = Math.max(s.y, message.y);
+    const right = Math.min(s.x + s.width, message.x + message.width);
+    const bottom = Math.min(s.y + s.height, message.y + message.height);
+    if (right <= left || bottom <= top) continue;
+    const scale = s.bitmap.width / s.width;
+    ctx.save();
+    if (s.rounded) {
+      ctx.beginPath();
+      ctx.roundRect((s.x - message.x) * dpr, (s.y - message.y) * dpr, s.width * dpr, s.height * dpr, PAGE_RADIUS * dpr);
+      ctx.clip();
+    }
+    ctx.drawImage(
+      s.bitmap,
+      (left - s.x) * scale,
+      (top - s.y) * scale,
+      (right - left) * scale,
+      (bottom - top) * scale,
+      (left - message.x) * dpr,
+      (top - message.y) * dpr,
+      (right - left) * dpr,
+      (bottom - top) * dpr,
+    );
+    ctx.restore();
+  }
+}
+
+/**
+ * Resolves on the surface's next frame. Put away outside the window it may be hidden
+ * (X11 hides it; Wayland keeps drawing it), and draws no frames: then on the next task.
+ */
+const frame = (win: Window) =>
+  new Promise<void>((resolve) => {
+    if (win.document.visibilityState === "visible") win.requestAnimationFrame(() => resolve());
+    else setTimeout(resolve, 0);
+  });
+
+/**
+ * Draws a use of the surface the browser sent, and asks the browser to show it once
+ * the surface has its new size and has drawn it.
+ */
+export async function onSurface(message: UiSurface) {
+  const doc = surfaceDoc();
+  const win = doc?.defaultView;
+  if (!doc || !win) return;
+  if (message.token !== snapshotsToken || message.pieces.length > 0) {
+    const decoded = await decode(message);
+    if (ended.has(message.token)) {
+      for (const s of decoded) s.bitmap?.close();
+      return;
+    }
+    dropSnapshots();
+    snapshots = decoded;
+    snapshotsToken = message.token;
+  }
+  paint(doc, message);
+  setCurrent(message);
+  // Where it is in the window, for the end-to-end test (no pixels).
+  doc.body.dataset.place = JSON.stringify([message.x, message.y, message.width, message.height, message.windowWidth, message.windowHeight]);
+  // The browser has resized the surface; wait for the document to follow, then for a
+  // frame with the new contents.
+  for (let i = 0; i < 10 && (win.innerWidth !== message.width || win.innerHeight !== message.height); i++) await frame(win);
+  doc.body.inert = false;
+  setVisible(true);
+  await frame(win);
+  await frame(win);
+  if (current()?.token === message.token) send({ cmd: "show_surface", token: message.token });
+}
+
+
+/** Ends use `token` here: the surface is cleared and the snapshots are dropped. */
+export function endSurface(token: number, tell: boolean) {
+  ended.add(token);
+  if (current()?.token === token || snapshotsToken === token) {
+    setVisible(false);
+    setCurrent(null);
+    dropSnapshots();
+    const ctx = canvas?.getContext("2d");
+    if (canvas && ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const doc = surfaceDoc();
+    if (doc) {
+      doc.body.inert = true;
+      delete doc.body.dataset.place;
+    }
+  }
+  if (tell) send({ cmd: "release_surface", token });
+}
+
+/** Lets the browser open the surface, with `content` drawn into it. */
+export function mountSurface(content: (doc: Document) => JSX.Element) {
+  let opened = false;
+  globalThis.openSurface = () => {
+    if (opened) return true;
+    const win = window.open("", SURFACE_NAME);
+    if (!win) return false;
+    opened = true;
+    const doc = win.document;
+    doc.documentElement.lang = document.documentElement.lang;
+    doc.title = "Browser surface";
+    // The blank window inherits this page's Content-Security-Policy, which allows
+    // exactly these style elements by hash; copies of them carry the same styles.
+    for (const style of document.querySelectorAll("style")) doc.head.append(doc.importNode(style, true));
+    // Solid listens for most events once per document; this is a second document.
+    delegateEvents([...DelegatedEvents], doc);
+    doc.body.classList.add("surface");
+    // Out of reach of assistive technology and the keyboard while put away.
+    doc.body.inert = true;
+    doc.addEventListener("contextmenu", (e) => e.preventDefault());
+    render(
+      () => (
+        <>
+          <canvas ref={canvas} class="surface-backdrop" aria-hidden="true" />
+          {content(doc)}
+        </>
+      ),
+      doc.body,
+    );
+    setSurfaceDoc(doc);
+    return true;
+  };
+}

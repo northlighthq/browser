@@ -134,8 +134,8 @@ All notable changes to this project are documented in this file. The format is b
   can sit in a bar above the page instead of the sidebar, and the sidebar can be on the
   right. A preview shows the chosen layout, changes apply at once and are kept in
   `settings.json`; an unknown layout value there is ignored with a warning and the
-  other settings are kept. The top bar uses no extra process. While it lists
-  address-bar suggestions it grows, moving the page down until the search ends.
+  other settings are kept. The top bar uses no extra process. Its address-bar
+  suggestions float over the page below the address field; the page never moves.
 - Custom search engines: add, edit, remove and choose them in the search settings,
   next to the built-in ones. Each has a name, an https search URL with `%s` where the
   query goes, an optional suggestion URL and an optional keyword: typing
@@ -170,8 +170,12 @@ All notable changes to this project are documented in this file. The format is b
   Shift+F10. Menus in the sidebar and the settings grow from the pointer, highlight the
   row under the pointer or keyboard, open submenus on hover or with the arrow keys,
   find rows by their first letter, and close with Escape, a click elsewhere or when
-  the window loses focus. In the compact sidebar and over pages they are native menus,
-  so they are never cut off at the sidebar's edge.
+  the window loses focus. Every menu, also in the compact sidebar, the top bar, over
+  pages and on the split view divider, is drawn over the whole window with the same
+  look, so none is cut off at the sidebar's edge. A menu also closes when the page
+  under it scrolls or navigates, on a tab or workspace switch, when the window is
+  resized and when the settings open. The click that closes a menu reaches what is
+  under it, except on the menu's own shadow.
 - Page menus offer, depending on what is under the pointer: opening, downloading and
   copying links, images, video and audio; searching for the selected text; spelling
   suggestions and editing in text fields; back, forward, reload and copying the page
@@ -180,13 +184,12 @@ All notable changes to this project are documented in this file. The format is b
   "Open link in private tab" opens a new private session, and "Open link in container
   tab" lists the containers.
 - Menu entries show their keyboard shortcuts, as bound in the Shortcuts settings.
-- The top bar's address field has the browser's menu too, shown natively.
+- The top bar's address field has the browser's menu too.
 
 ### Changed
 
-- Pages no longer show Chromium's own context menu; the browser's menu replaces it.
-  Native menus follow the system's light or dark theme, which can differ from the
-  browser's.
+- Pages no longer show Chromium's own context menu; the browser's menu replaces it,
+  in the browser's light or dark theme.
 
 - The browser UI is a sidebar on the left (navigation, address bar, tabs, downloads)
   instead of a bar on top, and the page sits on the window background with a margin

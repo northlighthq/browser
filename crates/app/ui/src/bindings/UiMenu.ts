@@ -7,6 +7,11 @@ import type { MenuTarget } from "./MenuTarget";
  */
 export type UiMenu = { token: number, items: Array<MenuItem>, x: number, y: number, 
 /**
- * Shown as a native menu: the UI page draws nothing, but can mark the target.
+ * Shown as a native menu (the surface is not available): the UI page draws
+ * nothing, but can mark the target.
  */
-native: boolean, target: MenuTarget | null, context: string, };
+native: boolean, 
+/**
+ * The menu belongs to a text field, which keeps the keyboard focus.
+ */
+keepFocus: boolean, target: MenuTarget | null, context: string, };

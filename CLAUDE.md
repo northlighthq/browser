@@ -105,7 +105,7 @@ cargo test                                    # all unit and integration tests
 cargo fmt --all -- --check                    # formatting
 cargo clippy --all-targets -- -D warnings     # lints, warnings are errors
 cargo test -p app guard::                     # one crate, filtered by test path
-node tools/e2e/smoke.mjs                      # end-to-end test (Node >= 22; on Xvfb if installed)
+node tools/e2e/smoke.mjs                      # end-to-end test (Node >= 22; on Xvfb if installed, which also needs xdotool)
 BROWSER_E2E_DISPLAY=shared node tools/e2e/smoke.mjs   # the same on the desktop's display
 node tools/e2e/governor.mjs                   # freeze/discard end-to-end test (~1 minute)
 node tools/bench/memory.mjs --tabset tools/bench/tabsets/mixed-20.txt --label <name> [-- <switches>]
@@ -604,7 +604,27 @@ let a human decide (for example a separate `style:` commit).
   input and frames by up to seconds. Keep overlays few; draw shapes as one image in a
   label button (`corners.rs`). Do not keep views such as that button in `Shell`: a
   reference dropped after CEF shut down destroys the view then, and Chromium's
-  accessibility code aborts (`AXPlatform::GetInstance`).
+  accessibility code aborts (`AXPlatform::GetInstance`). The menu surface is one more
+  overlay, a browser view that is never removed: outside the window (`parked`) while
+  the UI page draws a menu into it, one pixel in the window's corner (`RESTING`)
+  between uses. A visible overlay outside the window still takes the pointer: CEF 158
+  hit-tests it as if it sat at the window's top left at the size its page last had,
+  so the sidebar under that rectangle took no clicks after a menu. Do not hide the
+  surface instead: showing an overlay that can take the focus takes it (the address
+  field lost it to its suggestions), and a click on one that cannot leaves the window
+  without keyboard focus on X11. On Wayland the parked document keeps drawing, so it
+  shows no stale frame when it moves in; on X11 it is hidden while parked, and
+  whether its first frame on the window is stale is UNVERIFIED.
+- **Snapshots of a page (`Page.captureScreenshot`):** never pass `clip`; Chromium
+  applies it by resizing the page's view and emulating the clipped viewport, which the
+  page can notice and which redraws it on screen for a frame. Take the whole view (it
+  comes at the device scale factor, independent of page zoom and scroll) and crop.
+  Chromium finishes a snapshot with the window's next frame; on Wayland an idle window
+  draws none for 170-200 ms, so `PokeTask` repaints a panel while snapshots are pending.
+- **Clicks move the focus into an overlay's browser view** even with `can_activate`
+  0, `set_focusable(0)` or a focus handler that refuses it (`on_set_focus` is not
+  called for clicks). A text field whose suggestions or menu are on the surface sees a
+  blur; the UI page holds its state until it knows where the focus went.
 - **A second interface region costs a renderer unless it is a popup:** every
   top-level browser view gets its own renderer process. The top bar is instead a blank
   `window.open` popup of the UI page, placed in the layout through

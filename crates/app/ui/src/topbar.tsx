@@ -4,7 +4,7 @@
 // would start another one), and this page draws into its document directly, so both
 // regions run one script with one state.
 
-import type { JSX } from "solid-js";
+import { createSignal, type JSX } from "solid-js";
 import { DelegatedEvents, delegateEvents, render } from "solid-js/web";
 import { onContextMenu } from "./menu";
 import { ui } from "./store";
@@ -16,11 +16,11 @@ declare global {
   var openTopBar: () => boolean;
 }
 
-/** The only window name the browser accepts from this page; `TOP_BAR_NAME` in shell.rs. */
+/** The window name the browser accepts for the top bar; `TOP_BAR_NAME` in shell.rs. */
 const TOP_BAR_NAME = "browser-top-bar";
 
-/** Height of the bar without suggestions, in DIP; `TOP_BAR_HEIGHT` in shell.rs. */
-export const TOP_BAR_HEIGHT = 50;
+/** The top bar's document, once it is open. */
+export const [topBarDoc, setTopBarDoc] = createSignal<Document | null>(null);
 
 /** The address bar and the navigation buttons are in the top bar, not the sidebar. */
 export const topBarShown = () => ui.settings.addressBar === "top";
@@ -48,6 +48,7 @@ export function mountTopBar(content: (doc: Document) => JSX.Element) {
     doc.body.classList.add("topbar");
     doc.addEventListener("contextmenu", (e) => onContextMenu(e, true));
     render(() => content(doc), doc.body);
+    setTopBarDoc(doc);
     return true;
   };
 }
