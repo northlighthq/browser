@@ -1712,6 +1712,20 @@ try {
       if (windowsBefore !== null && topWindows() !== windowsBefore) throw new Error(`top-level windows ${windowsBefore} -> ${topWindows()}`);
       if (windowsBefore === null) console.log("note: no xdotool or own display; the window count was not checked");
 
+      // They have the browser's appearance (ui/devtools-theme.css), in its light and its
+      // dark theme, switched live. Read from what DevTools draw with the tokens (their
+      // root view's background, their text's font), so that a CEF bump that renames the
+      // tokens fails here; Chromium's own dark background is rgb(40, 40, 40).
+      const look = () => devtools.eval(`(() => { const view = document.querySelector(".root-view");
+        return (view ? getComputedStyle(view).backgroundColor : "no root view") + " " + getComputedStyle(document.body).fontFamily; })()`);
+      const expected = (light) => `${light ? "rgb(255, 255, 255)" : "rgb(31, 31, 34)"} "Inter Variable", system-ui, sans-serif`;
+      const light = (await uiState()).light;
+      await waitFor("DevTools in the browser's appearance", async () => (await look()) === expected(light));
+      await command({ cmd: "set_theme", light: !light });
+      await waitFor("DevTools in the other theme", async () => (await look()) === expected(!light));
+      await command({ cmd: "set_theme", light });
+      await waitFor("DevTools back in the first theme", async () => (await look()) === expected(light));
+
       // A menu opened at the page's edge reaches over the dock: it is drawn on the
       // surface, with a snapshot of DevTools under it rather than a plain edge.
       const failedBefore = stderr.split("snapshot under the menu failed").length;

@@ -201,6 +201,9 @@ struct Shell {
     divider_browser: Option<Browser>,
     /// The panel of developer tools beside or below the pages (see `dock`).
     dock: Dock,
+    /// DevTools frontends being given the browser's appearance, by browser id (see
+    /// `style_devtools`).
+    devtools_styles: HashMap<i32, StyleRun>,
     ui_view: Option<BrowserView>,
     ui_browser: Option<Browser>,
     ui_url: String,
@@ -3961,6 +3964,9 @@ fn close_devtools(tab: TabId) {
 /// Removing the view is what destroys the browser in CEF Views.
 fn detach_devtools(browser_id: i32) {
     let is_it = |b: &Option<Browser>| b.as_ref().is_some_and(|b| b.identifier() == browser_id);
+    // Applying their appearance ends with them.
+    let style = with_shell(|s| s.devtools_styles.remove(&browser_id));
+    drop(style);
     let found = with_shell(|s| {
         if let Some(at) = s.dock.closing.iter().position(|(b, _)| is_it(b)) {
             return Some((s.dock.closing.remove(at).1, None));
@@ -4641,6 +4647,133 @@ wrap_dev_tools_message_observer! {
             0
         }
     }
+}
+
+/// DevTools' appearance (`ui/devtools-theme.css`, its fonts inlined by the UI build).
+const DEVTOOLS_THEME: &str = include_str!("../ui/dist/devtools-theme.css");
+
+/// Applying `DEVTOOLS_THEME` to one DevTools frontend: the protocol requests on their
+/// way, in order (the frame, the stylesheet, its text).
+struct StyleRun {
+    browser: Browser,
+    _registration: Registration,
+    frame: Option<i32>,
+    sheet: Option<i32>,
+    text: Option<i32>,
+}
+
+/// Gives the DevTools frontend in `browser` the browser's appearance: a stylesheet of
+/// its document, created and filled through the DevTools protocol (`CSS.createStyleSheet`,
+/// `CSS.setStyleSheetText`), that overrides its design tokens (see
+/// `ui/devtools-theme.css`). Only CSS: no script runs in the frontend. The stylesheet
+/// stays when the protocol domains are turned off again, and follows the light and dark
+/// switch by itself (DevTools switch a class on their root). Run each time the frontend
+/// has loaded.
+fn style_devtools(browser: &Browser) {
+    let Some(host) = browser.host() else { return };
+    let mut observer = DevToolsStyleObserver::new(browser.identifier());
+    let Some(registration) = host.add_dev_tools_message_observer(Some(&mut observer)) else {
+        return eprintln!(
+            "warning: cannot watch DevTools' own session; they keep Chromium's appearance"
+        );
+    };
+    with_shell(|s| {
+        s.devtools_styles.insert(
+            browser.identifier(),
+            StyleRun {
+                browser: browser.clone(),
+                _registration: registration,
+                frame: None,
+                sheet: None,
+                text: None,
+            },
+        )
+    });
+    for method in ["DOM.enable", "CSS.enable"] {
+        host.execute_dev_tools_method(0, Some(&CefString::from(method)), None);
+    }
+    let id = host.execute_dev_tools_method(0, Some(&CefString::from("Page.getFrameTree")), None);
+    if id == 0 {
+        return style_failed(browser.identifier(), "the frame tree was not requested");
+    }
+    with_shell(|s| {
+        if let Some(run) = s.devtools_styles.get_mut(&browser.identifier()) {
+            run.frame = Some(id);
+        }
+    });
+}
+
+/// The next step of `style_devtools` once the previous one is answered.
+fn style_answer(browser_id: i32, message_id: i32, success: bool, result: &str) {
+    let Some((browser, frame, sheet, text)) = with_shell(|s| {
+        let run = s.devtools_styles.get(&browser_id)?;
+        Some((run.browser.clone(), run.frame, run.sheet, run.text))
+    }) else {
+        return;
+    };
+    let step = Some(message_id);
+    if step != frame && step != sheet && step != text {
+        return;
+    }
+    if !success {
+        return style_failed(browser_id, result);
+    }
+    let Some(host) = browser.host() else { return };
+    let value = serde_json::from_str::<serde_json::Value>(result).unwrap_or_default();
+    let Some(mut params) = dictionary_value_create() else {
+        return style_failed(browser_id, "cannot create DevTools parameters");
+    };
+    let (method, next) = if step == frame {
+        let Some(frame_id) = value["frameTree"]["frame"]["id"].as_str() else {
+            return style_failed(browser_id, "no frame in the frame tree");
+        };
+        params.set_string(
+            Some(&CefString::from("frameId")),
+            Some(&CefString::from(frame_id)),
+        );
+        ("CSS.createStyleSheet", 1)
+    } else if step == sheet {
+        let Some(sheet_id) = value["styleSheetId"].as_str() else {
+            return style_failed(browser_id, "no stylesheet was created");
+        };
+        params.set_string(
+            Some(&CefString::from("styleSheetId")),
+            Some(&CefString::from(sheet_id)),
+        );
+        params.set_string(
+            Some(&CefString::from("text")),
+            Some(&CefString::from(DEVTOOLS_THEME)),
+        );
+        ("CSS.setStyleSheetText", 2)
+    } else {
+        // Applied: the domains go off again, the stylesheet stays.
+        for method in ["CSS.disable", "DOM.disable"] {
+            host.execute_dev_tools_method(0, Some(&CefString::from(method)), None);
+        }
+        let run = with_shell(|s| s.devtools_styles.remove(&browser_id));
+        drop(run);
+        return;
+    };
+    let id = host.execute_dev_tools_method(0, Some(&CefString::from(method)), Some(&mut params));
+    if id == 0 {
+        return style_failed(browser_id, &format!("{method} was not sent"));
+    }
+    with_shell(|s| {
+        if let Some(run) = s.devtools_styles.get_mut(&browser_id) {
+            if next == 1 {
+                run.sheet = Some(id);
+            } else {
+                run.text = Some(id);
+            }
+        }
+    });
+}
+
+/// DevTools keep Chromium's appearance; said once, with why.
+fn style_failed(browser_id: i32, why: &str) {
+    eprintln!("warning: DevTools keep Chromium's appearance: {why}");
+    let run = with_shell(|s| s.devtools_styles.remove(&browser_id));
+    drop(run);
 }
 
 /// Makes DevTools follow the browser's theme: their own theme setting follows the
@@ -7449,6 +7582,7 @@ wrap_window_delegate! {
                 // Its DevTools observers are CEF objects: released here, not after CEF
                 // shut down with the thread-local shell.
                 s.surface_use = None;
+                s.devtools_styles.clear();
                 all
             });
             if browsers.is_empty() {
@@ -8219,7 +8353,77 @@ wrap_client! {
             Some(DevToolsKeyboardHandler::new())
         }
 
-        // Chromium's own menu, for their text fields and panels.
+        fn load_handler(&self) -> Option<LoadHandler> {
+            Some(DevToolsLoadHandler::new())
+        }
+    }
+}
+
+// The frontend has loaded: the browser's appearance is applied to it (`style_devtools`).
+wrap_load_handler! {
+    struct DevToolsLoadHandler;
+
+    impl LoadHandler {
+        fn on_load_end(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _http_status_code: i32) {
+            let (Some(browser), true) = (browser, frame.is_some_and(|f| f.is_main() == 1)) else {
+                return;
+            };
+            let mut task = StyleDevToolsTask::new(browser.clone());
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot schedule DevTools' appearance; they keep Chromium's");
+            }
+        }
+    }
+}
+
+wrap_task! {
+    struct StyleDevToolsTask {
+        browser: Browser,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            style_devtools(&self.browser);
+        }
+    }
+}
+
+// Answers to the steps of `style_devtools`, handled in a task of their own: CEF can
+// answer inside `execute_dev_tools_method`, before its id is known.
+wrap_dev_tools_message_observer! {
+    struct DevToolsStyleObserver {
+        browser_id: i32,
+    }
+
+    impl DevToolsMessageObserver {
+        fn on_dev_tools_method_result(
+            &self,
+            _browser: Option<&mut Browser>,
+            message_id: i32,
+            success: i32,
+            result: Option<&[u8]>,
+        ) {
+            let result = String::from_utf8_lossy(result.unwrap_or_default()).into_owned();
+            let mut task = StyleAnswerTask::new(self.browser_id, message_id, success == 1, result);
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot schedule DevTools' appearance; they keep Chromium's");
+            }
+        }
+    }
+}
+
+wrap_task! {
+    struct StyleAnswerTask {
+        browser_id: i32,
+        message_id: i32,
+        success: bool,
+        result: String,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            style_answer(self.browser_id, self.message_id, self.success, &self.result);
+        }
     }
 }
 
