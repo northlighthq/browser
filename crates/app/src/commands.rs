@@ -311,11 +311,14 @@ pub enum Command {
         gesture: Gesture,
         action: Option<Action>,
     },
-    /// Opens the context menu for `target`, at `x`, `y` in the UI page (DIP).
+    /// Opens the context menu for `target`, at `x`, `y` in the UI page (DIP), or in the
+    /// top bar's document when `top_bar`.
     OpenMenu {
         target: MenuTarget,
         x: i32,
         y: i32,
+        #[serde(default)]
+        top_bar: bool,
     },
     /// Runs item `item` of menu `menu` (see `menus::Built`); the menu closes.
     ChooseMenuItem {
@@ -519,8 +522,22 @@ mod tests {
             Ok(Command::OpenMenu {
                 target: MenuTarget::Group { id: 4 },
                 x: 10,
-                y: -2
+                y: -2,
+                top_bar: false,
             })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"open_menu","target":{"kind":"sidebar"},"x":1,"y":2,"top_bar":true}"#),
+            Ok(Command::OpenMenu {
+                target: MenuTarget::Sidebar,
+                x: 1,
+                y: 2,
+                top_bar: true,
+            })
+        );
+        assert!(
+            parse(r#"{"cmd":"open_menu","target":{"kind":"sidebar"},"x":1,"y":2,"top_bar":1}"#)
+                .is_err()
         );
         assert_eq!(
             parse(r#"{"cmd":"choose_menu_item","menu":3,"item":0}"#),
@@ -825,6 +842,7 @@ mod tests {
                 target: MenuTarget::Sidebar,
                 x: 0,
                 y: 0,
+                top_bar: false,
             },
             Command::ChooseMenuItem { menu: 1, item: 0 },
             Command::CloseMenu { menu: 1 },

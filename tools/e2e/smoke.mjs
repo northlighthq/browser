@@ -906,6 +906,19 @@ try {
     await waitFor("bar grown for suggestions", async () => (await bar.eval("document.querySelectorAll('.suggestion').length")) > 0 && (await layout()).h < (await layout()).uiHeight - 58);
     await bar.eval(`document.querySelector(".omnibox input").blur()`);
     await waitFor("bar back to its height", belowBar);
+    // The top bar's address field gets the browser's menu, native (the UI page cannot
+    // draw over the pages), and its edit entries act on the top bar's field.
+    await bar.eval(`(() => { const i = document.querySelector(".omnibox input"); i.focus(); i.value = "menu words";
+      i.setSelectionRange(0, 0); })()`);
+    await rightClick(bar, await centerOf(bar, ".omnibox input"));
+    const fieldMenu = await openMenu("address_bar");
+    if (!fieldMenu.native) throw new Error("the top bar's menu is drawn by the UI page");
+    await chooseItem(fieldMenu, "Select all");
+    await waitFor("selected in the top bar", () => bar.eval(`(() => { const i = document.querySelector(".omnibox input");
+      return i.selectionStart === 0 && i.selectionEnd === i.value.length; })()`));
+    await bar.eval(`(() => { const i = document.querySelector(".omnibox input"); i.value = "";
+      i.dispatchEvent(new Event("input", { bubbles: true })); i.blur(); })()`);
+    await waitFor("bar back to its height after the menu", belowBar);
     // The sidebar moves to the other side: the page keeps its size.
     await command({ cmd: "set_sidebar_side", side: "right" });
     await waitFor("right", async () => (await uiState()).settings.sidebarSide === "right" && (await ui.eval("document.body.classList.contains('right')")));

@@ -95,8 +95,10 @@ let fieldTarget = false;
 /** The menu was opened from the keyboard: its first item is highlighted at once. */
 let fromKeyboard = false;
 
+// By tag name rather than `instanceof`: elements of the top bar's document belong to
+// that window, whose classes are not this page's.
 const isField = (el: Element): el is HTMLInputElement | HTMLTextAreaElement =>
-  (el instanceof HTMLInputElement && ["text", "search", "url", ""].includes(el.type)) || el instanceof HTMLTextAreaElement;
+  (el.tagName === "INPUT" && ["text", "search", "url", ""].includes((el as HTMLInputElement).type)) || el.tagName === "TEXTAREA";
 
 /** What a right-click on `el` is about, and the element that stands for it. */
 function targetOf(el: Element): [MenuTarget, HTMLElement | null] {
@@ -127,12 +129,14 @@ function targetOf(el: Element): [MenuTarget, HTMLElement | null] {
 
 /**
  * Opens the menu for whatever was right-clicked (or chosen with the menu key or
- * Shift+F10). Installed on the document, so no element of this page ever shows
- * Chromium's own menu.
+ * Shift+F10). Installed on the document, and on the top bar's (`topBar`), so no element
+ * of this page ever shows Chromium's own menu. Menus of the top bar are native: this
+ * page cannot draw over the pages.
  */
-export function onContextMenu(e: MouseEvent) {
+export function onContextMenu(e: MouseEvent, topBar = false) {
   e.preventDefault();
-  const el = e.target instanceof Element ? e.target : document.body;
+  const doc = (e.target as Node | null)?.ownerDocument ?? document;
+  const el = e.target && (e.target as Node).nodeType === Node.ELEMENT_NODE ? (e.target as Element) : doc.body;
   if (el.closest(".menu")) return;
   const [target, row] = targetOf(el);
   // Keyboard-opened menus report no pointer position: open below the focused element.
@@ -147,8 +151,8 @@ export function onContextMenu(e: MouseEvent) {
   invoker?.classList.remove("menu-target");
   invoker = row;
   fieldTarget = target.kind === "field";
-  returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  send({ cmd: "open_menu", target, x: Math.round(x), y: Math.round(y) });
+  returnFocus = (doc.activeElement as HTMLElement | null) ?? null;
+  send({ cmd: "open_menu", target, x: Math.round(x), y: Math.round(y), top_bar: topBar });
 }
 
 // ------------------------------------------------------------------ actions carried out here

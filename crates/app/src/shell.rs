@@ -3136,7 +3136,12 @@ fn run(command: Command) {
             with_shell(|s| s.gestures.set(gesture, action));
             settings_changed(Setting::Gestures)
         }
-        Command::OpenMenu { target, x, y } => open_ui_menu(target, x, y),
+        Command::OpenMenu {
+            target,
+            x,
+            y,
+            top_bar,
+        } => open_ui_menu(target, x, y, top_bar),
         Command::ChooseMenuItem { menu, item } => choose_menu_item(menu, item),
         Command::CloseMenu { menu } => {
             close_menu(menu);
@@ -3525,7 +3530,7 @@ fn push_state() {
                 y: m.y,
                 native: m.native,
                 target: match &m.target {
-                    MenuSubject::Ui(t) => Some(t),
+                    MenuSubject::Ui { target, .. } => Some(target),
                     _ => None,
                 },
                 context: m.context,
@@ -4144,6 +4149,11 @@ wrap_client! {
         // Shortcuts work while the address bar there has the focus.
         fn keyboard_handler(&self) -> Option<KeyboardHandler> {
             Some(ShortcutHandler::new())
+        }
+
+        // The UI page opens the top bar's menus (`open_ui_menu`); Chromium's never shows.
+        fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
+            Some(UiContextMenuHandler::new())
         }
     }
 }
@@ -4999,7 +5009,11 @@ struct OpenMenu {
 /// What a menu was opened for.
 #[derive(Clone)]
 enum MenuSubject {
-    Ui(MenuTarget),
+    /// Something in the interface: the UI page's document, or the top bar's.
+    Ui {
+        target: MenuTarget,
+        top_bar: bool,
+    },
     Page(Box<PageMenu>),
     Divider,
 }
@@ -5173,17 +5187,21 @@ fn ui_menu_parts(
 
 /// Opens the menu for something in the interface. In the compact sidebar a menu drawn
 /// by the UI page would be cut off at the sidebar's edge, so it is shown natively.
-fn open_ui_menu(target: MenuTarget, x: i32, y: i32) -> Result<(), String> {
+fn open_ui_menu(target: MenuTarget, x: i32, y: i32, top_bar: bool) -> Result<(), String> {
     target.validate()?;
     let (built, contexts, native, view) = with_shell(|s| {
         let (contexts, facts, data) = ui_menu_parts(s, &target)?;
         let built = menus::build(&contexts, &facts, &data);
-        Ok::<_, String>((
-            built,
-            contexts,
-            s.compact && !s.settings_open,
-            s.ui_view.clone(),
-        ))
+        // The top bar is too short for a menu drawn in it, and the UI page cannot draw
+        // over the pages, so its menus are native, placed from its own view.
+        let (native, view) = if top_bar {
+            let bar = s.top_bar.clone().ok_or("there is no top bar")?;
+            (true, bar)
+        } else {
+            let view = s.ui_view.clone().ok_or("the window is not ready")?;
+            (s.compact && !s.settings_open, view)
+        };
+        Ok::<_, String>((built, contexts, native, Some(view)))
     })
     .map_err(|e| format!("cannot open a menu: {e}"))?;
     let point = view.map(|v| {
@@ -5194,7 +5212,7 @@ fn open_ui_menu(target: MenuTarget, x: i32, y: i32) -> Result<(), String> {
         }
     });
     show_menu(
-        MenuSubject::Ui(target),
+        MenuSubject::Ui { target, top_bar },
         built,
         contexts[0],
         native,
@@ -5403,7 +5421,14 @@ fn perform_in_ui(action: MenuAction, target: Option<&MenuTarget>, value: Option<
 fn edit_frame(target: &MenuSubject) -> Option<Frame> {
     match target {
         MenuSubject::Page(page) => page.frame.clone().or_else(|| page.browser.focused_frame()),
-        MenuSubject::Ui(_) => with_shell(|s| s.ui_browser.clone()).and_then(|b| b.focused_frame()),
+        MenuSubject::Ui { top_bar, .. } => with_shell(|s| {
+            if *top_bar {
+                s.top_bar_browser.clone()
+            } else {
+                s.ui_browser.clone()
+            }
+        })
+        .and_then(|b| b.focused_frame()),
         MenuSubject::Divider => None,
     }
 }
@@ -5411,7 +5436,7 @@ fn edit_frame(target: &MenuSubject) -> Option<Frame> {
 /// Carries out a menu action on what the menu was opened for.
 fn perform(action: MenuAction, param: &Param, target: &MenuSubject) -> Result<(), String> {
     let ui = match target {
-        MenuSubject::Ui(t) => Some(t),
+        MenuSubject::Ui { target, .. } => Some(target),
         _ => None,
     };
     let page = match target {

@@ -6,6 +6,7 @@
 
 import type { JSX } from "solid-js";
 import { DelegatedEvents, delegateEvents, render } from "solid-js/web";
+import { onContextMenu } from "./menu";
 import { ui } from "./store";
 
 declare global {
@@ -45,6 +46,7 @@ export function mountTopBar(content: (doc: Document) => JSX.Element) {
     // Solid listens for most events once per document; this is a second document.
     delegateEvents([...DelegatedEvents], doc);
     doc.body.classList.add("topbar");
+    doc.addEventListener("contextmenu", (e) => onContextMenu(e, true));
     render(() => content(doc), doc.body);
     return true;
   };
