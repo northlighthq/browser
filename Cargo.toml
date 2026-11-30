@@ -9,6 +9,23 @@ default-members = ["crates/app", "crates/sealer", "crates/vault"]
 edition = "2024"
 publish = false
 
+[workspace.lints.clippy]
+# Lints that enforce the project's error and `unsafe` rules. They are warnings, which the
+# `-D warnings` used locally and in CI turns into errors. Member crates opt in with
+# `[lints] workspace = true`.
+#
+# Production code returns errors instead of panicking. Tests may unwrap: clippy.toml
+# allows it inside `#[test]` functions and `#[cfg(test)]` modules. A documented
+# invariant that cannot fail states why with
+# `#[expect(clippy::expect_used, reason = "...")]`.
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+# Every `unsafe` block states the invariants that make it sound in a `// SAFETY:` comment.
+undocumented_unsafe_blocks = "warn"
+# Debugging output must not reach a commit; logging uses `eprintln!` with a prefix.
+dbg_macro = "warn"
+
 [workspace.dependencies]
 # Pinned exactly: every CEF bump is a deliberate, tested change. Versions that
 # differ only in build metadata are identical on crates.io, so "=158.0.0"
