@@ -1,7 +1,9 @@
 # Plugins and widgets
 
 Status: proposed design. Nothing in this document is implemented unless it says so.
-The architecture decision is recorded in `docs/adr/0005-plugin-system.md`.
+Implemented: the event bus and the keymap (milestone M1, sections 9.5 and 14.4) and
+the sidebar gestures with the clipboard default (part of M2, section 14.3). The
+architecture decision is recorded in `docs/adr/0005-plugin-system.md`.
 
 Numbers in this document (queue sizes, timeouts, quotas, budgets) are initial values
 to be tuned by measurement, not measured results. Anything not yet verified against
@@ -409,7 +411,7 @@ are listed.
 | split | `opened`, `closed`, `resized` | `tabs.read` | - |
 | download | `started`, `progressed` (coalesced), `completed`, `canceled`, `failed` | `downloads.read` | - |
 | window | `focused`, `blurred`, `theme_changed`, `compact_changed` | `browser.events` | - |
-| settings | `opened`, `closed` | `browser.events` | - |
+| settings | `opened`, `closed`, `changed` (which preference, never its value) | `browser.events` | - |
 | gesture | `sidebar_empty_middle_click`, `sidebar_empty_double_click`, `tab_middle_click`, ... | `browser.events` | target tab address (`tabs.urls`) |
 | drag | `started`, `dropped_on_contribution` | own contributions; payload by grant | tab addresses (`tabs.urls`) |
 | contribution | `command_invoked`, `menu_invoked`, `hotkey_pressed`, `component_action` | own contributions | gesture-scoped context |
@@ -472,7 +474,44 @@ emit(kind, || payload)                    flush()
 First-party plugins compiled into the UI page receive events through the UI page's
 existing subscription (as part of `UiState` or as discrete messages), not through the
 bus's plugin-host path, and are subject to the same subscription declarations, so the
-manifest stays truthful.
+manifest stays truthful. Not implemented yet: no first-party plugin in the UI page
+needs events so far.
+
+### 9.5 Implementation (M1)
+
+- `events.rs` holds the catalog (`Event`, `EventKind`), the event capabilities and
+  their grades, and `redact`. `bus.rs` holds subscriptions, the per-kind flags, the
+  queues and the flush logic, with the clock passed in. `ts-rs` writes `Event`,
+  `EventKind`, `Capability`, `Location` and `Setting` to `sdk/src/bindings/`.
+- The catalog contains only kinds the browser emits. Of the table in 9.2, these are
+  not emitted yet: `download.failed` (the browser does not tell interrupted downloads
+  apart yet; the downloads sheet shows them as running),
+  `gesture.tab_middle_click` (middle-click on a tab still closes it in the UI page),
+  `drag.*`, `contribution.command_invoked`, `menu_invoked` and `component_action`
+  (they need contributions), `plugin.config_changed` and `capability_changed` (they
+  need plugin configuration), and `browser.idle`, `active` and `memory_pressure`.
+  `contribution.hotkey_pressed` is emitted for confirmed plugin bindings, which only
+  tests create until plugins exist.
+- `find.started` is emitted once per search, not per typed letter, so the event does
+  not reveal typing.
+- Coalescing removes the queued event with the same key and queues the newest at the
+  end, so the queue stays in the order things happened.
+- A receiver whose grants shrink loses its queued events (they were redacted for the
+  old grants); switching a kind off drops that kind's queued events.
+- The bus lives in its own thread-local next to the shell state, so events can be
+  emitted while that state is borrowed; payloads are built only for listened kinds.
+  Batches are delivered from a posted UI-thread task.
+- Every `Command` has an entry in `commands::announced`, a match without a catch-all
+  arm: the events it emits or why it emits none. A unit test goes through one command
+  of every variant.
+- The only receiver today is a development one: `--log-events` (refused by `guard` on
+  the real profile) subscribes to every kind with `browser.events`, `tabs.read` and
+  `workspaces.read` and prints each delivered event to stderr, so it never sees an
+  address, a title or a download name. The end-to-end test uses it to check emission
+  and redaction.
+- Not done: the benchmark comparing idle CPU and governed memory with and without a
+  subscribed receiver (M1's last acceptance item). The cost of emission on hot paths
+  stays UNVERIFIED.
 
 ## 10. Interface components
 
@@ -656,6 +695,9 @@ data assembled from contributions, so built-in entries and plugin entries use on
   `on_context_menu_command`, so the number of plugins is not limited by the range.
 - The menu model is built on the UI thread in `on_before_context_menu` from the in-memory
   registry; no I/O and no plugin call happens there.
+- Built-in entries are bound to actions by name from `actions.rs`, the closed list the
+  keymap and the gestures use too (`Command::RunAction` runs one). A stored binding
+  can only name an action from that list, never a `Command` with arguments.
 
 ### 13.3 Basis for custom menus on every surface
 
@@ -707,7 +749,9 @@ Gestures are recognised by the UI page in the sidebar (where it receives pointer
 and sent to the browser as a command carrying the gesture kind and target, never raw
 pointer streams. Initial gestures: middle-click on empty sidebar space, double-click on
 empty sidebar space, middle-click on a tab (today it closes the tab, `ui/src/tablist.tsx`;
-that becomes its default binding), wheel over the tab list with a modifier.
+that becomes its default binding), wheel over the tab list with a modifier. The first
+two are implemented (`Command::Gesture`, `ui/src/gestures.ts`); the other two are not
+yet gestures.
 Gestures over page content are not available: CEF's client handlers report key events
 for windowed pages (`on_pre_key_event`) but no pointer events, and intercepting them
 would need page access.
@@ -718,22 +762,83 @@ Each gesture is bound like a hotkey (same layers and conflict rules), and each e
 ### 14.3 Example: middle-click on empty sidebar space
 
 1. The UI page detects a middle-click (`auxclick`, button 1) on the tab list's empty
-   area and sends a gesture command.
-2. The browser looks up the binding. Default: the built-in action
-   `open_tab_from_clipboard`, which reads clipboard text in the browser process, trims it,
-   and opens it in a new tab if it parses as an absolute `http` or `https` URL (the rule
-   the link menu entry applies); otherwise it opens a blank tab. Clipboard contents are
-   never logged and never included in the event.
-3. The bus emits `gesture.sidebar_empty_middle_click` to plugins that subscribed.
+   area (the press itself is kept from scrolling or moving the focus). It knows the
+   gesture's binding from the state the browser pushes; only when the binding is
+   `open_tab_from_clipboard` does it read the clipboard's text, inside that event
+   handler, and it sends a gesture command with the text (at most 8 KiB, otherwise
+   none).
+2. The browser emits `gesture.sidebar_empty_middle_click` to receivers that subscribed.
+   The event carries nothing about the clipboard, not even whether it held an address.
+3. The browser runs the binding. Default: the built-in action `open_tab_from_clipboard`
+   (`omnibox::clipboard_url`), which trims the text and opens it in a new tab only if
+   it is one absolute `http` or `https` URL with a plain host and no credentials,
+   whitespace, control or bidirectional formatting characters; anything else opens a
+   blank tab with the address bar focused. Clipboard text is never logged, not in
+   errors either (`commands::parse` does not repeat requests).
 4. A plugin that wants a different behaviour contributes a command and suggests it as the
    gesture's binding; the user confirms the suggestion on the consent sheet or in the
-   settings. The default is replaced only by the user.
+   settings. The default is replaced only by the user, who can already bind the gesture
+   to another built-in action or turn it off in the "Shortcuts" settings.
 
-UNVERIFIED: how the browser process reads the clipboard. CEF has no clipboard API;
-options are the Async Clipboard API in the UI page (a permission granted to the UI page
-only) or a platform clipboard crate (a dependency decision). On Linux, middle-click
-conventionally pastes the primary selection rather than the clipboard; which one this
-gesture reads is an open question.
+Which clipboard: the clipboard, not the primary selection. The product owner chose it,
+which answers open question 5.
+
+How it is read: by the UI page, with `document.execCommand("paste")` and a `paste`
+listener. Findings with CEF 158 on Linux (Wayland, CEF's default there, and X11 with
+`--ozone-platform=x11`):
+
+- The Async Clipboard API is not available: the UI page is a `data:` URL, which is not
+  a secure context, so `navigator.clipboard` is undefined. Giving the UI page a secure
+  origin is a larger change to how it is loaded and trusted.
+- `execCommand("paste")` works once the UI browser, and only it, is created with
+  `BrowserSettings::javascript_access_clipboard` and `javascript_dom_paste` enabled
+  (both are needed; with only the latter it returns false). Tabs keep the defaults and
+  get `false` even inside a click (end-to-end test).
+- Chromium hands the text over only while the page has transient user activation: a
+  read about 6 s after the last input returns an empty string (end-to-end test). The
+  UI page therefore cannot read the clipboard in the background, although its scripts
+  are trusted anyway.
+- The read returns the clipboard and not the primary selection: with different values
+  in each (`wl-copy` and `wl-copy --primary`), the clipboard's came back.
+- No permission prompt is involved, so the fail-closed permission handler of tabs is
+  unchanged and the UI browser still has no permission handler.
+
+A platform clipboard crate was the alternative. It would add a dependency with X11 and
+Wayland back ends, read from a worker thread (reads wait for the owning application),
+and on Wayland only a focused client receives the clipboard anyway. Chromium's own
+clipboard code already handles both.
+
+UNVERIFIED: Windows. Reading another application's clipboard was checked with
+DevTools-driven input right after start, while the window had the focus; on Wayland
+the compositor offers the clipboard only to a focused window, which a real click gives.
+The end-to-end test puts its values on the clipboard from the UI page (`copy` inside a
+DevTools-dispatched click) and restores the previous text afterwards.
+
+### 14.4 Implementation (M1)
+
+- `keymap.rs` replaces the fixed `commands::shortcut`. A unit test compares the
+  default layer with the old table for every key code under every combination of the
+  low modifier flags.
+- Chords are stored and shown as text (`Ctrl+Shift+T`; `Plus` for the `=`/`+` key).
+  User bindings live in `settings.json` as `"shortcuts": {"reload": ["Ctrl+R"]}` and
+  replace that action's defaults; gesture bindings as `"gestures":
+  {"sidebar_empty_middle_click": null}` (`null`: off). Both are validated when loaded:
+  unknown actions or gestures, unreadable chords and conflicting chords are dropped with
+  a warning each, and the rest of the file still loads.
+- Deviation from 14.1: the user cannot bind every chord either. A chord is matched
+  before any text field sees it, also in the browser's own fields, so a user binding
+  needs Ctrl or Alt, or a function key; otherwise one binding could make typing
+  impossible everywhere, including in the settings needed to undo it.
+- `open_tab_from_clipboard` can be bound to gestures but not to keys: a hotkey is
+  handled in the browser process, where no page has the user activation Chromium
+  requires for the clipboard.
+- Recording a shortcut happens in the browser process: while the settings wait for one
+  (`Command::RecordShortcut`), the next key pressed in the UI page is taken as the new
+  chord instead of running a shortcut, so even a chord that is already bound can be
+  recorded and reported as a conflict. Escape cancels.
+- Plugin suggestions, confirmation, the reserved set and the conflict list are in the
+  keymap and covered by unit tests; nothing creates suggestions until plugin manifests
+  are loaded.
 
 ## 15. Performance budgets and memory accounting
 
@@ -905,12 +1010,15 @@ Questions that decide whether the design holds, answered on a throwaway branch.
   `windowless_rendering_enabled` on the other views.
 - A second message router with another function name, injected only into marked browsers.
 - Memory of a minimal plugin host and of one with state, with `tools/bench/memory.mjs`.
-- Clipboard (and primary selection) reading from the browser process.
+- Clipboard (and primary selection) reading from the browser process. Answered in
+  section 14.3: the UI page reads the clipboard during the gesture.
 
 Acceptance: a written answer to each question in this document (replacing the UNVERIFIED
 marks), and a run in `results/` for the memory question.
 
 ### M1. Event bus and keymap core (no plugin code)
+
+Implemented (sections 9.5 and 14.4), except the benchmark.
 
 - `events.rs`: the `Event` enum with `ts-rs` export to the SDK bindings; `redact`.
 - `bus.rs`: subscriptions, per-kind flags, per-plugin bounded queues with coalescing and
@@ -931,6 +1039,9 @@ Acceptance and tests:
   subscribers (run stored in `results/`).
 
 ### M2. Contribution registry and declarative contributions
+
+Implemented so far: gestures from the UI page and the middle-click default, with the
+end-to-end checks listed below for them (section 14.3).
 
 - Contribution registry in Rust; menus as data for page menus and UI menus, dynamic native
   menu IDs; `when` predicates; gestures from the UI page; the middle-click default.
@@ -1049,7 +1160,7 @@ Acceptance and tests:
 | Spoofing through allowed text and icons | Users trust plugin UI as browser UI | Attribution frames; reserved icons and slots; review of the vocabulary |
 | Experimental DevTools methods change in a CEF bump | Page access breaks | Later milestone only; a test covers each method so a bump catches it |
 | Same-user tampering before `vault` | Persistent malicious plugin | Third-party installation off on the real profile until `vault` |
-| Clipboard reading needs a new dependency | Dependency review | M0 decides; dependency policy |
+| Clipboard reading needs a new dependency | Dependency review | Settled without one: the UI page reads it (section 14.3) |
 
 ## 21. Out of scope
 
@@ -1076,8 +1187,8 @@ These need a human decision before the milestones that depend on them:
 3. Do third-party code plugins (Tier 1) ship before `vault` exists, on throwaway profiles
    only, or not at all? (M3, M4)
 4. Licence of the plugin SDK and of the manifest format specification.
-5. Middle-click on empty sidebar space: clipboard or, as is conventional on Linux, the
-   primary selection? (M2)
+5. Answered: middle-click on empty sidebar space reads the clipboard, not the primary
+   selection (section 14.3).
 6. Dogfooding: should some first-party features run as isolated Tier 1 plugins in daily
    use, at a renderer each, to keep the host path exercised? (M3)
 7. Page overlays: allowed at all, and if so with which limits (no input, attribution,
