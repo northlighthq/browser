@@ -31,6 +31,10 @@ argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "ze
 chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "zeroize"] }
 zeroize = "1.9.2"
 getrandom = "0.4.3"
+# Unicode Normalization Form C for vault passphrases (RFC 8265 OpaqueString practice), so
+# the same passphrase typed on keyboards or input methods that produce composed or
+# decomposed characters unlocks the same slot.
+unicode-normalization = "0.1.26"
 
 [profile.dev.package.adblock]
 # The adblock engine checks every subresource request on CEF's IO thread. Unoptimized and

@@ -115,6 +115,7 @@ slot AAD = magic | version | keyring_id | slot_id | method | params_len | params
 
 password params (method 1), exactly 45 bytes
   algorithm    1   1 = Argon2id v1.3, passphrase as raw UTF-8, 32-byte output
+                   2 = Argon2id v1.3, passphrase in Unicode NFC as UTF-8, 32-byte output
   m_cost_kib   4
   t_cost       4
   p_cost       4
@@ -135,7 +136,8 @@ by the tests, so the format description and the code cannot drift apart unnotice
 
 ### Password method
 
-- KEK = Argon2id(passphrase, salt, m, t, p), 32 bytes, with a random 32-byte salt per slot.
+- KEK = Argon2id(NFC(passphrase), salt, m, t, p), 32 bytes, with a random 32-byte salt
+  per slot.
 - New slots use RFC 9106's second recommended option: m = 64 MiB, t = 3, p = 4. The
   `argon2` crate computes the lanes sequentially, so p does not change the unlock time
   here. Unlock time on our machines is UNVERIFIED (not measured yet).
@@ -149,10 +151,17 @@ by the tests, so the format description and the code cannot drift apart unnotice
 - Raising the floor would lock out existing slots, so it only happens with a format
   migration. Stronger defaults are rolled out by re-wrapping a slot with new parameters
   at the next successful unlock (`replace_slot`), when the passphrase is at hand.
-- Passphrases are used as the raw UTF-8 bytes the UI hands over, without Unicode
-  normalization. Normalizing (NFC) would need a new dependency and must be decided before
-  saved credentials depend on it; a normalized variant would get a new `algorithm` value,
-  so existing slots keep working.
+- Passphrases are normalized to Unicode Normalization Form C before Argon2 (algorithm 2),
+  as RFC 8265's OpaqueString profile does, so the same passphrase typed through input
+  methods that produce composed ("é") or decomposed ("e" + U+0301) characters unlocks the
+  same slot. Only NFC is applied: no width mapping, no NFKC (the "ﬁ" ligature stays a
+  different character), no case folding, no trimming, and OpaqueString's mapping of
+  non-ASCII spaces and its disallowed characters are not applied, so every passphrase a
+  user could type stays valid. Slots with algorithm 1 (raw UTF-8, written before this
+  change) are still read and hash the bytes as given; new slots always use algorithm 2.
+  Golden tests compare the normalization and the key with Python's `unicodedata` and
+  `argon2-cffi`, and a fixture written by the independent implementation opens with
+  composed and decomposed input.
 - Argon2's working memory (64 MiB) is allocated by the vault, zeroed after use, and
   allocation failure is an error instead of an abort.
 
@@ -246,6 +255,11 @@ methods: FIDO2 PIN retry counters, TPM dictionary-attack protection, Windows Hel
 `argon2` 0.6, `chacha20poly1305` 0.11 and `zeroize` 1.9 (RustCrypto, MIT or Apache-2.0,
 released 2026), and `getrandom` 0.4 for the operating system's CSPRNG. No new C code. The
 `argon2` crate's own Blake2b is used only inside Argon2.
+
+`unicode-normalization` 0.1.26 (unicode-rs; MIT or Apache-2.0, with Unicode-3.0 for the
+Unicode data tables; released 2026-10-16, the de facto standard NFC implementation in
+Rust) normalizes passphrases. Its only dependency is `tinyvec` 1.13 (Zlib, Apache-2.0 or
+MIT, released 2026-09). The standard library has no Unicode normalization.
 
 ### Roadmap
 
