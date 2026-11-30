@@ -6,6 +6,7 @@
 //! disk is what infostealers collect.
 
 use crate::omnibox::SearchEngine;
+use crate::shield::lists::FilterList;
 use crate::spaces::SavedWorkspace;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -26,6 +27,8 @@ pub struct Settings {
     pub search: SearchEngine,
     /// Block ads and trackers.
     pub ad_blocking: bool,
+    /// Filter lists in use, from the fixed catalog (never a URL: see `shield::lists`).
+    pub filter_lists: Vec<FilterList>,
     /// Where downloads are saved; `None`: the system's download directory.
     pub download_dir: Option<PathBuf>,
     /// Memory budget of the tab governor in MiB (Linux); `None`: the default.
@@ -43,6 +46,7 @@ impl Default for Settings {
             compact: false,
             search: SearchEngine::default(),
             ad_blocking: true,
+            filter_lists: FilterList::DEFAULT.to_vec(),
             download_dir: None,
             memory_budget_mb: None,
             workspaces: Vec::new(),
@@ -75,6 +79,12 @@ impl Settings {
             ));
             self.memory_budget_mb = None;
         }
+        let mut seen = Vec::with_capacity(self.filter_lists.len());
+        self.filter_lists.retain(|list| {
+            let first = !seen.contains(list);
+            seen.push(*list);
+            first
+        });
         (self, warnings)
     }
 }
@@ -133,6 +143,23 @@ mod tests {
     }
 
     #[test]
+    fn filter_lists_come_from_the_catalog_only() {
+        assert_eq!(Settings::default().filter_lists, FilterList::DEFAULT);
+        let chosen =
+            parse(r#"{"filter_lists":["easy_list","ublock_filters","easy_list"]}"#).unwrap();
+        let (chosen, warnings) = chosen.sanitized();
+        assert_eq!(
+            chosen.filter_lists,
+            [FilterList::EasyList, FilterList::UblockFilters]
+        );
+        assert!(warnings.is_empty());
+        assert_eq!(parse(r#"{"filter_lists":[]}"#).unwrap().filter_lists, []);
+        // A URL would feed the engine rules from anywhere.
+        assert!(parse(r#"{"filter_lists":["https://evil.test/list.txt"]}"#).is_err());
+        assert!(parse(r#"{"filter_lists":["EasyList"]}"#).is_err());
+    }
+
+    #[test]
     fn unusable_values_are_dropped_with_a_warning() {
         let hostile =
             parse(r#"{"download_dir":"relative/dir","memory_budget_mb":64,"search":"bing"}"#)
@@ -180,6 +207,7 @@ mod tests {
             }],
             search: SearchEngine::Startpage,
             ad_blocking: false,
+            filter_lists: vec![FilterList::UblockFilters],
             download_dir: Some(PathBuf::from("/home/u/dl")),
             memory_budget_mb: Some(2048),
             follow_system: true,

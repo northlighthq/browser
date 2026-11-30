@@ -4,6 +4,7 @@ import type { Group } from "./Group";
 import type { UiFind } from "./UiFind";
 import type { UiPrompt } from "./UiPrompt";
 import type { UiSettings } from "./UiSettings";
+import type { UiShield } from "./UiShield";
 import type { UiSuggestion } from "./UiSuggestion";
 import type { UiTab } from "./UiTab";
 import type { Workspace } from "./Workspace";
@@ -23,4 +24,8 @@ status: string, compact: boolean,
 /**
  * The oldest question waiting in the active tab.
  */
-prompt: UiPrompt | null, light: boolean, suggestions: Array<UiSuggestion>, workspaces: Array<Workspace>, groups: Array<Group>, settings: UiSettings, settingsOpen: boolean, activeWorkspace: number, split: number | null, };
+prompt: UiPrompt | null, light: boolean, suggestions: Array<UiSuggestion>, workspaces: Array<Workspace>, groups: Array<Group>, settings: UiSettings, settingsOpen: boolean, activeWorkspace: number, split: number | null, 
+/**
+ * Blocking in the active tab.
+ */
+shield: UiShield, };

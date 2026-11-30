@@ -6,7 +6,7 @@
 // Requires Node.js >= 22 (built-in WebSocket and fetch).
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -21,13 +21,64 @@ const pages = {
   "/two.html": "<!doctype html><title>Fixture Two</title><p>two</p>",
   "/form.html": "<!doctype html><title>Fixture Form</title><input id=f>",
   "/find.html": "<!doctype html><title>Fixture Find</title><p>needle hay needle hay needle</p>",
-  // An ad-network ping that EasyList blocks (adsbygoogle.js itself has an exception).
-  // A blocked request rejects at once; an allowed one resolves with an opaque response.
+  // A ping the seeded list blocks, served locally so that nothing reaches the network
+  // with blocking off. A blocked request rejects at once; an allowed one resolves.
   "/ads.html": `<!doctype html><title>Fixture Ads</title><script>window.adState = "pending";
-    fetch("https://pagead2.googlesyndication.com/pagead/ping?e=1", { method: "POST", mode: "no-cors" })
+    fetch("/e2e-ad-ping?e=1", { method: "POST" })
       .then(() => { window.adState = "loaded"; }, () => { window.adState = "blocked"; });</script>`,
+  // Elements for the cosmetic rules of the seeded list (see `filterList`). No script: the
+  // rules must apply to pages that run none.
+  "/cosmetic.html": `<!doctype html><title>Fixture Cosmetic</title>${cosmeticElements()}`,
+  "/csp.html": `<!doctype html><title>Fixture CSP</title>${cosmeticElements()}`,
+  "/frame.html": `<!doctype html><title>Fixture Frame</title><iframe src="/cosmetic.html"></iframe>`,
+  // Pages that change their address without loading a new document, early and after load.
+  "/history.html": `<!doctype html><title>Fixture History</title>${cosmeticElements()}
+    <script>history.replaceState(null, "", "?x=1")</script>`,
+  "/history-late.html": `<!doctype html><title>Fixture History Late</title>${cosmeticElements()}
+    <script>addEventListener("load", () => history.replaceState(null, "", "?y=1"))</script>`,
 };
+function cosmeticElements() {
+  return `<div id="generic" class="e2e-generic-ad">generic</div><div id="attribute" data-e2e-ad>attribute</div>
+    <div id="site" class="e2e-site-ad">site</div><div id="content" class="content">content</div>`;
+}
+// Served as the stored EasyList of the profile before launch, so blocking is tested with
+// known rules and no download. Expected outcomes are in the cosmetic checks below.
+function filterList() {
+  const rules = [
+    "[Adblock Plus 2.0]",
+    "! Title: end-to-end test list",
+    "/e2e-ad-ping^",
+    "! Generic class rule (applied through the classes a loaded page has)",
+    "##.e2e-generic-ad",
+    "! Generic rule that is not keyed by a class or id (applied at document start)",
+    "##div[data-e2e-ad]",
+    "! Site-specific rule, and a site exception for the generic class rule",
+    "127.0.0.1##.e2e-site-ad",
+    "localhost#@#.e2e-generic-ad",
+  ];
+  // A stored list needs at least 100 rules (see `shield::lists::MIN_RULES`).
+  for (let i = 0; i < 120; i++) rules.push(`||e2e-padding-${i}.invalid^`);
+  return rules.join("\n") + "\n";
+}
 const server = createServer((req, res) => {
+  if (req.url === "/csp.html") {
+    // The strictest policy: no script, no style, nothing loads.
+    res.writeHead(200, { "content-type": "text/html", "content-security-policy": "default-src 'none'" });
+    res.end(pages[req.url]);
+    return;
+  }
+  if (req.url.startsWith("/e2e-ad-ping")) {
+    res.writeHead(200, { "content-type": "text/plain" });
+    res.end("ping");
+    return;
+  }
+  if (req.url === "/xframe.html") {
+    // A frame from another site (localhost), which site isolation puts in another renderer.
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(`<!doctype html><title>Fixture Cross-site Frame</title>
+      <iframe src="http://localhost:${server.address().port}/cosmetic.html"></iframe>`);
+    return;
+  }
   if (req.url === "/report.txt") {
     res.writeHead(200, { "content-type": "text/plain", "content-disposition": 'attachment; filename="../report.txt"' });
     res.end("downloaded content");
@@ -48,6 +99,10 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 
 // ---------------------------------------------------------------- browser
 const profile = mkdtempSync(join(tmpdir(), "browser-e2e-"));
+// The default lists, stored and fresh: the browser compiles them and downloads nothing.
+mkdirSync(join(profile, "filter-lists"));
+writeFileSync(join(profile, "filter-lists", "easylist.txt"), filterList());
+writeFileSync(join(profile, "filter-lists", "easyprivacy.txt"), filterList().replace("end-to-end test list", "second list"));
 // On Windows the browser saves to the user's Downloads known folder, which no environment
 // variable redirects; the test then uses that folder and removes only what it downloaded.
 const windows = process.platform === "win32";
@@ -357,8 +412,8 @@ try {
     if (type !== "undefined") throw new Error(`cefQuery is ${type} in web content`);
   });
 
-  await check("known ad scripts are blocked (downloads EasyList)", async () => {
-    // The filter lists are fetched on first start; reload until the engine is ready.
+  await check("known ad requests are blocked (stored filter list)", async () => {
+    // The stored lists are compiled on start; reload until the engine is ready.
     await waitFor("ad script blocked", async () => {
       await command({ cmd: "navigate", input: `${origin}/ads.html` });
       await sleep(1500);
@@ -372,7 +427,130 @@ try {
           existsSync(join(profile, "filter-lists", "engine.dat")) ? "present" : "missing"}`;
       }
       return state === "blocked";
-    }, 45000).catch((e) => { throw new Error(`${e.message}; ${adDiagnostic}`); });
+    }, 20000).catch((e) => { throw new Error(`${e.message}; ${adDiagnostic}`); });
+  });
+
+  await check("blocked requests are counted for the active tab", async () => {
+    await waitFor("a blocked request counted", async () => (await uiState()).shield.blocked >= 1);
+    const st = await uiState();
+    if (!st.shield.applies || st.shield.allowed) throw new Error(`shield ${JSON.stringify(st.shield)}`);
+  });
+
+  // Which fixture elements are shown, in the page at `url` or in its first frame.
+  const visibility = async (url, inFrame = false) => {
+    const page = (await allTargets()).find((t) => t.url === url && (t.type === "page" || t.type === "iframe"));
+    if (!page) return null;
+    const s = new Session(page.webSocketDebuggerUrl);
+    const doc = inFrame ? "document.querySelector('iframe')?.contentDocument" : "document";
+    try {
+      return await s.eval(`(() => { const d = ${doc}; if (!d || d.readyState !== "complete") return null;
+        return JSON.stringify(Object.fromEntries(["generic", "attribute", "site", "content"]
+          .map((id) => [id, getComputedStyle(d.getElementById(id)).display !== "none"]))); })()`);
+    } finally {
+      s.close();
+    }
+  };
+  const expectVisibility = async (url, expected, inFrame = false) => {
+    const want = JSON.stringify(expected);
+    let last;
+    await waitFor(`${url} showing ${want}`, async () => (last = await visibility(url, inFrame)) === want, 8000)
+      .catch((e) => { throw new Error(`${e.message}; shown: ${last}`); });
+  };
+  const hiddenAt127 = { generic: false, attribute: false, site: false, content: true };
+
+  await check("cosmetic rules hide matched elements; site rules only on their site", async () => {
+    await command({ cmd: "navigate", input: `${origin}/cosmetic.html` });
+    await expectVisibility(`${origin}/cosmetic.html`, hiddenAt127);
+    // One rule each for the attribute, site and class rules, even when the document-start
+    // rules arrive after the page has loaded and are asked for again.
+    const page = (await targets()).find((t) => t.url === `${origin}/cosmetic.html`);
+    const s = new Session(page.webSocketDebuggerUrl);
+    const rules = await s.eval("document.adoptedStyleSheets.reduce((n, sheet) => n + sheet.cssRules.length, 0)");
+    s.close();
+    if (rules !== 3) throw new Error(`${rules} rules added, expected 3`);
+  });
+
+  await check("a site exception (#@#) keeps a generic rule from hiding there", async () => {
+    const url = `http://localhost:${server.address().port}/cosmetic.html`;
+    await command({ cmd: "navigate", input: url });
+    await expectVisibility(url, { generic: true, attribute: false, site: true, content: true });
+  });
+
+  await check("cosmetic rules apply under a strict Content-Security-Policy", async () => {
+    await command({ cmd: "navigate", input: `${origin}/csp.html` });
+    await expectVisibility(`${origin}/csp.html`, hiddenAt127);
+  });
+
+  await check("cosmetic rules apply in frames", async () => {
+    await command({ cmd: "navigate", input: `${origin}/frame.html` });
+    await expectVisibility(`${origin}/frame.html`, hiddenAt127, true);
+  });
+
+  await check("cosmetic rules apply in frames from another site, by the frame's site", async () => {
+    await command({ cmd: "navigate", input: `${origin}/xframe.html` });
+    const frame = `http://localhost:${server.address().port}/cosmetic.html`;
+    await expectVisibility(frame, { generic: true, attribute: false, site: true, content: true });
+  });
+
+  await check("cosmetic rules survive address changes without a new document", async () => {
+    await command({ cmd: "navigate", input: `${origin}/history.html` });
+    await expectVisibility(`${origin}/history.html?x=1`, hiddenAt127);
+    await command({ cmd: "navigate", input: `${origin}/history-late.html` });
+    await expectVisibility(`${origin}/history-late.html?y=1`, hiddenAt127);
+  });
+
+  await check("cosmetic filtering adds nothing pages can call", async () => {
+    await command({ cmd: "navigate", input: `${origin}/cosmetic.html` });
+    await expectVisibility(`${origin}/cosmetic.html`, hiddenAt127);
+    const page = (await targets()).find((t) => t.url === `${origin}/cosmetic.html`);
+    const s = new Session(page.webSocketDebuggerUrl);
+    const found = await s.eval(`Object.getOwnPropertyNames(window).filter((n) => /shield|cosmetic|adblock|cef/i.test(n)).join()`);
+    s.close();
+    if (found) throw new Error(`globals visible to the page: ${found}`);
+  });
+
+  await check("allowing ads on a site shows them until blocked again", async () => {
+    const url = `${origin}/cosmetic.html`;
+    await command({ cmd: "navigate", input: url });
+    await expectVisibility(url, hiddenAt127);
+    await command({ cmd: "set_site_allowed", allowed: true });
+    await waitFor("allowed", async () => (await uiState()).shield.allowed);
+    await expectVisibility(url, { generic: true, attribute: true, site: true, content: true });
+    await command({ cmd: "set_site_allowed", allowed: false });
+    await waitFor("blocked again", async () => !(await uiState()).shield.allowed);
+    await expectVisibility(url, hiddenAt127);
+    const settingsFile = join(profile, "settings.json");
+    if (existsSync(settingsFile) && readFileSync(settingsFile, "utf8").includes("127.0.0.1")) {
+      throw new Error("the allowed site was written to settings.json");
+    }
+  });
+
+  await check("filter lists are listed in the settings and can be turned off", async () => {
+    const lists = (await uiState()).settings.filters.lists;
+    const easylist = lists.find((l) => l.list === "easy_list");
+    if (lists.length !== 8 || !easylist?.enabled || easylist.updated === null || easylist.error) {
+      throw new Error(`lists: ${JSON.stringify(lists)}`);
+    }
+    const url = `${origin}/cosmetic.html`;
+    await command({ cmd: "set_filter_list", list: "easy_list", enabled: false });
+    await command({ cmd: "set_filter_list", list: "easy_privacy", enabled: false });
+    await waitFor("both off", async () => (await uiState()).settings.filters.lists.every((l) => !l.enabled));
+    const saved = await waitFor("saved", () => {
+      try { const j = JSON.parse(readFileSync(join(profile, "settings.json"), "utf8")); return j.filter_lists?.length === 0 && j; } catch { return null; }
+    });
+    if (!saved) throw new Error("filter lists not saved");
+    await waitFor("rules dropped", async () => {
+      await command({ cmd: "reload" });
+      await sleep(500);
+      return (await visibility(url)) === JSON.stringify({ generic: true, attribute: true, site: true, content: true });
+    });
+    await command({ cmd: "set_filter_list", list: "easy_list", enabled: true });
+    await command({ cmd: "set_filter_list", list: "easy_privacy", enabled: true });
+    await waitFor("rules back", async () => {
+      await command({ cmd: "reload" });
+      await sleep(500);
+      return (await visibility(url)) === JSON.stringify(hiddenAt127);
+    });
   });
 
   const adState = async () => {
