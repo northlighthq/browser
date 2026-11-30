@@ -2,10 +2,9 @@
 // exceptions, the filter list settings, and the shield's card.
 //
 // Order: "known ad requests are blocked" runs first: it waits up to 20 s for the engine
-// compiled at start. "blocked requests are counted" reads the count of the page that
-// check leaves. "filter lists are listed in the settings" reloads the cosmetic page left
-// by "allowing ads on a site". "clicking the shield opens its card" switches to another
-// tab and back, so it needs a second tab.
+// compiled at start; the checks after it load their own pages but rely on the engine
+// being ready. "clicking the shield opens its card" switches to another tab and back, so
+// it needs a second tab.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -36,6 +35,9 @@ export const adRequestsBlocked = check("known ad requests are blocked (stored fi
 });
 
 export const blockedRequestsCounted = check("blocked requests are counted for the active tab", async () => {
+  // Its own load of the ad page, rather than the one the previous check leaves.
+  await command({ cmd: "navigate", input: `${origin}/ads.html` });
+  await waitFor("ad page", async () => (await uiState()).url === `${origin}/ads.html`);
   await waitFor("a blocked request counted", async () => (await uiState()).shield.blocked >= 1);
   const st = await uiState();
   if (!st.shield.applies || st.shield.allowed) throw new Error(`shield ${JSON.stringify(st.shield)}`);
@@ -139,6 +141,9 @@ export const filterListsInSettings = check("filter lists are listed in the setti
     throw new Error(`lists: ${JSON.stringify(lists)}`);
   }
   const url = `${origin}/cosmetic.html`;
+  // The page that is reloaded below, loaded here rather than left by the previous check.
+  await command({ cmd: "navigate", input: url });
+  await waitFor("cosmetic page", async () => (await uiState()).url === url);
   await command({ cmd: "set_filter_list", list: "easy_list", enabled: false });
   await command({ cmd: "set_filter_list", list: "easy_privacy", enabled: false });
   await waitFor("both off", async () => (await uiState()).settings.filters.lists.every((l) => !l.enabled));
