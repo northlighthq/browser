@@ -656,12 +656,18 @@ try {
     await command({ cmd: "switch_workspace", id: main.id, focus: true });
     let st = await waitFor("main shown", async () => { const x = await uiState(); return x.activeWorkspace === main.id && shownIn(x, main.id).length >= 2 ? x : null; });
     const [first, second] = shownIn(st, main.id);
+    // The workspace buttons show while a tab is dragged, so they are looked up during the drag.
+    const readingButton = async () => {
+      const r = await rectOf(`.switch[aria-label="Reading"]`);
+      if (!r) throw new Error("no workspace button while dragging a tab");
+      return r;
+    };
     // Drop on the workspace button: the tab moves there and the workspace stays.
-    await nativeDrag(await rectOf(`.tab[data-id="${first.id}"]`), await rectOf(`.switch[aria-label="Reading"]`));
+    await nativeDrag(await rectOf(`.tab[data-id="${first.id}"]`), readingButton);
     await waitFor("moved by drop", async () => { const x = await uiState(); return x.tabs.find((t) => t.id === first.id)?.workspace === reading.id && x.activeWorkspace === main.id; });
     // Rest on it: the workspace opens during the drag, then the tab lands in its list.
     const from = await rectOf(`.tab[data-id="${second.id}"]`);
-    const sw = await rectOf(`.switch[aria-label="Reading"]`);
+
     // Resting shows Reading's tabs in the sidebar; the tab lands on one of its rows.
     const readingRow = async () => {
       const ids = (await uiState()).tabs.filter((t) => t.workspace === reading.id).map((t) => t.id);
@@ -669,7 +675,7 @@ try {
       if (!row) throw new Error("resting on the workspace did not show its tabs");
       return { x: row.x, y: row.y + row.h * 0.3 };
     };
-    await nativeDrag(from, readingRow, { via: [{ ...sw, rest: 900 }] });
+    await nativeDrag(from, readingRow, { via: [async () => ({ ...(await readingButton()), rest: 900 })] });
     await waitFor("landed in the list, and the workspace opened", async () => {
       const x = await uiState();
       return x.tabs.find((t) => t.id === second.id)?.workspace === reading.id && x.activeWorkspace === reading.id;
