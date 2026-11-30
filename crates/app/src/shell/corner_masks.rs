@@ -50,6 +50,14 @@ fn corner_image(corner: Corner) -> Option<Image> {
     Some(image)
 }
 
+/// Repaints the mask in `overlay` (a page's or the dock's) in the current window colour.
+pub(super) fn repaint_mask(overlay: &OverlayController, corner: Corner) {
+    let button = overlay.contents_view().and_then(|v| v.as_button());
+    if let Some(button) = button.and_then(|b| b.as_label_button()) {
+        paint_corner(&button, corner);
+    }
+}
+
 /// Shows `corner`'s image in the current window colour in every state of `button`, so
 /// hovering or pressing the mask does not change it.
 pub(super) fn paint_corner(button: &LabelButton, corner: Corner) {

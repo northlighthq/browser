@@ -96,10 +96,7 @@ pub(super) fn set_theme(light: bool) -> Result<(), String> {
         View::from(&content).set_background_color(background());
     }
     for mask in masks {
-        let button = mask.overlay.contents_view().and_then(|v| v.as_button());
-        if let Some(button) = button.and_then(|b| b.as_label_button()) {
-            paint_corner(&button, mask.corner);
-        }
+        repaint_mask(&mask.overlay, mask.corner);
     }
     let (panels, dock_masks, devtools) = with_shell(|s| {
         let d = &s.dock;
@@ -118,10 +115,7 @@ pub(super) fn set_theme(light: bool) -> Result<(), String> {
         panel.set_background_color(background());
     }
     for (corner, mask) in dock_masks {
-        let button = mask.contents_view().and_then(|v| v.as_button());
-        if let Some(button) = button.and_then(|b| b.as_label_button()) {
-            paint_corner(&button, corner);
-        }
+        repaint_mask(&mask, corner);
     }
     for browser in &devtools {
         theme_devtools(browser);
