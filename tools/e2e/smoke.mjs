@@ -1769,13 +1769,20 @@ try {
       try {
         await waitFor("bar laid out", async () => (await bar.eval("innerWidth")) > 100 && !!(await bar.eval("document.querySelector('.omnibox input')")));
         const barWidth = await bar.eval("innerWidth");
-        const barPoints = [[barWidth / 2, 25], [barWidth - 60, 25]];
+        // The bar's empty space is the window's title bar (a drag region, ADR 0015) and
+        // takes no clicks by design: press the address field and a navigation button.
+        const centerIn = (selector) => bar.eval(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+          return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+        const barPoints = [await centerIn(".omnibox input"), await centerIn(".topbar-row .nav button:last-of-type")];
         await rightClick(bar, await centerOf(bar, ".omnibox input"));
         await waitFor("field menu drawn", () => drawnMenu());
         await nativeClick(sidebarWidth + barWidth / 2, (await ui.eval("innerHeight")) - 40);
         await menuClosed();
         await surfaceAway();
-        if (!(await takesClicks(bar, barPoints, [sidebarWidth, 0]))) throw new Error("the top bar takes no clicks after its menu closed");
+        // The bar spans the window above the sidebar (ADR 0015): place its points from
+        // its own position on screen, not the sidebar's.
+        const [bx, by] = await bar.eval("[screenX, screenY]");
+        if (!(await takesClicks(bar, barPoints, [bx - wx, by - wy]))) throw new Error("the top bar takes no clicks after its menu closed");
         if (!(await takesClicks(ui, sidebarPoints, [0, 0]))) throw new Error("the sidebar takes no clicks after the top bar's menu closed");
       } finally {
         bar.close();
