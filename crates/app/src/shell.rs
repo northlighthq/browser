@@ -46,6 +46,8 @@ use std::time::{Duration, Instant};
 const SIDEBAR_WIDTH: i32 = 248;
 /// Width of the sidebar in compact mode (icons only), in DIP.
 const COMPACT_SIDEBAR_WIDTH: i32 = 52;
+/// Recent sites shown on the new tab page: two rows at common window widths.
+const NEW_TAB_SITES: usize = 8;
 /// Gap between the page and the window edges, so the page sits on the window background.
 const PAGE_MARGIN: i32 = 8;
 /// Window background behind the page, as ARGB, in the dark and light themes. They match
@@ -776,10 +778,14 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
     // A blank tab shows the new tab page. It is a data: URL, which `on_address_change`
     // never records, so the tab keeps `about:blank` as its address and the bar stays empty.
     let load = if url == NEW_TAB_URL {
-        data_url(&error_page::new_tab(
-            with_shell(|s| s.search).search_url(),
-            LIGHT_THEME.load(Ordering::Relaxed),
-        ))
+        data_url(&with_shell(|s| {
+            error_page::new_tab(
+                s.search.name(),
+                s.search.search_url(),
+                &history::recent_sites(&s.history, NEW_TAB_SITES),
+                LIGHT_THEME.load(Ordering::Relaxed),
+            )
+        }))
     } else {
         url.to_string()
     };

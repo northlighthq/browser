@@ -29,6 +29,18 @@ impl SearchEngine {
         SearchEngine::Bing,
     ];
 
+    /// Name shown to the user.
+    pub fn name(self) -> &'static str {
+        match self {
+            SearchEngine::DuckDuckGo => "DuckDuckGo",
+            SearchEngine::Brave => "Brave Search",
+            SearchEngine::Startpage => "Startpage",
+            SearchEngine::Ecosia => "Ecosia",
+            SearchEngine::Google => "Google",
+            SearchEngine::Bing => "Bing",
+        }
+    }
+
     /// Search endpoint; the query is appended percent-encoded.
     pub fn search_url(self) -> &'static str {
         match self {
