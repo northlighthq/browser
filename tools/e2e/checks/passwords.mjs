@@ -239,6 +239,16 @@ export const unlockFromDropdown = check("a locked keyring is unlocked from the d
       return c?.dropdown && c.text.includes("alice");
     });
     if (!(await passwordsKeyring())?.unlocked) throw new Error("not unlocked");
+    // The password was typed into the card on the surface, which keeps the keyboard
+    // focus after unlocking. Keys sent to the page while it lacked the focus were often
+    // lost (the page took the focus as they arrived, and no row was highlighted), so
+    // the page gets the focus first, as from a press in its field.
+    await leftClick(page, await centerOf(page, "#user"));
+    await waitFor("the page focused", () => page.eval("document.hasFocus()"));
+    await waitFor("dropdown shown again", async () => {
+      const c = await drawnPassword();
+      return c?.dropdown && c.text.includes("alice");
+    });
     // The dropdown's keys reach the browser before the page (raw key events, as a
     // keyboard sends them): Down chooses the first row, Escape closes the dropdown.
     const key = async (code, name) => {
