@@ -48,6 +48,15 @@ fn follow_service_workers(ui: &Browser) {
     devtools(ui, "ServiceWorker.enable", &[]);
 }
 
+/// Whether a `Runtime.evaluate` of one of the UI page's window-opening functions
+/// (`openTopBar`, `openSurface`, `openDockHeader`, `openDockSplitter`) succeeded and the
+/// function returned `true`: the window opened.
+fn window_opened(success: i32, result: Option<&[u8]>) -> bool {
+    success == 1
+        && serde_json::from_slice::<serde_json::Value>(result.unwrap_or_default())
+            .is_ok_and(|v| v["result"]["value"] == true)
+}
+
 wrap_dev_tools_message_observer! {
     struct UiDevToolsObserver {}
 
@@ -80,20 +89,14 @@ wrap_dev_tools_message_observer! {
             });
             if let Some(part) = dock_part {
                 // `openDockHeader` and `openDockSplitter` return whether the window opened.
-                let opened = success == 1
-                    && serde_json::from_slice::<serde_json::Value>(result.unwrap_or_default())
-                        .is_ok_and(|v| v["result"]["value"] == true);
-                if !opened {
+                if !window_opened(success, result) {
                     let detail = String::from_utf8_lossy(result.unwrap_or_default());
                     eprintln!("error: the browser UI could not open the dock's {part}: {detail}");
                 }
                 return;
             }
             if surface {
-                let opened = success == 1
-                    && serde_json::from_slice::<serde_json::Value>(result.unwrap_or_default())
-                        .is_ok_and(|v| v["result"]["value"] == true);
-                if !opened {
+                if !window_opened(success, result) {
                     let detail = String::from_utf8_lossy(result.unwrap_or_default());
                     eprintln!("warning: the browser UI could not open its menu surface: {detail}; menus are native");
                 }
@@ -101,10 +104,7 @@ wrap_dev_tools_message_observer! {
             }
             if top_bar {
                 // `openTopBar` returns whether the window opened (see `ensure_top_bar`).
-                let opened = success == 1
-                    && serde_json::from_slice::<serde_json::Value>(result.unwrap_or_default())
-                        .is_ok_and(|v| v["result"]["value"] == true);
-                if !opened {
+                if !window_opened(success, result) {
                     let detail = String::from_utf8_lossy(result.unwrap_or_default());
                     eprintln!("error: the browser UI could not open the top bar: {detail}");
                 }
