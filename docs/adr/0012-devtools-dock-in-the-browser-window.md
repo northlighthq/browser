@@ -33,7 +33,11 @@ What CEF 158 does, found by running it (Xvfb, debug build) and reading its sourc
 - CEF offers a server for HTTP and WebSocket (`CefServer`), and a page's DevTools
   session to any client in the browser process (`send_dev_tools_message`,
   `add_dev_tools_message_observer`), which the browser already uses for snapshots and
-  freezing.
+  freezing. That session lives as long as the page: used directly by DevTools, what
+  they turned on stayed after they closed (reopened DevTools got no execution contexts
+  or scripts; a debugger statement paused the page). A session attached from it
+  (`Target.attachToTarget` with `flatten`) is allowed, and detaching it ends what was
+  turned on in it.
 - Views' `BoxLayout` shrinks a child larger than its room rather than clipping it, so a
   view cannot slide inside a panel at a fixed size.
 
@@ -48,21 +52,25 @@ stays Alloy style.
   127.0.0.1 on a random port (20000 to 31999, five attempts), with a random 128-bit
   token as the only path it serves. It accepts one WebSocket connection at a time,
   from the `devtools://devtools` origin only, answers 404 to plain HTTP, and shuts down
-  when its DevTools close. Messages from the frontend must be commands with an id;
-  their ids move into a range of their own (from 2^30) before they reach the page's
-  DevTools session, so they never meet the browser's own requests in that session, and
-  move back on the answers. Answers to the browser's own requests stay with the
-  browser. No remote debugging port is opened.
+  when its DevTools close. No remote debugging port is opened.
+- **Session.** DevTools get a session of their own, attached to the page from the
+  browser's session, and detached when they close. Messages from the frontend must be
+  commands with an id; they get that session's id on the way in and lose it on the way
+  out. The browser's own requests and their answers stay in its own session and never
+  reach the frontend. Commands that reach beyond the inspected page are refused with an
+  error answer: attaching to or creating other targets and browser contexts, and the
+  `Browser` domain. Through them, DevTools could reach other tabs and the browser's
+  interface page, which drives the browser.
 - **Their view.** DevTools open in the inspected tab's session, so a private tab's
   DevTools keep nothing on disk either. Only `devtools://` pages load in their main
   frame; web addresses they open become tabs in the inspected tab's session; of our
   shortcuts only the toggle works in them, so that DevTools keep their own keys. Each
   tab can have DevTools; the dock shows the active tab's. Closing a tab, or discarding
   it, closes its DevTools.
-- **"Inspect".** The browser asks the page for the element under the pointer
-  (`DOM.getNodeForLocation`) once the frontend has enabled its DOM domain, and sends
-  the frontend the event it gets when the user picks that element in the page
-  (`Overlay.inspectNodeRequested`).
+- **"Inspect".** Once the frontend has enabled its DOM domain, the browser asks for the
+  element under the pointer (`DOM.getNodeForLocation`, in DevTools' session with an id
+  above the frontend's) and sends the frontend the event it gets when the user picks
+  that element in the page (`Overlay.inspectNodeRequested`).
 - **Layout.** The page column holds a stage: `[pages][spacer][dock]`, in a row for a
   dock on the right and in a column for one at the bottom. The dock holds a splitter in
   the gap that faces the pages, then a column with a header above DevTools. The header
@@ -99,12 +107,13 @@ stays Alloy style.
   listening socket, on throwaway profiles only, and it needs both maintainers' review.
 - The frontend runs without Chromium's embedder bindings (`InspectorFrontendHost` is
   its stub): features that need them, such as saving files or "Open in new window" for
-  DevTools themselves, behave as in a remotely debugged browser. This is not yet
-  checked feature by feature.
+  DevTools themselves, behave as in a remotely debugged browser, and the refused
+  commands are missing (for example inspecting another target from the Application
+  panel). This is not yet checked feature by feature.
 - How much of DevTools can be rebranded is limited: their theme follows ours; their
   colours, fonts and layout are Chromium's, and changing them would mean injecting
   styles into the frontend, which is not done.
-- The frontend's message ids are rewritten; if a CEF bump changes how
-  `execute_dev_tools_method` numbers its ids (today from 1 upwards), the ranges must be
-  checked again.
+- DevTools depend on Chromium allowing a page's session to attach a session to its own
+  target; a CEF bump must rerun the dock's end-to-end check, which fails if closed
+  DevTools leave the debugger on.
 - DevTools of a background tab stay alive while hidden, with their renderer and server.

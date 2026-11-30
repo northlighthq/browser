@@ -48,7 +48,8 @@ crates/app/           binary `browser` (package `app`)
   src/error_page.rs   browser pages: error and new tab (pure, tested)
   src/corners.rs      rounded page corners: one overlay image each (pure pixels, tested)
   src/dock.rs         dock of developer tools: size, splitter and motion math (pure, tested)
-  src/devtools.rs     DevTools' connection to the page: bridge rules and message ids (pure, tested)
+  src/devtools.rs     DevTools' connection to the page: bridge rules, own session, refused
+                      commands (pure, tested)
   src/prompts.rs      words for permission requests; unknown ones are denied (pure, tested)
   src/zoom.rs         page zoom steps and CEF zoom levels (pure, tested)
   src/history.rs      session history and address-bar suggestions, memory only (pure, tested)
@@ -482,7 +483,11 @@ let a human decide (for example a separate `style:` commit).
   leaves a dead Chrome `Browser` that crashes Chrome's download code). The dock
   therefore shows DevTools' frontend in an Alloy view of ours, connected to the page
   through the browser's own WebSocket server (`devtools.rs`, ADR 0012). Do not call
-  `show_dev_tools` for tabs.
+  `show_dev_tools` for tabs. The page's CEF DevTools session (`execute_dev_tools_method`)
+  lives as long as the page; anything that enables domains for a while gets a session
+  of its own (`Target.attachToTarget` with `flatten`) and detaches it. CEF can answer
+  inside `execute_dev_tools_method`, before its id is returned: match answers to ids in
+  a posted task.
 - **`BoxLayout` shrinks children:** a child larger than its panel's room is resized,
   never clipped, so a panel cannot slide a view that keeps its size. A preferred size
   with a zero side is "use the default" (the view's current size): hide a view instead
