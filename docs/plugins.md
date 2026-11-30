@@ -585,7 +585,7 @@ animate insertions, removals and moves like the tab list does.
 
 - Plugins choose semantic tones (`neutral`, `accent`, `positive`, `warning`, `danger`)
   and sizes from fixed scales; the UI page maps them to its tokens (`--surface`,
-  `--text-2`, ... in `styles.css`), so plugin components follow the light and dark
+  `--text-2`, ... in `styles/tokens.css`), so plugin components follow the light and dark
   themes automatically.
 - Motion is the browser's: entrance, exit and reordering of plugin nodes use the same
   `--spring` and `--fast` values as the rest of the interface and respect

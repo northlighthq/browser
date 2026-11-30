@@ -85,17 +85,29 @@ crates/app/           binary `browser` (package `app`)
   ui/                 the browser UI: SolidJS + TypeScript (TSX), built by Vite into
                       ui/dist/index.html, which is embedded at build time
   ui/src/bindings/    TypeScript types generated from the Rust types by `cargo test`
+  ui/src/main.tsx     entry: dispatches what the browser pushes, layout classes, mounting
+  ui/src/styles/      the page's CSS, one file per area; index.css imports them in
+                      cascade order (move a rule only where its order cannot matter)
+  ui/src/sidebar/     the sidebar and its footer; ui/src/omnibox/ address bar, its
+                      controls and suggestions (dropdown.tsx draws them on the surface)
+  ui/src/sheets/      sheets rising in the sidebar: downloads, workspaces, prompts
+  ui/src/tablist/     tab list: state (shown tabs, selection, drops), rows, pinned tiles,
+                      the new tab row, glides; ui/src/spaces.tsx workspaces
   ui/src/interact.ts  drag and drop: native drags, declared drop targets with dwell
-  ui/src/tablist.tsx  tab list, groups, selection; ui/src/spaces.tsx workspaces
-  ui/src/settings.tsx settings view shown over the whole window
-  ui/src/topbar.tsx   top bar: a popup of the UI page that the page draws into
+  ui/src/settings/    settings view shown over the whole window: registry, items, view,
+                      one file per built-in category
+  ui/src/topbar.tsx   top bar: a popup of the UI page that the page draws into; what it
+                      shows is ui/src/titlebar.tsx (ui/src/nav.tsx, the address bar)
+  ui/src/childdoc.ts  opens those popups (top bar, surface, dock) and prepares their documents
+  ui/src/surface.tsx  the surface over the window that menus, cards and suggestions use
   ui/src/dock.tsx     the dock's header and splitter, popups of the UI page like the top bar
   ui/devtools-theme.css  DevTools' appearance: overrides of their design tokens (ADR 0013)
   ui/src/engines.tsx  search engine list and editor in the settings
   ui/src/shortcuts.tsx  "Shortcuts" settings category; ui/src/gestures.ts sidebar gestures
-  ui/src/menu.tsx     context menus the UI page draws; reports right-clicks to the browser
-  ui/src/sitecard.tsx the shield and lock cards drawn on the surface over the window
-  ui/src/passwords.tsx vault prompts, save card and login dropdown on the surface;
+  ui/src/menu/        context menus the UI page draws (state, panels, layer); reports
+                      right-clicks to the browser; actions.ts runs the page's own actions
+  ui/src/sitecard/    the shield and lock cards drawn on the surface over the window
+  ui/src/passwords/   vault prompts, save card and login dropdown on the surface;
                       the "Passwords & keys" settings
 crates/vault/         keyrings with several unlock methods, sealed data (pure, injected
                       storage and randomness; used by `keys` in the browser): password and
