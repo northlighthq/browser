@@ -765,6 +765,21 @@ try {
     for (const t of (await uiState()).tabs.filter((x) => x.url === url || x.url === `${origin}/two.html`)) await command({ cmd: "close_tab", id: t.id });
   });
 
+  await check("the address bar's menu copies the address and pastes it to go there", async () => {
+    const url = `${origin}/one.html`;
+    await command({ cmd: "navigate", input: url });
+    await waitFor("fixture shown", async () => (await uiState()).url === url);
+    await rightClick(ui, await centerOf(ui, ".omnibox input"));
+    await chooseItem(await openMenu("address_bar"), "Copy page address");
+    await command({ cmd: "navigate", input: `${origin}/two.html` });
+    await waitFor("elsewhere", async () => (await uiState()).url === `${origin}/two.html`);
+    // Paste and go: the browser pastes into the focused address bar, then the UI page
+    // goes to what was pasted.
+    await rightClick(ui, await centerOf(ui, ".omnibox input"));
+    await chooseItem(await openMenu("address_bar"), "Paste and go");
+    await waitFor("back at the copied address", async () => (await uiState()).url === url);
+  });
+
   await check("split view shows a second tab and can be closed", async () => {
     const url = `${origin}/two.html?split`;
     await command({ cmd: "open_tab", url });
