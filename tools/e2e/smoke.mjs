@@ -576,28 +576,42 @@ try {
     // The landing place comes from the layout, not from the element under the pointer,
     // so the row that makes room does not slide away and back (flicker) on every event.
     const startActive = (await uiState()).active;
+    // The previous check's rows are still gliding back to their places.
+    await atRest(ui);
     const rows = await tabRows();
     const [first, last] = [rows[0], rows.at(-1)];
     if (rows.length < 2) throw new Error("needs two tabs");
-    await ui.send("Input.setInterceptDrags", { enabled: true });
-    const intercepted = ui.once("Input.dragIntercepted");
-    await mouse("mousePressed", first.x, first.y);
-    for (let i = 1; i <= 4; i++) await mouse("mouseMoved", first.x, first.y + i * 3);
-    const { data } = await intercepted;
-    const point = { x: last.x, y: last.y - last.h * 0.25 };
+    // Where it rests is measured once the dragged row has folded away (see below).
+    let point = { x: last.x, y: last.y };
     const seen = [];
-    await ui.send("Input.dispatchDragEvent", { type: "dragEnter", x: first.x, y: first.y, data });
-    for (let i = 0; i < 6; i++) {
-      await ui.send("Input.dispatchDragEvent", { type: "dragOver", x: point.x, y: point.y, data });
-      await sleep(60);
-      seen.push(await ui.eval(`[...document.querySelectorAll(".tabs > .row.shift-down")].map((e) => e.dataset.id ?? e.dataset.group).join()`));
+    await ui.send("Input.setInterceptDrags", { enabled: true });
+    try {
+      const intercepted = ui.once("Input.dragIntercepted");
+      await mouse("mousePressed", first.x, first.y);
+      for (let i = 1; i <= 4; i++) await mouse("mouseMoved", first.x, first.y + i * 3);
+      const { data } = await intercepted;
+      await ui.send("Input.dispatchDragEvent", { type: "dragEnter", x: first.x, y: first.y, data });
+      // The dragged row folds away, so the landing is found from the layout without it
+      // (offsetTop, which ignores the rows' slide into the gap): rest on the upper part
+      // of the last row's place there, which lands before it and opens the gap above it.
+      await atRest(ui);
+      point = await ui.eval(`(() => { const list = document.querySelector(".list");
+        const row = document.querySelector('.tabs > .row[data-id="${last.id}"]');
+        return { x: ${last.x}, y: list.getBoundingClientRect().top - list.scrollTop + row.offsetTop + row.offsetHeight * 0.25 }; })()`);
+      for (let i = 0; i < 6; i++) {
+        await ui.send("Input.dispatchDragEvent", { type: "dragOver", x: point.x, y: point.y, data });
+        await sleep(60);
+        seen.push(await ui.eval(`[...document.querySelectorAll(".tabs > .row.shift-down")].map((e) => e.dataset.id ?? e.dataset.group).join()`));
+      }
+      await ui.send("Input.dispatchDragEvent", { type: "dragCancel", x: point.x, y: point.y, data });
+    } finally {
+      // Leave no button down and the previously active tab shown for later checks, even
+      // when the drag never started (the press activated the dragged tab).
+      await mouse("mouseReleased", point.x, point.y);
+      await ui.send("Input.setInterceptDrags", { enabled: false });
+      await command({ cmd: "activate", id: startActive, focus: true });
+      await waitFor("previous tab active", async () => (await uiState()).active === startActive);
     }
-    await ui.send("Input.dispatchDragEvent", { type: "dragCancel", x: point.x, y: point.y, data });
-    await mouse("mouseReleased", point.x, point.y);
-    await ui.send("Input.setInterceptDrags", { enabled: false });
-    // Later checks rely on the previously active tab (the press activated the dragged one).
-    await command({ cmd: "activate", id: startActive, focus: true });
-    await waitFor("previous tab active", async () => (await uiState()).active === startActive);
     if (new Set(seen).size !== 1 || seen[0] === "") throw new Error(`rows moved between events: ${JSON.stringify(seen)}`);
   });
 
