@@ -425,9 +425,17 @@ const insideWindow = (r) => r.onSurface && r.left >= 0 && r.top >= 0 && r.right 
 /** The surface is put away: nothing drawn on it, no snapshot kept. */
 const surfaceAway = () => waitFor("surface put away", () => surf.eval(`!document.body.dataset.place && !document.body.classList.contains("shown")
   && !document.querySelector(".menu-layer > .menu, .dropdown-layer .suggestions")`));
-/** Clicks the row labelled `label` of the menu drawn on the surface. */
-const clickRow = (label) => surf.eval(`(() => { const row = [...document.querySelectorAll(".menu-layer > .menu:not(.closing) .menu-item")]
-  .find((r) => r.querySelector(".menu-text")?.textContent === ${JSON.stringify(label)}); if (!row) return false; row.click(); return true; })()`);
+/** Clicks the row labelled `label` of the menu drawn on the surface, with mouse input. */
+const clickRow = async (label) => {
+  const at = await surf.eval(`(() => { const row = [...document.querySelectorAll(".menu-layer > .menu:not(.closing) .menu-item")]
+    .find((r) => r.querySelector(".menu-text")?.textContent === ${JSON.stringify(label)});
+    if (!row) return null; const r = row.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  if (!at) return false;
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await surf.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
+  }
+  return true;
+};
 const chooseItem = async (menu, label) => {
   const item = findItem(menu.items, label);
   if (!item) throw new Error(`no "${label}" in ${JSON.stringify(labelsOf(menu.items))}`);
