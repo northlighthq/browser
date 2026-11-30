@@ -175,6 +175,13 @@ function Omnibox(props: { bar?: boolean }) {
     setEditing(false);
     setFocused(false);
     clearSuggestions();
+    // The view lost the focus (to the page) while the field had it. Chromium gives the
+    // focus back to the field with the next press anywhere in this view, even on the
+    // shield or the lock, which would start an edit nobody asked for.
+    const doc = address.ownerDocument;
+    setTimeout(() => {
+      if (doc.activeElement === address && !doc.hasFocus()) address.blur();
+    }, 0);
   };
 
   createEffect(() => {
@@ -182,11 +189,18 @@ function Omnibox(props: { bar?: boolean }) {
     if (!editing()) address.value = shownAddress(url, focused());
   });
 
-  createEffect(() => {
-    if (focusAddress() === 0) return;
-    setEditing(false);
-    address.focus();
-  });
+  // Only requests made while this field exists: a field mounted later (the address bar
+  // moved between the sidebar and the top bar) must not take an old request as its own.
+  createEffect(
+    on(
+      focusAddress,
+      () => {
+        setEditing(false);
+        address.focus();
+      },
+      { defer: true },
+    ),
+  );
 
   const List = (props: { listRef?: (el: HTMLUListElement) => void }) => (
         <ul ref={props.listRef} class="suggestions" role="listbox" aria-label="Suggestions">
@@ -234,15 +248,14 @@ function Omnibox(props: { bar?: boolean }) {
 
   return (
     <div ref={wrap} class="omnibox-wrap">
-      {/* Not a label: a label would give the field the focus on a click on any icon in
-          it. A press on the bar's own background (its padding) edits, as a label did. */}
+      {/* Not a label: a label gives the field the focus on a click on any icon in it, or
+          next to one. Only the field itself starts editing; a press on the bar's own
+          background (its padding, the gaps between icons) leaves the focus where it is. */}
       <div
         class="omnibox"
         classList={{ loading: ui.loading, suggesting: suggestions().length > 0 }}
         onMouseDown={(e) => {
-          if (e.target !== e.currentTarget || e.button !== 0) return;
-          e.preventDefault();
-          address.focus();
+          if (e.target === e.currentTarget) e.preventDefault();
         }}
       >
         <Switch>

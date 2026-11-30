@@ -725,8 +725,9 @@ try {
   });
 
   await check("clicking the address bar's icons does not start editing the address", async () => {
-    // Real mouse input on the lock and the shield, in the sidebar and in the top bar:
-    // the address field must not take the focus (it did while the icons sat in its label).
+    // Real mouse input on the lock and the shield, and beside the shield, in the sidebar
+    // and in the top bar: the address field must not take the focus (it did while the
+    // icons sat in its label, and when it had the focus before the page took it).
     const bar = async () => {
       const t = await waitFor("top bar", async () => (await targets()).find((t) => t.title === "Browser top bar"));
       return new Session(t.webSocketDebuggerUrl);
@@ -740,8 +741,18 @@ try {
       await command({ cmd: "set_address_bar", position: where });
       const session = where === "top" ? await bar() : ui;
       await waitFor(`address bar in the ${where}`, () => session.eval("!!document.querySelector('.omnibox input')"));
+      // As after typing an address: the field had the focus, then the page took it.
+      // Chromium gives the focus back to a view's last focused element on a press there.
+      const fieldThenPage = async () => {
+        await command({ cmd: "focus_address_bar" });
+        await waitFor("field focused", () => session.eval("document.activeElement?.matches('.omnibox input') ?? false"));
+        const active = (await uiState()).active;
+        await command({ cmd: "activate", id: active, focus: true });
+        await waitFor("page focused", async () => !(await session.eval("document.hasFocus()")));
+        await sleep(100);
+      };
       for (const icon of [".omnibox > svg", ".omnibox .shield"]) {
-        await session.eval("document.activeElement?.blur()");
+        await fieldThenPage();
         await waitFor(`${icon} shown`, () => session.eval(`!!document.querySelector(${JSON.stringify(icon)})`));
         await clickAt(session, await centerOf(session, icon));
         await sleep(200);
@@ -751,6 +762,15 @@ try {
           await command({ cmd: "set_site_allowed", allowed: false });
           await waitFor("blocked again", async () => !(await uiState()).shield.allowed);
         }
+      }
+      // Just left of the shield, in the gap between it and the field.
+      await fieldThenPage();
+      const beside = await session.eval(`(() => { const r = document.querySelector(".omnibox .shield").getBoundingClientRect();
+        return { x: r.left - 3, y: r.top + r.height / 2 }; })()`);
+      await clickAt(session, beside);
+      await sleep(200);
+      if (await session.eval("document.activeElement?.matches('.omnibox input') ?? false")) {
+        throw new Error(`clicking beside the shield in the ${where} focused the address field`);
       }
       if (session !== ui) session.close();
     }
