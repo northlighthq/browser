@@ -4922,16 +4922,23 @@ fn new_tab(url: &str, open: Open, group: Option<GroupId>) -> Result<(), String> 
         Ok::<_, String>((id, workspace))
     });
     // A protected container opens once its keyring is unlocked; the tab opens then.
-    if let Some(session::Closed::Locked { keyring, .. }) = closed {
-        let url = url.to_string();
-        return passwords::unlock_then(
+    if let Some(session::Closed::Locked { keyring, name }) = closed {
+        let retry = url.to_string();
+        let asked = passwords::unlock_then(
             &keyring,
             Box::new(move || {
-                if let Err(e) = new_tab(&url, open, group) {
+                if let Err(e) = new_tab(&retry, open, group) {
                     eprintln!("error: {e}");
                 }
             }),
         );
+        if let Err(e) = &asked {
+            // Shown to the user: a container that cannot be unlocked must not fail
+            // silently.
+            with_shell(|s| s.notice = Some(format!("Cannot open a tab in \"{name}\": {e}.")));
+            push_state();
+        }
+        return asked;
     }
     let (id, workspace) = match opened {
         Ok(opened) => opened,
