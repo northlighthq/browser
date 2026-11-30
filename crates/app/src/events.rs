@@ -226,6 +226,16 @@ impl Location {
             title: (!title.is_empty()).then(|| title.to_string()),
         }
     }
+
+    /// The location of a tab's page, or none at all for a tab in a private session:
+    /// what a private tab shows is never passed on, whatever the receiver's grants.
+    pub fn of_tab(url: &str, title: &str, private: bool) -> Self {
+        if private {
+            Self::default()
+        } else {
+            Self::of(url, title)
+        }
+    }
 }
 
 /// `scheme://host[:port]` of a hierarchical URL, without user name or password;
@@ -677,6 +687,27 @@ pub mod tests {
             let back: Event = serde_json::from_value(json).unwrap();
             assert_eq!(back, event);
         }
+    }
+
+    #[test]
+    fn private_tabs_have_no_location_even_for_receivers_granted_every_capability() {
+        let url = "https://bank.test/account?id=7";
+        assert_eq!(Location::of_tab(url, "Account", true), Location::default());
+        assert_eq!(
+            Location::of_tab(url, "Account", false),
+            Location::of(url, "Account")
+        );
+        let event = Event::NavigationCommitted {
+            tab: 1,
+            location: Location::of_tab(url, "", true),
+        };
+        let all: BTreeSet<Capability> = Capability::ALL.into_iter().collect();
+        let Some(Event::NavigationCommitted { location, .. }) =
+            redact(&event, "org.example.a", &all)
+        else {
+            panic!("not delivered with every grant");
+        };
+        assert_eq!(location, Location::default());
     }
 
     #[test]

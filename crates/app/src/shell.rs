@@ -1387,10 +1387,11 @@ fn new_tab(url: &str, open: Open, group: Option<GroupId>) -> Result<(), String> 
         remove_tab(id);
         return Err(e);
     }
+    let private = is_private_tab(id);
     emit(EventKind::TabCreated, || Event::TabCreated {
         tab: id,
         workspace,
-        location: Location::of(url, ""),
+        location: Location::of_tab(url, "", private),
     });
     activate(id, true);
     Ok(())
@@ -2233,10 +2234,22 @@ fn run(command: Command) {
         Command::NewPrivateGroup => new_tab(NEW_TAB_URL, Open::Private, None).and_then(|()| {
             let grouped = with_shell(|s| {
                 let tab = s.tabs.active().ok_or("no active tab")?;
-                new_group(s, tab)
+                new_group(s, tab).map(|()| tab)
             });
-            spaces_changed(grouped, false)
-                .map(|()| focus_address_bar())
+            let tab = grouped.as_ref().ok().copied();
+            spaces_changed(grouped.map(|_| ()), false)
+                .map(|()| {
+                    let placed = tab.and_then(|t| {
+                        with_shell(|s| s.entries.get(&t).map(|e| (e.group, e.workspace)))
+                    });
+                    if let Some((Some(group), workspace)) = placed {
+                        emit(EventKind::GroupCreated, || Event::GroupCreated {
+                            group,
+                            workspace,
+                        });
+                    }
+                    focus_address_bar();
+                })
                 .map_err(|e| format!("cannot make a private group: {e}"))
         }),
         Command::NewTabInGroup { group } => {
@@ -4676,6 +4689,15 @@ fn save_settings() {
 }
 
 /// The tab that owns `browser`.
+/// Whether tab `id` belongs to a private session, whose pages events never describe.
+fn is_private_tab(id: TabId) -> bool {
+    with_shell(|s| {
+        s.entries
+            .get(&id)
+            .is_some_and(|e| e.session.private_id().is_some())
+    })
+}
+
 fn tab_of(browser: &Browser) -> Option<TabId> {
     let browser_id = browser.identifier();
     with_shell(|s| {
@@ -5065,9 +5087,10 @@ wrap_display_handler! {
                         with_shell(|s| history::record(&mut s.history, &committed, ""));
                     }
                     if let Some(tab) = tab {
+                        let private = is_private_tab(tab);
                         emit(EventKind::NavigationCommitted, || Event::NavigationCommitted {
                             tab,
-                            location: Location::of(&committed, ""),
+                            location: Location::of_tab(&committed, "", private),
                         });
                     }
                 }
@@ -5203,10 +5226,11 @@ wrap_load_handler! {
             let tab = browser.as_deref().and_then(tab_of);
             update_tab(browser, |e| e.url = failed);
             if let Some(tab) = tab {
+                let private = is_private_tab(tab);
                 emit(EventKind::NavigationFailed, || Event::NavigationFailed {
                     tab,
                     error: code as i32,
-                    location: Location::of(&url, ""),
+                    location: Location::of_tab(&url, "", private),
                 });
             }
             let page = data_url(&error_page::render(&url, &text, code as i32, LIGHT_THEME.load(Ordering::Relaxed)));

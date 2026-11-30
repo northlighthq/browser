@@ -494,6 +494,12 @@ needs events so far.
   tests create until plugins exist.
 - `find.started` is emitted once per search, not per typed letter, so the event does
   not reveal typing.
+- Tabs of private sessions report their events like other tabs, so receivers can keep
+  their tab lists consistent, but their events never carry a location, whatever the
+  receiver's grants (`Location::of_tab`). Containers are not in the catalog: creating,
+  renaming, recolouring or binding one emits nothing, and deleting one reports only
+  the closing of its tabs. Layout, custom search engine and remote suggestion changes
+  report `settings.changed` with their own `setting` value.
 - Coalescing removes the queued event with the same key and queues the newest at the
   end, so the queue stays in the order things happened.
 - A receiver whose grants shrink loses its queued events (they were redacted for the

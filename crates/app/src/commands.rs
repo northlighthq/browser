@@ -325,6 +325,22 @@ pub fn announced(command: &Command) -> Announced {
     use EventKind as K;
     match command {
         Command::Subscribe => Silent("opens the UI page's own channel; changes nothing"),
+        // Tabs of private sessions report their events too, without a location
+        // (`events::Location::of_tab`).
+        Command::NewPrivateTab
+        | Command::NewTabInGroup { .. }
+        | Command::NewContainerTab { .. } => Emits(&[K::TabCreated, K::TabActivated]),
+        Command::NewPrivateGroup => Emits(&[K::TabCreated, K::TabActivated, K::GroupCreated]),
+        Command::NewContainer
+        | Command::RenameContainer { .. }
+        | Command::SetContainerColor { .. }
+        | Command::SetWorkspaceContainer { .. } => Silent(
+            "containers are not in the event catalog: which identities the user keeps apart is not passed on",
+        ),
+        Command::DeleteContainer { .. } => Emits(&[K::TabClosed]),
+        Command::DismissNotice => {
+            Silent("hides a message in the UI page; nothing in the browser changes")
+        }
         Command::NewTab | Command::OpenTab { .. } | Command::ReopenClosedTab => {
             Emits(&[K::TabCreated, K::TabActivated])
         }
@@ -367,12 +383,20 @@ pub fn announced(command: &Command) -> Announced {
         }
         Command::SetMuted { .. } => Emits(&[K::TabMuted]),
         Command::SetCompact { .. } => Emits(&[K::WindowCompactChanged]),
+        Command::SetTopBarHeight { .. } => Silent(
+            "the UI page sizing its top bar for the suggestions it lists, which follow typed text",
+        ),
         Command::Suggest { .. } => {
             Silent("address-bar input is typed text, which never produces events")
         }
         Command::SetTheme { .. } => Emits(&[K::WindowThemeChanged]),
         Command::SetFollowSystemTheme { .. }
         | Command::SetSearchEngine { .. }
+        | Command::SaveSearchEngine { .. }
+        | Command::RemoveSearchEngine { .. }
+        | Command::SetRemoteSuggestions { .. }
+        | Command::SetAddressBar { .. }
+        | Command::SetSidebarSide { .. }
         | Command::SetAdBlocking { .. }
         | Command::SetDownloadDir { .. }
         | Command::SetMemoryBudget { .. }
@@ -554,10 +578,46 @@ mod tests {
     /// One command of every variant. `announced` has no catch-all arm, so a new variant
     /// does not compile without a decision; this list makes the test see it too.
     fn one_of_each() -> Vec<Command> {
+        use crate::omnibox::SearchEngine;
         use crate::spaces::{Color, Icon};
         vec![
             Command::Subscribe,
             Command::NewTab,
+            Command::NewPrivateTab,
+            Command::NewPrivateGroup,
+            Command::NewTabInGroup { group: 1 },
+            Command::NewContainerTab { container: 1 },
+            Command::NewContainer,
+            Command::RenameContainer {
+                id: 1,
+                name: "a".into(),
+            },
+            Command::SetContainerColor {
+                id: 1,
+                color: Color::Red,
+            },
+            Command::DeleteContainer { id: 1 },
+            Command::SetWorkspaceContainer {
+                id: 1,
+                container: None,
+            },
+            Command::DismissNotice,
+            Command::SetAddressBar {
+                position: AddressBar::Top,
+            },
+            Command::SetSidebarSide {
+                side: SidebarSide::Right,
+            },
+            Command::SetTopBarHeight { height: 100 },
+            Command::SaveSearchEngine {
+                id: None,
+                name: "a".into(),
+                search_url: "https://a.test/?q=%s".into(),
+                suggest_url: None,
+                keyword: None,
+            },
+            Command::RemoveSearchEngine { id: 1 },
+            Command::SetRemoteSuggestions { enabled: true },
             Command::OpenTab {
                 url: "https://a.test/".into(),
             },
@@ -635,7 +695,7 @@ mod tests {
             Command::SetFollowSystemTheme { follow: true },
             Command::SetSettingsOpen { open: true },
             Command::SetSearchEngine {
-                engine: SearchEngine::Brave,
+                engine: EngineId::Builtin(SearchEngine::Brave),
             },
             Command::SetAdBlocking { enabled: true },
             Command::SetDownloadDir { path: None },

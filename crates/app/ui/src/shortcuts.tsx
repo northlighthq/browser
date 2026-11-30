@@ -16,6 +16,7 @@ import { ui } from "./store";
 /** What each action does, in the words the settings use. */
 export const ACTION_LABELS: Record<Action, string> = {
   new_tab: "New tab",
+  new_private_tab: "New private tab",
   close_tab: "Close tab",
   reopen_closed_tab: "Reopen closed tab",
   next_tab: "Next tab",
@@ -47,7 +48,7 @@ export const ACTION_LABELS: Record<Action, string> = {
 };
 
 const GROUPS: { title: string; actions: Action[] }[] = [
-  { title: "Tabs", actions: ["new_tab", "close_tab", "reopen_closed_tab", "next_tab", "previous_tab", "close_split"] },
+  { title: "Tabs", actions: ["new_tab", "new_private_tab", "close_tab", "reopen_closed_tab", "next_tab", "previous_tab", "close_split"] },
   { title: "Navigation", actions: ["back", "forward", "reload", "stop", "home", "focus_address_bar", "focus_find"] },
   { title: "Zoom", actions: ["zoom_in", "zoom_out", "zoom_reset"] },
   {
