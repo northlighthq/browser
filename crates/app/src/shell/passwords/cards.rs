@@ -431,6 +431,10 @@ pub(super) fn close_card_now() {
     }
 }
 
+/// Delay before an open vault or save card takes new snapshots of what it covers, after
+/// that changed, in ms.
+const CARD_REFRESH_MS: i64 = 400;
+
 /// What the cards cover changed (another tab, a navigation, a scroll, a new layout):
 /// the dropdown closes; a vault or save card stays and takes new snapshots.
 pub(in crate::shell) fn page_changed() {
@@ -443,7 +447,7 @@ pub(in crate::shell) fn page_changed() {
             .map(|c| c.token)
     });
     if let Some(token) = token {
-        schedule(RefreshCardTask::new(token), 400);
+        schedule(RefreshCardTask::new(token), CARD_REFRESH_MS);
     }
 }
 
