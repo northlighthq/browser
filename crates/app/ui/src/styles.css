@@ -148,7 +148,7 @@ svg {
   background: rgba(255, 255, 255, 0.075);
 }
 
-.omnibox:focus-within {
+.omnibox:has(input:focus) {
   background: rgba(255, 255, 255, 0.09);
   box-shadow:
     inset 0 0 0 1px var(--focus),
@@ -753,7 +753,7 @@ body.dragging * {
   }
 }
 
-.omnibox:focus-within {
+.omnibox:has(input:focus) {
   animation: focus-pop 220ms var(--spring);
 }
 
@@ -825,19 +825,34 @@ body.dragging * {
 
 /* Blocking in the active tab: requests blocked, and the per-site exception */
 
+/* The control reaches from the icon to the bar's end (the bar's padding included), so a
+   press just past the icon still opens the card; only its face highlights. */
 .shield {
-  flex: none;
   display: flex;
+  flex: none;
+  align-self: stretch;
   align-items: center;
-  gap: 3px;
-  padding: 2px 4px;
-  border-radius: 5px;
+  margin-right: -10px;
+  padding-right: 10px;
   color: var(--text-4);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
 }
 
-.shield:hover {
+.shield .icon-face {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px;
+  border-radius: 5px;
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    transform 180ms var(--spring);
+}
+
+.shield:hover .icon-face {
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-2);
 }
@@ -847,7 +862,7 @@ body.dragging * {
   opacity: 0.5;
 }
 
-.shield.allowed::after {
+.shield.allowed .icon-face::after {
   content: "";
   width: 12px;
   height: 1.5px;
@@ -860,7 +875,7 @@ body.dragging * {
   animation: badge-in 220ms var(--spring);
 }
 
-body.light .shield:hover {
+body.light .shield:hover .icon-face {
   background: rgba(0, 0, 0, 0.06);
 }
 
@@ -1274,11 +1289,11 @@ body.light {
 }
 
 body.light .omnibox:hover,
-body.light .omnibox:focus-within {
+body.light .omnibox:has(input:focus) {
   background: rgba(0, 0, 0, 0.07);
 }
 
-body.light .omnibox:focus-within {
+body.light .omnibox:has(input:focus) {
   box-shadow:
     inset 0 0 0 1px var(--focus),
     0 0 0 3px rgba(0, 0, 0, 0.04);
@@ -3340,18 +3355,27 @@ body.compact .new-tab-row .new-container {
   color: var(--text-4);
 }
 
-/* Address-bar icons that open the site cards (sitecard.tsx). */
+/* Address-bar icons that open the site cards (sitecard.tsx). The lock's control reaches
+   from the bar's start (over its padding) to the field's text (over the gap), so it is
+   easy to hit and never overlaps the field; only its face highlights. */
 
 .site-button {
   display: flex;
   flex: none;
+  align-self: stretch;
+  align-items: center;
+  margin: 0 -8px 0 -10px;
+  padding: 0 3px 0 5px;
+  color: var(--text-3);
+}
+
+.site-button .icon-face {
+  display: flex;
   align-items: center;
   justify-content: center;
   width: 22px;
   height: 22px;
-  margin: 0 -5px 0 -5px;
   border-radius: 6px;
-  color: var(--text-3);
   transition:
     background-color var(--fast) ease,
     color var(--fast) ease,
@@ -3362,37 +3386,43 @@ body.compact .new-tab-row .new-container {
   color: var(--bad);
 }
 
-.site-button:hover,
-.site-button.open,
-.shield.open {
+.site-button:hover .icon-face,
+.site-button.open .icon-face,
+.shield.open .icon-face {
   background: rgba(255, 255, 255, 0.08);
   color: var(--text);
 }
 
-.site-button:active,
-.shield:active {
+.site-button:active .icon-face,
+.shield:active .icon-face {
   transform: scale(0.9);
   transition-duration: 80ms;
 }
 
-body.light .site-button:hover,
-body.light .site-button.open,
-body.light .shield.open {
+body.light .site-button:hover .icon-face,
+body.light .site-button.open .icon-face,
+body.light .shield.open .icon-face {
   background: rgba(0, 0, 0, 0.06);
 }
 
 /* Site cards: drawn on the surface like the menus, placed below their icon by the
-   browser, and springing open from it. Lists scroll inside the card, which is never
-   taller than the room below the icon. */
+   browser, and springing open from it. A verdict at the top in the card's accent (green
+   when all is well, amber for partial, red for danger), a row of figures that count up,
+   and sections that fold. Lists scroll inside the card, which is never taller than the
+   room below the address field. */
 
 :root {
   --bad: #ff7b72;
   --good: #6cc597;
+  --warn: #e6b450;
+  --bar: #6f9bf0;
 }
 
 body.light {
   --bad: #c9362c;
   --good: #2f8a5b;
+  --warn: #a8700a;
+  --bar: #3f73d9;
 }
 
 .card-layer {
@@ -3403,13 +3433,16 @@ body.light {
 }
 
 .site-card {
+  --accent: var(--text-3);
+  --accent-soft: rgba(127, 127, 127, 0.12);
   position: fixed;
   top: var(--menu-y, 0);
   left: var(--menu-x, 0);
   display: flex;
   flex-direction: column;
-  width: 320px;
-  border-radius: 12px;
+  width: 356px;
+  overflow: hidden;
+  border-radius: 16px;
   background: var(--surface);
   /* The same shadow as the menus: the surface's snapshot edge is sized for it. */
   box-shadow:
@@ -3421,7 +3454,22 @@ body.light {
   pointer-events: auto;
   user-select: text;
   transform-origin: var(--origin, top left);
-  animation: card-in 260ms var(--spring);
+  animation: card-in 280ms var(--spring);
+}
+
+.site-card.accent-good {
+  --accent: var(--good);
+  --accent-soft: color-mix(in srgb, var(--good) 15%, transparent);
+}
+
+.site-card.accent-warn {
+  --accent: var(--warn);
+  --accent-soft: color-mix(in srgb, var(--warn) 16%, transparent);
+}
+
+.site-card.accent-bad {
+  --accent: var(--bad);
+  --accent-soft: color-mix(in srgb, var(--bad) 15%, transparent);
 }
 
 body.light .site-card {
@@ -3437,7 +3485,8 @@ body.light .site-card {
 }
 
 .site-card:not(.placed),
-body.surface:not(.shown) .site-card {
+body.surface:not(.shown) .site-card,
+body.surface:not(.shown) .site-card * {
   animation: none;
 }
 
@@ -3456,10 +3505,11 @@ body.surface:not(.shown) .site-card {
 .site-card-scroll {
   display: flex;
   flex-direction: column;
-  padding: 14px 14px 12px;
+  padding: 16px 16px 14px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-radius: inherit;
+  /* The accent washes in from the top, behind the verdict. */
+  background: linear-gradient(180deg, var(--accent-soft) 0, transparent 132px);
 }
 
 .site-card-scroll::-webkit-scrollbar {
@@ -3476,51 +3526,87 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   background: rgba(0, 0, 0, 0.16) padding-box;
 }
 
-.card-head {
+/* The verdict. */
+
+.card-hero {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
-/* The state is told by the icon's colour alone: no tinted square behind it. */
-.card-badge {
+.card-hero-icon {
   display: flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  color: var(--text-2);
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+  animation: hero-icon-in 460ms var(--spring) 60ms backwards;
 }
 
-.card-badge.off {
-  color: var(--text-3);
+.card-hero-icon svg {
+  width: 21px;
+  height: 21px;
 }
 
-.card-badge.warn {
-  color: var(--bad);
+@keyframes hero-icon-in {
+  from {
+    transform: scale(0.6) rotate(-8deg);
+  }
 }
 
-.card-title {
+.card-hero-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
 
-.card-title h2 {
+.card-hero-text h2 {
   margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 18px;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 19px;
+  letter-spacing: -0.01em;
 }
 
 .card-site {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   margin: 0;
-  overflow: hidden;
   color: var(--text-3);
   font-size: 11.5px;
+}
+
+.card-site-host {
+  overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.card-session {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--fill-hover);
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 550;
+}
+
+.card-session svg {
+  width: 11px;
+  height: 11px;
 }
 
 .card-summary {
@@ -3529,178 +3615,534 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   line-height: 1.45;
 }
 
-.card-summary.warn {
+.site-card.accent-bad .card-summary {
   color: var(--bad);
 }
 
-.card-toggle {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+/* The figures. */
+
+.card-stats {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
   margin-top: 14px;
-  padding: 10px 12px;
-  border-radius: 10px;
+  padding: 10px 0;
+  border-radius: 12px;
   background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
 }
 
-.card-toggle-text {
+.card-stat {
   display: flex;
-  flex: 1;
   flex-direction: column;
-  gap: 3px;
+  align-items: center;
+  gap: 2px;
   min-width: 0;
-  line-height: 1.35;
+  padding: 0 6px;
 }
 
-/* Each section is a soft block of its own instead of a run of lines between rules. */
-.card-section {
+.card-stat + .card-stat {
+  border-left: 1px solid var(--hairline);
+}
+
+.card-stat-value {
+  overflow: hidden;
+  max-width: 100%;
+  font-size: 16px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.card-stat.warn .card-stat-value {
+  color: var(--warn);
+}
+
+.card-stat.bad .card-stat-value {
+  color: var(--bad);
+}
+
+.card-stat-label {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--text-3);
+  font-size: 10.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A number counting up keeps the width of its final value. */
+.count {
+  display: inline-grid;
+  justify-items: end;
+}
+
+.count > * {
+  grid-area: 1 / 1;
+}
+
+.count-final {
+  visibility: hidden;
+}
+
+.card-stat .count {
+  justify-items: center;
+}
+
+.card-problems {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: 12px;
   padding: 10px 12px;
   border-radius: 10px;
-  background: var(--fill);
+  background: color-mix(in srgb, var(--bad) 9%, transparent);
 }
 
-.card-fold > summary {
+/* Folding sections. */
+
+.card-section {
+  margin-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.card-fold {
   display: flex;
   align-items: center;
-  cursor: default;
-  list-style: none;
-}
-
-.card-fold > summary::-webkit-details-marker {
-  display: none;
-}
-
-.card-fold > summary::after {
-  margin-left: auto;
-  color: var(--text-4);
-  content: "›";
-  transition: transform 160ms ease;
-}
-
-.card-fold[open] > summary::after {
-  transform: rotate(90deg);
-}
-
-.card-fold > summary h3 {
-  margin: 0;
-}
-
-.card-fold[open] > summary {
-  margin-bottom: 4px;
-}
-
-.card-section h3 {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 0 0 2px;
+  gap: 8px;
+  width: calc(100% + 12px);
+  height: 38px;
+  margin: 0 -6px;
+  padding: 0 6px;
+  border-radius: 8px;
   color: var(--text-2);
+  text-align: left;
+}
+
+.card-fold:hover {
+  color: var(--text);
+}
+
+.card-fold-title {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
   font-size: 12px;
   font-weight: 600;
 }
 
-.card-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 20px;
-  line-height: 1.4;
-}
-
-.card-row.top {
-  align-items: flex-start;
-}
-
-.card-row.sub .card-label {
-  padding-left: 10px;
-}
-
-.card-label {
-  flex: none;
-  width: 84px;
+.card-plugin {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--fill-hover);
   color: var(--text-3);
+  font-size: 10px;
+  font-weight: 500;
 }
 
-.card-label.permission {
+.card-fold-summary {
   flex: 1;
-  width: auto;
-  color: var(--text-2);
-}
-
-.card-value {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
+  overflow: hidden;
   min-width: 0;
-  color: var(--text);
-  overflow-wrap: anywhere;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-.card-row:not(.top) .card-value {
-  flex-direction: row;
-  align-items: center;
+.card-chevron {
+  display: flex;
+  flex: none;
+  color: var(--text-3);
+  transition: transform 220ms var(--spring);
+}
+
+.card-section.open .card-chevron {
+  transform: rotate(90deg);
+}
+
+.card-fold-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 4px;
+  animation: fold-in 240ms var(--spring);
+}
+
+@keyframes fold-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+/* The component model (components.rs): stacks, text, badges, meters, lists, switches. */
+
+.cm-stack {
+  display: flex;
+  min-width: 0;
+}
+
+.cm-stack.column {
+  flex-direction: column;
+}
+
+.cm-stack.row {
+  flex-wrap: wrap;
+}
+
+.cm-stack.gap-small {
   gap: 6px;
 }
 
-.card-label.permission + .card-value {
-  flex: none;
-  color: var(--text-3);
+.cm-stack.gap-medium {
+  gap: 10px;
 }
 
-.card-list {
+.cm-stack.gap-large {
+  gap: 14px;
+}
+
+.cm-divider {
+  width: 100%;
+  height: 1px;
+  margin: 2px 0;
+  border: 0;
+  background: var(--hairline);
+}
+
+.cm-text {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.cm-text.size-small {
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+
+.tone-positive {
+  --tone: var(--good);
+}
+
+.tone-warning {
+  --tone: var(--warn);
+}
+
+.tone-danger {
+  --tone: var(--bad);
+}
+
+.tone-accent {
+  --tone: var(--bar);
+}
+
+.cm-text.tone-positive,
+.cm-text.tone-warning,
+.cm-text.tone-danger {
+  color: var(--tone);
+}
+
+.cm-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 11px;
+  background: var(--fill-hover);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-list {
   display: flex;
   flex-direction: column;
+  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.card-list.hosts {
-  gap: 2px;
-}
-
-.card-row.host {
-  min-height: 24px;
-}
-
-.card-key {
+.cm-meter {
+  --tone: var(--bar);
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  gap: 5px;
   min-width: 0;
+}
+
+.cm-meter-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.cm-meter-label {
+  flex: 1;
+  overflow: hidden;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cm-meter-value {
+  flex: none;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-meter-track {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--fill-hover);
+}
+
+.cm-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--tone);
+  transform: scaleX(var(--fill, 0));
+  transform-origin: left;
+  animation: meter-in 620ms var(--spring) calc(80ms + var(--i, 0) * 35ms) backwards;
+}
+
+@keyframes meter-in {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.cm-meter-tags,
+.cookie-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.cm-tag {
+  padding: 1px 6px;
+  border-radius: 5px;
+  /* Not --fill-active, which is the card's own white in the light theme. */
+  background: rgba(127, 127, 127, 0.14);
+  color: var(--text-3);
+  font-size: 10.5px;
+}
+
+.cm-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--fill);
+}
+
+.cm-toggle.disabled {
+  opacity: 0.55;
+}
+
+.cm-toggle-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.cm-toggle-note {
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.cm-button {
+  align-self: flex-start;
+  height: 28px;
+  padding: 0 12px;
+}
+
+/* Lock card details. */
+
+.card-facts {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  gap: 7px 10px;
+  margin: 0;
+  line-height: 1.4;
+}
+
+.card-facts dt {
+  color: var(--text-3);
+}
+
+.card-facts dd {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.card-facts.permissions {
+  grid-template-columns: 1fr auto;
+}
+
+.card-facts.permissions dt {
+  color: var(--text-2);
+}
+
+.card-facts.permissions dd {
+  color: var(--text-3);
+}
+
+.card-chain {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The line linking the chain's certificates. */
+.card-chain::before {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 4px;
+  width: 1px;
+  background: var(--hairline);
+  content: "";
+}
+
+.card-chain-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.card-chain-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.card-chain-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.card-chain-name,
+.card-chain-text .card-quiet {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.card-tag {
+.card-icon-button {
+  display: flex;
   flex: none;
-  padding: 1px 6px;
-  border-radius: 5px;
-  /* Not --fill-active, which is the card's own white in the light theme. */
-  background: rgba(127, 127, 127, 0.16);
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
   color: var(--text-3);
-  font-size: 10.5px;
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    transform 180ms var(--spring);
 }
 
-.card-tag.warn {
-  background: rgba(255, 123, 114, 0.15);
-  color: var(--bad);
+.card-icon-button:hover {
+  background: var(--fill-hover);
+  color: var(--text);
 }
 
-.card-count {
-  flex: none;
-  min-width: 24px;
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
+.card-icon-button:active {
+  transform: scale(0.9);
+  transition-duration: 80ms;
 }
 
-.card-section h3 .card-count {
+.card-cookies {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cookie {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 -6px;
+  padding: 6px;
+  border-radius: 8px;
+}
+
+.cookie:hover {
+  background: var(--fill);
+}
+
+.cookie .card-icon-button {
+  opacity: 0.6;
+}
+
+.cookie:hover .card-icon-button {
+  opacity: 1;
+}
+
+.cookie-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cookie-name {
+  overflow: hidden;
+  color: var(--text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cookie-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
   color: var(--text-3);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.storage-part {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .card-quiet {
@@ -3728,7 +4170,11 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   color: var(--bad);
 }
 
-.card-value.card-good {
+.card-good {
+  color: var(--good);
+}
+
+dd.card-good {
   color: var(--good);
 }
 
@@ -3741,12 +4187,6 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   display: block;
   color: var(--text-2);
   line-height: 1.5;
-}
-
-.card-names {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
 }
 
 .card-link {
@@ -3763,35 +4203,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   color: var(--text);
 }
 
-.card-list.cookies {
-  gap: 8px;
-}
-
-.cookie {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.cookie-name {
-  overflow: hidden;
-  color: var(--text);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.cookie-meta {
-  color: var(--text-3);
-  font-size: 11px;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
 .card-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
   margin: 12px 0 0;
   padding: 8px 10px;
   border-radius: 9px;
@@ -3799,11 +4211,6 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   color: var(--text-2);
   font-size: 11.5px;
   line-height: 1.4;
-}
-
-.card-note svg {
-  flex: none;
-  margin-top: 1px;
 }
 
 .card-foot {
@@ -3820,6 +4227,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
 .card-done {
   flex: 1;
   color: var(--good);
+  font-size: 11.5px;
 }
 
 .card-confirm {
@@ -4059,4 +4467,649 @@ body.dock-splitter-doc.dragging .dock-grip {
 
 body.compact .tab .ribbon {
   display: none;
+}
+
+/* Password cards: vault prompts and the save card, drawn on the surface like the site
+   cards and placed by the browser at the top of the page area; the login dropdown,
+   placed below its field. They spring open from their top edge. */
+
+.password-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 31;
+  pointer-events: none;
+}
+
+.password-card {
+  position: fixed;
+  top: var(--menu-y, 0);
+  left: var(--menu-x, 0);
+  display: flex;
+  flex-direction: column;
+  width: 336px;
+  padding: 16px 16px 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  /* The menus' shadow: the surface's snapshot edge is sized for it. */
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 14px 36px rgba(0, 0, 0, 0.42);
+  color: var(--text);
+  outline: none;
+  pointer-events: auto;
+  transform-origin: top center;
+  animation: password-card-in 280ms var(--spring);
+}
+
+body.light .password-card {
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 14px 36px rgba(0, 0, 0, 0.16);
+}
+
+.password-card:not(.placed) {
+  visibility: hidden;
+}
+
+.password-card:not(.placed),
+body.surface:not(.shown) .password-card {
+  animation: none;
+}
+
+.password-card.closing {
+  pointer-events: none;
+  animation: menu-out 140ms ease forwards;
+}
+
+@keyframes password-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.96);
+  }
+}
+
+.password-card .card-foot {
+  justify-content: space-between;
+}
+
+.password-card .card-foot .card-actions {
+  margin-left: auto;
+}
+
+.vault-badge {
+  background: var(--fill-active);
+  color: var(--text-2);
+}
+
+body.light .vault-badge {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+/* Steps change in place: each enters with a short slide so the card never jumps. */
+.vault-methods,
+.vault-form,
+.vault-wait,
+.vault-code,
+.save-user {
+  animation: vault-step-in 220ms var(--spring);
+}
+
+@keyframes vault-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.vault-methods {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 12px -6px 0;
+}
+
+.vault-method {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 8px;
+  border-radius: 9px;
+  text-align: left;
+  transition:
+    background-color var(--fast) ease,
+    transform 180ms var(--spring);
+}
+
+.vault-method:hover,
+.vault-method:focus-visible {
+  outline: none;
+  background: var(--fill);
+}
+
+.vault-method:active {
+  transform: scale(0.98);
+  transition-duration: 80ms;
+}
+
+.vault-method-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--text-2);
+}
+
+.vault-method-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.vault-method-label {
+  font-weight: 550;
+}
+
+.vault-method-note {
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.vault-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  /* Forms carry a 1em bottom margin by default. */
+  margin: 14px 0 0;
+}
+
+.vault-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.vault-field span {
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 550;
+}
+
+.vault-field input {
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  outline: none;
+  background: var(--fill-active);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text);
+  font: inherit;
+  letter-spacing: 0.02em;
+  user-select: text;
+  transition: box-shadow 160ms ease;
+}
+
+.vault-field input.code {
+  font: 12px/1.2 ui-monospace, monospace;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.vault-field input::placeholder {
+  color: var(--text-4);
+  text-transform: none;
+}
+
+.vault-field input:focus {
+  box-shadow:
+    inset 0 0 0 1px var(--focus),
+    0 0 0 3px var(--fill);
+}
+
+.vault-hint {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+
+.vault-hint.warn,
+.vault-error {
+  color: var(--bad);
+}
+
+.vault-error {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  animation: row-in 200ms var(--spring);
+}
+
+.vault-form .vault-error {
+  margin: 0;
+}
+
+
+.vault-wait {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 0 6px;
+  color: var(--text-2);
+}
+
+.vault-wait p {
+  margin: 0;
+  font-weight: 550;
+}
+
+/* A key waiting for a touch: a soft ring breathing out from it. */
+.vault-pulse {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--text);
+}
+
+.vault-pulse::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--focus);
+  content: "";
+  animation: vault-pulse 1600ms cubic-bezier(0.25, 0.6, 0.3, 1) infinite;
+}
+
+.vault-pulse.idle::after {
+  animation-duration: 2400ms;
+  opacity: 0.6;
+}
+
+@keyframes vault-pulse {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.55);
+  }
+}
+
+.vault-spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--fill-active);
+  border-top-color: var(--text-2);
+  border-radius: 50%;
+  animation: vault-spin 800ms linear infinite;
+}
+
+@keyframes vault-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vault-pulse::after,
+  .vault-spinner {
+    animation-duration: 4s;
+  }
+}
+
+.vault-code {
+  margin-top: 14px;
+}
+
+.vault-code-text {
+  margin: 0;
+  padding: 12px 8px;
+  border-radius: 9px;
+  background: var(--fill);
+  /* 34 characters on one line in the card's width. */
+  font: 600 12.5px/1.5 ui-monospace, monospace;
+  letter-spacing: 0.01em;
+  text-align: center;
+  white-space: nowrap;
+  user-select: all;
+}
+
+.card-note.warn {
+  background: rgba(255, 123, 114, 0.1);
+  color: var(--text-2);
+}
+
+body.light .card-note.warn {
+  background: rgba(201, 54, 44, 0.07);
+}
+
+.save-user {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 0 0;
+  padding: 9px 10px;
+  border-radius: 9px;
+  background: var(--fill);
+}
+
+.save-user-label {
+  flex: none;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+
+.save-user-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.button.subtle {
+  padding: 0 4px;
+  background: none;
+  color: var(--text-3);
+}
+
+.button.subtle:hover {
+  background: none;
+  color: var(--text);
+}
+
+/* The login dropdown: a short list under the field it fills. */
+.password-card.dropdown {
+  width: var(--field-width, 240px);
+  max-width: 420px;
+  padding: 5px;
+  border-radius: 11px;
+  transform-origin: top left;
+  animation: menu-in 180ms var(--spring);
+}
+
+.login-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.login-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  text-align: left;
+  transition: background-color var(--fast) ease;
+}
+
+.login-row:hover,
+.login-row.highlighted {
+  background: var(--fill);
+}
+
+.login-row-icon {
+  display: flex;
+  flex: none;
+  color: var(--text-3);
+}
+
+.login-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.login-row-label {
+  overflow: hidden;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.login-row-note {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* "Passwords & keys" in the settings. */
+.keyring-setting {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.keyring-state {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--fill);
+  color: var(--text-3);
+  transition:
+    background-color 200ms ease,
+    color 200ms ease;
+}
+
+.keyring-state.open {
+  background: rgba(108, 197, 151, 0.16);
+  color: var(--good);
+}
+
+.keyring-setting .setting-row .setting-text {
+  flex: 1;
+}
+
+.method-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0 0 0 34px;
+  list-style: none;
+}
+
+.method-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 32px;
+  animation: row-in 200ms var(--spring);
+}
+
+.method-icon {
+  display: flex;
+  color: var(--text-3);
+}
+
+.method-label {
+  flex: 1;
+  color: var(--text-2);
+}
+
+.keyring-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 34px;
+}
+
+.keyring-actions .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.keyring-message {
+  color: var(--text-2);
+}
+
+.login-search {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  outline: none;
+  background: var(--fill-active);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text);
+  font: inherit;
+  user-select: text;
+}
+
+.login-search:focus {
+  box-shadow:
+    inset 0 0 0 1px var(--focus),
+    0 0 0 3px var(--fill);
+}
+
+.login-items {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.login-item {
+  border-radius: 8px;
+  transition: background-color var(--fast) ease;
+}
+
+.login-item:hover {
+  background: var(--fill-hover);
+}
+
+.login-item-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 42px;
+  padding: 4px 6px 4px 10px;
+}
+
+.login-item-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.login-site {
+  overflow: hidden;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.login-user {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.login-revealed {
+  max-width: 40%;
+  padding: 3px 7px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--fill);
+  font: 12px/1.3 ui-monospace, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: all;
+  animation: row-in 200ms var(--spring);
+}
+
+.login-item .icon.danger {
+  color: var(--bad);
+}
+
+.login-editor {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 12px;
+  margin: 0 6px 8px 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--fill-hover);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  animation: form-in 240ms var(--spring);
+  transform-origin: top center;
+}
+
+.login-editor label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.login-editor label:nth-child(3) {
+  grid-column: 1 / -1;
+}
+
+.login-editor span {
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 550;
+}
+
+.login-editor input,
+.login-editor textarea {
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  outline: none;
+  background: var(--fill-active);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text);
+  font: inherit;
+  resize: none;
+  user-select: text;
+}
+
+.login-editor .card-actions {
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+}
+
+.vault-switch {
+  align-self: flex-start;
+  margin-top: -2px;
+  padding: 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+  transition: color var(--fast) ease;
+}
+
+.vault-switch:hover {
+  color: var(--text);
 }

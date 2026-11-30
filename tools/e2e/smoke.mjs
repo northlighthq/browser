@@ -30,6 +30,12 @@ const devtoolsPort = 9300 + Math.floor(Math.random() * 500);
 const privateToken = `private${Math.random().toString(16).slice(2, 12)}`;
 // The value of the cookie the lock card must never show.
 const secretCookieValue = `cardvalue${Math.random().toString(16).slice(2, 12)}`;
+// A saved login's password and the Passwords keyring's own password: unique, so a search
+// of the profile for them finds nothing else.
+const loginPassword = `Login-${Math.random().toString(16).slice(2, 14)}-pw!`;
+const vaultPassword = `Vault-${Math.random().toString(16).slice(2, 14)}-key`;
+// The saved login's user name, unique like the passwords.
+const loginUser = `alice.${Math.random().toString(16).slice(2, 12)}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Longest a DevTools call or event wait may take, in ms. */
 const CALL_TIMEOUT_MS = 15000;
@@ -139,6 +145,39 @@ const server = createServer((req, res) => {
         document.title = "stored " + token;
       })().catch((e) => { document.title = "store failed: " + e; });
     </script>`);
+    return;
+  }
+  // Login forms: a sign-in form posting to /welcome, a sign-up form, and a page on this
+  // origin framing the sign-in form from another origin (localhost).
+  if (path === "/login.html") {
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    res.end(`<!doctype html><title>Login</title><form method="post" action="/welcome">
+      <input id="user" name="user" autocomplete="username">
+      <input id="pass" name="pass" type="password" autocomplete="current-password">
+      <button id="go">Sign in</button></form>`);
+    return;
+  }
+  if (path === "/signup.html") {
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    res.end(`<!doctype html><title>Sign up</title><form method="post" action="/welcome">
+      <input id="user" name="user" autocomplete="username">
+      <input id="new1" type="password" autocomplete="new-password">
+      <input id="new2" type="password" autocomplete="new-password">
+      <button id="go">Create account</button></form>`);
+    return;
+  }
+  if (path === "/frame-login.html") {
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    res.end(`<!doctype html><title>Framed login</title>
+      <iframe id="frame" style="width:600px;height:200px" src="http://localhost:${server.address().port}/login.html"></iframe>`);
+    return;
+  }
+  if (path === "/welcome") {
+    req.resume();
+    req.on("end", () => {
+      res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+      res.end("<!doctype html><title>Welcome</title><p>Signed in");
+    });
     return;
   }
   if (req.url === "/csp.html") {
@@ -390,6 +429,9 @@ const results = [];
 // A check that does not finish within `timeout` fails with a message and the run goes
 // on; what it left running may disturb later checks, which the message says.
 async function check(name, fn, timeout = CHECK_TIMEOUT_MS) {
+  // BROWSER_E2E_ONLY=<regular expression> runs only the checks whose name matches it
+  // (for working on a group of checks; the full run is what counts).
+  if (process.env.BROWSER_E2E_ONLY && !new RegExp(process.env.BROWSER_E2E_ONLY).test(name)) return;
   let timer;
   const limit = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(`did not finish within ${timeout} ms (later checks may be affected)`)), timeout);
@@ -946,6 +988,9 @@ try {
   };
   /** Clicks the button labelled `label` in the card on the surface, with mouse input. */
   const clickCardButton = async (label) => {
+    // The card settles first: a section folding resizes it and the surface follows.
+    await atRest(surf);
+    await sleep(250);
     const at = await surf.eval(`(() => { const b = [...document.querySelectorAll(".site-card button")]
       .find((b) => b.textContent.trim() === ${JSON.stringify(label)});
       if (!b) return null; b.scrollIntoView({ block: "nearest" });
@@ -968,9 +1013,15 @@ try {
     const drawn = await waitFor("shield card drawn", drawnCard);
     if (!insideWindow(drawn)) throw new Error(`the card is cut off: ${JSON.stringify(drawn)}`);
     if (await ui.eval("document.activeElement?.matches('.omnibox input') ?? false")) throw new Error("the address field took the focus");
-    const hosts = await surf.eval(`[...document.querySelectorAll(".site-card .card-row.host")].map((r) => r.innerText.replace(/\\s+/g, " ").trim())`);
-    if (!hosts.some((h) => h.startsWith("127.0.0.1"))) throw new Error(`blocked hosts: ${JSON.stringify(hosts)}`);
-    if (!hosts.some((h) => h.startsWith("localhost third-party"))) throw new Error(`no third-party host: ${JSON.stringify(hosts)}`);
+    // The hosts are drawn from the browser's own section through the component model.
+    const hosts = JSON.parse(await surf.eval(`JSON.stringify([...document.querySelectorAll(
+      ".site-card [data-section='browser.hosts'] .cm-meter")].map((m) => ({
+        host: m.querySelector(".cm-meter-label").textContent,
+        tags: [...m.querySelectorAll(".cm-tag")].map((t) => t.textContent) })))`));
+    if (!hosts.some((h) => h.host === "127.0.0.1")) throw new Error(`blocked hosts: ${JSON.stringify(hosts)}`);
+    if (!hosts.some((h) => h.host === "localhost" && h.tags.includes("third-party"))) {
+      throw new Error(`no third-party host: ${JSON.stringify(hosts)}`);
+    }
     // Hosts only: no path or query of a blocked request reaches the card.
     if (/e2e-ad-ping|third=1/.test(drawn.text)) throw new Error("a blocked URL is shown");
     // The keyboard is in the card: Escape closes it.
@@ -1055,7 +1106,9 @@ try {
         return d && d.text.includes("privcookie") ? d : null;
       });
       if (drawn.text.includes("keepme")) throw new Error("the private card lists the default jar's cookie");
-      if (!drawn.text.includes("Private tab")) throw new Error("the card does not say the tab is private");
+      if (!(await surf.eval(`document.querySelector(".site-card .card-session")?.textContent.includes("Private")`))) {
+        throw new Error("the card does not say the tab is private");
+      }
       await clickCardButton("Clear site data…");
       await waitFor("confirmation", async () => (await drawnCard())?.text.includes("You may be signed out"));
       await clickCardButton("Clear");
@@ -1077,11 +1130,178 @@ try {
     if (!title.includes("keepme=1")) throw new Error(`the default jar lost its cookie: ${title}`);
   });
 
+  await check("the shield card's switch stops hiding elements on the site while requests stay blocked", async () => {
+    const url = `${origin}/cosmetic.html`;
+    const toggleHide = async () => {
+      await leftClick(ui, await centerOf(ui, ".omnibox .shield"));
+      await waitFor("shield card", drawnCard);
+      const at = await surf.eval(`(() => { const s = document.querySelector(".site-card [data-key='hide'] input");
+        if (!s) return null; s.scrollIntoView({ block: "nearest" }); const r = s.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      await leftClick(surf, at);
+      // The page reloads with the new rule, which closes the card.
+      await waitFor("card closed by the reload", async () => (await uiState()).card === null);
+    };
+    await command({ cmd: "navigate", input: url });
+    await expectVisibility(url, hiddenAt127);
+    await toggleHide();
+    await expectVisibility(url, { generic: true, attribute: true, site: true, content: true });
+    if ((await uiState()).shield.allowed) throw new Error("turning hiding off allowed the site's requests");
+    if ((await adState()) !== "blocked") throw new Error("requests are no longer blocked on the site");
+    // Loaded first: a navigation still starting would close the card it opens.
+    await command({ cmd: "navigate", input: url });
+    await expectVisibility(url, { generic: true, attribute: true, site: true, content: true });
+    await toggleHide();
+    await expectVisibility(url, hiddenAt127);
+  });
+
+  await check("each site card opens from its own icon, in the sidebar and the top bar", async () => {
+    await command({ cmd: "navigate", input: `${origin}/ads.html` });
+    await waitFor("ads loaded and blocked", async () => {
+      const st = await uiState();
+      return st.url === `${origin}/ads.html` && !st.loading && st.shield.blocked >= 1;
+    }, 15000);
+    await ui.eval(`window.__presses = []; for (const t of ["pointerdown", "click"]) document.addEventListener(t, (e) =>
+      window.__presses.push(t + ":" + (e.target.closest?.("button")?.className ?? e.target.tagName)), true); 1`);
+    const icons = { lock: ".omnibox .site-button .icon-face", shield: ".omnibox .shield .icon-face" };
+    const controls = { lock: ".omnibox .site-button", shield: ".omnibox .shield" };
+    for (const where of ["sidebar", "top"]) {
+      await command({ cmd: "set_address_bar", position: where });
+      let session = ui;
+      try {
+        if (where === "top") {
+          const t = await waitFor("top bar", async () => (await targets()).find((t) => t.title === "Browser top bar"));
+          session = new Session(t.webSocketDebuggerUrl);
+        }
+        await waitFor(`icons in the ${where}`, () => session.eval(`!!document.querySelector(${JSON.stringify(icons.shield)})
+          && !!document.querySelector(${JSON.stringify(icons.lock)})`));
+        let viewOrigin = null;
+        // Both directions, and straight from one card to the other without closing it.
+        for (const kind of ["lock", "shield", "lock", "shield"]) {
+          // Measured at rest: the top bar slides in when it appears.
+          await atRest(session);
+          const face = await session.eval(`(() => { const r = document.querySelector(${JSON.stringify(icons[kind])}).getBoundingClientRect();
+            return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
+          await leftClick(session, await centerOf(session, controls[kind]));
+          const seen = new Set();
+          const drawn = await waitFor(`${kind} card from the ${where}`, async () => {
+            seen.add(JSON.stringify((await uiState()).card));
+            const ref = (await uiState()).card;
+            const d = ref?.card === kind ? await drawnCard() : null;
+            const data = d && JSON.parse(await ui.eval("JSON.stringify(globalThis.siteCard ?? null)"));
+            return data?.card === kind ? { ...d, anchor: data.anchor } : null;
+          }).catch(async (e) => {
+            const presses = await ui.eval("JSON.stringify(window.__presses?.slice(-6))");
+            throw new Error(`${e.message}; cards seen: ${[...seen].join(" ")}; presses ${presses}`);
+          });
+          // The browser's record of the icon is this icon: the view's origin it implies
+          // is the same for both icons of the bar.
+          const implied = { x: drawn.anchor[0] - Math.round(face.x), y: drawn.anchor[1] - Math.round(face.y) };
+          viewOrigin ??= implied;
+          if (Math.abs(implied.x - viewOrigin.x) > 1 || Math.abs(implied.y - viewOrigin.y) > 1) {
+            throw new Error(`the ${kind} card in the ${where} is anchored elsewhere: ${JSON.stringify({ implied, viewOrigin, anchor: drawn.anchor, face })}`);
+          }
+          // The card spans its icon and hangs from it.
+          const center = viewOrigin.x + face.x + face.w / 2;
+          const inside = center >= drawn.left + 12 && center <= drawn.right - 12;
+          const near = Math.min(center - drawn.left, drawn.right - center) <= 64;
+          if (!inside || !near) {
+            throw new Error(`the ${kind} card in the ${where} does not hang from its icon: ${JSON.stringify({ center, left: drawn.left, right: drawn.right })}`);
+          }
+        }
+        // A click on the open card's own icon closes it rather than opening it again.
+        await leftClick(session, await centerOf(session, controls.shield));
+        await cardClosed();
+        await sleep(300);
+        if ((await uiState()).card !== null) throw new Error("the shield's second click opened its card again");
+      } finally {
+        if (session !== ui) session.close();
+        if ((await uiState()).card) {
+          await press(surf, "Escape");
+          await cardClosed().catch(() => {});
+        }
+        await command({ cmd: "set_address_bar", position: "sidebar" });
+      }
+    }
+  });
+
+  await check("using a site card never plays the address bar's focus animation", async () => {
+    await command({ cmd: "navigate", input: `${cardOrigin}/set-cookie?popcheck=1` });
+    await waitFor("cookie set", async () => (await activeTitle()) === "set popcheck=1");
+    await ui.eval(`window.__pops = 0; document.addEventListener("animationstart", (e) => {
+      if (e.animationName === "focus-pop") window.__pops += 1; }, true); 1`);
+    await leftClick(ui, await centerOf(ui, ".omnibox .site-button"));
+    await waitFor("lock card", async () => (await drawnCard())?.text.includes("popcheck"));
+    // Fold and unfold a section, open the confirmation and cancel it.
+    const foldAt = await surf.eval(`(() => { const b = document.querySelector(".site-card [data-section='lock.cookies'] .card-fold");
+      const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await leftClick(surf, foldAt);
+    await leftClick(surf, foldAt);
+    await clickCardButton("Clear site data…");
+    await clickCardButton("Cancel");
+    await press(surf, "Escape");
+    await cardClosed();
+    await sleep(300);
+    const pops = await ui.eval("window.__pops");
+    const looks = await ui.eval(`document.querySelector(".omnibox").matches(":has(input:focus)")`);
+    if (pops !== 0 || looks) throw new Error(`the address bar animated ${pops} times (focused look: ${looks})`);
+  });
+
+  await check("a cookie can be deleted from the lock card, and a certificate copied as PEM", async () => {
+    await command({ cmd: "navigate", input: `${cardOrigin}/set-cookie?dropme=1` });
+    await waitFor("cookie set", async () => (await activeTitle()) === "set dropme=1");
+    await leftClick(ui, await centerOf(ui, ".omnibox .site-button"));
+    await waitFor("lock card with the cookie", async () => (await drawnCard())?.text.includes("dropme"));
+    const at = await surf.eval(`(() => { const b = [...document.querySelectorAll(".site-card .cookie")]
+      .find((c) => c.querySelector(".cookie-name").textContent === "dropme")?.querySelector("button");
+      if (!b) return null; b.scrollIntoView({ block: "nearest" }); const r = b.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await leftClick(surf, at);
+    await waitFor("cookie gone from the card", async () => {
+      const d = await drawnCard();
+      return d && !d.text.includes("dropme") && d.text.includes("Cookies");
+    });
+    await press(surf, "Escape");
+    await cardClosed();
+    await command({ cmd: "navigate", input: `${cardOrigin}/echo?dropped` });
+    const title = await waitFor("echo", async () => {
+      const t = await activeTitle();
+      return t?.startsWith("echo dropped") ? t : null;
+    });
+    if (title.includes("dropme")) throw new Error(`still sent: ${title}`);
+    // Copy as PEM, on the https fixture: the text put on the clipboard is the certificate.
+    if (!secure) throw new Error(certProblem);
+    await command({ cmd: "navigate", input: `${secure}/search?q=pem` });
+    await waitFor("secure page", async () => (await uiState()).url.startsWith(secure));
+    await ui.eval(`window.__copied = null; window.addEventListener("copy", (e) => {
+      window.__copied = e.clipboardData?.getData("text/plain") ?? null; }); 1`);
+    await leftClick(ui, await centerOf(ui, ".omnibox .site-button"));
+    await waitFor("certificate section", async () => (await drawnCard())?.text.includes("Certificate"));
+    const fold = await surf.eval(`(() => { const b = document.querySelector(".site-card [data-section='lock.certificate'] .card-fold");
+      const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    if (!(await surf.eval(`!!document.querySelector(".site-card [data-section='lock.certificate'].open")`))) await leftClick(surf, fold);
+    const copyAt = await surf.eval(`(() => { const b = document.querySelector(".site-card .card-chain button");
+      if (!b) return null; b.scrollIntoView({ block: "nearest" }); const r = b.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await leftClick(surf, copyAt);
+    const copied = await waitFor("copied", () => ui.eval("window.__copied"));
+    const der = Buffer.from(copied.replace(/-----[^-]+-----/g, "").replace(/\s+/g, ""), "base64");
+    if (new X509Certificate(der).fingerprint256 !== certFingerprint) throw new Error("the copied PEM is not the site's certificate");
+    await press(surf, "Escape");
+    await cardClosed();
+  });
+
   await check("the lock card shows an https page's certificate with its real fingerprint", async () => {
     if (!secure) throw new Error(certProblem);
     await command({ cmd: "navigate", input: `${secure}/search?q=card` });
     await waitFor("secure page", async () => (await uiState()).url.startsWith(secure));
     await leftClick(ui, await centerOf(ui, ".omnibox .site-button"));
+    await waitFor("certificate section", async () => (await drawnCard())?.text.includes("Certificate"));
+    if (!(await surf.eval(`!!document.querySelector(".site-card [data-section='lock.certificate'].open")`))) {
+      const fold = await surf.eval(`(() => { const b = document.querySelector(".site-card [data-section='lock.certificate'] .card-fold");
+        const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      await leftClick(surf, fold);
+    }
     const drawn = await waitFor("certificate", async () => {
       const d = await drawnCard();
       return d && d.text.includes("SHA-256") ? d : null;
@@ -2661,8 +2881,10 @@ try {
   await check("a protected container is not opened, and the UI says why", async () => {
     const before = (await uiState()).tabs.length;
     await command({ cmd: "new_container_tab", container: 7 });
+    // Its keyring is not in the profile (the fixture names a made-up id), so nothing can
+    // open it.
     const notice = await waitFor("notice", async () => (await uiState()).notice);
-    if (!notice.includes("Bank") || !notice.includes("passphrase")) throw new Error(`notice: ${notice}`);
+    if (!notice.includes("Bank") || !notice.includes("keyring")) throw new Error(`notice: ${notice}`);
     await waitFor("notice shown", () => ui.eval(`!!document.querySelector('.notice')`));
     if ((await uiState()).tabs.length !== before) throw new Error("a tab was opened");
     if (existsSync(join(profile, "containers", "7"))) throw new Error("the locked container got a directory");
@@ -2930,6 +3152,394 @@ try {
   if (!display && savedClipboard !== null) await copy(savedClipboard).catch(() => {});
   if (gestureSpace !== null) await command({ cmd: "delete_workspace", id: gestureSpace });
 
+  // Saved passwords: cards and the login dropdown are drawn on the surface; pages are
+  // driven with real input over DevTools.
+  const loginUrl = `${origin}/login.html`;
+  /** The password card or dropdown as drawn on the surface, once shown. */
+  const drawnPassword = () => surf.eval(`(() => {
+    const c = document.querySelector(".password-layer .password-card.placed:not(.closing)"), place = document.body.dataset.place;
+    if (!c || !place || !document.body.classList.contains("shown")) return null;
+    return { text: c.innerText, dropdown: c.classList.contains("dropdown") }; })()`);
+  const passwordCardGone = () => waitFor("password card closed", async () => {
+    const open = await surf.eval(`document.querySelector(".password-layer .password-card:not(.closing)")?.innerText ?? null`);
+    // The card's text says why it is still open.
+    if (open !== null) throw new Error(`still shows: ${JSON.stringify(open)}`);
+    return true;
+  });
+  /** Clicks the element of the password card matching `selector` whose text includes `label`. */
+  const clickInPasswordCard = async (selector, label) => {
+    await atRest(surf);
+    const at = await surf.eval(`(() => { const e = [...document.querySelectorAll(".password-card " + ${JSON.stringify(selector)})]
+      .find((e) => e.textContent.includes(${JSON.stringify(label)}));
+      if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    if (!at) throw new Error(`no "${label}" in the password card`);
+    await leftClick(surf, at);
+  };
+  /** Types `text` into the `index`th field of the password card, as keyboard input. */
+  const typeInPasswordCard = async (index, text) => {
+    // Once the card is on screen: before, the surface is inert and takes no focus.
+    await waitFor(`field ${index} of the password card`, async () => {
+      if (!(await drawnPassword())) return false;
+      return surf.eval(`(() => { const f = document.querySelectorAll(".password-card input")[${index}];
+        if (!f) return false; f.focus(); return document.activeElement === f; })()`);
+    });
+    await surf.send("Input.insertText", { text });
+  };
+  /** A DevTools session for the page target whose URL starts with `url`. */
+  const pageSession = async (url) => {
+    const target = await waitFor(`page ${url}`, async () => (await allTargets()).find((t) => t.url.startsWith(url) && (t.type === "page" || t.type === "iframe")));
+    return new Session(target.webSocketDebuggerUrl);
+  };
+  /** Clicks a field of a page and types into it, as a user does. */
+  const typeInPage = async (page, selector, text) => {
+    await leftClick(page, await centerOf(page, selector));
+    await page.send("Input.insertText", { text });
+  };
+  const openLogin = async (url = loginUrl, title = "Login") => {
+    await command({ cmd: "navigate", input: url });
+    await waitFor(title, async () => (await activeTitle()) === title);
+    return pageSession(url);
+  };
+  const passwordsKeyring = async () => (await uiState()).passwords.keyrings.find((k) => k.passwords);
+  /** Nothing is drawn for `ms`: no card, no dropdown. */
+  const staysQuiet = async (ms, what) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (await drawnPassword()) throw new Error(`${what}: ${JSON.stringify(await drawnPassword())}`);
+      await sleep(100);
+    }
+  };
+
+  await check("the browser process's memory is closed to other programs of the user", async () => {
+    if (windows) return;
+    try {
+      readFileSync(`/proc/${child.pid}/environ`);
+    } catch (e) {
+      if (e.code === "EACCES") return;
+      throw e;
+    }
+    throw new Error("another process of the user could read the browser process's /proc files");
+  });
+
+  await check("a submitted login offers to save, and the first save sets up the Passwords keyring", async () => {
+    const page = await openLogin();
+    try {
+      await typeInPage(page, "#user", loginUser);
+      await typeInPage(page, "#pass", loginPassword);
+      await leftClick(page, await centerOf(page, "#go"));
+      const card = await waitFor("save card", async () => {
+        const c = await drawnPassword();
+        return c?.text.includes("Save password?") ? c : null;
+      });
+      if (!card.text.includes(loginUser) || !card.text.includes("127.0.0.1")) throw new Error(`card: ${card.text}`);
+      if (card.text.includes(loginPassword)) throw new Error("the save card shows the password");
+      await clickInPasswordCard("button", "Save");
+      // No keyring yet: the card asks how it should unlock.
+      await waitFor("method choice", async () => (await drawnPassword())?.text.includes("Choose how to unlock"));
+      await clickInPasswordCard(".vault-method", "Password");
+      await waitFor("password fields", () => surf.eval(`document.querySelectorAll(".password-card input").length === 2`));
+      await typeInPasswordCard(0, vaultPassword);
+      await typeInPasswordCard(1, vaultPassword);
+      await clickInPasswordCard("button", "Continue");
+      await passwordCardGone();
+      await waitFor("keyring created and unlocked", async () => (await passwordsKeyring())?.unlocked);
+      if (JSON.stringify(await uiState()).includes(loginPassword)) throw new Error("the password reached the UI state");
+    } finally {
+      page.close();
+    }
+  });
+
+  await check("a saved login is offered on its site and fills both fields only when chosen", async () => {
+    const page = await openLogin();
+    try {
+      // Nothing is filled when the page loads.
+      await sleep(500);
+      const loaded = await page.eval(`[user.value, pass.value]`);
+      if (loaded.join("") !== "") throw new Error(`filled on load: ${loaded}`);
+      await leftClick(page, await centerOf(page, "#user"));
+      await waitFor("dropdown with the user name", async () => {
+        const c = await drawnPassword();
+        return c?.dropdown && c.text.includes("alice");
+      });
+      await sleep(600);
+      const shown = await page.eval(`[user.value, pass.value]`);
+      if (shown.join("") !== "") throw new Error(`filled without a choice: ${shown}`);
+      // A choice that arrives before the dropdown has been on screen for a moment (a
+      // click the page lured there) fills nothing: focus the field again and choose at
+      // once, as soon as the browser has sent the dropdown.
+      // Away from the field: the dropdown closes.
+      await leftClick(page, { x: 5, y: 5 });
+      await passwordCardGone();
+      const before = await ui.eval(`globalThis.passwordCard?.token ?? -1`);
+      await leftClick(page, await centerOf(page, "#pass"));
+      const early = await waitFor("dropdown sent", () => ui.eval(`(() => { const c = globalThis.passwordCard;
+        return c && c.body && c.body.card === "dropdown" && c.token !== ${before} ? c.token : null; })()`), 5000);
+      await command({ cmd: "password_card", token: early, action: { do: "fill", row: 0 } });
+      await sleep(500);
+      const rushed = await page.eval(`[user.value, pass.value]`);
+      if (rushed.join("") !== "") throw new Error(`filled by an immediate choice: ${rushed}`);
+      await waitFor("dropdown with the user name again", async () => {
+        const c = await drawnPassword();
+        return c?.dropdown && c.text.includes("alice");
+      });
+      await sleep(400);
+      // A real click once it has been on screen fills.
+      await clickInPasswordCard(".login-row", "alice");
+      await waitFor("both fields filled", async () => {
+        const [user, pass] = await page.eval(`[user.value, pass.value]`);
+        return user === loginUser && pass === loginPassword;
+      });
+      await passwordCardGone();
+    } finally {
+      page.close();
+    }
+  });
+
+  await check("a sign-up form gets a strong generated password", async () => {
+    const page = await openLogin(`${origin}/signup.html`, "Sign up");
+    try {
+      await leftClick(page, await centerOf(page, "#new1"));
+      await waitFor("generator row", async () => (await drawnPassword())?.text.includes("Use a strong password"));
+      await sleep(400);
+      await clickInPasswordCard(".login-row", "Use a strong password");
+      const [a, b] = await waitFor("generated password", async () => {
+        const values = await page.eval(`[new1.value, new2.value]`);
+        return values[0] ? values : null;
+      });
+      if (a !== b || a.length !== 20) throw new Error(`generated: ${a.length} chars, fields equal: ${a === b}`);
+      if (!/[a-z]/.test(a) || !/[A-Z]/.test(a) || !/[0-9]/.test(a) || !/[-_.!@#%+]/.test(a)) throw new Error("missing a character class");
+      await passwordCardGone();
+    } finally {
+      page.close();
+    }
+  });
+
+  await check("a cross-origin frame's login form gets nothing and saves nothing", async () => {
+    await command({ cmd: "navigate", input: `${origin}/frame-login.html` });
+    await waitFor("framed login", async () => (await activeTitle()) === "Framed login");
+    const top = await pageSession(`${origin}/frame-login.html`);
+    const frame = await pageSession(`http://localhost:${new URL(origin).port}/login.html`);
+    try {
+      await waitFor("frame laid out", () => frame.eval(`!!document.querySelector("#user")`));
+      const box = await top.eval(`(() => { const r = frame.getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);
+      const field = async (sel) => {
+        const r = await frame.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+        return { x: box.x + r.x, y: box.y + r.y };
+      };
+      await leftClick(top, await field("#user"));
+      await top.send("Input.insertText", { text: "mallory" });
+      await staysQuiet(1000, "a dropdown for a cross-origin frame");
+      await leftClick(top, await field("#pass"));
+      await top.send("Input.insertText", { text: loginPassword });
+      await leftClick(top, await field("#go"));
+      await staysQuiet(1500, "a save card for a cross-origin frame");
+    } finally {
+      top.close();
+      frame.close();
+    }
+  });
+
+  await check("private tabs never offer to save or fill a password", async () => {
+    const before = (await uiState()).active;
+    await command({ cmd: "new_private_tab" });
+    await waitFor("private tab", async () => (await uiState()).active !== before);
+    const privateTab = (await uiState()).active;
+    try {
+      const page = await openLogin();
+      try {
+        await leftClick(page, await centerOf(page, "#user"));
+        await staysQuiet(1000, "a dropdown in a private tab");
+        await page.send("Input.insertText", { text: "private-user" });
+        await typeInPage(page, "#pass", "private-only-password");
+        await leftClick(page, await centerOf(page, "#go"));
+        await waitFor("welcome", async () => (await activeTitle()) === "Welcome");
+        await staysQuiet(1500, "a save card in a private tab");
+      } finally {
+        page.close();
+      }
+    } finally {
+      await command({ cmd: "close_tab", id: privateTab });
+    }
+  });
+
+  await check("a locked keyring is unlocked from the dropdown with its password", async () => {
+    await command({ cmd: "passwords", action: { do: "lock" } });
+    await waitFor("locked", async () => !(await passwordsKeyring())?.unlocked);
+    const page = await openLogin();
+    try {
+      await leftClick(page, await centerOf(page, "#user"));
+      await waitFor("unlock row", async () => (await drawnPassword())?.text.includes("Unlock saved passwords"));
+      await sleep(400);
+      await clickInPasswordCard(".login-row", "Unlock saved passwords");
+      await waitFor("password prompt", () => surf.eval(`document.querySelectorAll(".password-card input").length === 1`));
+      await typeInPasswordCard(0, "not the password");
+      await clickInPasswordCard("button", "Unlock");
+      await waitFor("wrong password said", async () => (await drawnPassword())?.text.includes("not right"));
+      await typeInPasswordCard(0, vaultPassword);
+      await clickInPasswordCard("button", "Unlock");
+      await waitFor("dropdown after unlocking", async () => {
+        const c = await drawnPassword();
+        return c?.dropdown && c.text.includes("alice");
+      });
+      if (!(await passwordsKeyring())?.unlocked) throw new Error("not unlocked");
+      // The dropdown's keys reach the browser before the page (raw key events, as a
+      // keyboard sends them): Down chooses the first row, Escape closes the dropdown.
+      const key = async (code, name) => {
+        for (const type of ["rawKeyDown", "keyUp"]) {
+          await page.send("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code });
+        }
+      };
+      await key(40, "ArrowDown");
+      await waitFor("row highlighted", () => surf.eval(`!!document.querySelector(".password-card .login-row.highlighted")`));
+      await key(27, "Escape");
+      await passwordCardGone();
+      const values = await page.eval(`[user.value, pass.value]`);
+      if (values.join("") !== "") throw new Error(`filled by keys without Enter: ${values}`);
+    } finally {
+      page.close();
+    }
+  });
+
+  await check("a recovery code is shown once and unlocks the keyring", async () => {
+    const keyring = await passwordsKeyring();
+    await command({ cmd: "passwords", action: { do: "add_method", keyring: keyring.id, method: "recovery_code" } });
+    const code = await waitFor("recovery code", () => surf.eval(`document.querySelector(".password-card .vault-code-text")?.textContent ?? null`));
+    if (!/^([0-9A-Z]{4}-){6}[0-9A-Z]{4}$/.test(code)) throw new Error(`code: ${code}`);
+    if (JSON.stringify(await uiState()).includes(code)) throw new Error("the code is in the UI state");
+    await clickInPasswordCard("button", "I saved it");
+    await passwordCardGone();
+    await waitFor("listed", async () => (await passwordsKeyring()).methods.some((m) => m.method === "recovery_code"));
+    await command({ cmd: "passwords", action: { do: "lock" } });
+    await waitFor("locked", async () => !(await passwordsKeyring())?.unlocked);
+    await command({ cmd: "passwords", action: { do: "unlock", keyring: keyring.id } });
+    await waitFor("password prompt", async () => (await drawnPassword())?.text.includes("Use a recovery code instead"));
+    await clickInPasswordCard("button", "Use a recovery code instead");
+    await waitFor("code field", () => surf.eval(`!!document.querySelector(".password-card input.code")`));
+    // Typed as people do: lowercase, without some hyphens.
+    await typeInPasswordCard(0, code.toLowerCase().replace(/-/g, (m, i) => (i % 2 ? "" : m)));
+    await clickInPasswordCard("button", "Unlock");
+    await passwordCardGone();
+    await waitFor("unlocked with the code", async () => (await passwordsKeyring())?.unlocked);
+  });
+
+  await check("the TPM method runs through its helper and says what it needs", async () => {
+    const keyring = await passwordsKeyring();
+    await command({ cmd: "passwords", action: { do: "add_method", keyring: keyring.id, method: "tpm" } });
+    // Without access to /dev/tpmrm0 the card says how to get it; with access it asks for
+    // a new PIN, which is canceled here.
+    const text = await waitFor("TPM answer", async () => {
+      const c = await drawnPassword();
+      return c && (c.text.includes("tss") || c.text.includes("TPM") && c.text.includes("PIN") || c.text.includes("no TPM")) ? c.text : null;
+    }, 20000);
+    await clickInPasswordCard("button", text.includes("PIN") && !text.includes("tss") ? "Cancel" : "Close");
+    await passwordCardGone();
+    if (!windows) {
+      // Every helper process was reaped.
+      const zombies = readdirSync("/proc").filter((p) => /^\d+$/.test(p)).filter((pid) => {
+        try {
+          const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+          return stat.includes("(sealer)") && / Z /.test(stat);
+        } catch {
+          return false;
+        }
+      });
+      if (zombies.length) throw new Error(`unreaped helpers: ${zombies}`);
+    }
+  });
+
+  await check("a protected container opens once its keyring is unlocked", async () => {
+    const before = (await uiState()).containers.map((c) => c.id);
+    await command({ cmd: "passwords", action: { do: "new_protected_container" } });
+    await waitFor("method choice", async () => (await drawnPassword())?.text.includes("New protected container"));
+    await clickInPasswordCard(".vault-method", "Password");
+    await typeInPasswordCard(0, "container-only-passphrase");
+    await typeInPasswordCard(1, "container-only-passphrase");
+    await clickInPasswordCard("button", "Continue");
+    await passwordCardGone();
+    const added = await waitFor("protected container", async () => (await uiState()).containers.find((c) => !before.includes(c.id) && c.keyring));
+    const keyrings = (await uiState()).passwords.keyrings;
+    if (!keyrings.some((k) => k.id === added.keyring && !k.passwords)) throw new Error("its keyring is not listed");
+    await command({ cmd: "passwords", action: { do: "lock" } });
+    await waitFor("locked", async () => (await uiState()).passwords.keyrings.every((k) => !k.unlocked));
+    const tabs = (await uiState()).tabs.length;
+    await command({ cmd: "new_container_tab", container: added.id });
+    await waitFor("unlock prompt", async () => (await drawnPassword())?.text.includes(added.name));
+    if ((await uiState()).tabs.length !== tabs) throw new Error("a tab opened before the keyring was unlocked");
+    if (existsSync(join(profile, "containers", String(added.id)))) throw new Error("the locked container got a directory");
+    // The Passwords keyring's password does not open it.
+    await typeInPasswordCard(0, vaultPassword);
+    await clickInPasswordCard("button", "Unlock");
+    await waitFor("refused", async () => (await drawnPassword())?.text.includes("not right"));
+    await typeInPasswordCard(0, "container-only-passphrase");
+    await clickInPasswordCard("button", "Unlock");
+    await passwordCardGone();
+    await waitFor("container tab", async () => {
+      const s = await uiState();
+      return s.tabs.some((t) => t.session.kind === "container" && t.session.id === added.id);
+    });
+    const tab = (await uiState()).tabs.find((t) => t.session.kind === "container" && t.session.id === added.id);
+    await command({ cmd: "close_tab", id: tab.id });
+    await command({ cmd: "delete_container", id: added.id });
+    // The checks after this one use the Passwords keyring.
+    await command({ cmd: "passwords", action: { do: "unlock", keyring: (await passwordsKeyring()).id } });
+    await waitFor("password prompt", async () => (await drawnPassword())?.text.includes("Use a recovery code instead"));
+    await typeInPasswordCard(0, vaultPassword);
+    await clickInPasswordCard("button", "Unlock");
+    await passwordCardGone();
+  });
+
+  await check("revealing and copying a saved password ask again, and a copied one leaves the clipboard after 30 s", async () => {
+    await command({ cmd: "set_settings_open", open: true });
+    await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
+    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Passwords")).click(), 1`);
+    const logins = await waitFor("logins listed", async () => {
+      const list = (await uiState()).passwords.logins;
+      return list?.length ? list : null;
+    });
+    const alice = logins.find((l) => l.username === loginUser);
+    const confirm = async () => {
+      await waitFor("confirmation asked", async () => (await drawnPassword())?.text.includes("Confirm it is you"));
+      await typeInPasswordCard(0, vaultPassword);
+      await clickInPasswordCard("button", "Unlock");
+      await passwordCardGone();
+    };
+    await command({ cmd: "passwords", action: { do: "reveal", id: alice.id } });
+    await confirm();
+    await waitFor("revealed", async () => (await ui.eval(`document.querySelector(".login-revealed")?.textContent ?? null`)) === loginPassword);
+    // The clipboard is read as Chromium allows a page to: while it handles a real press.
+    const clipboard = async () => {
+      await ui.eval(`window.__clip = undefined; document.addEventListener("mousedown", () => {
+        const take = (e) => { window.__clip = e.clipboardData.getData("text/plain"); e.preventDefault(); };
+        document.addEventListener("paste", take, { capture: true, once: true });
+        document.execCommand("paste");
+      }, { capture: true, once: true }), 1`);
+      await leftClick(ui, await centerOf(ui, ".login-search"));
+      return ui.eval("window.__clip ?? null");
+    };
+    await command({ cmd: "passwords", action: { do: "copy", id: alice.id } });
+    await confirm();
+    await waitFor("copied", async () => (await clipboard()) === loginPassword);
+    await sleep(31000);
+    const after = await clipboard();
+    if (after === loginPassword) throw new Error("the password is still on the clipboard after 30 s");
+    const hidden = await ui.eval(`document.querySelector(".login-revealed")?.textContent ?? null`);
+    if (hidden !== null) throw new Error("the revealed password is still shown");
+    await command({ cmd: "set_settings_open", open: false });
+  }, 90000);
+
+  await check("saved logins are listed in the settings and never exported", async () => {
+    await command({ cmd: "passwords", action: { do: "show_logins", open: true } });
+    const logins = await waitFor("logins listed", async () => {
+      const list = (await uiState()).passwords.logins;
+      return list?.length ? list : null;
+    });
+    if (!logins.some((l) => l.site === "127.0.0.1" && l.username === loginUser)) throw new Error(JSON.stringify(logins));
+    if (JSON.stringify(logins).includes(loginPassword)) throw new Error("the list carries a password");
+    const refused = await command({ cmd: "passwords", action: { do: "export" } });
+    if (!String(refused).startsWith("ERR")) throw new Error("an export command was accepted");
+    await command({ cmd: "passwords", action: { do: "show_logins", open: false } });
+  });
+
   await check("closing every tab exits the browser cleanly", async () => {
     // With DevTools open, which close with their tab.
     await command({ cmd: "toggle_dev_tools" });
@@ -2959,6 +3569,26 @@ try {
     walk(profile);
     if (hits.length) throw new Error(`found in ${hits.join(", ")}`);
   });
+
+  await check("the profile holds no saved password and no keyring password in plain form", async () => {
+    if (child.exitCode === null) throw new Error("the browser is still running");
+    // Not the user name: Chromium's own form history keeps typed user names in "Web Data"
+    // (see ADR 0014).
+    const needles = [loginPassword, vaultPassword].flatMap((t) => [Buffer.from(t), Buffer.from(t, "utf16le")]);
+    const hits = [];
+    const walk = (dir) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, e.name);
+        if (e.isDirectory()) walk(path);
+        else if (e.isFile() && needles.some((n) => readFileSync(path).includes(n))) hits.push(path.slice(profile.length + 1));
+      }
+    };
+    walk(profile);
+    if (hits.length) throw new Error(`found in ${hits.join(", ")}`);
+    if (!existsSync(join(profile, "passwords")) || !readdirSync(join(profile, "passwords")).some((f) => f.endsWith(".logins"))) {
+      throw new Error("no saved-logins file was written, so the search proves nothing");
+    }
+  });
 } catch (e) {
   results.push(["harness", `FAIL: ${e.message}`]);
 } finally {
@@ -2967,7 +3597,8 @@ try {
   server.close();
   secureServer?.close();
   rmSync(certDir, { recursive: true, force: true });
-  rmSync(profile, { recursive: true, force: true });
+  // A browser killed just now may still be writing into it.
+  rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   display?.server.kill("SIGTERM");
   if (windows) {
     for (const f of readdirSync(downloads).filter((f) => !downloadsBefore.has(f))) rmSync(join(downloads, f), { force: true });

@@ -7,6 +7,7 @@ import type { UiCardRef } from "./UiCardRef";
 import type { UiFind } from "./UiFind";
 import type { UiGesture } from "./UiGesture";
 import type { UiMenu } from "./UiMenu";
+import type { UiPasswords } from "./UiPasswords";
 import type { UiPrompt } from "./UiPrompt";
 import type { UiSettings } from "./UiSettings";
 import type { UiShield } from "./UiShield";
@@ -65,4 +66,8 @@ card: UiCardRef | null,
  * The window has no frame of its own: the top bar draws minimize, maximize and
  * close (see `FRAMELESS`).
  */
-windowButtons: boolean, };
+windowButtons: boolean, 
+/**
+ * The "Passwords & keys" settings.
+ */
+passwords: UiPasswords, };

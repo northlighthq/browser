@@ -36,6 +36,10 @@ const DANGEROUS_SWITCHES: &[&str] = &[
     // Activity reporting: prints tab, workspace and window events to stderr, which a
     // program that launches the browser could read.
     "log-events",
+    // Memory access: keeps the browser process dumpable, so other programs of the user
+    // can attach a debugger or profiler, or read its memory (unlocked keyrings, saved
+    // passwords being filled) through ptrace or /proc/<pid>/mem. See `deny_ptrace`.
+    "allow-ptrace",
 ];
 
 /// Switches that disable the sandbox. Refused on every profile, throwaway or not:
@@ -180,6 +184,94 @@ fn check_switches_for(
     } else {
         Err(Refusal { switches: refused })
     }
+}
+
+/// Whether the browser process must shut other programs of the user out of its memory
+/// ([`deny_ptrace`]): always, unless `--allow-ptrace` is given, which
+/// [`check_switches`] refuses on the real profile.
+pub fn denies_ptrace(switches: &[Switch]) -> bool {
+    !switches.iter().any(|s| s.name == "allow-ptrace")
+}
+
+/// Whether the browser process is to be made non-dumpable ([`apply_ptrace_plan`]).
+static DENY_PTRACE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// What [`apply_ptrace_plan`] did.
+static PTRACE_DENIED: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+
+/// Records, early in the browser process, whether [`apply_ptrace_plan`] makes it
+/// non-dumpable later.
+pub fn plan_ptrace(deny: bool) {
+    DENY_PTRACE.store(deny, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Makes the browser process non-dumpable as planned ([`plan_ptrace`]), once: after CEF
+/// started its zygotes, which set up their user namespace in children forked from this
+/// process and cannot write their own `uid_map` while it is non-dumpable (Chromium then
+/// aborts rather than run without its sandbox). `Ok` when the process is non-dumpable
+/// now; the error says why not (including `--allow-ptrace`).
+pub fn apply_ptrace_plan() -> &'static Result<(), String> {
+    PTRACE_DENIED.get_or_init(|| {
+        if DENY_PTRACE.load(std::sync::atomic::Ordering::SeqCst) {
+            let result = deny_ptrace();
+            if let Err(e) = &result {
+                eprintln!("error: {e}");
+            }
+            result
+        } else {
+            Err("--allow-ptrace was given".into())
+        }
+    })
+}
+
+/// Makes the calling process non-dumpable (`PR_SET_DUMPABLE` 0).
+///
+/// A process of the same user can otherwise attach with `ptrace` or read
+/// `/proc/<pid>/mem`, which is how an infostealer running as the user would read an
+/// unlocked keyring out of the browser. Yama's `ptrace_scope` 1 (the default on many
+/// distributions) already stops attaching to non-descendants, but not a process the
+/// adversary started itself (a launcher or wrapper is an ancestor), nor systems with
+/// `ptrace_scope` 0; non-dumpable covers both. It also means no core dump of the browser
+/// process (unless `fs.suid_dumpable` is 2, when the kernel writes one readable only by
+/// root), and `/proc/<pid>` files of the browser process belong to root.
+///
+/// The flag is reset by `execve`, so the zygote, renderers, GPU and utility processes
+/// that Chromium starts by `fork` and `exec` are not affected. It is inherited by
+/// `fork`, so it must not be set before Chromium has set up its namespace sandbox (see
+/// [`apply_ptrace_plan`]).
+///
+/// # Errors
+/// The kernel refused, or the platform is not Linux.
+#[cfg(target_os = "linux")]
+pub fn deny_ptrace() -> Result<(), String> {
+    use std::os::raw::{c_int, c_ulong};
+    unsafe extern "C" {
+        fn prctl(
+            option: c_int,
+            arg2: c_ulong,
+            arg3: c_ulong,
+            arg4: c_ulong,
+            arg5: c_ulong,
+        ) -> c_int;
+    }
+    const PR_SET_DUMPABLE: c_int = 4;
+    // SAFETY: PR_SET_DUMPABLE takes one integer and touches no memory of ours; the unused
+    // arguments are zero as prctl(2) asks.
+    if unsafe { prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
+        return Err(format!(
+            "cannot keep other programs out of the browser's memory (PR_SET_DUMPABLE): {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    Ok(())
+}
+
+/// See the Linux version: other platforms say it is not done.
+#[cfg(not(target_os = "linux"))]
+pub fn deny_ptrace() -> Result<(), String> {
+    Err(format!(
+        "keeping other programs out of the browser's memory is not supported on {}",
+        std::env::consts::OS
+    ))
 }
 
 /// Returns the names of code-injection environment variables that are set.
@@ -467,6 +559,89 @@ mod tests {
             _ => None,
         });
         assert_eq!(found, vec!["LD_PRELOAD"]);
+    }
+
+    #[test]
+    fn ptrace_is_denied_unless_allowed_and_the_switch_needs_a_throwaway_profile() {
+        assert!(denies_ptrace(&parse_switches([
+            "browser",
+            "--user-data-dir=/tmp/x"
+        ])));
+        assert!(!denies_ptrace(&parse_switches([
+            "browser",
+            "--allow-ptrace"
+        ])));
+        assert!(!denies_ptrace(&parse_switches([
+            "browser",
+            "--ALLOW-PTRACE"
+        ])));
+        // After `--` it is a positional argument, not a switch.
+        assert!(denies_ptrace(&parse_switches([
+            "browser",
+            "--",
+            "--allow-ptrace"
+        ])));
+        let refused = check_switches(&parse_switches(["browser", "--allow-ptrace"]), &real_root());
+        assert_eq!(refused.unwrap_err().switches, ["allow-ptrace"]);
+    }
+
+    /// Run as a child by the test below: optionally makes itself non-dumpable, says so on
+    /// stdout and waits to be killed.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn child_that_waits() {
+        let Ok(mode) = std::env::var("GUARD_TEST_CHILD") else {
+            return;
+        };
+        if mode == "deny" {
+            deny_ptrace().unwrap();
+        }
+        println!("ready");
+        use std::io::Write;
+        std::io::stdout().flush().unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(30));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_non_dumpable_process_keeps_same_user_processes_out_of_its_memory() {
+        use std::io::{BufRead, BufReader};
+        use std::process::{Command, Stdio};
+        let spawn = |mode: &str| {
+            let mut child = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "guard::tests::child_that_waits", "--nocapture"])
+                .env("GUARD_TEST_CHILD", mode)
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut line = String::new();
+            let mut out = BufReader::new(child.stdout.take().unwrap());
+            while !line.contains("ready") {
+                line.clear();
+                assert!(
+                    out.read_line(&mut line).unwrap() > 0,
+                    "the child exited early"
+                );
+            }
+            child
+        };
+        let read = |pid: u32| {
+            std::fs::File::open(format!("/proc/{pid}/mem"))
+                .map(|_| ())
+                .and_then(|()| std::fs::read(format!("/proc/{pid}/environ")).map(|_| ()))
+        };
+        let mut open = spawn("allow");
+        let mut closed = spawn("deny");
+        let (open_result, closed_result) = (read(open.id()), read(closed.id()));
+        let _ = open.kill();
+        let _ = closed.kill();
+        let _ = open.wait();
+        let _ = closed.wait();
+        // Our own child: Yama's ptrace_scope 1 lets a parent in, so the open child
+        // shows the access that non-dumpable removes.
+        assert!(open_result.is_ok(), "control child: {open_result:?}");
+        let err = closed_result.unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied, "{err}");
     }
 
     #[test]

@@ -64,6 +64,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+mod passwords;
+
 /// Width of the sidebar UI view (navigation, address bar and tabs), in DIP.
 const SIDEBAR_WIDTH: i32 = 248;
 /// Width of the sidebar in compact mode (icons only), in DIP.
@@ -316,6 +318,8 @@ struct Shell {
     data_dir: std::path::PathBuf,
     /// A message for the user that the UI shows until it is dismissed.
     notice: Option<String>,
+    /// Saved passwords and keyrings (see `passwords`).
+    passwords: passwords::Passwords,
 }
 
 /// The windows the UI page may open.
@@ -611,6 +615,8 @@ struct UiState<'a> {
     /// The window has no frame of its own: the top bar draws minimize, maximize and
     /// close (see `FRAMELESS`).
     window_buttons: bool,
+    /// The "Passwords & keys" settings.
+    passwords: passwords::UiPasswords,
 }
 
 /// An action's hotkeys as the settings show them.
@@ -860,6 +866,12 @@ pub fn open(
     }
     LIGHT_THEME.store(prefs.light, Ordering::Relaxed);
     browser_router();
+    passwords::start(
+        data_dir,
+        prefs.auto_lock_minutes,
+        crate::guard::apply_ptrace_plan().clone(),
+        throwaway,
+    );
     shield::start(
         data_dir.join("filter-lists"),
         prefs.filter_lists.clone(),
@@ -2223,7 +2235,8 @@ fn show_surface(token: u32, veil: Option<&str>) {
     let shown = with_shell(|s| {
         // A menu or card closed meanwhile (a navigation, a tab switch) is not shown at all.
         let menu_open = s.menu.as_ref().is_some_and(|m| m.token == token && m.open)
-            || s.card.as_ref().is_some_and(|c| c.token == token && c.open);
+            || s.card.as_ref().is_some_and(|c| c.token == token && c.open)
+            || passwords::owns_surface(s, token);
         let usage = s
             .surface_use
             .as_mut()
@@ -2231,7 +2244,10 @@ fn show_surface(token: u32, veil: Option<&str>) {
         usage.on_window = true;
         let cover = usage.cover?;
         let watch = !usage.dropdown && usage.probes.is_empty();
-        Some((s.surface.clone()?, cover, usage.keep_focus, watch))
+        let keep_focus = usage.keep_focus;
+        // A login dropdown arms from the moment it is on screen.
+        passwords::surface_shown(s, token);
+        Some((s.surface.clone()?, cover, keep_focus, watch))
     });
     let Some((overlay, cover, keep_focus, watch)) = shown else {
         return;
@@ -2529,8 +2545,14 @@ struct OpenCard {
     /// Clearing the site's data: the DevTools request and whether the cookies are done.
     clear_request: Option<i32>,
     clearing_cookies: bool,
+    /// Clearing one storage type: the DevTools request.
+    part_clear_request: Option<i32>,
     /// Why the site's storage could not be cleared, if it could not.
     clear_failed: Option<String>,
+    /// The cookies the lock card lists, in its order, to delete one by its position.
+    listed_cookies: Vec<CookieFields>,
+    /// The certificate chain in PEM, the site's first, for "Copy".
+    pems: Vec<String>,
     /// Shown: sent to the UI page once, complete or at its deadline; every change is
     /// sent from then on.
     shown: bool,
@@ -2675,7 +2697,10 @@ fn open_site_card(
             storage_request: None,
             clear_request: None,
             clearing_cookies: false,
+            part_clear_request: None,
             clear_failed: None,
+            listed_cookies: Vec::new(),
+            pems: Vec::new(),
             shown: false,
         });
     });
@@ -2713,7 +2738,12 @@ fn lock_card_now(browser: &Browser, session: Session, token: u32) -> LockCard {
             .map(|c| (c.address.scheme.clone(), c.address.origin.clone()))
     })
     .unwrap_or_default();
-    let (ssl, cert) = ssl_facts(browser);
+    let (ssl, cert, pems) = ssl_facts(browser);
+    with_shell(|s| {
+        if let Some(card) = s.card.as_mut().filter(|c| c.token == token) {
+            card.pems = pems;
+        }
+    });
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
@@ -2746,13 +2776,14 @@ fn lock_card_now(browser: &Browser, session: Session, token: u32) -> LockCard {
 
 /// The connection and certificate of the page `browser` shows, from its navigation
 /// entry; `None` for pages without an SSL status (plain http, browser pages).
-fn ssl_facts(browser: &Browser) -> (Option<SslFacts>, Option<CertFacts>) {
+/// Also the chain in PEM, the site's certificate first.
+fn ssl_facts(browser: &Browser) -> (Option<SslFacts>, Option<CertFacts>, Vec<String>) {
     let Some(ssl) = browser
         .host()
         .and_then(|h| h.visible_navigation_entry())
         .and_then(|e| e.sslstatus())
     else {
-        return (None, None);
+        return (None, None, Vec::new());
     };
     let (cert_status, version, content_status) = ssl_flags(&ssl);
     let facts = SslFacts {
@@ -2773,26 +2804,42 @@ fn ssl_facts(browser: &Browser) -> (Option<SslFacts>, Option<CertFacts>) {
         };
         let (subject, subject_org) = principal(c.subject());
         let (issuer, issuer_org) = principal(c.issuer());
-        let der = c
-            .derencoded()
-            .map(|b| {
+        let bytes = |b: Option<BinaryValue>| {
+            b.map(|b| {
                 let mut bytes = vec![0; b.size()];
                 b.data(Some(&mut bytes), 0);
                 bytes
             })
-            .unwrap_or_default();
-        CertFacts {
-            subject,
-            subject_org,
-            issuer,
-            issuer_org,
-            valid_from: certificate::basetime_to_unix(c.valid_start().val),
-            valid_until: certificate::basetime_to_unix(c.valid_expiry().val),
-            der,
-            issuers: c.issuer_chain_size(),
-        }
+            .unwrap_or_default()
+        };
+        let der = bytes(c.derencoded());
+        let mut chain = Vec::new();
+        c.derencoded_issuer_chain(Some(&mut chain));
+        let issuers: Vec<Vec<u8>> = chain.into_iter().map(bytes).collect();
+        let mut pem_chain = Vec::new();
+        c.pemencoded_issuer_chain(Some(&mut pem_chain));
+        let text = |b: Vec<u8>| String::from_utf8(b).unwrap_or_default();
+        let pems: Vec<String> = std::iter::once(text(bytes(c.pemencoded())))
+            .chain(pem_chain.into_iter().map(|b| text(bytes(b))))
+            .collect();
+        (
+            CertFacts {
+                subject,
+                subject_org,
+                issuer,
+                issuer_org,
+                valid_from: certificate::basetime_to_unix(c.valid_start().val),
+                valid_until: certificate::basetime_to_unix(c.valid_expiry().val),
+                der,
+                issuers,
+            },
+            pems,
+        )
     });
-    (Some(facts), cert)
+    match cert {
+        Some((cert, pems)) => (Some(facts), Some(cert), pems),
+        None => (Some(facts), None, Vec::new()),
+    }
 }
 
 /// `SslStatus::cert_status`, `sslversion` and `content_status` as the integers CEF
@@ -2837,7 +2884,7 @@ fn gather_site_data(token: u32) {
     let Some(origin) = address.origin else {
         return;
     };
-    if let Err(e) = visit_cookies(&browser, token, &address.host, false) {
+    if let Err(e) = visit_cookies(&browser, token, &address.host, false, None) {
         set_cookies(token, Pending::Failed(e));
     }
     let message = browser.host().map_or(0, |h| {
@@ -2871,7 +2918,16 @@ fn gather_site_data(token: u32) {
 /// Reads (or with `delete`, deletes) the cookies of `host` in the jar of `browser`'s
 /// request context, which is the tab's own: private and container tabs have theirs.
 /// The result arrives in `cookies_visited` once CEF has visited the whole jar.
-fn visit_cookies(browser: &Browser, token: u32, host: &str, delete: bool) -> Result<(), String> {
+///
+/// With `only`, the visit deletes that one cookie (by name, domain and path) and the
+/// card reads the jar again afterwards.
+fn visit_cookies(
+    browser: &Browser,
+    token: u32,
+    host: &str,
+    delete: bool,
+    only: Option<CookieFields>,
+) -> Result<(), String> {
     let manager = browser
         .host()
         .and_then(|h| h.request_context())
@@ -2881,6 +2937,7 @@ fn visit_cookies(browser: &Browser, token: u32, host: &str, delete: bool) -> Res
         token,
         host: host.to_string(),
         delete,
+        only,
         found: Mutex::new(Vec::new()),
         total: AtomicUsize::new(0),
         started: AtomicBool::new(false),
@@ -2900,6 +2957,8 @@ struct CookieVisit {
     token: u32,
     host: String,
     delete: bool,
+    /// The one cookie to delete, if not all of the site's.
+    only: Option<CookieFields>,
     found: Mutex<Vec<CookieFields>>,
     total: AtomicUsize,
     /// CEF accepted the visit. A refused one reports nothing: its caller reports the
@@ -2924,6 +2983,7 @@ impl Drop for CookieVisit {
         let mut task = CookiesVisitedTask::new(
             self.token,
             self.delete,
+            self.only.is_some(),
             Arc::new(Mutex::new(Some(Visited { found, total }))),
         );
         if post_task(ThreadId::UI, Some(&mut task)) != 1 {
@@ -2947,7 +3007,12 @@ wrap_cookie_visitor! {
             }
             self.visit.total.fetch_add(1, Ordering::Relaxed);
             if self.visit.delete {
-                if let Some(delete) = delete_cookie {
+                let chosen = self.visit.only.as_ref().is_none_or(|only| {
+                    only.domain == domain
+                        && only.name == cookie.name.to_string()
+                        && only.path == cookie.path.to_string()
+                });
+                if chosen && let Some(delete) = delete_cookie {
                     *delete = 1;
                 }
                 return 1;
@@ -2976,6 +3041,7 @@ wrap_task! {
     struct CookiesVisitedTask {
         token: u32,
         delete: bool,
+        one: bool,
         result: Arc<Mutex<Option<Visited>>>,
     }
 
@@ -2984,11 +3050,20 @@ wrap_task! {
             let Some(Visited { found, total }) = self.result.lock().ok().and_then(|mut r| r.take()) else {
                 return;
             };
-            if self.delete {
+            if self.delete && self.one {
+                // One cookie deleted: the card reads the jar again.
+                gather_site_data(self.token);
+            } else if self.delete {
                 cookies_cleared(self.token);
             } else {
-                let mut list = cookies::list(&found);
+                let mut found = found;
+                let mut list = cookies::list(&mut found);
                 list.total = u32::try_from(total).unwrap_or(u32::MAX);
+                with_shell(|s| {
+                    if let Some(card) = s.card.as_mut().filter(|c| c.token == self.token) {
+                        card.listed_cookies = found;
+                    }
+                });
                 set_cookies(self.token, Pending::Ready(list));
             }
         }
@@ -3103,12 +3178,18 @@ fn refresh_shield_card() {
             .as_mut()
             .filter(|c| c.open && c.kind == CardKind::Shield)?;
         let record = shield::page_record(card.browser.identifier());
-        let allowed = !card.address.host.is_empty() && shield::is_site_allowed(&card.address.host);
-        let shield = Some(sitecard::shield_card(
-            &record,
+        let host = &card.address.host;
+        let state = sitecard::ShieldState {
+            record: &record,
             enabled,
-            allowed,
-            shield::active_lists(&filters),
+            allowed: !host.is_empty() && shield::is_site_allowed(host),
+            hiding_off: !host.is_empty() && shield::is_hiding_off(host),
+            lists: shield::active_lists(&filters),
+        };
+        let shield = Some(sitecard::shield_card(
+            &state,
+            host,
+            &sitecard::shield_sections(),
         ));
         // Counts of other tabs change too; only a change of this card is sent.
         if card.shield == shield {
@@ -3128,15 +3209,13 @@ fn layout_site_card(token: u32, (width, height): (i32, i32)) -> Result<(), Strin
     if !(0..MAX).contains(&width) || !(0..MAX).contains(&height) {
         return Err("card size out of range".to_string());
     }
-    let (field, from_right, window) = with_shell(|s| {
+    let (field, icon, window) = with_shell(|s| {
         let card = s.card.as_ref().filter(|c| c.token == token && c.open)?;
-        // A card hangs from the side of the field its icon is on.
-        let from_right =
-            card.anchor.x + card.anchor.width / 2 > card.field.x + card.field.width / 2;
-        Some((card.field, from_right, window_size(s)?))
+        Some((card.field, card.anchor, window_size(s)?))
     })
     .ok_or_else(|| format!("site card {token} is not open"))?;
-    let placed = surface::place_card(field, from_right, (width, height), window);
+    // The card's own icon, recorded with it when it opened: never another card's.
+    let placed = surface::place_card(field, icon, (width, height), window);
     let cover = surface::cover(&[placed.area], CARD_SHADOW, window).ok_or("the card is empty")?;
     let panel = UiPanel {
         path: Vec::new(),
@@ -3160,6 +3239,8 @@ fn close_site_card(token: u32, refocus: bool) {
         card.observer = None;
         card.shield = None;
         card.lock = None;
+        card.listed_cookies.clear();
+        card.pems.clear();
         Some(card.opener)
     });
     let Some(opener) = opener else {
@@ -3206,7 +3287,7 @@ fn clear_site_data(token: u32) -> Result<(), String> {
         return Err("the tab no longer shows the site the card was opened for".to_string());
     }
     // The cookies first: if they cannot be cleared, nothing is.
-    visit_cookies(&browser, token, &address.host, true)
+    visit_cookies(&browser, token, &address.host, true, None)
         .map_err(|e| format!("cannot clear the site's cookies: {e}"))?;
     let message = browser.host().map_or(0, |h| {
         let mut params = dictionary_value_create();
@@ -3236,6 +3317,121 @@ fn clear_site_data(token: u32) -> Result<(), String> {
             }
         }
     });
+    Ok(())
+}
+
+/// Runs switch `key` of section `section` of shield card `token`, if the card last drew
+/// it. The switches are the per-site exceptions; both reload the page, which closes the
+/// card.
+fn card_action(token: u32, section: &str, key: &str, on: Option<bool>) -> Result<(), String> {
+    let found = with_shell(|s| {
+        let card = s
+            .card
+            .as_ref()
+            .filter(|c| c.token == token && c.open && c.kind == CardKind::Shield)?;
+        let check = card
+            .shield
+            .as_ref()
+            .map(|shield| sitecard::card_action_allowed(shield, section, key));
+        Some((check, card.address.host.clone(), card.browser.clone()))
+    });
+    let (check, host, browser) = found.ok_or_else(|| format!("shield card {token} is not open"))?;
+    check
+        .ok_or("the card shows no sections yet")?
+        .map_err(|e| format!("cannot use the card: {e}"))?;
+    let on = on.ok_or("a switch needs its new state")?;
+    if host.is_empty() {
+        return Err("the page has no site to make an exception for".to_string());
+    }
+    match (section, key) {
+        (sitecard::SECTION_SITE, sitecard::KEY_BLOCK) => shield::set_site_allowed(&host, !on),
+        (sitecard::SECTION_SITE, sitecard::KEY_HIDE) => shield::set_hiding_off(&host, !on),
+        _ => return Err(format!("no action for {section}/{key}")),
+    }
+    // Rules already applied to the page stay until it loads again.
+    browser.reload();
+    push_state();
+    Ok(())
+}
+
+/// Deletes cookie `index` of the list lock card `token` shows, from the tab's jar.
+fn delete_card_cookie(token: u32, index: u32) -> Result<(), String> {
+    let found = with_shell(|s| {
+        let card = s
+            .card
+            .as_ref()
+            .filter(|c| c.token == token && c.open && c.kind == CardKind::Lock)?;
+        let cookie = card.listed_cookies.get(index as usize)?.clone();
+        Some((card.browser.clone(), card.address.host.clone(), cookie))
+    });
+    let (browser, host, cookie) =
+        found.ok_or_else(|| format!("lock card {token} lists no cookie {index}"))?;
+    visit_cookies(&browser, token, &host, true, Some(cookie))
+        .map_err(|e| format!("cannot delete the cookie: {e}"))
+}
+
+/// Clears one storage type of the site of lock card `token`; the card reads the
+/// site's storage again when DevTools answers.
+fn clear_card_storage(token: u32, storage: sitecard::StorageType) -> Result<(), String> {
+    let found = with_shell(|s| {
+        let card = s
+            .card
+            .as_ref()
+            .filter(|c| c.token == token && c.open && c.kind == CardKind::Lock)?;
+        let current = s.entries.get(&card.tab)?.url.clone();
+        Some((card.browser.clone(), card.address.origin.clone(), current))
+    });
+    let (browser, origin, current) =
+        found.ok_or_else(|| format!("lock card {token} is not open"))?;
+    let origin = origin.ok_or("this page has no site data to clear")?;
+    if sitecard::site_address(&current)
+        .and_then(|a| a.origin)
+        .as_deref()
+        != Some(origin.as_str())
+    {
+        return Err("the tab no longer shows the site the card was opened for".to_string());
+    }
+    let message = browser.host().map_or(0, |h| {
+        let mut params = dictionary_value_create();
+        if let Some(p) = params.as_mut() {
+            p.set_string(
+                Some(&CefString::from("origin")),
+                Some(&CefString::from(origin.as_str())),
+            );
+            p.set_string(
+                Some(&CefString::from("storageTypes")),
+                Some(&CefString::from(storage.devtools_name())),
+            );
+        }
+        h.execute_dev_tools_method(
+            0,
+            Some(&CefString::from("Storage.clearDataForOrigin")),
+            params.as_mut(),
+        )
+    });
+    if message == 0 {
+        return Err("cannot clear the site's storage: DevTools refused the request".to_string());
+    }
+    with_shell(|s| {
+        if let Some(card) = s.card.as_mut().filter(|c| c.token == token) {
+            card.part_clear_request = Some(message);
+        }
+    });
+    Ok(())
+}
+
+/// Copies certificate `index` of lock card `token`'s chain to the clipboard as PEM.
+/// Certificates are public; nothing else is copied.
+fn copy_card_certificate(token: u32, index: u32) -> Result<(), String> {
+    let pem = with_shell(|s| {
+        let card = s.card.as_ref().filter(|c| c.token == token && c.open)?;
+        card.pems
+            .get(index as usize)
+            .filter(|p| !p.is_empty())
+            .cloned()
+    })
+    .ok_or_else(|| format!("lock card {token} has no certificate {index}"))?;
+    copy_text(&pem);
     Ok(())
 }
 
@@ -3290,6 +3486,7 @@ wrap_dev_tools_message_observer! {
 /// Takes in a DevTools answer for the open site card; others are ignored. Never logs
 /// the answer: it describes the site's data.
 fn card_answer(message: i32, success: bool, result: &[u8]) {
+    let mut gather = None;
     let which = with_shell(|s| {
         let card = s.card.as_mut().filter(|c| c.open)?;
         if card.storage_request == Some(message) {
@@ -3298,10 +3495,22 @@ fn card_answer(message: i32, success: bool, result: &[u8]) {
         } else if card.clear_request == Some(message) {
             card.clear_request = None;
             Some((card.token, false))
+        } else if card.part_clear_request == Some(message) {
+            card.part_clear_request = None;
+            // Read again whatever the answer: the card then shows what is left.
+            if !success {
+                eprintln!("error: cannot clear a storage type of a site");
+            }
+            gather = Some(card.token);
+            None
         } else {
             None
         }
     });
+    if let Some(token) = gather {
+        gather_site_data(token);
+        return;
+    }
     let Some((token, storage)) = which else {
         return;
     };
@@ -3366,6 +3575,7 @@ fn dismiss_menu() {
     // A site card covers the same views from the same snapshots, so it closes for the
     // same reasons.
     dismiss_card();
+    passwords::page_changed();
 }
 
 /// Puts the top bar the UI page opened (`window.open`, allowed only for it by
@@ -5198,6 +5408,7 @@ fn drag_split(screen_x: Option<i32>) -> Result<(), String> {
 /// workspace; otherwise next to the active tab, or after the active tab's group so that
 /// every group stays in one block.
 fn new_tab(url: &str, open: Open, group: Option<GroupId>) -> Result<(), String> {
+    let mut closed = None;
     let opened = with_shell(|s| {
         let workspace = match group {
             Some(g) => s.spaces.group(g).ok_or("no such group")?.workspace,
@@ -5209,11 +5420,11 @@ fn new_tab(url: &str, open: Open, group: Option<GroupId>) -> Result<(), String> 
             last
         });
         if let Session::Container { id } = session
-            && let Err(e) = s.containers.unlock(id)
+            && let Err(e) = s.containers.unlock(id, &passwords::unlocked_keyrings(s))
         {
-            // Shown to the user: a locked container must not fail silently.
-            s.notice = Some(format!("Cannot open a tab: {e}."));
-            return Err(e);
+            let text = e.to_string();
+            closed = Some(e);
+            return Err(text);
         }
         s.spaces.check_placement(workspace, group, false, session)?;
         s.last_private = last;
@@ -5244,6 +5455,25 @@ fn new_tab(url: &str, open: Open, group: Option<GroupId>) -> Result<(), String> 
         }
         Ok::<_, String>((id, workspace))
     });
+    // A protected container opens once its keyring is unlocked; the tab opens then.
+    if let Some(session::Closed::Locked { keyring, name }) = closed {
+        let retry = url.to_string();
+        let asked = passwords::unlock_then(
+            &keyring,
+            Box::new(move || {
+                if let Err(e) = new_tab(&retry, open, group) {
+                    eprintln!("error: {e}");
+                }
+            }),
+        );
+        if let Err(e) = &asked {
+            // Shown to the user: a container that cannot be unlocked must not fail
+            // silently.
+            with_shell(|s| s.notice = Some(format!("Cannot open a tab in \"{name}\": {e}.")));
+            push_state();
+        }
+        return asked;
+    }
     let (id, workspace) = match opened {
         Ok(opened) => opened,
         Err(e) => {
@@ -5409,14 +5639,26 @@ fn request_context(session: Session) -> Result<Option<RequestContext>, String> {
         let cache_path = match session {
             Session::Container { id } => s
                 .containers
-                .unlock(id)
+                .unlock(id, &passwords::unlocked_keyrings(s))
                 .map(|()| Some(session::container_dir(&s.data_dir, id))),
             _ => Ok(None),
         };
         (s.contexts.get(&session).cloned(), cache_path)
     });
-    // The gate applies to every browser of a container, also when a tab is recreated.
-    let cache_path = cache_path?;
+    // The gate applies to every browser of a container, also when a tab is recreated:
+    // a locked keyring is asked for, and the tab is opened again by the user.
+    let cache_path = match cache_path {
+        Ok(path) => path,
+        Err(session::Closed::Locked { keyring, name }) => {
+            if let Err(e) = passwords::unlock_then(&keyring, Box::new(|| {})) {
+                eprintln!("error: {e}");
+            }
+            return Err(format!(
+                "the container \"{name}\" is locked; unlock its keyring and open the tab again"
+            ));
+        }
+        Err(e) => return Err(e.to_string()),
+    };
     if let Some(context) = existing {
         return Ok(Some(context));
     }
@@ -5816,6 +6058,9 @@ fn set_window_title(page_title: &str) {
 /// browser and is removed directly.
 fn close_tab(id: Option<TabId>) {
     dismiss_menu();
+    if let Some(id) = id.or_else(|| with_shell(|s| s.tabs.active())) {
+        passwords::tab_closed(id);
+    }
     let target = with_shell(|s| {
         let id = id.or(s.tabs.active())?;
         let entry = s.entries.get(&id)?;
@@ -6341,7 +6586,7 @@ fn run(command: Command) {
         Command::SetWorkspaceContainer { id, container } => {
             let bound = with_shell(|s| {
                 if let Some(c) = container {
-                    s.containers.bindable(c)?;
+                    s.containers.bindable(c, &passwords::unlocked_keyrings(s))?;
                 }
                 s.spaces.set_container(id, container)
             });
@@ -6472,7 +6717,8 @@ fn run(command: Command) {
         }
         Command::NewContainerWorkspace { container } => {
             let added = with_shell(|s| {
-                s.containers.bindable(container)?;
+                s.containers
+                    .bindable(container, &passwords::unlocked_keyrings(s))?;
                 let (name, color) = s
                     .containers
                     .get(container)
@@ -7318,6 +7564,18 @@ fn run(command: Command) {
         }
         Command::LayoutSiteCard { card, size } => layout_site_card(card, size),
         Command::ClearSiteData { card } => clear_site_data(card),
+        Command::SiteCardAction {
+            card,
+            section,
+            key,
+            on,
+        } => card_action(card, &section, &key, on),
+        Command::DeleteCookie { card, index } => delete_card_cookie(card, index),
+        Command::ClearSiteStorage { card, storage } => clear_card_storage(card, storage),
+        Command::CopyCertificate { card, index } => copy_card_certificate(card, index),
+        Command::PasswordCard { token, action } => passwords::card_action(token, action),
+        Command::LayoutPasswordCard { token, size } => passwords::layout_card(token, size),
+        Command::Passwords { action } => passwords::run_settings(action),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");
@@ -7718,6 +7976,7 @@ fn push_state() {
                 },
                 context: m.context,
             }),
+            passwords: passwords::ui_state(s),
             card: s.card.as_ref().filter(|c| c.open).map(|c| UiCardRef {
                 token: c.token,
                 card: c.kind,
@@ -9246,11 +9505,13 @@ wrap_client! {
             _source_process: ProcessId,
             message: Option<&mut ProcessMessage>,
         ) -> i32 {
-            // Tabs have no UI bridge; their renderers only ask for cosmetic rules.
+            // Tabs have no UI bridge; their renderers only ask for cosmetic rules and
+            // report login forms.
             match (browser, frame, message) {
-                (Some(browser), Some(frame), Some(message)) => {
-                    i32::from(inject::on_browser_message(browser, frame, message))
-                }
+                (Some(browser), Some(frame), Some(message)) => i32::from(
+                    passwords::on_tab_message(browser, frame, message)
+                        || inject::on_browser_message(browser, frame, message),
+                ),
                 _ => 0,
             }
         }
@@ -9700,6 +9961,7 @@ fn save_settings() {
                 rejected: Vec::new(),
                 shortcuts: s.keymap.saved(),
                 gestures: s.gestures.saved(),
+                auto_lock_minutes: s.passwords.auto_lock_minutes(),
             },
         )
     });
@@ -9974,7 +10236,10 @@ fn container_choices(s: &Shell) -> Vec<ContainerChoice> {
             id: c.id,
             name: c.name.clone(),
             color: c.color,
-            locked: s.containers.unlock(c.id).is_err(),
+            locked: s
+                .containers
+                .unlock(c.id, &passwords::unlocked_keyrings(s))
+                .is_err(),
         })
         .collect()
 }
@@ -11407,6 +11672,20 @@ wrap_keyboard_handler! {
             if event.type_ != KeyEventType::RAWKEYDOWN {
                 return 0;
             }
+            // The login dropdown's keys, while it is open over a page (see `passwords`).
+            const SHIFT_CONTROL_ALT: u32 = (1 << 1) | (1 << 2) | (1 << 3);
+            if !browser.as_deref().is_some_and(is_ui_browser) && event.modifiers & SHIFT_CONTROL_ALT == 0 {
+                let key = match event.windows_key_code {
+                    0x28 => "Down",
+                    0x26 => "Up",
+                    0x0D => "Enter",
+                    0x1B => "Escape",
+                    _ => "",
+                };
+                if !key.is_empty() && passwords::dropdown_key(key) {
+                    return 1;
+                }
+            }
             let chord = Chord::new(event.windows_key_code, event.modifiers);
             // While the settings wait for a new shortcut, keys pressed in the UI are
             // taken as that shortcut instead of running one.
@@ -11522,7 +11801,11 @@ wrap_render_process_handler! {
             } else if let Some(frame) = frame
                 && !browser.as_deref().is_some_and(renderer_is_ui)
             {
-                // Web content: ask for the cosmetic rules of the new document.
+                // Web content: the login script first, before any page script, then
+                // ask for the cosmetic rules of the new document.
+                if let Some(context) = context.as_deref() {
+                    crate::logins::inject::install(frame, context);
+                }
                 inject::request_rules(frame);
             }
         }
@@ -11536,6 +11819,10 @@ wrap_render_process_handler! {
                 && frame.as_deref().is_some_and(|f| f.is_main() == 1);
             if is_ui_main {
                 renderer_router().on_context_released(browser.cloned(), frame.cloned(), context.cloned());
+            } else if let Some(frame) = frame.as_deref()
+                && !browser.as_deref().is_some_and(renderer_is_ui)
+            {
+                crate::logins::inject::forget(frame);
             }
         }
 
@@ -11548,7 +11835,8 @@ wrap_render_process_handler! {
         ) -> i32 {
             if let Some(message) = message.as_deref()
                 && !browser.as_deref().is_some_and(renderer_is_ui)
-                && inject::on_renderer_message(frame.as_deref(), message)
+                && (inject::on_renderer_message(frame.as_deref(), message)
+                    || crate::logins::inject::on_renderer_message(frame.as_deref(), message))
             {
                 return 1;
             }

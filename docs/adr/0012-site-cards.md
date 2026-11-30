@@ -43,24 +43,49 @@ Facts that shaped the design:
 ## Decision
 
 The shield and the lock open **site cards**, drawn by the UI page on the surface like the
-menus, below the address field (sidebar or top bar) and lined up with the edge its icon is
-on. The browser gathers what a card shows and sends it as one message (`UiSiteCard`)
+menus, below the address field (sidebar or top bar). A card always spans the icon that
+opened it: it lines up with the field's edge on its icon's side when it fits, and
+otherwise hangs from the icon (`surface::place_card`), so the two cards never take each
+other's place. The icon itself is the anchor, measured when it is clicked; the controls'
+larger hit areas (from the bar's start to the field's text for the lock, from the shield
+to the bar's end) never move it. The browser gathers what a card shows and sends it as one message (`UiSiteCard`)
 when it opens and whenever it changes; the open card's token and kind are part of the
 state. The card closes on Escape, a press outside it, the focus leaving it, and for the
 same reasons as a menu (another tab, a navigation or scroll of the page, a window resize,
 the settings, a menu opening).
 
-- Shield card: requests blocked on the page grouped by host with counts, third-party hosts
-  marked, cosmetic rules sent to the page's frames, the filter lists in use, the per-site
-  exception (`SetSiteAllowed`), and a note for private and container tabs. The browser
-  records only the host of a blocked request, in memory, per browser, bounded (64 hosts,
-  saturating counts) and reset on every top-level navigation (`shield::PageRecord`).
+- Both cards open with a verdict in the card's accent and a row of figures, then
+  sections that fold.
+- Shield card: requests blocked on the page grouped by host with counts (drawn as bars),
+  third-party hosts and request types marked, the request types blocked, cosmetic rules
+  sent to the page's frames, the filter lists in use, and two per-site switches: allow
+  everything (`SetSiteAllowed`, as before) and stop hiding elements while requests stay
+  blocked (`shield::set_hiding_off`). The browser records only the host and request type
+  of a blocked request, in memory, per browser, bounded (64 hosts, saturating counts) and
+  reset on every top-level navigation (`shield::PageRecord`).
+- **The shield card is data-driven and is a contribution point.** Its sections are
+  component trees (`components.rs`, the vocabulary of `docs/plugins.md` section 10.2),
+  registered at `shield.sections` with an id, an order and the site fields they receive,
+  each field behind a capability (section 10.6). The browser's own sections go through
+  the same registration and validation a plugin's will, and a switch in a section sends
+  only its key, accepted when the section the browser last drew contains it. Plugin
+  sections draw after the browser's, in the plugin's frame, and are refused until a
+  plugin host exists. The verdict and the figures are the browser's alone, and the lock
+  card has no contribution point: it is a security indicator.
 - Lock card: the connection (scheme, protocol, certificate errors, mixed content, with the
   insecure states stated plainly), the certificate (subject, issuer, validity, subject
   alternative names read from the DER encoding by a bounded reader, SHA-256 fingerprint,
   chain length), the site's cookies (name, domain, path, expiry, Secure, HttpOnly,
-  SameSite), its storage use, the answers given to its permission requests while the
-  browser runs, the tab's session, and "Clear site data".
+  SameSite), each deletable on its own; its storage use per type, each clearable on its
+  own (`Storage.clearDataForOrigin` with that type); the certificate chain the server
+  sent, each certificate copyable as PEM (public data, through the UI page's clipboard
+  like the menus' copy entries); the answers given to its permission requests while the
+  browser runs; the tab's session; and "Clear site data". A cookie to delete is named by
+  its position in the list the card last showed; the browser keeps that list and deletes
+  the cookie with the same name, domain and path, never one the UI page names.
+- Not offered, for lack of an API in CEF 158: resetting a permission (CEF has no way to
+  forget a decision Chromium remembers), the HSTS state, and per-site third-party cookie
+  blocking. "Forget this site" would repeat "Clear site data".
 - **Cookie values are never read.** The visitor copies only the attributes in
   `cookies::CookieFields`, which has no value field; neither the card's data nor the state
   can carry one.
@@ -88,7 +113,10 @@ the settings, a menu opening).
   (`docs/security/claims.md`).
 - Visiting a jar walks every cookie of the session to find the site's; a profile with very
   many cookies makes the card slower to open (not measured, UNVERIFIED for large jars).
-- Toggling the per-site exception reloads the page, which closes the card.
+- Toggling a per-site switch reloads the page, which closes the card.
+- A press on an icon whose card is open closes the card; the decision is made at the
+  press, so it does not depend on whether the focus leaving the card or the click comes
+  first.
 - The certificate status bits are read past the cef crate's enum type; a CEF bump that
   changes `cef_sslstatus_t` needs this checked (`ssl_flags` in `shell.rs`).
 - Changes cookie handling and what the UI page receives, so it is security-sensitive and

@@ -36,6 +36,9 @@ static ENGINE: RwLock<Option<Arc<Engine>>> = RwLock::new(None);
 static ENABLED: AtomicBool = AtomicBool::new(true);
 /// Sites (host names) where nothing is blocked or hidden, for this session.
 static ALLOWED_SITES: RwLock<Option<HashSet<String>>> = RwLock::new(None);
+/// Sites where requests are still blocked but no page element is hidden, for this
+/// session (a page that breaks when its elements are hidden).
+static UNHIDDEN_SITES: RwLock<Option<HashSet<String>>> = RwLock::new(None);
 /// What was blocked per browser since its last top-level navigation. Kept in memory
 /// only, bounded (see [`PageRecord`]), and never logged: the hosts a page talks to are
 /// browsing data.
@@ -344,6 +347,31 @@ pub struct Blocked {
     pub host: String,
     /// The host is not the site of the document that made the request.
     pub third_party: bool,
+    /// The adblock request type (see [`request_type`]).
+    pub kind: &'static str,
+}
+
+/// The request types a blocked request is counted under, in the order cards list them;
+/// anything else counts as `other`.
+pub const REQUEST_KINDS: [&str; 10] = [
+    "script",
+    "image",
+    "stylesheet",
+    "subdocument",
+    "xmlhttprequest",
+    "ping",
+    "media",
+    "font",
+    "object",
+    "other",
+];
+
+/// The position of `kind` in [`REQUEST_KINDS`] (`other` for unknown kinds).
+fn kind_index(kind: &str) -> usize {
+    REQUEST_KINDS
+        .iter()
+        .position(|k| *k == kind)
+        .unwrap_or(REQUEST_KINDS.len() - 1)
 }
 
 /// Whether a subresource request should be blocked, and what to record if so.
@@ -366,13 +394,14 @@ pub fn should_block(
         .then(|| Blocked {
             host: request.hostname.to_ascii_lowercase(),
             third_party: request.is_third_party,
+            kind: REQUEST_KINDS[kind_index(request_type)],
         })
 }
 
 /// CSS rule texts that hide the elements cosmetic rules select in a frame at `url` (see
 /// [`cosmetic::url_rules`]); empty where nothing applies.
 pub fn cosmetic_rules(url: &str, top_url: &str) -> Vec<String> {
-    match engine_for(top_url) {
+    match cosmetic_engine_for(top_url) {
         Some(engine) if cosmetic::applies_to(url) => cosmetic::url_rules(&engine, url),
         _ => Vec::new(),
     }
@@ -380,7 +409,7 @@ pub fn cosmetic_rules(url: &str, top_url: &str) -> Vec<String> {
 
 /// CSS rule texts for generic class and id rules (see [`cosmetic::class_id_rules`]).
 pub fn class_id_rules(url: &str, top_url: &str, classes: &[String], ids: &[String]) -> Vec<String> {
-    match engine_for(top_url) {
+    match cosmetic_engine_for(top_url) {
         Some(engine) if cosmetic::applies_to(url) => {
             cosmetic::class_id_rules(&engine, url, classes, ids)
         }
@@ -391,7 +420,38 @@ pub fn class_id_rules(url: &str, top_url: &str, classes: &[String], ids: &[Strin
 /// Whether cosmetic filtering applies to a frame at `url` in a page at `top_url`: blocking
 /// is on, the site is not allowed, an engine is loaded and the frame is a web page.
 pub fn filtering_active(url: &str, top_url: &str) -> bool {
-    cosmetic::applies_to(url) && engine_for(top_url).is_some()
+    cosmetic::applies_to(url) && cosmetic_engine_for(top_url).is_some()
+}
+
+/// The engine for hiding elements in a page at `top_url`: as [`engine_for`], and none
+/// where hiding is turned off for the site.
+fn cosmetic_engine_for(top_url: &str) -> Option<Arc<Engine>> {
+    if site(top_url).is_some_and(|s| is_hiding_off(&s)) {
+        return None;
+    }
+    engine_for(top_url)
+}
+
+/// Turns hiding page elements off on `site` for this session (requests stay blocked),
+/// or on again.
+pub fn set_hiding_off(site: &str, off: bool) {
+    match UNHIDDEN_SITES.write() {
+        Ok(mut sites) => {
+            let sites = sites.get_or_insert_with(HashSet::new);
+            if off {
+                sites.insert(site.to_string());
+            } else {
+                sites.remove(site);
+            }
+        }
+        Err(_) => eprintln!("error: the unhidden sites lock is poisoned"),
+    }
+}
+
+pub fn is_hiding_off(site: &str) -> bool {
+    UNHIDDEN_SITES
+        .read()
+        .is_ok_and(|s| s.as_ref().is_some_and(|s| s.contains(site)))
 }
 
 /// The site a per-site exception applies to: the host name of an http(s) URL.
@@ -428,15 +488,27 @@ pub const MAX_HOSTS: usize = 64;
 /// Longest host name recorded; DNS names are at most 253 characters.
 const MAX_HOST_LEN: usize = 253;
 
-/// What was blocked in one page: requests per host (at most [`MAX_HOSTS`]) and the
-/// cosmetic rules sent to its frames. Counts saturate instead of wrapping.
+/// A blocked host of a page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostRecord {
+    pub host: String,
+    pub requests: u32,
+    pub third_party: bool,
+    /// The request types blocked for it: bit `i` is [`REQUEST_KINDS`]`[i]`.
+    pub kinds: u16,
+}
+
+/// What was blocked in one page: requests per host (at most [`MAX_HOSTS`]) and per type,
+/// and the cosmetic rules sent to its frames. Counts saturate instead of wrapping.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PageRecord {
     pub requests: u32,
-    /// Host, requests blocked and whether it is third-party, in order of first block.
-    pub hosts: Vec<(String, u32, bool)>,
+    /// In order of first block.
+    pub hosts: Vec<HostRecord>,
     /// Requests to hosts beyond [`MAX_HOSTS`].
     pub other_requests: u32,
+    /// Requests per type, in the order of [`REQUEST_KINDS`].
+    pub kinds: [u32; REQUEST_KINDS.len()],
     /// Cosmetic rules sent to the page's frames (a rule sent to two frames counts twice).
     pub cosmetic_rules: u32,
 }
@@ -444,23 +516,45 @@ pub struct PageRecord {
 impl PageRecord {
     pub fn add(&mut self, blocked: &Blocked) {
         self.requests = self.requests.saturating_add(1);
+        let kind = kind_index(blocked.kind);
+        self.kinds[kind] = self.kinds[kind].saturating_add(1);
         let host: String = blocked.host.chars().take(MAX_HOST_LEN).collect();
-        if let Some(entry) = self.hosts.iter_mut().find(|(h, ..)| *h == host) {
-            entry.1 = entry.1.saturating_add(1);
-            entry.2 |= blocked.third_party;
+        if let Some(entry) = self.hosts.iter_mut().find(|h| h.host == host) {
+            entry.requests = entry.requests.saturating_add(1);
+            entry.third_party |= blocked.third_party;
+            entry.kinds |= 1 << kind;
         } else if self.hosts.len() < MAX_HOSTS {
-            self.hosts.push((host, 1, blocked.third_party));
+            self.hosts.push(HostRecord {
+                host,
+                requests: 1,
+                third_party: blocked.third_party,
+                kinds: 1 << kind,
+            });
         } else {
             self.other_requests = self.other_requests.saturating_add(1);
         }
     }
 
     /// The hosts by requests blocked, most first, then by name.
-    pub fn by_count(&self) -> Vec<(String, u32, bool)> {
+    pub fn by_count(&self) -> Vec<HostRecord> {
         let mut hosts = self.hosts.clone();
-        hosts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        hosts.sort_by(|a, b| {
+            b.requests
+                .cmp(&a.requests)
+                .then_with(|| a.host.cmp(&b.host))
+        });
         hosts
     }
+}
+
+/// The names in [`REQUEST_KINDS`] of the bits set in `kinds`.
+pub fn kind_names(kinds: u16) -> Vec<&'static str> {
+    REQUEST_KINDS
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| kinds & (1 << i) != 0)
+        .map(|(_, k)| *k)
+        .collect()
 }
 
 /// Records a blocked request of a browser. Returns true when the UI should be refreshed
@@ -785,6 +879,7 @@ mod tests {
         Blocked {
             host: host.to_string(),
             third_party,
+            kind: "script",
         }
     }
 
@@ -818,15 +913,50 @@ mod tests {
             page.add(&hit(host, host != "site.test"));
         }
         assert_eq!(page.requests, 6);
+        let sorted = page.by_count();
+        let hosts: Vec<(&str, u32, bool)> = sorted
+            .iter()
+            .map(|h| (h.host.as_str(), h.requests, h.third_party))
+            .collect();
         assert_eq!(
-            page.by_count(),
+            hosts,
             [
-                ("a.test".to_string(), 2, true),
-                ("c.test".to_string(), 2, true),
-                ("b.test".to_string(), 1, true),
-                ("site.test".to_string(), 1, false),
+                ("a.test", 2, true),
+                ("c.test", 2, true),
+                ("b.test", 1, true),
+                ("site.test", 1, false),
             ]
         );
+    }
+
+    #[test]
+    fn blocked_request_types_are_counted_per_page_and_per_host() {
+        let mut page = PageRecord::default();
+        for kind in ["script", "image", "script", "something-new"] {
+            page.add(&Blocked {
+                host: "ads.test".into(),
+                third_party: true,
+                kind,
+            });
+        }
+        assert_eq!(page.kinds[0], 2);
+        assert_eq!(page.kinds[1], 1);
+        // Unknown types are counted as other.
+        assert_eq!(page.kinds[REQUEST_KINDS.len() - 1], 1);
+        assert_eq!(
+            kind_names(page.hosts[0].kinds),
+            ["script", "image", "other"]
+        );
+    }
+
+    #[test]
+    fn hiding_can_be_turned_off_per_site_without_allowing_requests() {
+        set_hiding_off("unhidden.test", true);
+        assert!(is_hiding_off("unhidden.test"));
+        assert!(!is_site_allowed("unhidden.test"));
+        assert!(!is_hiding_off("other.unhidden.test"));
+        set_hiding_off("unhidden.test", false);
+        assert!(!is_hiding_off("unhidden.test"));
     }
 
     #[test]
@@ -837,24 +967,34 @@ mod tests {
         }
         assert_eq!(page.hosts.len(), MAX_HOSTS);
         assert_eq!(page.requests, 10_000);
-        let listed: u32 = page.hosts.iter().map(|h| h.1).sum();
+        let listed: u32 = page.hosts.iter().map(|h| h.requests).sum();
         assert_eq!(listed + page.other_requests, 10_000);
         // A huge host name is cut.
         page.add(&hit(&"x".repeat(100_000), true));
-        assert!(page.hosts.iter().all(|h| h.0.len() <= MAX_HOST_LEN));
+        assert!(page.hosts.iter().all(|h| h.host.len() <= MAX_HOST_LEN));
     }
 
     #[test]
     fn counts_saturate_instead_of_wrapping() {
         let mut page = PageRecord {
             requests: u32::MAX,
-            hosts: vec![("a.test".to_string(), u32::MAX, false)],
+            hosts: vec![HostRecord {
+                host: "a.test".to_string(),
+                requests: u32::MAX,
+                third_party: false,
+                kinds: 0,
+            }],
             other_requests: 0,
+            kinds: [u32::MAX; REQUEST_KINDS.len()],
             cosmetic_rules: 0,
         };
         page.add(&hit("a.test", true));
         assert_eq!(page.requests, u32::MAX);
-        assert_eq!(page.hosts[0], ("a.test".to_string(), u32::MAX, true));
+        assert_eq!(page.kinds[0], u32::MAX);
+        assert_eq!(
+            (page.hosts[0].requests, page.hosts[0].third_party),
+            (u32::MAX, true)
+        );
     }
 
     #[test]

@@ -295,3 +295,49 @@ export const ShieldFillIcon = () => (
     <path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm-34.32,69.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z" />
   </Icon>
 );
+
+export const KeyIcon = (props: { size?: number }) => (
+  <Icon size={props.size ?? 16}>
+    <circle cx="7.5" cy="15.5" r="4" />
+    <path d="M10.4 12.6 19 4M16 7l2.5 2.5M14 9l2 2" />
+  </Icon>
+);
+
+/** A security key (a USB token with a touch sensor). */
+export const TokenIcon = (props: { size?: number }) => (
+  <Icon size={props.size ?? 16}>
+    <rect x="7" y="2.5" width="10" height="15" rx="3" />
+    <path d="M9.5 17.5v3.5h5v-3.5" />
+    <circle cx="12" cy="9" r="2.2" />
+  </Icon>
+);
+
+/** The computer's TPM: a chip. */
+export const ChipIcon = (props: { size?: number }) => (
+  <Icon size={props.size ?? 16}>
+    <rect x="6" y="6" width="12" height="12" rx="2" />
+    <rect x="9.5" y="9.5" width="5" height="5" rx="1" />
+    <path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" />
+  </Icon>
+);
+
+/** A recovery code: a sheet with lines. */
+export const CodeSheetIcon = (props: { size?: number }) => (
+  <Icon size={props.size ?? 16}>
+    <rect x="5" y="3" width="14" height="18" rx="2.5" />
+    <path d="M8.5 8h7M8.5 12h7M8.5 16h4" />
+  </Icon>
+);
+
+export const SparkleIcon = (props: { size?: number }) => (
+  <Icon size={props.size ?? 16}>
+    <path d="M12 3.5 13.8 10.2 20.5 12 13.8 13.8 12 20.5 10.2 13.8 3.5 12 10.2 10.2Z" />
+  </Icon>
+);
+
+export const EyeIcon = () => (
+  <Icon size={14}>
+    <path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z" />
+    <circle cx="12" cy="12" r="2.8" />
+  </Icon>
+);

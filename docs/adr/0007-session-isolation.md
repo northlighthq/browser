@@ -143,6 +143,12 @@ offered.
 
 ### Protected containers: the seam for the key vault
 
+Update: the vault is wired in (`docs/adr/0008-vault.md`, amendment "Wiring into the
+browser"). The gate below now opens a protected container while its keyring is unlocked
+and asks for the keyring otherwise; "New protected container" creates the keyring with
+the container. The data is still not encrypted at rest. The text below records the
+seam as it was decided.
+
 The product owner wants containers protected by their own passphrase. Encryption is not
 implemented here; the definition carries the decision and opening is gated:
 

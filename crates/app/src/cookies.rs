@@ -73,13 +73,17 @@ pub fn project(fields: &CookieFields) -> CookieInfo {
     }
 }
 
-/// The list the card shows for `all`, the cookies of a site in any order.
-pub fn list(all: &[CookieFields]) -> CookieList {
-    let mut cookies: Vec<CookieInfo> = all.iter().map(project).collect();
-    cookies.sort_by(|a, b| (&a.name, &a.domain, &a.path).cmp(&(&b.name, &b.domain, &b.path)));
-    let total = u32::try_from(cookies.len()).unwrap_or(u32::MAX);
-    cookies.truncate(MAX_COOKIES);
-    CookieList { cookies, total }
+/// The list the card shows for `all`, the cookies of a site in any order. `all` is
+/// sorted and cut to the cookies listed, in the same order, so that entry `i` of the
+/// list names cookie `all[i]` (which is how a cookie is chosen for deletion).
+pub fn list(all: &mut Vec<CookieFields>) -> CookieList {
+    all.sort_by(|a, b| (&a.name, &a.domain, &a.path).cmp(&(&b.name, &b.domain, &b.path)));
+    let total = u32::try_from(all.len()).unwrap_or(u32::MAX);
+    all.truncate(MAX_COOKIES);
+    CookieList {
+        cookies: all.iter().map(project).collect(),
+        total,
+    }
 }
 
 /// Whether a cookie of `domain` is sent to `host` (RFC 6265, section 5.1.3): the same
@@ -160,7 +164,11 @@ mod tests {
             .rev()
             .map(|i| cookie(&format!("c{i:04}"), "a.test"))
             .collect();
-        let shown = list(&all);
+        let mut all = all;
+        let shown = list(&mut all);
+        // Entry i of the list is cookie i of what is kept.
+        assert_eq!(all.len(), MAX_COOKIES);
+        assert_eq!(all[7].name, shown.cookies[7].name);
         assert_eq!(shown.total, 1000);
         assert_eq!(shown.cookies.len(), MAX_COOKIES);
         assert_eq!(shown.cookies[0].name, "c0000");

@@ -1,0 +1,19 @@
+[package]
+name = "sealer"
+version = "0.0.1"
+edition.workspace = true
+publish.workspace = true
+
+# The TPM helper process: the only executable that links tpm2-tss (see `src/lib.rs`).
+[[bin]]
+name = "sealer"
+path = "src/main.rs"
+
+[dependencies]
+vault = { path = "../vault" }
+zeroize.workspace = true
+
+# tpm2-tss is used only on Linux; elsewhere the helper reports the TPM method
+# unsupported and the build does not look for the C library.
+[target.'cfg(target_os = "linux")'.dependencies]
+tss-esapi.workspace = true

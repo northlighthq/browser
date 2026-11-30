@@ -1,9 +1,9 @@
 //! Manual check of the TPM unlock method against a real TPM or the swtpm simulator.
 //!
 //! ```sh
-//! cargo run -p vault --example tpm_check              # this machine's TPM (/dev/tpmrm0)
-//! cargo run -p vault --example tpm_check -- --wrong-pin
-//! cargo run -p vault --example tpm_check -- --swtpm   # two private swtpm instances
+//! cargo run -p sealer --example tpm_check              # this machine's TPM (/dev/tpmrm0)
+//! cargo run -p sealer --example tpm_check -- --wrong-pin
+//! cargo run -p sealer --example tpm_check -- --swtpm   # two private swtpm instances
 //! ```
 //!
 //! With the real TPM: creates a keyring with a TPM slot in a throwaway directory (asks
@@ -17,6 +17,9 @@
 //! TPM, and no TPM listening. It never touches a browser profile. Each step prints
 //! `[ok]` or `[FAIL]`; the exit code is non-zero if any step failed.
 
+// Shared with the vault's FIDO2 check: terminal prompts, the step report and the
+// throwaway directory.
+#[path = "../../vault/examples/common/mod.rs"]
 mod common;
 
 use std::collections::VecDeque;
@@ -29,6 +32,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use common::{Report, Scratch, Terminal};
+use sealer::Esapi;
 use vault::{
     Error, Keyring, MethodError, OsRandom, PinRequest, Prompter, Random, Status, Tpm, Zeroizing,
 };
@@ -70,7 +74,7 @@ fn real(wrong_pin: bool, keep: bool) -> ExitCode {
     println!("enrolling: choose a TPM PIN for this test keyring");
     let Some(keyring) = report.step(
         "seal a new keyring's key in the TPM",
-        vault.create(&mut Tpm::new(&mut terminal)),
+        vault.create(&mut Tpm::new(&mut terminal, Box::new(Esapi::kernel()))),
     ) else {
         return report.finish();
     };
@@ -91,7 +95,7 @@ fn real(wrong_pin: bool, keep: bool) -> ExitCode {
     }
     if let Some(unlocked) = report.step(
         "unlock with the TPM and the PIN",
-        vault.unlock(id, &mut Tpm::new(&mut terminal)),
+        vault.unlock(id, &mut Tpm::new(&mut terminal, Box::new(Esapi::kernel()))),
     ) {
         let opened = unlocked.open(CONTEXT, &sealed);
         report.check(
@@ -225,7 +229,7 @@ fn simulated() -> ExitCode {
         "seal a new keyring's key in the simulator",
         Keyring::create(
             &mut OsRandom,
-            &mut Tpm::with_simulator(&mut user, first.port),
+            &mut Tpm::new(&mut user, Box::new(Esapi::simulator(first.port))),
         ),
     ) else {
         return report.finish();
@@ -247,7 +251,10 @@ fn simulated() -> ExitCode {
     };
 
     let mut user = Script::new(&["2468"]);
-    let unlocked = parsed.unlock(&mut Tpm::with_simulator(&mut user, first.port));
+    let unlocked = parsed.unlock(&mut Tpm::new(
+        &mut user,
+        Box::new(Esapi::simulator(first.port)),
+    ));
     report.check(
         "unlock with the PIN and open the data",
         unlocked
@@ -257,7 +264,10 @@ fn simulated() -> ExitCode {
     );
 
     let mut user = Script::new(&["0000", "1111", "2468"]);
-    let result = parsed.unlock(&mut Tpm::with_simulator(&mut user, first.port));
+    let result = parsed.unlock(&mut Tpm::new(
+        &mut user,
+        Box::new(Esapi::simulator(first.port)),
+    ));
     let shown: Vec<_> = user
         .requests
         .iter()
@@ -282,14 +292,20 @@ fn simulated() -> ExitCode {
         pins: vec!["9999"; max as usize].into_iter().collect(),
         requests: Vec::new(),
     };
-    let result = parsed.unlock(&mut Tpm::with_simulator(&mut user, first.port));
+    let result = parsed.unlock(&mut Tpm::new(
+        &mut user,
+        Box::new(Esapi::simulator(first.port)),
+    ));
     report.check(
         "wrong PINs end in the TPM's lockout",
         matches!(result, Err(Error::Method(MethodError::LockedOut(_)))),
         &format!("{result:?}"),
     );
     let mut user = Script::new(&["2468"]);
-    let result = parsed.unlock(&mut Tpm::with_simulator(&mut user, first.port));
+    let result = parsed.unlock(&mut Tpm::new(
+        &mut user,
+        Box::new(Esapi::simulator(first.port)),
+    ));
     report.check(
         "a locked-out TPM is reported without asking for the PIN",
         matches!(result, Err(Error::Method(MethodError::LockedOut(_)))) && user.requests.is_empty(),
@@ -297,7 +313,10 @@ fn simulated() -> ExitCode {
     );
 
     let mut user = Script::default();
-    let result = parsed.unlock(&mut Tpm::with_simulator(&mut user, second.port));
+    let result = parsed.unlock(&mut Tpm::new(
+        &mut user,
+        Box::new(Esapi::simulator(second.port)),
+    ));
     report.check(
         "another TPM does not load the slot, and no PIN is asked",
         matches!(result, Err(Error::Method(MethodError::NotEnrolledHere(_))))
@@ -308,7 +327,10 @@ fn simulated() -> ExitCode {
     match free_ports() {
         Ok(port) => {
             let mut user = Script::new(&["2468"]);
-            let result = Keyring::create(&mut OsRandom, &mut Tpm::with_simulator(&mut user, port));
+            let result = Keyring::create(
+                &mut OsRandom,
+                &mut Tpm::new(&mut user, Box::new(Esapi::simulator(port))),
+            );
             report.check(
                 "no TPM listening is reported as no device, before any PIN",
                 matches!(result, Err(Error::Method(MethodError::NoDevice(_))))

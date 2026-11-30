@@ -278,6 +278,63 @@ pub fn alt_names(der: &[u8]) -> Result<AltNames, &'static str> {
     Ok(AltNames::default())
 }
 
+/// The subject and issuer of a DER-encoded certificate, each as its common name, or its
+/// organisation when it has none (as certificate viewers name them). `None` when the
+/// certificate cannot be read.
+pub fn subject_and_issuer(der: &[u8]) -> Option<(String, String)> {
+    let mut budget = MAX_ELEMENTS;
+    let (cert, _) = expect(der, SEQUENCE, &mut budget).ok()?;
+    let (tbs, _) = expect(cert, SEQUENCE, &mut budget).ok()?;
+    let mut fields = Vec::new();
+    let mut rest = tbs;
+    while !rest.is_empty() && fields.len() < 6 {
+        let (tag, content, next) = element(rest, &mut budget).ok()?;
+        // Skip the optional [0] version; keep serial, algorithm, issuer, validity, subject.
+        if tag != 0xA0 {
+            fields.push((tag, content));
+        }
+        rest = next;
+    }
+    let name = |index: usize| -> Option<String> {
+        let &(tag, content) = fields.get(index)?;
+        (tag == SEQUENCE).then(|| name_of(content, &mut budget.clone()))?
+    };
+    Some((name(4)?, name(2)?))
+}
+
+/// 2.5.4.3, commonName; 2.5.4.10, organizationName.
+const CN_OID: &[u8] = &[0x55, 0x04, 0x03];
+const O_OID: &[u8] = &[0x55, 0x04, 0x0A];
+
+/// The common name of an X.501 Name (the content of its SEQUENCE), else its
+/// organisation, as plain text.
+fn name_of(mut rdns: &[u8], budget: &mut usize) -> Option<String> {
+    let mut common = None;
+    let mut organisation = None;
+    while !rdns.is_empty() {
+        let (set, next) = expect(rdns, 0x31, budget).ok()?;
+        rdns = next;
+        let mut attributes = set;
+        while !attributes.is_empty() {
+            let (attribute, next) = expect(attributes, SEQUENCE, budget).ok()?;
+            attributes = next;
+            let (oid, value) = expect(attribute, OID, budget).ok()?;
+            let (tag, text, _) = element(value, budget).ok()?;
+            let text = match tag {
+                // UTF8String, PrintableString, IA5String, T61String.
+                0x0C | 0x13 | 0x16 | 0x14 => String::from_utf8_lossy(text).into_owned(),
+                _ => continue,
+            };
+            if oid == CN_OID && common.is_none() {
+                common = Some(text);
+            } else if oid == O_OID && organisation.is_none() {
+                organisation = Some(text);
+            }
+        }
+    }
+    common.or(organisation).map(|t| plain(&t, MAX_TEXT))
+}
+
 const BOOLEAN: u8 = 0x01;
 const OCTET_STRING: u8 = 0x04;
 const OID: u8 = 0x06;
@@ -408,6 +465,62 @@ mod tests {
         }
         ext.extend(der(OCTET_STRING, &der(SEQUENCE, &names.concat())));
         der(SEQUENCE, &ext)
+    }
+
+    /// A Name with the given (OID, PrintableString) attributes.
+    fn name(attributes: &[(&[u8], &str)]) -> Vec<u8> {
+        let rdns: Vec<u8> = attributes
+            .iter()
+            .flat_map(|(oid, text)| {
+                let mut attribute = der(OID, oid);
+                attribute.extend(der(0x13, text.as_bytes()));
+                der(0x31, &der(SEQUENCE, &attribute))
+            })
+            .collect();
+        der(SEQUENCE, &rdns)
+    }
+
+    /// A certificate with an issuer and a subject.
+    fn cert_named(issuer: &[u8], subject: &[u8]) -> Vec<u8> {
+        let mut tbs = der(0xA0, &der(0x02, &[2]));
+        tbs.extend(der(0x02, &[1]));
+        tbs.extend(der(SEQUENCE, &der(OID, &[0x2A])));
+        tbs.extend(issuer);
+        tbs.extend(der(SEQUENCE, &[]));
+        tbs.extend(subject);
+        let mut cert = der(SEQUENCE, &tbs);
+        cert.extend(der(SEQUENCE, &der(OID, &[0x2A])));
+        der(SEQUENCE, &cert)
+    }
+
+    #[test]
+    fn reads_subject_and_issuer_names() {
+        let issuer = name(&[(O_OID, "Test Trust"), (CN_OID, "Test CA R3")]);
+        let subject = name(&[(CN_OID, "shop.example")]);
+        assert_eq!(
+            subject_and_issuer(&cert_named(&issuer, &subject)),
+            Some(("shop.example".to_string(), "Test CA R3".to_string()))
+        );
+        // Without a common name, the organisation names it.
+        let org_only = name(&[(O_OID, "Org Only")]);
+        assert_eq!(
+            subject_and_issuer(&cert_named(&org_only, &org_only)).map(|n| n.0),
+            Some("Org Only".to_string())
+        );
+    }
+
+    #[test]
+    fn hostile_names_are_cut_or_refused() {
+        let long = "x".repeat(10_000);
+        let cert = cert_named(&name(&[(CN_OID, "a\u{202e}b")]), &name(&[(CN_OID, &long)]));
+        let (subject, _) = subject_and_issuer(&cert).unwrap();
+        assert_eq!(subject.chars().count(), MAX_TEXT + 1);
+        let good = cert_named(&name(&[(CN_OID, "i")]), &name(&[(CN_OID, "s")]));
+        for len in 0..good.len() {
+            // Never a panic on a cut certificate.
+            let _ = subject_and_issuer(&good[..len]);
+        }
+        assert_eq!(subject_and_issuer(b"junk"), None);
     }
 
     #[test]

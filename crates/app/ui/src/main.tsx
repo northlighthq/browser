@@ -30,7 +30,8 @@ import {
 } from "./icons";
 import { copyText, fieldMenuOpen, MenuLayer, menuOpen, onContextMenu, onPerform, perform, placeMenu } from "./menu";
 import { SettingsView, performSetting } from "./settings";
-import { CardLayer, onSiteCard, openCard, openSiteCard } from "./sitecard";
+import { onPasswordCard, onRevealed, PasswordLayer } from "./passwords";
+import { CardLayer, onSiteCard, openCard, openSiteCard, pressSiteIcon } from "./sitecard";
 import "./shortcuts";
 import { deleteWorkspace, renameWorkspace, SpacesList, Switcher } from "./spaces";
 import { defaultEngine } from "./engines";
@@ -68,6 +69,10 @@ subscribe((message) => {
     void onSurface(message);
   } else if (message.type === "site_card") {
     onSiteCard(message);
+  } else if (message.type === "password_card") {
+    onPasswordCard(message);
+  } else if (message.type === "password_revealed") {
+    onRevealed(message);
   } else if (message.type === "perform") {
     perform(message.action, message.target, message.value);
   } else if (message.type === "copy") {
@@ -147,6 +152,15 @@ function Download(props: { item: DownloadEntry }) {
     </div>
   );
 }
+
+/**
+ * A press on an address-bar icon leaves the keyboard focus where it is: focused, the
+ * icon would put the bar in its focused look (`:focus-within`) whenever the UI view
+ * got the focus back, and the card it opens takes the focus anyway.
+ */
+const keepFocus = (e: MouseEvent) => e.preventDefault();
+/** The visible icon of an address-bar control, which its card is anchored to. */
+const faceOf = (control: HTMLElement): HTMLElement => control.querySelector<HTMLElement>(".icon-face") ?? control;
 
 /** How long the address field may lose the focus to the suggestions on the surface
  * before it counts as lost, in ms: a click there moves the focus to the surface. */
@@ -334,6 +348,8 @@ function Omnibox(props: { bar?: boolean }) {
         }}
       >
         <Show when={addressKind(ui.url, focused()) !== "search"} fallback={<SearchIcon />}>
+          {/* The control reaches from the bar's start to the field's text; only the icon
+              (its face) highlights, and the card is anchored to the face. */}
           <button
             class="site-button"
             classList={{ open: openCard() === "lock", insecure: addressKind(ui.url, false) === "insecure" }}
@@ -341,11 +357,17 @@ function Omnibox(props: { bar?: boolean }) {
             aria-label={addressKind(ui.url, false) === "secure" ? "Connection is encrypted; show details" : "Connection is not secure; show details"}
             aria-haspopup="dialog"
             aria-expanded={openCard() === "lock"}
-            onClick={(e) => openSiteCard("lock", e.currentTarget, !!props.bar)}
+            onMouseDown={(e) => {
+              keepFocus(e);
+              pressSiteIcon("lock");
+            }}
+            onClick={(e) => openSiteCard("lock", faceOf(e.currentTarget), !!props.bar)}
           >
-            <Show when={addressKind(ui.url, false) === "secure"} fallback={<InsecureIcon />}>
-              <SiteIcon />
-            </Show>
+            <span class="icon-face">
+              <Show when={addressKind(ui.url, false) === "secure"} fallback={<InsecureIcon />}>
+                <SiteIcon />
+              </Show>
+            </span>
           </button>
         </Show>
         <input
@@ -433,12 +455,19 @@ function Omnibox(props: { bar?: boolean }) {
             aria-label={ui.shield.allowed ? "Ads allowed on this site; show blocking" : `${ui.shield.blocked} blocked; show blocking on this site`}
             aria-haspopup="dialog"
             aria-expanded={openCard() === "shield"}
-            onClick={(e) => openSiteCard("shield", e.currentTarget, !!props.bar)}
+            onMouseDown={(e) => {
+              keepFocus(e);
+              pressSiteIcon("shield");
+            }}
+            onClick={(e) => openSiteCard("shield", faceOf(e.currentTarget), !!props.bar)}
           >
-            <ShieldFillIcon />
-            <Show when={!ui.shield.allowed && ui.shield.blocked > 0}>
-              <span class="shield-count">{ui.shield.blocked > 999 ? "999+" : ui.shield.blocked}</span>
-            </Show>
+            {/* The control reaches from the icon to the bar's end; only the face highlights. */}
+            <span class="icon-face">
+              <ShieldFillIcon />
+              <Show when={!ui.shield.allowed && ui.shield.blocked > 0}>
+                <span class="shield-count">{ui.shield.blocked > 999 ? "999+" : ui.shield.blocked}</span>
+              </Show>
+            </span>
           </button>
         </Show>
       </div>
@@ -659,6 +688,7 @@ function Surface(props: { doc: Document }) {
     <>
       <MenuLayer doc={props.doc} />
       <CardLayer doc={props.doc} />
+      <PasswordLayer doc={props.doc} />
       <div class="dropdown-layer" id="dropdown-layer" />
     </>
   );

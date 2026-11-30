@@ -353,10 +353,9 @@ Service, 4 Windows Hello, 5 TPM 2.0, 6 macOS Keychain, 7 DPAPI.
 - AEAD decryption verifies the tag before decrypting, into zeroing buffers.
 - No secret, passphrase, key or plaintext is logged or put in an error message; errors
   name the failing field and the keyring or slot id only.
-- Not done yet (phase 2): `mlock` and `MADV_DONTDUMP` for the long-lived master secrets
-  (page-aligned, one page per secret, since `mlock` does not nest), and
-  `PR_SET_DUMPABLE=0` for the browser process in `guard`, which also blocks same-user
-  `ptrace` and `/proc/<pid>/mem`. Argon2's working memory cannot reasonably be locked.
+- The long-lived master secrets live on pages of their own, locked with `mlock`, marked
+  `MADV_DONTDUMP` and `MADV_WIPEONFORK`, and the browser process is non-dumpable; see
+  "Wiring into the browser" below. Argon2's working memory cannot reasonably be locked.
 
 ### Rate limiting and lockout
 
@@ -448,14 +447,10 @@ whose layouts would have to be copied by hand. A pure-Rust TPM client was reject
 would need its own command marshalling and session cryptography (salted sessions with
 ECDH and KDFa, parameter encryption).
 
-Because tss-esapi cannot be loaded on demand, the TPM backend is behind the vault's cargo
-feature `tpm`, **on by default** so that `cargo build`, `cargo clippy` and `cargo test`
-cover it; building the workspace therefore needs tpm2-tss installed. Without the feature
-the method compiles and reports itself unavailable. **Decision for the browser wiring:**
-enabling the feature in `app` makes libtss2-esys, -mu, -sys, -tctildr and OpenSSL's
-libcrypto `NEEDED` by the one executable, so every renderer maps them and the browser does
-not start without tpm2-tss; the alternatives are a dlopen-based ESYS binding (layout
-risk above) or running TPM operations in a small helper process.
+Because tss-esapi cannot be loaded on demand, it is linked only by the TPM helper
+process (`crates/sealer`), never by the vault or the browser; see "Wiring into the
+browser" below. Building the workspace still needs tpm2-tss installed, since the helper is
+a workspace member.
 
 Rejected for FIDO2:
 
@@ -478,21 +473,130 @@ MIT, released 2026-09). The standard library has no Unicode normalization.
 ### Roadmap
 
 1. This change: format, key hierarchy, password method, `UnlockMethod` trait, `Store`,
-   `DirStore`, tests. Not used by the browser yet.
+   `DirStore`, tests.
 2. Wiring for containers: keyrings created and unlocked from the UI, passphrase prompt,
    in-memory throttling; `mlock`/`MADV_DONTDUMP` for master secrets; `PR_SET_DUMPABLE=0`
-   (in `guard`, needs its own review). Recovery codes and `rekey` are implemented in the
-   crate.
+   (in `guard`, needs its own review). Done, see the amendment; containers are gated,
+   not encrypted at rest.
 3. FIDO2 `hmac-secret` method: implemented (libfido2 through `dlopen`); verification
    against real keys with the manual tool (`crates/vault/examples/fido2_check.rs`) is
    pending.
-4. Saved credentials in a keyring; session restore and history moved out of memory-only
-   (supersedes parts of ADR 0003).
+4. Saved credentials in a keyring (done: `docs/adr/0014-saved-passwords.md`); session
+   restore and history moved out of memory-only (supersedes parts of ADR 0003).
 5. Windows Hello; the TPM method on Windows; rollback anchor; Secret Service as a clearly
    labelled convenience if users still want it. The TPM method on Linux is implemented
-   (tpm2-tss through `tss-esapi`); verification against a real TPM with the manual tool
-   (`crates/vault/examples/tpm_check.rs`) is pending.
+   (tpm2-tss through `tss-esapi`, in the `sealer` helper); verification against a real
+   TPM with the manual tool (`crates/sealer/examples/tpm_check.rs`) is pending.
 6. Passkeys over hybrid transport; macOS methods if macOS becomes a supported platform.
+
+## Amendment (2026-11-30): wiring into the browser
+
+This amendment covers roadmap phase 2 and the storage side of phase 4 (saved
+credentials, decided in `docs/adr/0014-saved-passwords.md`). It is security-sensitive
+like the rest of this ADR.
+
+### One worker thread
+
+The browser's `keys` module runs every vault call on one thread ("vault") that owns the
+`Vault` over a `DirStore` in `<profile>/vault/` and every unlocked keyring; nothing else
+holds a master secret, so no lock guards one. The UI thread sends jobs (unlock, verify,
+create, add or remove a method, change a password, rotate, lock, saved-login work) and
+reads events in a posted task. Methods ask the user through a `Prompter` that turns each
+status and PIN request into an event and blocks the worker on a channel until the UI
+answers or the user cancels; nothing waits on CEF's UI or IO thread.
+
+The UI page draws the prompts as cards on the surface over the window ("Touch your
+security key", "Connect your security key", PIN entry with the retries left, the TPM PIN
+and a new TPM PIN typed twice, passwords, recovery codes shown once). A typed secret
+goes from the UI page to the browser in one command, as a type that is zeroed on drop
+and prints `[redacted]`, and the page clears its field at once. The UI page is a
+renderer: the text is in its memory while it is typed and in CEF's message buffers on
+the way, which no code of ours can zero. That exposure is limited to the browser's own
+sandboxed UI renderer and to the moment of typing.
+
+### Method rules kept by the browser
+
+- Every keyring keeps a password or a recovery code. A keyring created with a security
+  key or the TPM gets a recovery code in the same operation (or is deleted if that
+  fails), and the last password-like slot cannot be removed while only hardware would
+  be left. Which password slots hold recovery codes is a label kept beside the keyring
+  file (`<id>.labels`); it decides nothing, since both are password slots.
+- Wrong passwords and recovery codes are throttled in memory per keyring: three free
+  attempts, then 1 s doubling up to 5 min; the right password also waits, so the delay
+  cannot be probed. This stops nobody guessing offline against a copy of the file.
+- Unlocked keyrings lock after an idle time from the settings (1 to 720 minutes; no
+  "never"); "Lock now" locks all.
+- Rotating the keys enrolls a new password (asked for when the keyring had one), the
+  security key and the TPM again when it had them, and adds a new recovery code after
+  the commit; other slots are gone. Protected containers' keyrings use the same flows.
+
+### TPM helper process
+
+The `app` crate uses `vault` without tss-esapi; cargo unifies features across a workspace
+build, so a feature flag could not keep tpm2-tss out of the browser while a helper
+enables it, and the backend moved into its own crate. `crates/sealer` builds the `sealer`
+executable, the only one that links tpm2-tss. The browser runs the vault's TPM method
+itself (PIN prompt, Argon2id, retries, lockout, slots of another TPM) and hands each of
+its four TPM calls (seal, check that an object loads, unseal, read the
+dictionary-attack counters) to a fresh helper process:
+
+- found next to the browser's executable (`current_exe()`), never through `PATH`;
+  started only for a TPM operation, with an empty environment and `TSS2_LOG=all+NONE`;
+  killed if it does not answer in 30 s; always reaped;
+- one length-prefixed request on stdin, one response on stdout
+  (`vault::tpm_wire`): versioned, bounded lengths, the response read for the operation
+  that was asked, no trailing bytes; malformed requests get no answer and a non-zero
+  exit (hostile-input tests on both sides, and on the real executable);
+- **deviation from the plan:** the PIN does not cross the pipe at all. The browser turns
+  it into the authorization value with Argon2id first, so what crosses is that value,
+  the secret being sealed and the unsealed secret, in zeroing buffers;
+- the helper makes itself non-dumpable before it reads anything. Any process of the
+  user can run the helper, as it can open `/dev/tpmrm0` with group `tss`; the PIN and
+  the TPM's lockout protect the slot, not the helper.
+
+### Memory hardening
+
+- Master secrets: each half on an anonymous page of its own, `mlock`ed, `MADV_DONTDUMP`
+  and `MADV_WIPEONFORK`, zeroed and unmapped on drop. When locking fails (the
+  `RLIMIT_MEMLOCK` limit), the keyring works and the browser says its key is less
+  protected; the `vault` test reads `VmFlags` from `/proc/self/smaps` to check `lo` and
+  `dd`.
+- The browser process makes itself non-dumpable (`PR_SET_DUMPABLE` 0, `guard`). What
+  it changes, as observed on Arch (kernel 7.1, Yama `ptrace_scope` 1,
+  `fs.suid_dumpable` 2):
+  - other processes of the user can no longer read `/proc/<pid>/mem`, `environ`,
+    `maps` or `smaps` of the browser process or attach with `ptrace`, also when they are
+    its ancestors (which Yama scope 1 would allow); tested in `guard` and in the e2e;
+  - **it broke Chromium's sandbox when set at startup:** the zygote's user namespace is
+    set up in a child forked from the browser process, which cannot write its own
+    `uid_map` while non-dumpable, and Chromium then aborted with the SUID-sandbox error
+    rather than run unsandboxed. It is therefore set in `on_context_initialized`, after
+    the zygotes started and before the vault starts; renderers, GPU and utility
+    processes are exec'd and stay dumpable, so `scope.rs`, `memstat` and renderer
+    discovery are unaffected;
+  - no core dump of the browser process for its user: with `fs.suid_dumpable` 2 the
+    kernel hands systemd-coredump a dump readable only by root, so `coredumpctl` as the
+    user may not show browser-process crashes (renderer crashes are unaffected);
+  - profilers and debuggers (`perf`, `gdb`, `PR_SET_PTRACER` sampling) cannot attach;
+    `--allow-ptrace` keeps the process dumpable for that, and is refused on the real
+    profile like the other debugging switches. The memory benchmark passes it, since it
+    reads the browser process's `smaps_rollup`, and now stops when it cannot;
+  - fail closed: on Linux the vault does not start when the process could not be made
+    non-dumpable, except on a throwaway profile with `--allow-ptrace`, where it starts
+    with a warning.
+- What it does not do: root reads everything; synthetic input to the user's session
+  (X11) can still drive the browser's UI; the UI renderer and the clipboard see what
+  the user reveals or copies.
+
+### Protected containers
+
+The gate `Containers::unlock` now opens a protected container while its keyring is
+unlocked and otherwise asks for it (a new tab in it opens once the keyring is
+unlocked). "New protected container" creates the keyring and the container together, so
+no data of the container exists before it is protected. This is a gate, not encryption
+at rest: CEF still writes the container's cookies and storage itself through Chromium's
+`OSCrypt`; locking the keyring keeps open tabs open and only stops new ones. Encrypting a
+container's files is still open (see `docs/adr/0007-session-isolation.md`).
 
 ## Consequences
 

@@ -7,6 +7,28 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Saved passwords. After a login form is submitted the browser offers to save the
+  password (Save, Never for this site, Not now); when a login field of the same site
+  gets the focus, a dropdown lists the saved user names, and choosing one fills the user
+  name and password. Nothing is ever filled when a page loads, only on the exact site
+  (scheme, host and port) it was saved on, only in that page's own frames, and never in
+  private tabs or on plain `http` pages (local addresses excepted). Sign-up forms are
+  offered a strong generated password.
+- Saved passwords are kept in an encrypted keyring that opens with any combination of a
+  password, a recovery code (shown once), a FIDO2 security key with a touch, and this
+  computer's TPM with a PIN. Nothing about the saved sites can be read from the profile
+  without unlocking it.
+- Settings › Passwords & keys: add or remove unlock methods (a password or recovery code
+  always stays), change the password, rotate the keys, lock now, lock automatically after
+  5 minutes to 4 hours without use, and search, edit, delete, reveal or copy saved
+  logins. Revealing or copying asks for an unlock method again; the clipboard is cleared
+  30 seconds after a password was copied. There is no export.
+- Protected containers: "New protected container" creates a container with a keyring of
+  its own; its tabs open once the keyring is unlocked, and its passwords are saved in
+  it.
+- `--allow-ptrace` (throwaway profiles only) keeps the browser process open to
+  debuggers and profilers.
+
 - Browser window with its own UI: one bar with back, forward, reload/stop, address bar and
   tabs. No Chrome or Google interface.
 - Tabs: open, close, switch and cycle; popups and `target=_blank` links open as tabs.
@@ -40,16 +62,19 @@ All notable changes to this project are documented in this file. The format is b
   or id apply to the classes and ids a page has when it finishes loading; elements added
   later are matched only by the other rules. Procedural filters and scriptlets (`+js`)
   are not applied.
-- Site cards in the address bar. The shield opens a card with what was blocked on the
-  page: requests per host (third-party hosts marked, never their addresses), hiding rules
-  applied, the filter lists in use and the switch that allows ads on the site. The lock
-  opens a card with the connection (protocol, certificate problems, content loaded
-  without encryption; plain http and certificate errors say "Not secure"), the
-  certificate (issuer, validity, names, SHA-256 fingerprint, chain), the site's cookies
-  (names and attributes, never their values), its storage use, the answers given to its
-  permission requests while the browser runs, and "Clear site data". Both float over the
-  page, name a private or container session, and close on Escape, a click outside, a tab
-  switch or a navigation.
+- Site cards in the address bar. Each opens from its own icon with a verdict in green,
+  amber or red, a row of figures that count up, and sections that fold.
+  - The shield's card shows the requests blocked on the page per host as bars (third-party
+    hosts and request types marked, never their addresses), what kinds of requests were
+    blocked, the hiding rules applied and the filter lists in use, with two switches for
+    the site: allow everything, or keep blocking requests but stop hiding page elements.
+  - The lock's card shows the connection (plain http and certificate errors say "Not
+    secure"), the certificate with its chain (each copyable as PEM), names and SHA-256
+    fingerprint, the site's cookies (names and attributes, never their values; each can
+    be deleted), its storage per type (each can be cleared), the answers given to its
+    permission requests while the browser runs, and "Clear site data".
+  - The cards name a private or container session and close on Escape, a click outside,
+    a second click on their icon, a tab switch or a navigation.
 - Filter lists can be chosen in the settings (Privacy): EasyList and EasyPrivacy are on
   by default; uBlock filters and EasyList Germany, Liste FR, EasyList Spanish, EasyList
   Italy and EasyList Dutch are optional. Each list shows when it was last updated, and
@@ -236,6 +261,8 @@ All notable changes to this project are documented in this file. The format is b
 
 - A click on the shield in the address bar opens its card; allowing ads on the site is a
   switch in the card instead of the click itself.
+- The lock and the shield are easier to hit: the lock answers from the bar's start to the
+  address text, the shield from its icon to the bar's end. Only the icon lights up.
 - Pages no longer show Chromium's own context menu; the browser's menu replaces it,
   in the browser's light or dark theme.
 
@@ -316,6 +343,11 @@ All notable changes to this project are documented in this file. The format is b
 - The settings showed the compact sidebar's icon-only layout when the sidebar was
   compact.
 - A collapsed group whose active tab stays visible is drawn as one card with that tab.
+- The shield's card sometimes opened where the lock's belongs, in the sidebar: a card
+  now always hangs from its own icon.
+- Using a site card could play the address bar's "focused" bounce: the icon that opened
+  the card kept the focus and gave the bar its focused look whenever the sidebar or top
+  bar got the focus back.
 - A context menu opening for the first time, or in a new place, flicked for a frame:
   a plain or stretched rectangle showed before the menu. Menus now appear at their
   size, with only their opening animation.
@@ -356,6 +388,13 @@ All notable changes to this project are documented in this file. The format is b
   move takes; this holds for several selected tabs and for groups too.
 
 ### Security
+
+- The browser process can no longer be read by other programs of the user (it is
+  non-dumpable): an infostealer cannot read unlocked keyrings out of its memory through
+  `ptrace` or `/proc`. It also leaves no core dump the user can read.
+- Keyring keys are kept on locked memory pages, out of swap and core dumps.
+- The TPM is used through a small helper program next to the browser; the browser itself
+  loads no TPM or OpenSSL library.
 
 - The UI page's Content-Security-Policy allows only its own inlined script and styles,
   by hash, instead of any inline code.
