@@ -5,7 +5,7 @@
 import { createEffect, type JSX, on, onCleanup, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { send } from "../bridge";
-import { menuOpen } from "../menu";
+import { menuOpen } from "../menu/state";
 import { current, endSurface, surfaceDoc } from "../surface";
 
 /**

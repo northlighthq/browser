@@ -4,7 +4,7 @@ import { Show } from "solid-js";
 import { send } from "../bridge";
 import { BoxIcon, IncognitoIcon, PinIcon, PlusIcon } from "../icons";
 import { drag, target } from "../interact";
-import { onPerform } from "../menu";
+import { onPerform } from "../menu/actions";
 import { unpinnedIn } from "./state";
 
 /** Opens the container picker below `button`; the browser draws it like every menu. */

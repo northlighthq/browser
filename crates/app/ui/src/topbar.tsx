@@ -7,7 +7,7 @@
 import { createSignal, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { openChildDocument } from "./childdoc";
-import { onContextMenu } from "./menu";
+import { onContextMenu } from "./menu/state";
 import { ui } from "./store";
 
 declare global {
