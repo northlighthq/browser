@@ -131,6 +131,17 @@ FIDO2 params (method 2), 38 + rp_id_len + credential_len bytes
   credential_len  2   1..=512
   credential          the key's credential id (non-resident)
 
+TPM params (method 5), 49 + public_len + private_len bytes
+  version         1   1
+  m_cost_kib      4   Argon2id costs and salt for the PIN, bounded as for passwords
+  t_cost          4
+  p_cost          4
+  salt           32
+  public_len      2   1..=256
+  public              marshalled TPMT_PUBLIC of the sealed object
+  private_len     2   1..=512
+  private             TPM2B_PRIVATE buffer of the sealed object
+
 sealed blob
   magic        8   "VAULTSL\0"
   version      2   1
@@ -150,7 +161,8 @@ by the tests, so the format description and the code cannot drift apart unnotice
   per slot.
 - New slots use RFC 9106's second recommended option: m = 64 MiB, t = 3, p = 4. The
   `argon2` crate computes the lanes sequentially, so p does not change the unlock time
-  here. Unlock time on our machines is UNVERIFIED (not measured yet).
+  here. Decided: these costs stay for passphrases, recovery codes and TPM PINs; unlock
+  time on our machines is UNVERIFIED (not measured yet).
 - Parameters read from a file are checked before Argon2 runs: below the floor
   (m < 64 MiB, t < 3) is refused as a downgrade, above the ceiling (m > 1 GiB, t > 16,
   p > 8) is refused so a hostile file cannot make the browser allocate or spin without
@@ -239,6 +251,52 @@ by the tests, so the format description and the code cannot drift apart unnotice
   explanation. The same ACL lets any process of that user use the key, which is why
   presence (a touch) matters.
 
+### TPM 2.0 with a PIN (method 5)
+
+- Enrolment asks for a new PIN, draws a random 32-byte secret (the slot's KEK) and has
+  the TPM seal it as a keyed-hash data object under the storage hierarchy. The object is
+  `fixedTPM` and `fixedParent` (only this TPM's storage key loads it), `userWithAuth`
+  (its authorization value unseals it) and subject to dictionary-attack protection
+  (`noDA` clear). The slot stores the public and private areas the TPM returns.
+- The authorization value is Argon2id over the PIN in NFC, with the slot's own salt and
+  the password method's costs and bounds, so it reveals nothing practical about the PIN
+  to anyone who records TPM traffic or tpm2-tss logs. The TPM checks it; the vault never
+  compares PINs itself.
+- Storage key: an ECC NIST P-256 restricted decryption key (AES-128-CFB for children,
+  SHA-256 names, empty unique field) recreated under the owner hierarchy for every
+  operation. The TPM derives it from the hierarchy's seed, so the same key comes back
+  until the TPM is cleared. A persistent handle was rejected: making one needs
+  `EvictControl` with owner authorization, a well-known handle such as `0x81000001` is
+  shared with other software (systemd, Windows), and a stray persisted key would outlive
+  the browser. The cost is one primary key creation per operation. If the owner
+  hierarchy has a password, the method says so and cannot be used.
+- Every command runs in an HMAC session salted with the storage key and with parameter
+  encryption (AES-128-CFB) both ways, so the secret at sealing, the authorization HMAC
+  and the unsealed secret do not cross the bus in the clear.
+- No PCR policy: PCR values change with firmware, boot loader and kernel updates, which
+  would lock users out after an update, and the vault's adversary (malware running as
+  the user on the booted system) sees the PCRs in their expected state anyway.
+- Retries: the TPM's dictionary-attack protection is the only limit, and it is real. The
+  PIN request shows `TPM_PT_MAX_AUTH_FAIL − TPM_PT_LOCKOUT_COUNTER` as the retries left;
+  that counter is shared by everything on the TPM that uses DA-protected authorization,
+  so failures of other software count too, and it recovers one failure per
+  `TPM_PT_LOCKOUT_INTERVAL` rather than on success. In lockout the method reports it
+  without asking for a PIN. A wrong PIN is asked again.
+- Binding to the machine is the point and the risk: clearing the TPM (`tpm2_clear`, a
+  firmware "clear TPM" option, some firmware updates), replacing the motherboard or
+  moving the profile to another machine loses the slot. Such a slot fails to load and is
+  reported as `NotEnrolledHere` before any PIN is asked, and the keyring tries its other
+  slots. A keyring with a TPM slot needs another slot (a recovery code or a security key);
+  the UI must insist on it.
+- Access: `/dev/tpmrm0` (the kernel's resource manager) is `root:tss 0660` on Arch, so the
+  user must be in group `tss` (`sudo usermod -aG tss $USER`, then log in again). Without
+  access, or without a TPM, the method fails before asking for a PIN, with that
+  instruction. Group `tss` lets every process of the user use the TPM; the PIN and the DA
+  limit are what protect the slot.
+- tpm2-tss writes its own warnings and errors to stderr (for example when it cannot
+  connect); the browser must decide whether to silence them with `TSS2_LOG` when it wires
+  the vault in.
+
 ### Prompts and threading
 
 Hardware methods block: they wait for a device, a touch (up to 30 s), a PIN, or the TPM.
@@ -264,7 +322,7 @@ user (touch, biometric, typed secret) that it cannot perform itself.
 | Recovery code (generated, 140 bits, shown once) | all | yes (password slot) | same as password, but unguessable | unguessable | not needed | implemented |
 | FIDO2 security key, `hmac-secret`/PRF | Linux (Windows, macOS later) | yes (from the device) | needs the device and a physical touch per unlock; malware can only ask the user to touch (noisy) | useless without the device | on the device (PIN retries) | implemented (Linux); real-device test UNVERIFIED |
 | Passkey on a phone (hybrid transport + PRF) | all, needs CTAP 2.2 hybrid | yes | as FIDO2 | as FIDO2 | on the phone | designed, later; large implementation |
-| TPM 2.0 sealed key with PIN (authValue) | Linux, Windows | yes | needs the PIN; TPM dictionary-attack lockout limits guessing; access to `/dev/tpmrm0` varies by distribution | bound to this machine's TPM | yes, in hardware | designed, later |
+| TPM 2.0 sealed key with PIN (authValue) | Linux (Windows later) | yes | needs the PIN; TPM dictionary-attack lockout limits guessing; a keylogger defeats it like a password, but only on this machine; access to `/dev/tpmrm0` needs group `tss` on Arch | bound to this machine's TPM | yes, in hardware | implemented (Linux); real-TPM test UNVERIFIED |
 | Windows Hello (`KeyCredentialManager`, NGC key, TPM-backed when present) | Windows | yes: a deterministic RSA signature over a fixed challenge, hashed into the KEK | each use shows a Hello prompt; malware can trigger the prompt and hope the user accepts | bound to this machine's Hello container | in Windows | designed |
 | macOS Keychain item with access control (Touch ID / Face ID, Secure Enclave) | macOS | yes, after biometric | biometric prompt per release | bound to the machine | in macOS | designed; macOS is not a supported platform |
 | OS keyring: Secret Service (Linux) | Linux | yes, a stored random KEK | **no**: any process on the session bus reads it while the collection is unlocked | yes, if the copy excludes the login keyring | no | designed only (see below) |
@@ -372,7 +430,33 @@ libfido2 is missing. Loaded on demand it lives only in the process that unlocks,
 absence disables the method with a message (install `libfido2`). No new crate: `dlopen`
 and `dlsym` are declared directly (glibc provides them). `unsafe` is allowed only in that
 module (`#![deny(unsafe_code)]` elsewhere), and each block states its invariant.
-Rejected:
+TPM: **`tss-esapi` 7.7.0** (Parsec project, Apache-2.0; released 2026-04-24, 8.0 alphas in
+2026-02 to 2026-10, last push 2026-11-24, 60 open issues and answered), the maintained Rust
+wrapper of tpm2-tss's ESYS API. It links the system's tpm2-tss (BSD-2-Clause; 4.2.0 on
+Arch, upstream 4.1.7 released 2026-11-30) at build time through pkg-config, with
+pre-generated bindings, and adds 17 crates to `Cargo.lock`: bitfield and
+bitfield-macros, enumflags2 and enumflags2_derive, num-derive, num-traits, oid,
+picky-asn1, picky-asn1-der, picky-asn1-x509, serde_bytes, tss-esapi-sys, zeroize_derive,
+the build helpers pkg-config and target-lexicon (all MIT and/or Apache-2.0,
+target-lexicon with the LLVM exception), and hostname-validator (MIT, last release 2022)
+and mbox (MIT, last release 2024), which are old but small. The stable 7.7 is used, not
+the 8.0 alphas.
+A hand-written binding was rejected: unlike libfido2, ESYS takes TPM structures by value
+and pointer (`TPM2B_PUBLIC`, `TPM2B_SENSITIVE_CREATE`, unions of algorithm parameters),
+whose layouts would have to be copied by hand. A pure-Rust TPM client was rejected: it
+would need its own command marshalling and session cryptography (salted sessions with
+ECDH and KDFa, parameter encryption).
+
+Because tss-esapi cannot be loaded on demand, the TPM backend is behind the vault's cargo
+feature `tpm`, **on by default** so that `cargo build`, `cargo clippy` and `cargo test`
+cover it; building the workspace therefore needs tpm2-tss installed. Without the feature
+the method compiles and reports itself unavailable. **Decision for the browser wiring:**
+enabling the feature in `app` makes libtss2-esys, -mu, -sys, -tctildr and OpenSSL's
+libcrypto `NEEDED` by the one executable, so every renderer maps them and the browser does
+not start without tpm2-tss; the alternatives are a dlopen-based ESYS binding (layout
+risk above) or running TPM operations in a small helper process.
+
+Rejected for FIDO2:
 
 - `ctap-hid-fido2` 3.6.1 (MIT, released 2026-11-02, one maintainer): a pure Rust CTAP
   client with `hmac-secret`, but it compiles C hidapi in statically and pulls `aes`,
@@ -403,8 +487,10 @@ MIT, released 2026-09). The standard library has no Unicode normalization.
    pending.
 4. Saved credentials in a keyring; session restore and history moved out of memory-only
    (supersedes parts of ADR 0003).
-5. Windows Hello and TPM methods; rollback anchor; Secret Service as a clearly labelled
-   convenience if users still want it.
+5. Windows Hello; the TPM method on Windows; rollback anchor; Secret Service as a clearly
+   labelled convenience if users still want it. The TPM method on Linux is implemented
+   (tpm2-tss through `tss-esapi`); verification against a real TPM with the manual tool
+   (`crates/vault/examples/tpm_check.rs`) is pending.
 6. Passkeys over hybrid transport; macOS methods if macOS becomes a supported platform.
 
 ## Consequences

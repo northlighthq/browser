@@ -35,6 +35,9 @@ getrandom = "0.4.3"
 # the same passphrase typed on keyboards or input methods that produce composed or
 # decomposed characters unlocks the same slot.
 unicode-normalization = "0.1.26"
+# TPM 2.0 access for the vault's TPM unlock method (Apache-2.0), linked against the
+# system's tpm2-tss (ESYS) libraries through pkg-config.
+tss-esapi = "7.7.0"
 
 [profile.dev.package.adblock]
 # The adblock engine checks every subresource request on CEF's IO thread. Unoptimized and

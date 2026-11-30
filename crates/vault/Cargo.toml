@@ -10,3 +10,10 @@ chacha20poly1305.workspace = true
 zeroize.workspace = true
 getrandom.workspace = true
 unicode-normalization.workspace = true
+tss-esapi = { workspace = true, optional = true }
+
+[features]
+# The TPM unlock method's backend. It links tpm2-tss (libtss2-esys and the libraries it
+# needs) at build time; without it the method compiles and reports itself unavailable.
+default = ["tpm"]
+tpm = ["dep:tss-esapi"]

@@ -51,6 +51,7 @@ mod random;
 mod recovery;
 mod secret;
 mod store;
+mod tpm;
 mod vault;
 
 pub use error::Error;
@@ -67,5 +68,6 @@ pub use random::{OsRandom, Random, RandomError};
 pub use recovery::{RECOVERY_CODE_CHARS, RecoveryCode};
 pub use secret::{KEK_LEN, Kek};
 pub use store::{DirStore, MemoryStore, Store};
+pub use tpm::Tpm;
 pub use vault::Vault;
 pub use zeroize::Zeroizing;

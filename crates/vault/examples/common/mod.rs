@@ -2,6 +2,9 @@
 //! directory and step reporting. These tools are run by hand with the hardware present;
 //! `cargo test` only compiles them.
 
+// Each example compiles this module on its own and uses only part of it.
+#![allow(dead_code)]
+
 use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
