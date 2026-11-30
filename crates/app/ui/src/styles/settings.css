@@ -1,11 +1,11 @@
-/* The settings view (settings.tsx) and its items. */
+/* The settings view (settings/) and its items. */
 
 /* A settings item's box for its context menu; it takes no part in the layout. */
 .setting-slot {
   display: contents;
 }
 
-/* Settings (settings.tsx): the window's layout, categories in the sidebar column and
+/* Settings (settings/view.tsx): the window's layout, categories in the sidebar column and
    their settings in a card where the page is (same margin and radius as the page:
    PAGE_MARGIN and PAGE_RADIUS in shell.rs). */
 

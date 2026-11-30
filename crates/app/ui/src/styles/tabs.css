@@ -130,7 +130,7 @@ body.light .list.moving .tabs > .row.active {
 }
 
 /* A drop lands: the drag's layout is let go at once and rows glide from where they were
-   seen (captureRows in tablist.tsx). */
+   seen (captureRows in tablist/glide.ts). */
 .list.settling > .highlight,
 .list.settling .tabs > .row,
 .list.settling .tabs > .row.active {

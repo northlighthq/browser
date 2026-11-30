@@ -1,6 +1,6 @@
-/* Context menus (menu.tsx). */
+/* Context menus (menu/). */
 
-/* Context menus (menu.tsx). A menu grows out of the point it was opened at with the
+/* Context menus (menu/panel.tsx). A menu grows out of the point it was opened at with the
    browser's spring, its highlight springs from row to row like the active tab's, and
    submenus slide out of their row. Menus are fixed to the page, so they never scroll
    with the list they were opened from. */

@@ -16,7 +16,7 @@ body.surface {
   left: 0;
 }
 
-/* Every panel of a menu, drawn out of sight to be measured (menu.tsx). */
+/* Every panel of a menu, drawn out of sight to be measured (menu/panel.tsx). */
 .menu-measure {
   position: fixed;
   top: 0;

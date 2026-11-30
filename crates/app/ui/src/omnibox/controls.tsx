@@ -1,6 +1,6 @@
 // The address bar's controls around the field: the site's lock (or the insecure mark),
 // the page's zoom, and the blocking shield. The lock and the shield open the site cards
-// (sitecard.tsx), anchored to the control's visible icon.
+// (sitecard/), anchored to the control's visible icon.
 
 import { Show } from "solid-js";
 import { addressKind } from "../address";

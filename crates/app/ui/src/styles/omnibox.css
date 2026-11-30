@@ -330,7 +330,7 @@ body.compact .omnibox-wrap {
   color: var(--text-4);
 }
 
-/* Address-bar icons that open the site cards (sitecard.tsx). The lock's control reaches
+/* Address-bar icons that open the site cards (sitecard/). The lock's control reaches
    from the bar's start (over its padding) to the field's text (over the gap), so it is
    easy to hit and never overlaps the field; only its face highlights. */
 

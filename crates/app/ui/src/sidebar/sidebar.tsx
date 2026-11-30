@@ -42,7 +42,7 @@ export function Sidebar() {
   // One highlight for the active tab that slides between rows instead of each row
   // painting its own background (see highlight.ts).
   // While rows move under a drag, it belongs to the active tab, not to a slot: the active
-  // row paints it and it is hidden (styles/tabs.css); the landing puts it back (tablist.tsx).
+  // row paints it and it is hidden (styles/tabs.css); the landing puts it back (tablist/glide.ts).
   let list!: HTMLDivElement;
   let highlight!: HTMLSpanElement;
   const placeHighlight = () => {
