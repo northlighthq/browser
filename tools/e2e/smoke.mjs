@@ -1317,6 +1317,26 @@ try {
     await waitFor("keyword suggestions", async () => (await searches())[0]?.title === "keyword query one");
     if (suggestLog.at(-1).q !== "keyword query") throw new Error(`sent ${suggestLog.at(-1).q}`);
 
+    // Nothing typed in a private tab is sent, although suggestions are on and the same
+    // input is sent from a normal tab.
+    const normalTab = (await uiState()).active;
+    await command({ cmd: "new_private_tab" });
+    const privateTab = await waitFor("a private tab for suggestions", async () => {
+      const s = await uiState();
+      const t = s.tabs.find((x) => x.id === s.active);
+      return t?.session.kind === "private" && t;
+    });
+    const sentBefore = suggestLog.length;
+    for (const input of ["puppies", "fx puppies"]) await suggest(input);
+    await sleep(800);
+    if (suggestLog.length !== sentBefore) throw new Error(`sent from a private tab: ${suggestLog.slice(sentBefore).map((l) => l.q)}`);
+    if ((await searches()).length) throw new Error("search suggestions shown in a private tab");
+    await command({ cmd: "close_tab", id: privateTab.id });
+    await waitFor("private tab closed", async () => !(await uiState()).tabs.some((t) => t.id === privateTab.id));
+    await command({ cmd: "activate", id: normalTab, focus: true });
+    await suggest("puppies");
+    await waitFor("sent from the normal tab", async () => suggestLog.at(-1)?.q === "puppies");
+
     // Oversized and malformed answers show nothing.
     for (const input of ["huge", "broken"]) {
       await suggest(input);

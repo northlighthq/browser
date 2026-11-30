@@ -46,8 +46,8 @@ Shipped behaviour (`suggest.rs`, `shell.rs`):
 - Opt-in, with a note in the settings saying what is sent and to whom. Local
   suggestions (open tabs, this session's history) work either way.
 - Input is sent only if it passes `suggest::check`: not in a private session (the
-  integration point is `active_tab_is_private` in `shell.rs`; the browser has no private
-  tabs yet), at most 80 characters, no control or invisible formatting characters, not
+  active tab's session, `active_tab_is_private` in `shell.rs`; without an active tab
+  nothing is sent), at most 80 characters, no control or invisible formatting characters, not
   something the address bar would open as an address, and no word that is a URL, a
   host with a path, an IP address or `localhost`, an e-mail address or `user:password@`,
   a `name:value` prefix, a local path, a `name=value` pair, a word longer than 32
@@ -114,8 +114,8 @@ Oblivious HTTP design (not implemented):
   on get them with fewer identifiers than mainstream browsers send, but not anonymously.
 - The heuristics will sometimes withhold an ordinary query (for example a product code)
   and miss a secret that looks like words; both are accepted as the cost of local rules.
-- `active_tab_is_private` must be wired to private tabs when they exist; until then it
-  returns false.
+- Private tabs (ADR 0007) are checked through the active tab's session: a private tab
+  or a tab of a private group sends nothing, whatever the setting.
 - Revisit when an engine publishes an OHTTP gateway with an independent relay, or the
   project can contract a relay and an engine agrees to run a gateway; or when Encrypted
   Client Hello hides the engine's name from the network for these requests.

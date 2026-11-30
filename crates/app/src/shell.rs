@@ -3168,11 +3168,13 @@ fn default_engine(s: &Shell) -> search::Engine<'_> {
 }
 
 /// Whether the active tab belongs to a private session, where nothing typed is ever
-/// sent for remote suggestions. The browser has no private tabs yet, so this is always
-/// false. When they exist, this is the one place that must learn about them: it is
-/// checked before every remote suggestion request (see `ask_for_suggestions`).
-fn active_tab_is_private(_s: &Shell) -> bool {
-    false
+/// sent for remote suggestions. Checked before every remote suggestion request (see
+/// `ask_for_suggestions`); with no active tab, input is treated as private.
+fn active_tab_is_private(s: &Shell) -> bool {
+    s.tabs
+        .active()
+        .and_then(|id| s.entries.get(&id))
+        .is_none_or(|e| e.session.private_id().is_some())
 }
 
 /// Supersedes any remote suggestion request and, when remote suggestions are on and
