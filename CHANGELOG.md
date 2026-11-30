@@ -240,6 +240,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Clicking the lock (or another icon) in the address bar started editing the address,
+  because the icons sat inside the field's label. Only the field itself and the bar's
+  empty edges now start editing.
 - Middle-clicking a tab closed it and then opened a new tab, and double-clicking a tab's
   close button did the same: the click landed on the space the row left behind and ran
   the empty-space gesture. Gestures now need the press itself on empty space.

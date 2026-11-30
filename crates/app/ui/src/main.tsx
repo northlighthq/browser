@@ -234,7 +234,17 @@ function Omnibox(props: { bar?: boolean }) {
 
   return (
     <div ref={wrap} class="omnibox-wrap">
-      <label class="omnibox" classList={{ loading: ui.loading, suggesting: suggestions().length > 0 }}>
+      {/* Not a label: a label would give the field the focus on a click on any icon in
+          it. A press on the bar's own background (its padding) edits, as a label did. */}
+      <div
+        class="omnibox"
+        classList={{ loading: ui.loading, suggesting: suggestions().length > 0 }}
+        onMouseDown={(e) => {
+          if (e.target !== e.currentTarget || e.button !== 0) return;
+          e.preventDefault();
+          address.focus();
+        }}
+      >
         <Switch>
           <Match when={addressKind(ui.url, focused()) === "search"}>
             <SearchIcon />
@@ -339,7 +349,7 @@ function Omnibox(props: { bar?: boolean }) {
             </Show>
           </button>
         </Show>
-      </label>
+      </div>
       <Show when={suggestions().length > 0}>
         <Show when={props.bar} fallback={<List />}>
           <Dropdown wrap={wrap} items={suggestions} list={(ref) => <List listRef={ref} />} />

@@ -724,6 +724,39 @@ try {
     if (!st.shield.applies || st.shield.allowed) throw new Error(`shield ${JSON.stringify(st.shield)}`);
   });
 
+  await check("clicking the address bar's icons does not start editing the address", async () => {
+    // Real mouse input on the lock and the shield, in the sidebar and in the top bar:
+    // the address field must not take the focus (it did while the icons sat in its label).
+    const bar = async () => {
+      const t = await waitFor("top bar", async () => (await targets()).find((t) => t.title === "Browser top bar"));
+      return new Session(t.webSocketDebuggerUrl);
+    };
+    const clickAt = async (session, at) => {
+      for (const type of ["mousePressed", "mouseReleased"]) {
+        await session.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
+      }
+    };
+    for (const where of ["sidebar", "top"]) {
+      await command({ cmd: "set_address_bar", position: where });
+      const session = where === "top" ? await bar() : ui;
+      await waitFor(`address bar in the ${where}`, () => session.eval("!!document.querySelector('.omnibox input')"));
+      for (const icon of [".omnibox > svg", ".omnibox .shield"]) {
+        await session.eval("document.activeElement?.blur()");
+        await waitFor(`${icon} shown`, () => session.eval(`!!document.querySelector(${JSON.stringify(icon)})`));
+        await clickAt(session, await centerOf(session, icon));
+        await sleep(200);
+        const focused = await session.eval("document.activeElement?.matches('.omnibox input') ?? false");
+        if (focused) throw new Error(`clicking ${icon} in the ${where} focused the address field`);
+        if ((await uiState()).shield.allowed) {
+          await command({ cmd: "set_site_allowed", allowed: false });
+          await waitFor("blocked again", async () => !(await uiState()).shield.allowed);
+        }
+      }
+      if (session !== ui) session.close();
+    }
+    await command({ cmd: "set_address_bar", position: "sidebar" });
+  });
+
   // Which fixture elements are shown, in the page at `url` or in its first frame.
   const visibility = async (url, inFrame = false) => {
     const page = (await allTargets()).find((t) => t.url === url && (t.type === "page" || t.type === "iframe"));
