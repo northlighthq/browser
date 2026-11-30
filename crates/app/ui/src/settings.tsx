@@ -18,6 +18,7 @@ import type { FilterList } from "./bindings/FilterList";
 import type { MenuTarget } from "./bindings/MenuTarget";
 import type { SidebarSide } from "./bindings/SidebarSide";
 import { send } from "./bridge";
+import { moveHighlight } from "./highlight";
 import { EngineList, SuggestionToggle, suggestionNote } from "./engines";
 import { BackIcon, BoxIcon, DownloadIcon, LayersIcon, LockIcon, PlusIcon, SearchIcon, SunIcon, UserIcon } from "./icons";
 import { COLOR_NAMES } from "./spaces";
@@ -376,13 +377,7 @@ export function SettingsView() {
   let highlight!: HTMLSpanElement;
   let search!: HTMLInputElement;
   // The selected category's background springs from row to row, like the active tab's.
-  const place = () => {
-    const row = list.querySelector<HTMLElement>(".settings-category.active");
-    highlight.classList.toggle("visible", !!row);
-    if (!row) return;
-    highlight.style.setProperty("--y", `${row.offsetTop}px`);
-    highlight.style.setProperty("--h", `${row.offsetHeight}px`);
-  };
+  const place = () => moveHighlight(highlight, list.querySelector<HTMLElement>(".settings-category.active"));
   onMount(() => {
     queueMicrotask(place);
     search.focus();

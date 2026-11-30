@@ -22,6 +22,7 @@ import type { UiMenu } from "./bindings/UiMenu";
 import type { UiPanel } from "./bindings/UiPanel";
 import type { UiSurface } from "./bindings/UiSurface";
 import { send } from "./bridge";
+import { moveHighlight } from "./highlight";
 import {
   BackIcon,
   BookIcon,
@@ -508,11 +509,9 @@ function Panel(props: PanelProps): JSX.Element {
   createEffect(() => {
     const row = rows[active()];
     const wasVisible = highlight.classList.contains("visible");
-    highlight.classList.toggle("visible", !!row);
+    moveHighlight(highlight, row);
     if (!row) return;
     highlight.classList.toggle("jump", !wasVisible);
-    highlight.style.setProperty("--y", `${row.offsetTop}px`);
-    highlight.style.setProperty("--h", `${row.offsetHeight}px`);
     if (focusHere) el.setAttribute("aria-activedescendant", row.id);
   });
 

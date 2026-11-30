@@ -13,6 +13,7 @@ import type { Container } from "./bindings/Container";
 import type { Group } from "./bindings/Group";
 import type { UiTab } from "./bindings/UiTab";
 import { send } from "./bridge";
+import { moveHighlight } from "./highlight";
 import { BoxIcon, ChevronDownIcon, CloseIcon, FolderIcon, FolderOpenIcon, GlobeIcon, IncognitoIcon, MutedIcon, PinIcon, PlusIcon, SpeakerIcon } from "./icons";
 import { drag, draggable, onShiftAdd, type Payload, target } from "./interact";
 import { closeTab, closing, FAVICON_PREFIX, ui } from "./store";
@@ -444,11 +445,7 @@ function settleHighlight(list: HTMLElement, dy: number) {
   const highlight = list.querySelector<HTMLElement>(":scope > .highlight");
   const row = list.querySelector<HTMLElement>(`.tab[data-id="${ui.active}"]`);
   if (highlight) {
-    highlight.classList.toggle("visible", !!row);
-    if (row) {
-      highlight.style.setProperty("--y", `${row.offsetTop + dy}px`);
-      highlight.style.setProperty("--h", `${row.offsetHeight}px`);
-    }
+    moveHighlight(highlight, row, dy);
     // Applies the start (and the rows' let-go layout) while transitions are off.
     void highlight.offsetTop;
   }
