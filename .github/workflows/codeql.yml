@@ -1,0 +1,87 @@
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # Weekly, so queries added to newer CodeQL releases also run on unchanged code.
+  schedule:
+    - cron: "27 4 * * 1"
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older runs; runs on main always finish, so the
+# baseline that pull requests are compared with stays complete.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # Upload the results to code scanning.
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: rust
+            build-mode: none
+          - language: javascript-typescript
+            build-mode: none
+          # The workflows themselves (injection, excessive permissions, unpinned actions).
+          - language: actions
+            build-mode: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Build mode `none` compiles nothing, but the Rust extractor still loads the
+      # workspace like rust-analyzer does: it runs `cargo metadata` and the build
+      # scripts. Without CEF_PATH the cef-dll-sys build script would download CEF on
+      # every run, and the tss-esapi build script needs tpm2-tss through pkg-config.
+      # The CEF cache is the one ci.yml fills, under the same key.
+      - name: Install system libraries
+        if: matrix.language == 'rust'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libtss2-dev
+      - name: Install the Rust toolchain
+        if: matrix.language == 'rust'
+        run: rustup toolchain install
+      - name: Find the CEF version
+        if: matrix.language == 'rust'
+        id: cef
+        run: |
+          version=$(awk '/^name = "cef-dll-sys"$/ { getline; gsub(/"/, "", $3); print $3 }' Cargo.lock)
+          version=${version#*+}
+          if [ -z "$version" ]; then
+            echo "error: cannot find the cef-dll-sys version in Cargo.lock" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "CEF_PATH=$HOME/.cache/cef" >> "$GITHUB_ENV"
+      - name: Cache CEF
+        if: matrix.language == 'rust'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cef/${{ steps.cef.outputs.version }}/cef_linux_x86_64
+          key: cef-${{ runner.os }}-${{ runner.arch }}-${{ steps.cef.outputs.version }}
+
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          config-file: ./.github/codeql/codeql-config.yml
+          queries: security-and-quality
+
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}

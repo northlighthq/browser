@@ -1,5 +1,10 @@
 //! The real helper executable: it answers one well-formed request and nothing else.
 #![cfg(target_os = "linux")]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test helpers stop at the failing line like the tests that call them"
+)]
 
 use std::io::Write;
 use std::process::{Command, Stdio};

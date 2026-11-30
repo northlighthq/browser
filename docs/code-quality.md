@@ -1,0 +1,299 @@
+# Code quality: static analysis and CI
+
+This document describes the automated checks, how to run CodeQL locally, how findings are
+triaged, and the findings that are recorded but not fixed yet.
+
+## Checks
+
+| Where | What |
+| --- | --- |
+| `.github/workflows/ci.yml` | `cargo fmt --check`; the UI build (`npm ci --ignore-scripts`, `npm run build`); `cargo clippy --all-targets -- -D warnings`; `cargo test`; generated bindings committed |
+| `.github/workflows/codeql.yml` | CodeQL `security-and-quality` queries for Rust, JavaScript/TypeScript and the workflows (`actions`), on pull requests, pushes to `main` and weekly |
+| `[workspace.lints.clippy]` in `Cargo.toml` | `unwrap_used`, `expect_used`, `panic`, `undocumented_unsafe_blocks`, `dbg_macro` |
+
+Both workflows run on `ubuntu-24.04` with a read-only token (the CodeQL job may also
+upload results), actions pinned by commit, and older runs of a pull request cancelled.
+
+**CEF in CI.** Building needs the CEF distribution (about 340 MB to download, 1.6 GB
+extracted). Both workflows set `CEF_PATH` and cache the extracted distribution under its
+version, which they read from `Cargo.lock`, so it is downloaded once per CEF bump. CodeQL
+analyses Rust in build mode `none`, which compiles nothing, but the Rust extractor still
+loads the workspace like rust-analyzer: it runs `cargo metadata` and the build scripts.
+Without `CEF_PATH` the cef-dll-sys build script would download CEF on every analysis, and
+the tss-esapi build script needs tpm2-tss through `pkg-config`. `target/` is not cached;
+with the CEF runtime files copied into it, it would take a large share of the
+repository's 10 GB cache space.
+
+**End-to-end tests are not run in CI.** They need a display and Chromium's sandbox, which
+needs unprivileged user namespaces. Ubuntu 24.04 runners restrict those through AppArmor
+(`kernel.apparmor_restrict_unprivileged_userns`), so the browser would only start after
+the runner's sandbox policy is relaxed, which these workflows do not do.
+`node tools/e2e/smoke.mjs` and `node tools/e2e/governor.mjs` therefore stay a local step
+before committing (see `CLAUDE.md`). UNVERIFIED: this is the reported behaviour of the
+runner image, not something a CI run of this repository has shown.
+
+## Clippy lints
+
+The workspace lints turn the project's error and `unsafe` rules into clippy checks. They
+are warnings, which `-D warnings` makes errors. `clippy.toml` lets `#[test]` functions and
+`#[cfg(test)]` modules unwrap, expect and panic; helpers in `tests/*.rs` that are not
+themselves tests allow it with a file-level `#![allow(..., reason = "...")]`.
+
+A documented invariant that cannot fail (the one exception the error rules allow) states
+it in the attribute:
+
+```rust
+#[expect(clippy::expect_used, reason = "the slice has exactly 32 bytes")]
+let key: [u8; 32] = bytes.try_into().expect("32 bytes");
+```
+
+Crates opt in with `[lints] workspace = true`. `vault`, `sealer` and `winmain` do.
+`winmain` only builds for Windows, so its compliance was checked by reading the code,
+not by clippy.
+
+`app` does not opt in yet. On 2026-12-01 (`efdc2da`) its production code had **no
+violations** of any of these lints (checked with
+`cargo clippy --all-targets -- -W clippy::unwrap_used -W clippy::expect_used -W clippy::panic -W clippy::undocumented_unsafe_blocks -W clippy::dbg_macro`).
+It stays out only while its sources are reorganised in parallel branches. Proposed: add
+`[lints] workspace = true` to `crates/app/Cargo.toml` once those land, and fix anything
+the move introduced.
+
+## Running CodeQL locally
+
+The GitHub workflow uses the CodeQL bundle of the pinned `github/codeql-action`. Locally,
+use the CodeQL CLI and the query packs **released with that CLI version**: `codeql pack
+download` without a version fetches the newest packs, which older CLIs cannot read. The
+pack versions for a CLI release are in `<language>/ql/src/qlpack.yml` at the
+`codeql-cli/v<version>` tag of `github/codeql`, for example:
+
+```sh
+gh api 'repos/github/codeql/contents/rust/ql/src/qlpack.yml?ref=codeql-cli/v2.22.4' \
+  --jq .content | base64 -d | grep ^version
+```
+
+For CLI 2.22.4 these are `codeql/rust-queries@0.1.14`, `codeql/javascript-queries@2.0.2`
+and `codeql/actions-queries@0.6.7`.
+
+The shared configuration (`.github/codeql/codeql-config.yml`) holds the paths to leave
+out. Passing it to `codeql database create` makes the CLI resolve the default query packs
+at their newest version, so a local overlay pins them. Keep databases under `target/`,
+which is git-ignored, and delete them afterwards: a Rust database is about 1 GB, and its
+extractor's `cargo` output (with a copy of CEF) about 2 GB more.
+
+```sh
+export CEF_PATH=~/.cache/cef        # the Rust extractor runs the build scripts
+mkdir -p target/codeql
+codeql pack download codeql/rust-queries@0.1.14 codeql/javascript-queries@2.0.2 \
+  codeql/actions-queries@0.6.7
+{ cat .github/codeql/codeql-config.yml; cat <<'EOF'
+disable-default-queries: true
+packs:
+  rust: [codeql/rust-queries@0.1.14:codeql-suites/rust-security-and-quality.qls]
+  javascript: [codeql/javascript-queries@2.0.2:codeql-suites/javascript-security-and-quality.qls]
+  actions: [codeql/actions-queries@0.6.7:codeql-suites/actions-security-and-quality.qls]
+EOF
+} > target/codeql/local-config.yml
+
+codeql database create target/codeql/rust-db --language=rust --build-mode=none \
+  --source-root=. --codescanning-config=target/codeql/local-config.yml \
+  -O rust.cargo_target_dir="$PWD/target/codeql/cargo-target"
+for lang in javascript actions; do
+  codeql database create "target/codeql/$lang-db" --language=$lang --build-mode=none \
+    --source-root=. --codescanning-config=target/codeql/local-config.yml
+done
+codeql database analyze target/codeql/rust-db \
+  codeql/rust-queries@0.1.14:codeql-suites/rust-security-and-quality.qls \
+  --format=sarif-latest --output=target/codeql/rust.sarif
+codeql database analyze target/codeql/javascript-db \
+  codeql/javascript-queries@2.0.2:codeql-suites/javascript-security-and-quality.qls \
+  --format=sarif-latest --output=target/codeql/javascript.sarif
+codeql database analyze target/codeql/actions-db \
+  codeql/actions-queries@0.6.7:codeql-suites/actions-security-and-quality.qls \
+  --format=sarif-latest --output=target/codeql/actions.sarif
+
+rm -rf target/codeql                # frees several GB
+```
+
+The JavaScript database covers `crates/app/ui` (sources, `vite.config.ts`, the HTML
+pages and the generated bindings), `tools/` and `sdk/`.
+
+**Local and CI results differ.** CI uses a newer CodeQL release with more and changed
+queries (Rust support in particular is young and grows with each release), so the
+numbers below are tied to CLI 2.22.4 and will not match the first CI run. Triage the CI
+results with the same policy.
+
+**Rust analysis quality.** On this workspace the Rust extractor reported 24 of 93 files
+extracted with errors: it could not build or run the proc macros (`serde`, `ts-rs`
+derives) with the pinned toolchain, and left `thread_local!` and some other macro calls
+unresolved. Code generated by macros is therefore not analysed, and data flow through it
+is lost. The small number of Rust findings is not evidence that the Rust code is clean.
+
+## Triage policy
+
+Every result gets one of three outcomes, recorded here with file, function and rule:
+
+- **True positive**: fixed in its own commit, with a test where the fix changes
+  behaviour. A true positive that cannot be fixed yet is listed here with a proposed fix.
+- **False positive**: the reason the query is wrong for this code. In GitHub code
+  scanning it is dismissed as "False positive" with a comment pointing to this document.
+- **Won't fix**: the finding is accurate but the risk does not apply (test fixtures,
+  local developer tools); the reason is stated.
+
+Results are never silenced without a written reason: no `query-filters` in the CodeQL
+configuration and no `#[allow]` or `// codeql` suppression without a reason next to it
+and an entry here. Line numbers move; each entry also names the function or component,
+which is how to find it again.
+
+## Baseline: 2026-12-01
+
+Commit `efdc2da`, CodeQL CLI 2.22.4, packs listed above, `security-and-quality`. 75
+results: 3 Rust, 72 JavaScript/TypeScript, 0 in the workflows. Severity is GitHub's:
+`security-severity` 7.0 and above is high, 4.0 to 6.9 medium; quality queries report
+error or warning.
+
+| Severity | Rule | Count |
+| --- | --- | --- |
+| high | `rust/cleartext-logging` | 3 |
+| high | `js/reflected-xss` | 3 |
+| high | `js/insecure-randomness` | 3 |
+| high | `js/clear-text-storage-of-sensitive-data` | 1 |
+| high | `js/bad-tag-filter` | 1 |
+| high | `js/file-system-race` | 1 |
+| medium | `js/bad-code-sanitization` | 10 |
+| medium | `js/http-to-file-access` | 2 |
+| medium | `js/file-access-to-http` | 1 |
+| error | `js/property-access-on-non-object` | 37 |
+| warning | `js/trivial-conditional` | 12 |
+| warning | `js/useless-assignment-to-local` | 1 |
+
+By area: UI page 51, `app` Rust 2, `vault` 1, `tools/bench` 5, `tools/e2e` 16. One is a
+true positive (a dead assignment in the UI); none is a vulnerability.
+
+### UI page (`crates/app/ui`), recorded for later
+
+**True positive.** `js/useless-assignment-to-local`, `ui/src/menu.tsx:156`, function
+`targetOf`: the `.downloads` branch assigns `found` and returns `null` instead of it, so
+the assignment is dead. Proposed fix: `if (find(".downloads")) return [{ kind:
+"downloads" }, null];`. If the downloads button was meant to anchor the menu, return
+`found` instead; check which one the menu's placement expects.
+
+**False positive: SolidJS refs (49 results).** `js/property-access-on-non-object` (37)
+and `js/trivial-conditional` (12). CodeQL does not model Solid's `ref={x}` attribute,
+which the Solid compiler turns into an assignment to `x` when the element is created. It
+sees `let x!: HTMLElement;` (or `let x: HTMLElement | undefined;`) with no assignment
+and concludes that `x` is always undefined. Every result reads a ref after the element
+exists (in an event handler, `onMount` or an effect). TypeScript checks these files in
+`strict` mode, so a ref that could really be undefined is a type error unless declared
+with `!`. Results, by component and ref:
+
+| File | Component or function | Refs |
+| --- | --- | --- |
+| `ui/src/main.tsx:240-429` | `Omnibox` (`blurred` and the suggestion list's handlers) | `address` |
+| `ui/src/main.tsx:554-560` | `FindBar` (`find`) | `input` |
+| `ui/src/main.tsx:614` | `PromptSheet` (`onMount`) | `input`, `primary` |
+| `ui/src/main.tsx:761-765, 843` | `Sidebar` (`placeHighlight`, the pointer-down handler) | `list`, `highlight`, `downloadsButton` |
+| `ui/src/menu.tsx:365` | `Measure` | `box` |
+| `ui/src/menu.tsx:510-515` | `Panel` (key handler) | `highlight` |
+| `ui/src/passwords.tsx:198` | `SecretInput` | `el` |
+| `ui/src/passwords.tsx:560-611` | `PasswordLayer` (`layout`, `Body`) | `el` |
+| `ui/src/passwords.tsx:845-857` | `LoginEditor` (`save`) | `user`, `password`, `note` |
+| `ui/src/settings.tsx:380-388` | `SettingsView` (`place`) | `list`, `highlight`, `search` |
+| `ui/src/sitecard.tsx:700-761` | `CardLayer` (`layout`, `Card`) | `el` |
+| `ui/src/surface.tsx:85, 185` | `paint`, `endSurface` | `canvas` (module-level) |
+
+These two rules run on every new ref and `js/property-access-on-non-object` has error
+severity, so they will add alerts to UI pull requests. Excluding them in
+`.github/codeql/codeql-config.yml` would also hide them in `tools/` and `sdk/`, which have
+no type checking, so that is left to the maintainers (see below); until then, dismiss
+them as false positives with a link here.
+
+**False positive.** `js/bad-tag-filter`, `ui/vite.config.ts:89`, plugin `singleFile`
+(the `divider.html` step): the regular expressions find the one `<script>` and `<style>`
+block of our own `divider.html` to hash them for its Content-Security-Policy. They do
+not filter untrusted HTML, and a page they do not match makes the build throw instead of
+passing it through.
+
+### `app` Rust code, recorded for later
+
+**False positive.** `rust/cleartext-logging`, `src/logins/generate.rs:100` (test
+`passwords_have_the_length_and_every_class`) and `:128` (test
+`a_draw_without_every_class_is_drawn_again_as_a_whole`): an `assert!` message prints a
+password generated in the test so a failure shows it. The values are random and exist
+only in the test process; this is not production logging.
+
+### `vault`
+
+**False positive.** `rust/cleartext-logging`, `tests/golden.rs:81`, test
+`the_nfc_golden_file_opens_with_composed_and_decomposed_passphrases`: the `assert_eq!`
+message prints which spelling of the fixture passphrase failed. The passphrase is public:
+it is written in the same test.
+
+### `tools/bench`
+
+- **Won't fix.** `js/bad-code-sanitization`, `memory.mjs:180`, `command`: a command is
+  embedded in a `Runtime.evaluate` expression as `JSON.stringify(JSON.stringify(cmd))`.
+  The query warns because `JSON.stringify` does not escape for HTML `<script>` contexts;
+  here the result is evaluated as JavaScript through DevTools, never placed in HTML,
+  and since ES2019 every `JSON.stringify` output is a valid JavaScript string literal.
+  The inputs are URLs from the repository's own tab-set files.
+- **False positive.** `js/file-access-to-http`, `memory.mjs:136`, `Session.send`: tab-set
+  URLs read from a file are sent to the browser's own DevTools endpoint on 127.0.0.1;
+  opening them is the purpose of the tool.
+- **False positive.** `js/http-to-file-access`, `memory.mjs:287` (writing `run.json`)
+  and `run.mjs:296`, `source` (the downloaded benchmark archive): writing measured
+  results and the pinned benchmark sources is the purpose of the tools. The archive is
+  fetched over HTTPS by full commit hash into `target/bench/`, extracted with
+  `--no-same-owner` into a staging directory, and its SHA-256 is recorded in each run.
+  It is not checked against an expected hash because GitHub does not guarantee
+  byte-stable archives; that is a maintainers' choice (see below).
+- **Won't fix.** `js/file-system-race`, `run.mjs:362`, the local file server: the file
+  is checked with `statSync` (directory or file) and then read. The served tree is the
+  extracted, pinned benchmark source under `target/bench/`, which nothing changes while
+  a benchmark runs, and the server listens on 127.0.0.1 only. Changing the server
+  without rerunning the benchmarks would be an unverified change to the measurement
+  harness.
+
+### `tools/e2e`, recorded for later
+
+Being reorganised in a parallel branch; not changed here.
+
+- **Won't fix, optional cleanup.** `js/bad-code-sanitization` (9): `smoke.mjs:456`
+  (`command`), `:514` (`centerOf`), `:1186` (`clickCardButton`), `:1777` (`centerIn` in
+  the split-view checks), `:2101` (`ask` in the divider checks), `:3182-3183`
+  (`clickInPasswordCard`), `:3336` (the frame click in the password-keyring checks), and
+  `governor.mjs:82` (`command`). Same pattern and reasoning as `memory.mjs:180`: values
+  are embedded with `JSON.stringify` into `Runtime.evaluate` expressions. Proposed
+  cleanup, which also clears the alerts: pass values as arguments with
+  `Runtime.callFunctionOn` (`functionDeclaration` plus `arguments: [{ value }]`) instead
+  of building source text, in one shared helper.
+- **False positive.** `js/reflected-xss`, `smoke.mjs:108, 120, 127`, and
+  `js/clear-text-storage-of-sensitive-data`, `smoke.mjs:114`, all in the fixture
+  `server`: the test's own local fixture server reflects the query string and sets a
+  test cookie on purpose, to check what the browser shows and stores. It serves only the
+  browser under test and the values are generated by the test.
+- **False positive.** `js/insecure-randomness`, `smoke.mjs:32, 35, 36`
+  (`secretCookieValue`, `loginPassword`, `vaultPassword`): `Math.random()` makes the
+  test values unique so a search of the throwaway profile finds nothing else. They need
+  uniqueness, not secrecy.
+
+## Open decisions for the maintainers
+
+- **Code scanning setup.** `codeql.yml` is an advanced setup. If GitHub's default setup
+  is enabled for the repository, uploads from this workflow are rejected; turn default
+  setup off (Settings, Code security, Code scanning).
+- **Required checks.** Which jobs a branch rule on `main` requires: `Formatting`, `UI
+  build, clippy and tests`, and the three `Analyze` jobs are candidates. Code scanning
+  alerts fail a pull request's check according to the repository's alert severity
+  threshold.
+- **SolidJS ref false positives.** Dismiss them one by one, or exclude
+  `js/property-access-on-non-object` and `js/trivial-conditional` with `query-filters`
+  in `.github/codeql/codeql-config.yml` (with the reason above as a comment), accepting
+  that they are then off for `tools/` and `sdk/` too.
+- **Cache budget.** The CEF cache holds 1.6 GB per CEF version before compression (its
+  compressed size is not measured), plus
+  the crate and npm caches; GitHub evicts beyond 10 GB per repository. Caching `target/`
+  would speed up builds but compete for that space.
+- **Benchmark archive hashes.** Whether `tools/bench/run.mjs` should refuse an archive
+  whose SHA-256 differs from a pinned value, at the risk of failing when GitHub
+  regenerates archives.
+- **`app` lints.** When to opt `app` into `[workspace.lints]` (see above).
