@@ -25,4 +25,8 @@ checked: boolean | null,
 /**
  * One of a set of exclusive choices (drawn as a dot rather than a check).
  */
-radio: boolean, enabled: boolean, } | { "kind": "separator" } | { "kind": "submenu", label: string, icon: MenuIcon | null, items: Array<MenuItem>, };
+radio: boolean, enabled: boolean, } | { "kind": "separator" } | { "kind": "submenu", label: string, icon: MenuIcon | null, 
+/**
+ * A colour dot: the current colour, for a submenu of colours.
+ */
+color: Color | null, items: Array<MenuItem>, };
