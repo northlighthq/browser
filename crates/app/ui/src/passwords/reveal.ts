@@ -2,6 +2,7 @@
 
 import { createSignal } from "solid-js";
 import type { UiRevealed } from "../bindings/UiRevealed";
+import { copyText } from "../clipboard";
 
 export const [revealed, setRevealed] = createSignal<{ id: string; password: string } | null>(null);
 let revealTimer: ReturnType<typeof setTimeout> | undefined;
@@ -20,14 +21,6 @@ declare global {
   var __copyAccepted: boolean | undefined;
 }
 globalThis.copySecret = (text: string) => {
-  const put = (e: ClipboardEvent) => {
-    e.clipboardData?.setData("text/plain", text);
-    e.preventDefault();
-  };
-  document.addEventListener("copy", put, true);
-  const copied = document.execCommand("copy");
-  document.removeEventListener("copy", put, true);
-  if (!copied) console.error("cannot copy: the clipboard refused");
   // For the end-to-end test: whether the last copy was accepted (never the text).
-  globalThis.__copyAccepted = copied;
+  globalThis.__copyAccepted = copyText(text);
 };
