@@ -58,7 +58,7 @@ import {
   SunIcon,
   TrashIcon,
 } from "./icons";
-import { settingTarget } from "./settings";
+import { settingTarget } from "./settings/registry";
 import { ui } from "./store";
 import { current, endSurface, visible } from "./surface";
 import { topBarDoc } from "./topbar";

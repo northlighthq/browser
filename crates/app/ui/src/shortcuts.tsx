@@ -10,7 +10,7 @@ import type { Action } from "./bindings/Action";
 import type { Gesture } from "./bindings/Gesture";
 import { send } from "./bridge";
 import { CloseIcon, KeyboardIcon, PlusIcon } from "./icons";
-import { registerCategory, type SettingItem, type SettingsSection } from "./settings";
+import { registerCategory, type SettingItem, type SettingsSection } from "./settings/registry";
 import { ui } from "./store";
 
 /** What each action does, in the words the settings use. */

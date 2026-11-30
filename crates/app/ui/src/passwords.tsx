@@ -21,7 +21,7 @@ import type { UiPasswordCard } from "./bindings/UiPasswordCard";
 import type { UiRevealed } from "./bindings/UiRevealed";
 import { send } from "./bridge";
 import { CheckIcon, ChipIcon, CodeSheetIcon, CopyIcon, EditIcon, EyeIcon, KeyIcon, LockIcon, PlusIcon, SparkleIcon, TokenIcon, TrashIcon } from "./icons";
-import { registerCategory } from "./settings";
+import { registerCategory } from "./settings/registry";
 import { ui } from "./store";
 import { current, endSurface, visible } from "./surface";
 
