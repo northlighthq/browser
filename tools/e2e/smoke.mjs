@@ -15,7 +15,9 @@
 // Every DevTools call and every check has a time limit, so a stuck check fails with a
 // message and the run goes on.
 //
-// BROWSER_E2E_ONLY=<regular expression> runs only the checks whose name matches it.
+// BROWSER_E2E_ONLY=<regular expression> runs only the checks whose name matches it;
+// BROWSER_E2E_LIST=1 prints the names of the checks that would run, in order, without
+// starting anything.
 //
 // Layout: lib/harness.mjs launches the browser and runs the checks, lib/fixtures.mjs holds
 // the test data and the fixture servers, the other modules of lib/ drive input, the

@@ -140,6 +140,7 @@ cargo test -p app guard::                     # one crate, filtered by test path
 node tools/e2e/smoke.mjs                      # end-to-end test (Node >= 22; on Xvfb if installed, which also needs xdotool)
 BROWSER_E2E_DISPLAY=shared node tools/e2e/smoke.mjs   # the same on the desktop's display
 BROWSER_E2E_ONLY='<regex>' node tools/e2e/smoke.mjs   # only the checks whose name matches
+BROWSER_E2E_LIST=1 node tools/e2e/smoke.mjs   # the names of the checks, in run order
 node tools/e2e/governor.mjs                   # freeze/discard end-to-end test (~1 minute)
 node tools/bench/memory.mjs --tabset tools/bench/tabsets/mixed-20.txt --label <name> [-- <switches>]
 node tools/bench/run.mjs --suite speedometer --browser release,chromium --runs 5 --name <name>

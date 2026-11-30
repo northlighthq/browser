@@ -221,10 +221,15 @@ export const activeTitle = async () => {
  * check failed.
  *
  * BROWSER_E2E_ONLY=<regular expression> runs only the checks whose name matches it (for
- * working on a group of checks; the full run is what counts).
+ * working on a group of checks; the full run is what counts). BROWSER_E2E_LIST=1 prints
+ * the names of the checks that would run, in order, and starts nothing.
  */
 export async function runSuite(plan) {
   const selected = (item) => item.step || !process.env.BROWSER_E2E_ONLY || new RegExp(process.env.BROWSER_E2E_ONLY).test(item.name);
+  if (process.env.BROWSER_E2E_LIST) {
+    for (const item of plan) if (!item.step && selected(item)) console.log(item.name);
+    process.exit(0);
+  }
   await launch();
   const results = [];
   try {
