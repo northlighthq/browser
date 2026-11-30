@@ -95,6 +95,17 @@ pub const SHIFT: u32 = 1 << 1;
 pub const CONTROL: u32 = 1 << 2;
 pub const ALT: u32 = 1 << 3;
 const MODIFIERS: u32 = SHIFT | CONTROL | ALT;
+/// CEF's flag for the AltGr key (`EVENTFLAG_ALTGR_DOWN`).
+const ALTGR: u32 = 1 << 12;
+
+/// Whether a key event types a character through AltGr, so that no shortcut may take
+/// it. On Windows, AltGr arrives as Ctrl+Alt (Chromium sets the AltGr flag besides
+/// both): without this, a user's or a plugin's Ctrl+Alt+E would swallow the `€` that
+/// AltGr+E types on many European layouts, and Ctrl+Alt+Q the `@` on German ones. A
+/// Ctrl+Alt chord pressed with the left Ctrl and Alt keys still runs.
+pub fn types_with_altgr(modifiers: u32, windows: bool) -> bool {
+    windows && modifiers & ALTGR != 0
+}
 
 /// Names of the keys that are not letters, digits, function keys or numpad digits.
 /// The `=`/`+` key is `Plus`, so `+` only ever separates parts of a chord.
@@ -915,6 +926,15 @@ mod tests {
 
     fn chord(text: &str) -> Chord {
         text.parse().unwrap()
+    }
+
+    #[test]
+    fn altgr_types_on_windows_and_ctrl_alt_without_it_is_a_chord() {
+        assert!(types_with_altgr(CONTROL | ALT | ALTGR, true));
+        assert!(types_with_altgr(CONTROL | ALT | SHIFT | ALTGR, true));
+        assert!(!types_with_altgr(CONTROL | ALT, true));
+        // Elsewhere AltGr does not arrive as Ctrl+Alt; nothing changes there.
+        assert!(!types_with_altgr(CONTROL | ALT | ALTGR, false));
     }
 
     #[test]
