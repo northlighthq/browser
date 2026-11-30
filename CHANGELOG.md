@@ -21,8 +21,8 @@ All notable changes to this project are documented in this file. The format is b
 - Settings › Passwords & keys: add or remove unlock methods (a password or recovery code
   always stays), change the password, rotate the keys, lock now, lock automatically after
   5 minutes to 4 hours without use, and search, edit, delete, reveal or copy saved
-  logins. Revealing or copying asks for an unlock method again; a copied password is
-  cleared from the clipboard after 30 seconds. There is no export.
+  logins. Revealing or copying asks for an unlock method again; the clipboard is cleared
+  30 seconds after a password was copied. There is no export.
 - Protected containers: "New protected container" creates a container with a keyring of
   its own; its tabs open once the keyring is unlocked, and its passwords are saved in
   it.

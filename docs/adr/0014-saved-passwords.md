@@ -67,7 +67,11 @@ anything but loopback hosts (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`,
 W3C "potentially trustworthy" set): the choice was between filling with a warning and
 refusing, and anyone on the network can rewrite an `http` page and add a hidden form, so
 a warning would only hand that decision to a user who cannot see the form. Loopback
-`http` never leaves the machine (and is what the end-to-end fixtures use).
+`http` never leaves the machine (and is what the end-to-end fixtures use). Mixed content
+is refused the same way: a form whose resolved `action` is not a secure origin (an
+`https` page posting to `http`, or a `javascript:` action) gets no dropdown and its
+submission is not offered for saving; the action may be another secure origin (a
+sign-in service).
 
 ### Capture
 
@@ -105,8 +109,9 @@ a warning would only hand that decision to a user who cannot see the form. Loopb
 - A row fills only after a click in the dropdown, or Enter after choosing it with the
   arrow keys (handled in the browser's key handler before the page sees the key). Both
   are input to the browser's own views, which a page cannot synthesize. The dropdown
-  arms 350 ms after it appears, so a page that focuses a field just before a click it
-  lured the user into cannot turn that click into a choice. Nothing is ever filled on
+  arms 350 ms after it is on screen (counted from when the surface shows it, not from
+  when the page reported the field), so a page that focuses a field just before a click
+  it lured the user into cannot turn that click into a choice. Nothing is ever filled on
   page load.
 - The password goes from the vault's thread to the browser process and in one process
   message to the renderer of the frame that reported the field, only if that frame and
@@ -115,6 +120,17 @@ a warning would only hand that decision to a user who cannot see the form. Loopb
   firing `input` and `change` events. It never passes through the UI page.
 - Cross-origin frames get nothing: their origin differs from the top-level origin. This
   also excludes legitimate embedded sign-in frames; that is accepted.
+
+### Chromium's form history (open)
+
+Chromium's own Autocomplete is on in CEF Alloy: it keeps what is typed into forms, user
+names included, in the profile's `Web Data` database in plain form (observed: a typed
+user name was found there), and draws its own popup over the login dropdown, competing
+for the arrow keys. Turning it off through `RequestContext::set_preference`
+(`autofill.profile_enabled`) was tried and failed without an error in CEF 158. Until
+it is turned off another way, a copy of the profile shows user names typed into forms
+(not passwords: password fields are never kept by it). This is a decision for the
+maintainers.
 
 ### Generator
 
@@ -133,9 +149,16 @@ recovery code; change a password; rotate the keys; lock now), the auto-lock time
 nothing else), "New protected container", and the saved logins: searchable by site and
 user name, editable and deletable. Revealing or copying a password needs a fresh check
 of an unlock method (a touch for a security key), not only an unlocked keyring. A
-copied password is cleared from the clipboard after 30 s if it is still there; the
-browser keeps only a keyed digest to compare. Clipboard managers that keep a history
-may have copied it before then; that is outside the browser's control and said here.
+copied password is put on the clipboard by the UI page (Chromium writes the clipboard
+only from a focused document during a user gesture) and the clipboard is cleared 30 s
+later, unless another saved password was copied since. It is cleared whatever it holds
+then: comparing would need reading the clipboard, which Chromium allows a page only
+while it handles the user's own input (a DevTools gesture was tried and reads nothing),
+so text the user copied in another program within those 30 s is lost too. The clear,
+like the copy, needs the browser's UI page to have the focus at that moment; if another
+program has it, the password stays (UNVERIFIED how often this happens on Wayland).
+Clipboard managers that keep a history may have copied it before then; that is outside
+the browser's control.
 
 There is no export. A file of every password in plain text is exactly what an
 infostealer wants, and an "Export" button is what it would press through the browser's
