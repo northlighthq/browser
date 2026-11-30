@@ -21,7 +21,7 @@
 }
 
 /* Sheets (downloads, prompts) rise from the bottom of the sidebar and settle with a small
-   overshoot. Closing duration matches SHEET_CLOSE_MS in main.tsx. */
+   overshoot. Closing duration matches SHEET_CLOSE_MS in sheets/sheet.tsx. */
 .sheet {
   position: fixed;
   right: 6px;
