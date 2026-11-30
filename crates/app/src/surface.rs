@@ -52,11 +52,11 @@ impl Area {
     }
 }
 
-/// Margin kept between a menu and the window's edges, in DIP; `EDGE` in `ui/src/menu.tsx`.
+/// Margin kept between a menu (or card) and the window's edges, in DIP.
 pub const EDGE: i32 = 6;
 
 /// How far a panel's shadow reaches past each side, in DIP: the menu's
-/// `box-shadow: 0 14px 36px` in `ui/src/styles.css` blurs 36 DIP around the panel,
+/// `box-shadow: 0 14px 36px` in `ui/src/styles/menu.css` blurs 36 DIP around the panel,
 /// moved 14 DIP down. Outside this margin the shadow is invisible.
 pub const SHADOW: Margins = Margins {
     left: 36,

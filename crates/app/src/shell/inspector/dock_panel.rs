@@ -8,7 +8,7 @@
 use super::*;
 
 /// Height of the dock's header (its name, tools and buttons), in DIP: the height of
-/// `.dock-header` in `ui/src/styles.css`.
+/// `.dock-header` in `ui/src/styles/dock.css`.
 pub(in crate::shell) const DOCK_HEADER_HEIGHT: i32 = 36;
 
 /// Interval of the dock's motion steps, in ms. Each step is placed by the time elapsed,

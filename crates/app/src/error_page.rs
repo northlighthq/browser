@@ -238,7 +238,7 @@ const LOGO: &str = "<svg viewBox=\"0 0 48 48\" aria-hidden=\"true\"><defs>\
 const SEARCH_ICON: &str = "<svg viewBox=\"0 0 256 256\" aria-hidden=\"true\"><path d=\"M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z\"/></svg>";
 
 /// Layout and colours shared by the browser's own pages; they match the browser UI's
-/// palette in `ui/src/styles.css`.
+/// palette in `ui/src/styles/tokens.css`.
 fn page_style(light: bool) -> String {
     let palette = if light {
         "color-scheme:light;--ground:#f2f0ec;--card:#fff;--line:rgba(0,0,0,.08);\

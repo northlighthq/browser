@@ -640,7 +640,7 @@ pub enum MenuTarget {
     Downloads,
 }
 
-/// The kinds of settings items (`SettingItem` in `ui/src/settings.tsx`).
+/// The kinds of settings items (`SettingItem` in `ui/src/settings/registry.ts`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(rename_all = "snake_case")]

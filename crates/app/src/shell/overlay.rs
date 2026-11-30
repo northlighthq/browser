@@ -80,7 +80,7 @@ const RESTING: Rect = Rect {
 pub(super) const SURFACE_RELEASE_MS: i64 = 400;
 
 /// How far from a menu's anchor views are captured, in DIP: a menu is at most 320 DIP
-/// wide (`max-width` in styles.css) and may be moved left by its width to fit, plus its
+/// wide (`max-width` in `ui/src/styles/surface.css`) and may be moved left by its width to fit, plus its
 /// shadow; a submenu on either side doubles that.
 pub(super) const MENU_REACH: i32 = 320 + surface::SHADOW.left;
 
