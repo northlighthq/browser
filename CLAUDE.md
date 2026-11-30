@@ -95,7 +95,8 @@ cargo test                                    # all unit and integration tests
 cargo fmt --all -- --check                    # formatting
 cargo clippy --all-targets -- -D warnings     # lints, warnings are errors
 cargo test -p app guard::                     # one crate, filtered by test path
-node tools/e2e/smoke.mjs                      # end-to-end test (needs a display; Node >= 22)
+node tools/e2e/smoke.mjs                      # end-to-end test (Node >= 22; on Xvfb if installed)
+BROWSER_E2E_DISPLAY=shared node tools/e2e/smoke.mjs   # the same on the desktop's display
 node tools/e2e/governor.mjs                   # freeze/discard end-to-end test (~1 minute)
 node tools/bench/memory.mjs --tabset tools/bench/tabsets/mixed-20.txt --label <name> [-- <switches>]
 node tools/bench/run.mjs --suite speedometer --browser release,chromium --runs 5 --name <name>
@@ -111,6 +112,15 @@ The end-to-end test launches `target/debug/browser` on a throwaway profile with 
 port, serves fixture pages locally, drives the UI page and the tabs, and checks tab
 handling, navigation, popups, the error page, bridge isolation and clean exit. Run it after
 any change to `shell.rs`, `ui/` or startup code.
+
+On Linux it starts its own X server with `Xvfb :<n> -screen 0 1400x900x24 -nolisten tcp`
+and runs the browser there with `--ozone-platform=x11` (allowed on any profile), so the
+clipboard checks never touch the desktop's clipboard and no tiling compositor resizes
+the window mid-check. Without Xvfb, or with `BROWSER_E2E_DISPLAY=shared`, it uses the
+desktop and restores only the text the clipboard held. A headless Weston
+(`weston --backend=headless`) is not a substitute: it has no input seat, so focus and
+drag checks fail there. Each DevTools call is limited to 15 s and each check to 90 s; a
+check over its limit fails with a message and the run continues.
 
 Run the browser on a throwaway profile (never on your real profile while developing):
 

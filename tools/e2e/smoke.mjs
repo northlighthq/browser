@@ -4,6 +4,16 @@
 // Usage: node tools/e2e/smoke.mjs [path/to/browser]
 // On Windows pass the bundled browser.exe (see tools/windows/bundle.sh).
 // Requires Node.js >= 22 (built-in WebSocket and fetch).
+//
+// On Linux the browser runs on a display of its own when Xvfb is installed (X11, with
+// --ozone-platform=x11). The clipboard checks then use that display's clipboard, never
+// the desktop's, and no tiling compositor resizes the window during a check. A headless
+// Weston is not used: it has no input seat, so focus and drag checks cannot pass there.
+// BROWSER_E2E_DISPLAY=shared uses the desktop instead; the clipboard checks then put
+// back only the text the clipboard held.
+//
+// Every DevTools call and every check has a time limit, so a stuck check fails with a
+// message and the run goes on.
 
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, createPublicKey } from "node:crypto";
@@ -18,6 +28,10 @@ const devtoolsPort = 9300 + Math.floor(Math.random() * 500);
 // Marks what only private tabs see; the profile is searched for it after exit.
 const privateToken = `private${Math.random().toString(16).slice(2, 12)}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Longest a DevTools call or event wait may take, in ms. */
+const CALL_TIMEOUT_MS = 15000;
+/** Longest a check may take, in ms; above the slowest one (the ad engine's 20 s start). */
+const CHECK_TIMEOUT_MS = 90000;
 
 // ---------------------------------------------------------------- fixtures
 const pages = {
@@ -217,6 +231,40 @@ writeFileSync(join(profile, "filter-lists", "easyprivacy.txt"), filterList().rep
 const windows = process.platform === "win32";
 const downloads = windows ? join(homedir(), "Downloads") : mkdtempSync(join(tmpdir(), "browser-e2e-downloads-"));
 const downloadsBefore = new Set(existsSync(downloads) ? readdirSync(downloads) : []);
+
+// A display of the browser's own (see the header). Returns the environment and switches
+// for the browser, and the server process to stop at the end.
+const findProgram = (name) => {
+  try {
+    return execFileSync("which", [name], { encoding: "utf8" }).trim() || null;
+  } catch {
+    return null;
+  }
+};
+async function isolatedDisplay() {
+  if (windows || process.platform !== "linux" || process.env.BROWSER_E2E_DISPLAY === "shared") return null;
+  if (!findProgram("Xvfb")) return null;
+  for (let n = 90 + (process.pid % 50); n < 190; n++) {
+    if (existsSync(`/tmp/.X11-unix/X${n}`) || existsSync(`/tmp/.X${n}-lock`)) continue;
+    const server = spawn("Xvfb", [`:${n}`, "-screen", "0", "1400x900x24", "-nolisten", "tcp"], { stdio: "ignore" });
+    const ready = await waitFor("Xvfb", () => existsSync(`/tmp/.X11-unix/X${n}`), 5000).catch(() => false);
+    if (ready) {
+      return { name: `Xvfb :${n}`, server, env: { DISPLAY: `:${n}`, WAYLAND_DISPLAY: undefined }, args: ["--ozone-platform=x11"] };
+    }
+    server.kill("SIGTERM");
+    return null;
+  }
+  return null;
+}
+const display = await isolatedDisplay();
+if (display) {
+  console.log(`display: ${display.name}`);
+} else if (!windows) {
+  console.log("display: shared desktop (Xvfb is not installed or BROWSER_E2E_DISPLAY=shared); "
+    + "the clipboard checks use the desktop's clipboard and restore only its text");
+}
+const childEnv = { ...process.env, LD_LIBRARY_PATH: dirname(binary), XDG_DOWNLOAD_DIR: downloads, ...display?.env };
+for (const [k, v] of Object.entries(childEnv)) if (v === undefined) delete childEnv[k];
 const child = spawn(
   binary,
   [
@@ -224,9 +272,10 @@ const child = spawn(
     `--remote-debugging-port=${devtoolsPort}`,
     "--log-events",
     ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []),
+    ...(display?.args ?? []),
     `${origin}/one.html`,
   ],
-  { env: { ...process.env, LD_LIBRARY_PATH: dirname(binary), XDG_DOWNLOAD_DIR: downloads }, stdio: ["ignore", "ignore", "pipe"] },
+  { env: childEnv, stdio: ["ignore", "ignore", "pipe"] },
 );
 let stderr = "";
 child.stderr.on("data", (d) => { stderr += d; });
@@ -278,32 +327,55 @@ class Session {
     await this.open;
     const id = ++this.id;
     this.ws.send(JSON.stringify({ id, method, params }));
-    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`DevTools ${method} got no answer within ${CALL_TIMEOUT_MS} ms`));
+      }, CALL_TIMEOUT_MS);
+      const done = (f) => (v) => { clearTimeout(timer); f(v); };
+      this.pending.set(id, { resolve: done(resolve), reject: done(reject) });
+    });
   }
   async eval(expression, userGesture = false) {
     const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
     return r.result.value;
   }
-  /** The next event `method`. */
-  once(method) {
-    return new Promise((resolve) => {
+  /** The next event `method`, or an error after `timeout` ms. */
+  once(method, timeout = CALL_TIMEOUT_MS) {
+    const event = new Promise((resolve, reject) => {
       const list = this.listeners.get(method) ?? new Set();
-      const f = (params) => { list.delete(f); resolve(params); };
+      const timer = setTimeout(() => {
+        list.delete(f);
+        reject(new Error(`no ${method} event within ${timeout} ms`));
+      }, timeout);
+      const f = (params) => { clearTimeout(timer); list.delete(f); resolve(params); };
       list.add(f);
       this.listeners.set(method, list);
     });
+    // Waited for later, or not at all if the check fails first: a timeout then must not
+    // end the run as an unhandled rejection.
+    event.catch(() => {});
+    return event;
   }
   close() { this.ws.close(); }
 }
 
 const results = [];
-async function check(name, fn) {
+// A check that does not finish within `timeout` fails with a message and the run goes
+// on; what it left running may disturb later checks, which the message says.
+async function check(name, fn, timeout = CHECK_TIMEOUT_MS) {
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`did not finish within ${timeout} ms (later checks may be affected)`)), timeout);
+  });
   try {
-    await fn();
+    await Promise.race([fn(), limit]);
     results.push([name, "PASS"]);
   } catch (e) {
     results.push([name, `FAIL: ${e.message}`]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -420,10 +492,10 @@ try {
   // a function that finds it when the drag gets there (after such an action).
   const nativeDrag = async (from, to, { via = [] } = {}) => {
     await ui.send("Input.setInterceptDrags", { enabled: true });
-    const intercepted = ui.once("Input.dragIntercepted");
+    const intercepted = ui.once("Input.dragIntercepted", 3000);
     await mouse("mousePressed", from.x, from.y);
     for (let i = 1; i <= 4; i++) await mouse("mouseMoved", from.x, from.y + i * 3);
-    const { data } = await Promise.race([intercepted, sleep(3000).then(() => { throw new Error("no drag started"); })]);
+    const { data } = await intercepted;
     const dragEvent = (type, p) => ui.send("Input.dispatchDragEvent", { type, x: p.x, y: p.y, data });
     await dragEvent("dragEnter", from);
     let last = from;
@@ -1965,8 +2037,9 @@ try {
     if (!loggedEvents().some((e) => e.kind === "gesture.sidebar_empty_double_click")) throw new Error("no double-click event");
   });
 
-  // Put the user's clipboard text back (other formats it held are not restored).
-  if (savedClipboard !== null) await copy(savedClipboard).catch(() => {});
+  // On the shared desktop, put the user's clipboard text back (other formats it held are
+  // not restored); an isolated display's clipboard is the display's own.
+  if (!display && savedClipboard !== null) await copy(savedClipboard).catch(() => {});
   if (gestureSpace !== null) await command({ cmd: "delete_workspace", id: gestureSpace });
 
   await check("closing every tab exits the browser cleanly", async () => {
@@ -1999,6 +2072,7 @@ try {
   secureServer?.close();
   rmSync(certDir, { recursive: true, force: true });
   rmSync(profile, { recursive: true, force: true });
+  display?.server.kill("SIGTERM");
   if (windows) {
     for (const f of readdirSync(downloads).filter((f) => !downloadsBefore.has(f))) rmSync(join(downloads, f), { force: true });
   } else {
