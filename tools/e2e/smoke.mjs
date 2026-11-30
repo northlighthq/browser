@@ -749,6 +749,13 @@ try {
 
   // ------------------------------------------------------------ events, keymap, gestures
   const loggedEvents = () => stderr.split("\n").filter((l) => l.startsWith("event: ")).map((l) => JSON.parse(l.slice(7)));
+  // The active tab, showing a fixture page, for checks that send input to a page.
+  const fixturePage = async () => {
+    await command({ cmd: "navigate", input: `${origin}/one.html` });
+    await waitFor("title One", async () => (await activeTitle()) === "Fixture One");
+    const target = await waitFor("its target", async () => (await targets()).find((t) => t.url.startsWith(origin)));
+    return new Session(target.webSocketDebuggerUrl);
+  };
 
   await check("events are logged, without addresses or titles", async () => {
     const events = loggedEvents();
@@ -807,7 +814,7 @@ try {
     await command({ cmd: "set_settings_open", open: false });
     await waitFor("settings closed", async () => !(await uiState()).settingsOpen);
     // The new chord runs its action, in a page too.
-    const page = new Session((await targets()).find((t) => t.url.startsWith(origin)).webSocketDebuggerUrl);
+    const page = await fixturePage();
     await press(page, 0x4b, 3);
     await waitFor("compact by shortcut", async () => (await uiState()).compact === true);
     await press(ui, 0x4b, 3);
@@ -876,7 +883,7 @@ try {
         return s.tabs.length === before.tabs.length + 1 && s.active !== before.active && s.url === want && s;
       });
     };
-    const url = `${origin}/two.html?${marker}`;
+    const url = `${origin}/two.html#${marker}`;
     await copy(`  ${url}\n`);
     await opened(url);
     await waitFor("loaded", async () => (await activeTitle()) === "Fixture Two");
@@ -902,7 +909,7 @@ try {
 
   await check("web pages cannot read the clipboard, even in a click", async () => {
     await copy(`https://page.test/${marker}`);
-    const page = new Session((await targets()).find((t) => t.url.startsWith(origin)).webSocketDebuggerUrl);
+    const page = await fixturePage();
     await page.eval(`window.__read = "none"; document.addEventListener("mousedown", () => { let got = null;
       document.addEventListener("paste", (e) => { got = e.clipboardData.getData("text/plain"); }, { once: true });
       const ok = document.execCommand("paste"); window.__read = ok + " " + got; }, { capture: true, once: true }), 1`);
