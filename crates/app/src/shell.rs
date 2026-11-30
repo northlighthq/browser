@@ -1,14 +1,19 @@
-//! The browser window: our own HTML UI on top, one page view per tab below.
+//! The browser window: our own HTML UI beside (and optionally above) the pages, one page
+//! view per tab.
 //!
 //! The window is built with CEF Views. The UI is a CEF browser view that loads an
-//! embedded HTML page and talks to this module through CEF's message router. Every
+//! embedded HTML page and talks to the browser through CEF's message router. Every
 //! view uses CEF's Alloy style: CEF allows only one Chrome-style browser view per
-//! window, and Alloy carries none of Chrome's UI. Permission requests are denied
-//! until the browser has its own prompts.
+//! window, and Alloy carries none of Chrome's UI, so dialogs, permission prompts, menus
+//! and error pages are ours.
 //!
-//! All state lives on the CEF UI thread. CEF calls that can re-enter our handlers
-//! are never made while the state is borrowed: handlers either update plain data or
-//! post a [`Command`] to run as a separate UI-thread task.
+//! All state lives on the CEF UI thread (see `state`). CEF calls that can re-enter our
+//! handlers are never made while the state is borrowed: handlers either update plain
+//! data or post a [`Command`] to run as a separate UI-thread task (see `dispatch`).
+//!
+//! The submodules share one namespace: each starts with `use super::*`, and this module
+//! imports their shared items, so a function moves between them without changing its
+//! callers. Each submodule's own docs say what it is for and what it must not do.
 
 use crate::actions;
 use crate::bus::{self, Bus, Subscription};
@@ -63,57 +68,64 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-mod passwords;
-mod state;
-use state::*;
-mod event_bus;
-use event_bus::*;
-mod window;
-use window::*;
-mod layout;
-use layout::*;
-mod split_view;
-use split_view::*;
-mod top_bar;
-use top_bar::*;
-mod corner_masks;
-use corner_masks::*;
-mod overlay;
-use overlay::*;
-mod site_cards;
-use site_cards::*;
-mod menu;
-use menu::*;
-mod inspector;
-use inspector::*;
-mod tab_views;
-use tab_views::*;
-mod workspaces;
-use workspaces::*;
-mod prompt_queue;
-use prompt_queue::*;
-mod handlers;
-use handlers::*;
-mod tab_governor;
-use tab_governor::*;
-mod ui_page;
-use ui_page::*;
-mod renderer;
-pub(crate) use renderer::AppRenderProcessHandler;
-mod ui_state;
-use ui_state::*;
-mod suggestions;
-use suggestions::*;
-mod shortcuts;
-use shortcuts::*;
-mod preferences;
-use preferences::*;
+// State and plumbing shared by everything below.
 mod dispatch;
+mod event_bus;
+mod state;
 use dispatch::*;
+use event_bus::*;
+use state::*;
 
-// ---------------------------------------------------------------------------
-// Events
-// ---------------------------------------------------------------------------
+// The window and the views in it.
+mod corner_masks;
+mod layout;
+mod split_view;
+mod top_bar;
+mod window;
+use corner_masks::*;
+use layout::*;
+use split_view::*;
+use top_bar::*;
+use window::*;
+
+// The UI page: its bridge, its browser, the state pushed to it, and the renderer's side.
+mod renderer;
+mod ui_page;
+mod ui_state;
+pub(crate) use renderer::AppRenderProcessHandler;
+use ui_page::*;
+use ui_state::*;
+
+// Tabs: their views, their CEF handlers, workspaces, and what keeps them small.
+mod handlers;
+mod tab_governor;
+mod tab_views;
+mod workspaces;
+use handlers::*;
+use tab_governor::*;
+use tab_views::*;
+use workspaces::*;
+
+// What the UI page draws over the window, and what it asks the user.
+mod menu;
+mod overlay;
+mod passwords;
+mod prompt_queue;
+mod site_cards;
+use menu::*;
+use overlay::*;
+use prompt_queue::*;
+use site_cards::*;
+
+// Features behind the address bar, the settings and the hotkeys.
+mod inspector;
+mod preferences;
+mod shortcuts;
+mod suggestions;
+use inspector::*;
+use preferences::*;
+use shortcuts::*;
+use suggestions::*;
 
 /// Creates the main window with one tab. Must run on the UI thread. With `log_events`,
 /// events are printed to stderr (see `log_subscription`).
