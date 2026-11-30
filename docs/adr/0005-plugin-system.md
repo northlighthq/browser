@@ -1,6 +1,6 @@
 # 0005. Plugin system: isolated plugin hosts, declared capabilities, typed event bus
 
-Status: Proposed
+Status: Superseded by NNNN (`docs/adr/NNNN-wasm-plugin-host.md`)
 Date: 2026-11-29
 
 ## Context
