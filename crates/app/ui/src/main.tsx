@@ -19,7 +19,8 @@ import { CardLayer, onSiteCard } from "./sitecard";
 import { closeTab, setUi, ui } from "./store";
 import "./styles/index.css";
 import { mountSurface, onSurface, current, visible } from "./surface";
-import { captureRows, renameGroup } from "./tablist";
+import { captureRows } from "./tablist/glide";
+import { renameGroup } from "./tablist/rows";
 import { TopBar } from "./titlebar";
 import { mountTopBar, topBarShown } from "./topbar";
 

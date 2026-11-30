@@ -23,7 +23,7 @@ import { EngineList, SuggestionToggle, suggestionNote } from "./engines";
 import { BackIcon, BoxIcon, DownloadIcon, LayersIcon, LockIcon, PlusIcon, SearchIcon, SunIcon, UserIcon } from "./icons";
 import { COLOR_NAMES } from "./spaces";
 import { ui } from "./store";
-import { editInline } from "./tablist";
+import { editInline } from "./editinline";
 import { topBarShown } from "./topbar";
 
 // ------------------------------------------------------------------ registry

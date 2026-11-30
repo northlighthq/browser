@@ -17,7 +17,10 @@ import { createSheet } from "../sheets/sheet";
 import { WorkspacesSheet } from "../sheets/workspaces";
 import { deleteWorkspace, renameWorkspace } from "../spaces";
 import { ui } from "../store";
-import { NewTabRow, PinnedGrid, rowsMoving, shownTabs, TabRows } from "../tablist";
+import { NewTabRow } from "../tablist/newtab";
+import { PinnedGrid } from "../tablist/pinned";
+import { TabRows } from "../tablist/rows";
+import { rowsMoving, shownTabs } from "../tablist/state";
 import { topBarShown } from "../topbar";
 import { Footer } from "./footer";
 
