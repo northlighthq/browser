@@ -19,6 +19,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { createHash, createPublicKey } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { connect } from "node:net";
 import { createServer as createSecureServer } from "node:https";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -1358,6 +1359,11 @@ try {
       await waitFor("DevTools in the dock", docked);
       const found = await waitFor("a DevTools target", async () => (await devtoolsTargets())[0]);
       devtools = new Session(found.webSocketDebuggerUrl);
+      // They show the element under the pointer: the selected row is the paragraph's.
+      const selected = `(() => { const out = []; const walk = (root) => { for (const e of root.querySelectorAll("*")) {
+        if (e.shadowRoot) walk(e.shadowRoot); if (e.matches("li.selected")) out.push(e.textContent); } }; walk(document); return out.join(" | "); })()`;
+      // DevTools put zero-width spaces between the parts of a tag.
+      await waitFor("the paragraph selected in DevTools", async () => (await devtools.eval(selected)).replaceAll("\u200b", "").includes('id="p"'), 15000);
       // In the browser window: the same outer bounds as the UI page's, and narrower inside.
       const bounds = "JSON.stringify([screenX, screenY, outerWidth, outerHeight])";
       const [own, window] = [await devtools.eval(bounds), await ui.eval(bounds)];
@@ -1400,6 +1406,13 @@ try {
       // F12 in the page closes them once the dock has slid out; the command opens them again.
       await key(page, 0x7b, 0);
       await waitFor("DevTools closed", async () => !(await uiState()).dockOpen && (await devtoolsTargets()).length === 0);
+      // Their server is gone with them: nothing listens on its port any more.
+      const port = Number(bridge.split("/")[0].split(":")[1]);
+      const listening = () => new Promise((resolve) => {
+        const socket = connect(port, "127.0.0.1", () => { socket.destroy(); resolve(true); });
+        socket.on("error", () => resolve(false));
+      });
+      await waitFor("their server stopped", async () => !(await listening()));
       await command({ cmd: "toggle_dev_tools" });
       await waitFor("DevTools open again", docked);
       await waitFor("their target", async () => (await devtoolsTargets()).length === 1);
@@ -2514,6 +2527,9 @@ try {
   if (gestureSpace !== null) await command({ cmd: "delete_workspace", id: gestureSpace });
 
   await check("closing every tab exits the browser cleanly", async () => {
+    // With DevTools open, which close with their tab.
+    await command({ cmd: "toggle_dev_tools" });
+    await waitFor("DevTools open", async () => (await uiState()).dockOpen);
     // Closing the last tab ends the browser, and with it the connection that would answer.
     for (const tab of (await uiState()).tabs) {
       await command({ cmd: "close_tab", id: tab.id }).catch((e) => {
