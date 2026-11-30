@@ -1,0 +1,283 @@
+// Harness of the end-to-end suite: launches the browser on a throwaway profile (on a
+// display of its own when Xvfb is installed), connects to its UI page and to the surface
+// over DevTools, and runs the checks one after another with a time limit each.
+//
+// Checks are declared with `check` in the modules of checks/ and run in the order the
+// entry point (smoke.mjs) lists them. They share one browser, so a check sees what the
+// checks before it left; each module says what it relies on.
+
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { origin, seedProfile, spki, startFixtures, stopFixtures } from "./fixtures.mjs";
+
+export const binary = resolve(process.argv[2] ?? "target/debug/browser");
+export const devtoolsPort = 9300 + Math.floor(Math.random() * 500);
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Longest a DevTools call or event wait may take, in ms. */
+export const CALL_TIMEOUT_MS = 15000;
+/** Longest a check may take, in ms; above the slowest one (the ad engine's 20 s start). */
+export const CHECK_TIMEOUT_MS = 90000;
+
+// ---------------------------------------------------------------- browser
+export const windows = process.platform === "win32";
+/** The throwaway profile, set by `launch`. */
+export let profile = null;
+// On Windows the browser saves to the user's Downloads known folder, which no environment
+// variable redirects; the test then uses that folder and removes only what it downloaded.
+export let downloads = null;
+export let downloadsBefore = null;
+
+// A display of the browser's own (see the header). Returns the environment and switches
+// for the browser, and the server process to stop at the end.
+export const findProgram = (name) => {
+  try {
+    return execFileSync("which", [name], { encoding: "utf8" }).trim() || null;
+  } catch {
+    return null;
+  }
+};
+async function isolatedDisplay() {
+  if (windows || process.platform !== "linux" || process.env.BROWSER_E2E_DISPLAY === "shared") return null;
+  if (!findProgram("Xvfb")) return null;
+  for (let n = 90 + (process.pid % 50); n < 190; n++) {
+    if (existsSync(`/tmp/.X11-unix/X${n}`) || existsSync(`/tmp/.X${n}-lock`)) continue;
+    const server = spawn("Xvfb", [`:${n}`, "-screen", "0", "1400x900x24", "-nolisten", "tcp"], { stdio: "ignore" });
+    const ready = await waitFor("Xvfb", () => existsSync(`/tmp/.X11-unix/X${n}`), 5000).catch(() => false);
+    if (ready) {
+      return { name: `Xvfb :${n}`, server, env: { DISPLAY: `:${n}`, WAYLAND_DISPLAY: undefined }, args: ["--ozone-platform=x11"] };
+    }
+    server.kill("SIGTERM");
+    return null;
+  }
+  return null;
+}
+/** The browser's own display, or null on the shared desktop. */
+export let display = null;
+export let child = null;
+/** Everything the browser wrote to stderr so far. */
+export let stderr = "";
+/** Resolves with the browser's exit code and signal. */
+export let exited = null;
+export let launchedAt = null;
+
+/** Starts the fixtures, seeds a throwaway profile and launches the browser on it. */
+async function launch() {
+  await startFixtures();
+  profile = mkdtempSync(join(tmpdir(), "browser-e2e-"));
+  seedProfile(profile);
+  downloads = windows ? join(homedir(), "Downloads") : mkdtempSync(join(tmpdir(), "browser-e2e-downloads-"));
+  downloadsBefore = new Set(existsSync(downloads) ? readdirSync(downloads) : []);
+  display = await isolatedDisplay();
+  if (display) {
+    console.log(`display: ${display.name}`);
+  } else if (!windows) {
+    console.log("display: shared desktop (Xvfb is not installed or BROWSER_E2E_DISPLAY=shared); "
+      + "the clipboard checks use the desktop's clipboard and restore only its text");
+  }
+  const childEnv = { ...process.env, LD_LIBRARY_PATH: dirname(binary), XDG_DOWNLOAD_DIR: downloads, ...display?.env };
+  for (const [k, v] of Object.entries(childEnv)) if (v === undefined) delete childEnv[k];
+  child = spawn(
+    binary,
+    [
+      `--user-data-dir=${profile}`,
+      `--remote-debugging-port=${devtoolsPort}`,
+      "--log-events",
+      // The TPM access card is checked against a simulated system: a user outside group
+      // tss and a fake in place of pkexec, so no administrator command ever runs.
+      "--simulate-missing-tpm-access",
+      ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []),
+      ...(display?.args ?? []),
+      `${origin}/one.html`,
+    ],
+    { env: childEnv, stdio: ["ignore", "ignore", "pipe"] },
+  );
+  child.stderr.on("data", (d) => { stderr += d; });
+  exited = new Promise((r) => child.on("exit", (code, signal) => r({ code, signal })));
+  launchedAt = Date.now();
+}
+
+export async function allTargets() {
+  const res = await fetch(`http://127.0.0.1:${devtoolsPort}/json/list`);
+  return res.json();
+}
+
+export async function targets() {
+  return (await allTargets()).filter((t) => t.type === "page");
+}
+
+export async function waitFor(what, fn, timeout = 10000) {
+  const end = Date.now() + timeout;
+  let last;
+  while (Date.now() < end) {
+    try {
+      last = await fn();
+      if (last) return last;
+    } catch (e) {
+      last = e;
+    }
+    await sleep(100);
+  }
+  throw new Error(`timed out waiting for ${what} (last: ${last})`);
+}
+
+export class Session {
+  constructor(url) {
+    this.ws = new WebSocket(url);
+    this.id = 0;
+    this.pending = new Map();
+    this.listeners = new Map();
+    this.ws.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+      if (msg.method) for (const f of [...(this.listeners.get(msg.method) ?? [])]) f(msg.params);
+      const p = this.pending.get(msg.id);
+      if (p) {
+        this.pending.delete(msg.id);
+        msg.error ? p.reject(new Error(msg.error.message)) : p.resolve(msg.result);
+      }
+    };
+    this.open = new Promise((r, j) => { this.ws.onopen = r; this.ws.onerror = j; });
+    // A closed connection (the browser exited) answers nothing: fail what waits at once.
+    this.ws.onclose = () => {
+      for (const p of this.pending.values()) p.reject(new Error("the DevTools connection closed"));
+      this.pending.clear();
+    };
+  }
+  async send(method, params = {}) {
+    await this.open;
+    const id = ++this.id;
+    this.ws.send(JSON.stringify({ id, method, params }));
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`DevTools ${method} got no answer within ${CALL_TIMEOUT_MS} ms`));
+      }, CALL_TIMEOUT_MS);
+      const done = (f) => (v) => { clearTimeout(timer); f(v); };
+      this.pending.set(id, { resolve: done(resolve), reject: done(reject) });
+    });
+  }
+  async eval(expression, userGesture = false) {
+    const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
+    return r.result.value;
+  }
+  /** The next event `method`, or an error after `timeout` ms. */
+  once(method, timeout = CALL_TIMEOUT_MS) {
+    const event = new Promise((resolve, reject) => {
+      const list = this.listeners.get(method) ?? new Set();
+      const timer = setTimeout(() => {
+        list.delete(f);
+        reject(new Error(`no ${method} event within ${timeout} ms`));
+      }, timeout);
+      const f = (params) => { clearTimeout(timer); list.delete(f); resolve(params); };
+      list.add(f);
+      this.listeners.set(method, list);
+    });
+    // Waited for later, or not at all if the check fails first: a timeout then must not
+    // end the run as an unhandled rejection.
+    event.catch(() => {});
+    return event;
+  }
+  close() { this.ws.close(); }
+}
+
+/**
+ * A check named `name`, run by `runSuite` at its place in the plan. A check that does not
+ * finish within `timeout` ms fails with a message and the run goes on.
+ */
+export function check(name, fn, timeout = CHECK_TIMEOUT_MS) {
+  return { name, fn, timeout };
+}
+/**
+ * Something done at its place in the run that is not a check: it is run whatever
+ * BROWSER_E2E_ONLY selects, and a failure ends the run as a harness failure.
+ */
+export function step(fn) {
+  return { step: true, fn };
+}
+
+/** The UI page's DevTools session, and the surface's (the page menus and cards are drawn on). */
+export let ui;
+export let surf;
+export const uiState = async () => JSON.parse(await ui.eval("JSON.stringify(state)"));
+export const command = (cmd) =>
+  ui.eval(`new Promise((r) => cefQuery({ request: ${JSON.stringify(JSON.stringify(cmd))},
+            onSuccess: r, onFailure: (c, m) => r("ERR " + c + " " + m) }))`);
+/**
+ * Waits until the page's finite animations (rows gliding, items sliding in) are over, so
+ * a position read next is where the element stays; endless ones (spinners) are ignored.
+ */
+export const atRest = (session) => waitFor("the page at rest", () => session.eval(`document.getAnimations()
+  .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity)`), 3000);
+export const activeTitle = async () => {
+  const s = await uiState();
+  return s.tabs.find((t) => t.id === s.active)?.title;
+};
+
+/**
+ * Runs `plan` (checks and steps, in order) against one browser and prints the results:
+ * "PASS  name" or "FAIL  name" with the reason, then "N/M passed". Exits non-zero if a
+ * check failed.
+ *
+ * BROWSER_E2E_ONLY=<regular expression> runs only the checks whose name matches it (for
+ * working on a group of checks; the full run is what counts).
+ */
+export async function runSuite(plan) {
+  const selected = (item) => item.step || !process.env.BROWSER_E2E_ONLY || new RegExp(process.env.BROWSER_E2E_ONLY).test(item.name);
+  await launch();
+  const results = [];
+  try {
+    const uiTarget = await waitFor("UI target", async () => (await targets()).find((t) => t.title === "Browser UI"));
+    ui = new Session(uiTarget.webSocketDebuggerUrl);
+    // The surface menus are drawn on: opened once, when the UI page is ready.
+    const surfaceTarget = await waitFor("surface target", async () => (await targets()).find((t) => t.title === "Browser surface"));
+    surf = new Session(surfaceTarget.webSocketDebuggerUrl);
+
+    for (const item of plan) {
+      if (!selected(item)) continue;
+      if (item.step) {
+        await item.fn();
+        continue;
+      }
+      // A check that does not finish within its timeout fails with a message and the run
+      // goes on; what it left running may disturb later checks, which the message says.
+      let timer;
+      const limit = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`did not finish within ${item.timeout} ms (later checks may be affected)`)), item.timeout);
+      });
+      try {
+        await Promise.race([item.fn(), limit]);
+        results.push([item.name, "PASS"]);
+      } catch (e) {
+        results.push([item.name, `FAIL: ${e.message}`]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  } catch (e) {
+    results.push(["harness", `FAIL: ${e.message}`]);
+  } finally {
+    ui?.close();
+    if (child.exitCode === null) child.kill("SIGTERM");
+    stopFixtures();
+    // A browser killed just now may still be writing into it.
+    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    display?.server.kill("SIGTERM");
+    if (windows) {
+      for (const f of readdirSync(downloads).filter((f) => !downloadsBefore.has(f))) rmSync(join(downloads, f), { force: true });
+    } else {
+      rmSync(downloads, { recursive: true, force: true });
+    }
+  }
+
+  let failed = 0;
+  for (const [name, status] of results) {
+    if (status !== "PASS") failed++;
+    console.log(`${status.padEnd(6).slice(0, 4)}  ${name}${status === "PASS" ? "" : `\n      ${status}`}`);
+  }
+  const errors = stderr.split("\n").filter((l) => /^error:|^warning:|:ERROR:/.test(l) && !/portal\.Secret/.test(l));
+  if (errors.length) console.log(`\nstderr errors:\n  ${errors.join("\n  ")}`);
+  console.log(`\n${results.length - failed}/${results.length} passed`);
+  process.exit(failed ? 1 : 0);
+}

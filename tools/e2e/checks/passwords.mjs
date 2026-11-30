@@ -1,0 +1,430 @@
+// Saved passwords: cards and the login dropdown are drawn on the surface; pages are
+// driven with real input over DevTools.
+//
+// Order: a sequence. "a submitted login offers to save" saves the only login and sets up
+// the Passwords keyring; every later check uses them. "a locked keyring is unlocked"
+// and "a recovery code" lock and unlock it, and "a protected container opens" locks
+// every keyring and unlocks the Passwords keyring again for the checks after it.
+// shutdown.mjs searches the profile for the passwords after exit.
+
+import { existsSync } from "node:fs";
+import { userInfo } from "node:os";
+import { join } from "node:path";
+import { origin, loginUrl, loginPassword, vaultPassword, loginUser } from "../lib/fixtures.mjs";
+import { sleep, profile, windows, stderr, allTargets, waitFor, Session, check, ui, surf, uiState, command, atRest, activeTitle } from "../lib/harness.mjs";
+import { centerOf, leftClick, click } from "../lib/input.mjs";
+import { emptySpace } from "../lib/sidebar.mjs";
+
+/** The password card or dropdown as drawn on the surface, once shown. */
+const drawnPassword = () => surf.eval(`(() => {
+  const c = document.querySelector(".password-layer .password-card.placed:not(.closing)"), place = document.body.dataset.place;
+  if (!c || !place || !document.body.classList.contains("shown")) return null;
+  return { text: c.innerText, dropdown: c.classList.contains("dropdown") }; })()`);
+
+const passwordCardGone = () => waitFor("password card closed", async () => {
+  const open = await surf.eval(`document.querySelector(".password-layer .password-card:not(.closing)")?.innerText ?? null`);
+  // The card's text says why it is still open.
+  if (open !== null) throw new Error(`still shows: ${JSON.stringify(open)}`);
+  return true;
+});
+
+/** Clicks the element of the password card matching `selector` whose text includes `label`. */
+const clickInPasswordCard = async (selector, label) => {
+  await atRest(surf);
+  const at = await surf.eval(`(() => { const e = [...document.querySelectorAll(".password-card " + ${JSON.stringify(selector)})]
+    .find((e) => e.textContent.includes(${JSON.stringify(label)}));
+    if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  if (!at) throw new Error(`no "${label}" in the password card`);
+  await leftClick(surf, at);
+};
+
+/** Types `text` into the `index`th field of the password card, as keyboard input. */
+const typeInPasswordCard = async (index, text) => {
+  // Once the card is on screen: before, the surface is inert and takes no focus.
+  await waitFor(`field ${index} of the password card`, async () => {
+    if (!(await drawnPassword())) return false;
+    return surf.eval(`(() => { const f = document.querySelectorAll(".password-card input")[${index}];
+      if (!f) return false; f.focus(); return document.activeElement === f; })()`);
+  });
+  await surf.send("Input.insertText", { text });
+};
+
+/** A DevTools session for the page target whose URL starts with `url`. */
+const pageSession = async (url) => {
+  const target = await waitFor(`page ${url}`, async () => (await allTargets()).find((t) => t.url.startsWith(url) && (t.type === "page" || t.type === "iframe")));
+  return new Session(target.webSocketDebuggerUrl);
+};
+
+/** Clicks a field of a page and types into it, as a user does. */
+const typeInPage = async (page, selector, text) => {
+  await leftClick(page, await centerOf(page, selector));
+  await page.send("Input.insertText", { text });
+};
+
+const openLogin = async (url = loginUrl, title = "Login") => {
+  await command({ cmd: "navigate", input: url });
+  await waitFor(title, async () => (await activeTitle()) === title);
+  return pageSession(url);
+};
+
+const passwordsKeyring = async () => (await uiState()).passwords.keyrings.find((k) => k.passwords);
+
+/** Nothing is drawn for `ms`: no card, no dropdown. */
+const staysQuiet = async (ms, what) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await drawnPassword()) throw new Error(`${what}: ${JSON.stringify(await drawnPassword())}`);
+    await sleep(100);
+  }
+};
+
+export const offerToSave = check("a submitted login offers to save, and the first save sets up the Passwords keyring", async () => {
+  const page = await openLogin();
+  try {
+    await typeInPage(page, "#user", loginUser);
+    await typeInPage(page, "#pass", loginPassword);
+    await leftClick(page, await centerOf(page, "#go"));
+    const card = await waitFor("save card", async () => {
+      const c = await drawnPassword();
+      return c?.text.includes("Save password?") ? c : null;
+    });
+    if (!card.text.includes(loginUser) || !card.text.includes("127.0.0.1")) throw new Error(`card: ${card.text}`);
+    if (card.text.includes(loginPassword)) throw new Error("the save card shows the password");
+    await clickInPasswordCard("button", "Save");
+    // No keyring yet: the card asks how it should unlock.
+    await waitFor("method choice", async () => (await drawnPassword())?.text.includes("Choose how to unlock"));
+    await clickInPasswordCard(".vault-method", "Password");
+    await waitFor("password fields", () => surf.eval(`document.querySelectorAll(".password-card input").length === 2`));
+    await typeInPasswordCard(0, vaultPassword);
+    await typeInPasswordCard(1, vaultPassword);
+    await clickInPasswordCard("button", "Continue");
+    await passwordCardGone();
+    await waitFor("keyring created and unlocked", async () => (await passwordsKeyring())?.unlocked);
+    if (JSON.stringify(await uiState()).includes(loginPassword)) throw new Error("the password reached the UI state");
+  } finally {
+    page.close();
+  }
+});
+
+export const fillOnSite = check("a saved login is offered on its site and fills both fields only when chosen", async () => {
+  const page = await openLogin();
+  try {
+    // Nothing is filled when the page loads.
+    await sleep(500);
+    const loaded = await page.eval(`[user.value, pass.value]`);
+    if (loaded.join("") !== "") throw new Error(`filled on load: ${loaded}`);
+    await leftClick(page, await centerOf(page, "#user"));
+    await waitFor("dropdown with the user name", async () => {
+      const c = await drawnPassword();
+      return c?.dropdown && c.text.includes("alice");
+    });
+    await sleep(600);
+    const shown = await page.eval(`[user.value, pass.value]`);
+    if (shown.join("") !== "") throw new Error(`filled without a choice: ${shown}`);
+    // A choice that arrives before the dropdown has been on screen for a moment (a
+    // click the page lured there) fills nothing: focus the field again and choose at
+    // once, as soon as the browser has sent the dropdown.
+    // Away from the field: the dropdown closes.
+    await leftClick(page, { x: 5, y: 5 });
+    await passwordCardGone();
+    const before = await ui.eval(`globalThis.passwordCard?.token ?? -1`);
+    await leftClick(page, await centerOf(page, "#pass"));
+    const early = await waitFor("dropdown sent", () => ui.eval(`(() => { const c = globalThis.passwordCard;
+      return c && c.body && c.body.card === "dropdown" && c.token !== ${before} ? c.token : null; })()`), 5000);
+    await command({ cmd: "password_card", token: early, action: { do: "fill", row: 0 } });
+    await sleep(500);
+    const rushed = await page.eval(`[user.value, pass.value]`);
+    if (rushed.join("") !== "") throw new Error(`filled by an immediate choice: ${rushed}`);
+    await waitFor("dropdown with the user name again", async () => {
+      const c = await drawnPassword();
+      return c?.dropdown && c.text.includes("alice");
+    });
+    await sleep(400);
+    // A real click once it has been on screen fills.
+    await clickInPasswordCard(".login-row", "alice");
+    await waitFor("both fields filled", async () => {
+      const [user, pass] = await page.eval(`[user.value, pass.value]`);
+      return user === loginUser && pass === loginPassword;
+    });
+    await passwordCardGone();
+  } finally {
+    page.close();
+  }
+});
+
+export const generatedPassword = check("a sign-up form gets a strong generated password", async () => {
+  const page = await openLogin(`${origin}/signup.html`, "Sign up");
+  try {
+    await leftClick(page, await centerOf(page, "#new1"));
+    await waitFor("generator row", async () => (await drawnPassword())?.text.includes("Use a strong password"));
+    await sleep(400);
+    await clickInPasswordCard(".login-row", "Use a strong password");
+    const [a, b] = await waitFor("generated password", async () => {
+      const values = await page.eval(`[new1.value, new2.value]`);
+      return values[0] ? values : null;
+    });
+    if (a !== b || a.length !== 20) throw new Error(`generated: ${a.length} chars, fields equal: ${a === b}`);
+    if (!/[a-z]/.test(a) || !/[A-Z]/.test(a) || !/[0-9]/.test(a) || !/[-_.!@#%+]/.test(a)) throw new Error("missing a character class");
+    await passwordCardGone();
+  } finally {
+    page.close();
+  }
+});
+
+export const crossOriginFrame = check("a cross-origin frame's login form gets nothing and saves nothing", async () => {
+  await command({ cmd: "navigate", input: `${origin}/frame-login.html` });
+  await waitFor("framed login", async () => (await activeTitle()) === "Framed login");
+  const top = await pageSession(`${origin}/frame-login.html`);
+  const frame = await pageSession(`http://localhost:${new URL(origin).port}/login.html`);
+  try {
+    await waitFor("frame laid out", () => frame.eval(`!!document.querySelector("#user")`));
+    const box = await top.eval(`(() => { const r = frame.getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);
+    const field = async (sel) => {
+      const r = await frame.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      return { x: box.x + r.x, y: box.y + r.y };
+    };
+    await leftClick(top, await field("#user"));
+    await top.send("Input.insertText", { text: "mallory" });
+    await staysQuiet(1000, "a dropdown for a cross-origin frame");
+    await leftClick(top, await field("#pass"));
+    await top.send("Input.insertText", { text: loginPassword });
+    await leftClick(top, await field("#go"));
+    await staysQuiet(1500, "a save card for a cross-origin frame");
+  } finally {
+    top.close();
+    frame.close();
+  }
+});
+
+export const privateTabsNoPasswords = check("private tabs never offer to save or fill a password", async () => {
+  const before = (await uiState()).active;
+  await command({ cmd: "new_private_tab" });
+  await waitFor("private tab", async () => (await uiState()).active !== before);
+  const privateTab = (await uiState()).active;
+  try {
+    const page = await openLogin();
+    try {
+      await leftClick(page, await centerOf(page, "#user"));
+      await staysQuiet(1000, "a dropdown in a private tab");
+      await page.send("Input.insertText", { text: "private-user" });
+      await typeInPage(page, "#pass", "private-only-password");
+      await leftClick(page, await centerOf(page, "#go"));
+      await waitFor("welcome", async () => (await activeTitle()) === "Welcome");
+      await staysQuiet(1500, "a save card in a private tab");
+    } finally {
+      page.close();
+    }
+  } finally {
+    await command({ cmd: "close_tab", id: privateTab });
+  }
+});
+
+export const unlockFromDropdown = check("a locked keyring is unlocked from the dropdown with its password", async () => {
+  await command({ cmd: "passwords", action: { do: "lock" } });
+  await waitFor("locked", async () => !(await passwordsKeyring())?.unlocked);
+  const page = await openLogin();
+  try {
+    await leftClick(page, await centerOf(page, "#user"));
+    await waitFor("unlock row", async () => (await drawnPassword())?.text.includes("Unlock saved passwords"));
+    await sleep(400);
+    await clickInPasswordCard(".login-row", "Unlock saved passwords");
+    await waitFor("password prompt", () => surf.eval(`document.querySelectorAll(".password-card input").length === 1`));
+    await typeInPasswordCard(0, "not the password");
+    await clickInPasswordCard("button", "Unlock");
+    await waitFor("wrong password said", async () => (await drawnPassword())?.text.includes("not right"));
+    await typeInPasswordCard(0, vaultPassword);
+    await clickInPasswordCard("button", "Unlock");
+    await waitFor("dropdown after unlocking", async () => {
+      const c = await drawnPassword();
+      return c?.dropdown && c.text.includes("alice");
+    });
+    if (!(await passwordsKeyring())?.unlocked) throw new Error("not unlocked");
+    // The dropdown's keys reach the browser before the page (raw key events, as a
+    // keyboard sends them): Down chooses the first row, Escape closes the dropdown.
+    const key = async (code, name) => {
+      for (const type of ["rawKeyDown", "keyUp"]) {
+        await page.send("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code });
+      }
+    };
+    await key(40, "ArrowDown");
+    await waitFor("row highlighted", () => surf.eval(`!!document.querySelector(".password-card .login-row.highlighted")`));
+    await key(27, "Escape");
+    await passwordCardGone();
+    const values = await page.eval(`[user.value, pass.value]`);
+    if (values.join("") !== "") throw new Error(`filled by keys without Enter: ${values}`);
+  } finally {
+    page.close();
+  }
+});
+
+export const recoveryCode = check("a recovery code is shown once and unlocks the keyring", async () => {
+  const keyring = await passwordsKeyring();
+  await command({ cmd: "passwords", action: { do: "add_method", keyring: keyring.id, method: "recovery_code" } });
+  const code = await waitFor("recovery code", () => surf.eval(`document.querySelector(".password-card .vault-code-text")?.textContent ?? null`));
+  if (!/^([0-9A-Z]{4}-){6}[0-9A-Z]{4}$/.test(code)) throw new Error(`code: ${code}`);
+  if (JSON.stringify(await uiState()).includes(code)) throw new Error("the code is in the UI state");
+  await clickInPasswordCard("button", "I saved it");
+  await passwordCardGone();
+  await waitFor("listed", async () => (await passwordsKeyring()).methods.some((m) => m.method === "recovery_code"));
+  await command({ cmd: "passwords", action: { do: "lock" } });
+  await waitFor("locked", async () => !(await passwordsKeyring())?.unlocked);
+  await command({ cmd: "passwords", action: { do: "unlock", keyring: keyring.id } });
+  await waitFor("password prompt", async () => (await drawnPassword())?.text.includes("Use a recovery code instead"));
+  await clickInPasswordCard("button", "Use a recovery code instead");
+  await waitFor("code field", () => surf.eval(`!!document.querySelector(".password-card input.code")`));
+  // Typed as people do: lowercase, without some hyphens.
+  await typeInPasswordCard(0, code.toLowerCase().replace(/-/g, (m, i) => (i % 2 ? "" : m)));
+  await clickInPasswordCard("button", "Unlock");
+  await passwordCardGone();
+  await waitFor("unlocked with the code", async () => (await passwordsKeyring())?.unlocked);
+});
+
+export const tpmAccess = check("picking the TPM without access explains it, and Grant access asks the system", async () => {
+  // Simulated (`--simulate-missing-tpm-access`): the user is not in group tss, and
+  // pkexec is replaced by a fake that logs the command it would have run.
+  if (windows) return;
+  const user = userInfo().username;
+  const keyring = await passwordsKeyring();
+  await command({ cmd: "passwords", action: { do: "add_method", keyring: keyring.id, method: "tpm" } });
+  const text = await waitFor("access card", async () => {
+    const c = await drawnPassword();
+    return c?.text.includes("Grant access") ? c.text : null;
+  });
+  if (!text.includes("/dev/tpmrm0") || !text.includes("tss")) throw new Error(`card: ${text}`);
+  // The browser never asks for the system's password itself.
+  if (await surf.eval(`document.querySelectorAll(".password-card input").length`)) throw new Error("the access card has a text field");
+  const step = await ui.eval(`globalThis.passwordCard?.body?.step`);
+  const command_ = `sudo gpasswd -a ${user} tss`;
+  if (step?.step !== "access" || step.state !== "missing" || !step.can_grant || step.command !== command_) {
+    throw new Error(`step: ${JSON.stringify(step)}`);
+  }
+  await clickInPasswordCard("button", "Show the command");
+  const shown = await waitFor("command", () => surf.eval(`document.querySelector(".password-card .vault-command code")?.textContent ?? null`));
+  if (shown !== command_) throw new Error(`command shown: ${shown}`);
+  await clickInPasswordCard(".vault-command button", "");
+  const logged = stderr.length;
+  await clickInPasswordCard("button", "Grant access");
+  await waitFor("granted", async () => (await drawnPassword())?.text.includes("You are in the tss group now"));
+  const ran = stderr.slice(logged).split("\n").filter((l) => l.includes("TPM access (simulated): would run "));
+  const expected = `/usr/bin/pkexec --disable-internal-agent /usr/bin/gpasswd -a ${user} tss`;
+  if (ran.length !== 1 || !ran[0].endsWith(`would run ${expected}`)) throw new Error(`fake executor calls: ${JSON.stringify(ran)}`);
+  await clickInPasswordCard("button", "Done");
+  await passwordCardGone();
+  // The copy button put the command on the clipboard, read as Chromium allows a page
+  // to: while it handles a real press (on empty sidebar space, which a single left click
+  // leaves alone).
+  const pasted = async () => {
+    await ui.eval(`window.__clip = undefined; document.addEventListener("mousedown", () => {
+      const take = (e) => { window.__clip = e.clipboardData.getData("text/plain"); e.preventDefault(); };
+      document.addEventListener("paste", take, { capture: true, once: true });
+      document.execCommand("paste");
+    }, { capture: true, once: true }), 1`);
+    await click(ui, await emptySpace(), "left");
+    return ui.eval("window.__clip ?? null");
+  };
+  const clip = await pasted();
+  if (clip !== command_) throw new Error(`clipboard after copying the command: ${JSON.stringify(clip)}`);
+  // Now listed in the group but not in this session: a new login, never another grant.
+  await command({ cmd: "passwords", action: { do: "add_method", keyring: keyring.id, method: "tpm" } });
+  const again = await waitFor("relogin", async () => {
+    const c = await drawnPassword();
+    return c?.text.includes("Log out and back in") ? c.text : null;
+  });
+  if (again.includes("Grant access")) throw new Error(`asked again: ${again}`);
+  await clickInPasswordCard("button", "Close");
+  await passwordCardGone();
+  if (stderr.slice(logged).split("would run ").length !== 2) throw new Error("the fake executor ran again");
+});
+
+export const protectedContainerOpens = check("a protected container opens once its keyring is unlocked", async () => {
+  const before = (await uiState()).containers.map((c) => c.id);
+  await command({ cmd: "passwords", action: { do: "new_protected_container" } });
+  await waitFor("method choice", async () => (await drawnPassword())?.text.includes("New protected container"));
+  await clickInPasswordCard(".vault-method", "Password");
+  await typeInPasswordCard(0, "container-only-passphrase");
+  await typeInPasswordCard(1, "container-only-passphrase");
+  await clickInPasswordCard("button", "Continue");
+  await passwordCardGone();
+  const added = await waitFor("protected container", async () => (await uiState()).containers.find((c) => !before.includes(c.id) && c.keyring));
+  const keyrings = (await uiState()).passwords.keyrings;
+  if (!keyrings.some((k) => k.id === added.keyring && !k.passwords)) throw new Error("its keyring is not listed");
+  await command({ cmd: "passwords", action: { do: "lock" } });
+  await waitFor("locked", async () => (await uiState()).passwords.keyrings.every((k) => !k.unlocked));
+  const tabs = (await uiState()).tabs.length;
+  await command({ cmd: "new_container_tab", container: added.id });
+  await waitFor("unlock prompt", async () => (await drawnPassword())?.text.includes(added.name));
+  if ((await uiState()).tabs.length !== tabs) throw new Error("a tab opened before the keyring was unlocked");
+  if (existsSync(join(profile, "containers", String(added.id)))) throw new Error("the locked container got a directory");
+  // The Passwords keyring's password does not open it.
+  await typeInPasswordCard(0, vaultPassword);
+  await clickInPasswordCard("button", "Unlock");
+  await waitFor("refused", async () => (await drawnPassword())?.text.includes("not right"));
+  await typeInPasswordCard(0, "container-only-passphrase");
+  await clickInPasswordCard("button", "Unlock");
+  await passwordCardGone();
+  await waitFor("container tab", async () => {
+    const s = await uiState();
+    return s.tabs.some((t) => t.session.kind === "container" && t.session.id === added.id);
+  });
+  const tab = (await uiState()).tabs.find((t) => t.session.kind === "container" && t.session.id === added.id);
+  await command({ cmd: "close_tab", id: tab.id });
+  await command({ cmd: "delete_container", id: added.id });
+  // The checks after this one use the Passwords keyring.
+  await command({ cmd: "passwords", action: { do: "unlock", keyring: (await passwordsKeyring()).id } });
+  await waitFor("password prompt", async () => (await drawnPassword())?.text.includes("Use a recovery code instead"));
+  await typeInPasswordCard(0, vaultPassword);
+  await clickInPasswordCard("button", "Unlock");
+  await passwordCardGone();
+});
+
+export const revealAndCopy = check("revealing and copying a saved password ask again, and a copied one leaves the clipboard after 30 s", async () => {
+  await command({ cmd: "set_settings_open", open: true });
+  await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
+  await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Passwords")).click(), 1`);
+  const logins = await waitFor("logins listed", async () => {
+    const list = (await uiState()).passwords.logins;
+    return list?.length ? list : null;
+  });
+  const alice = logins.find((l) => l.username === loginUser);
+  const confirm = async () => {
+    await waitFor("confirmation asked", async () => (await drawnPassword())?.text.includes("Confirm it is you"));
+    await typeInPasswordCard(0, vaultPassword);
+    await clickInPasswordCard("button", "Unlock");
+    await passwordCardGone();
+  };
+  await command({ cmd: "passwords", action: { do: "reveal", id: alice.id } });
+  await confirm();
+  await waitFor("revealed", async () => (await ui.eval(`document.querySelector(".login-revealed")?.textContent ?? null`)) === loginPassword);
+  // The clipboard is read as Chromium allows a page to: while it handles a real press.
+  const clipboard = async () => {
+    await ui.eval(`window.__clip = undefined; document.addEventListener("mousedown", () => {
+      const take = (e) => { window.__clip = e.clipboardData.getData("text/plain"); e.preventDefault(); };
+      document.addEventListener("paste", take, { capture: true, once: true });
+      document.execCommand("paste");
+    }, { capture: true, once: true }), 1`);
+    await leftClick(ui, await centerOf(ui, ".login-search"));
+    return ui.eval("window.__clip ?? null");
+  };
+  await command({ cmd: "passwords", action: { do: "copy", id: alice.id } });
+  await confirm();
+  await waitFor("copied", async () => (await clipboard()) === loginPassword);
+  await sleep(31000);
+  const after = await clipboard();
+  if (after === loginPassword) throw new Error("the password is still on the clipboard after 30 s");
+  const hidden = await ui.eval(`document.querySelector(".login-revealed")?.textContent ?? null`);
+  if (hidden !== null) throw new Error("the revealed password is still shown");
+  await command({ cmd: "set_settings_open", open: false });
+}, 90000);
+
+export const listedNotExported = check("saved logins are listed in the settings and never exported", async () => {
+  await command({ cmd: "passwords", action: { do: "show_logins", open: true } });
+  const logins = await waitFor("logins listed", async () => {
+    const list = (await uiState()).passwords.logins;
+    return list?.length ? list : null;
+  });
+  if (!logins.some((l) => l.site === "127.0.0.1" && l.username === loginUser)) throw new Error(JSON.stringify(logins));
+  if (JSON.stringify(logins).includes(loginPassword)) throw new Error("the list carries a password");
+  const refused = await command({ cmd: "passwords", action: { do: "export" } });
+  if (!String(refused).startsWith("ERR")) throw new Error("an export command was accepted");
+  await command({ cmd: "passwords", action: { do: "show_logins", open: false } });
+});

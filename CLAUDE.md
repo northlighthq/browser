@@ -107,7 +107,11 @@ crates/sealer/        TPM helper process, the only executable linking tpm2-tss (
                       one request on stdin, one response on stdout
   examples/           manual hardware check: tpm_check.rs
 sdk/src/bindings/     plugin SDK types (events) generated from the Rust types by `cargo test`
-tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools
+tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: the list of
+                      checks in run order
+  lib/                its harness (launch, DevTools sessions, check runner), fixtures
+                      (servers, test data, seeded profile) and input/menu/clipboard helpers
+  checks/             the checks, one module per feature area
 docs/adr/             architecture decision records, NNNN-title.md
 docs/security/        threat model and the register of public security claims
 results/              measurement runs: JSON plus a README per run
@@ -135,6 +139,7 @@ cargo clippy --all-targets -- -D warnings     # lints, warnings are errors
 cargo test -p app guard::                     # one crate, filtered by test path
 node tools/e2e/smoke.mjs                      # end-to-end test (Node >= 22; on Xvfb if installed, which also needs xdotool)
 BROWSER_E2E_DISPLAY=shared node tools/e2e/smoke.mjs   # the same on the desktop's display
+BROWSER_E2E_ONLY='<regex>' node tools/e2e/smoke.mjs   # only the checks whose name matches
 node tools/e2e/governor.mjs                   # freeze/discard end-to-end test (~1 minute)
 node tools/bench/memory.mjs --tabset tools/bench/tabsets/mixed-20.txt --label <name> [-- <switches>]
 node tools/bench/run.mjs --suite speedometer --browser release,chromium --runs 5 --name <name>
@@ -175,6 +180,14 @@ desktop and restores only the text the clipboard held. A headless Weston
 (`weston --backend=headless`) is not a substitute: it has no input seat, so focus and
 drag checks fail there. Each DevTools call is limited to 15 s and each check to 90 s; a
 check over its limit fails with a message and the run continues.
+
+The checks run in the order `tools/e2e/smoke.mjs` lists them, against one browser, so a
+check sees what the checks before it left (open tabs, the active tab and workspace, a
+saved login). The header of each module in `tools/e2e/checks/` says what its checks rely
+on. Put a new check in the module of its feature and in the list where the state it needs
+exists; a check that changes shared state (layout, theme, search engine, workspaces) puts
+it back. `BROWSER_E2E_ONLY` runs a subset, which fails where a check relies on one that
+did not run; the full run is what counts.
 
 Run the browser on a throwaway profile (never on your real profile while developing):
 

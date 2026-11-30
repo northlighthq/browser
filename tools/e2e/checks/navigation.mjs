@@ -1,0 +1,102 @@
+// Navigation: the address bar, history, popups, error and PDF pages, find, zoom, and
+// the page dialogs and permission prompts asked in the browser UI.
+//
+// Order: "address bar input navigates" runs on the start tab, and "back and forward"
+// walks the history it leaves. "window.open from a page opens a tab" needs the tab that
+// shows Fixture Two and expects it to be the only tab. "zoom steps through presets"
+// expects the fixture origin at 100 %. "permission requests are asked" asks from the
+// page that "page dialogs are asked" leaves open.
+
+import { origin, server } from "../lib/fixtures.mjs";
+import { allTargets, targets, waitFor, Session, check, uiState, command, activeTitle } from "../lib/harness.mjs";
+
+export const addressBarNavigates = check("address bar input navigates and enables back", async () => {
+  await command({ cmd: "navigate", input: `127.0.0.1:${server.address().port}/two.html` });
+  await waitFor("title Two", async () => (await activeTitle()) === "Fixture Two");
+  await waitFor("canGoBack", async () => (await uiState()).canGoBack === true);
+});
+
+export const backAndForward = check("back and forward", async () => {
+  await command({ cmd: "back" });
+  await waitFor("title One", async () => (await activeTitle()) === "Fixture One");
+  await command({ cmd: "forward" });
+  await waitFor("title Two", async () => (await activeTitle()) === "Fixture Two");
+});
+
+export const windowOpenOpensTab = check("window.open from a page opens a tab", async () => {
+  const page = (await targets()).find((t) => t.url.startsWith(`${origin}/two.html`));
+  const s = new Session(page.webSocketDebuggerUrl);
+  await s.eval(`window.open("${origin}/one.html"); true`, true);
+  s.close();
+  await waitFor("2 tabs", async () => (await uiState()).tabs.length === 2);
+  await waitFor("popup title", async () => (await activeTitle()) === "Fixture One");
+});
+
+export const unreachableShowsErrorPage = check("unreachable address shows the error page and keeps the URL", async () => {
+  await command({ cmd: "navigate", input: "http://127.0.0.1:1/" });
+  await waitFor("url kept", async () => (await uiState()).url === "http://127.0.0.1:1/");
+  await waitFor("error page", async () =>
+    (await targets()).some((t) => t.title === "Page not available"));
+});
+
+export const pdfViewer = check("PDFs open in the built-in viewer", async () => {
+  await command({ cmd: "navigate", input: `${origin}/doc.pdf` });
+  await waitFor("PDF viewer frame", async () =>
+    (await allTargets()).some((t) => t.url.startsWith("chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/")));
+});
+
+export const findInPage = check("find in page counts and steps through matches", async () => {
+  await command({ cmd: "navigate", input: `${origin}/find.html` });
+  await waitFor("find page", async () => (await activeTitle()) === "Fixture Find");
+  await command({ cmd: "find", text: "needle", forward: true, next: false });
+  await waitFor("3 matches", async () => (await uiState()).find?.count === 3);
+  const first = (await uiState()).find.current;
+  await command({ cmd: "find", text: "needle", forward: true, next: true });
+  await waitFor("next match", async () => (await uiState()).find?.current === (first % 3) + 1);
+  await command({ cmd: "stop_find" });
+  await waitFor("find closed", async () => (await uiState()).find === null);
+});
+
+export const zoom = check("zoom steps through presets and resets", async () => {
+  await command({ cmd: "zoom_in" });
+  await waitFor("110%", async () => (await uiState()).zoom === 110);
+  await command({ cmd: "zoom_out" });
+  await command({ cmd: "zoom_out" });
+  await waitFor("90%", async () => (await uiState()).zoom === 90);
+  await command({ cmd: "zoom_reset" });
+  await waitFor("100%", async () => (await uiState()).zoom === 100);
+});
+
+export const pageDialogs = check("page dialogs are asked in the browser UI and answered", async () => {
+  await command({ cmd: "navigate", input: `${origin}/one.html` });
+  await waitFor("page", async () => (await activeTitle()) === "Fixture One");
+  const page = (await targets()).find((t) => t.url === `${origin}/one.html`);
+  const s = new Session(page.webSocketDebuggerUrl);
+  // confirm() blocks the page until answered, so it runs after this call returns.
+  await s.eval(`setTimeout(() => { window.answer = confirm("Proceed?"); }, 0); true`);
+  const prompt = await waitFor("confirm shown", async () => (await uiState()).prompt);
+  if (prompt.kind !== "confirm" || prompt.message !== "Proceed?" || prompt.origin !== origin) {
+    throw new Error(`unexpected prompt ${JSON.stringify(prompt)}`);
+  }
+  await command({ cmd: "answer_prompt", id: prompt.id, accept: true, text: "" });
+  await waitFor("prompt gone", async () => (await uiState()).prompt === null);
+  const answer = await waitFor("answer", async () => (await s.eval("window.answer")) !== undefined && s.eval("window.answer"));
+  s.close();
+  if (answer !== true) throw new Error(`confirm returned ${answer}`);
+});
+
+export const permissionRequests = check("permission requests are asked and can be blocked", async () => {
+  const page = (await targets()).find((t) => t.url === `${origin}/one.html`);
+  const s = new Session(page.webSocketDebuggerUrl);
+  await s.eval(`navigator.geolocation.getCurrentPosition(
+    () => { window.geo = "granted"; }, (e) => { window.geo = "error " + e.code; }); true`);
+  const prompt = await waitFor("permission shown", async () => (await uiState()).prompt);
+  if (prompt.kind !== "permission" || prompt.message !== "know your location") {
+    throw new Error(`unexpected prompt ${JSON.stringify(prompt)}`);
+  }
+  await command({ cmd: "answer_prompt", id: prompt.id, accept: false, text: "" });
+  // PERMISSION_DENIED is error code 1.
+  const geo = await waitFor("denied", async () => s.eval("window.geo"));
+  s.close();
+  if (geo !== "error 1") throw new Error(`geolocation ended with ${geo}`);
+});
