@@ -587,12 +587,14 @@ let a human decide (for example a separate `style:` commit).
   label button (`corners.rs`). Do not keep views such as that button in `Shell`: a
   reference dropped after CEF shut down destroys the view then, and Chromium's
   accessibility code aborts (`AXPlatform::GetInstance`). The menu surface is one more
-  overlay, a browser view that is never removed: between menus it waits outside the
-  window (`parked`). A hidden overlay cost no measurable pointer latency on Hyprland
-  (three runs); the parked one was measured once (UNVERIFIED). On Wayland the parked
-  document keeps drawing, so it shows no stale frame when it moves back in; on X11 it
-  is hidden while parked and draws nothing, and whether its first frame on the window
-  is stale is UNVERIFIED. A hidden view's document draws nothing until it is shown.
+  overlay, a browser view that is never removed: hidden between uses, and outside the
+  window (`parked`) only while the UI page draws a menu into it. A hidden overlay cost
+  no measurable pointer latency on Hyprland (three runs). A *visible* overlay outside
+  the window still takes the pointer: CEF 158 hit-tests it as if it sat at the window's
+  top left at its size, so the sidebar under that rectangle took no clicks after a
+  menu (fixed by hiding it). On Wayland the parked document keeps drawing, so it shows
+  no stale frame when it moves in; on X11 it is hidden while parked, and whether its
+  first frame on the window is stale is UNVERIFIED.
 - **Snapshots of a page (`Page.captureScreenshot`):** never pass `clip`; Chromium
   applies it by resizing the page's view and emulating the clipped viewport, which the
   page can notice and which redraws it on screen for a frame. Take the whole view (it

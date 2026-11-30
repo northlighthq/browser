@@ -1112,8 +1112,9 @@ fn adopt_surface(popup: &BrowserView) -> Result<(), String> {
     let overlay = window
         .add_overlay_view(Some(&mut View::from(popup)), DockingMode::CUSTOM, 1)
         .ok_or("cannot add the surface overlay")?;
+    // Hidden between uses (see `parked`).
     overlay.set_bounds(Some(&parked(1, 1)));
-    overlay.set_visible(1);
+    overlay.set_visible(0);
     // Out of the focus order until a menu takes the focus (`show_surface`).
     if let Some(view) = overlay.contents_view() {
         view.set_focusable(0);
@@ -1122,10 +1123,16 @@ fn adopt_surface(popup: &BrowserView) -> Result<(), String> {
     Ok(())
 }
 
-/// Bounds of the surface while it is put away: outside the window, where it is clipped
-/// away but stays visible to its renderer, so the UI page can draw the next menu into it
-/// before it moves in. A hidden view's document is hidden and draws nothing, so showing
-/// it again could first show its last frame from the previous menu.
+/// Bounds of the surface while the UI page draws the next menu into it: outside the
+/// window, where it is clipped away but stays visible to its renderer on Wayland, so
+/// it has drawn the menu before it moves in (a hidden view's document draws nothing,
+/// and showing it again could first show its last frame from the previous menu).
+///
+/// A visible overlay outside the window still takes the pointer: CEF 158 hit-tests it
+/// as if it were at the window's top left, at its size (seen on X11: after a menu the
+/// sidebar under that rectangle took no clicks). So the surface waits there only while
+/// a use is being drawn, and is hidden at its smallest size between uses
+/// (`end_surface`).
 fn parked(width: i32, height: i32) -> Rect {
     Rect {
         x: -width - SURFACE_PARK_GAP,
@@ -1738,6 +1745,7 @@ fn place_surface(token: u32, cover: surface::Area, panels: Vec<UiPanel>) {
         }));
     } else {
         overlay.set_bounds(Some(&parked(cover.width, cover.height)));
+        overlay.set_visible(1);
     }
     send_surface();
 }
@@ -1840,11 +1848,12 @@ fn restack_surface() {
         return eprintln!("warning: the menu surface has no view; menus are native");
     };
     let bounds = overlay.bounds();
+    let visible = overlay.is_visible();
     overlay.destroy();
     match window.add_overlay_view(Some(&mut view), DockingMode::CUSTOM, 1) {
         Some(overlay) => {
             overlay.set_bounds(Some(&bounds));
-            overlay.set_visible(1);
+            overlay.set_visible(visible);
             with_shell(|s| s.surface = Some(overlay));
         }
         None => {
@@ -1865,8 +1874,10 @@ fn end_surface() {
     let (Some(usage), Some(overlay)) = (usage, overlay) else {
         return;
     };
-    let cover = usage.cover.unwrap_or_default();
-    overlay.set_bounds(Some(&parked(cover.width, cover.height)));
+    // Hidden and at its smallest: a visible overlay off the window still takes clicks
+    // (see `parked`).
+    overlay.set_bounds(Some(&parked(1, 1)));
+    overlay.set_visible(0);
     // Out of the focus order while put away. Its document may still have the focus;
     // it goes back to the window's focused view.
     if let Some(view) = overlay.contents_view() {
