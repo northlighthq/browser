@@ -108,8 +108,8 @@ benchmark protocol requires.
 
 | Id | Package | Depends | Acceptance |
 |---|---|---|---|
-| M1 | Governed memory and idle CPU with 0, 3 and 10 installed plugins, idle and loaded, and with 0, 10 and 30 placed declarative widgets | H4, U3 | Runs in `results/`; the budgets in process-model section 6 and widgets section 7 replaced by measured values or revised |
-| M2 | Security claims for what is verified, each with its test, in `docs/security/claims.md` | each S package | No claim without a test; UNVERIFIED where a test is missing |
+| B1 | Governed memory and idle CPU with 0, 3 and 10 installed plugins, idle and loaded, and with 0, 10 and 30 placed declarative widgets | H4, U3 | Runs in `results/`; the budgets in process-model section 6 and widgets section 7 replaced by measured values or revised |
+| B2 | Security claims for what is verified, each with its test, in `docs/security/claims.md` | each S package | No claim without a test; UNVERIFIED where a test is missing |
 
 ## Critical path
 

@@ -1,6 +1,7 @@
 # Plugins: events, menus, hotkeys, gestures and settings
 
-Status: sections 1.5, 2 (menus as data), 3.3 and 3.4 describe what is implemented; the
+Status: sections 1.5, 2 (menus as data), 3.3 and 3.4 describe what is implemented
+("M1" and "M2" there are milestones of the earlier roadmap); the
 rest is proposed design. These sections keep the text and findings of the earlier
 single-file design (`docs/plugins.md`, sections 9, 11, 13 and 14), updated where the
 WASM plugin host replaces plugin pages: events, commands and component actions now reach
@@ -145,7 +146,8 @@ needs events so far.
   address, a title or a download name. The end-to-end test uses it to check emission
   and redaction.
 - Not done: the benchmark comparing idle CPU and governed memory with and without a
-  subscribed receiver (M1's last acceptance item). The cost of emission on hot paths
+  subscribed receiver (M1's last acceptance item in the earlier roadmap; now work package
+  B1 of the [implementation plan](implementation-plan.md)). The cost of emission on hot paths
   stays UNVERIFIED.
 
 ## 2. Context menus
