@@ -130,6 +130,7 @@ dependencies = [
  "serde_json",
  "ts-rs",
  "ureq",
+ "vault",
 ]
 
 [[package]]

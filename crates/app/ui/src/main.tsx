@@ -30,6 +30,7 @@ import {
 } from "./icons";
 import { copyText, fieldMenuOpen, MenuLayer, menuOpen, onContextMenu, onPerform, perform, placeMenu } from "./menu";
 import { SettingsView, performSetting } from "./settings";
+import { onPasswordCard, onRevealed, PasswordLayer } from "./passwords";
 import { CardLayer, onSiteCard, openCard, openSiteCard } from "./sitecard";
 import "./shortcuts";
 import { deleteWorkspace, renameWorkspace, SpacesList, Switcher } from "./spaces";
@@ -67,6 +68,10 @@ subscribe((message) => {
     void onSurface(message);
   } else if (message.type === "site_card") {
     onSiteCard(message);
+  } else if (message.type === "password_card") {
+    onPasswordCard(message);
+  } else if (message.type === "password_revealed") {
+    onRevealed(message);
   } else if (message.type === "perform") {
     perform(message.action, message.target, message.value);
   } else if (message.type === "copy") {
@@ -581,6 +586,7 @@ function Surface(props: { doc: Document }) {
     <>
       <MenuLayer doc={props.doc} />
       <CardLayer doc={props.doc} />
+      <PasswordLayer doc={props.doc} />
       <div class="dropdown-layer" id="dropdown-layer" />
     </>
   );

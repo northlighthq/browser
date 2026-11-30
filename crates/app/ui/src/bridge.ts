@@ -3,13 +3,15 @@
 
 import type { Command } from "./bindings/Command";
 import type { UiCopy } from "./bindings/UiCopy";
+import type { UiPasswordCard } from "./bindings/UiPasswordCard";
 import type { UiPerform } from "./bindings/UiPerform";
+import type { UiRevealed } from "./bindings/UiRevealed";
 import type { UiSiteCard } from "./bindings/UiSiteCard";
 import type { UiState } from "./bindings/UiState";
 import type { UiSurface } from "./bindings/UiSurface";
 
 /** Messages the browser pushes through the subscription. */
-export type UiMessage = UiState | UiSurface | UiPerform | UiCopy | UiSiteCard | { type: "focus-address-bar" } | { type: "focus-find" };
+export type UiMessage = UiState | UiSurface | UiPerform | UiCopy | UiSiteCard | UiPasswordCard | UiRevealed | { type: "focus-address-bar" } | { type: "focus-find" };
 
 interface QueryOptions {
   request: string;

@@ -15,6 +15,9 @@ serde_json.workspace = true
 adblock.workspace = true
 ureq.workspace = true
 ring.workspace = true
+# Encrypted keyrings for saved passwords and protected containers. It links no C
+# library; TPM commands run in the separate `sealer` process.
+vault = { path = "../vault" }
 
 [dev-dependencies]
 ts-rs.workspace = true

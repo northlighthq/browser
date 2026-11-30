@@ -305,26 +305,58 @@ impl Containers {
         Ok(())
     }
 
-    /// The gate every container passes before its request context is created. A
-    /// protected container stays closed: its keyring has to be unlocked with the
-    /// container's passphrase first, the browser cannot do that until the key vault is
-    /// wired in, and opening it without would store its data unprotected.
-    pub fn unlock(&self, id: ContainerId) -> Result<(), String> {
-        let container = self.get(id).ok_or_else(|| format!("no container {id}"))?;
-        match container.keyring {
+    /// The gate every container passes before its request context is created: a
+    /// protected container opens only while its keyring is unlocked. `unlocked` holds
+    /// the ids of the keyrings that are unlocked now.
+    pub fn unlock(&self, id: ContainerId, unlocked: &[String]) -> Result<(), Closed> {
+        let container = self.get(id).ok_or(Closed::Unknown(id))?;
+        match &container.keyring {
             None => Ok(()),
-            Some(_) => Err(format!(
-                "the container \"{}\" is protected by a passphrase and cannot be opened \
-                 until the key vault is available",
-                container.name
-            )),
+            Some(keyring) if unlocked.contains(&keyring.0) => Ok(()),
+            Some(keyring) => Err(Closed::Locked {
+                name: container.name.clone(),
+                keyring: keyring.clone(),
+            }),
         }
     }
 
     /// Whether a workspace may open its new tabs in container `id`: it exists and opens
-    /// without a passphrase, so the workspace never has a default that cannot be opened.
-    pub fn bindable(&self, id: ContainerId) -> Result<(), String> {
-        self.unlock(id)
+    /// now, so the workspace never gets a default that cannot be opened.
+    pub fn bindable(&self, id: ContainerId, unlocked: &[String]) -> Result<(), String> {
+        self.unlock(id, unlocked).map_err(|e| e.to_string())
+    }
+
+    /// Adds a container protected by `keyring` (a keyring created for it just now, so
+    /// no data of the container exists unprotected), named after its position, and
+    /// returns its id.
+    pub fn add_protected(&mut self, keyring: &str) -> Result<ContainerId, String> {
+        let keyring = KeyringRef::try_from(keyring.to_string())?;
+        let id = self.add()?;
+        let container = self.get_mut(id)?;
+        container.keyring = Some(keyring);
+        container.name = format!("Protected {}", container.name);
+        Ok(id)
+    }
+}
+
+/// Why a container cannot be opened now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Closed {
+    /// No container has this id.
+    Unknown(ContainerId),
+    /// The container is protected and its keyring is locked.
+    Locked { name: String, keyring: KeyringRef },
+}
+
+impl std::fmt::Display for Closed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Closed::Unknown(id) => write!(f, "no container {id}"),
+            Closed::Locked { name, .. } => write!(
+                f,
+                "the container \"{name}\" is protected and its keyring is locked; unlock it first"
+            ),
+        }
     }
 }
 
@@ -642,15 +674,46 @@ mod tests {
         locked.keyring =
             Some(KeyringRef::try_from("0123456789abcdef0123456789abcdef".to_string()).unwrap());
         let (containers, _) = Containers::restore(&[container(1, "Work"), locked], &[]);
-        assert!(containers.unlock(1).is_ok());
-        let refused = containers.unlock(2).unwrap_err();
-        assert!(
-            refused.contains("Bank") && refused.contains("passphrase"),
-            "{refused}"
+        assert!(containers.unlock(1, &[]).is_ok());
+        let refused = containers.unlock(2, &[]).unwrap_err();
+        let text = refused.to_string();
+        assert!(text.contains("Bank") && text.contains("locked"), "{text}");
+        assert!(matches!(refused, Closed::Locked { ref keyring, .. }
+            if String::from(keyring.clone()) == "0123456789abcdef0123456789abcdef"));
+        assert!(containers.unlock(3, &[]).is_err(), "unknown");
+        assert!(containers.bindable(1, &[]).is_ok());
+        assert!(containers.bindable(2, &[]).is_err());
+        // Another keyring being open changes nothing; its own keyring opens it.
+        let other = "ffffffffffffffffffffffffffffffff".to_string();
+        assert!(containers.unlock(2, std::slice::from_ref(&other)).is_err());
+        let own = "0123456789abcdef0123456789abcdef".to_string();
+        assert!(containers.unlock(2, std::slice::from_ref(&own)).is_ok());
+        assert!(containers.bindable(2, &[own]).is_ok());
+    }
+
+    #[test]
+    fn a_protected_container_is_added_with_its_keyring_and_a_bad_id_is_refused() {
+        let (mut containers, _) = Containers::restore(&[container(1, "Work")], &[]);
+        let id = containers
+            .add_protected("00112233445566778899aabbccddeeff")
+            .unwrap();
+        let added = containers.get(id).unwrap();
+        assert_eq!(
+            added.keyring.clone().map(String::from).as_deref(),
+            Some("00112233445566778899aabbccddeeff")
         );
-        assert!(containers.unlock(3).is_err(), "unknown");
-        assert!(containers.bindable(1).is_ok());
-        assert!(containers.bindable(2).is_err());
+        let before = containers.list().len();
+        assert!(containers.add_protected("../../etc").is_err());
+        assert!(
+            containers
+                .add_protected("00112233445566778899AABBCCDDEEFF")
+                .is_err()
+        );
+        assert_eq!(
+            containers.list().len(),
+            before,
+            "nothing added for a bad id"
+        );
     }
 
     #[test]

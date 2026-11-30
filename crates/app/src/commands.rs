@@ -384,6 +384,145 @@ pub enum Command {
     ClearSiteData {
         card: u32,
     },
+    /// The user acted on password card `token` (a vault prompt, the save card or the
+    /// login dropdown); see `CardAction`.
+    PasswordCard {
+        token: u32,
+        action: CardAction,
+    },
+    /// The size of password card `token` as the UI page drew it (DIP).
+    LayoutPasswordCard {
+        token: u32,
+        size: (i32, i32),
+    },
+    /// The settings' "Passwords & keys" section.
+    Passwords {
+        action: PasswordsAction,
+    },
+    /// The clipboard's text, which the browser asked for (`clipboard_check`) to clear a
+    /// copied password that is still there.
+    ClipboardCheck {
+        token: u32,
+        text: SecretText,
+    },
+}
+
+/// A password, PIN or recovery code typed in the browser's own UI. Zeroed when dropped
+/// and never printed; `Clone` only because `Command` is.
+#[derive(Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS, type = "string"))]
+pub struct SecretText(vault::Zeroizing<String>);
+
+impl SecretText {
+    /// The text, for the vault's thread.
+    pub fn into_secret(self) -> crate::keys::Secret {
+        crate::keys::Secret(self.0)
+    }
+}
+
+impl std::fmt::Debug for SecretText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SecretText([redacted])")
+    }
+}
+
+impl<'de> Deserialize<'de> for SecretText {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = vault::Zeroizing::new(String::deserialize(deserializer)?);
+        // Bounded like the longest password a login may have.
+        if text.len() > crate::logins::record::MAX_NOTE_LEN {
+            return Err(serde::de::Error::custom("the text is too long"));
+        }
+        Ok(SecretText(text))
+    }
+}
+
+/// What the user did on a password card.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum CardAction {
+    /// Chose an unlock method.
+    Method {
+        method: crate::keys::Method,
+    },
+    /// Typed a password, PIN or recovery code (already compared with its repetition
+    /// where one is asked for).
+    Secret {
+        text: SecretText,
+    },
+    /// Saw the recovery code.
+    Continue,
+    /// Back to the choice of methods after a failure.
+    Back,
+    Cancel,
+    /// The save card's answers.
+    Save,
+    Never,
+    NotNow,
+    /// Chose a row of the login dropdown.
+    Fill {
+        row: u32,
+    },
+}
+
+/// The settings' "Passwords & keys" section. Keyring, slot and login ids are the hex
+/// strings the state lists.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum PasswordsAction {
+    /// Creates the Passwords keyring (asks for its first method).
+    Create,
+    Unlock {
+        keyring: String,
+    },
+    /// Locks every keyring now.
+    Lock,
+    AddMethod {
+        keyring: String,
+        method: crate::keys::Method,
+    },
+    RemoveMethod {
+        keyring: String,
+        slot: String,
+    },
+    ChangePassword {
+        keyring: String,
+        slot: String,
+    },
+    /// Rotates the keyring's master secret.
+    Rotate {
+        keyring: String,
+    },
+    SetAutoLock {
+        minutes: u32,
+    },
+    /// The settings show (or no longer show) the saved logins.
+    ShowLogins {
+        open: bool,
+    },
+    /// Shows a saved password, after a fresh unlock-method check.
+    Reveal {
+        id: String,
+    },
+    /// Copies a saved password, after a fresh unlock-method check.
+    Copy {
+        id: String,
+    },
+    Edit {
+        id: String,
+        username: String,
+        #[serde(default)]
+        password: Option<SecretText>,
+        #[serde(default)]
+        note: Option<SecretText>,
+    },
+    Delete {
+        id: String,
+    },
+    /// Adds a container protected by a keyring of its own (asks for its first method).
+    NewProtectedContainer,
 }
 
 /// A submenu's size, and the row it belongs to: `path` holds the index of the submenu
@@ -540,6 +679,12 @@ pub fn announced(command: &Command) -> Announced {
         ),
         Command::ClearSiteData { .. } => Silent(
             "which sites the user clears data of is browsing data, which is not in the event catalog; tabs and settings are unchanged",
+        ),
+        Command::PasswordCard { .. }
+        | Command::LayoutPasswordCard { .. }
+        | Command::Passwords { .. }
+        | Command::ClipboardCheck { .. } => Silent(
+            "saved passwords, keyrings and which sites have logins are never passed on; typed secrets never produce events",
         ),
         Command::Gesture { gesture, .. } => Emits(match gesture {
             Gesture::SidebarEmptyMiddleClick => &[K::GestureSidebarEmptyMiddleClick],
@@ -958,6 +1103,21 @@ mod tests {
                 size: (344, 400),
             },
             Command::ClearSiteData { card: 1 },
+            Command::PasswordCard {
+                token: 1,
+                action: CardAction::Cancel,
+            },
+            Command::LayoutPasswordCard {
+                token: 1,
+                size: (360, 200),
+            },
+            Command::Passwords {
+                action: PasswordsAction::Lock,
+            },
+            Command::ClipboardCheck {
+                token: 1,
+                text: SecretText(vault::Zeroizing::new("x".into())),
+            },
         ]
     }
 
@@ -1028,6 +1188,35 @@ mod tests {
                 matches!(announced(&command), Announced::Silent(_)),
                 "{command:?}"
             );
+        }
+    }
+
+    #[test]
+    fn typed_secrets_are_parsed_bounded_and_never_printed() {
+        let command =
+            parse(r#"{"cmd":"password_card","token":3,"action":{"do":"secret","text":"hunter2"}}"#)
+                .unwrap();
+        assert!(!format!("{command:?}").contains("hunter2"));
+        assert!(matches!(announced(&command), Announced::Silent(_)));
+        let edit = parse(
+            r#"{"cmd":"passwords","action":{"do":"edit","id":"ab","username":"u","password":"pw","note":null}}"#,
+        )
+        .unwrap();
+        assert!(!format!("{edit:?}").contains("\"pw\""));
+        let long = "x".repeat(crate::logins::record::MAX_NOTE_LEN + 1);
+        let request = format!(
+            r#"{{"cmd":"password_card","token":3,"action":{{"do":"secret","text":"{long}"}}}}"#
+        );
+        assert!(parse(&request).is_err());
+        // Unknown actions, methods and fields are refused.
+        for hostile in [
+            r#"{"cmd":"password_card","token":3,"action":{"do":"reveal_all"}}"#,
+            r#"{"cmd":"password_card","token":3,"action":{"do":"method","method":"fingerprint"}}"#,
+            r#"{"cmd":"passwords","action":{"do":"export"}}"#,
+            r#"{"cmd":"password_card","token":-1,"action":{"do":"cancel"}}"#,
+            r#"{"cmd":"password_card","token":3,"action":{"do":"secret","text":7}}"#,
+        ] {
+            assert!(parse(hostile).is_err(), "{hostile}");
         }
     }
 
