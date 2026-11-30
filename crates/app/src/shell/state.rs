@@ -3,9 +3,10 @@
 //! Every part of the shell reads and changes it through `with_shell`, which borrows it for
 //! the length of one closure. CEF calls can re-enter our handlers synchronously, so no CEF
 //! call that may do so is ever made inside `with_shell`: take what the call needs out of
-//! the state, release it, then call CEF. Views are never kept here beyond what the window
-//! needs: a view released after CEF shut down (with the thread-local state) destroys it
-//! then, and Chromium's accessibility code aborts.
+//! the state, release it, then call CEF. Only views the shell rearranges are kept here,
+//! never decorations such as the corner masks' buttons: a view whose last reference goes
+//! after CEF shut down (with the thread-local state) is destroyed then, and Chromium's
+//! accessibility code aborts.
 
 use super::*;
 
@@ -301,7 +302,6 @@ pub(super) fn mark_tab(browser: Option<&mut Browser>, f: impl FnOnce(&mut TabEnt
     });
 }
 
-/// The tab that owns `browser`.
 /// Whether tab `id` belongs to a private session, whose pages events never describe.
 pub(super) fn is_private_tab(id: TabId) -> bool {
     with_shell(|s| {
@@ -311,6 +311,7 @@ pub(super) fn is_private_tab(id: TabId) -> bool {
     })
 }
 
+/// The tab that owns `browser`.
 pub(super) fn tab_of(browser: &Browser) -> Option<TabId> {
     let browser_id = browser.identifier();
     with_shell(|s| {

@@ -47,7 +47,7 @@ pub struct Pinned<'a> {
     pub favicon: Option<&'a str>,
 }
 
-/// Prefix of the favicons the browser re-encodes (`favicon` in shell.rs).
+/// Prefix of the favicons the browser re-encodes (`FaviconCallback` in `shell/handlers/display.rs`).
 const FAVICON_PREFIX: &str = "data:image/png;base64,";
 
 /// Whether `favicon` is a PNG `data:` URL made only of base64 characters, so it cannot
@@ -73,7 +73,7 @@ fn is_web(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://")
 }
 
-/// Prefix of the background photo `shell.rs` hands to `new_tab`.
+/// Prefix of the background photo `new_tab_photo` (`shell/tab_views.rs`) hands to `new_tab`.
 const PHOTO_PREFIX: &str = "data:image/jpeg;base64,";
 
 /// Whether `photo` is a JPEG `data:` URL made only of base64 characters.

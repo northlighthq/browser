@@ -1,7 +1,7 @@
 //! Placement of menus and dropdowns on the surface over the window.
 //!
 //! The UI page draws menus on a popup of its own that the browser keeps in an overlay
-//! over the window (see `adopt_surface` in `shell.rs`). A browser view cannot be
+//! over the window (see `adopt_surface` in `shell/overlay.rs`). A browser view cannot be
 //! transparent, so the overlay covers only the menu's panels and their shadow, and what
 //! it hides is painted under them from snapshots of the views below. Everything here is
 //! in window coordinates (DIP); the UI page measures the panels and the browser places
