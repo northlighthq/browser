@@ -1064,22 +1064,24 @@ try {
     } finally {
       // Leave the window as the next checks expect it, whatever failed.
       await command({ cmd: "set_settings_open", open: false });
-      await command({ cmd: "set_search_engine", engine: "duck_duck_go" });
+      await command({ cmd: "set_follow_system_theme", follow: false });
+      await command({ cmd: "set_theme", light: false });
     }
   });
+  // The search engine is a list of its own (custom engines); the theme is a choice item.
   async function settingsMenus() {
     await command({ cmd: "set_settings_open", open: true });
     await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
-    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Search")).click(); true`);
-    await waitFor("engine item", () => ui.eval(`!!document.querySelector('[data-setting="search/engine"] > *')`));
-    await rightClick(ui, await centerOf(ui, '[data-setting="search/engine"] > *'));
+    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Appearance")).click(); true`);
+    await waitFor("theme item", () => ui.eval(`!!document.querySelector('[data-setting="appearance/theme"] > *')`));
+    await rightClick(ui, await centerOf(ui, '[data-setting="appearance/theme"] > *'));
     const menu = await openMenu("setting");
-    const brave = findItem(menu.items, "Brave Search");
-    if (!brave?.radio || menu.native) throw new Error(`engine menu: ${JSON.stringify(labelsOf(menu.items))}`);
+    const light = findItem(menu.items, "Light");
+    if (!light?.radio || menu.native) throw new Error(`theme menu: ${JSON.stringify(labelsOf(menu.items))}`);
     // Chosen with a click on the drawn menu, as a user does.
     await waitFor("drawn", () => ui.eval(`!!document.querySelector(".menu")`));
-    await ui.eval(`[...document.querySelectorAll(".menu .menu-item")].find((i) => i.textContent === "Brave Search").click(); true`);
-    await waitFor("engine chosen", async () => (await uiState()).settings.search === "brave");
+    await ui.eval(`[...document.querySelectorAll(".menu .menu-item")].find((i) => i.textContent === "Light").click(); true`);
+    await waitFor("theme chosen", async () => (await uiState()).light === true);
     await rightClick(ui, await centerOf(ui, ".settings-title"));
     const view = await openMenu("settings");
     await chooseItem(view, "Close settings");
@@ -1778,12 +1780,12 @@ try {
     if (leaked.length) throw new Error(`addresses in the event log: ${leaked[0]}`);
   });
 
-  const key = async (target, type, windowsVirtualKeyCode, modifiers) =>
+  const keyCode = async (target, type, windowsVirtualKeyCode, modifiers) =>
     target.send("Input.dispatchKeyEvent", { type, windowsVirtualKeyCode, nativeVirtualKeyCode: windowsVirtualKeyCode, modifiers });
   // DevTools modifiers: Alt 1, Ctrl 2, Shift 8.
-  const press = async (target, code, modifiers) => {
-    await key(target, "rawKeyDown", code, modifiers);
-    await key(target, "keyUp", code, modifiers);
+  const pressCode = async (target, code, modifiers) => {
+    await keyCode(target, "rawKeyDown", code, modifiers);
+    await keyCode(target, "keyUp", code, modifiers);
   };
   const shortcutOf = async (action) => (await uiState()).shortcuts.find((x) => x.action === action);
 
@@ -1799,20 +1801,20 @@ try {
     const plus = `[...document.querySelectorAll(".shortcut")].find((r) => r.textContent.includes("Compact sidebar")).querySelector(".chord-add")`;
     await ui.eval(`${plus}.click(), 1`);
     await waitFor("recording", async () => (await uiState()).recording === "toggle_compact" && (await ui.eval("!!document.querySelector('.chord-listening')")));
-    await press(ui, 0x1b, 0);
+    await pressCode(ui, 0x1b, 0);
     await waitFor("cancelled", async () => (await uiState()).recording === null);
     // Recorded keys are taken by the browser, even a chord that is already bound...
     const tabsBefore = (await uiState()).tabs.length;
     await ui.eval(`${plus}.click(), 1`);
     await waitFor("recording again", async () => (await uiState()).recording === "toggle_compact");
-    await press(ui, 0x54, 2); // Ctrl+T, New tab's
+    await pressCode(ui, 0x54, 2); // Ctrl+T, New tab's
     const notice = await waitFor("conflict", async () => (await uiState()).shortcutNotice);
     if (notice.conflict !== "new_tab" || notice.chord !== "Ctrl+T") throw new Error(`notice ${JSON.stringify(notice)}`);
     if ((await uiState()).tabs.length !== tabsBefore) throw new Error("Ctrl+T opened a tab while recording");
     // ...and a free chord is bound.
     await ui.eval(`${plus}.click(), 1`);
     await waitFor("recording a third time", async () => (await uiState()).recording === "toggle_compact");
-    await press(ui, 0x4b, 3); // Ctrl+Alt+K
+    await pressCode(ui, 0x4b, 3); // Ctrl+Alt+K
     await waitFor("bound", async () => (await shortcutOf("toggle_compact"))?.chords.includes("Ctrl+Alt+K"));
     await waitFor("saved", () => {
       try { return JSON.parse(readFileSync(join(profile, "settings.json"), "utf8")).shortcuts?.toggle_compact?.includes("Ctrl+Alt+K"); } catch { return false; }
@@ -1821,9 +1823,9 @@ try {
     await waitFor("settings closed", async () => !(await uiState()).settingsOpen);
     // The new chord runs its action, in a page too.
     const page = await fixturePage();
-    await press(page, 0x4b, 3);
+    await pressCode(page, 0x4b, 3);
     await waitFor("compact by shortcut", async () => (await uiState()).compact === true);
-    await press(ui, 0x4b, 3);
+    await pressCode(ui, 0x4b, 3);
     await waitFor("wide by shortcut", async () => (await uiState()).compact === false);
     page.close();
     // A typing key is refused; a chord taken from another action with replace moves it.
