@@ -663,6 +663,9 @@ saved-logins directory alike.
   browser is installed in a directory the user can write. Chromium's sandbox protects
   renderers, not the browser process, which is its broker. Administrators and
   `SeDebugPrivilege` bypass the list.
+- Like the Linux non-dumpable flag, the list may keep crash reporting out: a Windows
+  Error Reporting process running as the user would be refused the access it needs to
+  dump the browser process (UNVERIFIED; renderer crashes are unaffected).
 
 ### Hardware methods
 

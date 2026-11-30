@@ -287,7 +287,8 @@ All notable changes to this project are documented in this file. The format is b
 ### Fixed
 
 - Windows: typing a character with AltGr (`@`, `€`, brackets on many European layouts)
-  no longer runs a Ctrl+Alt shortcut that happens to be bound to the same key.
+  no longer runs a Ctrl+Alt shortcut that happens to be bound to the same key
+  (UNVERIFIED: not yet tried on Windows).
 - Windows: the TPM and FIDO2 unlock methods say that they are not supported on Windows
   yet, instead of failing with a missing helper or a generic error.
 - The shield's card sometimes opened where the lock's belongs, in the sidebar: a card
@@ -345,11 +346,12 @@ All notable changes to this project are documented in this file. The format is b
 - Windows: other programs of the user can no longer open the browser process to read its
   memory or take over its handles, and saved passwords stay off, with a message, if that
   protection cannot be set up. Programs that inject through window hooks or drive the
-  window are not stopped.
-- Windows: keyring keys are kept on locked memory pages, out of the page file.
+  window are not stopped (UNVERIFIED: not yet run on Windows).
+- Windows: keyring keys are kept on locked memory pages, out of the page file
+  (UNVERIFIED: not yet run on Windows).
 - Windows: keyrings and saved logins are kept in folders only the user (and the system)
   can open, also in a profile outside the user's own folder; a folder or file other
-  accounts can open is refused.
+  accounts can open is refused (UNVERIFIED: not yet run on Windows).
 
 - The UI page's Content-Security-Policy allows only its own inlined script and styles,
   by hash, instead of any inline code.

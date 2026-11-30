@@ -126,4 +126,6 @@ Windows, and the TPM and FIDO2 unlock methods say they are not supported there y
 - AltGr+E types `€` in a text field on a German or Spanish layout while a Ctrl+Alt+E
   shortcut is bound, and left Ctrl+Alt+E runs the shortcut.
 - Opening DevTools shows no firewall prompt.
+- A crash of the browser process still produces a Windows Error Reporting report, or
+  the loss is recorded; a screen reader (Narrator) still reads the interface.
 - The unit tests pass (`cargo xwin test --target x86_64-pc-windows-msvc`).
