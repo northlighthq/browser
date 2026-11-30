@@ -598,6 +598,102 @@ at rest: CEF still writes the container's cookies and storage itself through Chr
 `OSCrypt`; locking the keyring keeps open tabs open and only stops new ones. Encrypting a
 container's files is still open (see `docs/adr/0007-session-isolation.md`).
 
+## Amendment (2026-11-30): Windows
+
+The vault and the browser's keyrings also build for Windows (see
+`docs/adr/0004-windows-build-through-cef-bootstrap.md`). This amendment records what each
+part does there. It is security-sensitive like the rest of this ADR, and nothing in it
+has run on a Windows machine yet: every Windows statement below is UNVERIFIED until it
+has.
+
+### What works as on Linux
+
+Passwords and recovery codes, the format, sealing, rekeying and the saved-logins store
+are pure Rust and behave the same.
+
+### Storage permissions
+
+The open decision "Windows `DirStore` permissions are a no-op" is closed: Windows gets
+the equivalent of 0700/0600 (`vault::acl`), for the keyring directory and for the
+saved-logins directory alike.
+
+- A missing directory is created with a protected access control list (it inherits
+  nothing from its parent) that grants full control to the user and to SYSTEM, and that
+  files and directories created inside inherit. `%LOCALAPPDATA%` is private to the user
+  already, but a `--user-data-dir` under `C:\` would otherwise let every user of the
+  machine read the files.
+- Keyring and saved-logins files get the same list of their own when they are created,
+  before anything is written to them, as Unix creates them with mode 0600 rather than
+  relying on the directory alone.
+- An existing directory, and each keyring or saved-logins file when it is read, is
+  refused when its owner or any entry that grants access names another account. SYSTEM,
+  Administrators and `CREATOR OWNER` are accepted: the first two can read every file
+  anyway (administrators are out of scope), and the last is replaced by the creator in
+  what is created inside. Entries that deny access are ignored; entries of a type that
+  cannot be checked are refused.
+
+### Memory
+
+- Master secrets live on pages of their own from `VirtualAlloc`, locked with
+  `VirtualLock` (kept out of the page file). Locking fails beyond the process's minimum
+  working set (about 200 KiB by default, a few dozen secrets); the keyring then works
+  and the browser says its key is less protected. Windows has no `MADV_DONTDUMP` for every
+  kind of dump and no `fork`, so on Windows "protected" means locked. Writing a dump of
+  the browser process needs the same access that reads the secret directly (below), and
+  Windows Error Reporting keeps full local dumps only where an administrator configured
+  them.
+- `guard::deny_ptrace` replaces the browser process's access control list (after CEF
+  started, at the same point as on Linux) with a protected one: the process's owner,
+  through an `OWNER RIGHTS` entry, may only query limited information, wait for and end
+  the process and read the list; SYSTEM keeps full access. Other programs of the user can
+  then no longer open the process to read or write its memory (`ReadProcessMemory`,
+  `MiniDumpWriteDump`), start a thread in it, duplicate its handles (which would yield a
+  full-access handle) or rewrite the list (the `OWNER RIGHTS` entry removes the owner's
+  implicit `WRITE_DAC`). Processes Chromium starts get the default list of the user's
+  token and are not affected. `--allow-ptrace` skips it, as on Linux.
+- The vault runs only when that succeeded, as on Linux (fail closed); otherwise saved
+  passwords are off and the passwords view says why. On Windows the browser's standard
+  error goes nowhere for a normal launch (`bootstrap.exe` is a GUI program), so the
+  view's message is the only visible report.
+- What a same-user program can still do on Windows, and Linux's non-dumpable flag
+  partly prevents: keep the full-access handle `CreateProcess` returned if it started the
+  browser itself; inject a DLL through a window hook (`SetWindowsHookEx`) into the
+  browser's UI thread; read the screen and drive the window through UI Automation or
+  synthetic input; log keystrokes; replace `browser.dll` or `libcef.dll` where the
+  browser is installed in a directory the user can write. Chromium's sandbox protects
+  renderers, not the browser process, which is its broker. Administrators and
+  `SeDebugPrivilege` bypass the list.
+
+### Hardware methods
+
+- **FIDO2: unavailable on Windows**, with a message that says so. Since Windows 10 1903,
+  programs that are not elevated cannot open FIDO devices directly, so libfido2 cannot
+  reach them; the only path is Windows' WebAuthn API (`webauthn.dll`). It does not fit
+  the method's device layer (`Authenticators`): Windows shows its own dialogs for choosing
+  the key, the PIN and the touch, offers no silent check of whether a key holds a
+  credential (CTAP `up=false`), and reports no PIN retries. A Windows FIDO2 method would
+  be its own backend with a different prompt flow. Facts for it, from `webauthn.h` in the
+  Windows SDK: `WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS` version 6 (WebAuthn API
+  version 4) carries `pHmacSecretSaltValues`; with `WEBAUTHN_AUTHENTICATOR_HMAC_SECRET_VALUES_FLAG`
+  the salts are raw `hmac-secret` salts rather than PRF inputs (hashed with
+  `"WebAuthn PRF"`), which is what lets a slot enrolled through libfido2 open on Windows
+  and the reverse; `bEnablePrf` in the make-credential options asks for the extension at
+  enrolment. Open: whether `dwUserVerificationRequirement` "discouraged" reliably
+  avoids user verification on a key with a PIN, since the slot's PIN flag selects a
+  different secret (UNVERIFIED), and that `webauthn.dll` accepts the `.invalid`
+  relying-party id. Loaded with `LoadLibraryW` on first use, as libfido2 is with
+  `dlopen`.
+- **TPM: unavailable on Windows**, with a message that says so; no helper is started.
+  tpm2-tss and the kernel's resource manager are Linux-only. A Windows method would seal
+  through TBS or NCrypt's Microsoft Platform Crypto Provider (a TPM-bound key with a PIN
+  and the TPM's own lockout), which is a different object format from the slot's
+  `TPMT_PUBLIC`/`TPM2B_PRIVATE` pair; it would be a new method id or a new parameters
+  version. The `sealer` helper still compiles on Windows and refuses to run there.
+- **Windows Hello: still designed only.** `KeyCredentialManager` is a WinRT API (COM
+  activation, `IAsyncOperation` results); a hand-written binding is far larger than the
+  libfido2 one, and the `windows` crate would be a large new dependency. Both are left
+  for a decision.
+
 ## Consequences
 
 - Unlock methods can be added and removed without touching stored data, and keyrings are

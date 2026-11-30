@@ -286,6 +286,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Windows: typing a character with AltGr (`@`, `€`, brackets on many European layouts)
+  no longer runs a Ctrl+Alt shortcut that happens to be bound to the same key.
+- Windows: the TPM and FIDO2 unlock methods say that they are not supported on Windows
+  yet, instead of failing with a missing helper or a generic error.
 - The shield's card sometimes opened where the lock's belongs, in the sidebar: a card
   now always hangs from its own icon.
 - Using a site card could play the address bar's "focused" bounce: the icon that opened
@@ -338,6 +342,14 @@ All notable changes to this project are documented in this file. The format is b
 - Keyring keys are kept on locked memory pages, out of swap and core dumps.
 - The TPM is used through a small helper program next to the browser; the browser itself
   loads no TPM or OpenSSL library.
+- Windows: other programs of the user can no longer open the browser process to read its
+  memory or take over its handles, and saved passwords stay off, with a message, if that
+  protection cannot be set up. Programs that inject through window hooks or drive the
+  window are not stopped.
+- Windows: keyring keys are kept on locked memory pages, out of the page file.
+- Windows: keyrings and saved logins are kept in folders only the user (and the system)
+  can open, also in a profile outside the user's own folder; a folder or file other
+  accounts can open is refused.
 
 - The UI page's Content-Security-Policy allows only its own inlined script and styles,
   by hash, instead of any inline code.
