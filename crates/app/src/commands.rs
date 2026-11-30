@@ -452,6 +452,14 @@ pub fn announced(command: &Command) -> Announced {
         Command::RunAction { .. } => {
             Silent("runs the action's own command, which reports its events")
         }
+        Command::OpenMenu { .. } | Command::CloseMenu { .. } => {
+            Silent("shows or hides a menu; nothing in the browser changes")
+        }
+        // Built-in entries have no event of their own: plugin-owned
+        // `contribution.menu_invoked` is for plugin entries, which do not exist yet.
+        Command::ChooseMenuItem { .. } => {
+            Silent("runs the chosen entry's action, whose command reports its own events")
+        }
         Command::Gesture { gesture, .. } => Emits(match gesture {
             Gesture::SidebarEmptyMiddleClick => &[K::GestureSidebarEmptyMiddleClick],
             Gesture::SidebarEmptyDoubleClick => &[K::GestureSidebarEmptyDoubleClick],
@@ -813,6 +821,13 @@ mod tests {
                 gesture: Gesture::SidebarEmptyMiddleClick,
                 action: None,
             },
+            Command::OpenMenu {
+                target: MenuTarget::Sidebar,
+                x: 0,
+                y: 0,
+            },
+            Command::ChooseMenuItem { menu: 1, item: 0 },
+            Command::CloseMenu { menu: 1 },
         ]
     }
 
