@@ -3,6 +3,7 @@ import type { Action } from "./Action";
 import type { Container } from "./Container";
 import type { DownloadEntry } from "./DownloadEntry";
 import type { Group } from "./Group";
+import type { UiCardRef } from "./UiCardRef";
 import type { UiFind } from "./UiFind";
 import type { UiGesture } from "./UiGesture";
 import type { UiMenu } from "./UiMenu";
@@ -55,4 +56,8 @@ shield: UiShield,
 /**
  * The context menu on screen.
  */
-menu: UiMenu | null, };
+menu: UiMenu | null, 
+/**
+ * The site card on screen (its contents come in `UiSiteCard`).
+ */
+card: UiCardRef | null, };

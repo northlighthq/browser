@@ -28,11 +28,16 @@ import {
   BoxIcon,
   BriefcaseIcon,
   CheckIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
   ChevronRightIcon,
   CloseIcon,
   CodeIcon,
   CopyIcon,
+  DownloadIcon,
+  EditIcon,
   FolderIcon,
+  ForwardIcon,
   GearIcon,
   HeartIcon,
   HomeIcon,
@@ -43,11 +48,14 @@ import {
   MutedIcon,
   PinIcon,
   PlusIcon,
+  ReloadIcon,
+  SearchIcon,
   SidebarIcon,
   SpeakerIcon,
   SplitIcon,
   StarIcon,
   SunIcon,
+  TrashIcon,
 } from "./icons";
 import { settingTarget } from "./settings";
 import { ui } from "./store";
@@ -92,6 +100,14 @@ const ICONS: Record<MenuIcon, () => JSX.Element> = {
   private: () => <IncognitoIcon size={14} />,
   container: BoxIcon,
   lock: LockIcon,
+  forward: ForwardIcon,
+  reload: ReloadIcon,
+  search: SearchIcon,
+  download: DownloadIcon,
+  edit: EditIcon,
+  trash: TrashIcon,
+  collapse: ChevronUpIcon,
+  expand: ChevronDownIcon,
 };
 
 // ------------------------------------------------------------------ opening
@@ -286,7 +302,7 @@ function RowContents(props: { item: MenuItem; marks: boolean; icons: boolean }) 
       </Show>
       <Show when={props.icons}>
         <span class="menu-icon">
-          <Show when={(item as Row).icon} fallback={<Show when={item.kind === "action" && item.color}><span class="menu-dot" /></Show>}>
+          <Show when={(item as Row).icon} fallback={<Show when={(item as Row).color}><span class="menu-dot" /></Show>}>
             {(icon) => ICONS[icon()]()}
           </Show>
         </span>
@@ -311,7 +327,7 @@ function Rows(props: { items: MenuItem[] }) {
     <For each={props.items}>
       {(item) => (
         <Show when={item.kind !== "separator"} fallback={<div class="menu-separator" />}>
-          <div class="menu-item" data-color={item.kind === "action" ? (item.color ?? undefined) : undefined}>
+          <div class="menu-item" data-color={(item as Row).color ?? undefined}>
             <RowContents item={item} marks={marks} icons={icons} />
           </div>
         </Show>
@@ -322,7 +338,7 @@ function Rows(props: { items: MenuItem[] }) {
 
 const panelClasses = (items: MenuItem[]) => ({
   marks: items.some((i) => i.kind === "action" && i.checked !== null),
-  icons: items.some((i) => i.kind !== "separator" && (i.icon !== null || (i.kind === "action" && i.color !== null))),
+  icons: items.some((i) => i.kind !== "separator" && (i.icon !== null || i.color !== null)),
 });
 
 /**
@@ -558,7 +574,7 @@ function Panel(props: PanelProps): JSX.Element {
                 aria-disabled={!enabledAction(item) || undefined}
                 aria-haspopup={item.kind === "submenu" ? "menu" : undefined}
                 aria-expanded={item.kind === "submenu" ? sub()?.index === i() : undefined}
-                data-color={item.kind === "action" ? (item.color ?? undefined) : undefined}
+                data-color={(item as Row).color ?? undefined}
                 // Keep the focus where it is (a text field keeps its selection).
                 onPointerDown={(e) => e.preventDefault()}
                 onPointerMove={(e) => onMove(i(), e)}

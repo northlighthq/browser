@@ -10,6 +10,7 @@ use crate::search::EngineId;
 use crate::session::ContainerId;
 use crate::settings::{AddressBar, SidebarSide};
 use crate::shield::lists::FilterList;
+use crate::sitecard::CardKind;
 use crate::spaces::{Color, GroupId, Icon, WorkspaceId};
 use crate::tabs::TabId;
 use serde::Deserialize;
@@ -369,6 +370,35 @@ pub enum Command {
     PlaceDropdown {
         area: Option<(i32, i32, i32, i32)>,
     },
+    /// Opens the shield or lock card of the active tab's page from the icon at
+    /// `anchor`, below the address field at `field` (x, y, width, height in the UI
+    /// page's document, or the top bar's when `top_bar`, in DIP). The card describes
+    /// whatever page the tab shows then.
+    OpenSiteCard {
+        card: CardKind,
+        anchor: (i32, i32, i32, i32),
+        field: (i32, i32, i32, i32),
+        #[serde(default)]
+        top_bar: bool,
+    },
+    /// Site card `card` was closed (Escape, a click outside it). With `refocus` the
+    /// keyboard focus goes back to the view the card was opened from.
+    CloseSiteCard {
+        card: u32,
+        #[serde(default)]
+        refocus: bool,
+    },
+    /// The size of site card `card` as the UI page drew it (DIP); the browser places it.
+    LayoutSiteCard {
+        card: u32,
+        size: (i32, i32),
+    },
+    /// Clears the cookies and storage of the site lock card `card` was opened for, in
+    /// its tab's session. The browser uses the site it recorded; the UI page cannot
+    /// name one.
+    ClearSiteData {
+        card: u32,
+    },
 }
 
 /// A submenu's size, and the row it belongs to: `path` holds the index of the submenu
@@ -524,6 +554,14 @@ pub fn announced(command: &Command) -> Announced {
         Command::ChooseMenuItem { .. } => {
             Silent("runs the chosen entry's action, whose command reports its own events")
         }
+        Command::OpenSiteCard { .. }
+        | Command::CloseSiteCard { .. }
+        | Command::LayoutSiteCard { .. } => Silent(
+            "shows or hides a card about the active page; what it shows (hosts, cookie names, storage) is browsing data and nothing in the browser changes",
+        ),
+        Command::ClearSiteData { .. } => Silent(
+            "which sites the user clears data of is browsing data, which is not in the event catalog; tabs and settings are unchanged",
+        ),
         Command::Gesture { gesture, .. } => Emits(match gesture {
             Gesture::SidebarEmptyMiddleClick => &[K::GestureSidebarEmptyMiddleClick],
             Gesture::SidebarEmptyDoubleClick => &[K::GestureSidebarEmptyDoubleClick],
@@ -970,6 +1008,21 @@ mod tests {
             Command::ShowSurface { token: 1 },
             Command::ReleaseSurface { token: 1 },
             Command::PlaceDropdown { area: None },
+            Command::OpenSiteCard {
+                card: CardKind::Lock,
+                anchor: (0, 0, 16, 16),
+                field: (0, 0, 200, 34),
+                top_bar: false,
+            },
+            Command::CloseSiteCard {
+                card: 1,
+                refocus: false,
+            },
+            Command::LayoutSiteCard {
+                card: 1,
+                size: (344, 400),
+            },
+            Command::ClearSiteData { card: 1 },
         ]
     }
 
@@ -995,6 +1048,51 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn site_card_commands_name_a_card_never_a_site() {
+        assert_eq!(
+            parse(
+                r#"{"cmd":"open_site_card","card":"shield","anchor":[1,2,3,4],"field":[0,0,9,9]}"#
+            ),
+            Ok(Command::OpenSiteCard {
+                card: CardKind::Shield,
+                anchor: (1, 2, 3, 4),
+                field: (0, 0, 9, 9),
+                top_bar: false
+            })
+        );
+        // Unknown cards, a site where a card is expected and malformed anchors.
+        for hostile in [
+            r#"{"cmd":"open_site_card","card":"cookies","anchor":[1,2,3,4],"field":[0,0,9,9]}"#,
+            r#"{"cmd":"open_site_card","card":"lock","anchor":[1,2,3],"field":[0,0,9,9]}"#,
+            r#"{"cmd":"open_site_card","card":"lock","anchor":[1,2,3,4]}"#,
+            r#"{"cmd":"open_site_card","card":"lock","anchor":[1,2,3,99999999999],"field":[0,0,9,9]}"#,
+            r#"{"cmd":"clear_site_data","card":"https://bank.test"}"#,
+            r#"{"cmd":"clear_site_data","card":-1}"#,
+            r#"{"cmd":"layout_site_card","card":1,"size":[1.5,2]}"#,
+        ] {
+            assert!(parse(hostile).is_err(), "{hostile}");
+        }
+    }
+
+    #[test]
+    fn site_data_never_produces_events() {
+        for command in [
+            Command::OpenSiteCard {
+                card: CardKind::Lock,
+                anchor: (0, 0, 1, 1),
+                field: (0, 0, 1, 1),
+                top_bar: false,
+            },
+            Command::ClearSiteData { card: 1 },
+        ] {
+            assert!(
+                matches!(announced(&command), Announced::Silent(_)),
+                "{command:?}"
+            );
         }
     }
 

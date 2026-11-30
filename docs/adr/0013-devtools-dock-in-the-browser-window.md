@@ -1,4 +1,4 @@
-# 0012. DevTools dock in the browser window
+# 0013. DevTools dock in the browser window
 
 Status: Proposed
 Date: 2026-11-30

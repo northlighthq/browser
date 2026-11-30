@@ -6,7 +6,7 @@ use vault::{Error, Keyring, KeyringId, MethodKind, Password, SlotId, Zeroizing};
 const KEYRING: &[u8] = include_bytes!("fixtures/password-v1.keyring");
 const SEALED: &[u8] = include_bytes!("fixtures/sealed-v1.bin");
 
-/// Raw UTF-8, including non-ASCII characters, as the format specifies.
+/// Raw UTF-8, including non-ASCII characters, as password algorithm 1 specifies.
 const PASSPHRASE: &str = "correct horse battery staple été";
 
 fn password(passphrase: &str) -> Password {
@@ -47,8 +47,8 @@ fn unlocks_the_independently_written_file_and_opens_its_blob() {
 #[test]
 fn the_golden_file_refuses_a_normalized_or_wrong_passphrase() {
     let keyring = Keyring::parse(KEYRING).unwrap();
-    // "été" in decomposed form (NFD): the format does not normalize, so it is a
-    // different passphrase.
+    // "été" in decomposed form (NFD): this slot uses password algorithm 1, which does
+    // not normalize, so it is a different passphrase.
     let decomposed = "correct horse battery staple e\u{301}te\u{301}";
     assert!(matches!(
         keyring.unlock(&mut password(decomposed)),
@@ -56,6 +56,32 @@ fn the_golden_file_refuses_a_normalized_or_wrong_passphrase() {
     ));
     assert!(matches!(
         keyring.unlock(&mut password("correct horse battery staple")),
+        Err(Error::UnlockFailed)
+    ));
+}
+
+/// Written by the same independent implementation with password algorithm 2: Argon2id
+/// over the passphrase in Unicode Normalization Form C, normalized by Python's
+/// `unicodedata`.
+const NFC_KEYRING: &[u8] = include_bytes!("fixtures/password-nfc-v1.keyring");
+
+#[test]
+fn the_nfc_golden_file_opens_with_composed_and_decomposed_passphrases() {
+    let keyring = Keyring::parse(NFC_KEYRING).unwrap();
+    assert_eq!(
+        keyring.id(),
+        KeyringId::from_hex("0102030405060708090a0b0c0d0e0f10").unwrap()
+    );
+    for passphrase in [
+        "correct horse battery staple \u{e9}t\u{e9}",
+        "correct horse battery staple e\u{301}te\u{301}",
+        "correct horse battery staple e\u{301}t\u{e9}",
+    ] {
+        let unlocked = keyring.unlock(&mut password(passphrase)).unwrap();
+        assert_eq!(unlocked.to_bytes(), NFC_KEYRING, "{passphrase:?}");
+    }
+    assert!(matches!(
+        keyring.unlock(&mut password("correct horse battery staple ete")),
         Err(Error::UnlockFailed)
     ));
 }

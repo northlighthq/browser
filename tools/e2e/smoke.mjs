@@ -16,7 +16,7 @@
 // message and the run goes on.
 
 import { execFileSync, spawn } from "node:child_process";
-import { createHash, createPublicKey } from "node:crypto";
+import { createHash, createPublicKey, X509Certificate } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { connect } from "node:net";
@@ -28,6 +28,8 @@ const binary = resolve(process.argv[2] ?? "target/debug/browser");
 const devtoolsPort = 9300 + Math.floor(Math.random() * 500);
 // Marks what only private tabs see; the profile is searched for it after exit.
 const privateToken = `private${Math.random().toString(16).slice(2, 12)}`;
+// The value of the cookie the lock card must never show.
+const secretCookieValue = `cardvalue${Math.random().toString(16).slice(2, 12)}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Longest a DevTools call or event wait may take, in ms. */
 const CALL_TIMEOUT_MS = 15000;
@@ -51,10 +53,12 @@ const pages = {
     a,textarea,p{display:block;margin:12px}</style><a id=l href="/two.html">a link</a>
     <textarea id=t rows=2></textarea><p id=p>plain words</p>`,
   // A ping the seeded list blocks, served locally so that nothing reaches the network
-  // with blocking off. A blocked request rejects at once; an allowed one resolves.
+  // with blocking off. A blocked request rejects at once; an allowed one resolves. A
+  // second ping goes to another site (localhost), for the shield card's third-party hosts.
   "/ads.html": `<!doctype html><title>Fixture Ads</title><script>window.adState = "pending";
     fetch("/e2e-ad-ping?e=1", { method: "POST" })
-      .then(() => { window.adState = "loaded"; }, () => { window.adState = "blocked"; });</script>`,
+      .then(() => { window.adState = "loaded"; }, () => { window.adState = "blocked"; });
+    fetch("http://localhost:" + location.port + "/e2e-ad-ping?third=1", { method: "POST", mode: "no-cors" }).catch(() => {});</script>`,
   // Elements for the cosmetic rules of the seeded list (see `filterList`). No script: the
   // rules must apply to pages that run none.
   "/cosmetic.html": `<!doctype html><title>Fixture Cosmetic</title>${cosmeticElements()}`,
@@ -96,6 +100,13 @@ const server = createServer((req, res) => {
   if (path === "/set-cookie") {
     res.writeHead(200, { "content-type": "text/html", "set-cookie": `${query}; Path=/` });
     res.end(`<!doctype html><title>set ${query}</title>`);
+    return;
+  }
+  // A cookie whose value appears nowhere else (not in the URL or the title), for the
+  // check that the lock card never shows a cookie's value.
+  if (path === "/secret-cookie") {
+    res.writeHead(200, { "content-type": "text/html", "set-cookie": `cardcookie=${secretCookieValue}; Path=/; HttpOnly; SameSite=Lax` });
+    res.end("<!doctype html><title>secret cookie set</title>");
     return;
   }
   if (path === "/echo") {
@@ -176,6 +187,7 @@ const certDir = mkdtempSync(join(tmpdir(), "browser-e2e-cert-"));
 let secure = null;
 let secureServer = null;
 let spki = null;
+let certFingerprint = null;
 let certProblem = "";
 try {
   execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
@@ -183,6 +195,7 @@ try {
     "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"], { stdio: "ignore" });
   const cert = readFileSync(join(certDir, "cert.pem"));
   spki = createHash("sha256").update(createPublicKey(cert).export({ type: "spki", format: "der" })).digest("base64");
+  certFingerprint = new X509Certificate(cert).fingerprint256;
   secureServer = createSecureServer({ key: readFileSync(join(certDir, "key.pem")), cert }, (req, res) => {
     const url = new URL(req.url, "https://127.0.0.1");
     const q = url.searchParams.get("q") ?? "";
@@ -725,6 +738,59 @@ try {
     if (!st.shield.applies || st.shield.allowed) throw new Error(`shield ${JSON.stringify(st.shield)}`);
   });
 
+  await check("clicking the address bar's icons does not start editing the address", async () => {
+    // Real mouse input on the lock and the shield, and beside the shield, in the sidebar
+    // and in the top bar: the address field must not take the focus (it did while the
+    // icons sat in its label).
+    const bar = async () => {
+      const t = await waitFor("top bar", async () => (await targets()).find((t) => t.title === "Browser top bar"));
+      return new Session(t.webSocketDebuggerUrl);
+    };
+    const clickAt = async (session, at) => {
+      for (const type of ["mousePressed", "mouseReleased"]) {
+        await session.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
+      }
+    };
+    for (const where of ["sidebar", "top"]) {
+      await command({ cmd: "set_address_bar", position: where });
+      const session = where === "top" ? await bar() : ui;
+      await waitFor(`address bar in the ${where}`, () => session.eval("!!document.querySelector('.omnibox input')"));
+      // As after typing an address: the field had the focus, then the page took it.
+      // Chromium gives the focus back to a view's last focused element on a press there.
+      const fieldThenPage = async () => {
+        await command({ cmd: "focus_address_bar" });
+        await waitFor("field focused", () => session.eval("document.activeElement?.matches('.omnibox input') ?? false"));
+        const active = (await uiState()).active;
+        await command({ cmd: "activate", id: active, focus: true });
+        await waitFor("page focused", async () => !(await session.eval("document.hasFocus()")));
+        await sleep(100);
+      };
+      for (const icon of [".omnibox .site-button", ".omnibox .shield"]) {
+        await fieldThenPage();
+        await waitFor(`${icon} shown`, () => session.eval(`!!document.querySelector(${JSON.stringify(icon)})`));
+        await clickAt(session, await centerOf(session, icon));
+        await sleep(200);
+        const focused = await session.eval("document.activeElement?.matches('.omnibox input') ?? false");
+        if (focused) throw new Error(`clicking ${icon} in the ${where} focused the address field`);
+        // The icons open site cards (checked below); this one is closed again.
+        await waitFor(`${icon}'s card`, async () => (await uiState()).card);
+        await press(surf, "Escape");
+        await waitFor("card closed", async () => (await uiState()).card === null);
+      }
+      // Just left of the shield, in the gap between it and the field.
+      await fieldThenPage();
+      const beside = await session.eval(`(() => { const r = document.querySelector(".omnibox .shield").getBoundingClientRect();
+        return { x: r.left - 3, y: r.top + r.height / 2 }; })()`);
+      await clickAt(session, beside);
+      await sleep(200);
+      if (await session.eval("document.activeElement?.matches('.omnibox input') ?? false")) {
+        throw new Error(`clicking beside the shield in the ${where} focused the address field`);
+      }
+      if (session !== ui) session.close();
+    }
+    await command({ cmd: "set_address_bar", position: "sidebar" });
+  });
+
   // Which fixture elements are shown, in the page at `url` or in its first frame.
   const visibility = async (url, inFrame = false) => {
     const page = (await allTargets()).find((t) => t.url === url && (t.type === "page" || t.type === "iframe"));
@@ -857,6 +923,194 @@ try {
     await waitFor("loaded with blocking off", async () => (await adState()) === "loaded", 15000);
     await command({ cmd: "set_ad_blocking", enabled: true });
     await waitFor("blocked again", async () => (await adState()) === "blocked", 15000);
+  });
+
+  // Site cards: the shield and the lock open cards drawn on the surface over the window.
+  /** The open site card as drawn on the surface, in window coordinates, once shown. */
+  const drawnCard = () => surf.eval(`(() => {
+    const c = document.querySelector(".card-layer .site-card.placed:not(.closing)"), place = document.body.dataset.place;
+    if (!c || !place || !document.body.classList.contains("shown")) return null;
+    const [x, y, , , ww, wh] = JSON.parse(place), r = c.getBoundingClientRect();
+    const onSurface = r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
+    if (!onSurface) return null;
+    return { left: x + r.left, top: y + r.top, right: x + r.right, bottom: y + r.bottom, ww, wh, onSurface, text: c.innerText }; })()`);
+  const cardClosed = async () => {
+    await waitFor("card closed", async () => (await uiState()).card === null);
+    await surfaceAway();
+  };
+  const leftClick = async (session, at) => {
+    if (!at) throw new Error("nothing to click");
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await session.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
+    }
+  };
+  /** Clicks the button labelled `label` in the card on the surface, with mouse input. */
+  const clickCardButton = async (label) => {
+    const at = await surf.eval(`(() => { const b = [...document.querySelectorAll(".site-card button")]
+      .find((b) => b.textContent.trim() === ${JSON.stringify(label)});
+      if (!b) return null; b.scrollIntoView({ block: "nearest" });
+      const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    if (!at) throw new Error(`no "${label}" button in the card`);
+    await leftClick(surf, at);
+  };
+
+  await check("clicking the shield opens its card with the blocked hosts, not the address field", async () => {
+    await waitFor("ads blocked", async () => {
+      await command({ cmd: "navigate", input: `${origin}/ads.html` });
+      await sleep(800);
+      return (await uiState()).shield.blocked >= 2;
+    }, 15000);
+    // The count is shown: the shield has its final width.
+    await waitFor("count shown", async () => (await ui.eval(`document.querySelector(".omnibox .shield-count")?.textContent`)) === String((await uiState()).shield.blocked));
+    await leftClick(ui, await centerOf(ui, ".omnibox .shield"));
+    const ref = await waitFor("shield card", async () => (await uiState()).card);
+    if (ref.card !== "shield") throw new Error(`opened ${JSON.stringify(ref)}`);
+    const drawn = await waitFor("shield card drawn", drawnCard);
+    if (!insideWindow(drawn)) throw new Error(`the card is cut off: ${JSON.stringify(drawn)}`);
+    if (await ui.eval("document.activeElement?.matches('.omnibox input') ?? false")) throw new Error("the address field took the focus");
+    const hosts = await surf.eval(`[...document.querySelectorAll(".site-card .card-row.host")].map((r) => r.innerText.replace(/\\s+/g, " ").trim())`);
+    if (!hosts.some((h) => h.startsWith("127.0.0.1"))) throw new Error(`blocked hosts: ${JSON.stringify(hosts)}`);
+    if (!hosts.some((h) => h.startsWith("localhost third-party"))) throw new Error(`no third-party host: ${JSON.stringify(hosts)}`);
+    // Hosts only: no path or query of a blocked request reaches the card.
+    if (/e2e-ad-ping|third=1/.test(drawn.text)) throw new Error("a blocked URL is shown");
+    // The keyboard is in the card: Escape closes it.
+    await press(surf, "Escape");
+    await cardClosed();
+    // A tab switch closes it too.
+    await leftClick(ui, await centerOf(ui, ".omnibox .shield"));
+    await waitFor("shield card drawn again", drawnCard);
+    const s = await uiState();
+    const other = s.tabs.find((t) => t.id !== s.active);
+    await command({ cmd: "activate", id: other.id, focus: true });
+    await cardClosed();
+    await command({ cmd: "activate", id: s.active, focus: true });
+    await waitFor("back", async () => (await uiState()).active === s.active);
+  });
+
+  // Cookies for the cards are set on localhost, so that no other check sees them in
+  // 127.0.0.1's jar.
+  const cardOrigin = `http://localhost:${server.address().port}`;
+
+  await check("the lock card says an http page is not secure and lists cookie names, never values", async () => {
+    const value = secretCookieValue;
+    await command({ cmd: "navigate", input: `${cardOrigin}/secret-cookie` });
+    await waitFor("cookie set", async () => (await activeTitle()) === "secret cookie set");
+    await leftClick(ui, await centerOf(ui, ".omnibox .site-button"));
+    await waitFor("lock card", async () => (await uiState()).card?.card === "lock");
+    const drawn = await waitFor("lock card with its cookies", async () => {
+      const d = await drawnCard();
+      return d && d.text.includes("cardcookie") ? d : null;
+    });
+    if (!insideWindow(drawn)) throw new Error(`the card is cut off: ${JSON.stringify(drawn)}`);
+    if (!drawn.text.includes("Not secure")) throw new Error(`no "Not secure" in: ${drawn.text}`);
+    // The value is in neither the card's document, the card's data nor the state.
+    const html = await surf.eval("document.documentElement.outerHTML");
+    const data = await ui.eval("JSON.stringify(globalThis.siteCard ?? null)");
+    const state = await ui.eval("JSON.stringify(state)");
+    for (const [where, text] of [["the card", html], ["the card's data", data], ["the state", state]]) {
+      if (text.includes(value)) throw new Error(`the cookie value reached ${where}`);
+    }
+    if (!data.includes("cardcookie")) throw new Error("the card's data has no cookie names");
+    // A press outside the card (on the surface's shadow margin) closes it.
+    await leftClick(surf, { x: 2, y: 2 });
+    await cardClosed();
+  });
+
+  await check("Clear site data in the lock card removes the site's cookie", async () => {
+    await command({ cmd: "navigate", input: `${cardOrigin}/set-cookie?clearme=1` });
+    await waitFor("cookie set", async () => (await activeTitle()) === "set clearme=1");
+    await leftClick(ui, await centerOf(ui, ".omnibox .site-button"));
+    await waitFor("lock card with the cookie", async () => (await drawnCard())?.text.includes("clearme"));
+    await clickCardButton("Clear site data…");
+    await waitFor("confirmation", async () => (await drawnCard())?.text.includes("You may be signed out"));
+    await clickCardButton("Clear");
+    await waitFor("cleared", async () => {
+      const text = (await drawnCard())?.text ?? "";
+      return text.includes("Site data cleared") && !text.includes("clearme") && !text.includes("cardcookie");
+    });
+    await press(surf, "Escape");
+    await cardClosed();
+    // The jar no longer sends it.
+    await command({ cmd: "navigate", input: `${cardOrigin}/echo?cleared` });
+    const title = await waitFor("echo", async () => {
+      const t = await activeTitle();
+      return t?.startsWith("echo cleared") ? t : null;
+    });
+    if (title.includes("clearme") || title.includes("cardcookie")) throw new Error(`still sent: ${title}`);
+  });
+
+  await check("a private tab's lock card shows and clears its own cookies, never the default jar's", async () => {
+    await command({ cmd: "navigate", input: `${cardOrigin}/set-cookie?keepme=1` });
+    await waitFor("default cookie", async () => (await activeTitle()) === "set keepme=1");
+    const normalTab = (await uiState()).active;
+    await command({ cmd: "new_private_tab" });
+    await waitFor("private tab", async () => (await uiState()).active !== normalTab);
+    const privateTab = (await uiState()).active;
+    try {
+      await command({ cmd: "navigate", input: `${cardOrigin}/set-cookie?privcookie=1` });
+      await waitFor("private cookie", async () => (await activeTitle()) === "set privcookie=1");
+      await leftClick(ui, await centerOf(ui, ".omnibox .site-button"));
+      const drawn = await waitFor("private lock card", async () => {
+        const d = await drawnCard();
+        return d && d.text.includes("privcookie") ? d : null;
+      });
+      if (drawn.text.includes("keepme")) throw new Error("the private card lists the default jar's cookie");
+      if (!drawn.text.includes("Private tab")) throw new Error("the card does not say the tab is private");
+      await clickCardButton("Clear site data…");
+      await waitFor("confirmation", async () => (await drawnCard())?.text.includes("You may be signed out"));
+      await clickCardButton("Clear");
+      await waitFor("cleared", async () => {
+        const text = (await drawnCard())?.text ?? "";
+        return text.includes("Site data cleared") && !text.includes("privcookie");
+      });
+      await press(surf, "Escape");
+      await cardClosed();
+    } finally {
+      await command({ cmd: "close_tab", id: privateTab });
+    }
+    await command({ cmd: "activate", id: normalTab, focus: true });
+    await command({ cmd: "navigate", input: `${cardOrigin}/echo?default` });
+    const title = await waitFor("echo", async () => {
+      const t = await activeTitle();
+      return t?.startsWith("echo default") ? t : null;
+    });
+    if (!title.includes("keepme=1")) throw new Error(`the default jar lost its cookie: ${title}`);
+  });
+
+  await check("the lock card shows an https page's certificate with its real fingerprint", async () => {
+    if (!secure) throw new Error(certProblem);
+    await command({ cmd: "navigate", input: `${secure}/search?q=card` });
+    await waitFor("secure page", async () => (await uiState()).url.startsWith(secure));
+    await leftClick(ui, await centerOf(ui, ".omnibox .site-button"));
+    const drawn = await waitFor("certificate", async () => {
+      const d = await drawnCard();
+      return d && d.text.includes("SHA-256") ? d : null;
+    });
+    const hash = await surf.eval(`document.querySelector(".site-card .card-hash").textContent.replace(/\\s+/g, "")`);
+    if (hash !== certFingerprint) throw new Error(`fingerprint ${hash}, expected ${certFingerprint}`);
+    if (!/127\.0\.0\.1/.test(drawn.text)) throw new Error(`the certificate's names are missing: ${drawn.text}`);
+    await press(surf, "Escape");
+    await cardClosed();
+  });
+
+  await check("site cards open from the top bar too, below its address field", async () => {
+    await command({ cmd: "set_address_bar", position: "top" });
+    const t = await waitFor("top bar", async () => (await targets()).find((t) => t.title === "Browser top bar"));
+    const bar = new Session(t.webSocketDebuggerUrl);
+    try {
+      await waitFor("address bar in the top bar", () => bar.eval("!!document.querySelector('.omnibox .site-button')"));
+      await leftClick(bar, await centerOf(bar, ".omnibox .site-button"));
+      const drawn = await waitFor("lock card from the top bar", drawnCard);
+      if (!insideWindow(drawn)) throw new Error(`the card is cut off: ${JSON.stringify(drawn)}`);
+      const field = await bar.eval(`(() => { const r = document.querySelector(".omnibox").getBoundingClientRect(); return { left: r.left, bottom: r.bottom }; })()`);
+      if (drawn.top < field.bottom) throw new Error(`the card covers the address field: ${drawn.top} < ${field.bottom}`);
+      if (await bar.eval("document.activeElement?.matches('.omnibox input') ?? false")) throw new Error("the address field took the focus");
+      await press(surf, "Escape");
+      await cardClosed();
+    } finally {
+      bar.close();
+      await command({ cmd: "set_address_bar", position: "sidebar" });
+    }
   });
 
   await check("settings open over the window, change the search engine and the download folder", async () => {
@@ -1197,6 +1451,90 @@ try {
     await waitFor("focus back in the sidebar", () => ui.eval("document.hasFocus()"));
   });
 
+  await check("the sidebar and the top bar take clicks after every way a menu closes", async () => {
+    // Native input: DevTools input goes straight to a page and would miss a view that no
+    // longer gets the window's clicks (an overlay off the window took them once).
+    if (!display) throw new Error("needs the isolated display: native clicks would go to the desktop");
+    if (!findProgram("xdotool")) throw new Error("needs xdotool to click on the isolated display");
+    const xdo = (...args) => execFileSync("xdotool", args.map(String), { env: { ...process.env, ...display.env } });
+    const [wx, wy] = await ui.eval("[screenX, screenY]");
+    const nativeClick = async (x, y, button = 1) => {
+      xdo("mousemove", Math.round(wx + x), Math.round(wy + y));
+      await sleep(60);
+      xdo("click", button);
+      await sleep(250);
+    };
+    // Counts presses in a document without letting them do anything.
+    const swallow = (session) => session.eval(`(() => { window.__presses = 0;
+      window.__swallow ??= (e) => { if (e.type === "pointerdown") window.__presses++; e.preventDefault(); e.stopImmediatePropagation(); };
+      for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) addEventListener(t, window.__swallow, true); return true; })()`);
+    const release = (session) => session.eval(`(() => { for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) removeEventListener(t, window.__swallow, true); return true; })()`);
+    const takesClicks = async (session, points, origin) => {
+      await swallow(session);
+      for (const [x, y] of points) await nativeClick(origin[0] + x, origin[1] + y);
+      const presses = await session.eval("window.__presses");
+      await release(session);
+      return presses === points.length;
+    };
+    const sidebarPoints = [[120, 60], [120, 200], [40, 400]];
+    const url = `${origin}/menu.html`;
+    await command({ cmd: "navigate", input: url });
+    await waitFor("menu page", async () => (await uiState()).url === url);
+    const pageTarget = await waitFor("menu page target", async () => (await targets()).find((t) => t.url === url));
+    const page = new Session(pageTarget.webSocketDebuggerUrl);
+    const sidebarWidth = await ui.eval("innerWidth");
+    try {
+      if (!(await takesClicks(ui, sidebarPoints, [0, 0]))) throw new Error("the sidebar takes no clicks before any menu");
+      const ways = {
+        escape: async () => { xdo("key", "Escape"); await sleep(300); },
+        choice: async (place) => {
+          const at = await surf.eval(`(() => { const row = [...document.querySelectorAll(".menu-layer > .menu:not(.closing) .menu-item")]
+            .find((r) => r.querySelector(".menu-text")?.textContent.startsWith("Copy")); const r = row.getBoundingClientRect();
+            return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+          await nativeClick(place[0] + at[0], place[1] + at[1]);
+        },
+        "click outside": async () => nativeClick(sidebarWidth + 40, (await ui.eval("innerHeight")) - 40),
+        "focus leaving": async () => { await command({ cmd: "focus_address_bar" }); await sleep(300); },
+      };
+      for (const [opener, open] of [
+        ["sidebar", async () => rightClick(ui, await centerOf(ui, ".tab.active"))],
+        ["page", async () => rightClick(page, { x: 300, y: 120 })],
+      ]) {
+        for (const [way, close] of Object.entries(ways)) {
+          await open();
+          const drawn = await waitFor(`${opener} menu drawn`, () => drawnMenu());
+          if (!drawn) throw new Error(`no ${opener} menu`);
+          await close(JSON.parse(await surf.eval("document.body.dataset.place")));
+          await menuClosed();
+          await surfaceAway();
+          await ui.eval("document.activeElement?.blur?.(); true");
+          if (!(await takesClicks(ui, sidebarPoints, [0, 0]))) throw new Error(`the sidebar takes no clicks after a ${opener} menu closed by ${way}`);
+        }
+      }
+      // The top bar, after a menu of its own field.
+      await command({ cmd: "set_address_bar", position: "top" });
+      const barTarget = await waitFor("top bar", async () => (await targets()).find((t) => t.title === "Browser top bar"));
+      const bar = new Session(barTarget.webSocketDebuggerUrl);
+      try {
+        await waitFor("bar laid out", async () => (await bar.eval("innerWidth")) > 100 && !!(await bar.eval("document.querySelector('.omnibox input')")));
+        const barWidth = await bar.eval("innerWidth");
+        const barPoints = [[barWidth / 2, 25], [barWidth - 60, 25]];
+        await rightClick(bar, await centerOf(bar, ".omnibox input"));
+        await waitFor("field menu drawn", () => drawnMenu());
+        await nativeClick(sidebarWidth + barWidth / 2, (await ui.eval("innerHeight")) - 40);
+        await menuClosed();
+        await surfaceAway();
+        if (!(await takesClicks(bar, barPoints, [sidebarWidth, 0]))) throw new Error("the top bar takes no clicks after its menu closed");
+        if (!(await takesClicks(ui, sidebarPoints, [0, 0]))) throw new Error("the sidebar takes no clicks after the top bar's menu closed");
+      } finally {
+        bar.close();
+        await command({ cmd: "set_address_bar", position: "sidebar" });
+      }
+    } finally {
+      page.close();
+    }
+  });
+
   await check("menus in the compact sidebar are drawn over the page, so nothing cuts them off", async () => {
     await command({ cmd: "set_compact", compact: true });
     await waitFor("compact", async () => (await uiState()).compact && (await ui.eval("innerWidth")) < 100);
@@ -1373,6 +1711,23 @@ try {
       }
       if (windowsBefore !== null && topWindows() !== windowsBefore) throw new Error(`top-level windows ${windowsBefore} -> ${topWindows()}`);
       if (windowsBefore === null) console.log("note: no xdotool or own display; the window count was not checked");
+
+      // A menu opened at the page's edge reaches over the dock: it is drawn on the
+      // surface, with a snapshot of DevTools under it rather than a plain edge.
+      const failedBefore = stderr.split("snapshot under the menu failed").length;
+      const edge = await page.eval("({ x: innerWidth - 4, y: 60 })");
+      await rightClick(page, edge);
+      const overDock = await openMenu("page");
+      if (overDock.native) throw new Error("the menu over the dock is native");
+      const drawnOver = await waitFor("menu over the dock drawn", () => drawnMenu());
+      if (!insideWindow(drawnOver)) throw new Error(`menu over the dock cut off: ${JSON.stringify(drawnOver)}`);
+      await sleep(600);
+      await command({ cmd: "close_menu", menu: overDock.token, refocus: false });
+      await menuClosed();
+      await surfaceAway();
+      if (stderr.split("snapshot under the menu failed").length !== failedBefore) {
+        throw new Error("a snapshot under the menu over the dock failed");
+      }
 
       // Keys in DevTools open nothing: no tab, no window, no dialog.
       const tabsBefore = (await uiState()).tabs.length;

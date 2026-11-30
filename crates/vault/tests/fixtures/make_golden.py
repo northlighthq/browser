@@ -17,6 +17,7 @@ protect nothing and must never be used as real keyrings.
 
 import struct
 import sys
+import unicodedata
 from pathlib import Path
 
 import argon2.low_level as argon2
@@ -28,7 +29,14 @@ def pattern(start: int, length: int) -> bytes:
 
 
 PASSPHRASE = "correct horse battery staple été".encode("utf-8")
+# Algorithm 2 hashes the passphrase in Unicode Normalization Form C. The passphrase is
+# given here in decomposed form (NFD, "e" + U+0301) so the fixture proves that the crate
+# normalizes; normalizing in Python is the independent reference.
+NFC_PASSPHRASE = unicodedata.normalize(
+    "NFC", "correct horse battery staple e\u0301te\u0301"
+).encode("utf-8")
 KEYRING_ID = pattern(0x00, 16)
+NFC_KEYRING_ID = pattern(0x01, 16)
 SLOT_ID = pattern(0x10, 16)
 GENERATION = 5
 SALT = pattern(0x20, 32)
@@ -46,10 +54,11 @@ VERSION = struct.pack("<H", 1)
 PASSWORD_METHOD = struct.pack("<H", 1)
 
 
-def main(out_dir: Path) -> None:
-    params = bytes([1]) + struct.pack("<III", M_COST_KIB, T_COST, P_COST) + SALT
+def keyring(algorithm: int, passphrase: bytes, keyring_id: bytes) -> bytes:
+    """A keyring file with one password slot of the given algorithm byte."""
+    params = bytes([algorithm]) + struct.pack("<III", M_COST_KIB, T_COST, P_COST) + SALT
     kek = argon2.hash_secret_raw(
-        PASSPHRASE,
+        passphrase,
         SALT,
         time_cost=T_COST,
         memory_cost=M_COST_KIB,
@@ -59,14 +68,14 @@ def main(out_dir: Path) -> None:
         version=0x13,
     )
     slot_header = SLOT_ID + PASSWORD_METHOD + struct.pack("<H", len(params)) + params
-    slot_aad = MAGIC + VERSION + KEYRING_ID + slot_header
+    slot_aad = MAGIC + VERSION + keyring_id + slot_header
     wrapped = xchacha_encrypt(MASTER, slot_aad, SLOT_NONCE, kek)
     assert len(wrapped) == 80
 
     authenticated = (
         MAGIC
         + VERSION
-        + KEYRING_ID
+        + keyring_id
         + struct.pack("<Q", GENERATION)
         + struct.pack("<H", 1)
         + slot_header
@@ -75,7 +84,14 @@ def main(out_dir: Path) -> None:
     )
     header_tag = xchacha_encrypt(b"", authenticated, HEADER_NONCE, MASTER[32:])
     assert len(header_tag) == 16
-    (out_dir / "password-v1.keyring").write_bytes(authenticated + HEADER_NONCE + header_tag)
+    return authenticated + HEADER_NONCE + header_tag
+
+
+def main(out_dir: Path) -> None:
+    (out_dir / "password-v1.keyring").write_bytes(keyring(1, PASSPHRASE, KEYRING_ID))
+    (out_dir / "password-nfc-v1.keyring").write_bytes(
+        keyring(2, NFC_PASSPHRASE, NFC_KEYRING_ID)
+    )
 
     seal_header = SEAL_MAGIC + VERSION + KEYRING_ID
     ciphertext = xchacha_encrypt(

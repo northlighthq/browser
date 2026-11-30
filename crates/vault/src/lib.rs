@@ -36,26 +36,38 @@
 //! # }
 //! ```
 
+#![deny(unsafe_code)]
+
 mod crypto;
 mod error;
+mod fido2;
 mod format;
 mod id;
 mod keyring;
 mod method;
 mod password;
+mod prompt;
 mod random;
+mod recovery;
 mod secret;
 mod store;
+mod tpm;
 mod vault;
 
 pub use error::Error;
+pub use fido2::{Fido2, RP_ID as FIDO2_RP_ID};
 pub use format::{MAX_FILE_LEN, MAX_PARAMS_LEN, MAX_SLOTS};
 pub use id::{KeyringId, SlotId};
-pub use keyring::{Keyring, SlotInfo, UnlockedKeyring};
+pub use keyring::{Keyring, PendingRekey, SlotInfo, UnlockedKeyring};
 pub use method::{Enrollment, MethodError, MethodKind, SlotContext, UnlockMethod};
 pub use password::{DEFAULT_PARAMS, KdfParams, MAX_PARAMS, MIN_PARAMS, Password};
+pub use prompt::{
+    CONNECT_TIMEOUT, POLL_INTERVAL, PinKind, PinRequest, Prompter, Status, TOUCH_TIMEOUT,
+};
 pub use random::{OsRandom, Random, RandomError};
+pub use recovery::{RECOVERY_CODE_CHARS, RecoveryCode};
 pub use secret::{KEK_LEN, Kek};
 pub use store::{DirStore, MemoryStore, Store};
+pub use tpm::Tpm;
 pub use vault::Vault;
 pub use zeroize::Zeroizing;

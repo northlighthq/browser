@@ -65,6 +65,12 @@ crates/app/           binary `browser` (package `app`)
   src/workers.rs      service workers of discarded tabs (pure, tested)
   src/shield.rs       ad and tracker blocking (Brave's `adblock`); src/shield/lists.rs filter
                       list catalog and updates, cosmetic.rs and inject.rs element hiding
+  src/sitecard.rs     what the shield and lock cards show: site address, connection,
+                      certificate, storage use (pure, tested); gathered in shell.rs
+  src/certificate.rs  certificate facts: DER subject alternative names, dates, status
+                      words, SHA-256 fingerprint (pure, tested, hostile input)
+  src/cookies.rs      cookie names and attributes for the lock card, never values (pure,
+                      tested)
   build.rs            refuses a missing or stale UI build
   ui/                 the browser UI: SolidJS + TypeScript (TSX), built by Vite into
                       ui/dist/index.html, which is embedded at build time
@@ -77,8 +83,12 @@ crates/app/           binary `browser` (package `app`)
   ui/src/engines.tsx  search engine list and editor in the settings
   ui/src/shortcuts.tsx  "Shortcuts" settings category; ui/src/gestures.ts sidebar gestures
   ui/src/menu.tsx     context menus the UI page draws; reports right-clicks to the browser
+  ui/src/sitecard.tsx the shield and lock cards drawn on the surface over the window
 crates/vault/         keyrings with several unlock methods, sealed data (pure, injected
-                      storage and randomness; not used by the browser yet)
+                      storage and randomness; not used by the browser yet): password and
+                      recovery codes, FIDO2 hmac-secret (libfido2 loaded with dlopen),
+                      TPM 2.0 with a PIN (tss-esapi, feature `tpm`, on by default)
+  examples/           manual hardware checks: fido2_check.rs, tpm_check.rs
 sdk/src/bindings/     plugin SDK types (events) generated from the Rust types by `cargo test`
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools
 docs/adr/             architecture decision records, NNNN-title.md
@@ -106,12 +116,27 @@ cargo test                                    # all unit and integration tests
 cargo fmt --all -- --check                    # formatting
 cargo clippy --all-targets -- -D warnings     # lints, warnings are errors
 cargo test -p app guard::                     # one crate, filtered by test path
-node tools/e2e/smoke.mjs                      # end-to-end test (Node >= 22; on Xvfb if installed)
+node tools/e2e/smoke.mjs                      # end-to-end test (Node >= 22; on Xvfb if installed, which also needs xdotool)
 BROWSER_E2E_DISPLAY=shared node tools/e2e/smoke.mjs   # the same on the desktop's display
 node tools/e2e/governor.mjs                   # freeze/discard end-to-end test (~1 minute)
 node tools/bench/memory.mjs --tabset tools/bench/tabsets/mixed-20.txt --label <name> [-- <switches>]
 node tools/bench/run.mjs --suite speedometer --browser release,chromium --runs 5 --name <name>
+cargo clippy -p vault --all-targets --no-default-features -- -D warnings  # vault without TPM
+cargo run -p vault --example fido2_check [-- --two-keys]   # manual: real security key(s)
+cargo run -p vault --example tpm_check [-- --wrong-pin]    # manual: this machine's TPM
+cargo run -p vault --example tpm_check -- --swtpm          # manual: two swtpm simulators
 ```
+
+Building the workspace needs tpm2-tss (headers and `.pc` files; the Arch package has
+them), because the vault's default `tpm` feature links it through `tss-esapi`. libfido2
+is not needed to build: the FIDO2 method loads `libfido2.so.1` when first used.
+
+The hardware checks are not part of `cargo test` (which only compiles them): they need a
+security key, access to `/dev/tpmrm0` (group `tss` on Arch), or a working `swtpm`, and
+they ask for touches and PINs. Each works in a throwaway directory, prints `[ok]` or
+`[FAIL]` per step and exits non-zero on failure. Run them after changing `fido2*`,
+`tpm*` or the prompt contract, and report which were run. Never run them against a
+browser profile, and never use a real PIN that protects anything else.
 
 The benchmark launches the browser in a systemd user scope, opens a tab set, settles and
 writes `results/<label>-<date>/run.json`. The browser moves itself into its own
@@ -482,7 +507,7 @@ let a human decide (for example a separate `style:` commit).
   window it takes over the window (closing DevTools closes the window; refusing that
   leaves a dead Chrome `Browser` that crashes Chrome's download code). The dock
   therefore shows DevTools' frontend in an Alloy view of ours, connected to the page
-  through the browser's own WebSocket server (`devtools.rs`, ADR 0012). Do not call
+  through the browser's own WebSocket server (`devtools.rs`, ADR 0013). Do not call
   `show_dev_tools` for tabs. The page's CEF DevTools session (`execute_dev_tools_method`)
   lives as long as the page; anything that enables domains for a while gets a session
   of its own (`Target.attachToTarget` with `flatten`) and detaches it. CEF can answer
@@ -607,12 +632,16 @@ let a human decide (for example a separate `style:` commit).
   label button (`corners.rs`). Do not keep views such as that button in `Shell`: a
   reference dropped after CEF shut down destroys the view then, and Chromium's
   accessibility code aborts (`AXPlatform::GetInstance`). The menu surface is one more
-  overlay, a browser view that is never removed: between menus it waits outside the
-  window (`parked`). A hidden overlay cost no measurable pointer latency on Hyprland
-  (three runs); the parked one was measured once (UNVERIFIED). On Wayland the parked
-  document keeps drawing, so it shows no stale frame when it moves back in; on X11 it
-  is hidden while parked and draws nothing, and whether its first frame on the window
-  is stale is UNVERIFIED. A hidden view's document draws nothing until it is shown.
+  overlay, a browser view that is never removed: outside the window (`parked`) while
+  the UI page draws a menu into it, one pixel in the window's corner (`RESTING`)
+  between uses. A visible overlay outside the window still takes the pointer: CEF 158
+  hit-tests it as if it sat at the window's top left at the size its page last had,
+  so the sidebar under that rectangle took no clicks after a menu. Do not hide the
+  surface instead: showing an overlay that can take the focus takes it (the address
+  field lost it to its suggestions), and a click on one that cannot leaves the window
+  without keyboard focus on X11. On Wayland the parked document keeps drawing, so it
+  shows no stale frame when it moves in; on X11 it is hidden while parked, and
+  whether its first frame on the window is stale is UNVERIFIED.
 - **Snapshots of a page (`Page.captureScreenshot`):** never pass `clip`; Chromium
   applies it by resizing the page's view and emulating the clipped viewport, which the
   page can notice and which redraws it on screen for a frame. Take the whole view (it

@@ -38,6 +38,9 @@ pub enum Error {
     LastSlot(SlotId),
     /// The keyring already has the maximum number of slots.
     TooManySlots,
+    /// A rekey was asked for without any unlock method, which would leave the keyring
+    /// without a way to unlock it.
+    NoMethods,
     /// Sealed data failed authentication: it was modified, or the context differs from
     /// the one it was sealed with.
     OpenFailed,
@@ -94,6 +97,9 @@ impl fmt::Display for Error {
                 "the keyring already has {} slots, the maximum",
                 crate::MAX_SLOTS
             ),
+            Error::NoMethods => {
+                f.write_str("a rekeyed keyring needs at least one unlock method; none was given")
+            }
             Error::OpenFailed => f.write_str(
                 "sealed data failed authentication: it was modified or the context differs",
             ),
