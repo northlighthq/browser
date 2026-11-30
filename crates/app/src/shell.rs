@@ -1145,9 +1145,11 @@ const SURFACE_RELEASE_MS: i64 = 400;
 /// Interval of the repaints that keep the window drawing while snapshots are pending
 /// (see `PokeTask`), in ms.
 const SNAPSHOT_POKE_MS: i64 = 7;
-/// How far from a menu's anchor views are captured: a menu and a submenu on either
-/// side fit within it (320 DIP each at most, plus the shadow), in DIP.
-const MENU_REACH: i32 = 720;
+/// How far from a menu's anchor views are captured, in DIP: a menu is at most 320 DIP
+/// wide (`max-width` in styles.css) and may be moved left by its width to fit, plus its
+/// shadow; a submenu on either side doubles that.
+const MENU_REACH: i32 = 320 + surface::SHADOW.left;
+const MENU_REACH_WITH_SUBMENUS: i32 = 2 * 320 + surface::SHADOW.left;
 /// Shadow margins of the address-bar suggestions: none at the top, where the address
 /// field is (a snapshot there would freeze the text being typed).
 const DROPDOWN_SHADOW: surface::Margins = surface::Margins {
@@ -6513,10 +6515,19 @@ fn show_menu(target: MenuSubject, built: Built, context: Context, anchor: Anchor
         x: opener_area.x + anchor.x,
         y: opener_area.y + anchor.y,
     };
+    let has_submenus = built
+        .items
+        .iter()
+        .any(|i| matches!(i, MenuItem::Submenu { .. }));
+    let reach_x = if has_submenus {
+        MENU_REACH_WITH_SUBMENUS
+    } else {
+        MENU_REACH
+    };
     let reach = surface::Area {
-        x: at.x - MENU_REACH,
+        x: at.x - reach_x,
         y: 0,
-        width: 2 * MENU_REACH,
+        width: 2 * reach_x,
         height: i32::MAX / 2,
     };
     let on_surface = begin_surface(token, false, anchor.keep_focus, reach);
