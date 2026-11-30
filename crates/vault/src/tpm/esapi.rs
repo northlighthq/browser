@@ -180,18 +180,48 @@ fn storage_key(context: &mut Context) -> Result<KeyHandle, TpmError> {
             context.create_primary(Hierarchy::Owner, template, None, None, None, None)
         })
         .map(|result| result.key_handle)
-        .map_err(|err| match kind(&err) {
-            Some(
-                Tss2ResponseCodeKind::AuthFail
-                | Tss2ResponseCodeKind::BadAuth
-                | Tss2ResponseCodeKind::AuthMissing,
-            ) => TpmError::Unavailable(format!(
-                "the TPM's owner hierarchy is protected by a password, which this method does \
-                 not use ({err})"
-            )),
-            Some(Tss2ResponseCodeKind::Lockout) => TpmError::Lockout,
-            _ => TpmError::Failed(format!("cannot create the TPM storage key: {err}")),
-        })
+        .map_err(storage_key_error)
+}
+
+/// Classifies a failure to create the storage key.
+fn storage_key_error(err: Error) -> TpmError {
+    match kind(&err) {
+        Some(
+            Tss2ResponseCodeKind::AuthFail
+            | Tss2ResponseCodeKind::BadAuth
+            | Tss2ResponseCodeKind::AuthMissing,
+        ) => TpmError::Unavailable(format!(
+            "the TPM's owner hierarchy is protected by a password, which this method does \
+             not use ({err})"
+        )),
+        Some(Tss2ResponseCodeKind::Lockout) => TpmError::Lockout,
+        _ => TpmError::Failed(format!("cannot create the TPM storage key: {err}")),
+    }
+}
+
+/// Classifies a failure to load a sealed object. Only the TPM's verdicts that the
+/// object was not made under this storage key mean the slot belongs elsewhere: the
+/// private area's integrity value is keyed by the parent's seed, so another parent or a
+/// cleared hierarchy fails with `TPM_RC_INTEGRITY`, and a public area that does not
+/// match the private one fails with `TPM_RC_BINDING` (TPM 2.0 Part 1, protected
+/// storage). Everything else (connection, memory, resource manager) is a failure, so a
+/// good slot is never reported as foreign.
+fn load_error(err: Error) -> TpmError {
+    match kind(&err) {
+        Some(Tss2ResponseCodeKind::Integrity | Tss2ResponseCodeKind::Binding) => {
+            TpmError::NotThisTpm(err.to_string())
+        }
+        _ => TpmError::Failed(format!("cannot load the sealed object: {err}")),
+    }
+}
+
+/// Classifies a failure to unseal.
+fn unseal_error(err: Error) -> TpmError {
+    match kind(&err) {
+        Some(Tss2ResponseCodeKind::AuthFail | Tss2ResponseCodeKind::BadAuth) => TpmError::AuthFail,
+        Some(Tss2ResponseCodeKind::Lockout) => TpmError::Lockout,
+        _ => TpmError::Failed(format!("the TPM cannot unseal the secret: {err}")),
+    }
 }
 
 /// A salted HMAC session bound to nothing, encrypting the first command and response
@@ -252,12 +282,7 @@ fn load(
         .execute_with_session(Some(session), |context| {
             context.load(storage, private, public)
         })
-        .map_err(|err| match err {
-            Error::Tss2Error(_) => TpmError::NotThisTpm(err.to_string()),
-            Error::WrapperError(_) => {
-                TpmError::Failed(format!("cannot load the sealed object: {err}"))
-            }
-        })
+        .map_err(load_error)
 }
 
 impl Tpm2 for Esapi {
@@ -304,13 +329,7 @@ impl Tpm2 for Esapi {
             .map_err(failed("cannot set the authorization value"))?;
         let data = context
             .execute_with_session(Some(session), |context| context.unseal(object.into()))
-            .map_err(|err| match kind(&err) {
-                Some(Tss2ResponseCodeKind::AuthFail | Tss2ResponseCodeKind::BadAuth) => {
-                    TpmError::AuthFail
-                }
-                Some(Tss2ResponseCodeKind::Lockout) => TpmError::Lockout,
-                _ => TpmError::Failed(format!("the TPM cannot unseal the secret: {err}")),
-            })?;
+            .map_err(unseal_error)?;
         Ok(Zeroizing::new(data.value().to_vec()))
     }
 
@@ -327,5 +346,96 @@ impl Tpm2 for Esapi {
             max_failures: property(PropertyTag::MaxAuthFail, "TPM_PT_MAX_AUTH_FAIL")?,
             recovery_seconds: property(PropertyTag::LockoutInterval, "TPM_PT_LOCKOUT_INTERVAL")?,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tss_esapi::constants::Tss2ResponseCode;
+
+    use super::*;
+
+    /// A response code as the TSS returns it. Values are encoded by hand from TPM 2.0
+    /// Part 2, section 6.6 (format-one errors: bit 7 set, error number in bits 0-5,
+    /// bit 6 for a parameter and its number in bits 8-11, a session as 8 + n in bits
+    /// 8-11; warnings: bits 8 and 11 set), and the TSS layer in bits 16-23.
+    fn code(raw: u32) -> Error {
+        Error::Tss2Error(Tss2ResponseCode::from(raw))
+    }
+
+    /// TPM_RC_AUTH_FAIL (0x08E) on session 1.
+    const AUTH_FAIL_SESSION_1: u32 = 0x98E;
+    /// TPM_RC_BAD_AUTH (0x0A2) on session 1.
+    const BAD_AUTH_SESSION_1: u32 = 0x9A2;
+    /// TPM_RC_LOCKOUT, warning 0x921.
+    const LOCKOUT: u32 = 0x921;
+    /// TPM_RC_INTEGRITY (0x09F) on parameter 1 (inPrivate of TPM2_Load).
+    const INTEGRITY_PARAMETER_1: u32 = 0x1DF;
+    /// TPM_RC_BINDING (0x0A5) on parameter 2 (inPublic of TPM2_Load).
+    const BINDING_PARAMETER_2: u32 = 0x2E5;
+    /// TPM_RC_OBJECT_MEMORY, warning 0x902.
+    const OBJECT_MEMORY: u32 = 0x902;
+    /// TSS2_TCTI_RC_IO_ERROR: TCTI layer (10) in bits 16-23, base code 10.
+    const TCTI_IO_ERROR: u32 = 0x000A_000A;
+
+    #[test]
+    fn the_hand_encoded_codes_have_the_kinds_they_stand_for() {
+        use Tss2ResponseCodeKind::*;
+        for (raw, expected) in [
+            (AUTH_FAIL_SESSION_1, AuthFail),
+            (BAD_AUTH_SESSION_1, BadAuth),
+            (LOCKOUT, Lockout),
+            (INTEGRITY_PARAMETER_1, Integrity),
+            (BINDING_PARAMETER_2, Binding),
+            (OBJECT_MEMORY, ObjectMemory),
+        ] {
+            assert_eq!(kind(&code(raw)), Some(expected), "{raw:#x}");
+        }
+    }
+
+    #[test]
+    fn only_integrity_and_binding_failures_mean_another_tpm() {
+        for raw in [INTEGRITY_PARAMETER_1, BINDING_PARAMETER_2] {
+            assert!(
+                matches!(load_error(code(raw)), TpmError::NotThisTpm(_)),
+                "{raw:#x}"
+            );
+        }
+        for raw in [OBJECT_MEMORY, TCTI_IO_ERROR, LOCKOUT, AUTH_FAIL_SESSION_1] {
+            assert!(
+                matches!(load_error(code(raw)), TpmError::Failed(_)),
+                "{raw:#x}"
+            );
+        }
+    }
+
+    #[test]
+    fn unseal_failures_are_a_wrong_pin_a_lockout_or_a_failure() {
+        assert_eq!(unseal_error(code(AUTH_FAIL_SESSION_1)), TpmError::AuthFail);
+        assert_eq!(unseal_error(code(BAD_AUTH_SESSION_1)), TpmError::AuthFail);
+        assert_eq!(unseal_error(code(LOCKOUT)), TpmError::Lockout);
+        for raw in [OBJECT_MEMORY, TCTI_IO_ERROR, INTEGRITY_PARAMETER_1] {
+            assert!(
+                matches!(unseal_error(code(raw)), TpmError::Failed(_)),
+                "{raw:#x}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_owner_password_is_named_and_other_storage_key_failures_are_not() {
+        for raw in [AUTH_FAIL_SESSION_1, BAD_AUTH_SESSION_1] {
+            match storage_key_error(code(raw)) {
+                TpmError::Unavailable(detail) => assert!(detail.contains("password"), "{detail}"),
+                other => panic!("{raw:#x}: expected Unavailable, got {other:?}"),
+            }
+        }
+        assert_eq!(storage_key_error(code(LOCKOUT)), TpmError::Lockout);
+        for raw in [OBJECT_MEMORY, TCTI_IO_ERROR] {
+            assert!(
+                matches!(storage_key_error(code(raw)), TpmError::Failed(_)),
+                "{raw:#x}"
+            );
+        }
     }
 }

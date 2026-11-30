@@ -531,6 +531,7 @@ impl UnlockMethod for Fido2<'_> {
         let devices = self.connected()?;
         let count = devices.len();
         let mut problems = Vec::new();
+        let mut answered = false;
         let mut holder = None;
         for device in devices {
             match self
@@ -542,14 +543,19 @@ impl UnlockMethod for Fido2<'_> {
                     holder = Some(device);
                     break;
                 }
-                Ok(false) => {}
-                Err(err) => problems.push(device_error(err, &device).to_string()),
+                Ok(false) => answered = true,
+                Err(err) => problems.push(device_error(err, &device)),
             }
         }
         let Some(device) = holder else {
+            // If no key could answer at all, that failure is the news, not "another key".
+            if !answered && !problems.is_empty() {
+                return Err(problems.swap_remove(0));
+            }
             let mut detail =
                 format!("none of the {count} connected security keys holds this slot's credential");
             if !problems.is_empty() {
+                let problems: Vec<String> = problems.iter().map(ToString::to_string).collect();
                 detail.push_str(&format!(" ({})", problems.join("; ")));
             }
             return Err(MethodError::NotEnrolledHere(detail));

@@ -284,9 +284,10 @@ by the tests, so the format description and the code cannot drift apart unnotice
   without asking for a PIN. A wrong PIN is asked again.
 - Binding to the machine is the point and the risk: clearing the TPM (`tpm2_clear`, a
   firmware "clear TPM" option, some firmware updates), replacing the motherboard or
-  moving the profile to another machine loses the slot. Such a slot fails to load and is
-  reported as `NotEnrolledHere` before any PIN is asked, and the keyring tries its other
-  slots. A keyring with a TPM slot needs another slot (a recovery code or a security key);
+  moving the profile to another machine loses the slot. Such a slot fails to load
+  (`TPM_RC_INTEGRITY` or `TPM_RC_BINDING`) and is reported as `NotEnrolledHere` before any
+  PIN is asked, and the keyring tries its other slots. Any other load failure
+  (connection, TPM memory) is an error, so a good slot is never reported as foreign. A keyring with a TPM slot needs another slot (a recovery code or a security key);
   the UI must insist on it.
 - Access: `/dev/tpmrm0` (the kernel's resource manager) is `root:tss 0660` on Arch, so the
   user must be in group `tss` (`sudo usermod -aG tss $USER`, then log in again). Without

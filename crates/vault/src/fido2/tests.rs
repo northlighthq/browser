@@ -22,6 +22,8 @@ struct FakeKey {
     touched: bool,
     /// The key refuses any request without the PIN (CTAP 2.1 `alwaysUv`).
     always_uv: bool,
+    /// The silent credential check fails with this error (the key went away).
+    probe_error: Option<DeviceError>,
 }
 
 impl FakeKey {
@@ -35,6 +37,7 @@ impl FakeKey {
             hmac_secret: true,
             touched: true,
             always_uv: false,
+            probe_error: None,
         }
     }
 
@@ -182,6 +185,9 @@ impl Authenticators for FakeKeys {
         let index = Self::index(device);
         self.calls.push((index, Call::HasCredential));
         let key = &self.keys[index];
+        if let Some(err) = &key.probe_error {
+            return Err(err.clone());
+        }
         if key.always_uv {
             return Err(DeviceError::PinRequired);
         }
@@ -540,6 +546,27 @@ fn another_key_is_not_enrolled_here() {
     ));
     // Nothing was asked of the user.
     assert!(user.statuses.is_empty());
+}
+
+#[test]
+fn a_key_that_cannot_answer_is_reported_as_such_not_as_another_key() {
+    let mut keys = FakeKeys::new(vec![FakeKey::new(1)]);
+    let enrollment = enroll(&mut keys, &mut ScriptedUser::default()).unwrap();
+    keys.keys[0].probe_error = Some(DeviceError::Disconnected("unplugged".into()));
+    assert!(matches!(
+        derive(&mut keys, &mut ScriptedUser::default(), &enrollment.params),
+        Err(MethodError::NoDevice(_))
+    ));
+
+    // With another key that answered "not mine", the slot is not here; the failing
+    // key is named in the message.
+    keys.keys.push(FakeKey::new(2));
+    match derive(&mut keys, &mut ScriptedUser::default(), &enrollment.params) {
+        Err(MethodError::NotEnrolledHere(detail)) => {
+            assert!(detail.contains("unplugged"), "{detail}")
+        }
+        other => panic!("expected NotEnrolledHere, got {other:?}"),
+    }
 }
 
 #[test]
