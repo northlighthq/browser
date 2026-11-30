@@ -94,6 +94,24 @@ All notable changes to this project are documented in this file. The format is b
   differently (each page keeps at least a fifth), double-click it to go back to
   halves. Both pages now have rounded corners on every side.
 
+- Private tabs (Ctrl+Shift+N, the glasses on the new-tab row, or its right-click menu):
+  each keeps its cookies, storage, cache and permissions in memory, apart from every
+  other tab, and they are gone when it closes. A private group (new-tab row menu, or
+  "Add to new group" on a private tab) shares one such session between its tabs until
+  the last one closes. Private pages are never suggested in the address bar and cannot
+  be reopened once closed. A private tab shows glasses where the close button is, which
+  turn into the close button on hover; a private group shows them in its header.
+- A group's context menu opens a new tab in the group.
+- Containers: named, coloured sessions with their own cookies, storage and cache, kept
+  in the profile under `containers/<id>/` (Settings, Containers). A tab opens in one from
+  the new-tab row's right-click menu, shows the container's colour as a dot on its
+  favicon, and its links and popups stay in it. A workspace can open all its new tabs
+  in a container (workspace sheet, icon and colour). Deleting a container closes its
+  tabs; its data is removed the next time the browser starts. A container protected by
+  a passphrase cannot be opened yet: the browser says so instead of opening it
+  unprotected.
+- Reopening a closed tab puts it back in the container it was in.
+
 ### Changed
 
 - The browser UI is a sidebar on the left (navigation, address bar, tabs, downloads)
@@ -140,6 +158,8 @@ All notable changes to this project are documented in this file. The format is b
   HTML page. Only the parts of the bar that change are updated, instead of rebuilding
   every tab on each state change. The commands and state it exchanges with the browser
   are typed from the Rust definitions.
+- Links and popups opened from a tab in a group join that group, and a new tab opened
+  while the active tab is in a group goes after the group instead of splitting it.
 
 ### Fixed
 
@@ -176,3 +196,6 @@ All notable changes to this project are documented in this file. The format is b
   page cannot be navigated away.
 - `javascript:` and `data:` input in the address bar is treated as a search.
 - Permission requests from websites are denied until permission prompts exist.
+- Popups, `target=_blank` links and "Open link in new tab" open in the session of the
+  page that opened them, so a page cannot carry a private tab's cookies into the
+  default session; a popup whose opener is unknown is refused.

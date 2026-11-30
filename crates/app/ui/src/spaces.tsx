@@ -199,6 +199,36 @@ function SpaceRow(props: { workspace: Workspace; onDone: () => void }) {
               )}
             </For>
           </div>
+          <Show when={ui.containers.length > 0}>
+            <div class="space-containers" role="radiogroup" aria-label="New tabs open in">
+              <span class="space-containers-label">New tabs open in</span>
+              <button
+                class="container-choice"
+                classList={{ selected: w().container === null }}
+                role="radio"
+                aria-checked={w().container === null}
+                onClick={() => send({ cmd: "set_workspace_container", id: w().id, container: null })}
+              >
+                No container
+              </button>
+              {/* A protected container cannot be a default: it cannot be opened yet. */}
+              <For each={ui.containers.filter((c) => !c.keyring)}>
+                {(c) => (
+                  <button
+                    class="container-choice"
+                    classList={{ selected: w().container === c.id }}
+                    data-color={c.color}
+                    role="radio"
+                    aria-checked={w().container === c.id}
+                    onClick={() => send({ cmd: "set_workspace_container", id: w().id, container: c.id })}
+                  >
+                    <span class="menu-dot" />
+                    {c.name}
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
         </div>
       </Show>
     </div>

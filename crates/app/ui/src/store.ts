@@ -29,6 +29,8 @@ export const [ui, setUi] = createStore<UiState>({
   settingsOpen: false,
   activeWorkspace: 0,
   split: null,
+  containers: [],
+  notice: null,
 });
 
 /** Favicons arrive as PNGs re-encoded by the browser process; nothing else is shown. */
@@ -60,3 +62,6 @@ export function openTabMenu(e: MouseEvent, id: number) {
   e.preventDefault();
   setTabMenu({ id, x: e.clientX, y: e.clientY });
 }
+
+/** The new-tab row's context menu, open where the pointer was. */
+export const [newTabMenu, setNewTabMenu] = createSignal<{ x: number; y: number } | null>(null);

@@ -20,6 +20,7 @@ mod profile;
 mod prompts;
 #[cfg(target_os = "linux")]
 mod scope;
+mod session;
 mod settings;
 mod shell;
 mod shield;
@@ -96,22 +97,36 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     // Subprocesses never use the data directory; they get an empty path.
     let data_dir = paths.as_ref().map(|p| p.root.clone()).unwrap_or_default();
     // Read before CEF starts, so no CEF thread waits on the disk.
-    let settings = match paths
+    let (settings, loaded) = match paths
         .as_ref()
         .map(|p| settings::load(&settings::path(&p.root)))
     {
         Some(Err(e)) => {
             eprintln!("warning: {e}; using the default interface settings");
-            settings::Settings::default()
+            (settings::Settings::default(), false)
         }
         Some(Ok(s)) => {
             let (s, warnings) = s.sanitized();
             for w in warnings {
                 eprintln!("warning: {w}");
             }
-            s
+            (s, true)
         }
-        None => settings::Settings::default(),
+        None => (settings::Settings::default(), false),
+    };
+    // Data of deleted containers goes before CEF starts, while no request context can
+    // use it; only with the container list read, or every container would look deleted.
+    let reserved_containers = match &paths {
+        Some(p) => {
+            let defined: Vec<_> = settings.containers.iter().map(|c| c.id).collect();
+            let (reserved, warnings) =
+                session::remove_leftovers(&p.root, loaded.then_some(defined.as_slice()));
+            for w in warnings {
+                eprintln!("warning: {w}");
+            }
+            reserved
+        }
+        None => Vec::new(),
     };
     // The switch wins over the setting, so a test or a user can override it per launch.
     let mut policy = policy;
@@ -120,7 +135,13 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     {
         policy.budget_bytes = mb * 1024 * 1024;
     }
-    let mut app = app::BrowserApp::new(start_url(&raw_args), policy, data_dir, settings);
+    let mut app = app::BrowserApp::new(
+        start_url(&raw_args),
+        policy,
+        data_dir,
+        settings,
+        reserved_containers,
+    );
 
     // Subprocesses run to completion here; the browser process gets -1.
     let code = execute_process(Some(&main_args), Some(&mut app), sandbox_info);

@@ -6,13 +6,15 @@
 // Requires Node.js >= 22 (built-in WebSocket and fetch).
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
 const binary = resolve(process.argv[2] ?? "target/debug/browser");
 const devtoolsPort = 9300 + Math.floor(Math.random() * 500);
+// Marks what only private tabs see; the profile is searched for it after exit.
+const privateToken = `private${Math.random().toString(16).slice(2, 12)}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------------------------------------------------------------- fixtures
@@ -28,6 +30,46 @@ const pages = {
       .then(() => { window.adState = "loaded"; }, () => { window.adState = "blocked"; });</script>`,
 };
 const server = createServer((req, res) => {
+  // Sessions: /set-cookie?k=v sets cookie k=v; /echo?tag shows the cookies it was sent
+  // in its title, so each tab's cookie jar can be read from the UI state.
+  const [path, query = ""] = req.url.split("?");
+  if (path === "/set-cookie") {
+    res.writeHead(200, { "content-type": "text/html", "set-cookie": `${query}; Path=/` });
+    res.end(`<!doctype html><title>set ${query}</title>`);
+    return;
+  }
+  if (path === "/echo") {
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    res.end(`<!doctype html><title>echo ${query}: ${req.headers.cookie ?? ""}</title>`);
+    return;
+  }
+  // /store.html?token keeps the token in every kind of site storage, in a cacheable
+  // response, and titles itself once all writes are done.
+  if (path === "/store.html") {
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "max-age=3600" });
+    res.end(`<!doctype html><title>storing</title><p>${query}</p><script>
+      (async () => {
+        const token = ${JSON.stringify(query)};
+        localStorage.setItem("token", token);
+        sessionStorage.setItem("token", token);
+        await new Promise((resolve, reject) => {
+          const open = indexedDB.open("store", 1);
+          open.onupgradeneeded = () => open.result.createObjectStore("tokens");
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const tx = open.result.transaction("tokens", "readwrite");
+            tx.objectStore("tokens").put(token, "token");
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error);
+          };
+        });
+        const cache = await caches.open("store");
+        await cache.put("/cached-" + token, new Response(token));
+        document.title = "stored " + token;
+      })().catch((e) => { document.title = "store failed: " + e; });
+    </script>`);
+    return;
+  }
   if (req.url === "/report.txt") {
     res.writeHead(200, { "content-type": "text/plain", "content-disposition": 'attachment; filename="../report.txt"' });
     res.end("downloaded content");
@@ -48,6 +90,14 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 
 // ---------------------------------------------------------------- browser
 const profile = mkdtempSync(join(tmpdir(), "browser-e2e-"));
+// A protected container, which must stay locked, and the data of a deleted container
+// (id 99), which the browser must remove at start; "notes" is not the browser's.
+const lockedKeyring = "0123456789abcdef0123456789abcdef";
+writeFileSync(join(profile, "settings.json"),
+  JSON.stringify({ containers: [{ id: 7, name: "Bank", color: "green", keyring: lockedKeyring }] }));
+mkdirSync(join(profile, "containers", "99"), { recursive: true });
+writeFileSync(join(profile, "containers", "99", "Cookies"), "cookies of a deleted container");
+mkdirSync(join(profile, "containers", "notes"));
 // On Windows the browser saves to the user's Downloads known folder, which no environment
 // variable redirects; the test then uses that folder and removes only what it downloaded.
 const windows = process.platform === "win32";
@@ -747,10 +797,222 @@ try {
     });
   });
 
+  // Sessions. Cookie jars are read through /echo titles in the UI state, which works
+  // whatever DevTools lists for other request contexts.
+  const tabWith = (st, part) => st.tabs.find((t) => t.url.includes(part));
+  const echoed = (part) => waitFor(`echo ${part}`, async () => {
+    const title = tabWith(await uiState(), part)?.title;
+    return title?.startsWith("echo ") && title;
+  });
+  const activeTab = async () => { const s = await uiState(); return s.tabs.find((t) => t.id === s.active); };
+  const closeAndWait = async (id) => {
+    await command({ cmd: "close_tab", id });
+    await waitFor(`tab ${id} closed`, async () => !(await uiState()).tabs.some((t) => t.id === id));
+  };
+
+  await check("a private tab keeps its cookies from other tabs, and they end with its session", async () => {
+    await command({ cmd: "open_tab", url: `${origin}/set-cookie?normal=1` });
+    await waitFor("normal cookie", async () => tabWith(await uiState(), "set-cookie?normal=1")?.title === "set normal=1");
+    await command({ cmd: "new_private_tab" });
+    const priv = await waitFor("private tab active", async () => { const t = await activeTab(); return t?.session.kind === "private" && t; });
+    await command({ cmd: "navigate", input: `${origin}/set-cookie?secret=${privateToken}` });
+    await waitFor("private cookie", async () => (await activeTab())?.title === `set secret=${privateToken}`);
+    await command({ cmd: "navigate", input: `${origin}/echo?private` });
+    const inside = await echoed("echo?private");
+    if (inside !== `echo private: secret=${privateToken}`) throw new Error(`the private tab sees ${inside}`);
+    // Web storage, IndexedDB, the Cache API and the HTTP cache, searched for after exit.
+    await command({ cmd: "navigate", input: `${origin}/store.html?${privateToken}` });
+    await waitFor("private storage written", async () => {
+      const title = (await activeTab())?.title ?? "";
+      if (title.startsWith("store failed")) throw new Error(title);
+      return title === `stored ${privateToken}`;
+    });
+    await waitFor("private glyph where the close button is", () =>
+      ui.eval(`!!document.querySelector('.tab[data-id="${priv.id}"] .private-close .incognito')`));
+    await command({ cmd: "open_tab", url: `${origin}/echo?normal` });
+    const outside = await echoed("echo?normal");
+    if (outside !== "echo normal: normal=1") throw new Error(`a normal tab sees ${outside}`);
+    if (await ui.eval(`!!document.querySelector('.tab[data-id="${(await activeTab()).id}"] .private-close')`)) {
+      throw new Error("a normal tab shows the private glyph");
+    }
+    // Private pages leave no suggestions, and closing the tab leaves nothing to reopen.
+    await command({ cmd: "suggest", input: privateToken });
+    await sleep(300);
+    if ((await uiState()).suggestions.length) throw new Error("a private page is suggested");
+    await command({ cmd: "suggest", input: "" });
+    await closeAndWait(priv.id);
+    const before = new Set((await uiState()).tabs.map((t) => t.id));
+    await command({ cmd: "reopen_closed_tab" });
+    await sleep(500);
+    for (const t of (await uiState()).tabs.filter((t) => !before.has(t.id))) {
+      if (t.url.includes("echo?private") || t.session.kind !== "default") throw new Error(`reopened ${t.url}`);
+      await closeAndWait(t.id);
+    }
+    // A new private session starts empty: the closed one's cookie is gone.
+    await command({ cmd: "new_private_tab" });
+    await waitFor("second private tab", async () => (await activeTab())?.session.kind === "private");
+    await command({ cmd: "navigate", input: `${origin}/echo?fresh` });
+    const fresh = await echoed("echo?fresh");
+    if (fresh.trim() !== "echo fresh:") throw new Error(`a new private session sees ${fresh}`);
+    await closeAndWait((await activeTab()).id);
+  });
+
+  await check("a private group shares one session that other tabs do not see", async () => {
+    await command({ cmd: "new_private_group" });
+    const first = await waitFor("private group tab", async () => {
+      const t = await activeTab();
+      return t?.session.kind === "private" && t.group !== null && t;
+    });
+    const group = (await uiState()).groups.find((g) => g.id === first.group);
+    if (group?.private !== first.session.id) throw new Error(`group ${JSON.stringify(group)} for ${JSON.stringify(first.session)}`);
+    await waitFor("glyph in the group header", () =>
+      ui.eval(`!!document.querySelector('.group-header[data-group="${group.id}"] .group-glyph')`));
+    await command({ cmd: "navigate", input: `${origin}/set-cookie?grp=1` });
+    await waitFor("group cookie", async () => (await activeTab())?.title === "set grp=1");
+    await command({ cmd: "new_tab_in_group", group: group.id });
+    const second = await waitFor("second group tab", async () => { const t = await activeTab(); return t?.id !== first.id && t; });
+    if (second.group !== group.id || second.session.id !== first.session.id) throw new Error(`joined as ${JSON.stringify(second)}`);
+    await command({ cmd: "navigate", input: `${origin}/echo?group` });
+    const shared = await echoed("echo?group");
+    if (shared !== "echo group: grp=1") throw new Error(`the group's second tab sees ${shared}`);
+    // A page opened from the group stays in its session and group.
+    const page = await waitFor("group tab target", async () => (await targets()).find((t) => t.url.includes("/echo?group")));
+    const s = new Session(page.webSocketDebuggerUrl);
+    await s.eval(`window.open("${origin}/echo?popup"); true`, true);
+    s.close();
+    const popupTitle = await echoed("echo?popup");
+    const popup = tabWith(await uiState(), "echo?popup");
+    if (popupTitle !== "echo popup: grp=1" || popup.session.id !== first.session.id || popup.group !== group.id) {
+      throw new Error(`popup ${JSON.stringify(popup)}`);
+    }
+    // A tab of another session cannot join the group.
+    const normal = (await uiState()).tabs.find((t) => t.session.kind === "default" && !t.pinned);
+    await command({ cmd: "move_tab", id: normal.id, before: null, workspace: null, group: group.id });
+    await sleep(300);
+    if ((await uiState()).tabs.find((t) => t.id === normal.id)?.group === group.id) {
+      throw new Error("a normal tab joined a private group");
+    }
+    // A standalone private tab is a session of its own.
+    await command({ cmd: "new_private_tab" });
+    await waitFor("standalone private tab", async () => { const t = await activeTab(); return t?.session.kind === "private" && t.group === null; });
+    await command({ cmd: "navigate", input: `${origin}/echo?alone` });
+    const alone = await echoed("echo?alone");
+    if (alone.trim() !== "echo alone:") throw new Error(`a standalone private tab sees ${alone}`);
+    await closeAndWait((await activeTab()).id);
+    await command({ cmd: "close_group", id: group.id });
+    await waitFor("group closed", async () => !(await uiState()).groups.some((g) => g.id === group.id));
+  });
+
+  await check("data of deleted containers is removed at start, other files are left", async () => {
+    if (existsSync(join(profile, "containers", "99"))) throw new Error("containers/99 is still there");
+    if (!existsSync(join(profile, "containers", "notes"))) throw new Error("containers/notes was removed");
+    const bank = (await uiState()).containers.find((c) => c.id === 7);
+    if (bank?.keyring !== lockedKeyring) throw new Error(`protected container ${JSON.stringify(bank)}`);
+  });
+
+  let work;
+  await check("containers keep separate cookies, reopen in place and are kept in the profile", async () => {
+    await command({ cmd: "new_container" });
+    await command({ cmd: "new_container" });
+    const [a, b] = await waitFor("two containers", async () => {
+      const c = (await uiState()).containers.filter((c) => c.id !== 7);
+      return c.length === 2 && c;
+    });
+    if (a.id <= 7 || b.id <= a.id) throw new Error(`ids ${a.id}, ${b.id} reuse an earlier one`);
+    work = a;
+    await command({ cmd: "rename_container", id: a.id, name: "  Work\n" });
+    await waitFor("renamed", async () => (await uiState()).containers.find((c) => c.id === a.id)?.name === "Work");
+    await command({ cmd: "new_container_tab", container: a.id });
+    const tab = await waitFor("container tab", async () => { const t = await activeTab(); return t?.session.kind === "container" && t.session.id === a.id && t; });
+    await command({ cmd: "navigate", input: `${origin}/set-cookie?work=1` });
+    await waitFor("container cookie", async () => (await activeTab())?.title === "set work=1");
+    await command({ cmd: "navigate", input: `${origin}/echo?worka` });
+    const inside = await echoed("echo?worka");
+    if (inside !== "echo worka: work=1") throw new Error(`the container tab sees ${inside}`);
+    await waitFor("container colour on the tab", () =>
+      ui.eval(`!!document.querySelector('.tab[data-id="${tab.id}"] .container-mark[data-color="${a.color}"]')`));
+    await command({ cmd: "new_container_tab", container: b.id });
+    await waitFor("second container tab", async () => (await activeTab())?.session.id === b.id);
+    await command({ cmd: "navigate", input: `${origin}/echo?workb` });
+    const other = await echoed("echo?workb");
+    if (other.trim() !== "echo workb:") throw new Error(`another container sees ${other}`);
+    await command({ cmd: "open_tab", url: `${origin}/echo?plain` });
+    const plain = await echoed("echo?plain");
+    if (plain.includes("work=1")) throw new Error(`the default session sees ${plain}`);
+    // A closed container tab reopens in its container.
+    await closeAndWait(tab.id);
+    await command({ cmd: "reopen_closed_tab" });
+    const back = await waitFor("reopened", async () => tabWith(await uiState(), "echo?worka"));
+    if (back.session.kind !== "container" || back.session.id !== a.id) throw new Error(`reopened in ${JSON.stringify(back.session)}`);
+    const saved = JSON.parse(readFileSync(join(profile, "settings.json"), "utf8"));
+    const names = saved.containers?.map((c) => `${c.id}:${c.name}:${c.keyring ?? ""}`).sort();
+    const expected = [`${a.id}:Work:`, `${b.id}:${b.name}:`, `7:Bank:${lockedKeyring}`].sort();
+    if (JSON.stringify(names) !== JSON.stringify(expected)) throw new Error(`settings.json containers ${JSON.stringify(saved.containers)}`);
+    if (!existsSync(join(profile, "containers", String(a.id)))) throw new Error("no data directory for the container");
+    for (const t of (await uiState()).tabs.filter((t) => /echo\?(worka|workb|plain)/.test(t.url))) await closeAndWait(t.id);
+  });
+
+  await check("a workspace can open its new tabs in a container, never a locked one", async () => {
+    if (!work) throw new Error("needs the container from the previous check");
+    const ws = (await uiState()).activeWorkspace;
+    const bound = async () => (await uiState()).workspaces.find((w) => w.id === ws).container;
+    await command({ cmd: "set_workspace_container", id: ws, container: work.id });
+    await waitFor("bound", async () => (await bound()) === work.id);
+    await command({ cmd: "new_tab" });
+    const t = await waitFor("new tab in the container", async () => { const t = await activeTab(); return t?.session.kind === "container" && t; });
+    if (t.session.id !== work.id) throw new Error(`opened in ${JSON.stringify(t.session)}`);
+    await closeAndWait(t.id);
+    await command({ cmd: "set_workspace_container", id: ws, container: 7 });
+    await sleep(300);
+    if ((await bound()) !== work.id) throw new Error("bound to a locked container");
+    await command({ cmd: "set_workspace_container", id: ws, container: null });
+    await waitFor("unbound", async () => (await bound()) === null);
+  });
+
+  await check("a protected container is not opened, and the UI says why", async () => {
+    const before = (await uiState()).tabs.length;
+    await command({ cmd: "new_container_tab", container: 7 });
+    const notice = await waitFor("notice", async () => (await uiState()).notice);
+    if (!notice.includes("Bank") || !notice.includes("passphrase")) throw new Error(`notice: ${notice}`);
+    await waitFor("notice shown", () => ui.eval(`!!document.querySelector('.notice')`));
+    if ((await uiState()).tabs.length !== before) throw new Error("a tab was opened");
+    if (existsSync(join(profile, "containers", "7"))) throw new Error("the locked container got a directory");
+    await command({ cmd: "dismiss_notice" });
+    await waitFor("notice dismissed", async () => (await uiState()).notice === null);
+  });
+
+  await check("deleting a container closes its tabs and forgets it", async () => {
+    if (!work) throw new Error("needs the container from the earlier check");
+    await command({ cmd: "new_container_tab", container: work.id });
+    await waitFor("container tab", async () => (await activeTab())?.session.id === work.id);
+    await command({ cmd: "delete_container", id: work.id });
+    await waitFor("gone with its tabs", async () => {
+      const s = await uiState();
+      return !s.containers.some((c) => c.id === work.id) && !s.tabs.some((t) => t.session.kind === "container" && t.session.id === work.id);
+    });
+    await waitFor("forgotten on disk", () => !JSON.parse(readFileSync(join(profile, "settings.json"), "utf8")).containers.some((c) => c.id === work.id));
+  });
+
   await check("closing every tab exits the browser cleanly", async () => {
     for (const tab of (await uiState()).tabs) await command({ cmd: "close_tab", id: tab.id });
     const { code, signal } = await Promise.race([exited, sleep(8000).then(() => ({ code: "timeout" }))]);
     if (code !== 0) throw new Error(`exit code ${code} signal ${signal}`);
+  });
+
+  await check("nothing a private tab saw was written to the profile", async () => {
+    if (child.exitCode === null) throw new Error("the browser is still running");
+    // The token was only ever in private tabs: in a URL, a cookie and page titles.
+    const needles = [Buffer.from(privateToken), Buffer.from(privateToken, "utf16le")];
+    const hits = [];
+    const walk = (dir) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, e.name);
+        if (e.isDirectory()) walk(path);
+        else if (e.isFile() && needles.some((n) => readFileSync(path).includes(n))) hits.push(path.slice(profile.length + 1));
+      }
+    };
+    walk(profile);
+    if (hits.length) throw new Error(`found in ${hits.join(", ")}`);
   });
 } catch (e) {
   results.push(["harness", `FAIL: ${e.message}`]);

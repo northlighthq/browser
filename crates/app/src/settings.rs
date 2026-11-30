@@ -6,6 +6,7 @@
 //! disk is what infostealers collect.
 
 use crate::omnibox::SearchEngine;
+use crate::session::{Container, Containers};
 use crate::spaces::SavedWorkspace;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -33,6 +34,9 @@ pub struct Settings {
     /// Names, icons and colours of the workspaces, but not their tabs (see
     /// `spaces::SavedWorkspace`). Validated by `spaces::Spaces::restore` when loaded.
     pub workspaces: Vec<SavedWorkspace>,
+    /// Names, colours and keyring ids of the containers, but nothing of what they hold
+    /// (see `session::Container`).
+    pub containers: Vec<Container>,
 }
 
 impl Default for Settings {
@@ -46,6 +50,7 @@ impl Default for Settings {
             download_dir: None,
             memory_budget_mb: None,
             workspaces: Vec::new(),
+            containers: Vec::new(),
         }
     }
 }
@@ -75,6 +80,22 @@ impl Settings {
             ));
             self.memory_budget_mb = None;
         }
+        let (containers, dropped) = Containers::restore(&self.containers, &[]);
+        warnings.extend(dropped);
+        // A workspace opens its new tabs in its container, so the container must exist
+        // and open without a passphrase.
+        for workspace in &mut self.workspaces {
+            if let Some(id) = workspace.container
+                && let Err(e) = containers.bindable(id)
+            {
+                warnings.push(format!(
+                    "workspace {:?} opens new tabs without a container: {e}",
+                    workspace.name
+                ));
+                workspace.container = None;
+            }
+        }
+        self.containers = containers.saved();
         (self, warnings)
     }
 }
@@ -152,6 +173,31 @@ mod tests {
     }
 
     #[test]
+    fn workspaces_lose_bindings_to_missing_or_protected_containers() {
+        let hostile = parse(
+            r#"{"containers":[
+                {"id":1,"name":"Work","color":"blue"},
+                {"id":2,"name":"Bank","color":"green","keyring":"0123456789abcdef0123456789abcdef"},
+                {"id":1,"name":"Twice","color":"red"}],
+              "workspaces":[
+                {"name":"a","icon":"home","color":"blue","container":1},
+                {"name":"b","icon":"home","color":"blue","container":2},
+                {"name":"c","icon":"home","color":"blue","container":9}]}"#,
+        )
+        .unwrap();
+        let (clean, warnings) = hostile.sanitized();
+        let bindings: Vec<Option<u32>> = clean.workspaces.iter().map(|w| w.container).collect();
+        assert_eq!(bindings, vec![Some(1), None, None]);
+        let ids: Vec<u32> = clean.containers.iter().map(|c| c.id).collect();
+        assert_eq!(
+            ids,
+            vec![1, 2],
+            "the protected one is kept, the duplicate is not"
+        );
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
+    }
+
+    #[test]
     fn rejects_unknown_fields_and_wrong_types() {
         assert!(parse(r#"{"light":true,"history":["https://x.test"]}"#).is_err());
         assert!(parse(r#"{"light":"yes"}"#).is_err());
@@ -177,6 +223,13 @@ mod tests {
                 name: "Reading".to_string(),
                 icon: crate::spaces::Icon::Book,
                 color: crate::spaces::Color::Green,
+                container: Some(2),
+            }],
+            containers: vec![Container {
+                id: 2,
+                name: "Work".to_string(),
+                color: crate::spaces::Color::Blue,
+                keyring: None,
             }],
             search: SearchEngine::Startpage,
             ad_blocking: false,

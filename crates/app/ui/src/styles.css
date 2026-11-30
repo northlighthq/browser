@@ -2255,3 +2255,194 @@ label.setting:hover {
   transform: translate(var(--x), var(--y));
   animation: none;
 }
+
+/* Private tabs and groups. A private tab's glyph sits where the close button is and
+   cross-fades into the cross while the tab is hovered, with the browser's spring. */
+
+.tab .icon.private-close {
+  display: grid;
+  place-items: center;
+  opacity: 1;
+}
+
+.private-close .glyph {
+  display: flex;
+  grid-area: 1 / 1;
+  transition:
+    opacity var(--fast) ease,
+    transform 180ms var(--spring);
+}
+
+.private-close .cross {
+  opacity: 0;
+  transform: scale(0.6) rotate(-45deg);
+}
+
+.tab:hover .private-close .incognito,
+.private-close:focus-visible .incognito {
+  opacity: 0;
+  transform: scale(0.6);
+}
+
+.tab:hover .private-close .cross,
+.private-close:focus-visible .cross {
+  opacity: 1;
+  transform: none;
+}
+
+/* The compact sidebar hides the close button: the glyph marks the favicon instead. */
+.private-badge {
+  display: none;
+}
+
+body.compact .tab.private .private-badge {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  display: flex;
+  padding: 1px;
+  border-radius: 4px;
+  background: var(--ground);
+  color: var(--text-2);
+}
+
+.group-glyph {
+  display: flex;
+  flex: none;
+  color: var(--tint);
+}
+
+.new-tab-row {
+  position: relative;
+  flex: none;
+}
+
+.new-tab-row .new-private {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  color: var(--text-4);
+}
+
+.new-tab-row:hover .new-private {
+  color: var(--text-2);
+}
+
+body.compact .new-tab-row .new-private {
+  display: none;
+}
+
+/* Containers. A tab in a container carries a small dot in the container's colour on its
+   favicon; its own data-color keeps the row's group colour untouched. */
+
+.tab-icon {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+.container-mark {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--ground);
+  border-radius: 50%;
+  background: var(--tint);
+  animation: badge-in 200ms var(--spring);
+}
+
+.menu-lock {
+  display: inline-flex;
+  margin-left: 6px;
+  color: var(--text-4);
+  vertical-align: -2px;
+}
+
+.space-containers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.space-containers-label {
+  flex-basis: 100%;
+  color: var(--text-4);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.container-choice {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--text-3);
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease;
+}
+
+.container-choice:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.container-choice.selected {
+  background: var(--fill-active);
+  color: var(--text);
+}
+
+.container-choice .menu-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--tint);
+}
+
+.container-setting .setting-row .setting-text {
+  flex: 1;
+}
+
+.container-setting .swatches {
+  padding-left: 22px;
+}
+
+.container-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--tint);
+}
+
+.container-lock {
+  display: flex;
+  color: var(--text-3);
+}
+
+.container-add {
+  justify-content: flex-start;
+  width: 100%;
+  color: var(--text-3);
+  text-align: left;
+}
+
+.container-add:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.button.danger {
+  background: rgba(201, 82, 77, 0.85);
+  color: #fff;
+}
+
+.button.danger:hover {
+  background: #c9524d;
+}

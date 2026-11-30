@@ -7,12 +7,13 @@
 
 import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import { shownAddress } from "./address";
+import type { Container } from "./bindings/Container";
 import type { Group } from "./bindings/Group";
 import type { UiTab } from "./bindings/UiTab";
 import { send } from "./bridge";
-import { ChevronDownIcon, CloseIcon, MutedIcon, PinIcon, PlusIcon, SpeakerIcon } from "./icons";
+import { ChevronDownIcon, CloseIcon, IncognitoIcon, MutedIcon, PinIcon, PlusIcon, SpeakerIcon } from "./icons";
 import { drag, draggable, onShiftAdd, type Payload, target } from "./interact";
-import { closeTab, closing, FAVICON_PREFIX, openTabMenu, ui } from "./store";
+import { closeTab, closing, FAVICON_PREFIX, openTabMenu, setNewTabMenu, ui } from "./store";
 
 /** How long dragged tabs rest on a collapsed group before it opens, in ms. */
 const EXPAND_DWELL_MS = 550;
@@ -303,17 +304,29 @@ export function editInline(el: HTMLElement, value: string, label: string, save: 
   input.select();
 }
 
+/** The container a tab is in, if any. */
+export const containerOf = (tab: UiTab): Container | undefined => {
+  const session = tab.session;
+  return session.kind === "container" ? ui.containers.find((c) => c.id === session.id) : undefined;
+};
+
+/** A tab's favicon; a tab in a container carries a dot in the container's colour. */
 export function TabIcon(props: { tab: UiTab }) {
   const favicon = () => props.tab.favicon;
   return (
-    <Switch fallback={<span class="favicon blank" />}>
-      <Match when={props.tab.loading}>
-        <span class="spinner" role="img" aria-label="Loading" />
-      </Match>
-      <Match when={favicon()?.startsWith(FAVICON_PREFIX) && favicon()}>
-        {(src) => <img class="favicon" alt="" src={src()} />}
-      </Match>
-    </Switch>
+    <span class="tab-icon">
+      <Switch fallback={<span class="favicon blank" />}>
+        <Match when={props.tab.loading}>
+          <span class="spinner" role="img" aria-label="Loading" />
+        </Match>
+        <Match when={favicon()?.startsWith(FAVICON_PREFIX) && favicon()}>
+          {(src) => <img class="favicon" alt="" src={src()} />}
+        </Match>
+      </Switch>
+      <Show when={containerOf(props.tab)}>
+        {(c) => <span class="container-mark" data-color={c().color} role="img" aria-label={`In container ${c().name}`} />}
+      </Show>
+    </span>
   );
 }
 
@@ -408,33 +421,51 @@ export function PinnedGrid() {
 }
 
 /**
- * Opens a new tab. While unpinned tabs are dragged it becomes the place to drop them to
- * pin them: same size and place, so nothing moves under the pointer when a drag starts.
+ * Opens a new tab; the glasses beside it open a private one, and a right-click offers
+ * both and a private group. While unpinned tabs are dragged it becomes the place to drop
+ * them to pin them: same size and place, so nothing moves under the pointer when a drag
+ * starts.
  */
 export function NewTabRow() {
   const pinning = () => {
     const d = drag();
     return !!d && unpinnedIn(d.payload).length > 0;
   };
+  const menu = (e: MouseEvent) => {
+    e.preventDefault();
+    setNewTabMenu({ x: e.clientX, y: e.clientY });
+  };
   return (
-    <button
-      ref={(el) =>
-        target(el, {
-          accepts: (p) => unpinnedIn(p).length > 0,
-          drop: (p) => unpinnedIn(p).forEach((id) => send({ cmd: "set_pinned", id, pinned: true })),
-        })
-      }
-      class="row new-tab"
-      classList={{ "pin-zone": pinning() }}
-      title="New tab (Ctrl+T)"
-      aria-label="New tab"
-      onClick={() => send({ cmd: "new_tab" })}
-    >
-      <Show when={pinning()} fallback={<PlusIcon />}>
-        <PinIcon />
+    <div class="new-tab-row" onContextMenu={menu}>
+      <button
+        ref={(el) =>
+          target(el, {
+            accepts: (p) => unpinnedIn(p).length > 0,
+            drop: (p) => unpinnedIn(p).forEach((id) => send({ cmd: "set_pinned", id, pinned: true })),
+          })
+        }
+        class="row new-tab"
+        classList={{ "pin-zone": pinning() }}
+        title="New tab (Ctrl+T)\nRight-click for a private tab or group"
+        aria-label="New tab"
+        onClick={() => send({ cmd: "new_tab" })}
+      >
+        <Show when={pinning()} fallback={<PlusIcon />}>
+          <PinIcon />
+        </Show>
+        <span class="title">{pinning() ? "Drop here to pin" : "New tab"}</span>
+      </button>
+      <Show when={!pinning()}>
+        <button
+          class="icon small new-private"
+          title="New private tab (Ctrl+Shift+N)"
+          aria-label="New private tab"
+          onClick={() => send({ cmd: "new_private_tab" })}
+        >
+          <IncognitoIcon />
+        </button>
       </Show>
-      <span class="title">{pinning() ? "Drop here to pin" : "New tab"}</span>
-    </button>
+    </div>
   );
 }
 
@@ -443,6 +474,7 @@ function Tab(props: { tab: UiTab }) {
   const host = () => shownAddress(props.tab.url, false);
   const label = () => props.tab.title || host() || "New tab";
   const group = () => groupById(props.tab.group);
+  const isPrivate = () => props.tab.session.kind === "private";
   const pointer = tabPointer(props.tab.id);
   const stop = (e: Event) => e.stopPropagation();
   return (
@@ -459,6 +491,7 @@ function Tab(props: { tab: UiTab }) {
         waiting: props.tab.waiting && !active(),
         closing: closing().has(props.tab.id),
         split: ui.split === props.tab.id,
+        private: isPrivate(),
         "shift-up": shiftOf(props.tab) === "up",
         "shift-down": shiftOf(props.tab) === "down",
       }}
@@ -466,7 +499,7 @@ function Tab(props: { tab: UiTab }) {
       data-color={group()?.color}
       role="tab"
       aria-selected={active()}
-      title={`${props.tab.title ? `${props.tab.title}\n${host()}` : host()}\nShift+click to select, right-click for more`}
+      title={`${props.tab.title ? `${props.tab.title}\n${host()}` : host()}${isPrivate() ? "\nPrivate: nothing is kept once its session's last tab closes" : ""}${containerOf(props.tab) ? `\nIn container ${containerOf(props.tab)?.name}` : ""}\nShift+click to select, right-click for more`}
       onPointerDown={pointer.onPointerDown}
       onClick={pointer.onClick}
       onMouseDown={pointer.onMouseDown}
@@ -494,9 +527,10 @@ function Tab(props: { tab: UiTab }) {
         </button>
       </Show>
       <button
-        class="icon small"
-        title="Close tab (Ctrl+W)"
-        aria-label="Close tab"
+        class="icon small close"
+        classList={{ "private-close": isPrivate() }}
+        title={isPrivate() ? "Close private tab (Ctrl+W)" : "Close tab (Ctrl+W)"}
+        aria-label={isPrivate() ? "Close private tab" : "Close tab"}
         draggable="false"
         onPointerDown={stop}
         onClick={(e) => {
@@ -504,8 +538,21 @@ function Tab(props: { tab: UiTab }) {
           closeTab(props.tab.id);
         }}
       >
-        <CloseIcon size={12} />
+        {/* A private tab shows its glyph here; on hover it cross-fades into the cross. */}
+        <Show when={isPrivate()} fallback={<CloseIcon size={12} />}>
+          <span class="glyph incognito">
+            <IncognitoIcon size={14} />
+          </span>
+          <span class="glyph cross">
+            <CloseIcon size={12} />
+          </span>
+        </Show>
       </button>
+      <Show when={isPrivate()}>
+        <span class="private-badge" aria-hidden="true">
+          <IncognitoIcon size={10} />
+        </span>
+      </Show>
     </div>
   );
 }
@@ -533,6 +580,7 @@ function GroupHeader(props: { group: Group }) {
       class="row group-header"
       classList={{
         collapsed: props.group.collapsed,
+        private: props.group.private !== null,
         "shift-up": shiftOf(props.group) === "up",
         "shift-down": shiftOf(props.group) === "down",
       }}
@@ -540,7 +588,7 @@ function GroupHeader(props: { group: Group }) {
       data-group={props.group.id}
       role="button"
       aria-expanded={!props.group.collapsed}
-      title={`${props.group.name}: ${count()} tab${count() === 1 ? "" : "s"}\nClick to ${props.group.collapsed ? "expand" : "collapse"}, double-click to rename`}
+      title={`${props.group.name}: ${count()} tab${count() === 1 ? "" : "s"}${props.group.private !== null ? ", one private session" : ""}\nClick to ${props.group.collapsed ? "expand" : "collapse"}, double-click to rename`}
       onClick={toggle}
       onDblClick={(e) => {
         e.stopPropagation();
@@ -554,7 +602,11 @@ function GroupHeader(props: { group: Group }) {
       <span class="chevron">
         <ChevronDownIcon />
       </span>
-      <span class="group-dot" />
+      <Show when={props.group.private !== null} fallback={<span class="group-dot" />}>
+        <span class="group-glyph" aria-label="Private group">
+          <IncognitoIcon />
+        </span>
+      </Show>
       <span ref={name} class="title">
         {props.group.name}
       </span>

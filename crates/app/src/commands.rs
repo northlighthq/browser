@@ -1,6 +1,7 @@
 //! Browser commands, as sent by the UI page or produced by keyboard shortcuts.
 
 use crate::omnibox::SearchEngine;
+use crate::session::ContainerId;
 use crate::spaces::{Color, GroupId, Icon, WorkspaceId};
 use crate::tabs::TabId;
 use serde::Deserialize;
@@ -12,6 +13,40 @@ pub enum Command {
     /// Persistent query: the UI receives every state change through it.
     Subscribe,
     NewTab,
+    /// Opens a new tab in a private session of its own (see `session::Session`).
+    NewPrivateTab,
+    /// Opens a new private tab in a new group; tabs added to the group share its session.
+    NewPrivateGroup,
+    /// Opens a new tab at the end of a group, in the group's session when it is private.
+    NewTabInGroup {
+        group: GroupId,
+    },
+    /// Opens a new tab in a container. A protected container is refused (see
+    /// `session::Containers::unlock`) and the UI shows why.
+    NewContainerTab {
+        container: ContainerId,
+    },
+    /// Adds a container with a default name and colour.
+    NewContainer,
+    RenameContainer {
+        id: ContainerId,
+        name: String,
+    },
+    SetContainerColor {
+        id: ContainerId,
+        color: Color,
+    },
+    /// Forgets a container and closes its tabs; its data is removed at the next start.
+    DeleteContainer {
+        id: ContainerId,
+    },
+    /// Makes new tabs of a workspace open in `container` (`None`: the default session).
+    SetWorkspaceContainer {
+        id: WorkspaceId,
+        container: Option<ContainerId>,
+    },
+    /// Hides the message the UI shows (see `UiState::notice`).
+    DismissNotice,
     /// Opens `url` (already a URL, not address-bar input) in a new tab.
     OpenTab {
         url: String,
@@ -201,6 +236,7 @@ const VK_1: i32 = 0x31;
 const VK_9: i32 = 0x39;
 const VK_F: i32 = 0x46;
 const VK_L: i32 = 0x4C;
+const VK_N: i32 = 0x4E;
 const VK_NUMPAD0: i32 = 0x60;
 const VK_ADD: i32 = 0x6B;
 const VK_SUBTRACT: i32 = 0x6D;
@@ -226,6 +262,7 @@ pub fn shortcut(key_code: i32, modifiers: u32) -> Option<Command> {
         (CONTROL, VK_L) => Some(Command::FocusAddressBar),
         (CONTROL, VK_F) => Some(Command::FocusFind),
         (m, VK_T) if m == CONTROL | SHIFT => Some(Command::ReopenClosedTab),
+        (m, VK_N) if m == CONTROL | SHIFT => Some(Command::NewPrivateTab),
         // Ctrl+Shift+= is how Ctrl++ arrives on layouts where + needs Shift.
         (CONTROL, VK_OEM_PLUS | VK_ADD) => Some(Command::ZoomIn),
         (m, VK_OEM_PLUS) if m == CONTROL | SHIFT => Some(Command::ZoomIn),
@@ -293,6 +330,16 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_is_added_to_a_group_by_its_id() {
+        assert_eq!(
+            parse(r#"{"cmd":"new_tab_in_group","group":4}"#),
+            Ok(Command::NewTabInGroup { group: 4 })
+        );
+        assert!(parse(r#"{"cmd":"new_tab_in_group"}"#).is_err());
+        assert!(parse(r#"{"cmd":"new_tab_in_group","group":-1}"#).is_err());
+    }
+
+    #[test]
     fn maps_shortcuts() {
         assert_eq!(shortcut(VK_T, CONTROL), Some(Command::NewTab));
         assert_eq!(
@@ -305,6 +352,11 @@ mod tests {
         );
         assert_eq!(shortcut(VK_F5, 0), Some(Command::Reload));
         assert_eq!(shortcut(VK_LEFT, ALT), Some(Command::Back));
+        assert_eq!(
+            shortcut(VK_N, CONTROL | SHIFT),
+            Some(Command::NewPrivateTab)
+        );
+        assert_eq!(shortcut(VK_N, CONTROL), None);
     }
 
     #[test]
