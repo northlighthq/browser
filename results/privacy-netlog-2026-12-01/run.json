@@ -1,0 +1,2491 @@
+{
+ "date": "2026-12-01",
+ "commit": "8908920",
+ "runs": {
+  "baseline": {
+   "tool": "tools/privacy/netaudit.mjs",
+   "chromiumVersion": "158.0.8127.89",
+   "captureMode": "Default",
+   "settings": {
+    "idleBefore": 120,
+    "page": "https://example.org/",
+    "idleAfter": 300,
+    "strace": false,
+    "switches": [],
+    "prefs": null
+   },
+   "exit": {
+    "code": 0,
+    "signal": null
+   },
+   "requests": [
+    {
+     "t": 3,
+     "phase": "idle-start",
+     "annotation": "network_time_component",
+     "source": "components/network_time/network_time_tracker.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "clients2.google.com",
+       "path": "/time/1/current"
+      }
+     ]
+    },
+    {
+     "t": 3,
+     "phase": "idle-start",
+     "annotation": "spellcheck_hunspell_dictionary",
+     "source": "chrome/browser/spellchecker/spellcheck_hunspell_dictionary.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "redirector.gvt1.com",
+       "path": "/edgedl/chrome/dict/en-us-10-2.bdic"
+      },
+      {
+       "scheme": "https",
+       "host": "rr*---sn-*.gvt1.com",
+       "path": "/edgedl/chrome/dict/en-us-10-2.bdic"
+      }
+     ]
+    },
+    {
+     "t": 3,
+     "phase": "idle-start",
+     "annotation": "aim_eligibility_fetch",
+     "source": "components/omnibox/browser/aim_eligibility_service.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/async/folae"
+      }
+     ]
+    },
+    {
+     "t": 3.1,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 3.1,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 3.1,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 3.4,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/diffgen-puffin/ceofaddefefcbblgcgnibnonglccbfja/8fb065ab808a77986239e3fd1fe01b7d86ffc5bc225b37b494a8a386f97f99de"
+      }
+     ]
+    },
+    {
+     "t": 3.4,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 3.4,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 3.5,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 3.5,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 3.5,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 3.6,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 5.3,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 63,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 63.1,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/adcqu4wgs4nw46c4q5rkr56fhjyq_2026.11.18.1620/kpfeefaldebcckpkaeelpiecbjfpbmle_2026.11.18.1620_all_jhq377kbfpuowac3n2imwqxsmi.crx3"
+      }
+     ]
+    },
+    {
+     "t": 63.1,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 63.2,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/acqexsh26ysyu3zxeotqtsp63idq_4.10.3112.0/oimompecagnajdejgnnjijobebaeigek_4.10.3112.0_linux64_ad7kyx4q7wx7xknykmkbonbbmnwq.crx3"
+      }
+     ]
+    },
+    {
+     "t": 63.4,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 63.8,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/diffgen-puffin/gcmjkmgdlgnkkcocmoeiminaijmmjnii/a6e9575c5e7f088beab6d591b3d12d74dd41188d08404c11e63229baa5ccccbf"
+      }
+     ]
+    },
+    {
+     "t": 63.8,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 64.1,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/diffgen-puffin/obedbbhbpmojnkanicioggnmelmoomoc/e40bb820d29fb9a9bf8935fa5fbe77b363cf9c553cd0c1993bf0a9bec48686e4"
+      }
+     ]
+    },
+    {
+     "t": 64.7,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 65.7,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/acpeapixpwuzscfa5h5j5m7c4xaa_2025.6.16.0/niikhdgajlphfehepabhhblakbdgeefj_2025.06.16.00_all_acgsomx5qtwgffxcrxwhoksfom7q.crx3"
+      }
+     ]
+    },
+    {
+     "t": 65.7,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 67.2,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/adhr77yzjz2qlqkv6thtqq2efneq_2026.10.12.1/kiabhabjdbkjdpjbpigfodbdjmbglcoo_2026.10.12.01_all_lsi7smbwpj4ae6vfevv2lbxwhe.crx3"
+      }
+     ]
+    },
+    {
+     "t": 67.2,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 68.6,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/diffgen-puffin/khaoiebndkojlmppeemjhbpbandiljpe/acbfc9c9cf8793ed2fc41209a4368e7717932e7f1a919e2ac8a73fdd03ec2d46"
+      }
+     ]
+    },
+    {
+     "t": 68.6,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 70.1,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/jpqovvkivnrofao5pabm3flg34_787/lmelglejhemejginpboagddgdfbepgmp_787_all_ZZ_acf6wgja3ndqbmwrdibkwcbfrvpq.crx3"
+      }
+     ]
+    },
+    {
+     "t": 70.2,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 71.7,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/c7omh3xv3lo4loh7bajhoclvje_10949/hfnkpimlhhgieaddgfemjhofmfblmnib_10949_all_kis5j67cqjxkq7vxvztxnr4niu.crx3"
+      }
+     ]
+    },
+    {
+     "t": 78.9,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 87.7,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/iewbjrsuelsddstse5nq2unkyu_1849/efniojlnjndmcbiieegkicadnoecjjef_1849_all_dr7afyqdbbkwkv6dtbzmutqsdu.crx3"
+      }
+     ]
+    },
+    {
+     "t": 92.7,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 106.5,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/diffgen-puffin/jflookgnkcckhobaglndicnbbgbonegd/0cf1155b4d9e26e773c8df0faebeb0ee9de1b0a54a9715191b7f2b78c48c1acd"
+      }
+     ]
+    },
+    {
+     "t": 106.6,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 120.4,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/j2hxfei2occ5siitujtlwgp6xi_3/ojhpjlocmbogdgmfpkhlaaeamibhnphh_3_all_gplutbkdljxxbjolk3siq7kive.crx3"
+      }
+     ]
+    },
+    {
+     "t": 126,
+     "phase": "page",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 126,
+     "phase": "page",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/diffgen-puffin/bjbcblmdcnggnibecjikpoljcgkbgphl/5c24d8a022d86a097526b5dd8cfcfefa68aa1e2a38c356136215d78742340cd2"
+      }
+     ]
+    },
+    {
+     "t": 126.1,
+     "phase": "page",
+     "annotation": "navigation_url_loader",
+     "source": "content/browser/loader/navigation_url_loader_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "example.org",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 126.1,
+     "phase": "page",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "example.org",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 126.1,
+     "phase": "page",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "example.org",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 126.2,
+     "phase": "page",
+     "annotation": "blink_resource_loader",
+     "source": "third_party/blink/renderer/platform/loader/fetch/fetch_utils.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "example.org",
+       "path": "/s.js"
+      }
+     ]
+    },
+    {
+     "t": 126.2,
+     "phase": "page",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 126.4,
+     "phase": "page",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 126.9,
+     "phase": "page",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/l5vix5qkshcvl7bpliorcru2xm_8.5419.4434/pficcddpglkpaaihklmahepgjmefdnom_8.5419.4434_all_hi3zzp46veqwuwjivvcwsbhcne.crx3"
+      }
+     ]
+    },
+    {
+     "t": 126.9,
+     "phase": "page",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 127.4,
+     "phase": "page",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/diffgen-puffin/ninodabcejpeglfjbkhdplaoglpcbffj/d48966c8ee65ceba51749b9e0942a1b4beb68f7ef3b1626c9c1a7d39c5a1f5b5"
+      }
+     ]
+    },
+    {
+     "t": 127.4,
+     "phase": "page",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 131.5,
+     "phase": "page",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/acrx7ouhu6es4mtakecyfqbyef2q_1.1.0.3/laoigpblnllgcgjnjnllmfolckpjlhki_1.1.0.3_all_adwgvw4jdcarox4vlsm7t4gq257a.crx3"
+      }
+     ]
+    },
+    {
+     "t": 131.5,
+     "phase": "page",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 135.5,
+     "phase": "page",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/V3P1l2hLvLw_7/7_all_sslErrorAssistant.crx3"
+      }
+     ]
+    },
+    {
+     "t": 143.2,
+     "phase": "page",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 154.9,
+     "phase": "page",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/ac55zopqc7vere3bm2pinwvz3d6q_4/hajigopbbjhghbfimgkfmpenfkclmohk_4_all_gjbna5ieot3u4sywv4o74naely.crx3"
+      }
+     ]
+    },
+    {
+     "t": 154.9,
+     "phase": "page",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 166.9,
+     "phase": "idle-after",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/diffgen-puffin/ggkkehgbnfjpeggfpleeakpidbkibbmn/4cd85ff2fe3a0f5aa1044ba1b5f08218aa476fddbf1aceca29ccc36ac68fc7ba"
+      }
+     ]
+    },
+    {
+     "t": 166.9,
+     "phase": "idle-after",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 180.8,
+     "phase": "idle-after",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/acaldksiunzh56452py2db5mnbpa_120.0.6050.0/jamhcnnkihinmdlkakkaopbjbbcngflc_120.0.6050.0_all_dgzfpknn7v3zslsbhrwu6bt44e.crx3"
+      }
+     ]
+    },
+    {
+     "t": 180.9,
+     "phase": "idle-after",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 298,
+     "phase": "idle-after",
+     "annotation": "safe_browsing_v4_update",
+     "source": "components/safe_browsing/core/browser/db/v4_update_protocol_manager.cc",
+     "method": "GET",
+     "status": 400,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "safebrowsing.googleapis.com",
+       "path": "/v4/threatListUpdates:fetch"
+      }
+     ]
+    },
+    {
+     "t": 426.2,
+     "phase": "idle-after",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    }
+   ],
+   "resolvedHosts": [
+    {
+     "host": "redirector.gvt1.com",
+     "first": 3,
+     "count": 2
+    },
+    {
+     "host": "clients2.google.com",
+     "first": 3,
+     "count": 1
+    },
+    {
+     "host": "update.googleapis.com",
+     "first": 3.1,
+     "count": 5
+    },
+    {
+     "host": "www.google.com",
+     "first": 3.1,
+     "count": 22
+    },
+    {
+     "host": "rr*---sn-*.gvt1.com",
+     "first": 3.4,
+     "count": 2
+    },
+    {
+     "host": "edgedl.me.gvt1.com",
+     "first": 3.5,
+     "count": 1
+    },
+    {
+     "host": "example.org",
+     "first": 126.1,
+     "count": 6
+    },
+    {
+     "host": "safebrowsing.googleapis.com",
+     "first": 298,
+     "count": 2
+    }
+   ],
+   "sockets": {
+    "samples": 2426,
+    "remote": {
+     "browser tcp": 1779,
+     "browser udp": 647
+    }
+   },
+   "os": null
+  },
+  "defaults": {
+   "tool": "tools/privacy/netaudit.mjs",
+   "chromiumVersion": "158.0.8127.89",
+   "captureMode": "Default",
+   "settings": {
+    "idleBefore": 120,
+    "page": "https://example.org/",
+    "idleAfter": 300,
+    "strace": false,
+    "switches": [
+     "--disable-background-networking",
+     "--disable-domain-reliability",
+     "--disable-component-update",
+     "--disable-features=NetworkTimeServiceQuerying,AimEnabled,OptimizationHints,OptimizationGuideModelExecution,PredictionModelComponentDelivery,MediaRouter,AutofillServerCommunication,BrowsingTopics,ConversionMeasurement,FencedFrames,Fledge,AdInterestGroupAPI,PrivacySandboxAdsAPIsOverride",
+     "--enable-features=GlobalPrivacyControlApi,UniversalOptOutSettings"
+    ],
+    "prefs": {
+     "safebrowsing": {
+      "enabled": false
+     },
+     "net": {
+      "network_prediction_options": 2
+     },
+     "enable_a_ping": false,
+     "translate": {
+      "enabled": false
+     },
+     "spellcheck": {
+      "use_spelling_service": false
+     },
+     "history": {
+      "saving_disabled": true
+     },
+     "privacy_sandbox": {
+      "m1": {
+       "topics_enabled": false,
+       "fledge_enabled": false,
+       "ad_measurement_enabled": false
+      },
+      "first_party_sets_enabled": false
+     },
+     "universal_optout": {
+      "enabled": true
+     },
+     "enable_do_not_track": false,
+     "profile": {
+      "cookie_controls_mode": 1
+     },
+     "webrtc": {
+      "ip_handling_policy": "default_public_interface_only"
+     },
+     "browser": {
+      "enable_spellchecking": false
+     }
+    }
+   },
+   "exit": {
+    "code": 0,
+    "signal": null
+   },
+   "requests": [
+    {
+     "t": 126,
+     "phase": "page",
+     "annotation": "navigation_url_loader",
+     "source": "content/browser/loader/navigation_url_loader_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "example.org",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 126.1,
+     "phase": "page",
+     "annotation": "blink_resource_loader",
+     "source": "third_party/blink/renderer/platform/loader/fetch/fetch_utils.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "example.org",
+       "path": "/s.js"
+      }
+     ]
+    }
+   ],
+   "resolvedHosts": [
+    {
+     "host": "example.org",
+     "first": 126,
+     "count": 3
+    }
+   ],
+   "sockets": {
+    "samples": 484,
+    "remote": {
+     "browser udp": 10,
+     "browser tcp": 474
+    }
+   },
+   "os": null
+  },
+  "strace": {
+   "tool": "tools/privacy/netaudit.mjs",
+   "chromiumVersion": "158.0.8127.89",
+   "captureMode": "Default",
+   "settings": {
+    "idleBefore": 120,
+    "page": "https://example.org/",
+    "idleAfter": 60,
+    "strace": true,
+    "switches": [],
+    "prefs": null
+   },
+   "exit": {
+    "code": 0,
+    "signal": null
+   },
+   "requests": [
+    {
+     "t": 3.5,
+     "phase": "idle-start",
+     "annotation": "network_time_component",
+     "source": "components/network_time/network_time_tracker.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "clients2.google.com",
+       "path": "/time/1/current"
+      }
+     ]
+    },
+    {
+     "t": 3.5,
+     "phase": "idle-start",
+     "annotation": "spellcheck_hunspell_dictionary",
+     "source": "chrome/browser/spellchecker/spellcheck_hunspell_dictionary.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "redirector.gvt1.com",
+       "path": "/edgedl/chrome/dict/en-us-10-2.bdic"
+      },
+      {
+       "scheme": "https",
+       "host": "rr*---sn-*.gvt1.com",
+       "path": "/edgedl/chrome/dict/en-us-10-2.bdic"
+      }
+     ]
+    },
+    {
+     "t": 3.6,
+     "phase": "idle-start",
+     "annotation": "aim_eligibility_fetch",
+     "source": "components/omnibox/browser/aim_eligibility_service.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/async/folae"
+      }
+     ]
+    },
+    {
+     "t": 3.7,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 3.7,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 3.7,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 3.9,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/diffgen-puffin/ceofaddefefcbblgcgnibnonglccbfja/8fb065ab808a77986239e3fd1fe01b7d86ffc5bc225b37b494a8a386f97f99de"
+      }
+     ]
+    },
+    {
+     "t": 3.9,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 3.9,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 3.9,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 4,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 4,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 4,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 7.1,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 63.5,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 63.5,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/adcqu4wgs4nw46c4q5rkr56fhjyq_2026.11.18.1620/kpfeefaldebcckpkaeelpiecbjfpbmle_2026.11.18.1620_all_jhq377kbfpuowac3n2imwqxsmi.crx3"
+      }
+     ]
+    },
+    {
+     "t": 63.6,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 63.6,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/acpeapixpwuzscfa5h5j5m7c4xaa_2025.6.16.0/niikhdgajlphfehepabhhblakbdgeefj_2025.06.16.00_all_acgsomx5qtwgffxcrxwhoksfom7q.crx3"
+      }
+     ]
+    },
+    {
+     "t": 63.6,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 63.7,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/diffgen-puffin/obedbbhbpmojnkanicioggnmelmoomoc/e40bb820d29fb9a9bf8935fa5fbe77b363cf9c553cd0c1993bf0a9bec48686e4"
+      }
+     ]
+    },
+    {
+     "t": 64.2,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 64.8,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/diffgen-puffin/gcmjkmgdlgnkkcocmoeiminaijmmjnii/a6e9575c5e7f088beab6d591b3d12d74dd41188d08404c11e63229baa5ccccbf"
+      }
+     ]
+    },
+    {
+     "t": 64.9,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 65.5,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/jpqovvkivnrofao5pabm3flg34_787/lmelglejhemejginpboagddgdfbepgmp_787_all_ZZ_acf6wgja3ndqbmwrdibkwcbfrvpq.crx3"
+      }
+     ]
+    },
+    {
+     "t": 65.5,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 66.2,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/V3P1l2hLvLw_7/7_all_sslErrorAssistant.crx3"
+      }
+     ]
+    },
+    {
+     "t": 66.3,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 67.2,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/acqexsh26ysyu3zxeotqtsp63idq_4.10.3112.0/oimompecagnajdejgnnjijobebaeigek_4.10.3112.0_linux64_ad7kyx4q7wx7xknykmkbonbbmnwq.crx3"
+      }
+     ]
+    },
+    {
+     "t": 67.6,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 68.9,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/diffgen-puffin/ninodabcejpeglfjbkhdplaoglpcbffj/d48966c8ee65ceba51749b9e0942a1b4beb68f7ef3b1626c9c1a7d39c5a1f5b5"
+      }
+     ]
+    },
+    {
+     "t": 69,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 78.8,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/diffgen-puffin/khaoiebndkojlmppeemjhbpbandiljpe/acbfc9c9cf8793ed2fc41209a4368e7717932e7f1a919e2ac8a73fdd03ec2d46"
+      }
+     ]
+    },
+    {
+     "t": 78.9,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 91.8,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/c7omh3xv3lo4loh7bajhoclvje_10949/hfnkpimlhhgieaddgfemjhofmfblmnib_10949_all_kis5j67cqjxkq7vxvztxnr4niu.crx3"
+      }
+     ]
+    },
+    {
+     "t": 92.8,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 106.7,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/adhr77yzjz2qlqkv6thtqq2efneq_2026.10.12.1/kiabhabjdbkjdpjbpigfodbdjmbglcoo_2026.10.12.01_all_lsi7smbwpj4ae6vfevv2lbxwhe.crx3"
+      }
+     ]
+    },
+    {
+     "t": 106.7,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 125.5,
+     "phase": "idle-start",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/acrx7ouhu6es4mtakecyfqbyef2q_1.1.0.3/laoigpblnllgcgjnjnllmfolckpjlhki_1.1.0.3_all_adwgvw4jdcarox4vlsm7t4gq257a.crx3"
+      }
+     ]
+    },
+    {
+     "t": 125.6,
+     "phase": "page",
+     "annotation": "navigation_url_loader",
+     "source": "content/browser/loader/navigation_url_loader_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "example.org",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 125.6,
+     "phase": "page",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "example.org",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 125.6,
+     "phase": "page",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "example.org",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 126.2,
+     "phase": "page",
+     "annotation": "blink_resource_loader",
+     "source": "third_party/blink/renderer/platform/loader/fetch/fetch_utils.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "example.org",
+       "path": "/s.js"
+      }
+     ]
+    },
+    {
+     "t": 126.2,
+     "phase": "page",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 126.2,
+     "phase": "page",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 145.7,
+     "phase": "page",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/iewbjrsuelsddstse5nq2unkyu_1849/efniojlnjndmcbiieegkicadnoecjjef_1849_all_dr7afyqdbbkwkv6dtbzmutqsdu.crx3"
+      }
+     ]
+    },
+    {
+     "t": 145.8,
+     "phase": "page",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 165.5,
+     "phase": "idle-after",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/diffgen-puffin/jflookgnkcckhobaglndicnbbgbonegd/0cf1155b4d9e26e773c8df0faebeb0ee9de1b0a54a9715191b7f2b78c48c1acd"
+      }
+     ]
+    },
+    {
+     "t": 165.6,
+     "phase": "idle-after",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 185.3,
+     "phase": "idle-after",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "http",
+       "host": "edgedl.me.gvt1.com",
+       "path": "/edgedl/release2/chrome_component/acaldksiunzh56452py2db5mnbpa_120.0.6050.0/jamhcnnkihinmdlkakkaopbjbbcngflc_120.0.6050.0_all_dgzfpknn7v3zslsbhrwu6bt44e.crx3"
+      }
+     ]
+    },
+    {
+     "t": 185.4,
+     "phase": "idle-after",
+     "annotation": "update_client",
+     "source": "components/update_client/net/network_impl.cc",
+     "method": "POST",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "update.googleapis.com",
+       "path": "/service/update2/json"
+      }
+     ]
+    },
+    {
+     "t": 186,
+     "phase": "idle-after",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    }
+   ],
+   "resolvedHosts": [
+    {
+     "host": "redirector.gvt1.com",
+     "first": 3.5,
+     "count": 2
+    },
+    {
+     "host": "clients2.google.com",
+     "first": 3.6,
+     "count": 1
+    },
+    {
+     "host": "update.googleapis.com",
+     "first": 3.7,
+     "count": 6
+    },
+    {
+     "host": "www.google.com",
+     "first": 3.7,
+     "count": 22
+    },
+    {
+     "host": "rr*---sn-*.gvt1.com",
+     "first": 3.9,
+     "count": 2
+    },
+    {
+     "host": "edgedl.me.gvt1.com",
+     "first": 4,
+     "count": 1
+    },
+    {
+     "host": "example.org",
+     "first": 125.6,
+     "count": 6
+    }
+   ],
+   "sockets": {
+    "samples": 1507,
+    "remote": {
+     "browser udp": 542,
+     "browser tcp": 737
+    }
+   },
+   "os": {
+    "resolvedNames": [
+     {
+      "name": "easylist.to",
+      "count": 2,
+      "inNetLog": false
+     },
+     {
+      "name": "clients2.google.com",
+      "count": 1,
+      "inNetLog": true
+     },
+     {
+      "name": "redirector.gvt1.com",
+      "count": 1,
+      "inNetLog": true
+     },
+     {
+      "name": "update.googleapis.com",
+      "count": 2,
+      "inNetLog": true
+     },
+     {
+      "name": "www.google.com",
+      "count": 2,
+      "inNetLog": true
+     },
+     {
+      "name": "rr*---sn-*.gvt1.com",
+      "count": 1,
+      "inNetLog": true
+     },
+     {
+      "name": "edgedl.me.gvt1.com",
+      "count": 2,
+      "inNetLog": true
+     },
+     {
+      "name": "example.org",
+      "count": 1,
+      "inNetLog": true
+     }
+    ],
+    "inetConnectsByPort": {
+     "0": 58,
+     "80": 4,
+     "443": 27
+    }
+   }
+  },
+  "attributionA": {
+   "tool": "tools/privacy/netaudit.mjs",
+   "chromiumVersion": "158.0.8127.89",
+   "captureMode": "Default",
+   "settings": {
+    "idleBefore": 100,
+    "page": "https://example.org/",
+    "idleAfter": 150,
+    "strace": false,
+    "switches": [
+     "--disable-component-update",
+     "--disable-features=AimEnabled,NetworkTimeServiceQuerying"
+    ],
+    "prefs": {
+     "browser": {
+      "enable_spellchecking": false
+     },
+     "safebrowsing": {
+      "enabled": false
+     }
+    }
+   },
+   "exit": {
+    "code": 0,
+    "signal": null
+   },
+   "requests": [
+    {
+     "t": 0.5,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 0.5,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 0.7,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 0.8,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 0.8,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 0.9,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 0.9,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 0.9,
+     "phase": "idle-start",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 100.2,
+     "phase": "page",
+     "annotation": "navigation_url_loader",
+     "source": "content/browser/loader/navigation_url_loader_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "example.org",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 100.2,
+     "phase": "page",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "example.org",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 100.2,
+     "phase": "page",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "example.org",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 100.3,
+     "phase": "page",
+     "annotation": "blink_resource_loader",
+     "source": "third_party/blink/renderer/platform/loader/fetch/fetch_utils.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "example.org",
+       "path": "/s.js"
+      }
+     ]
+    },
+    {
+     "t": 100.3,
+     "phase": "page",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 250.3,
+     "phase": "idle-after",
+     "annotation": "preconnect",
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "www.google.com",
+       "path": "/"
+      }
+     ]
+    }
+   ],
+   "resolvedHosts": [
+    {
+     "host": "www.google.com",
+     "first": 0.5,
+     "count": 20
+    },
+    {
+     "host": "example.org",
+     "first": 100.2,
+     "count": 6
+    }
+   ],
+   "sockets": {
+    "samples": 785,
+    "remote": {
+     "browser tcp": 757,
+     "browser udp": 28
+    }
+   },
+   "os": null
+  },
+  "attributionB": {
+   "tool": "tools/privacy/netaudit.mjs",
+   "chromiumVersion": "158.0.8127.89",
+   "captureMode": "Default",
+   "settings": {
+    "idleBefore": 100,
+    "page": "https://example.org/",
+    "idleAfter": 150,
+    "strace": false,
+    "switches": [
+     "--disable-component-update",
+     "--disable-features=AimEnabled,NetworkTimeServiceQuerying"
+    ],
+    "prefs": {
+     "browser": {
+      "enable_spellchecking": false
+     },
+     "safebrowsing": {
+      "enabled": false
+     },
+     "net": {
+      "network_prediction_options": 2
+     }
+    }
+   },
+   "exit": {
+    "code": 0,
+    "signal": null
+   },
+   "requests": [
+    {
+     "t": 100.2,
+     "phase": "page",
+     "annotation": "navigation_url_loader",
+     "source": "content/browser/loader/navigation_url_loader_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "example.org",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 100.3,
+     "phase": "page",
+     "annotation": "blink_resource_loader",
+     "source": "third_party/blink/renderer/platform/loader/fetch/fetch_utils.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "example.org",
+       "path": "/s.js"
+      }
+     ]
+    }
+   ],
+   "resolvedHosts": [
+    {
+     "host": "example.org",
+     "first": 100.2,
+     "count": 3
+    }
+   ],
+   "sockets": {
+    "samples": 306,
+    "remote": {
+     "browser udp": 28,
+     "browser tcp": 278
+    }
+   },
+   "os": null
+  }
+ },
+ "probes": {
+  "baseline": [
+   {
+    "host": "127.0.0.1",
+    "path": "/page",
+    "gpc": null,
+    "dnt": null,
+    "referer": null,
+    "cookies": null
+   },
+   {
+    "host": "localhost",
+    "path": "/frame",
+    "gpc": null,
+    "dnt": null,
+    "referer": "http://127.0.0.1/",
+    "cookies": null
+   },
+   {
+    "host": "localhost",
+    "path": "/report-frame",
+    "gpc": null,
+    "dnt": null,
+    "referer": "http://localhost/frame",
+    "cookies": "tpframe,tpjs",
+    "report": {
+     "cookieEnabled": true,
+     "jsCookieKept": true
+    }
+   },
+   {
+    "host": "127.0.0.1",
+    "path": "/worker.js",
+    "gpc": null,
+    "dnt": null,
+    "referer": "http://127.0.0.1/page",
+    "cookies": null
+   },
+   {
+    "host": "localhost",
+    "path": "/sub",
+    "gpc": null,
+    "dnt": null,
+    "referer": "http://127.0.0.1/",
+    "cookies": "tpframe,tpjs"
+   },
+   {
+    "host": "localhost",
+    "path": "/sub2",
+    "gpc": null,
+    "dnt": null,
+    "referer": "http://127.0.0.1/",
+    "cookies": "tpframe,tpjs,tpsub"
+   },
+   {
+    "host": "127.0.0.1",
+    "path": "/report",
+    "gpc": null,
+    "dnt": null,
+    "referer": "http://127.0.0.1/page",
+    "cookies": null,
+    "report": {
+     "dnt": null,
+     "uaData": {
+      "brands": [
+       {
+        "brand": "Not.A/Brand",
+        "version": "24"
+       },
+       {
+        "brand": "Chromium",
+        "version": "158"
+       }
+      ],
+      "platform": "Linux",
+      "mobile": false
+     },
+     "hardwareConcurrency": 16,
+     "deviceMemory": 32,
+     "languages": [
+      "en-US",
+      "en"
+     ],
+     "plugins": 5,
+     "pdfViewerEnabled": true,
+     "webdriver": false,
+     "battery": true,
+     "topics": true,
+     "protectedAudience": false,
+     "sharedStorage": false,
+     "attributionReporting": true,
+     "fencedFrames": true,
+     "privateAggregation": false,
+     "sensors": [
+      "Accelerometer",
+      "Gyroscope"
+     ],
+     "deviceMotion": true,
+     "storageAccess": true,
+     "screen": [
+      1400,
+      900,
+      1,
+      24
+     ],
+     "connection": {
+      "effectiveType": "4g",
+      "rtt": 0,
+      "downlink": 1.65
+     },
+     "webglRenderer": "no webgl",
+     "webrtc": [
+      {
+       "type": "host",
+       "protocol": "udp",
+       "mdns": true,
+       "ip": false
+      },
+      {
+       "type": "host",
+       "protocol": "udp",
+       "mdns": true,
+       "ip": false
+      }
+     ],
+     "workerGpc": "undefined"
+    }
+   },
+   {
+    "host": "localhost",
+    "path": "/landing",
+    "gpc": null,
+    "dnt": null,
+    "referer": "http://127.0.0.1/",
+    "cookies": "tpframe,tpjs,tpsub"
+   }
+  ],
+  "defaults": [
+   {
+    "host": "127.0.0.1",
+    "path": "/page",
+    "gpc": "1",
+    "dnt": null,
+    "referer": null,
+    "cookies": null
+   },
+   {
+    "host": "localhost",
+    "path": "/frame",
+    "gpc": "1",
+    "dnt": null,
+    "referer": "http://127.0.0.1/",
+    "cookies": null
+   },
+   {
+    "host": "localhost",
+    "path": "/report-frame",
+    "gpc": "1",
+    "dnt": null,
+    "referer": "http://localhost/frame",
+    "cookies": null,
+    "report": {
+     "cookieEnabled": true,
+     "jsCookieKept": false,
+     "gpc": true
+    }
+   },
+   {
+    "host": "127.0.0.1",
+    "path": "/worker.js",
+    "gpc": "1",
+    "dnt": null,
+    "referer": "http://127.0.0.1/page",
+    "cookies": null
+   },
+   {
+    "host": "localhost",
+    "path": "/sub",
+    "gpc": "1",
+    "dnt": null,
+    "referer": "http://127.0.0.1/",
+    "cookies": null
+   },
+   {
+    "host": "localhost",
+    "path": "/sub2",
+    "gpc": "1",
+    "dnt": null,
+    "referer": "http://127.0.0.1/",
+    "cookies": null
+   },
+   {
+    "host": "127.0.0.1",
+    "path": "/report",
+    "gpc": "1",
+    "dnt": null,
+    "referer": "http://127.0.0.1/page",
+    "cookies": null,
+    "report": {
+     "gpc": true,
+     "dnt": null,
+     "uaData": {
+      "brands": [
+       {
+        "brand": "Not.A/Brand",
+        "version": "24"
+       },
+       {
+        "brand": "Chromium",
+        "version": "158"
+       }
+      ],
+      "platform": "Linux",
+      "mobile": false
+     },
+     "hardwareConcurrency": 16,
+     "deviceMemory": 32,
+     "languages": [
+      "en-US",
+      "en"
+     ],
+     "plugins": 5,
+     "pdfViewerEnabled": true,
+     "webdriver": false,
+     "battery": true,
+     "topics": false,
+     "protectedAudience": false,
+     "sharedStorage": false,
+     "attributionReporting": false,
+     "fencedFrames": false,
+     "privateAggregation": false,
+     "sensors": [
+      "Accelerometer",
+      "Gyroscope"
+     ],
+     "deviceMotion": true,
+     "storageAccess": true,
+     "screen": [
+      1400,
+      900,
+      1,
+      24
+     ],
+     "connection": {
+      "effectiveType": "4g",
+      "rtt": 100,
+      "downlink": 1.7
+     },
+     "webglRenderer": "no webgl",
+     "webrtc": [],
+     "workerGpc": "true"
+    }
+   },
+   {
+    "host": "localhost",
+    "path": "/landing",
+    "gpc": "1",
+    "dnt": null,
+    "referer": "http://127.0.0.1/",
+    "cookies": null
+   }
+  ]
+ }
+}
