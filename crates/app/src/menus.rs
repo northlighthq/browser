@@ -13,6 +13,7 @@
 //! Item ids are positions in the assembled menu, valid for that menu only; the browser
 //! maps a chosen id back to its action and parameter (see [`Built::actions`]).
 
+use crate::keymap::Keymap;
 use crate::menu_actions::{Chord, MenuAction as Action};
 use crate::session::ContainerId;
 use crate::spaces::{self, Color, GroupId, Icon, WorkspaceId};
@@ -568,6 +569,8 @@ pub struct MenuData {
     pub workspaces: Vec<WorkspaceChoice>,
     /// Containers a new tab or a link can open in.
     pub containers: Vec<ContainerChoice>,
+    /// The user's shortcuts, shown next to the entries they run.
+    pub keymap: Keymap,
     /// Current colour and icon of the group or workspace.
     pub color: Option<Color>,
     pub icon: Option<Icon>,
@@ -1179,7 +1182,7 @@ impl Assembler<'_> {
         // Below `MAX_ITEMS`, which fits in `u32`.
         let id = self.actions.len() as u32;
         self.actions.push((action, param));
-        let chord = action.chord();
+        let chord = action.chord(&self.data.keymap);
         out.push(MenuItem::Action {
             id,
             label,

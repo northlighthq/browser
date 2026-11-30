@@ -5089,6 +5089,7 @@ fn ui_menu_parts(
     let mut facts = Facts::default();
     let mut data = MenuData {
         containers: container_choices(s),
+        keymap: s.keymap.clone(),
         ..MenuData::default()
     };
     let contexts = target.describe(&mut facts, &mut data);
@@ -5742,7 +5743,7 @@ fn open_page_menu(browser: &Browser, frame: Option<&Frame>, params: &ContextMenu
     let media =
         media_type == ContextMenuMediaType::VIDEO || media_type == ContextMenuMediaType::AUDIO;
     let id = browser.identifier();
-    let (engine, containers, throwaway, view, tab) = with_shell(|s| {
+    let (engine, containers, keymap, throwaway, view, tab) = with_shell(|s| {
         let tab = s
             .entries
             .iter()
@@ -5750,6 +5751,7 @@ fn open_page_menu(browser: &Browser, frame: Option<&Frame>, params: &ContextMenu
         (
             default_engine(s).name.to_string(),
             container_choices(s),
+            s.keymap.clone(),
             s.throwaway,
             tab.and_then(|(_, e)| e.view.clone()),
             tab.map(|(_, e)| (e.loading, e.can_go_back, e.can_go_forward)),
@@ -5811,6 +5813,7 @@ fn open_page_menu(browser: &Browser, frame: Option<&Frame>, params: &ContextMenu
             .take(MAX_SPELLING_SUGGESTIONS)
             .collect(),
         containers,
+        keymap,
         ..Default::default()
     };
     let mut contexts = menus::page_contexts(&facts, throwaway);
@@ -5969,7 +5972,11 @@ wrap_context_menu_handler! {
             let (x, y) = (params.xcoord(), params.ycoord());
             let screen = with_shell(|s| s.divider.as_ref().map(|(v, _)| View::from(v).bounds_in_screen()))
                 .map(|origin| Point { x: origin.x + x, y: origin.y + y });
-            let built = menus::build(&[Context::Divider], &Facts::default(), &MenuData::default());
+            let data = MenuData {
+                keymap: with_shell(|s| s.keymap.clone()),
+                ..MenuData::default()
+            };
+            let built = menus::build(&[Context::Divider], &Facts::default(), &data);
             show_menu(MenuSubject::Divider, built, Context::Divider, true, (0, 0), screen);
             1
         }

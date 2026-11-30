@@ -150,6 +150,16 @@ pub struct Chord {
 }
 
 impl Chord {
+    /// The Windows virtual-key code.
+    pub fn key(self) -> i32 {
+        self.key
+    }
+
+    /// Shift, Ctrl and Alt as CEF event flags.
+    pub fn modifiers(self) -> u32 {
+        self.mods
+    }
+
     /// The chord of a key event; flags other than Shift, Ctrl and Alt are ignored.
     pub fn new(key_code: i32, modifiers: u32) -> Self {
         Self {

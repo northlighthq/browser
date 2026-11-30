@@ -10,7 +10,8 @@
 //! (a tab, a link, a text field) and may take a parameter (a workspace, a colour). This
 //! module only names them; what one does is decided where it runs (`shell::perform`).
 
-use crate::commands::Command;
+use crate::actions::Action;
+use crate::keymap::Keymap;
 
 macro_rules! actions {
     ($($(#[$doc:meta])* $variant:ident = $id:literal,)*) => {
@@ -130,7 +131,7 @@ pub struct Chord {
     pub alt: bool,
 }
 
-// CEF event flags (`cef_event_flags_t`), as `commands::shortcut` reads them.
+// CEF event flags (`cef_event_flags_t`), as the keymap reads them.
 const SHIFT: u32 = 1 << 1;
 const CONTROL: u32 = 1 << 2;
 const ALT: u32 = 1 << 3;
@@ -185,32 +186,34 @@ impl Chord {
     }
 }
 
-/// The command the built-in keymap runs for a key event.
-fn default_shortcut(key: i32, flags: u32) -> Option<Command> {
-    use crate::keymap::{Keymap, Target};
-    match Keymap::default().lookup(crate::keymap::Chord::new(key, flags)) {
-        Some(Target::Action(action)) => action.command(),
-        _ => None,
-    }
-}
-
 impl MenuAction {
-    /// The browser command a keyboard shortcut runs for this action, if one can.
-    fn shortcut_command(self) -> Option<Command> {
+    /// The keymap action that does what this entry does, so the entry shows the
+    /// shortcut the user bound to it. Entries that act on what the menu was opened for
+    /// (a tab that is not the active one, a link) have none: a shortcut acts on the
+    /// active tab, and showing it there would promise something else.
+    pub fn bound_action(self) -> Option<Action> {
         Some(match self {
-            MenuAction::TabNew => Command::NewTab,
-            MenuAction::TabReopen => Command::ReopenClosedTab,
-            MenuAction::NavBack => Command::Back,
-            MenuAction::NavForward => Command::Forward,
-            MenuAction::NavReload => Command::Reload,
+            MenuAction::TabNew => Action::NewTab,
+            MenuAction::TabNewPrivate => Action::NewPrivateTab,
+            MenuAction::TabReopen => Action::ReopenClosedTab,
+            MenuAction::NavBack => Action::Back,
+            MenuAction::NavForward => Action::Forward,
+            MenuAction::NavReload => Action::Reload,
+            MenuAction::NavStop => Action::Stop,
+            MenuAction::WorkspaceNew => Action::NewWorkspace,
+            MenuAction::SplitClose => Action::CloseSplit,
+            MenuAction::SidebarToggleCompact => Action::ToggleCompact,
+            MenuAction::SettingsOpen => Action::OpenSettings,
             _ => return None,
         })
     }
 
-    /// The chord shown next to the action in menus, looked up in the browser's
-    /// shortcuts, so menus never advertise a chord that does something else. Editing
-    /// chords are Chromium's own, handled by pages and text fields, not by the browser.
-    pub fn chord(self) -> Option<Chord> {
+    /// The chord shown next to the action in menus: one the user's keymap binds to the
+    /// same action, so menus follow the user's shortcuts and never advertise a chord
+    /// that does something else. Editing chords are Chromium's own, handled by pages
+    /// and text fields, not by the keymap. Of several chords, Ctrl comes first and the
+    /// main keyboard before the numeric keypad.
+    pub fn chord(self, keymap: &Keymap) -> Option<Chord> {
         let fixed = match self {
             MenuAction::EditUndo => Some(Chord::ctrl(b'Z')),
             MenuAction::EditRedo => Some(Chord {
@@ -228,21 +231,25 @@ impl MenuAction {
             _ => None,
         };
         fixed.or_else(|| {
-            let command = self.shortcut_command()?;
-            let keys = (0x08..=0xFE).filter(|k| !NUMPAD.contains(k)).chain(NUMPAD);
-            let keys: Vec<i32> = keys.collect();
-            MODIFIER_ORDER.iter().find_map(|&mods| {
-                keys.iter().find_map(|&key| {
-                    let chord = Chord {
-                        key,
+            let bound = keymap.chords(self.bound_action()?);
+            bound
+                .iter()
+                .map(|c| {
+                    let mods = c.modifiers();
+                    Chord {
+                        key: c.key(),
                         shift: mods & SHIFT != 0,
                         ctrl: mods & CONTROL != 0,
                         alt: mods & ALT != 0,
-                    };
-                    (default_shortcut(key, chord.flags()).as_ref() == Some(&command))
-                        .then_some(chord)
+                    }
                 })
-            })
+                .min_by_key(|c| {
+                    let order = MODIFIER_ORDER.iter().position(|&m| m == c.flags());
+                    (
+                        order.unwrap_or(MODIFIER_ORDER.len()),
+                        NUMPAD.contains(&c.key),
+                    )
+                })
         })
     }
 }
@@ -268,14 +275,20 @@ mod tests {
     }
 
     #[test]
-    fn shown_chords_run_the_same_command_as_the_shortcut() {
+    fn shown_chords_run_the_same_action_in_the_keymap() {
+        use crate::keymap::Target;
+        let keymap = Keymap::default();
         for action in MenuAction::ALL {
-            let (Some(chord), Some(command)) = (action.chord(), action.shortcut_command()) else {
+            let Some(bound) = action.bound_action() else {
                 continue;
             };
+            let Some(chord) = action.chord(&keymap) else {
+                continue;
+            };
+            let key = crate::keymap::Chord::new(chord.key, chord.flags());
             assert_eq!(
-                default_shortcut(chord.key, chord.flags()),
-                Some(command),
+                keymap.lookup(key),
+                Some(Target::Action(bound)),
                 "{}",
                 action.id()
             );
@@ -284,16 +297,48 @@ mod tests {
 
     #[test]
     fn chord_labels_prefer_control_and_the_main_keyboard() {
-        let label = |a: MenuAction| a.chord().map(Chord::label);
+        let keymap = Keymap::default();
+        let label = |a: MenuAction| a.chord(&keymap).map(Chord::label);
         assert_eq!(label(MenuAction::TabNew).as_deref(), Some("Ctrl+T"));
         assert_eq!(
             label(MenuAction::TabReopen).as_deref(),
             Some("Ctrl+Shift+T")
+        );
+        assert_eq!(
+            label(MenuAction::TabNewPrivate).as_deref(),
+            Some("Ctrl+Shift+N")
         );
         // Reload has Ctrl+R and F5: the Ctrl chord wins.
         assert_eq!(label(MenuAction::NavReload).as_deref(), Some("Ctrl+R"));
         assert_eq!(label(MenuAction::NavBack).as_deref(), Some("Alt+Left"));
         assert_eq!(label(MenuAction::EditRedo).as_deref(), Some("Ctrl+Shift+Z"));
         assert_eq!(label(MenuAction::TabPin), None);
+    }
+
+    #[test]
+    fn chord_labels_follow_the_users_bindings() {
+        let mut keymap = Keymap::default();
+        let ctrl_t: crate::keymap::Chord = "Ctrl+T".parse().unwrap();
+        keymap.unbind(Action::NewTab, ctrl_t);
+        assert_eq!(MenuAction::TabNew.chord(&keymap), None, "no binding left");
+        keymap
+            .bind(Action::NewTab, "Alt+F2".parse().unwrap(), false)
+            .unwrap();
+        assert_eq!(
+            MenuAction::TabNew
+                .chord(&keymap)
+                .map(Chord::label)
+                .as_deref(),
+            Some("Alt+F2")
+        );
+        // The chord moved to another action is shown there, not on New tab.
+        keymap.bind(Action::Home, ctrl_t, false).unwrap();
+        assert_ne!(
+            MenuAction::TabNew
+                .chord(&keymap)
+                .map(Chord::label)
+                .as_deref(),
+            Some("Ctrl+T")
+        );
     }
 }
