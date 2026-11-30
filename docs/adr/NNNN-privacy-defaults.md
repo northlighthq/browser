@@ -1,0 +1,79 @@
+# NNNN. Privacy defaults
+
+Status: Proposed
+Date: 2026-12-01
+
+## Context
+
+Users want the browser to send nothing they did not cause, to tell sites not to sell
+their data, and to resist tracking, with clear settings. Facts, measured or read from
+source (details and sources in `docs/privacy.md`):
+
+- At every start, Chromium as CEF 158 builds it contacts Google on its own: the
+  component updater (`update.googleapis.com`, downloads from `edgedl.me.gvt1.com` over
+  plain http), network time (`clients2.google.com`, plain http), a spelling dictionary
+  (`redirector.gvt1.com`), the "AI mode" eligibility check (`www.google.com`),
+  preconnections to Google as default search engine, and Safe Browsing a few minutes
+  later (`results/privacy-netlog-2026-12-01`).
+- Each has a control that works without patching Chromium: a switch, a feature or a
+  profile preference. With all of them the audit saw no request but the page's own
+  (`defaults` run in the same directory).
+- Safe Browsing's updates are refused (HTTP 400): CEF has no Google API key. Certificate
+  Transparency is not enforced in unbranded builds. The certificate revocation list
+  (CRLSet) arrives only through the component updater, together with about twenty
+  components the browser does not use.
+- Chromium 158 implements Global Privacy Control natively, per profile, behind two
+  features and the preference `universal_optout.enabled`. California and Colorado give
+  the signal legal weight; California requires browsers to offer one from 2027-01-01.
+  Do Not Track is deprecated and adds fingerprinting entropy.
+- `RequestContext::set_preference` in the cef crate 158.0.0 fails when the error
+  buffer is empty or absent: it then passes a null pointer, which CEF rejects. With a
+  non-empty buffer every preference we need was set and read back, on the global and
+  on an in-memory context (a one-off check; effect seen for cookies, WebRTC and
+  history). Seeding `Default/Preferences` before the first start showed the effect of
+  those the audit and the probe can observe: GPC, DNT, third-party cookies, WebRTC,
+  history, spell checking, Safe Browsing and prediction.
+- Chromium's own `History` database records visited addresses on disk, against ADR 0003.
+- Fingerprinting defences that work (Brave's farbling) are Chromium patches.
+
+## Decision
+
+The browser makes no request on its own except those the user enabled (filter lists,
+search suggestions), and sends Global Privacy Control by default.
+
+- At start, the browser process adds the switches and features of `privacy::startup`:
+  component updates, background networking and domain reliability off; network time,
+  AI-mode eligibility, optimization guide, media router, autofill server and the
+  Privacy Sandbox ad APIs disabled; Chromium's GPC features enabled.
+- Every request context gets `privacy::context_preferences` when it is created and
+  when a setting changes: Safe Browsing, prediction, hyperlink auditing, translate,
+  spelling service and Chromium's history off; GPC, DNT, third-party cookies, WebRTC
+  policy and spell checking from the settings. Private sessions always send GPC and
+  block third-party cookies.
+- Tracking parameters on a curated, sourced list are removed from cross-site top-level
+  navigations, and `utm_*` with its own setting.
+- Settings, Privacy gains "Signals to sites", "Cookies and tracking", "WebRTC" and
+  "Connections the browser makes" (`docs/privacy.md`, section 5).
+- No fingerprinting claim is made beyond what Chromium already does.
+- Pending the maintainers' decision: component updates (CRLSet) default, per-site
+  cookie exceptions on disk, `utm_*` default.
+
+## Consequences
+
+- A fresh start sends nothing to Google; the user's IP address and browser version stop
+  reaching it on every launch.
+- Without component updates the CRLSet copy ages from first start, Widevine (DRM video)
+  is never installed, and new Chromium components never arrive between CEF bumps. If
+  the updater stays on, its traffic is the one remaining exception and is stated in the
+  settings.
+- No Safe Browsing: malware and phishing protection rests on the filter lists. The UI
+  says so.
+- Spell checking is off until the user accepts a dictionary download from Google.
+- Feature names change without notice between Chromium versions and unknown names are
+  ignored silently. Every CEF bump reruns the NetLog audit and the GPC probe; a request
+  that reappears fails the check.
+- The set_preference workaround depends on the cef crate's behaviour; every crate
+  update reruns the preference check.
+- Revisit when the cef crate or CEF exposes per-site GPC, when Google retires the
+  remaining Privacy Sandbox features, or if the component updater can be limited to
+  CRLSet.
