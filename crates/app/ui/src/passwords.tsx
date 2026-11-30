@@ -195,6 +195,19 @@ function VaultBody(props: { token: number; body: Extract<UiCard, { card: "vault"
                 <Show when={mismatch()}>
                   <p class="vault-error" role="alert">The two passwords differ.</p>
                 </Show>
+                <Show when={!st().new && b().methods.length > 1}>
+                  <button
+                    type="button"
+                    class="vault-switch"
+                    onClick={() => {
+                      clear();
+                      const other = code() ? "password" : b().methods.includes("recovery_code") ? "recovery_code" : null;
+                      if (other) act(props.token, { do: "method", method: other });
+                    }}
+                  >
+                    {code() ? "Use the password instead" : "Use a recovery code instead"}
+                  </button>
+                </Show>
               </form>
             );
           }}

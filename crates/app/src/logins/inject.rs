@@ -52,7 +52,9 @@ const INSTALL_SCRIPT: &str = r#"(function (native) {
   const active = desc(Document.prototype, "activeElement").get;
   const length = desc(NodeList.prototype, "length").get, item = NodeList.prototype.item;
   const position = Node.prototype.compareDocumentPosition;
-  const targetOf = desc(Event.prototype, "target").get, trusted = desc(Event.prototype, "isTrusted").get;
+  const targetOf = desc(Event.prototype, "target").get;
+  // `isTrusted` is unforgeable: an own property of every event that pages cannot replace.
+  const trusted = (e) => e.isTrusted === true;
   const keyOf = desc(KeyboardEvent.prototype, "key").get;
   const left = desc(DOMRectReadOnly.prototype, "left").get, top = desc(DOMRectReadOnly.prototype, "top").get;
   const width = desc(DOMRectReadOnly.prototype, "width").get, height = desc(DOMRectReadOnly.prototype, "height").get;
@@ -137,17 +139,17 @@ const INSTALL_SCRIPT: &str = r#"(function (native) {
   let shown = false;
   const hide = () => { if (shown) { shown = false; native("blur", origin()); } };
   call(listen, W, "submit", (e) => {
-    if (!call(trusted, e)) return;
+    if (!trusted(e)) return;
     const form = call(targetOf, e);
     if (form) report(form);
   }, true);
   call(listen, W, "keydown", (e) => {
-    if (!call(trusted, e) || call(keyOf, e) !== "Enter") return;
+    if (!trusted(e) || call(keyOf, e) !== "Enter") return;
     const el = call(targetOf, e);
     if (isInput(el) && call(typeOf, el) === "password") report(scopeOf(el));
   }, true);
   call(listen, W, "click", (e) => {
-    if (!call(trusted, e)) return;
+    if (!trusted(e)) return;
     const el = call(targetOf, e);
     let button = null;
     try { button = el ? call(closest, el, "button,input[type=submit]") : null; } catch (err) { return; }
@@ -160,7 +162,7 @@ const INSTALL_SCRIPT: &str = r#"(function (native) {
     }
   }, true);
   call(listen, W, "focusin", (e) => {
-    if (!call(trusted, e)) return;
+    if (!trusted(e)) return;
     const el = call(targetOf, e);
     if (!isInput(el)) return;
     const kind = kindOf(el);

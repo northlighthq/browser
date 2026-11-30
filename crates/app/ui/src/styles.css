@@ -4396,3 +4396,15 @@ body.light .card-note.warn {
   grid-column: 1 / -1;
   justify-content: flex-end;
 }
+
+.vault-switch {
+  align-self: flex-start;
+  padding: 2px 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+  transition: color var(--fast) ease;
+}
+
+.vault-switch:hover {
+  color: var(--text);
+}

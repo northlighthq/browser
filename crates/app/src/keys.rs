@@ -695,11 +695,13 @@ impl Keys {
             }
             Job::Logins { op, store, job } => self.logins(op, store, job, out),
         };
-        if let Some(op) = op {
-            out(Event::Done { op, result });
-        }
+        // The keyrings first: what happens when the operation is done may depend on them
+        // (saving into a keyring that was just created or unlocked).
         if changes_keyrings {
             self.describe(out);
+        }
+        if let Some(op) = op {
+            out(Event::Done { op, result });
         }
     }
 

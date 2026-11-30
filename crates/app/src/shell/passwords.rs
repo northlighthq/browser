@@ -1355,7 +1355,10 @@ pub(super) fn card_action(token: u32, action: CardAction) -> Result<(), String> 
     })
     .ok_or("that card is no longer open")?;
     match (kind, action) {
-        ((0, Step::Choose, _), CardAction::Method { method }) => {
+        (
+            (0, Step::Choose | Step::Secret { new: false, .. }, None),
+            CardAction::Method { method },
+        ) => {
             let allowed = with_shell(|s| match &s.passwords.card {
                 Some(Card {
                     kind: CardKind::Vault(v),
