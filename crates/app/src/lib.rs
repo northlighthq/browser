@@ -29,6 +29,7 @@ mod memstat;
 mod menu_actions;
 mod menus;
 mod omnibox;
+mod privacy;
 mod profile;
 mod prompts;
 #[cfg(target_os = "linux")]
