@@ -358,7 +358,15 @@ pub enum Command {
         subs: Vec<MenuMeasure>,
     },
     /// The UI page has drawn surface use `token` (see `UiSurface`); it can be shown.
+    /// `veil` is the backdrop it drew, as a PNG `data:` URL, shown over the surface until
+    /// the surface has drawn at its size (`SurfaceDrawn`).
     ShowSurface {
+        token: u32,
+        #[serde(default)]
+        veil: Option<String>,
+    },
+    /// The surface has drawn use `token` at its size on the window: the veil goes.
+    SurfaceDrawn {
         token: u32,
     },
     /// Surface use `token` has finished its closing animation; the surface is put away.
@@ -678,6 +686,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::CloseMenu { .. }
         | Command::LayoutMenu { .. }
         | Command::ShowSurface { .. }
+        | Command::SurfaceDrawn { .. }
         | Command::ReleaseSurface { .. }
         | Command::PlaceDropdown { .. } => {
             Silent("shows or hides a menu or a dropdown; nothing in the browser changes")
@@ -1143,7 +1152,11 @@ mod tests {
                 root: (200, 300),
                 subs: Vec::new(),
             },
-            Command::ShowSurface { token: 1 },
+            Command::ShowSurface {
+                token: 1,
+                veil: None,
+            },
+            Command::SurfaceDrawn { token: 1 },
             Command::ReleaseSurface { token: 1 },
             Command::PlaceDropdown { area: None },
             Command::OpenSiteCard {

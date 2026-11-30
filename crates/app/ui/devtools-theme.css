@@ -1,0 +1,138 @@
+/* The browser's appearance for DevTools' frontend in the dock: its surfaces, text,
+   dividers, accent and font, in the light and the dark theme. Applied by the browser as
+   a stylesheet of the frontend's document through the DevTools protocol (`CSS.*`, see
+   `style_devtools` in shell.rs); no script runs in the frontend. Vite inlines the fonts
+   as data: URLs (`dist/devtools-theme.css`): nothing is loaded from elsewhere.
+
+   This overrides design tokens of Chromium 158's DevTools frontend (the `--sys-color-*`
+   tokens of `design_system_tokens.css` and `--default-font-family`). They are defined
+   on `:root`, read through `var()` everywhere (shadow roots included) and switched by
+   the `theme-with-dark-background` class on `:root`, which DevTools set from
+   `prefers-color-scheme`, which the browser emulates to match its theme. A CEF bump
+   that renames them makes this file do nothing: the dock's end-to-end check reads a
+   computed colour and the font in the frontend to catch it. Syntax highlighting,
+   error, warning and the other meaningful colours are left as DevTools choose them.
+
+   The values come from the interface's own (`src/styles.css`): `--ground`,
+   `--surface`, the text and hairline levels, and the accent #4f7fd9. */
+
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: block;
+  font-weight: 100 900;
+  src: url("./node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: block;
+  font-weight: 100 900;
+  src: url("./node_modules/@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* Light: white panels on the window's warm grey, the accent for selection and focus. */
+:root {
+  --default-font-family: "Inter Variable", system-ui, sans-serif !important;
+
+  --sys-color-cdt-base-container: #ffffff !important;
+  --sys-color-cdt-base: #ffffff !important;
+  --sys-color-base: #ffffff !important;
+  --sys-color-base-container: #f7f6f3 !important;
+  --sys-color-base-container-elevated: #ffffff !important;
+  --sys-color-omnibox-container: #f7f6f3 !important;
+  --sys-color-header-container: #f2f0ec !important;
+  --sys-color-neutral-container: #f2f0ec !important;
+  --sys-color-surface: #ffffff !important;
+  --sys-color-surface1: color-mix(in srgb, #4f7fd9 3%, #ffffff) !important;
+  --sys-color-surface2: color-mix(in srgb, #4f7fd9 5%, #ffffff) !important;
+  --sys-color-surface3: color-mix(in srgb, #4f7fd9 7%, #ffffff) !important;
+  --sys-color-surface4: color-mix(in srgb, #4f7fd9 8%, #ffffff) !important;
+  --sys-color-surface5: color-mix(in srgb, #4f7fd9 9%, #ffffff) !important;
+  --sys-color-surface-variant: #ebe8e3 !important;
+
+  --sys-color-divider: #e6e3de !important;
+  --sys-color-on-base-divider: #e6e3de !important;
+  --sys-color-divider-prominent: #cfcbc4 !important;
+  --sys-color-neutral-outline: #c9c5be !important;
+  --sys-color-outline: #8a867f !important;
+
+  --sys-color-on-surface: #1f1f1f !important;
+  --sys-color-on-base: #1f1f1f !important;
+  --sys-color-on-surface-subtle: #575757 !important;
+  --sys-color-on-surface-secondary: #575757 !important;
+  --sys-color-on-surface-light: #7f7f7f !important;
+
+  --sys-color-primary: #3d6cc8 !important;
+  --sys-color-primary-bright: #4f7fd9 !important;
+  --sys-color-inverse-primary: #9db8ec !important;
+  --sys-color-tonal-container: #dfe8f8 !important;
+  --sys-color-on-tonal-container: #17305e !important;
+  --sys-color-on-surface-primary: #17305e !important;
+  --sys-color-tonal-outline: #a9c0ec !important;
+  --sys-color-divider-on-tonal-container: #a9c0ec !important;
+  --sys-color-gradient-primary: #dfe8f8 !important;
+  --sys-color-state-focus-ring: #4f7fd9 !important;
+  --sys-color-state-focus-select: #c9d8f4 !important;
+  --sys-color-state-header-hover: #c9d8f4 !important;
+  --sys-color-state-on-header-hover: #17305e !important;
+  --sys-color-state-text-highlight: #3d6cc8 !important;
+  --sys-color-state-hover-on-subtle: rgb(0 0 0 / 5%) !important;
+  --sys-color-state-ripple-neutral-on-subtle: rgb(0 0 0 / 8%) !important;
+  --sys-color-state-ripple-primary: color-mix(in srgb, #4f7fd9 28%, transparent) !important;
+}
+
+/* Dark: the toolbars in the dock header's colour, the panels a step darker, close to
+   the window's ground. */
+:root.theme-with-dark-background {
+  --sys-color-cdt-base-container: #1f1f22 !important;
+  --sys-color-cdt-base: #27272a !important;
+  --sys-color-base: #27272a !important;
+  --sys-color-base-container: #1f1f22 !important;
+  --sys-color-base-container-elevated: #2c2c30 !important;
+  --sys-color-omnibox-container: #1f1f22 !important;
+  --sys-color-header-container: #27272a !important;
+  --sys-color-neutral-container: #2c2c30 !important;
+  --sys-color-surface: #1f1f22 !important;
+  --sys-color-surface1: color-mix(in srgb, #4f7fd9 4%, #1f1f22) !important;
+  --sys-color-surface2: color-mix(in srgb, #4f7fd9 6%, #1f1f22) !important;
+  --sys-color-surface3: color-mix(in srgb, #4f7fd9 8%, #1f1f22) !important;
+  --sys-color-surface4: color-mix(in srgb, #4f7fd9 9%, #1f1f22) !important;
+  --sys-color-surface5: color-mix(in srgb, #4f7fd9 10%, #1f1f22) !important;
+  --sys-color-surface-variant: #333337 !important;
+
+  --sys-color-divider: #36363a !important;
+  --sys-color-on-base-divider: #36363a !important;
+  --sys-color-divider-prominent: #4a4a50 !important;
+  --sys-color-neutral-outline: #5a5a60 !important;
+  --sys-color-outline: #7a7a80 !important;
+
+  --sys-color-on-surface: #ececee !important;
+  --sys-color-on-base: #ececee !important;
+  --sys-color-on-surface-subtle: #b8b8bc !important;
+  --sys-color-on-surface-secondary: #b8b8bc !important;
+  --sys-color-on-surface-light: #8c8c90 !important;
+
+  --sys-color-primary: #8fb0f0 !important;
+  --sys-color-primary-bright: #6f97e6 !important;
+  --sys-color-inverse-primary: #4f7fd9 !important;
+  --sys-color-tonal-container: #2c3f66 !important;
+  --sys-color-on-tonal-container: #dbe6fb !important;
+  --sys-color-on-surface-primary: #dbe6fb !important;
+  --sys-color-tonal-outline: #4f7fd9 !important;
+  --sys-color-divider-on-tonal-container: #3d5486 !important;
+  --sys-color-gradient-primary: #2c3f66 !important;
+  --sys-color-state-focus-ring: #6f97e6 !important;
+  --sys-color-state-focus-select: #35558f !important;
+  --sys-color-state-header-hover: #2c3f66 !important;
+  --sys-color-state-on-header-hover: #dbe6fb !important;
+  --sys-color-state-text-highlight: #8fb0f0 !important;
+  --sys-color-state-hover-on-subtle: rgb(255 255 255 / 6%) !important;
+  --sys-color-state-ripple-neutral-on-subtle: rgb(255 255 255 / 11%) !important;
+  --sys-color-state-ripple-primary: color-mix(in srgb, #4f7fd9 32%, transparent) !important;
+}

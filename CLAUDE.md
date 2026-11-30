@@ -88,6 +88,7 @@ crates/app/           binary `browser` (package `app`)
   ui/src/settings.tsx settings view shown over the whole window
   ui/src/topbar.tsx   top bar: a popup of the UI page that the page draws into
   ui/src/dock.tsx     the dock's header and splitter, popups of the UI page like the top bar
+  ui/devtools-theme.css  DevTools' appearance: overrides of their design tokens (ADR 0013)
   ui/src/engines.tsx  search engine list and editor in the settings
   ui/src/shortcuts.tsx  "Shortcuts" settings category; ui/src/gestures.ts sidebar gestures
   ui/src/menu.tsx     context menus the UI page draws; reports right-clicks to the browser
@@ -527,7 +528,9 @@ let a human decide (for example a separate `style:` commit).
   lives as long as the page; anything that enables domains for a while gets a session
   of its own (`Target.attachToTarget` with `flatten`) and detaches it. CEF can answer
   inside `execute_dev_tools_method`, before its id is returned: match answers to ids in
-  a posted task.
+  a posted task. DevTools' appearance (`ui/devtools-theme.css`) overrides their design
+  tokens by name; on every CEF bump, check the names still exist in the frontend
+  (the dock's end-to-end check fails if they changed).
 - **`BoxLayout` shrinks children:** a child larger than its panel's room is resized,
   never clipped, so a panel cannot slide a view that keeps its size. A preferred size
   with a zero side is "use the default" (the view's current size): hide a view instead
@@ -654,16 +657,18 @@ let a human decide (for example a separate `style:` commit).
   label button (`corners.rs`). Do not keep views such as that button in `Shell`: a
   reference dropped after CEF shut down destroys the view then, and Chromium's
   accessibility code aborts (`AXPlatform::GetInstance`). The menu surface is one more
-  overlay, a browser view that is never removed: outside the window (`parked`) while
-  the UI page draws a menu into it, one pixel in the window's corner (`RESTING`)
-  between uses. A visible overlay outside the window still takes the pointer: CEF 158
-  hit-tests it as if it sat at the window's top left at the size its page last had,
-  so the sidebar under that rectangle took no clicks after a menu. Do not hide the
+  overlay, a browser view that is never removed: one pixel in the window's corner
+  (`RESTING`) until a menu is shown. CEF clips an overlay to the window, so a page in
+  one has its size only when the overlay is on the window, and draws at that size a
+  few frames later: moved and resized in one step, its first frame showed the bare
+  window colour (X11) or the old frame stretched, a flick. The veil, a label button
+  overlay showing the backdrop, covers the surface until it reports its first frame at
+  its size (`SurfaceDrawn`). A visible overlay outside the window still takes the
+  pointer: CEF 158 hit-tests it as if it sat at the window's top left at the size its
+  page last had, so the sidebar under that rectangle took no clicks. Do not hide the
   surface instead: showing an overlay that can take the focus takes it (the address
   field lost it to its suggestions), and a click on one that cannot leaves the window
-  without keyboard focus on X11. On Wayland the parked document keeps drawing, so it
-  shows no stale frame when it moves in; on X11 it is hidden while parked, and
-  whether its first frame on the window is stale is UNVERIFIED.
+  without keyboard focus on X11.
 - **Snapshots of a page (`Page.captureScreenshot`):** never pass `clip`; Chromium
   applies it by resizing the page's view and emulating the clipped viewport, which the
   page can notice and which redraws it on screen for a frame. Take the whole view (it

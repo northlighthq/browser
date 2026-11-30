@@ -82,13 +82,18 @@ back by item id to one function, `choose_menu_item`, which carries out the actio
 
 Every menu is drawn by the UI page on **the surface**: a blank popup of the UI page,
 opened once when the page is ready and kept in a window overlay for the browser's
-lifetime. While a menu is drawn into it, it waits outside the window, where it stays
-visible to its renderer on Wayland, so the menu is drawn before it moves in and no
-stale frame shows. Between menus it rests as one pixel in the window's top left
-corner, in the window's background colour. It is not left outside the window: CEF 158
-hit-tests a visible overlay there as if it were at the window's top left, at the size
-its page last had, so the views under that rectangle stopped taking clicks. It is not
-hidden either: showing an overlay that can take the focus takes it.
+lifetime. Between menus, and while a menu is drawn into it, it rests as one pixel in
+the window's top left corner, in the window's background colour. It is not left
+outside the window: CEF 158 hit-tests a visible overlay there as if it were at the
+window's top left, at the size its page last had, so the views under that rectangle
+stopped taking clicks. It is not hidden either: showing an overlay that can take the
+focus takes it. CEF clips an overlay to the window, so the surface's page has its size
+only once the surface is moved to its place, and draws at that size a few frames
+later; moved and resized in one step, its first frame showed the bare window colour or
+its old frame stretched (recorded at 60 frames a second on X11). The UI page therefore
+sends the backdrop it drew as a PNG with `ShowSurface`; the browser shows it in the
+veil, a label button overlay above the surface, and hides it when the UI page reports
+its first frame at its size (`SurfaceDrawn`), or after 300 ms with a warning.
 
 - Opening a menu requests snapshots of the views near the pointer (UI, top bar,
   pages, divider) at once, while the UI page draws every panel of the menu out of

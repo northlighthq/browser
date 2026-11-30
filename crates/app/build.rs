@@ -11,6 +11,7 @@ const UI_DIR: &str = "ui";
 /// Top-level files whose content determines the page; kept in sync with
 /// `ui/vite.config.ts`, which also includes every file under `ui/src`.
 const UI_INPUTS: &[&str] = &[
+    "devtools-theme.css",
     "divider.html",
     "index.html",
     "package-lock.json",
@@ -26,6 +27,7 @@ fn main() {
         "src",
         "dist/index.html",
         "dist/divider.html",
+        "dist/devtools-theme.css",
         "dist/inputs.hash",
     ]) {
         println!("cargo::rerun-if-changed={UI_DIR}/{input}");
@@ -39,8 +41,10 @@ fn main() {
     if !ui.join("dist/index.html").is_file() {
         fail(&format!("ui/dist/index.html is missing; {BUILD_HINT}"));
     }
-    if !ui.join("dist/divider.html").is_file() {
-        fail(&format!("ui/dist/divider.html is missing; {BUILD_HINT}"));
+    for built_file in ["dist/divider.html", "dist/devtools-theme.css"] {
+        if !ui.join(built_file).is_file() {
+            fail(&format!("ui/{built_file} is missing; {BUILD_HINT}"));
+        }
     }
     let current = fingerprint(ui);
     if built != current {

@@ -221,9 +221,9 @@ All notable changes to this project are documented in this file. The format is b
   on throwaway profiles only: "Inspect" in the page menu, F12 or Ctrl+Shift+I. The dock
   has its own header (move it below or beside the page, close it), a splitter to resize
   it (double-click restores the size), and slides in and out. Its side and size are
-  kept. Developer tools follow the browser's light or dark theme and belong to their
-  tab: switching tabs shows that tab's, closing or discarding the tab closes them. No
-  remote debugging port is opened for them.
+  kept. Developer tools take the browser's colours, accent and font, follow its light
+  or dark theme and belong to their tab: switching tabs shows that tab's, closing or
+  discarding the tab closes them. No remote debugging port is opened for them.
 
 ### Changed
 
@@ -281,6 +281,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- A context menu opening for the first time, or in a new place, flicked for a frame:
+  a plain or stretched rectangle showed before the menu. Menus now appear at their
+  size, with only their opening animation.
 - Clicking the lock or the shield in the address bar, or just beside them, could start
   editing the address: the icons sat inside the field's label, and once an address had
   been typed the field took the focus back with the next click anywhere in the sidebar
