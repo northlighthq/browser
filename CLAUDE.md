@@ -80,6 +80,7 @@ crates/app/           binary `browser` (package `app`)
   ui/src/settings.tsx settings view shown over the whole window
   ui/src/topbar.tsx   top bar: a popup of the UI page that the page draws into
   ui/src/dock.tsx     the dock's header and splitter, popups of the UI page like the top bar
+  ui/devtools-theme.css  DevTools' appearance: overrides of their design tokens (ADR 0013)
   ui/src/engines.tsx  search engine list and editor in the settings
   ui/src/shortcuts.tsx  "Shortcuts" settings category; ui/src/gestures.ts sidebar gestures
   ui/src/menu.tsx     context menus the UI page draws; reports right-clicks to the browser
@@ -512,7 +513,9 @@ let a human decide (for example a separate `style:` commit).
   lives as long as the page; anything that enables domains for a while gets a session
   of its own (`Target.attachToTarget` with `flatten`) and detaches it. CEF can answer
   inside `execute_dev_tools_method`, before its id is returned: match answers to ids in
-  a posted task.
+  a posted task. DevTools' appearance (`ui/devtools-theme.css`) overrides their design
+  tokens by name; on every CEF bump, check the names still exist in the frontend
+  (the dock's end-to-end check fails if they changed).
 - **`BoxLayout` shrinks children:** a child larger than its panel's room is resized,
   never clipped, so a panel cannot slide a view that keeps its size. A preferred size
   with a zero side is "use the default" (the view's current size): hide a view instead

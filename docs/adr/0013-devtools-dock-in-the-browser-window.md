@@ -89,8 +89,27 @@ stays Alloy style.
   loaded. Dragging the splitter changes it; a double click restores the default.
 - **Theme.** DevTools follow the `prefers-color-scheme` media feature. The browser
   emulates it in their browser through the DevTools protocol
-  (`Emulation.setEmulatedMedia`) to match its light or dark theme. No script or style
-  is injected into the frontend.
+  (`Emulation.setEmulatedMedia`) to match its light or dark theme.
+- **Appearance.** DevTools get the browser's surfaces, text and divider colours, accent
+  and font (`ui/devtools-theme.css`). Options considered:
+  - DevTools' own "dynamic theme" (matching Chrome's colours) reads Chrome's colour
+    provider (`devtools://theme/colors.css`) and the embedder's host config; our
+    frontend has no embedder bindings, and Chrome's colour scheme
+    (`RequestContext::set_chrome_color_scheme`) applies to every browser of the
+    request context. Not used.
+  - A patched frontend (`--custom-devtools-frontend`): a fork of a large, fast-moving
+    frontend to rebuild on every CEF bump. Not used.
+  - A script in the frontend (`Page.addScriptToEvaluateOnNewDocument`, a render
+    process handler): code running in DevTools for what CSS alone does. Not used.
+  - A stylesheet of the frontend's document, created through the DevTools protocol on
+    the frontend's own browser once it has loaded (`CSS.createStyleSheet`,
+    `CSS.setStyleSheetText`, then `CSS.disable`): chosen. It sets DevTools' design
+    tokens (`--sys-color-*`, `--default-font-family`) on `:root` with `!important`,
+    with a second set for `:root.theme-with-dark-background`. The tokens are read
+    through `var()` everywhere, shadow roots included (none redefines them), so DevTools
+    follow the light and dark switch by themselves. The fonts are data: URLs inlined by
+    the UI build; nothing is loaded from elsewhere, and no script runs in the frontend.
+    Syntax, error and warning colours are left as DevTools choose them.
 - **Shortcuts and events.** `toggle_dev_tools` is an action of the keymap, bound by
   default to F12 and Ctrl+Shift+I; on the real profile it is refused and the UI says
   why. The dock's commands emit no events: developer tools are not in the event
@@ -110,9 +129,12 @@ stays Alloy style.
   DevTools themselves, behave as in a remotely debugged browser, and the refused
   commands are missing (for example inspecting another target from the Application
   panel). This is not yet checked feature by feature.
-- How much of DevTools can be rebranded is limited: their theme follows ours; their
-  colours, fonts and layout are Chromium's, and changing them would mean injecting
-  styles into the frontend, which is not done.
+- DevTools' appearance relies on the names of their design tokens in Chromium 158
+  (`--sys-color-*`, `--default-font-family`, the `theme-with-dark-background` class).
+  A CEF bump that renames them leaves DevTools in Chromium's appearance; the dock's
+  end-to-end check reads DevTools' drawn background and font in both themes to catch
+  it. Their layout and behaviour stay Chromium's. Inter is wider than DevTools' own
+  font, so narrow toolbars shorten more labels.
 - DevTools depend on Chromium allowing a page's session to attach a session to its own
   target; a CEF bump must rerun the dock's end-to-end check, which fails if closed
   DevTools leave the debugger on.
