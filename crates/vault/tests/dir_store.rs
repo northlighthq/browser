@@ -15,6 +15,11 @@ impl TempDir {
         OsRandom.fill(&mut suffix).unwrap();
         let name: String = suffix.iter().map(|b| format!("{b:02x}")).collect();
         let path = std::env::temp_dir().join(format!("vault-test-{name}"));
+        // Private like the store's own directories, whatever the temporary directory
+        // lets others do.
+        #[cfg(windows)]
+        vault::acl::create_private_dir(&path).unwrap();
+        #[cfg(not(windows))]
         fs::create_dir(&path).unwrap();
         #[cfg(unix)]
         {

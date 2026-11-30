@@ -35,12 +35,14 @@ pub fn resolve(lookup: impl Fn(&str) -> Option<String>) -> Result<ProfilePaths, 
 
 /// Resolves the profile location following the XDG base directory spec.
 ///
-/// `XDG_DATA_HOME` is used only when it is an absolute path, as the spec requires.
+/// `XDG_DATA_HOME` is used only when it is an absolute path, as the spec requires. The
+/// check is on the string (a leading `/`), so the rule is the same, and tested, on every
+/// platform.
 #[cfg(any(not(windows), test))]
 fn resolve_xdg(lookup: impl Fn(&str) -> Option<String>) -> Result<ProfilePaths, NoHomeError> {
     let data_home = lookup("XDG_DATA_HOME")
+        .filter(|p| p.starts_with('/'))
         .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
         .or_else(|| {
             lookup("HOME")
                 .filter(|h| !h.is_empty())

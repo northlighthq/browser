@@ -38,6 +38,8 @@
 
 #![deny(unsafe_code)]
 
+#[cfg(windows)]
+pub mod acl;
 mod crypto;
 mod error;
 mod fido2;

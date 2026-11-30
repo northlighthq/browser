@@ -11666,8 +11666,9 @@ wrap_keyboard_handler! {
                 }
                 return 1;
             }
+            let altgr = keymap::types_with_altgr(event.modifiers, cfg!(windows));
             let target = with_shell(|s| {
-                s.keymap.lookup(chord).map(|t| match t {
+                s.keymap.lookup(chord).filter(|_| !altgr).map(|t| match t {
                     Target::Action(action) => Ok(action),
                     Target::Plugin { owner, command } => Err((owner.to_string(), command.to_string())),
                 })

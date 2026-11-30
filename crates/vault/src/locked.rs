@@ -11,8 +11,18 @@
 //!
 //! Locking can fail (the `RLIMIT_MEMLOCK` limit, usually 8 MiB, or a kernel without
 //! one of the advice flags); the secret then still works and [`LockedArray::protected`]
-//! says it is not protected, so the browser can say so. On other platforms the secret
-//! lives on the heap and is never reported as protected.
+//! says it is not protected, so the browser can say so.
+//!
+//! On Windows each secret gets committed pages of its own from `VirtualAlloc`, locked
+//! with `VirtualLock`, which keeps them out of the page file; locking fails beyond the
+//! process's minimum working set (about 200 KiB by default, a few dozen secrets). Windows
+//! has no equivalent of `MADV_DONTDUMP` for every kind of dump and no `fork`, so there
+//! `protected` means locked. Writing a full dump of the process needs `PROCESS_VM_READ`
+//! on it (`MiniDumpWriteDump`), the same access that reads the secret directly, and
+//! Windows Error Reporting keeps full local dumps only when an administrator configured
+//! them (`LocalDumps` under `HKEY_LOCAL_MACHINE`).
+//!
+//! On other platforms the secret lives on the heap and is never reported as protected.
 //!
 //! Swap encrypted with a per-boot key, or none at all, makes the `mlock` part moot; it
 //! matters with swap on disk or with zram written back to disk.
@@ -33,6 +43,8 @@ pub(crate) struct LockedArray<const N: usize> {
 enum Storage<const N: usize> {
     #[cfg(target_os = "linux")]
     Page(linux::Page),
+    #[cfg(windows)]
+    Page(windows::Page),
     Heap(Box<[u8; N]>),
 }
 
@@ -41,6 +53,12 @@ impl<const N: usize> LockedArray<N> {
     pub(crate) fn new() -> Self {
         #[cfg(target_os = "linux")]
         if let Some(page) = linux::Page::new(N) {
+            return Self {
+                storage: Storage::Page(page),
+            };
+        }
+        #[cfg(windows)]
+        if let Some(page) = windows::Page::new(N) {
             return Self {
                 storage: Storage::Page(page),
             };
@@ -55,6 +73,8 @@ impl<const N: usize> LockedArray<N> {
         match &self.storage {
             #[cfg(target_os = "linux")]
             Storage::Page(page) => page.locked && page.dont_dump,
+            #[cfg(windows)]
+            Storage::Page(page) => page.locked,
             Storage::Heap(_) => false,
         }
     }
@@ -65,7 +85,7 @@ impl<const N: usize> Deref for LockedArray<N> {
 
     fn deref(&self) -> &[u8; N] {
         match &self.storage {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             // SAFETY: the mapping is at least N bytes (`Page::new(N)`), page-aligned, owned
             // exclusively by this value and alive until it is dropped; `[u8; N]` has
             // alignment 1 and every bit pattern is valid.
@@ -78,7 +98,7 @@ impl<const N: usize> Deref for LockedArray<N> {
 impl<const N: usize> DerefMut for LockedArray<N> {
     fn deref_mut(&mut self) -> &mut [u8; N] {
         match &mut self.storage {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             // SAFETY: as in `deref`; `&mut self` guarantees exclusive access.
             Storage::Page(page) => unsafe { &mut *page.ptr.cast::<[u8; N]>() },
             Storage::Heap(bytes) => bytes,
@@ -200,6 +220,84 @@ mod linux {
     }
 }
 
+#[cfg(windows)]
+mod windows {
+    use std::ffi::c_void;
+    use std::ptr;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn VirtualAlloc(address: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void;
+        fn VirtualFree(address: *mut c_void, size: usize, kind: u32) -> i32;
+        fn VirtualLock(address: *mut c_void, size: usize) -> i32;
+        fn VirtualUnlock(address: *mut c_void, size: usize) -> i32;
+    }
+
+    // Values from the Windows SDK (winnt.h).
+    const MEM_COMMIT: u32 = 0x1000;
+    const MEM_RESERVE: u32 = 0x2000;
+    const MEM_RELEASE: u32 = 0x8000;
+    const PAGE_READWRITE: u32 = 0x04;
+    /// The page size of every architecture Windows runs on that the browser supports
+    /// (x86-64 and ARM64); `VirtualAlloc` rounds up to whole pages anyway.
+    const PAGE_LEN: usize = 4096;
+
+    /// Committed pages of their own, from `VirtualAlloc`.
+    pub(super) struct Page {
+        pub(super) ptr: *mut u8,
+        len: usize,
+        pub(super) locked: bool,
+    }
+
+    // SAFETY: as for the Linux page: the allocation is owned by exactly one `Page` and
+    // accessed only through it.
+    unsafe impl Send for Page {}
+    // SAFETY: shared references only read the bytes; writes need `&mut`.
+    unsafe impl Sync for Page {}
+
+    impl Page {
+        /// Commits whole pages for at least `size` bytes and locks them; `None` if the
+        /// allocation itself fails (the caller falls back to the heap).
+        pub(super) fn new(size: usize) -> Option<Page> {
+            let len = size.div_ceil(PAGE_LEN).max(1) * PAGE_LEN;
+            // SAFETY: a new reservation at an address the system chooses touches no
+            // existing memory; failure is null, checked below.
+            let ptr = unsafe {
+                VirtualAlloc(
+                    ptr::null_mut(),
+                    len,
+                    MEM_COMMIT | MEM_RESERVE,
+                    PAGE_READWRITE,
+                )
+            };
+            if ptr.is_null() {
+                return None;
+            }
+            // SAFETY: `ptr..ptr + len` is the allocation just made and owned here.
+            let locked = unsafe { VirtualLock(ptr, len) } != 0;
+            Some(Page {
+                ptr: ptr.cast(),
+                len,
+                locked,
+            })
+        }
+    }
+
+    impl Drop for Page {
+        fn drop(&mut self) {
+            // SAFETY: the range is this page's own allocation, no reference to it
+            // outlives `self` (the owning `LockedArray` zeroed it before this drop runs),
+            // and it is released exactly once; MEM_RELEASE takes size 0.
+            unsafe {
+                if self.locked {
+                    VirtualUnlock(self.ptr.cast(), self.len);
+                }
+                VirtualFree(self.ptr.cast(), 0, MEM_RELEASE);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,5 +335,17 @@ mod tests {
             .unwrap_or_default();
         assert!(flags.contains(" lo"), "locked: {flags}");
         assert!(flags.contains(" dd"), "do not dump: {flags}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn each_secret_gets_locked_pages_of_its_own() {
+        let first = LockedArray::<32>::new();
+        let second = LockedArray::<32>::new();
+        let (a, b) = (first.as_ptr() as usize, second.as_ptr() as usize);
+        assert_eq!(a % 4096, 0, "page-aligned");
+        assert!(a.abs_diff(b) >= 4096, "separate pages");
+        // The default minimum working set allows locking a few dozen pages.
+        assert!(first.protected(), "VirtualLock succeeds for one page");
     }
 }

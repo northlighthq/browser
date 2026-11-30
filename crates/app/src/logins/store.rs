@@ -8,11 +8,12 @@
 //! another scope's or another keyring's.
 //!
 //! Files are written to a temporary file, synced and renamed, with mode 0600 in a
-//! directory with mode 0700. Rotating a keyring's master secret writes the re-sealed
+//! directory with mode 0700 (on Windows, in a directory whose access control list,
+//! inherited by the files, admits the user and SYSTEM only). Rotating a keyring's master secret writes the re-sealed
 //! file beside the old one (`.next`) before the keyring changes and renames it after
 //! (the vault's two-phase rekey); [`load`] finishes or discards an interrupted rotation.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -119,6 +120,8 @@ fn read_private(file: &Path) -> io::Result<Vec<u8>> {
             ));
         }
     }
+    #[cfg(windows)]
+    vault::acl::check_file(&handle, file)?;
     let limit = (MAX_PLAINTEXT_LEN + 1024) as u64;
     let mut bytes = Vec::new();
     handle.take(limit + 1).read_to_end(&mut bytes)?;
@@ -131,7 +134,8 @@ fn read_private(file: &Path) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Creates `dir` with mode 0700 if it is missing, and refuses one others can access.
+/// Creates `dir` with mode 0700 (on Windows: an access control list for the user and
+/// SYSTEM only) if it is missing, and refuses one others can access.
 pub fn private_dir(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -157,8 +161,21 @@ pub fn private_dir(dir: &Path) -> io::Result<()> {
         }
         Ok(())
     }
-    #[cfg(not(unix))]
-    fs::create_dir_all(dir)
+    // The directory gets an access control list of its own that the files inherit.
+    #[cfg(windows)]
+    {
+        vault::acl::create_private_dir(dir)?;
+        vault::acl::check_dir(dir)
+    }
+    #[cfg(not(any(unix, windows)))]
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        format!(
+            "cannot create {} private to the user on {}",
+            dir.display(),
+            std::env::consts::OS
+        ),
+    ))
 }
 
 /// Writes `bytes` to `file` atomically: a temporary file with mode 0600, synced, then
@@ -176,14 +193,19 @@ pub fn write_private(file: &Path, bytes: &[u8]) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e),
     }
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut handle = options.open(&temporary)?;
+    #[cfg(windows)]
+    let mut handle = vault::acl::create_private_file(&temporary)?;
+    #[cfg(not(windows))]
+    let mut handle = {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options.open(&temporary)?
+    };
     handle.write_all(bytes)?;
     handle.sync_all()?;
     drop(handle);

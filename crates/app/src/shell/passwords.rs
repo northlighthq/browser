@@ -388,9 +388,10 @@ pub(super) fn unlock_then(
 }
 
 /// Starts the vault's thread for the profile at `root`. `memory_guard` says whether
-/// this process was made non-dumpable (`guard::deny_ptrace`): on Linux the vault runs
-/// only then, or on a throwaway profile with `--allow-ptrace` for debugging; elsewhere
-/// it runs with a warning, since no equivalent exists yet.
+/// other programs of the user were shut out of this process's memory
+/// (`guard::deny_ptrace`: non-dumpable on Linux, a restricted process access list on
+/// Windows): the vault runs only then, or on a throwaway profile with `--allow-ptrace`
+/// for debugging.
 pub(super) fn start(
     root: &std::path::Path,
     auto_lock_minutes: u32,
@@ -402,8 +403,7 @@ pub(super) fn start(
         eprintln!("warning: {warning}");
     }
     if let Err(e) = &memory_guard {
-        let allowed = !cfg!(target_os = "linux") || throwaway;
-        if !allowed {
+        if !throwaway {
             with_shell(|s| {
                 s.passwords.auto_lock_minutes = minutes;
                 s.passwords.message = Some(format!(
