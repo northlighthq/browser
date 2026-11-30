@@ -27,14 +27,14 @@ Constraints on drawing a menu:
     background. It opened at the requested screen point, but the window stayed
     opaque: the corners and shadow area outside the menu's rounded rectangle were
     painted as a solid rectangle. `cef_window_delegate.h` and `cef_window.h` have no
-    translucency option. It also started a renderer: the throwaway profile's process
-    count went from 10 to 11 while it was open. Opening it through `window.open`
+    translucency option. It also started an extra renderer process while it was open
+    (seen in the process list; its memory is UNVERIFIED). Opening it through `window.open`
     from the UI page (which could share the UI renderer) was not tried, because the
     window would be just as opaque.
   - `Window::show_menu` with a `MenuModel`: Chromium's own menu, drawn with rounded
     corners and a shadow, extending past the window's edge, with keyboard
     navigation, submenus, check and radio items, accelerators and accessibility. No
-    process was added (10 before and during). `MenuModel::set_color` had no visible
+    process was added. `MenuModel::set_color` had no visible
     effect, and `RequestContext::set_chrome_color_scheme` did not change it: native
     menus follow the system theme, not the browser's light or dark choice.
 - DevTools cannot open or click native menus, so end-to-end tests cannot drive them
