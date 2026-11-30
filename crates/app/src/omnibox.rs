@@ -41,6 +41,18 @@ impl SearchEngine {
         }
     }
 
+    /// The engine's name, as menus show it.
+    pub fn name(self) -> &'static str {
+        match self {
+            SearchEngine::DuckDuckGo => "DuckDuckGo",
+            SearchEngine::Brave => "Brave",
+            SearchEngine::Startpage => "Startpage",
+            SearchEngine::Ecosia => "Ecosia",
+            SearchEngine::Google => "Google",
+            SearchEngine::Bing => "Bing",
+        }
+    }
+
     /// Start page, opened by the home button.
     pub fn home_url(self) -> &'static str {
         match self {
@@ -80,6 +92,12 @@ pub fn resolve(input: &str, engine: SearchEngine) -> Option<String> {
     }
 
     Some(format!("{}{}", engine.search_url(), percent_encode(input)))
+}
+
+/// The search results URL for `text`, whatever it looks like: searching for selected
+/// text never navigates to it.
+pub fn search(text: &str, engine: SearchEngine) -> String {
+    format!("{}{}", engine.search_url(), percent_encode(text.trim()))
 }
 
 /// `example.org`, `example.org/path`, `localhost:8080`, `192.168.1.10`, `[::1]:3000`.
@@ -142,6 +160,18 @@ mod tests {
 
     const DDG: SearchEngine = SearchEngine::DuckDuckGo;
     const SEARCH_URL: &str = "https://duckduckgo.com/?q=";
+
+    #[test]
+    fn search_never_turns_text_into_an_address() {
+        assert_eq!(
+            search(" example.org ", SearchEngine::DuckDuckGo),
+            "https://duckduckgo.com/?q=example.org"
+        );
+        assert_eq!(
+            search("javascript:alert(1)", SearchEngine::Bing),
+            "https://www.bing.com/search?q=javascript%3Aalert%281%29"
+        );
+    }
 
     #[test]
     fn empty_input_is_ignored() {

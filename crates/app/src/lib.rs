@@ -15,6 +15,8 @@ mod history;
 mod icon;
 #[cfg(target_os = "linux")]
 mod memstat;
+mod menu_actions;
+mod menus;
 mod omnibox;
 mod profile;
 mod prompts;
@@ -64,16 +66,16 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     }
 
     // Resolve the profile and run startup checks before CEF touches anything.
-    let paths = if is_browser_process {
+    let (paths, throwaway) = if is_browser_process {
         match browser_process_preflight(&switches) {
-            Ok(paths) => Some(paths),
+            Ok((paths, throwaway)) => (Some(paths), throwaway),
             Err(message) => {
                 eprintln!("{message}");
                 return FAILURE;
             }
         }
     } else {
-        None
+        (None, false)
     };
 
     // `args` stays alive as the fallback's storage.
@@ -120,7 +122,7 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     {
         policy.budget_bytes = mb * 1024 * 1024;
     }
-    let mut app = app::BrowserApp::new(start_url(&raw_args), policy, data_dir, settings);
+    let mut app = app::BrowserApp::new(start_url(&raw_args), policy, data_dir, settings, throwaway);
 
     // Subprocesses run to completion here; the browser process gets -1.
     let code = execute_process(Some(&main_args), Some(&mut app), sandbox_info);
@@ -166,10 +168,14 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
 }
 
 /// Profile resolution and startup checks for the browser process.
-fn browser_process_preflight(switches: &[guard::Switch]) -> Result<profile::ProfilePaths, String> {
+/// Returns the profile paths and whether the profile is a throwaway one.
+fn browser_process_preflight(
+    switches: &[guard::Switch],
+) -> Result<(profile::ProfilePaths, bool), String> {
     let env = |k: &str| std::env::var(k).ok();
     let real = profile::resolve(env).map_err(|e| format!("error: {e}"))?;
     guard::check_switches(switches, &real.root).map_err(|e| format!("error: {e}"))?;
+    let throwaway = guard::is_throwaway(switches, &real.root);
 
     // CEF takes its profile location from Settings, not from --user-data-dir, so a
     // throwaway directory must be applied explicitly; otherwise switches allowed for
@@ -201,7 +207,7 @@ fn browser_process_preflight(switches: &[guard::Switch]) -> Result<profile::Prof
             paths.cache.display()
         )
     })?;
-    Ok(paths)
+    Ok((paths, throwaway))
 }
 
 /// Tab governor policy, with the memory budget from `--memory-budget-mb=<MiB>`.

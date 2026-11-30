@@ -12,6 +12,7 @@
 // programs can write.
 
 import { createMemo, createSignal, For, type JSX, Match, onMount, Show, Switch } from "solid-js";
+import type { MenuTarget } from "./bindings/MenuTarget";
 import type { SearchEngine } from "./bindings/SearchEngine";
 import { send } from "./bridge";
 import { BackIcon, DownloadIcon, LayersIcon, LockIcon, SearchIcon, SunIcon } from "./icons";
@@ -76,6 +77,40 @@ const [registry, setRegistry] = createSignal<SettingsCategory[]>([]);
 export function registerCategory(category: SettingsCategory): () => void {
   setRegistry((all) => [...all.filter((c) => c.id !== category.id), category].sort((a, b) => a.order - b.order));
   return () => setRegistry((all) => all.filter((c) => c.id !== category.id));
+}
+
+/** The item registered under `key` (`category/item`). */
+function itemByKey(key: string): SettingItem | undefined {
+  const [category, id] = key.split("/");
+  const c = registry().find((c) => c.id === category);
+  return c?.sections().flatMap((s) => s.items).find((i) => i.id === id);
+}
+
+/** What the browser needs to build an item's context menu. */
+export function settingTarget(key: string): MenuTarget | null {
+  const item = itemByKey(key);
+  if (!item) return null;
+  return {
+    kind: "setting",
+    key,
+    label: item.label,
+    setting: item.kind,
+    on: item.kind === "toggle" && item.value(),
+    choice: item.kind === "choice" ? item.value() : "",
+    options: item.kind === "choice" ? item.options.map((o) => ({ value: o.value, label: o.label })) : [],
+    resettable: (item.kind === "range" && !!item.reset) || (item.kind === "folder" && item.chosen()),
+  };
+}
+
+/** Carries out a settings item's menu entry (`setting.toggle`, `.choose`, `.reset`). */
+export function performSetting(action: string, key: string, value: string | null) {
+  const item = itemByKey(key);
+  if (!item) return console.error(`no setting ${key}`);
+  if (action === "setting.toggle" && item.kind === "toggle") item.set(!item.value());
+  else if (action === "setting.choose" && item.kind === "choice" && value !== null) item.set(value);
+  else if (action === "setting.reset" && item.kind === "range") item.reset?.();
+  else if (action === "setting.reset" && item.kind === "folder") item.set(null);
+  else console.error(`setting ${key} has no ${action}`);
 }
 
 // ------------------------------------------------------------------ view
@@ -314,7 +349,13 @@ function Page(props: { category: SettingsCategory; sections: SettingsSection[] }
               <h2>{section.title}</h2>
             </Show>
             <div class="settings-card">
-              <For each={section.items}>{(item) => <Item item={item} />}</For>
+              <For each={section.items}>
+                {(item) => (
+                  <div class="setting-slot" data-setting={`${props.category.id}/${item.id}`}>
+                    <Item item={item} />
+                  </div>
+                )}
+              </For>
             </div>
           </section>
         )}

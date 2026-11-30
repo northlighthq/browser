@@ -1,5 +1,6 @@
 //! Browser commands, as sent by the UI page or produced by keyboard shortcuts.
 
+use crate::menus::MenuTarget;
 use crate::omnibox::SearchEngine;
 use crate::spaces::{Color, GroupId, Icon, WorkspaceId};
 use crate::tabs::TabId;
@@ -185,6 +186,21 @@ pub enum Command {
         accept: bool,
         text: String,
     },
+    /// Opens the context menu for `target`, at `x`, `y` in the UI page (DIP).
+    OpenMenu {
+        target: MenuTarget,
+        x: i32,
+        y: i32,
+    },
+    /// Runs item `item` of menu `menu` (see `menus::Built`); the menu closes.
+    ChooseMenuItem {
+        menu: u32,
+        item: u32,
+    },
+    /// Menu `menu` was closed without a choice.
+    CloseMenu {
+        menu: u32,
+    },
 }
 
 /// Parses a UI request. Unknown or malformed commands are errors, never ignored.
@@ -269,6 +285,25 @@ mod tests {
                 input: "example.org".into()
             })
         );
+    }
+
+    #[test]
+    fn parses_menu_commands() {
+        assert_eq!(
+            parse(r#"{"cmd":"open_menu","target":{"kind":"group","id":4},"x":10,"y":-2}"#),
+            Ok(Command::OpenMenu {
+                target: MenuTarget::Group { id: 4 },
+                x: 10,
+                y: -2
+            })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"choose_menu_item","menu":3,"item":0}"#),
+            Ok(Command::ChooseMenuItem { menu: 3, item: 0 })
+        );
+        assert!(parse(r#"{"cmd":"open_menu","target":{"kind":"page"},"x":0,"y":0}"#).is_err());
+        assert!(parse(r#"{"cmd":"choose_menu_item","menu":3,"item":-1}"#).is_err());
+        assert!(parse(r#"{"cmd":"open_menu","x":0,"y":0}"#).is_err());
     }
 
     #[test]

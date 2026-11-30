@@ -94,7 +94,27 @@ All notable changes to this project are documented in this file. The format is b
   differently (each page keeps at least a fifth), double-click it to go back to
   halves. Both pages now have rounded corners on every side.
 
+- Context menus everywhere: tabs and pinned tabs, groups, workspaces and the workspace
+  switcher, the new-tab row, empty sidebar space, the address bar and the other text
+  fields, the settings and each setting, downloads, the split view divider and web
+  pages each have their own right-click menu, also opened with the menu key or
+  Shift+F10. Menus in the sidebar and the settings grow from the pointer, highlight the
+  row under the pointer or keyboard, open submenus on hover or with the arrow keys,
+  find rows by their first letter, and close with Escape, a click elsewhere or when
+  the window loses focus. In the compact sidebar and over pages they are native menus,
+  so they are never cut off at the sidebar's edge.
+- Page menus offer, depending on what is under the pointer: opening, downloading and
+  copying links, images, video and audio; searching for the selected text; spelling
+  suggestions and editing in text fields; back, forward, reload and copying the page
+  address; and "Inspect" on throwaway profiles. "Open link in private tab" and "Open
+  link in container tab" are shown disabled until those features exist.
+- Menu entries show their keyboard shortcuts.
+
 ### Changed
+
+- Pages no longer show Chromium's own context menu; the browser's menu replaces it.
+  Native menus follow the system's light or dark theme, which can differ from the
+  browser's.
 
 - The browser UI is a sidebar on the left (navigation, address bar, tabs, downloads)
   instead of a bar on top, and the page sits on the window background with a margin

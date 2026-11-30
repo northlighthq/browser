@@ -2,10 +2,12 @@
 // the browser injects into this page and never into web content.
 
 import type { Command } from "./bindings/Command";
+import type { UiCopy } from "./bindings/UiCopy";
+import type { UiPerform } from "./bindings/UiPerform";
 import type { UiState } from "./bindings/UiState";
 
 /** Messages the browser pushes through the subscription. */
-export type UiMessage = UiState | { type: "focus-address-bar" } | { type: "focus-find" };
+export type UiMessage = UiState | UiPerform | UiCopy | { type: "focus-address-bar" } | { type: "focus-find" };
 
 interface QueryOptions {
   request: string;

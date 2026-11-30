@@ -2,6 +2,7 @@
 import type { DownloadEntry } from "./DownloadEntry";
 import type { Group } from "./Group";
 import type { UiFind } from "./UiFind";
+import type { UiMenu } from "./UiMenu";
 import type { UiPrompt } from "./UiPrompt";
 import type { UiSettings } from "./UiSettings";
 import type { UiSuggestion } from "./UiSuggestion";
@@ -23,4 +24,8 @@ status: string, compact: boolean,
 /**
  * The oldest question waiting in the active tab.
  */
-prompt: UiPrompt | null, light: boolean, suggestions: Array<UiSuggestion>, workspaces: Array<Workspace>, groups: Array<Group>, settings: UiSettings, settingsOpen: boolean, activeWorkspace: number, split: number | null, };
+prompt: UiPrompt | null, light: boolean, suggestions: Array<UiSuggestion>, workspaces: Array<Workspace>, groups: Array<Group>, settings: UiSettings, settingsOpen: boolean, activeWorkspace: number, split: number | null, 
+/**
+ * The context menu on screen.
+ */
+menu: UiMenu | null, };
