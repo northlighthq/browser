@@ -994,8 +994,15 @@ body.surface {
   pointer-events: none;
 }
 
-.menu-measure .menu {
+/* On the surface the viewport is the surface itself, sized from these panels, so the
+   limits that keep a menu inside the page do not apply: the browser keeps it inside the
+   window. Measured and shown panels must lay out alike. */
+body.surface .menu {
+  max-width: 320px;
   max-height: none;
+}
+
+.menu-measure .menu {
   animation: none;
 }
 
@@ -1539,12 +1546,22 @@ body.light .menu {
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
 }
 
+/* Shortcuts are plain text at the row's end, as in native menus: the key caps the
+   shortcuts settings draw for every kbd element are undone here. */
 .menu-shortcut {
-  margin-left: 4px;
+  min-width: 0;
+  height: auto;
+  margin-left: 12px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
   color: var(--text-4);
   font: inherit;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  text-align: right;
 }
 
 .menu-chevron {
