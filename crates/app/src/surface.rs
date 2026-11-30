@@ -170,6 +170,25 @@ pub fn cover(panels: &[Area], margins: Margins, window: (i32, i32)) -> Option<Ar
     })
 }
 
+/// Size of a PNG from its header (the IHDR chunk), or `None` if it is not one.
+pub fn png_size(png: &[u8]) -> Option<(u32, u32)> {
+    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+    if png.len() < 24 || &png[..8] != SIGNATURE || &png[12..16] != b"IHDR" {
+        return None;
+    }
+    let width = u32::from_be_bytes(png[16..20].try_into().ok()?);
+    let height = u32::from_be_bytes(png[20..24].try_into().ok()?);
+    Some((width, height))
+}
+
+/// Whether a snapshot of `size` pixels shows a view of `area` at `scale` pixels per DIP;
+/// rounding allows one pixel either way. Anything else is not drawn under a menu.
+pub fn snapshot_fits(size: (u32, u32), area: &Area, scale: f32) -> bool {
+    let expect = |dip: i32| (f64::from(dip) * f64::from(scale)).round();
+    let close = |got: u32, dip: i32| (f64::from(got) - expect(dip)).abs() <= 1.0;
+    close(size.0, area.width) && close(size.1, area.height)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -283,6 +302,47 @@ mod tests {
     #[test]
     fn no_panels_need_no_cover() {
         assert_eq!(cover(&[], SHADOW, WINDOW), None);
+    }
+
+    /// The first 24 bytes of a PNG of `width` x `height`.
+    fn png_head(width: u32, height: u32) -> Vec<u8> {
+        let mut head = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
+        head.extend(width.to_be_bytes());
+        head.extend(height.to_be_bytes());
+        head
+    }
+
+    #[test]
+    fn png_size_reads_the_header() {
+        assert_eq!(png_size(&png_head(1215, 975)), Some((1215, 975)));
+    }
+
+    #[test]
+    fn png_size_refuses_what_is_not_a_png_header() {
+        // Truncated.
+        assert_eq!(png_size(&png_head(10, 10)[..23]), None);
+        assert_eq!(png_size(&[]), None);
+        // Wrong signature.
+        let mut wrong = png_head(10, 10);
+        wrong[1] = b'J';
+        assert_eq!(png_size(&wrong), None);
+        // Another chunk first.
+        let mut chunk = png_head(10, 10);
+        chunk[12..16].copy_from_slice(b"IDAT");
+        assert_eq!(png_size(&chunk), None);
+    }
+
+    #[test]
+    fn a_snapshot_fits_its_view_at_the_device_scale() {
+        let view = area(248, 8, 810, 650);
+        // 810 x 1.5 = 1215, 650 x 1.5 = 975.
+        assert!(snapshot_fits((1215, 975), &view, 1.5));
+        // One pixel of rounding either way.
+        assert!(snapshot_fits((1216, 974), &view, 1.5));
+        assert!(!snapshot_fits((1217, 975), &view, 1.5));
+        // At scale 1 a snapshot of the scaled size is wrong.
+        assert!(!snapshot_fits((1215, 975), &view, 1.0));
+        assert!(snapshot_fits((810, 650), &view, 1.0));
     }
 
     #[test]

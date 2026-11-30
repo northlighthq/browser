@@ -1607,25 +1607,6 @@ fn probed(browser_id: i32, message: i32, success: bool, result: &[u8]) -> bool {
     moved.is_some()
 }
 
-/// Size of a PNG from its header (the IHDR chunk), or `None` if it is not one.
-fn png_size(png: &[u8]) -> Option<(u32, u32)> {
-    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
-    if png.len() < 24 || &png[..8] != SIGNATURE || &png[12..16] != b"IHDR" {
-        return None;
-    }
-    let width = u32::from_be_bytes(png[16..20].try_into().ok()?);
-    let height = u32::from_be_bytes(png[20..24].try_into().ok()?);
-    Some((width, height))
-}
-
-/// Whether a snapshot of `size` pixels shows a view of `area` at `scale` pixels per DIP
-/// (rounding allows one pixel either way).
-fn snapshot_fits(size: (u32, u32), area: &surface::Area, scale: f32) -> bool {
-    let expect = |dip: i32| (f64::from(dip) * f64::from(scale)).round();
-    let close = |got: u32, dip: i32| (f64::from(got) - expect(dip)).abs() <= 1.0;
-    close(size.0, area.width) && close(size.1, area.height)
-}
-
 /// Takes in the result of a capture. Never logs the image: it shows a page.
 fn captured(browser_id: i32, message: i32, success: bool, result: &[u8]) {
     let done = with_shell(|s| {
@@ -1659,8 +1640,8 @@ fn captured(browser_id: i32, message: i32, success: bool, result: &[u8]) {
                     bytes
                 })
                 .unwrap_or_default();
-            match png_size(&head) {
-                Some(size) if snapshot_fits(size, &piece.area, piece.scale) => Ok(png),
+            match surface::png_size(&head) {
+                Some(size) if surface::snapshot_fits(size, &piece.area, piece.scale) => Ok(png),
                 Some((w, h)) => Err(format!(
                     "the image is {w}x{h} pixels for a view of {}x{} DIP at scale {}",
                     piece.area.width, piece.area.height, piece.scale
