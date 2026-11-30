@@ -21,6 +21,9 @@ const pages = {
   "/two.html": "<!doctype html><title>Fixture Two</title><p>two</p>",
   "/form.html": "<!doctype html><title>Fixture Form</title><input id=f>",
   "/find.html": "<!doctype html><title>Fixture Find</title><p>needle hay needle hay needle</p>",
+  "/menu.html": `<!doctype html><title>Fixture Menu</title><style>body{margin:0;font:16px sans-serif}
+    a,textarea,p{display:block;margin:12px}</style><a id=l href="/two.html">a link</a>
+    <textarea id=t rows=2></textarea><p id=p>plain words</p>`,
   // An ad-network ping that EasyList blocks (adsbygoogle.js itself has an exception).
   // A blocked request rejects at once; an allowed one resolves with an opaque response.
   "/ads.html": `<!doctype html><title>Fixture Ads</title><script>window.adState = "pending";
@@ -143,6 +146,44 @@ const uiState = async () => JSON.parse(await ui.eval("JSON.stringify(state)"));
 const command = (cmd) =>
   ui.eval(`new Promise((r) => cefQuery({ request: ${JSON.stringify(JSON.stringify(cmd))},
             onSuccess: r, onFailure: (c, m) => r("ERR " + c + " " + m) }))`);
+// Context menus: the open menu is part of the state, whether the UI page draws it or it
+// is native (pages, the divider, the compact sidebar). DevTools cannot click native
+// menus, so their items are chosen through the command the UI page sends.
+const findItem = (items, label) => {
+  for (const item of items) {
+    if (item.kind === "action" && item.label === label) return item;
+    const found = item.kind === "submenu" && findItem(item.items, label);
+    if (found) return found;
+  }
+  return null;
+};
+const labelsOf = (items) => items.flatMap((i) => (i.kind === "separator" ? [] : i.kind === "submenu" ? [i.label, ...labelsOf(i.items)] : [i.label]));
+const openMenu = (context) => waitFor(`${context} menu`, async () => { const m = (await uiState()).menu; return m?.context === context ? m : null; });
+const menuClosed = () => waitFor("menu closed", async () => (await uiState()).menu === null);
+const chooseItem = async (menu, label) => {
+  const item = findItem(menu.items, label);
+  if (!item) throw new Error(`no "${label}" in ${JSON.stringify(labelsOf(menu.items))}`);
+  if (!item.enabled) throw new Error(`"${label}" is disabled`);
+  await command({ cmd: "choose_menu_item", menu: menu.token, item: item.id });
+  await menuClosed();
+};
+/** The centre of the first element matching `selector` in a session's page, scrolled into view. */
+const centerOf = (session, selector) => session.eval(`(() => { const e = document.querySelector(${JSON.stringify(selector)});
+  if (!e) return null; e.scrollIntoView({ block: "nearest" });
+  const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+const rightClick = async (session, at) => {
+  if (!at) throw new Error("nothing to right-click");
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await session.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "right", buttons: type === "mousePressed" ? 2 : 0, clickCount: 1 });
+  }
+};
+const KEY_CODES = { Escape: 27, ArrowDown: 40, ArrowRight: 39, t: 84 };
+const press = async (session, key) => {
+  for (const type of ["keyDown", "keyUp"]) {
+    await session.send("Input.dispatchKeyEvent", { type, key, code: key.length === 1 ? `Key${key.toUpperCase()}` : key, windowsVirtualKeyCode: KEY_CODES[key] });
+  }
+};
+
 const activeTitle = async () => {
   const s = await uiState();
   return s.tabs.find((t) => t.id === s.active)?.title;
@@ -565,9 +606,163 @@ try {
     await ui.eval(`[...document.querySelectorAll('.menu-item')].find((b) => b.textContent === "Pin tab").click(); true`);
     await waitFor("pinned", async () => (await uiState()).tabs.find((t) => t.id === id)?.pinned === true);
     await waitFor("tile", async () => ui.eval("!!document.querySelector('.pinned-grid .tile')"));
-    if (await ui.eval("!!document.querySelector('.menu')")) throw new Error("menu stayed open");
+    await waitFor("menu closed", async () => !(await ui.eval("!!document.querySelector('.menu')")), 1000);
     await command({ cmd: "set_pinned", id, pinned: false });
     await waitFor("unpinned", async () => (await uiState()).tabs.every((t) => !t.pinned));
+  });
+
+  await check("every part of the sidebar opens its own menu, inside the window", async () => {
+    const surfaces = [
+      [".tab.active", "tab"],
+      [".new-tab", "new_tab_row"],
+      [".switch", "workspace"],
+      [".switch.more", "switcher"],
+      [".omnibox input", "address_bar"],
+      [".footer", "sidebar_empty"],
+    ];
+    for (const [selector, context] of surfaces) {
+      await rightClick(ui, await centerOf(ui, selector));
+      const menu = await openMenu(context);
+      if (menu.native) throw new Error(`the ${context} menu is native in the wide sidebar`);
+      const drawn = await waitFor(`${context} menu drawn`, () => ui.eval(`(() => { const m = document.querySelector(".menu:not(.closing)");
+        if (!m) return null; const r = m.getBoundingClientRect();
+        return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight ? m.getAttribute("role") : "cut off"; })()`));
+      if (drawn !== "menu") throw new Error(`${context} menu: ${drawn}`);
+      await press(ui, "Escape");
+      await menuClosed();
+      await waitFor(`${context} menu gone`, async () => !(await ui.eval("!!document.querySelector('.menu')")));
+    }
+  });
+
+  await check("menus are driven from the keyboard, with submenus", async () => {
+    // No pointer position: opened as with the menu key, the first row highlighted.
+    await ui.eval(`document.querySelector(".footer").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); true`);
+    await openMenu("sidebar_empty");
+    const activeLabel = (panel) => ui.eval(`document.querySelector(${JSON.stringify(panel)} + " .menu-item.active .menu-text")?.textContent ?? null`);
+    if ((await waitFor("first row", () => activeLabel(".menu"))) !== "New tab") throw new Error("first row not highlighted");
+    if (!(await ui.eval("document.activeElement.matches('.menu')"))) throw new Error("focus did not move into the menu");
+    await press(ui, "t");
+    if ((await activeLabel(".menu")) !== "Theme") throw new Error("type-ahead did not reach Theme");
+    await press(ui, "ArrowRight");
+    const sub = await waitFor("submenu", () => ui.eval(`(() => { const s = document.querySelector(".menu.sub"); if (!s) return null;
+      return [...s.querySelectorAll(".menu-item")].map((i) => i.getAttribute("role") + ":" + i.getAttribute("aria-checked")); })()`));
+    if (sub.length !== 3 || !sub.every((r) => r.startsWith("menuitemradio:")) || sub.filter((r) => r.endsWith("true")).length !== 1) {
+      throw new Error(`theme choices: ${JSON.stringify(sub)}`);
+    }
+    if ((await activeLabel(".menu.sub")) !== "Follow the system") throw new Error("submenu opened without its first row");
+    await press(ui, "Escape");
+    await waitFor("submenu closed", async () => !(await ui.eval("!!document.querySelector('.menu.sub')")) && (await activeLabel(".menu")) === "Theme");
+    await press(ui, "Escape");
+    await menuClosed();
+  });
+
+  await check("menus in the compact sidebar are native, so nothing cuts them off", async () => {
+    await command({ cmd: "set_compact", compact: true });
+    await waitFor("compact", async () => (await uiState()).compact && (await ui.eval("innerWidth")) < 100);
+    const id = (await uiState()).active;
+    await rightClick(ui, await centerOf(ui, `.tab[data-id="${id}"]`));
+    const menu = await openMenu("tab");
+    if (!menu.native) throw new Error("drawn inside the 52 px sidebar");
+    // Give the UI page time to draw it, which it must not do.
+    await sleep(300);
+    if (await ui.eval("!!document.querySelector('.menu:not(.closing)')")) throw new Error("the UI page drew it as well");
+    if (!(await ui.eval(`document.querySelector('.tab[data-id="${id}"]').classList.contains("menu-target")`))) throw new Error("its tab is not marked");
+    await chooseItem(menu, "Pin tab");
+    await waitFor("pinned", async () => (await uiState()).tabs.find((t) => t.id === id)?.pinned === true);
+    await command({ cmd: "set_pinned", id, pinned: false });
+    await command({ cmd: "set_compact", compact: false });
+    await waitFor("wide again", async () => !(await uiState()).compact && (await ui.eval("innerWidth")) > 100);
+  });
+
+  await check("settings items have menus with their choices", async () => {
+    try {
+      await settingsMenus();
+    } finally {
+      // Leave the window as the next checks expect it, whatever failed.
+      await command({ cmd: "set_settings_open", open: false });
+      await command({ cmd: "set_search_engine", engine: "duck_duck_go" });
+    }
+  });
+  async function settingsMenus() {
+    await command({ cmd: "set_settings_open", open: true });
+    await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
+    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Search")).click(); true`);
+    await waitFor("engine item", () => ui.eval(`!!document.querySelector('[data-setting="search/engine"] > *')`));
+    await rightClick(ui, await centerOf(ui, '[data-setting="search/engine"] > *'));
+    const menu = await openMenu("setting");
+    const brave = findItem(menu.items, "Brave Search");
+    if (!brave?.radio || menu.native) throw new Error(`engine menu: ${JSON.stringify(labelsOf(menu.items))}`);
+    // Chosen with a click on the drawn menu, as a user does.
+    await waitFor("drawn", () => ui.eval(`!!document.querySelector(".menu")`));
+    await ui.eval(`[...document.querySelectorAll(".menu .menu-item")].find((i) => i.textContent === "Brave Search").click(); true`);
+    await waitFor("engine chosen", async () => (await uiState()).settings.search === "brave");
+    await rightClick(ui, await centerOf(ui, ".settings-title"));
+    const view = await openMenu("settings");
+    await chooseItem(view, "Close settings");
+    await waitFor("settings closed", async () => !(await uiState()).settingsOpen);
+  }
+
+  await check("pages get the browser's menus, never Chromium's", async () => {
+    const url = `${origin}/menu.html`;
+    await command({ cmd: "open_tab", url });
+    const target = await waitFor("menu page", async () => (await targets()).find((x) => x.url === url));
+    const tab = await waitFor("menu tab active", async () => { const st = await uiState(); return st.url === url && st.active; });
+    const page = new Session(target.webSocketDebuggerUrl);
+    try {
+      await waitFor("loaded", () => page.eval("document.readyState === 'complete'"));
+      const linked = async () => (await uiState()).tabs.filter((x) => x.url === `${origin}/two.html`).length;
+      const before = await linked();
+      await rightClick(page, await centerOf(page, "#l"));
+      let menu = await openMenu("link");
+      if (!menu.native) throw new Error("page menus are native");
+      const placeholder = findItem(menu.items, "Open link in private tab");
+      if (!placeholder || placeholder.enabled) throw new Error("the private tab entry is missing or enabled");
+      if (!findItem(menu.items, "Inspect")) throw new Error("no Inspect on a throwaway profile");
+      await chooseItem(menu, "Open link in new tab");
+      await waitFor("link opened in a new tab", async () => (await linked()) === before + 1);
+      await command({ cmd: "activate", id: tab, focus: true });
+      await waitFor("back on the menu page", async () => (await uiState()).active === tab);
+
+      // "Copy link address" goes through the UI page to the clipboard; pasting it into
+      // the page's text field proves it arrived.
+      await rightClick(page, await centerOf(page, "#l"));
+      await chooseItem(await openMenu("link"), "Copy link address");
+      await page.eval("document.getElementById('t').focus(); true");
+      for (const type of ["keyDown", "keyUp"]) {
+        await page.send("Input.dispatchKeyEvent", { type, key: "v", code: "KeyV", windowsVirtualKeyCode: 86, modifiers: 2, commands: type === "keyDown" ? ["paste"] : [] });
+      }
+      await waitFor("link address pasted", async () => (await page.eval("document.getElementById('t').value")) === `${origin}/two.html`);
+
+      // A text field: editing entries, run on the page by the browser.
+      await rightClick(page, await centerOf(page, "#t"));
+      menu = await openMenu("editable");
+      for (const label of ["Undo", "Cut", "Copy", "Paste", "Select all"]) {
+        if (!findItem(menu.items, label)) throw new Error(`no ${label}: ${JSON.stringify(labelsOf(menu.items))}`);
+      }
+      await chooseItem(menu, "Select all");
+      await waitFor("all selected", () => page.eval("(() => { const t = document.getElementById('t'); return t.selectionStart === 0 && t.selectionEnd === t.value.length && t.value.length > 0; })()"));
+
+      // Selected text offers a search with the chosen engine.
+      await page.eval("getSelection().selectAllChildren(document.getElementById('p')); true");
+      await rightClick(page, await centerOf(page, "#p"));
+      menu = await openMenu("selection");
+      if (!findItem(menu.items, "Search DuckDuckGo for “plain words”")) throw new Error(JSON.stringify(labelsOf(menu.items)));
+      await command({ cmd: "close_menu", menu: menu.token });
+      await menuClosed();
+
+      // The page itself.
+      await page.eval("getSelection().removeAllRanges(); true");
+      await rightClick(page, { x: 300, y: 5 });
+      menu = await openMenu("page");
+      for (const label of ["Back", "Forward", "Reload", "Copy page address"]) {
+        if (!findItem(menu.items, label)) throw new Error(`no ${label}: ${JSON.stringify(labelsOf(menu.items))}`);
+      }
+      await command({ cmd: "close_menu", menu: menu.token });
+      await menuClosed();
+    } finally {
+      page.close();
+    }
+    for (const t of (await uiState()).tabs.filter((x) => x.url === url || x.url === `${origin}/two.html`)) await command({ cmd: "close_tab", id: t.id });
   });
 
   await check("split view shows a second tab and can be closed", async () => {
@@ -600,6 +795,14 @@ try {
     // Double-click (null) puts it back in the middle.
     await ask({ cmd: "drag_split", screen_x: null });
     await waitFor("halves", async () => Math.abs((await width(mainUrl)) - (await width(url))) <= 4);
+    // The divider's menu is opened by the browser: its own bridge may only move the split.
+    await ask({ cmd: "drag_split", screen_x: -100000 });
+    await waitFor("left page narrower again", async () => (await width(mainUrl)) < (await width(url)) * 0.5);
+    await rightClick(divider, await divider.eval("({ x: innerWidth / 2, y: innerHeight / 2 })"));
+    const dividerMenu = await openMenu("divider");
+    if (!dividerMenu.native) throw new Error("the divider menu is not native");
+    await chooseItem(dividerMenu, "Center the divider");
+    await waitFor("halves from the menu", async () => Math.abs((await width(mainUrl)) - (await width(url))) <= 4);
     // The divider may only move the split: anything else is refused.
     const tabs = (await uiState()).tabs.length;
     const refused = await ask({ cmd: "new_tab" });
@@ -656,6 +859,21 @@ try {
     const name = basename(file);
     await waitFor("download listed in the UI", async () =>
       (await uiState()).downloads.some((d) => d.name === name && d.state === "done"));
+    // Each download has a menu in the downloads sheet.
+    await ui.eval(`document.querySelector('.footer button[aria-label="Downloads"]').click(); true`);
+    await waitFor("sheet", () => ui.eval("!!document.querySelector('[data-download]')"));
+    // The sheet slides in: aim at the row once it has arrived.
+    await waitFor("sheet in place", () => ui.eval("!document.querySelector('.sheet.downloads').getAnimations({ subtree: true }).length"));
+    await rightClick(ui, await centerOf(ui, "[data-download]"));
+    const menu = await openMenu("download");
+    for (const label of ["Copy file name", "Show in folder"]) {
+      if (!findItem(menu.items, label)) throw new Error(`no ${label}: ${JSON.stringify(labelsOf(menu.items))}`);
+    }
+    if (findItem(menu.items, "Cancel download")) throw new Error("a finished download offers to cancel");
+    await press(ui, "Escape");
+    await menuClosed();
+    await press(ui, "Escape");
+    await waitFor("sheet closed", async () => !(await ui.eval("!!document.querySelector('.sheet.downloads')")));
   });
 
   // Groups and workspaces, driven through commands and real pointer drags.
@@ -688,6 +906,12 @@ try {
     await command({ cmd: "set_group_collapsed", id: g.id, collapsed: true });
     await waitFor("collapsed", async () => (await uiState()).groups.find((x) => x.id === g.id)?.collapsed === true);
     await waitFor("rows glide", () => ui.eval(`document.getAnimations().some((a) => a.effect?.target?.matches?.(".tabs > .row"))`), 2000);
+    // The header's menu changes the colour (an item of its Color submenu).
+    await rightClick(ui, await rectOf(`.group-header[data-group="${g.id}"]`));
+    const groupMenu = await openMenu("group");
+    const color = g.color === "purple" ? "blue" : "purple";
+    await chooseItem(groupMenu, color === "purple" ? "Purple" : "Blue");
+    await waitFor("coloured from the menu", async () => (await uiState()).groups.find((x) => x.id === g.id)?.color === color);
     await command({ cmd: "ungroup", id: g.id });
     await waitFor("ungrouped", async () => { const x = await uiState(); return x.groups.length === 0 && x.tabs.every((t) => t.group === null); });
   });
@@ -710,6 +934,13 @@ try {
     const kept = saved.workspaces?.find((w) => w.name === "Reading");
     if (!kept || kept.icon !== "code" || kept.color !== "purple") throw new Error(`not kept: ${JSON.stringify(saved)}`);
     if (JSON.stringify(saved).includes("http")) throw new Error("settings.json holds browsing data");
+    // "Rename workspace…" in its menu opens the workspaces sheet with the name editable.
+    await rightClick(ui, await rectOf(`.switch[data-workspace="${id}"]`));
+    await chooseItem(await openMenu("workspace"), "Rename workspace…");
+    await waitFor("name editable", () => ui.eval(`!!document.querySelector('.space-row[data-workspace="${id}"] .inline-edit')`));
+    await press(ui, "Escape");
+    await press(ui, "Escape");
+    await waitFor("sheet closed", async () => !(await ui.eval("!!document.querySelector('.spaces-sheet')")));
   });
 
   await check("a dragged tab moves to the workspace it is dropped on, or the one it rests on", async () => {
