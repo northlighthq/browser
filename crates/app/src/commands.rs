@@ -411,6 +411,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetAddressBar { .. }
         | Command::SetSidebarSide { .. }
         | Command::SetAdBlocking { .. }
+        | Command::SetFilterList { .. }
         | Command::SetDownloadDir { .. }
         | Command::SetMemoryBudget { .. }
         | Command::BindShortcut { .. }
@@ -421,6 +422,12 @@ pub fn announced(command: &Command) -> Announced {
             Silent("waits for a key; the binding it makes reports settings.changed")
         }
         Command::SetSettingsOpen { .. } => Emits(&[K::SettingsOpened, K::SettingsClosed]),
+        Command::UpdateFilterLists => {
+            Silent("starts a download of the filter lists; no list or setting changes yet")
+        }
+        Command::SetSiteAllowed { .. } => Silent(
+            "which sites the user allows ads on is not in the event catalog; the reload reports itself",
+        ),
         Command::CancelDownload { .. } => Emits(&[K::DownloadCanceled]),
         Command::ShowDownloads => Silent("opens the file manager; nothing in the browser changes"),
         Command::AnswerPrompt { .. } => {
@@ -730,6 +737,12 @@ mod tests {
                 engine: EngineId::Builtin(SearchEngine::Brave),
             },
             Command::SetAdBlocking { enabled: true },
+            Command::SetFilterList {
+                list: FilterList::EasyList,
+                enabled: false,
+            },
+            Command::UpdateFilterLists,
+            Command::SetSiteAllowed { allowed: true },
             Command::SetDownloadDir { path: None },
             Command::SetMemoryBudget { mib: None },
             Command::CancelDownload { id: 1 },

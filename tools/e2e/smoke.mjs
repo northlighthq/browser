@@ -25,6 +25,13 @@ const pages = {
   "/two.html": "<!doctype html><title>Fixture Two</title><p>two</p>",
   "/form.html": "<!doctype html><title>Fixture Form</title><input id=f>",
   "/find.html": "<!doctype html><title>Fixture Find</title><p>needle hay needle hay needle</p>",
+  // Reports in its title whether the seeded list's ping was blocked and which cosmetic
+  // fixture elements are shown, for tabs whose pages DevTools may not list.
+  "/probe.html": `<!doctype html><title>probe</title>${cosmeticElements()}<script>
+    let ad = "pending";
+    fetch("/e2e-ad-ping?probe=1", { method: "POST" }).then(() => { ad = "loaded"; }, () => { ad = "blocked"; });
+    const shown = () => ["generic", "attribute", "site"].filter((id) => getComputedStyle(document.getElementById(id)).display !== "none");
+    setInterval(() => { document.title = "probe ad=" + ad + " shown=" + (shown().join(",") || "none"); }, 100);</script>`,
   // A ping the seeded list blocks, served locally so that nothing reaches the network
   // with blocking off. A blocked request rejects at once; an allowed one resolves.
   "/ads.html": `<!doctype html><title>Fixture Ads</title><script>window.adState = "pending";
@@ -1414,6 +1421,27 @@ try {
     });
     await waitFor("forgotten on disk", () => !JSON.parse(readFileSync(join(profile, "settings.json"), "utf8")).containers.some((c) => c.id === work.id));
   });
+  await check("ad blocking and cosmetic rules apply in private and container tabs", async () => {
+    const probe = async (label) => {
+      await command({ cmd: "navigate", input: `${origin}/probe.html` });
+      let last;
+      await waitFor(`${label} tab blocks`, async () => (last = (await activeTab())?.title) === "probe ad=blocked shown=none", 10000)
+        .catch((e) => { throw new Error(`${e.message}; the ${label} tab shows ${last}`); });
+    };
+    await command({ cmd: "new_private_tab" });
+    const priv = await waitFor("private tab", async () => { const t = await activeTab(); return t?.session.kind === "private" && t; });
+    await probe("private");
+    await closeAndWait(priv.id);
+    const known = new Set((await uiState()).containers.map((c) => c.id));
+    await command({ cmd: "new_container" });
+    const box = await waitFor("a new container", async () => (await uiState()).containers.find((c) => !known.has(c.id)));
+    await command({ cmd: "new_container_tab", container: box.id });
+    await waitFor("container tab", async () => (await activeTab())?.session.id === box.id);
+    await probe("container");
+    await command({ cmd: "delete_container", id: box.id });
+    await waitFor("container deleted", async () => !(await uiState()).containers.some((c) => c.id === box.id));
+  });
+
   // ------------------------------------------------------------ events, keymap, gestures
   const loggedEvents = () => stderr.split("\n").filter((l) => l.startsWith("event: ")).map((l) => JSON.parse(l.slice(7)));
   // The active tab, showing a fixture page, for checks that send input to a page.
