@@ -115,10 +115,32 @@ slot AAD = magic | version | keyring_id | slot_id | method | params_len | params
 
 password params (method 1), exactly 45 bytes
   algorithm    1   1 = Argon2id v1.3, passphrase as raw UTF-8, 32-byte output
+                   2 = Argon2id v1.3, passphrase in Unicode NFC as UTF-8, 32-byte output
   m_cost_kib   4
   t_cost       4
   p_cost       4
   salt        32
+
+FIDO2 params (method 2), 38 + rp_id_len + credential_len bytes
+  version         1   1
+  flags           1   bit 0: the key's PIN was used (user verification); others zero
+  salt           32   hmac-secret salt
+  rp_id_len       1   1..=64
+  rp_id               [a-z0-9.-], ends in ".invalid"; new slots use
+                      "vault.northlight-browser.invalid"
+  credential_len  2   1..=512
+  credential          the key's credential id (non-resident)
+
+TPM params (method 5), 49 + public_len + private_len bytes
+  version         1   1
+  m_cost_kib      4   Argon2id costs and salt for the PIN, bounded as for passwords
+  t_cost          4
+  p_cost          4
+  salt           32
+  public_len      2   1..=256
+  public              marshalled TPMT_PUBLIC of the sealed object
+  private_len     2   1..=512
+  private             TPM2B_PRIVATE buffer of the sealed object
 
 sealed blob
   magic        8   "VAULTSL\0"
@@ -135,10 +157,12 @@ by the tests, so the format description and the code cannot drift apart unnotice
 
 ### Password method
 
-- KEK = Argon2id(passphrase, salt, m, t, p), 32 bytes, with a random 32-byte salt per slot.
+- KEK = Argon2id(NFC(passphrase), salt, m, t, p), 32 bytes, with a random 32-byte salt
+  per slot.
 - New slots use RFC 9106's second recommended option: m = 64 MiB, t = 3, p = 4. The
   `argon2` crate computes the lanes sequentially, so p does not change the unlock time
-  here. Unlock time on our machines is UNVERIFIED (not measured yet).
+  here. Decided: these costs stay for passphrases, recovery codes and TPM PINs; unlock
+  time on our machines is UNVERIFIED (not measured yet).
 - Parameters read from a file are checked before Argon2 runs: below the floor
   (m < 64 MiB, t < 3) is refused as a downgrade, above the ceiling (m > 1 GiB, t > 16,
   p > 8) is refused so a hostile file cannot make the browser allocate or spin without
@@ -149,12 +173,143 @@ by the tests, so the format description and the code cannot drift apart unnotice
 - Raising the floor would lock out existing slots, so it only happens with a format
   migration. Stronger defaults are rolled out by re-wrapping a slot with new parameters
   at the next successful unlock (`replace_slot`), when the passphrase is at hand.
-- Passphrases are used as the raw UTF-8 bytes the UI hands over, without Unicode
-  normalization. Normalizing (NFC) would need a new dependency and must be decided before
-  saved credentials depend on it; a normalized variant would get a new `algorithm` value,
-  so existing slots keep working.
+- Passphrases are normalized to Unicode Normalization Form C before Argon2 (algorithm 2),
+  as RFC 8265's OpaqueString profile does, so the same passphrase typed through input
+  methods that produce composed ("é") or decomposed ("e" + U+0301) characters unlocks the
+  same slot. Only NFC is applied: no width mapping, no NFKC (the "ﬁ" ligature stays a
+  different character), no case folding, no trimming, and OpaqueString's mapping of
+  non-ASCII spaces and its disallowed characters are not applied, so every passphrase a
+  user could type stays valid. Slots with algorithm 1 (raw UTF-8, written before this
+  change) are still read and hash the bytes as given; new slots always use algorithm 2.
+  Golden tests compare the normalization and the key with Python's `unicodedata` and
+  `argon2-cffi`, and a fixture written by the independent implementation opens with
+  composed and decomposed input.
 - Argon2's working memory (64 MiB) is allocated by the vault, zeroed after use, and
   allocation failure is an error instead of an abort.
+
+### Recovery codes
+
+- A recovery code is 28 characters of Crockford's base32 (140 bits from the system's
+  CSPRNG, one random byte's low five bits per character), shown once as seven groups of
+  four (`0123-4567-89AB-CDEF-GHJK-MNPQ-RSTV`) and never stored by the vault.
+- It is an ordinary password slot (method 1, algorithm 2) whose passphrase is the code in
+  canonical form: uppercase, without separators. Input is canonicalized before hashing:
+  case is ignored, hyphens and ASCII whitespace are dropped, and I and L read as 1, O as
+  0, as Crockford's base32 specifies. Any other character, or a length other than 28, is
+  refused before Argon2 runs; the error names the position, never the characters.
+- Argon2id runs at the same cost as for passphrases. The code would not need it, but one
+  code path is easier to review than two.
+- Slots do not record whether they hold a passphrase or a recovery code; the UI keeps that
+  label if it needs one.
+
+### FIDO2 security keys (method 2)
+
+- Enrolment creates a **non-resident** credential with the `hmac-secret` extension for the
+  relying-party id `vault.northlight-browser.invalid`, then asks for one assertion with
+  `hmac-secret` over a random 32-byte salt. The output is the slot's KEK, wrapped like
+  every other KEK. Non-resident: the credential id the key returns is its own encrypted
+  handle, so enrolling uses none of the key's limited storage and the key itself does not
+  reveal which keyrings it opens. The output is used directly: it is a 256-bit PRF output
+  under a key that never leaves the device, and the slot AAD already binds it to the
+  keyring, slot and parameters. systemd-cryptenroll uses the output the same way for LUKS.
+- The relying-party id is under `.invalid`, which can never be registered (RFC 2606), so
+  no website can ask a browser for assertions with it; a slot naming any other id is
+  refused, so a modified slot cannot point the method at a website's credential. The id
+  is stored in each slot, so renaming the product does not break existing slots. The
+  name in it is a working name and needs a decision before release.
+- User presence (a touch) is always required. User verification through the key's PIN is
+  used when the key has a PIN at enrolment, and the choice is stored in the slot: CTAP
+  2.1 derives different secrets with and without user verification, so unlocking does
+  exactly what enrolment did, whatever the key's state is now. A key enrolled without a
+  PIN keeps working without one after the user sets a PIN. A key that later requires
+  verification for every use (`alwaysUv`) cannot open a slot enrolled without it, and
+  says so. Enrolling a key without a PIN is allowed and announced to the user
+  (`Status::EnrollingWithoutPin`); such a slot falls to anyone who holds the key and a
+  copy of the profile.
+- Each key is its own slot. Unlocking first asks every connected key, without user
+  presence and without the extension, whether it holds the slot's credential (CTAP 2.1
+  `up=false`: no touch, no secret). Only the key that holds it is asked for the PIN and a
+  touch. A slot whose key is not connected is skipped (`NotEnrolledHere`), so any one of
+  several enrolled keys unlocks the keyring. Keys that cannot answer silently (CTAP 2.0)
+  are asked with a touch. Enrolment refuses to start while several keys are connected.
+- PINs: the retries left are shown with each PIN request, a wrong PIN is asked again,
+  three wrong PINs in a row ask the user to reconnect the key, and a blocked PIN is
+  reported without asking. The PIN entered for enrolment is reused for the second
+  request instead of asked twice.
+- Waiting: with no key connected the method shows "connect your key" and checks every
+  250 ms for up to 60 s or until the user cancels. A requested touch cannot be withdrawn
+  from another thread (libfido2 does not document `fido_dev_cancel` as safe during a
+  blocking request on another thread); it ends after 30 s (the device timeout) or when
+  the key is unplugged.
+- Whether a key releases `hmac-secret` output for an assertion without user presence is
+  the authenticator's behaviour, not ours: this method never asks for it, but a resident
+  infostealer could. UNVERIFIED for the keys users own.
+- Access on Linux: systemd's udev rules give the logged-in local user access to FIDO
+  devices (`60-fido-id.rules` tags them `ID_SECURITY_TOKEN`, `70-uaccess.rules` adds
+  `uaccess`, which grants the active seat session an ACL on the hidraw node). No group
+  membership is needed. A key whose node the user cannot open is reported with that
+  explanation. The same ACL lets any process of that user use the key, which is why
+  presence (a touch) matters.
+
+### TPM 2.0 with a PIN (method 5)
+
+- Enrolment asks for a new PIN, draws a random 32-byte secret (the slot's KEK) and has
+  the TPM seal it as a keyed-hash data object under the storage hierarchy. The object is
+  `fixedTPM` and `fixedParent` (only this TPM's storage key loads it), `userWithAuth`
+  (its authorization value unseals it) and subject to dictionary-attack protection
+  (`noDA` clear). The slot stores the public and private areas the TPM returns.
+- The authorization value is Argon2id over the PIN in NFC, with the slot's own salt and
+  the password method's costs and bounds, so it reveals nothing practical about the PIN
+  to anyone who records TPM traffic or tpm2-tss logs. The TPM checks it; the vault never
+  compares PINs itself.
+- Storage key: an ECC NIST P-256 restricted decryption key (AES-128-CFB for children,
+  SHA-256 names, empty unique field) recreated under the owner hierarchy for every
+  operation. The TPM derives it from the hierarchy's seed, so the same key comes back
+  until the TPM is cleared. A persistent handle was rejected: making one needs
+  `EvictControl` with owner authorization, a well-known handle such as `0x81000001` is
+  shared with other software (systemd, Windows), and a stray persisted key would outlive
+  the browser. The cost is one primary key creation per operation. If the owner
+  hierarchy has a password, the method says so and cannot be used.
+- Every command runs in an HMAC session salted with the storage key and with parameter
+  encryption (AES-128-CFB) both ways, so the secret at sealing, the authorization HMAC
+  and the unsealed secret do not cross the bus in the clear.
+- No PCR policy: PCR values change with firmware, boot loader and kernel updates, which
+  would lock users out after an update, and the vault's adversary (malware running as
+  the user on the booted system) sees the PCRs in their expected state anyway.
+- Retries: the TPM's dictionary-attack protection is the only limit, and it is real. The
+  PIN request shows `TPM_PT_MAX_AUTH_FAIL − TPM_PT_LOCKOUT_COUNTER` as the retries left;
+  that counter is shared by everything on the TPM that uses DA-protected authorization,
+  so failures of other software count too, and it recovers one failure per
+  `TPM_PT_LOCKOUT_INTERVAL` rather than on success. In lockout the method reports it
+  without asking for a PIN. A wrong PIN is asked again.
+- Binding to the machine is the point and the risk: clearing the TPM (`tpm2_clear`, a
+  firmware "clear TPM" option, some firmware updates), replacing the motherboard or
+  moving the profile to another machine loses the slot. Such a slot fails to load
+  (`TPM_RC_INTEGRITY` or `TPM_RC_BINDING`) and is reported as `NotEnrolledHere` before any
+  PIN is asked, and the keyring tries its other slots. Any other load failure
+  (connection, TPM memory) is an error, so a good slot is never reported as foreign. A keyring with a TPM slot needs another slot (a recovery code or a security key);
+  the UI must insist on it.
+- Access: `/dev/tpmrm0` (the kernel's resource manager) is `root:tss 0660` on Arch, so the
+  user must be in group `tss` (`sudo usermod -aG tss $USER`, then log in again). Without
+  access, or without a TPM, the method fails before asking for a PIN, with that
+  instruction. Group `tss` lets every process of the user use the TPM; the PIN and the DA
+  limit are what protect the slot.
+- tpm2-tss writes its own warnings and errors to stderr (for example when it cannot
+  connect); the browser must decide whether to silence them with `TSS2_LOG` when it wires
+  the vault in.
+
+### Prompts and threading
+
+Hardware methods block: they wait for a device, a touch (up to 30 s), a PIN, or the TPM.
+Every vault call that takes an unlock method runs on a worker thread, never on CEF's UI
+or IO thread. Methods report to a `Prompter` on that same thread: `status` (connect the
+key, touch the key, enrolling without a PIN) returns at once, `canceled` is polled while
+waiting for a device, and `pin` blocks the worker until the user answers or cancels, with
+the PIN kind (security key, TPM, new TPM PIN), the retries left and whether the last PIN
+was wrong. Errors name the situation the UI must show: `NoDevice` (device not present),
+`NotEnrolledHere` (another key or another machine's TPM), `PinBlocked`, `ReconnectKey`,
+`LockedOut`, `Timeout`, `Unavailable` (library missing, no access, unsupported device)
+and `Canceled`.
 
 ### Unlock method matrix
 
@@ -165,10 +320,10 @@ user (touch, biometric, typed secret) that it cannot perform itself.
 | Method | Platform | Releases a key? | Same-user infostealer | Offline copy of the profile | Rate limiting | Status |
 |---|---|---|---|---|---|---|
 | Password (Argon2id) | all | yes (KDF) | copy-and-leave: only by guessing, at Argon2 cost; resident: keylogger or memory read defeats it | guessing at Argon2 cost | none real (offline) | implemented |
-| Recovery code (generated, ≥128 bits, shown once) | all | yes (password slot) | same as password, but unguessable | unguessable | not needed | designed |
-| FIDO2 security key, `hmac-secret`/PRF | Linux, Windows, macOS | yes (from the device) | needs the device and a physical touch per unlock; malware can only ask the user to touch (noisy) | useless without the device | on the device (PIN retries) | designed, first next step |
+| Recovery code (generated, 140 bits, shown once) | all | yes (password slot) | same as password, but unguessable | unguessable | not needed | implemented |
+| FIDO2 security key, `hmac-secret`/PRF | Linux (Windows, macOS later) | yes (from the device) | needs the device and a physical touch per unlock; malware can only ask the user to touch (noisy) | useless without the device | on the device (PIN retries) | implemented (Linux); real-device test UNVERIFIED |
 | Passkey on a phone (hybrid transport + PRF) | all, needs CTAP 2.2 hybrid | yes | as FIDO2 | as FIDO2 | on the phone | designed, later; large implementation |
-| TPM 2.0 sealed key with PIN (authValue) | Linux, Windows | yes | needs the PIN; TPM dictionary-attack lockout limits guessing; access to `/dev/tpmrm0` varies by distribution | bound to this machine's TPM | yes, in hardware | designed, later |
+| TPM 2.0 sealed key with PIN (authValue) | Linux (Windows later) | yes | needs the PIN; TPM dictionary-attack lockout limits guessing; a keylogger defeats it like a password, but only on this machine; access to `/dev/tpmrm0` needs group `tss` on Arch | bound to this machine's TPM | yes, in hardware | implemented (Linux); real-TPM test UNVERIFIED |
 | Windows Hello (`KeyCredentialManager`, NGC key, TPM-backed when present) | Windows | yes: a deterministic RSA signature over a fixed challenge, hashed into the KEK | each use shows a Hello prompt; malware can trigger the prompt and hope the user accepts | bound to this machine's Hello container | in Windows | designed |
 | macOS Keychain item with access control (Touch ID / Face ID, Secure Enclave) | macOS | yes, after biometric | biometric prompt per release | bound to the machine | in macOS | designed; macOS is not a supported platform |
 | OS keyring: Secret Service (Linux) | Linux | yes, a stored random KEK | **no**: any process on the session bus reads it while the collection is unlocked | yes, if the copy excludes the login keyring | no | designed only (see below) |
@@ -216,9 +371,25 @@ methods: FIDO2 PIN retry counters, TPM dictionary-attack protection, Windows Hel
 
 - Removing a slot or changing a passphrase does **not** revoke a copy of the file taken
   before: the master secret is unchanged, so the old file still opens with the old
-  secret. A test documents this. Real revocation means rotating the master secret and
-  re-encrypting the keyring's data (`rekey`, phase 2), which the UI must offer after a
-  suspected compromise.
+  secret. A test documents this. Rotating the master secret (`rekey`) is what the UI
+  must offer after a suspected compromise.
+- `rekey` writes a new file with the same keyring id, the next generation, a fresh master
+  secret and one freshly enrolled slot per method the caller passes (fresh salts, a new
+  TPM seal, a new hmac-secret salt). Slots that are not re-enrolled are removed: a slot
+  wraps only the old secret, and re-deriving its key would reuse whatever the compromise
+  exposed. A rekey with no method is refused. Every blob the caller lists is opened under
+  the old secret first (any failure aborts with nothing changed) and sealed again under
+  the new one.
+- After a rekey, the old master secret opens none of the new blobs, and the new file does
+  not unlock with credentials that were not re-enrolled. Re-enrolling the same passphrase
+  keeps it working, so a leaked passphrase must be replaced, not re-enrolled. Copies of
+  the old file and old blobs taken before still open together with the old credentials.
+- The keyring file and the caller's blobs cannot be replaced atomically together, so the
+  rekey has two phases: `prepare_rekey` returns the new blobs without changing anything;
+  the caller stores them beside the old ones, then `commit_rekey` writes the keyring file
+  (refused if the file changed since the rekey was prepared), then the caller replaces
+  the old blobs. A crash before the commit leaves the old pair valid; a crash after it
+  leaves the new file with the new blobs already stored.
 - The file carries a generation counter, covered by the file tag. Detecting a rollback to
   an older, authentic file needs a counter stored elsewhere (TPM NV index, OS keyring, a
   FIDO2 large blob); until then rollback is undetected.
@@ -247,19 +418,80 @@ methods: FIDO2 PIN retry counters, TPM dictionary-attack protection, Windows Hel
 released 2026), and `getrandom` 0.4 for the operating system's CSPRNG. No new C code. The
 `argon2` crate's own Blake2b is used only inside Argon2.
 
+FIDO2: **libfido2** (Yubico, BSD-2-Clause), through a minimal hand-written binding of the
+46 functions the method calls, loaded with `dlopen("libfido2.so.1")` on first use. Evidence
+(2026-11-30): libfido2 1.17.0 is the latest tag, commits land weekly (last 2026-11-30),
+Arch packages it (built 2026-04-17); OpenSSH's FIDO support and systemd-cryptenroll's
+`hmac-secret` unlock of LUKS volumes are built on it; it handles CTAP2 framing, the PIN
+protocols, `hmac-secret` encryption and hidraw access, and its API is opaque pointers and
+integers, so a binding needs no struct layouts. Not linked at build time: every process of
+the browser runs the same executable, so linking would map libfido2, libcbor, OpenSSL's
+libcrypto, libudev and zlib into every renderer, and the browser would not start where
+libfido2 is missing. Loaded on demand it lives only in the process that unlocks, and its
+absence disables the method with a message (install `libfido2`). No new crate: `dlopen`
+and `dlsym` are declared directly (glibc provides them). `unsafe` is allowed only in that
+module (`#![deny(unsafe_code)]` elsewhere), and each block states its invariant.
+TPM: **`tss-esapi` 7.7.0** (Parsec project, Apache-2.0; released 2026-04-24, 8.0 alphas in
+2026-02 to 2026-10, last push 2026-11-24, 60 open issues and answered), the maintained Rust
+wrapper of tpm2-tss's ESYS API. It links the system's tpm2-tss (BSD-2-Clause; 4.2.0 on
+Arch, upstream 4.1.7 released 2026-11-30) at build time through pkg-config, with
+pre-generated bindings, and adds 17 crates to `Cargo.lock`: bitfield and
+bitfield-macros, enumflags2 and enumflags2_derive, num-derive, num-traits, oid,
+picky-asn1, picky-asn1-der, picky-asn1-x509, serde_bytes, tss-esapi-sys, zeroize_derive,
+the build helpers pkg-config and target-lexicon (all MIT and/or Apache-2.0,
+target-lexicon with the LLVM exception), and hostname-validator (MIT, last release 2022)
+and mbox (MIT, last release 2024), which are old but small. The stable 7.7 is used, not
+the 8.0 alphas.
+A hand-written binding was rejected: unlike libfido2, ESYS takes TPM structures by value
+and pointer (`TPM2B_PUBLIC`, `TPM2B_SENSITIVE_CREATE`, unions of algorithm parameters),
+whose layouts would have to be copied by hand. A pure-Rust TPM client was rejected: it
+would need its own command marshalling and session cryptography (salted sessions with
+ECDH and KDFa, parameter encryption).
+
+Because tss-esapi cannot be loaded on demand, the TPM backend is behind the vault's cargo
+feature `tpm`, **on by default** so that `cargo build`, `cargo clippy` and `cargo test`
+cover it; building the workspace therefore needs tpm2-tss installed. Without the feature
+the method compiles and reports itself unavailable. **Decision for the browser wiring:**
+enabling the feature in `app` makes libtss2-esys, -mu, -sys, -tctildr and OpenSSL's
+libcrypto `NEEDED` by the one executable, so every renderer maps them and the browser does
+not start without tpm2-tss; the alternatives are a dlopen-based ESYS binding (layout
+risk above) or running TPM operations in a small helper process.
+
+Rejected for FIDO2:
+
+- `ctap-hid-fido2` 3.6.1 (MIT, released 2026-11-02, one maintainer): a pure Rust CTAP
+  client with `hmac-secret`, but it compiles C hidapi in statically and pulls `aes`,
+  `cbc`, `ciborium`, `x509-parser`, `anyhow`, `num`, `strum` and more, which is more code
+  to review than the binding, for a less proven implementation of the same protocol.
+- `authenticator` 0.5.0 (Mozilla, MPL-2.0): last release 2025-10-22, outside the
+  12-month maintenance window, and it needs NSS or OpenSSL as its crypto backend.
+- `webauthn-authenticator-rs` 0.6.2 (kanidm, MPL-2.0, 2026-10-31): a WebAuthn client
+  stack built on the `openssl` crate with far more scope than one extension needs.
+- `fido2-rs` 0.6.0 / `libfido2-sys` 0.5.1 (MIT): bindings to the same library, but about
+  6000 downloads in total and linked at build time, which is what is avoided above.
+
+`unicode-normalization` 0.1.26 (unicode-rs; MIT or Apache-2.0, with Unicode-3.0 for the
+Unicode data tables; released 2026-10-16, the de facto standard NFC implementation in
+Rust) normalizes passphrases. Its only dependency is `tinyvec` 1.13 (Zlib, Apache-2.0 or
+MIT, released 2026-09). The standard library has no Unicode normalization.
+
 ### Roadmap
 
 1. This change: format, key hierarchy, password method, `UnlockMethod` trait, `Store`,
    `DirStore`, tests. Not used by the browser yet.
 2. Wiring for containers: keyrings created and unlocked from the UI, passphrase prompt,
    in-memory throttling; `mlock`/`MADV_DONTDUMP` for master secrets; `PR_SET_DUMPABLE=0`
-   (in `guard`, needs its own review); recovery codes; `rekey`.
-3. FIDO2 `hmac-secret` method (dependency decision between `libfido2` through FFI and a
-   Rust CTAP crate, its own ADR or an amendment), tested against real devices.
+   (in `guard`, needs its own review). Recovery codes and `rekey` are implemented in the
+   crate.
+3. FIDO2 `hmac-secret` method: implemented (libfido2 through `dlopen`); verification
+   against real keys with the manual tool (`crates/vault/examples/fido2_check.rs`) is
+   pending.
 4. Saved credentials in a keyring; session restore and history moved out of memory-only
    (supersedes parts of ADR 0003).
-5. Windows Hello and TPM methods; rollback anchor; Secret Service as a clearly labelled
-   convenience if users still want it.
+5. Windows Hello; the TPM method on Windows; rollback anchor; Secret Service as a clearly
+   labelled convenience if users still want it. The TPM method on Linux is implemented
+   (tpm2-tss through `tss-esapi`); verification against a real TPM with the manual tool
+   (`crates/vault/examples/tpm_check.rs`) is pending.
 6. Passkeys over hybrid transport; macOS methods if macOS becomes a supported platform.
 
 ## Consequences

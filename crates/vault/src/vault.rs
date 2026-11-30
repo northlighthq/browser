@@ -11,9 +11,10 @@ use std::io;
 use crate::error::Error;
 use crate::format::KeyringFile;
 use crate::id::{KeyringId, SlotId};
-use crate::keyring::{Keyring, UnlockedKeyring};
+use crate::keyring::{Keyring, PendingRekey, UnlockedKeyring};
 use crate::method::UnlockMethod;
 use crate::random::Random;
+use crate::recovery::RecoveryCode;
 use crate::store::Store;
 
 /// Keyrings in a store, with the randomness to create and change them.
@@ -113,6 +114,22 @@ impl<S: Store, R: Random> Vault<S, R> {
         Ok(slot)
     }
 
+    /// Adds a slot for a newly generated recovery code, stores the keyring and returns
+    /// the code, which the caller shows to the user once; see
+    /// [`UnlockedKeyring::add_recovery_code`].
+    ///
+    /// # Errors
+    /// [`Error::Conflict`] as for [`Vault::add_slot`], and the errors of
+    /// [`UnlockedKeyring::add_recovery_code`] and the store.
+    pub fn add_recovery_code(
+        &mut self,
+        keyring: &mut UnlockedKeyring,
+    ) -> Result<(SlotId, RecoveryCode), Error> {
+        let (file, slot, code) = keyring.with_recovery_code(&mut self.random)?;
+        self.persist(keyring, file)?;
+        Ok((slot, code))
+    }
+
     /// Removes a slot and stores the keyring.
     ///
     /// # Errors
@@ -141,6 +158,44 @@ impl<S: Store, R: Random> Vault<S, R> {
         let (file, slot) = keyring.with_replaced_slot(&mut self.random, old, method)?;
         self.persist(keyring, file)?;
         Ok(slot)
+    }
+
+    /// Prepares a rotation of the keyring's master secret; see
+    /// [`UnlockedKeyring::prepare_rekey`] and the commit order in [`PendingRekey`].
+    ///
+    /// # Errors
+    /// The errors of [`UnlockedKeyring::prepare_rekey`].
+    pub fn prepare_rekey(
+        &mut self,
+        keyring: &UnlockedKeyring,
+        methods: &mut [&mut dyn UnlockMethod],
+        sealed: &[(&[u8], &[u8])],
+    ) -> Result<PendingRekey, Error> {
+        keyring.prepare_rekey(&mut self.random, methods, sealed)
+    }
+
+    /// Stores a prepared rekey and lets `keyring` adopt it.
+    ///
+    /// # Errors
+    /// [`Error::Conflict`] if `keyring` or the stored file changed since the rekey was
+    /// prepared (nothing is written then), or a store failure.
+    pub fn commit_rekey(
+        &mut self,
+        keyring: &mut UnlockedKeyring,
+        pending: PendingRekey,
+    ) -> Result<(), Error> {
+        let id = keyring.id();
+        let stored = self
+            .store
+            .load(&id)
+            .map_err(store_error("read a keyring file"))?;
+        if stored != keyring.to_bytes() || pending.base() != stored.as_slice() {
+            return Err(Error::Conflict(id));
+        }
+        self.store
+            .replace(&id, &pending.to_bytes())
+            .map_err(store_error("write a keyring file"))?;
+        keyring.commit_rekey(pending)
     }
 
     /// Deletes a keyring's file. Data sealed under it can no longer be opened from this
@@ -286,6 +341,48 @@ mod tests {
             Err(Error::WrongKeyring { expected, found })
                 if expected == second.id() && found == first.id()
         ));
+    }
+
+    #[test]
+    fn a_committed_rekey_is_stored_and_a_stale_one_is_refused() {
+        let mut vault = vault();
+        let mut keyring = vault.create(&mut weak("alpha")).unwrap();
+        let sealed = vault.seal(&keyring, b"ctx", b"data").unwrap();
+        let pending = vault
+            .prepare_rekey(
+                &keyring,
+                &mut [&mut weak("beta")],
+                &[(b"ctx".as_slice(), sealed.as_slice())],
+            )
+            .unwrap();
+        let resealed = pending.resealed()[0].clone();
+        // Nothing is stored before the commit.
+        assert!(vault.unlock(keyring.id(), &mut weak("alpha")).is_ok());
+        vault.commit_rekey(&mut keyring, pending).unwrap();
+
+        let reopened = vault.unlock(keyring.id(), &mut weak("beta")).unwrap();
+        assert_eq!(reopened.to_bytes(), keyring.to_bytes());
+        assert_eq!(
+            reopened.open(b"ctx", &resealed).unwrap().as_slice(),
+            b"data"
+        );
+        assert!(matches!(
+            vault.unlock(keyring.id(), &mut weak("alpha")),
+            Err(Error::UnlockFailed)
+        ));
+
+        // A second handle prepared a rekey from the file before the first commit.
+        let mut other = vault.unlock(keyring.id(), &mut weak("beta")).unwrap();
+        let stale = vault
+            .prepare_rekey(&other, &mut [&mut weak("gamma")], &[])
+            .unwrap();
+        vault.add_slot(&mut keyring, &mut weak("delta")).unwrap();
+        assert!(matches!(
+            vault.commit_rekey(&mut other, stale),
+            Err(Error::Conflict(_))
+        ));
+        assert!(vault.unlock(keyring.id(), &mut weak("gamma")).is_err());
+        assert!(vault.unlock(keyring.id(), &mut weak("delta")).is_ok());
     }
 
     #[test]

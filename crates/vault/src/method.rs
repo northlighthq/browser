@@ -24,6 +24,12 @@ impl MethodKind {
     /// A passphrase stretched with Argon2id ([`crate::Password`]).
     pub const PASSWORD: MethodKind = MethodKind(1);
 
+    /// A FIDO2 security key's `hmac-secret` output ([`crate::Fido2`]).
+    pub const FIDO2: MethodKind = MethodKind(2);
+
+    /// A secret sealed by this machine's TPM 2.0 under a PIN ([`crate::Tpm`]).
+    pub const TPM: MethodKind = MethodKind(5);
+
     /// Wraps a raw value read from a file. Zero is never a valid kind.
     pub(crate) fn from_raw(raw: u16) -> Option<Self> {
         (raw != 0).then_some(Self(raw))
@@ -39,6 +45,8 @@ impl fmt::Display for MethodKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             MethodKind::PASSWORD => f.write_str("password"),
+            MethodKind::FIDO2 => f.write_str("FIDO2 security key"),
+            MethodKind::TPM => f.write_str("TPM"),
             MethodKind(other) => write!(f, "unknown method {other}"),
         }
     }
@@ -114,8 +122,28 @@ pub enum MethodError {
     ExcessiveParams(String),
     /// The credential is unacceptable before any derivation (for example empty).
     InvalidCredential(String),
-    /// The device or service behind the method is not available.
+    /// The device or service behind the method cannot be used: a library is missing,
+    /// the user has no access to the device, the device lacks a needed feature, or the
+    /// platform is not supported. The message says what to do.
     Unavailable(String),
+    /// The device the method needs is not connected or not present (no security key
+    /// plugged in, no TPM in the machine).
+    NoDevice(String),
+    /// Devices are present, but none holds this slot's credential: another security
+    /// key, another machine's TPM, or a TPM that was cleared since the slot was created.
+    /// [`crate::Keyring::unlock`] moves on to the method's next slot.
+    NotEnrolledHere(String),
+    /// The PIN is blocked after too many wrong attempts; only a reset of the device
+    /// (which destroys its credentials) unblocks it.
+    PinBlocked(String),
+    /// The security key refuses further PIN attempts until it is unplugged and
+    /// connected again (after three wrong PINs in a row).
+    ReconnectKey(String),
+    /// The TPM's dictionary-attack protection is in lockout: it refuses PINs until its
+    /// recovery time has passed.
+    LockedOut(String),
+    /// The user did not touch the security key in time.
+    Timeout(String),
     /// The user canceled the operation.
     Canceled,
     /// The method failed for another reason.
@@ -138,6 +166,16 @@ impl fmt::Display for MethodError {
             ),
             MethodError::InvalidCredential(detail) => write!(f, "credential refused: {detail}"),
             MethodError::Unavailable(detail) => write!(f, "unlock method unavailable: {detail}"),
+            MethodError::NoDevice(detail) => write!(f, "device not present: {detail}"),
+            MethodError::NotEnrolledHere(detail) => {
+                write!(f, "no connected device holds this key slot: {detail}")
+            }
+            MethodError::PinBlocked(detail) => write!(f, "PIN blocked: {detail}"),
+            MethodError::ReconnectKey(detail) => {
+                write!(f, "unplug and reconnect the security key: {detail}")
+            }
+            MethodError::LockedOut(detail) => write!(f, "TPM lockout: {detail}"),
+            MethodError::Timeout(detail) => write!(f, "timed out: {detail}"),
             MethodError::Canceled => f.write_str("unlock canceled by the user"),
             MethodError::Failed(detail) => write!(f, "unlock method failed: {detail}"),
         }

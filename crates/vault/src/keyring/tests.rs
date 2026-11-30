@@ -540,3 +540,309 @@ fn debug_output_of_an_unlocked_keyring_shows_no_secret() {
     assert!(!printed.contains("alpha"));
     assert!(!printed.contains("master"));
 }
+
+#[test]
+fn a_recovery_code_unlocks_however_it_is_typed() {
+    // The first slot is another method, so only the recovery slot is a password slot
+    // and the test runs Argon2 at production cost a few times only.
+    let mut keyring = Keyring::create(&mut OsRandom, &mut FakeMethod::new(9)).unwrap();
+    let sealed = keyring.seal(&mut OsRandom, b"ctx", b"data").unwrap();
+    let (slot, code) = keyring.add_recovery_code(&mut OsRandom).unwrap();
+    assert_eq!(
+        keyring.slots()[1],
+        SlotInfo {
+            id: slot,
+            method: MethodKind::PASSWORD
+        }
+    );
+    let bytes = keyring.to_bytes();
+    let typed = code.to_display().to_lowercase().replace('-', " ");
+    let mut typed = RecoveryCode::parse(&typed).unwrap().to_password();
+    let unlocked = Keyring::parse(&bytes).unwrap().unlock(&mut typed).unwrap();
+    assert_eq!(unlocked.open(b"ctx", &sealed).unwrap().as_slice(), b"data");
+
+    let other = RecoveryCode::generate(&mut OsRandom).unwrap();
+    assert!(matches!(
+        Keyring::parse(&bytes)
+            .unwrap()
+            .unlock(&mut other.to_password()),
+        Err(Error::UnlockFailed)
+    ));
+}
+
+/// Two blobs sealed under `keyring` with different contexts.
+fn two_blobs(keyring: &UnlockedKeyring) -> [(Vec<u8>, Vec<u8>); 2] {
+    [
+        (
+            b"container 1".to_vec(),
+            keyring
+                .seal(&mut OsRandom, b"container 1", b"first secret")
+                .unwrap(),
+        ),
+        (
+            b"container 2".to_vec(),
+            keyring
+                .seal(&mut OsRandom, b"container 2", b"second secret")
+                .unwrap(),
+        ),
+    ]
+}
+
+fn as_pairs(blobs: &[(Vec<u8>, Vec<u8>)]) -> Vec<(&[u8], &[u8])> {
+    blobs
+        .iter()
+        .map(|(context, blob)| (context.as_slice(), blob.as_slice()))
+        .collect()
+}
+
+#[test]
+fn rekey_rotates_the_master_secret_slots_and_data() {
+    let mut keyring = two_slot_keyring();
+    let old_bytes = keyring.to_bytes();
+    let old_slots = keyring.slots();
+    let blobs = two_blobs(&keyring);
+    let pending = keyring
+        .prepare_rekey(
+            &mut OsRandom,
+            &mut [&mut weak("gamma"), &mut weak("delta")],
+            &as_pairs(&blobs),
+        )
+        .unwrap();
+    // Nothing changes before the commit.
+    assert_eq!(keyring.to_bytes(), old_bytes);
+    let resealed = pending.resealed().to_vec();
+    keyring.commit_rekey(pending).unwrap();
+
+    let new_bytes = keyring.to_bytes();
+    assert_eq!(keyring.id(), Keyring::parse(&old_bytes).unwrap().id());
+    assert_eq!(keyring.generation(), 3);
+    let new_slots = keyring.slots();
+    assert_eq!(new_slots.len(), 2);
+    for slot in &new_slots {
+        assert!(old_slots.iter().all(|old| old.id != slot.id), "{slot:?}");
+    }
+
+    // The new file opens with the new methods only, and its data with it.
+    for passphrase in ["gamma", "delta"] {
+        let unlocked = unlock(&new_bytes, passphrase).unwrap();
+        assert_eq!(
+            unlocked
+                .open(b"container 1", &resealed[0])
+                .unwrap()
+                .as_slice(),
+            b"first secret"
+        );
+        assert_eq!(
+            unlocked
+                .open(b"container 2", &resealed[1])
+                .unwrap()
+                .as_slice(),
+            b"second secret"
+        );
+        // Old blobs were sealed under the old secret.
+        assert!(matches!(
+            unlocked.open(b"container 1", &blobs[0].1),
+            Err(Error::OpenFailed)
+        ));
+    }
+    for passphrase in ["alpha", "beta"] {
+        assert!(matches!(
+            unlock(&new_bytes, passphrase),
+            Err(Error::UnlockFailed)
+        ));
+    }
+
+    // Someone holding the old master secret (here: a handle unlocked from the old file)
+    // cannot open the re-sealed data.
+    let old_handle = unlock(&old_bytes, "alpha").unwrap();
+    assert!(matches!(
+        old_handle.open(b"container 1", &resealed[0]),
+        Err(Error::OpenFailed)
+    ));
+    // Known limit: the old file and old blobs still open together with old credentials.
+    assert_eq!(
+        old_handle
+            .open(b"container 1", &blobs[0].1)
+            .unwrap()
+            .as_slice(),
+        b"first secret"
+    );
+}
+
+#[test]
+fn rekey_keeps_the_contexts_of_resealed_data() {
+    let keyring = two_slot_keyring();
+    let blobs = two_blobs(&keyring);
+    let pending = keyring
+        .prepare_rekey(&mut OsRandom, &mut [&mut weak("gamma")], &as_pairs(&blobs))
+        .unwrap();
+    let resealed = pending.resealed().to_vec();
+    let mut keyring = keyring;
+    keyring.commit_rekey(pending).unwrap();
+    assert!(matches!(
+        keyring.open(b"container 2", &resealed[0]),
+        Err(Error::OpenFailed)
+    ));
+}
+
+#[test]
+fn rekey_is_refused_without_methods_or_with_too_many() {
+    let keyring = two_slot_keyring();
+    assert!(matches!(
+        keyring.prepare_rekey(&mut OsRandom, &mut [], &[]),
+        Err(Error::NoMethods)
+    ));
+    let mut methods: Vec<FakeMethod> = (0..=MAX_SLOTS).map(|_| FakeMethod::new(9)).collect();
+    let mut refs: Vec<&mut dyn UnlockMethod> = methods
+        .iter_mut()
+        .map(|method| method as &mut dyn UnlockMethod)
+        .collect();
+    assert!(matches!(
+        keyring.prepare_rekey(&mut OsRandom, &mut refs, &[]),
+        Err(Error::TooManySlots)
+    ));
+}
+
+#[test]
+fn rekey_is_all_or_nothing() {
+    let keyring = two_slot_keyring();
+    let before = keyring.to_bytes();
+    let blobs = two_blobs(&keyring);
+
+    // A blob given with the wrong context does not open: nothing is prepared.
+    let mut wrong = as_pairs(&blobs);
+    wrong[1].0 = b"container 1";
+    assert!(matches!(
+        keyring.prepare_rekey(&mut OsRandom, &mut [&mut weak("gamma")], &wrong),
+        Err(Error::OpenFailed)
+    ));
+
+    // A failing method aborts the rekey.
+    let mut failing = FakeMethod::new(9);
+    failing.error = Some(MethodError::Canceled);
+    assert!(matches!(
+        keyring.prepare_rekey(
+            &mut OsRandom,
+            &mut [&mut weak("gamma"), &mut failing],
+            &as_pairs(&blobs)
+        ),
+        Err(Error::Method(MethodError::Canceled))
+    ));
+    assert_eq!(keyring.to_bytes(), before);
+}
+
+#[test]
+fn a_rekey_prepared_from_an_older_file_is_refused() {
+    let mut keyring = two_slot_keyring();
+    let pending = keyring
+        .prepare_rekey(&mut OsRandom, &mut [&mut weak("gamma")], &[])
+        .unwrap();
+    keyring.add_slot(&mut OsRandom, &mut weak("delta")).unwrap();
+    let before = keyring.to_bytes();
+    assert!(matches!(
+        keyring.commit_rekey(pending),
+        Err(Error::Conflict(_))
+    ));
+    assert_eq!(keyring.to_bytes(), before);
+    assert!(unlock(&before, "delta").is_ok());
+}
+
+#[test]
+fn debug_output_of_a_pending_rekey_shows_no_secret() {
+    let keyring = two_slot_keyring();
+    let pending = keyring
+        .prepare_rekey(&mut OsRandom, &mut [&mut weak("gamma")], &[])
+        .unwrap();
+    let printed = format!("{pending:?}");
+    assert!(printed.contains("PendingRekey"), "{printed}");
+    assert!(!printed.contains("master"), "{printed}");
+}
+
+/// A method whose slots are numbered by their parameters; slots listed in `absent`
+/// report that their device is not connected.
+struct DeviceSlots {
+    next: u8,
+    absent: Vec<u8>,
+    derived: Vec<u8>,
+}
+
+impl DeviceSlots {
+    fn kek(number: u8) -> Kek {
+        Kek::from_bytes(Zeroizing::new([number; KEK_LEN]))
+    }
+}
+
+impl UnlockMethod for DeviceSlots {
+    fn kind(&self) -> MethodKind {
+        MethodKind::FIDO2
+    }
+
+    fn enroll(
+        &mut self,
+        _slot: &SlotContext,
+        _random: &mut dyn Random,
+    ) -> Result<Enrollment, MethodError> {
+        self.next += 1;
+        Ok(Enrollment {
+            params: vec![self.next],
+            kek: Self::kek(self.next),
+        })
+    }
+
+    fn derive(&mut self, _slot: &SlotContext, params: &[u8]) -> Result<Kek, MethodError> {
+        let number = params[0];
+        self.derived.push(number);
+        if self.absent.contains(&number) {
+            return Err(MethodError::NotEnrolledHere(format!("device {number}")));
+        }
+        Ok(Self::kek(number))
+    }
+}
+
+#[test]
+fn slots_of_devices_that_are_not_connected_are_skipped() {
+    let mut method = DeviceSlots {
+        next: 0,
+        absent: vec![],
+        derived: vec![],
+    };
+    let mut keyring = Keyring::create(&mut OsRandom, &mut method).unwrap();
+    keyring.add_slot(&mut OsRandom, &mut method).unwrap();
+    keyring.add_slot(&mut OsRandom, &mut weak("alpha")).unwrap();
+    let parsed = Keyring::parse(&keyring.to_bytes()).unwrap();
+
+    // Only the second device is connected: the first slot is skipped.
+    method.absent = vec![1];
+    assert!(parsed.unlock(&mut method).is_ok());
+    assert_eq!(method.derived, [1, 2]);
+
+    // Neither is connected: the method's own error, not "wrong credential".
+    method.absent = vec![1, 2];
+    method.derived.clear();
+    match parsed.unlock(&mut method) {
+        Err(Error::Method(MethodError::NotEnrolledHere(detail))) => assert_eq!(detail, "device 2"),
+        other => panic!("expected NotEnrolledHere, got {other:?}"),
+    }
+    assert_eq!(method.derived, [1, 2]);
+}
+
+#[test]
+fn a_skipped_slot_does_not_hide_a_wrong_credential() {
+    let mut method = DeviceSlots {
+        next: 0,
+        absent: vec![],
+        derived: vec![],
+    };
+    let mut keyring = Keyring::create(&mut OsRandom, &mut method).unwrap();
+    keyring.add_slot(&mut OsRandom, &mut method).unwrap();
+    // Slot 2's device is connected but produces another key (a different hmac
+    // output); slot 1's device is absent.
+    let mut file = keyring.file.clone();
+    file.slots[1].wrapped[0] ^= 1;
+    let parsed = Keyring::parse(&file.to_bytes()).unwrap();
+    method.absent = vec![1];
+    assert!(matches!(
+        parsed.unlock(&mut method),
+        Err(Error::UnlockFailed)
+    ));
+}
