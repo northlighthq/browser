@@ -14,9 +14,9 @@
 import { createMemo, createSignal, For, type JSX, Match, onMount, Show, Switch } from "solid-js";
 import type { AddressBar } from "./bindings/AddressBar";
 import type { Container } from "./bindings/Container";
-import type { SearchEngine } from "./bindings/SearchEngine";
 import type { SidebarSide } from "./bindings/SidebarSide";
 import { send } from "./bridge";
+import { EngineList, SuggestionToggle, suggestionNote } from "./engines";
 import { BackIcon, BoxIcon, DownloadIcon, LayersIcon, LockIcon, PlusIcon, SearchIcon, SunIcon } from "./icons";
 import { COLOR_NAMES } from "./spaces";
 import { ui } from "./store";
@@ -422,15 +422,6 @@ export function SettingsView() {
 
 // ------------------------------------------------------------------ built-in categories
 
-const ENGINES: { value: SearchEngine; label: string; note: string }[] = [
-  { value: "duck_duck_go", label: "DuckDuckGo", note: "No search history kept" },
-  { value: "brave", label: "Brave Search", note: "Own independent index" },
-  { value: "startpage", label: "Startpage", note: "Google results without tracking" },
-  { value: "ecosia", label: "Ecosia", note: "Bing results, funds tree planting" },
-  { value: "google", label: "Google", note: "Tracks searches to your account" },
-  { value: "bing", label: "Bing", note: "Microsoft" },
-];
-
 /**
  * A small drawing of the window in the chosen layout. The window itself is hidden
  * behind the settings, so this is where a layout change is seen as it happens: its
@@ -544,13 +535,23 @@ registerCategory({
     {
       items: [
         {
-          kind: "choice",
+          kind: "custom",
           id: "engine",
           label: "Search engine",
-          layout: "list",
-          options: ENGINES,
-          value: () => ui.settings.search,
-          set: (engine) => send({ cmd: "set_search_engine", engine: engine as SearchEngine }),
+          note: "Add, edit or remove engines and their keywords",
+          render: () => <EngineList />,
+        },
+      ],
+    },
+    {
+      title: "Suggestions",
+      items: [
+        {
+          kind: "custom",
+          id: "remote-suggestions",
+          label: "Suggestions from the search engine",
+          note: suggestionNote,
+          render: () => <SuggestionToggle />,
         },
       ],
     },

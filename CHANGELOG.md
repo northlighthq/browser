@@ -117,6 +117,17 @@ All notable changes to this project are documented in this file. The format is b
   `settings.json`; an unknown layout value there is ignored with a warning and the
   other settings are kept. The top bar uses no extra process. While it lists
   address-bar suggestions it grows, moving the page down until the search ends.
+- Custom search engines: add, edit, remove and choose them in the search settings,
+  next to the built-in ones. Each has a name, an https search URL with `%s` where the
+  query goes, an optional suggestion URL and an optional keyword: typing
+  `keyword query` in the address bar searches that engine. The new tab page searches
+  the chosen engine when its URL fits a plain search form, and otherwise points to the
+  address bar.
+- Suggestions from the search engine while typing, off unless turned on in the search
+  settings. They are sent without cookies, cache or referrer, after a short pause in
+  typing, and never for addresses, local paths, e-mail addresses, long text or what
+  looks like a password or a number. The engine still sees the IP address and the
+  text (see `docs/adr/0005-private-search-suggestions.md`).
 
 ### Changed
 
@@ -201,6 +212,11 @@ All notable changes to this project are documented in this file. The format is b
 - The UI's command channel is only exposed to the UI page, never to web content, and the UI
   page cannot be navigated away.
 - `javascript:` and `data:` input in the address bar is treated as a search.
+- Search URL templates of custom engines are checked when added and when the settings
+  are loaded: https only, exactly one `%s` after the host, no user name or password,
+  printable ASCII and at most 2048 characters. Invalid engines are dropped with a
+  warning. Choosing a search suggestion always opens a search on that engine, never an
+  address it suggested; oversized or malformed suggestion answers are discarded.
 - Permission requests from websites are denied until permission prompts exist.
 - Popups, `target=_blank` links and "Open link in new tab" open in the session of the
   page that opened them, so a page cannot carry a private tab's cookies into the

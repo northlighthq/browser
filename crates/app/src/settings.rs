@@ -5,7 +5,7 @@
 //! disk until it can be kept in an encrypted store, since readable browsing data on
 //! disk is what infostealers collect.
 
-use crate::omnibox::SearchEngine;
+use crate::search::{self, CustomEngine, CustomRef, EngineId};
 use crate::session::{Container, Containers};
 use crate::spaces::SavedWorkspace;
 use serde::de::DeserializeOwned;
@@ -24,8 +24,13 @@ pub struct Settings {
     pub follow_system: bool,
     /// Sidebar shows icons only.
     pub compact: bool,
-    /// Where address-bar searches go.
-    pub search: SearchEngine,
+    /// Where address-bar searches go: a built-in engine or one of `custom_engines`.
+    pub search: EngineId,
+    /// Search engines added by the user, validated when loaded (`sanitized`).
+    pub custom_engines: Vec<CustomEngine>,
+    /// Ask the search engine for suggestions while typing (see `suggest`). Off unless
+    /// the user turns it on: it sends what is typed before Enter is pressed.
+    pub remote_suggestions: bool,
     /// Block ads and trackers.
     pub ad_blocking: bool,
     /// Where downloads are saved; `None`: the system's download directory.
@@ -76,7 +81,9 @@ impl Default for Settings {
             light: false,
             follow_system: false,
             compact: false,
-            search: SearchEngine::default(),
+            search: EngineId::default(),
+            custom_engines: Vec::new(),
+            remote_suggestions: false,
             ad_blocking: true,
             download_dir: None,
             memory_budget_mb: None,
@@ -130,6 +137,41 @@ impl Settings {
             }
         }
         self.containers = containers.saved();
+        let mut engines: Vec<CustomEngine> = Vec::new();
+        for engine in std::mem::take(&mut self.custom_engines) {
+            let problem = if engines.len() >= search::MAX_CUSTOM_ENGINES {
+                Err(format!(
+                    "there are more than {} engines",
+                    search::MAX_CUSTOM_ENGINES
+                ))
+            } else if engines.iter().any(|e| e.id == engine.id) {
+                Err(format!("its id {} is used twice", engine.id))
+            } else {
+                engine.check(&engines)
+            };
+            match problem {
+                Ok(()) => engines.push(engine),
+                // The name is shown truncated: it comes from a file anyone could write.
+                Err(e) => warnings.push(format!(
+                    "ignoring the search engine {:?}: {e}",
+                    engine
+                        .name
+                        .chars()
+                        .take(search::MAX_NAME_CHARS)
+                        .collect::<String>()
+                )),
+            }
+        }
+        self.custom_engines = engines;
+        if let EngineId::Custom(CustomRef { custom }) = self.search
+            && search::engine(self.search, &self.custom_engines).is_none()
+        {
+            warnings.push(format!(
+                "the default search engine (custom engine {custom}) is not available; searching with {} instead",
+                crate::omnibox::SearchEngine::default().name()
+            ));
+            self.search = EngineId::default();
+        }
         (self, warnings)
     }
 }
@@ -202,6 +244,7 @@ pub fn save(file: &Path, settings: &Settings) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::omnibox::SearchEngine;
 
     #[test]
     fn missing_fields_take_defaults() {
@@ -222,6 +265,12 @@ mod tests {
     }
 
     #[test]
+    fn remote_suggestions_are_off_by_default() {
+        assert!(!Settings::default().remote_suggestions);
+        assert!(!parse("{}").unwrap().remote_suggestions);
+    }
+
+    #[test]
     fn unusable_values_are_dropped_with_a_warning() {
         let hostile =
             parse(r#"{"download_dir":"relative/dir","memory_budget_mb":64,"search":"bing"}"#)
@@ -229,14 +278,14 @@ mod tests {
         let (clean, warnings) = hostile.sanitized();
         assert_eq!(clean.download_dir, None);
         assert_eq!(clean.memory_budget_mb, None);
-        assert_eq!(clean.search, SearchEngine::Bing);
+        assert_eq!(clean.search, EngineId::Builtin(SearchEngine::Bing));
         assert_eq!(warnings.len(), 2);
         let fine = parse(r#"{"download_dir":"/home/u/dl","memory_budget_mb":128}"#).unwrap();
         let (kept, warnings) = fine.sanitized();
         assert_eq!(kept.download_dir, Some(PathBuf::from("/home/u/dl")));
         assert_eq!(kept.memory_budget_mb, Some(128));
         assert!(warnings.is_empty());
-        // Only the listed engines: a URL could send every query elsewhere.
+        // A URL is never an engine id; custom engines are listed and validated apart.
         assert!(parse(r#"{"search":"https://evil.test/?q="}"#).is_err());
     }
 
@@ -263,6 +312,60 @@ mod tests {
             "the protected one is kept, the duplicate is not"
         );
         assert_eq!(warnings.len(), 3, "{warnings:?}");
+    }
+
+    #[test]
+    fn invalid_custom_engines_are_dropped_with_a_warning_each() {
+        let text = r#"{
+            "search": {"custom": 3},
+            "custom_engines": [
+                {"id": 1, "name": "Wiki", "search_url": "https://wiki.example/wiki/%s",
+                 "suggest_url": null, "keyword": "w"},
+                {"id": 2, "name": "Plain", "search_url": "http://plain.example/?q=%s",
+                 "suggest_url": null, "keyword": null},
+                {"id": 3, "name": "Script", "search_url": "https://s.example/?q=%s",
+                 "suggest_url": "javascript:%s", "keyword": null},
+                {"id": 1, "name": "Twin", "search_url": "https://t.example/?q=%s",
+                 "suggest_url": null, "keyword": null},
+                {"id": 4, "name": "Shadow", "search_url": "https://x.example/?q=%s",
+                 "suggest_url": null, "keyword": "W"}
+            ]
+        }"#;
+        let (clean, warnings) = parse(text).unwrap().sanitized();
+        let ids: Vec<u32> = clean.custom_engines.iter().map(|e| e.id).collect();
+        assert_eq!(ids, [1]);
+        // Four rejected engines, and the default that pointed at one of them.
+        assert_eq!(warnings.len(), 5, "{warnings:?}");
+        assert!(warnings.iter().any(|w| w.contains("\"Plain\"")));
+        assert_eq!(clean.search, EngineId::default());
+    }
+
+    #[test]
+    fn custom_engines_are_capped() {
+        let engines: Vec<CustomEngine> = (0..=search::MAX_CUSTOM_ENGINES as u32)
+            .map(|id| CustomEngine {
+                id,
+                name: format!("E{id}"),
+                search_url: "https://s.example/?q=%s".to_string(),
+                suggest_url: None,
+                keyword: None,
+            })
+            .collect();
+        let (clean, warnings) = Settings {
+            custom_engines: engines,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(clean.custom_engines.len(), search::MAX_CUSTOM_ENGINES);
+        assert_eq!(warnings.len(), 1);
+    }
+
+    #[test]
+    fn custom_engine_fields_are_checked_strictly() {
+        // Unknown fields (an engine smuggling extra data) and wrong types fail the file.
+        assert!(parse(r#"{"custom_engines":[{"id":1,"name":"a","search_url":"https://a.example/?q=%s","suggest_url":null,"keyword":null,"cookie":"x"}]}"#).is_err());
+        assert!(parse(r#"{"custom_engines":[{"id":"1","name":"a","search_url":"https://a.example/?q=%s","suggest_url":null,"keyword":null}]}"#).is_err());
+        assert!(parse(r#"{"remote_suggestions":"yes"}"#).is_err());
     }
 
     #[test]
@@ -299,7 +402,15 @@ mod tests {
                 color: crate::spaces::Color::Blue,
                 keyring: None,
             }],
-            search: SearchEngine::Startpage,
+            search: EngineId::Custom(CustomRef { custom: 9 }),
+            custom_engines: vec![CustomEngine {
+                id: 9,
+                name: "Wiki".to_string(),
+                search_url: "https://wiki.example/wiki/%s".to_string(),
+                suggest_url: Some("https://wiki.example/suggest?q=%s".to_string()),
+                keyword: Some("w".to_string()),
+            }],
+            remote_suggestions: true,
             ad_blocking: false,
             download_dir: Some(PathBuf::from("/home/u/dl")),
             memory_budget_mb: Some(2048),

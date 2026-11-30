@@ -209,3 +209,17 @@ export const BoxIcon = () => (
     <path d="M4 7.5l8 4 8-4M12 11.5v9" />
   </Icon>
 );
+
+export const EditIcon = () => (
+  <Icon size={14}>
+    <path d="M4.5 19.5h4l10-10a2.8 2.8 0 0 0-4-4l-10 10z" />
+    <path d="M13.5 6.5l4 4" />
+  </Icon>
+);
+
+export const TrashIcon = () => (
+  <Icon size={14}>
+    <path d="M4.5 7h15M10 11v6M14 11v6" />
+    <path d="M6.5 7l1 12a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5l1-12M9.5 7V4.5h5V7" />
+  </Icon>
+);

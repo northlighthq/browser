@@ -5,9 +5,11 @@
 // On Windows pass the bundled browser.exe (see tools/windows/bundle.sh).
 // Requires Node.js >= 22 (built-in WebSocket and fetch).
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash, createPublicKey } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createServer as createSecureServer } from "node:https";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
@@ -88,6 +90,53 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const origin = `http://127.0.0.1:${server.address().port}`;
 
+// An HTTPS search engine for custom engines and remote suggestions, which accept https
+// only. Its certificate is made for this run with openssl; the browser trusts it
+// through --ignore-certificate-errors-spki-list, which the startup guard allows only on
+// a throwaway profile.
+const suggestLog = [];
+const escapeHtml = (t) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const certDir = mkdtempSync(join(tmpdir(), "browser-e2e-cert-"));
+let secure = null;
+let secureServer = null;
+let spki = null;
+let certProblem = "";
+try {
+  execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+    "-keyout", join(certDir, "key.pem"), "-out", join(certDir, "cert.pem"), "-days", "1",
+    "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"], { stdio: "ignore" });
+  const cert = readFileSync(join(certDir, "cert.pem"));
+  spki = createHash("sha256").update(createPublicKey(cert).export({ type: "spki", format: "der" })).digest("base64");
+  secureServer = createSecureServer({ key: readFileSync(join(certDir, "key.pem")), cert }, (req, res) => {
+    const url = new URL(req.url, "https://127.0.0.1");
+    const q = url.searchParams.get("q") ?? "";
+    if (url.pathname === "/search") {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end(`<!doctype html><title>Results: ${escapeHtml(q)}</title><p>results</p>`);
+      return;
+    }
+    if (url.pathname !== "/suggest") {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    suggestLog.push({ q, headers: req.headers });
+    // A cookie the browser must neither store nor send back.
+    const head = { "content-type": "application/x-suggestions+json", "set-cookie": "tracker=1; Path=/; Secure; SameSite=None; Max-Age=3600" };
+    const answers = {
+      huge: JSON.stringify([q, ["x".repeat(100 * 1024)]]),
+      broken: `)]}'\n${JSON.stringify([q, ["a"]])}`,
+      hostile: JSON.stringify([q, ["\u202eevil", "<img src=x onerror=alert(1)>", "fine one", "evil"]]),
+    };
+    res.writeHead(200, head);
+    res.end(answers[q] ?? JSON.stringify([q, [`${q} one`, `${q} two`]]));
+  });
+  await new Promise((r) => secureServer.listen(0, "127.0.0.1", r));
+  secure = `https://127.0.0.1:${secureServer.address().port}`;
+} catch (e) {
+  certProblem = `cannot create the HTTPS fixture (openssl is needed): ${e.message}`;
+}
+
 // ---------------------------------------------------------------- browser
 const profile = mkdtempSync(join(tmpdir(), "browser-e2e-"));
 // A protected container, which must stay locked, and the data of a deleted container
@@ -105,7 +154,12 @@ const downloads = windows ? join(homedir(), "Downloads") : mkdtempSync(join(tmpd
 const downloadsBefore = new Set(existsSync(downloads) ? readdirSync(downloads) : []);
 const child = spawn(
   binary,
-  [`--user-data-dir=${profile}`, `--remote-debugging-port=${devtoolsPort}`, `${origin}/one.html`],
+  [
+    `--user-data-dir=${profile}`,
+    `--remote-debugging-port=${devtoolsPort}`,
+    ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []),
+    `${origin}/one.html`,
+  ],
   { env: { ...process.env, LD_LIBRARY_PATH: dirname(binary), XDG_DOWNLOAD_DIR: downloads }, stdio: ["ignore", "ignore", "pipe"] },
 );
 let stderr = "";
@@ -775,6 +829,114 @@ try {
     await waitFor("search url", async () => (await uiState()).url.includes("duckduckgo.com/?q=javascript"));
   });
 
+  let fixtureEngine = null;
+  await check("custom search engines are validated, saved and searched by keyword", async () => {
+    if (!secure) throw new Error(certProblem);
+    const file = join(profile, "settings.json");
+    const engine = (fields) => command({ cmd: "save_search_engine", id: null, suggest_url: null, keyword: null, ...fields });
+    for (const search_url of ["http://127.0.0.1/?q=%s", "javascript:alert(%s)", `${secure}/search?q=`, `${secure}/search?q=%s&r=%s`]) {
+      const refused = await engine({ name: "Bad", search_url });
+      if (!String(refused).startsWith("ERR 400")) throw new Error(`accepted ${search_url}: ${refused}`);
+    }
+    const added = await engine({ name: "Fixture", search_url: `${secure}/search?q=%s`, suggest_url: `${secure}/suggest?q=%s`, keyword: "fx" });
+    if (added !== "ok") throw new Error(`not added: ${added}`);
+    fixtureEngine = await waitFor("engine listed", async () => (await uiState()).settings.customEngines.find((e) => e.name === "Fixture"));
+    const twin = await engine({ name: "Twin", search_url: `${secure}/search?q=%s`, keyword: "FX" });
+    if (!String(twin).includes("keyword")) throw new Error(`duplicate keyword accepted: ${twin}`);
+    await command({ cmd: "navigate", input: "fx hello world" });
+    await waitFor("keyword search", async () => (await activeTitle()) === "Results: hello world");
+    await command({ cmd: "set_search_engine", engine: { custom: fixtureEngine.id } });
+    await command({ cmd: "navigate", input: "plain words" });
+    await waitFor("default search", async () => (await activeTitle()) === "Results: plain words");
+    await waitFor("engine saved", async () => {
+      const saved = existsSync(file) && JSON.parse(readFileSync(file, "utf8"));
+      return saved && saved.search?.custom === fixtureEngine.id && saved.custom_engines?.some((e) => e.keyword === "fx");
+    });
+  });
+
+  await check("search suggestions are opt-in, cookieless, filtered and shown as searches", async () => {
+    if (!secure || !fixtureEngine) throw new Error(certProblem || "no fixture engine");
+    const suggest = (input) => command({ cmd: "suggest", input });
+    const searches = async () => (await uiState()).suggestions.filter((s) => s.kind === "search");
+    // Off by default: nothing leaves the browser.
+    if ((await uiState()).settings.remoteSuggestions) throw new Error("on by default");
+    await suggest("alpha");
+    await sleep(800);
+    if (suggestLog.length) throw new Error(`sent while off: ${suggestLog.map((l) => l.q)}`);
+
+    await command({ cmd: "set_remote_suggestions", enabled: true });
+    await waitFor("on", async () => (await uiState()).settings.remoteSuggestions);
+    // Typed quickly: only the last input is sent.
+    await ui.eval(`["g", "ga", "gam", "game"].forEach((input) => cefQuery({ request: JSON.stringify({ cmd: "suggest", input }),
+      onSuccess() {}, onFailure() {} })); true`);
+    const game = await waitFor("game suggestions", async () => {
+      const found = await searches();
+      return found.length === 2 && found;
+    });
+    if (game[0].title !== "game one" || game[0].url !== `${secure}/search?q=game+one`) throw new Error(`unexpected ${JSON.stringify(game)}`);
+    if (suggestLog.map((l) => l.q).join() !== "game") throw new Error(`sent ${suggestLog.map((l) => l.q)}`);
+
+    // The answer set a cookie; the next request must not carry it.
+    await suggest("beta");
+    await waitFor("beta suggestions", async () => (await searches())[0]?.title === "beta one");
+    const allowed = ["accept", "accept-encoding", "accept-language", "connection", "host", "sec-fetch-dest", "sec-fetch-mode", "sec-fetch-site", "user-agent"];
+    for (const { q, headers } of suggestLog) {
+      const names = Object.keys(headers).sort();
+      if (names.join() !== allowed.join()) throw new Error(`request for ${q} sent headers ${names}`);
+      if (headers.accept !== "application/x-suggestions+json, application/json") throw new Error(`accept: ${headers.accept}`);
+    }
+
+    // Addresses, credentials, paths and numbers are never sent; neither is the keyword.
+    const before = suggestLog.length;
+    for (const input of ["user:hunter2@example.org", "https://example.org/?token=1", "EXAMPLE.org/private",
+      "alice@example.org", "/etc/passwd", "4111 1111 1111 1111", "password=hunter2", "fx example.org", "x".repeat(81)]) {
+      await suggest(input);
+    }
+    await sleep(800);
+    if (suggestLog.length !== before) throw new Error(`sent ${suggestLog.slice(before).map((l) => l.q)}`);
+    await suggest("fx keyword query");
+    await waitFor("keyword suggestions", async () => (await searches())[0]?.title === "keyword query one");
+    if (suggestLog.at(-1).q !== "keyword query") throw new Error(`sent ${suggestLog.at(-1).q}`);
+
+    // Oversized and malformed answers show nothing.
+    for (const input of ["huge", "broken"]) {
+      await suggest(input);
+      await waitFor(`request for ${input}`, async () => suggestLog.some((l) => l.q === input));
+      await sleep(400);
+      if ((await searches()).length) throw new Error(`${input} answer shown`);
+    }
+
+    // Suggestions are cleaned and shown as text.
+    await ui.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    await ui.eval(`(() => { const a = document.querySelector(".omnibox input"); a.focus(); a.value = "hostile";
+      a.dispatchEvent(new InputEvent("input", { bubbles: true })); return true; })()`);
+    const shown = await waitFor("hostile suggestions shown", async () => {
+      const titles = await ui.eval(`[...document.querySelectorAll(".suggestion.search .suggestion-title")].map((e) => e.textContent)`);
+      return titles.length === 3 && titles;
+    });
+    if (shown.join("|") !== "evil|<img src=x onerror=alert(1)>|fine one") throw new Error(`shown ${JSON.stringify(shown)}`);
+    if (await ui.eval(`document.querySelectorAll(".suggestions img").length`)) throw new Error("markup was interpreted");
+    await ui.eval(`document.querySelector(".omnibox input").blur(); true`);
+    await ui.send("Emulation.setFocusEmulationEnabled", { enabled: false });
+
+    // Turned off again: nothing is sent.
+    await command({ cmd: "set_remote_suggestions", enabled: false });
+    const sent = suggestLog.length;
+    await suggest("delta");
+    await sleep(800);
+    if (suggestLog.length !== sent) throw new Error("sent after turning suggestions off");
+    await suggest("");
+  });
+
+  await check("removing the default search engine falls back to the built-in one", async () => {
+    if (!fixtureEngine) throw new Error(certProblem || "no fixture engine");
+    await command({ cmd: "remove_search_engine", id: fixtureEngine.id });
+    await waitFor("removed", async () => {
+      const s = await uiState();
+      return s.settings.customEngines.length === 0 && s.settings.search === "duck_duck_go";
+    });
+  });
+
   await check("downloads are saved with a sanitized name", async () => {
     await command({ cmd: "navigate", input: `${origin}/report.txt` });
     const file = await waitFor("downloaded file", async () => {
@@ -1101,6 +1263,8 @@ try {
   ui?.close();
   if (child.exitCode === null) child.kill("SIGTERM");
   server.close();
+  secureServer?.close();
+  rmSync(certDir, { recursive: true, force: true });
   rmSync(profile, { recursive: true, force: true });
   if (windows) {
     for (const f of readdirSync(downloads).filter((f) => !downloadsBefore.has(f))) rmSync(join(downloads, f), { force: true });

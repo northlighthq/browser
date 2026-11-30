@@ -1,6 +1,6 @@
 //! Browser commands, as sent by the UI page or produced by keyboard shortcuts.
 
-use crate::omnibox::SearchEngine;
+use crate::search::EngineId;
 use crate::session::ContainerId;
 use crate::settings::{AddressBar, SidebarSide};
 use crate::spaces::{Color, GroupId, Icon, WorkspaceId};
@@ -208,8 +208,27 @@ pub enum Command {
     SetSettingsOpen {
         open: bool,
     },
+    /// Makes `engine` the default search engine.
     SetSearchEngine {
-        engine: SearchEngine,
+        engine: EngineId,
+    },
+    /// Adds a search engine (`id` is `None`) or changes the custom engine `id`. The
+    /// browser validates it (`search::CustomEngine::check`) and answers the query with
+    /// the problem when it is refused.
+    SaveSearchEngine {
+        id: Option<u32>,
+        name: String,
+        search_url: String,
+        suggest_url: Option<String>,
+        keyword: Option<String>,
+    },
+    /// Removes a custom engine; if it was the default, the built-in default takes over.
+    RemoveSearchEngine {
+        id: u32,
+    },
+    /// Turns suggestions from the search engine on or off (see `suggest`).
+    SetRemoteSuggestions {
+        enabled: bool,
     },
     SetAdBlocking {
         enabled: bool,
@@ -327,6 +346,26 @@ mod tests {
         assert!(parse(r#"{"cmd":"format_disk"}"#).is_err());
         assert!(parse(r#"{"cmd":"activate"}"#).is_err());
         assert!(parse("not json").is_err());
+    }
+
+    #[test]
+    fn search_engine_commands_take_built_in_names_or_custom_ids() {
+        use crate::omnibox::SearchEngine;
+        use crate::search::CustomRef;
+        assert_eq!(
+            parse(r#"{"cmd":"set_search_engine","engine":"brave"}"#),
+            Ok(Command::SetSearchEngine {
+                engine: EngineId::Builtin(SearchEngine::Brave)
+            })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"set_search_engine","engine":{"custom":2}}"#),
+            Ok(Command::SetSearchEngine {
+                engine: EngineId::Custom(CustomRef { custom: 2 })
+            })
+        );
+        assert!(parse(r#"{"cmd":"set_search_engine","engine":"https://evil.test/?q="}"#).is_err());
+        assert!(parse(r#"{"cmd":"save_search_engine","id":null,"name":"a"}"#).is_err());
     }
 
     #[test]

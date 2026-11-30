@@ -4,6 +4,8 @@
 //! its own. The failed URL and error text come from the network and must be escaped.
 //! Both pages follow the browser's theme (`light`) and run no script.
 
+use crate::search::Template;
+
 /// Builds the HTML for a failed navigation.
 pub fn render(failed_url: &str, error_text: &str, error_code: i32, light: bool) -> String {
     let url = escape(failed_url);
@@ -37,30 +39,46 @@ pub fn render(failed_url: &str, error_text: &str, error_code: i32, light: bool) 
 }
 
 /// Page shown in a new tab: a search box that submits to the search engine. It runs no
-/// script; the form is plain HTML.
-pub fn new_tab(search_url: &str, light: bool) -> String {
-    // `search_url` ends with the query parameter (`...?q=`): the form needs the base URL
-    // and the parameter name separately.
-    let (action, param) = search_url
-        .trim_end_matches('=')
-        .rsplit_once('?')
-        .unwrap_or((search_url, "q"));
-    let origin = action.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
-    let (action, param, origin) = (escape(action), escape(param), escape(&origin));
+/// script; the form is plain HTML, so it exists only when the engine's template can be
+/// expressed as a form (`Template::form`). Otherwise the page points to the address bar.
+pub fn new_tab(template: Template<'_>, light: bool) -> String {
+    let origin = escape(template.origin());
     let style = page_style(light);
+    let body = match template.form() {
+        Some(form) => {
+            let hidden: String = form
+                .hidden
+                .iter()
+                .map(|(name, value)| {
+                    format!(
+                        "<input type=\"hidden\" name=\"{}\" value=\"{}\">",
+                        escape(name),
+                        escape(value)
+                    )
+                })
+                .collect();
+            format!(
+                "<form action=\"{}\" method=\"get\" role=\"search\">{hidden}\
+                 <input name=\"{}\" type=\"search\" placeholder=\"Search the web\" aria-label=\"Search the web\" autocomplete=\"off\">\
+                 </form>",
+                escape(form.action),
+                escape(form.param)
+            )
+        }
+        None => "<p>Type in the address bar to search</p>".to_string(),
+    };
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; form-action {origin}\">\
          <title>New tab</title><style>{style}\
          form{{width:min(560px,80vw)}}\
+         p{{color:var(--text-3)}}\
          input{{box-sizing:border-box;width:100%;height:48px;padding:0 18px;border:0;border-radius:14px;outline:none;\
          background:var(--card);box-shadow:inset 0 0 0 1px var(--line),0 8px 24px rgba(0,0,0,.18);\
          color:var(--text);font:inherit;font-size:15px;transition:box-shadow .16s}}\
          input::placeholder{{color:var(--text-4)}}\
          input:focus{{box-shadow:inset 0 0 0 1px var(--focus),0 8px 24px rgba(0,0,0,.18)}}\
-         </style></head><body><form action=\"{action}\" method=\"get\" role=\"search\">\
-         <input name=\"{param}\" type=\"search\" placeholder=\"Search the web\" aria-label=\"Search the web\" autocomplete=\"off\">\
-         </form></body></html>"
+         </style></head><body>{body}</body></html>"
     )
 }
 
@@ -157,14 +175,36 @@ mod tests {
         assert!(!html.contains("<script>"));
     }
 
+    fn template(text: &str) -> Template<'_> {
+        Template::parse(text).unwrap()
+    }
+
     #[test]
     fn new_tab_form_submits_to_the_search_engine_only() {
-        let html = new_tab("https://duckduckgo.com/?q=", false);
+        let html = new_tab(template("https://duckduckgo.com/?q=%s"), false);
         assert!(html.contains("action=\"https://duckduckgo.com/\""));
         assert!(html.contains("name=\"q\""));
         assert!(html.contains("form-action https://duckduckgo.com"));
         assert!(html.contains("default-src 'none'"));
         assert!(!html.contains("<script"));
+        assert!(!html.contains("type=\"hidden\""));
+    }
+
+    #[test]
+    fn new_tab_form_keeps_fixed_parameters() {
+        let html = new_tab(template("https://s.example:8443/find?lang=en&q=%s"), false);
+        assert!(html.contains("action=\"https://s.example:8443/find\""));
+        assert!(html.contains("<input type=\"hidden\" name=\"lang\" value=\"en\">"));
+        assert!(html.contains("name=\"q\" type=\"search\""));
+        assert!(html.contains("form-action https://s.example:8443\""));
+    }
+
+    #[test]
+    fn new_tab_without_a_form_when_the_template_cannot_be_one() {
+        let html = new_tab(template("https://wiki.example/wiki/%s"), false);
+        assert!(!html.contains("<form"));
+        assert!(html.contains("address bar"));
+        assert!(html.contains("form-action https://wiki.example\""));
     }
 
     #[test]
@@ -176,7 +216,7 @@ mod tests {
                 "color-scheme:dark"
             };
             assert!(render("https://x.test", "e", -1, light).contains(scheme));
-            assert!(new_tab("https://duckduckgo.com/?q=", light).contains(scheme));
+            assert!(new_tab(template("https://duckduckgo.com/?q=%s"), light).contains(scheme));
         }
     }
 }
