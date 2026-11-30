@@ -1,4 +1,4 @@
-# 0005. Top bar as a popup of the UI page
+# 0009. Top bar as a popup of the UI page
 
 Status: Proposed
 Date: 2026-11-30

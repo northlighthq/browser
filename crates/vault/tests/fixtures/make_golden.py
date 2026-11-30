@@ -2,7 +2,7 @@
 """Writes the vault's golden fixtures with an implementation independent of the crate.
 
 The keyring file and sealed blob are assembled field by field from the format described
-in docs/adr/0005-vault.md, using the reference Argon2 code (argon2-cffi) and libsodium's
+in docs/adr/0008-vault.md, using the reference Argon2 code (argon2-cffi) and libsodium's
 XChaCha20-Poly1305 (PyNaCl). `tests/golden.rs` checks that the crate unlocks them, opens
 the blob and re-serializes the file byte for byte, so the description and the code cannot
 drift apart unnoticed.

@@ -11,7 +11,7 @@ not exist yet.
 ## Vault (`crates/vault`)
 
 The vault is not used by the browser yet; these claims describe the crate. Design and
-threat model: `docs/adr/0005-vault.md`. Tests are in `crates/vault/src/**` (unit) and
+threat model: `docs/adr/0008-vault.md`. Tests are in `crates/vault/src/**` (unit) and
 `crates/vault/tests/` (integration); run them with `cargo test -p vault`.
 
 | Claim | Status | Tests |

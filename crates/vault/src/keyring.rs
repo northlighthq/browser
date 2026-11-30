@@ -236,7 +236,7 @@ impl UnlockedKeyring {
     }
 
     /// Removes a slot. Copies of the file taken before still contain it (see
-    /// `docs/adr/0005-vault.md`, revocation).
+    /// `docs/adr/0008-vault.md`, revocation).
     ///
     /// # Errors
     /// [`Error::UnknownSlot`], or [`Error::LastSlot`] if it is the only slot.

@@ -22,7 +22,7 @@ Chrome's or Google's user interface.
   is treated as a search.
 - Search engines: six built in, plus your own (https URL with `%s`, optional keyword
   such as `w query`). Suggestions from the search engine are off unless turned on; see
-  `docs/adr/0005-private-search-suggestions.md` for what they send.
+  `docs/adr/0010-private-search-suggestions.md` for what they send.
 - An error page for failed navigations.
 - A tab governor that keeps memory and CPU low. Background tabs are frozen after 30 s
   (no CPU use, state kept). When the browser exceeds its memory budget
@@ -48,7 +48,7 @@ Chrome's or Google's user interface.
   kept in the profile and refreshed daily; no list ships with the browser, so a first
   start without network blocks nothing until a download succeeds. The shield in the
   address bar counts blocked requests and allows ads on a site for the session. See
-  `docs/adr/0005-*`.
+  `docs/adr/0011-cosmetic-filtering-and-filter-list-updates.md`.
 
 Known gaps: permission requests (camera, microphone, location, notifications) are denied
 because there is no permission prompt yet, so web push and periodic background sync do

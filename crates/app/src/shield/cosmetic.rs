@@ -2,7 +2,8 @@
 //!
 //! The engine lives in the browser process; renderers ask for the rules of a frame when
 //! its script context is created and get back CSS rule texts, which they add to the
-//! document as a constructed stylesheet (see `docs/adr/0005-*`). The rule texts come from
+//! document as a constructed stylesheet (see
+//! `docs/adr/0011-cosmetic-filtering-and-filter-list-updates.md`). The rule texts come from
 //! downloaded lists, so they are untrusted: each must be one complete rule, and the
 //! renderer inserts them one at a time with `insertRule`, which refuses anything else.
 //!

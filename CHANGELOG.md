@@ -141,7 +141,7 @@ All notable changes to this project are documented in this file. The format is b
   settings. They are sent without cookies, cache or referrer, after a short pause in
   typing, and never for addresses, local paths, e-mail addresses, long text or what
   looks like a password or a number. The engine still sees the IP address and the
-  text (see `docs/adr/0005-private-search-suggestions.md`).
+  text (see `docs/adr/0010-private-search-suggestions.md`).
 - Keyboard shortcuts can be changed in a new "Shortcuts" settings category: add a key
   to any action by pressing it, remove one, or restore the defaults. A key another
   action uses is reported, and can be moved over. A shortcut needs Ctrl or Alt, or is

@@ -16,7 +16,7 @@ use crate::secret::Kek;
 /// The kind of unlock method a key slot was created with, stored in the slot.
 ///
 /// Values are part of the on-disk format and are never reused. Planned values are
-/// listed in `docs/adr/0005-vault.md`.
+/// listed in `docs/adr/0008-vault.md`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MethodKind(u16);
 

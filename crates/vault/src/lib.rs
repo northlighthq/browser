@@ -15,7 +15,7 @@
 //! The core is pure: it works on byte slices, takes randomness through [`Random`] and
 //! persistence through [`Store`], and performs no I/O itself. [`DirStore`] is the
 //! filesystem edge. The format and threat model are described in
-//! `docs/adr/0005-vault.md`.
+//! `docs/adr/0008-vault.md`.
 //!
 //! # Example
 //!

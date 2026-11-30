@@ -24,7 +24,7 @@ session until it can be kept in an encrypted store.
   search engine (a built-in engine's name or the id of a custom engine, never a URL),
   the custom search engines (name, https search and suggestion URL templates, keyword),
   whether remote suggestions are on, `ad_blocking`, `filter_lists` (names from a fixed
-  catalog, never URLs; see ADR 0005), `download_dir`, `memory_budget_mb`
+  catalog, never URLs; see ADR 0011), `download_dir`, `memory_budget_mb`
   and the workspaces' names, icons and colours, but not their tabs. Unknown fields are
   rejected, so the file cannot silently grow into a store for something else, and
   values are validated on load (absolute download folder, budget floor, workspace name

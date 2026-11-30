@@ -1,4 +1,4 @@
-# 0005. Vault: keyrings with several unlock methods
+# 0008. Vault: keyrings with several unlock methods
 
 Status: Proposed
 Date: 2026-11-30

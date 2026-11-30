@@ -1,4 +1,4 @@
-# 0005. Cosmetic filtering through the render-process handler, and managed filter lists
+# 0011. Cosmetic filtering through the render-process handler, and managed filter lists
 
 Status: Proposed
 Date: 2026-11-30

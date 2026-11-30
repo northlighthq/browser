@@ -1,4 +1,4 @@
-# 0005. Private search suggestions
+# 0010. Private search suggestions
 
 Status: Proposed
 Date: 2026-11-29

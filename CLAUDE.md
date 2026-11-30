@@ -574,7 +574,7 @@ let a human decide (for example a separate `style:` commit).
   top-level browser view gets its own renderer process. The top bar is instead a blank
   `window.open` popup of the UI page, placed in the layout through
   `on_popup_browser_view_created`, which shares the UI's renderer and document state
-  (ADR 0005). Chromium blocks `window.open` without a user gesture, so the browser
+  (ADR 0009). Chromium blocks `window.open` without a user gesture, so the browser
   asks for it through DevTools `Runtime.evaluate` with `userGesture`; never lift the
   popup blocker, which would lift it for web pages. Solid delegates events per
   document: anything rendered into the popup needs `delegateEvents` on its document.

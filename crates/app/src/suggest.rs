@@ -6,7 +6,7 @@
 //! looks like an address, a path or a secret is never sent, nor anything typed in a
 //! private session. Requests go through a request context of their own that keeps
 //! nothing (no cookies, no cache, no credentials) and sends no referrer. The engine
-//! still sees the user's IP address and the text; `docs/adr/0005-*` explains what that
+//! still sees the user's IP address and the text; `docs/adr/0010-private-search-suggestions.md` explains what that
 //! means and what would remove it.
 //!
 //! The rules and the response parser are pure; the request itself (`fetch`) runs on the

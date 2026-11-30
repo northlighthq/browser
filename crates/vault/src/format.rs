@@ -1,6 +1,6 @@
 //! Version 1 of the keyring file and sealed-data formats.
 //!
-//! The layout is specified in `docs/adr/0005-vault.md`. Parsing is strict so that every
+//! The layout is specified in `docs/adr/0008-vault.md`. Parsing is strict so that every
 //! accepted file has exactly one byte representation: exact lengths, no trailing bytes,
 //! bounded counts and length prefixes, unique slot ids, known version. That matters
 //! because the file's authentication tag is checked over the re-serialized header, and
