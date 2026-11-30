@@ -328,6 +328,11 @@ class Session {
       }
     };
     this.open = new Promise((r, j) => { this.ws.onopen = r; this.ws.onerror = j; });
+    // A closed connection (the browser exited) answers nothing: fail what waits at once.
+    this.ws.onclose = () => {
+      for (const p of this.pending.values()) p.reject(new Error("the DevTools connection closed"));
+      this.pending.clear();
+    };
   }
   async send(method, params = {}) {
     await this.open;
@@ -413,9 +418,18 @@ const chooseItem = async (menu, label) => {
   await menuClosed();
 };
 /** The centre of the first element matching `selector` in a session's page, scrolled into view. */
-const centerOf = (session, selector) => session.eval(`(() => { const e = document.querySelector(${JSON.stringify(selector)});
-  if (!e) return null; e.scrollIntoView({ block: "nearest" });
-  const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+/**
+ * Waits until the page's finite animations (rows gliding, items sliding in) are over, so
+ * a position read next is where the element stays; endless ones (spinners) are ignored.
+ */
+const atRest = (session) => waitFor("the page at rest", () => session.eval(`document.getAnimations()
+  .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity)`), 3000);
+const centerOf = async (session, selector) => {
+  await atRest(session);
+  return session.eval(`(() => { const e = document.querySelector(${JSON.stringify(selector)});
+    if (!e) return null; e.scrollIntoView({ block: "nearest" });
+    const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+};
 const rightClick = async (session, at) => {
   if (!at) throw new Error("nothing to right-click");
   for (const type of ["mousePressed", "mouseReleased"]) {
@@ -1327,7 +1341,10 @@ try {
   });
 
   await check("credentials typed in the address bar are neither opened nor searched", async () => {
-    const before = (await uiState()).url;
+    // A local page, whose address nothing changes behind the test's back.
+    const before = `${origin}/one.html?credentials`;
+    await command({ cmd: "navigate", input: before });
+    await waitFor("on the local page", async () => (await uiState()).url === before);
     for (const input of ["user:hunter2@127.0.0.1", `http://user:hunter2@127.0.0.1:${server.address().port}/one.html`]) {
       const answer = await command({ cmd: "navigate", input });
       if (!String(answer).startsWith("ok")) throw new Error(`navigate answered ${answer}`);
@@ -1502,9 +1519,12 @@ try {
   const shownIn = (st, w) => st.tabs.filter((t) => t.workspace === w && !t.pinned);
   // The element is scrolled into view first: DevTools only delivers input inside the
   // viewport, and a tiling compositor may give the window little room.
-  const rectOf = (selector) => ui.eval(`(() => { const e = document.querySelector(${JSON.stringify(selector)});
-    if (!e) return null; e.scrollIntoView({ block: "nearest" });
-    const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, h: r.height }; })()`);
+  const rectOf = async (selector) => {
+    await atRest(ui);
+    return ui.eval(`(() => { const e = document.querySelector(${JSON.stringify(selector)});
+      if (!e) return null; e.scrollIntoView({ block: "nearest" });
+      const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, h: r.height }; })()`);
+  };
 
   await check("tabs can be grouped, renamed, collapsed and ungrouped", async () => {
     let st = await uiState();
@@ -2070,7 +2090,12 @@ try {
   if (gestureSpace !== null) await command({ cmd: "delete_workspace", id: gestureSpace });
 
   await check("closing every tab exits the browser cleanly", async () => {
-    for (const tab of (await uiState()).tabs) await command({ cmd: "close_tab", id: tab.id });
+    // Closing the last tab ends the browser, and with it the connection that would answer.
+    for (const tab of (await uiState()).tabs) {
+      await command({ cmd: "close_tab", id: tab.id }).catch((e) => {
+        if (!e.message.includes("connection closed")) throw e;
+      });
+    }
     const { code, signal } = await Promise.race([exited, sleep(8000).then(() => ({ code: "timeout" }))]);
     if (code !== 0) throw new Error(`exit code ${code} signal ${signal}`);
   });
