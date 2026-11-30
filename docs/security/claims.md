@@ -94,6 +94,9 @@ threat model: `docs/adr/0008-vault.md`. Tests are in `crates/vault/src/**` (unit
 | The fingerprint shown is the SHA-256 of the certificate the server presented. | Verified | "the lock card shows an https page's certificate with its real fingerprint" |
 | "Clear site data" removes the site's cookies from the tab's jar. | Verified | "Clear site data in the lock card removes the site's cookie" |
 | The lock card of a private tab lists and clears that tab's own cookies, never the default jar's. | Verified | "a private tab's lock card shows and clears its own cookies, never the default jar's" |
+| A cookie deleted from the lock card is the one the card listed at that position, from the tab's own jar; the UI page cannot name another cookie. | Verified | "a cookie can be deleted from the lock card, and a certificate copied as PEM"; `cookies::tests::huge_jars_are_cut_and_counted_in_name_order` (list and kept cookies stay aligned) |
+| A shield card section, the browser's or a plugin's, is a validated component tree: no HTML, script or style, bounded size and depth, no control or bidi characters, unique keys; a switch sends only a key the section last drew. | Verified | `components::tests::*`, `sitecard::tests::only_drawn_switches_can_be_used`, `sitecard::tests::hostile_page_records_still_give_valid_sections` |
+| A plugin section receives only the site fields it lists, each behind its capability, and cannot take a browser id or another plugin's. | Verified (model only; no plugin runtime yet) | `components::tests::plugin_fields_need_their_capabilities`, `components::tests::a_section_receives_only_the_fields_it_lists`, `components::tests::plugins_stay_in_their_namespace_and_after_the_browser` |
 | The same holds for container tabs. | UNVERIFIED | Follows from using the tab's request context, as for private tabs; no test opens a card in a container tab. |
 
 ## Developer tools (`docs/adr/0013-devtools-dock-in-the-browser-window.md`)

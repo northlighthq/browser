@@ -282,6 +282,7 @@ what is shown in the audit view.
 | `network:<host>` | Medium | HTTPS requests to that exact host (no wildcards in the first versions) |
 | `wasm` | Medium | WebAssembly compilation in the host |
 | `tabs.origins` | High | Origin (scheme, host, port) of each tab and navigation |
+| `shield.read` | High | What blocking did on the active page: requests blocked in total and per request type, and (with `tabs.origins`) the blocked hosts. Never URLs, paths or query strings |
 | `tabs.urls` | High | Full address and title of each tab and navigation. Full addresses can carry session tokens |
 | `history.read` | High | The session's visited pages (`history.rs`) |
 | `downloads.read` | High | Download file names, sizes, states and source origins |
@@ -533,6 +534,7 @@ needs events so far.
 | `settings.category` | Settings view | Data-only schema (section 11) | Rendered by `registerCategory` |
 | `popover` | Anchored to the plugin's own button or menu entry | Component tree | Closed on outside click or Escape |
 | `menu.*` | Context menus | Entries (section 13) | |
+| `shield.sections` | The shield card (the address bar's blocking card) | Component trees (section 10.6) | After the browser's sections, in the plugin's frame; at most 2 per plugin |
 | `page.overlay` | Over the page area | Not in the first versions | Open question |
 | `topbar` | A bar above the page area | Not in the first versions | Open question |
 
@@ -542,7 +544,10 @@ view in the window layout, or an overlay browser view, with a renderer and layou
 its own; until that is decided, the sidebar header (`sidebar.toolbar`) takes the role.
 
 Plugins never contribute to the address bar, the navigation buttons, the prompt sheet,
-the find bar, the downloads sheet or security indicators.
+the find bar, the downloads sheet or security indicators. The one exception is
+`shield.sections` (section 10.6): sections below the shield card's own, in the plugin's
+frame. The card's verdict and figures, and the whole lock card (the connection, the
+certificate and the site's data), stay the browser's.
 
 ### 10.2 Component vocabulary
 
@@ -598,6 +603,48 @@ framework (`target()` in `ui/src/interact.ts`), declared in the component tree
 (`accepts: ["tab"]`). A drop sends `drag.dropped_on_contribution` with the tab IDs, and
 addresses only with `tabs.urls`. Plugins cannot start drags carrying browser payloads;
 plugin list items can be reordered within their own list.
+
+### 10.6 Shield card sections
+
+The shield card (ADR 0012) is drawn from sections registered at the `shield.sections`
+contribution point. The browser's own sections ("This site", "Blocked hosts", "What was
+blocked", "Filter lists") are registered and validated through the same model a
+plugin's will be (`crates/app/src/components.rs`, `sitecard::shield_sections`), so the
+model is in use before any plugin runtime exists.
+
+A contribution:
+
+```json
+{ "point": "shield.sections", "id": "notes.blocked-summary", "title": "Saved notes",
+  "order": 0, "receives": ["site.host", "shield.counts"] }
+```
+
+- `id` is the plugin id, a dot and a name: 1 to 64 characters of `a-z`, `0-9`, `_`, `-`
+  and `.`. `browser.*` ids are the browser's; a plugin id may not start with `browser`.
+- `title` and the frame's plugin name: plain text, 1 to 64 characters, no control,
+  bidi or zero-width characters.
+- `order` places the section among the plugin's own; plugin sections always follow the
+  browser's, whatever their order. At most two sections per plugin.
+- `receives` lists what the section is given, each field behind capabilities:
+
+  | Field | Gives | Needs |
+  |---|---|---|
+  | `site.host` | the page's host (never its path or query) | `tabs.origins` |
+  | `shield.counts` | requests blocked, in total and per request type | `shield.read` |
+  | `shield.hosts` | the blocked hosts with their request counts | `shield.read`, `tabs.origins` |
+
+  A field not listed is never sent. Cookies, storage, the certificate and the
+  connection are never available to a section.
+- The section's content is a component tree (section 10.2) validated by the browser:
+  at most 500 nodes, depth 12, 2,000 characters per text, keys of the same alphabet as
+  ids and unique in the tree, finite meter values within their maximum. Text with
+  control, bidi or zero-width characters is refused, not cleaned. The vocabulary in use
+  is `stack`, `divider`, `text`, `badge`, `meter` (a labelled bar, used for the blocked
+  hosts), `list`, `toggle` and `button`.
+- A switch or button sends only its key and state (`Command::CardAction`); the browser
+  accepts keys that the section it last drew contains. A plugin's would reach the plugin
+  as `contribution.component_action`; until the plugin host exists, plugin sections are
+  refused there and draw nothing.
 
 ## 11. Settings and configuration
 
