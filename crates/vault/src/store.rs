@@ -6,7 +6,7 @@
 //! stored here; callers keep it wherever they need it.
 
 use std::collections::BTreeMap;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -108,10 +108,10 @@ const EXTENSION: &str = "keyring";
 
 /// A directory with one `<keyring id>.keyring` file per keyring.
 ///
-/// On Unix the directory is created with mode 0700 and files with mode 0600, and an
-/// existing directory or file that others can access is refused rather than used. On
-/// other platforms files inherit the directory's access control list; the profile
-/// directory there is private to the user by default.
+/// On Unix the directory is created with mode 0700 and files with mode 0600; on Windows
+/// it is created with an access control list of its own that grants access to the user
+/// and SYSTEM only, which the files inherit. Either way an existing directory or file
+/// that other users can access is refused rather than used.
 #[derive(Debug, Clone)]
 pub struct DirStore {
     dir: PathBuf,
@@ -121,8 +121,8 @@ impl DirStore {
     /// Opens `dir`, creating it (and missing parents) if needed.
     ///
     /// # Errors
-    /// Fails if `dir` cannot be created, is not a directory, or (on Unix) is accessible
-    /// to the group or others.
+    /// Fails if `dir` cannot be created, is not a directory, or is accessible to other
+    /// users (on Unix: the group or others).
     pub fn open(dir: &Path) -> io::Result<Self> {
         create_private_dir(dir)?;
         let metadata = fs::symlink_metadata(dir)?;
@@ -158,14 +158,19 @@ impl DirStore {
 
     /// Writes a file that must not exist yet, so its mode is the one set here.
     fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(path)?;
+        #[cfg(windows)]
+        let mut file = crate::acl::create_private_file(path)?;
+        #[cfg(not(windows))]
+        let mut file = {
+            let mut options = fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            options.open(path)?
+        };
         file.write_all(bytes)?;
         file.sync_all()
     }
@@ -185,9 +190,21 @@ fn create_private_dir(dir: &Path) -> io::Result<()> {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
 fn create_private_dir(dir: &Path) -> io::Result<()> {
-    fs::create_dir_all(dir)
+    crate::acl::create_private_dir(dir)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn create_private_dir(dir: &Path) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        format!(
+            "cannot create {} private to the user on {}",
+            dir.display(),
+            std::env::consts::OS
+        ),
+    ))
 }
 
 #[cfg(unix)]
@@ -206,10 +223,35 @@ fn check_private(path: &Path, metadata: &fs::Metadata) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(not(unix))]
-fn check_private(_path: &Path, _metadata: &fs::Metadata) -> io::Result<()> {
-    // Access control lists are inherited from the profile directory; see `DirStore`.
-    Ok(())
+#[cfg(windows)]
+fn check_private(path: &Path, _metadata: &fs::Metadata) -> io::Result<()> {
+    crate::acl::check_dir(path)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn check_private(path: &Path, _metadata: &fs::Metadata) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        format!(
+            "cannot check who can access {} on {}",
+            path.display(),
+            std::env::consts::OS
+        ),
+    ))
+}
+
+/// [`check_private`] for a file opened at `path`.
+fn check_private_file(file: &File, path: &Path, metadata: &fs::Metadata) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        let _ = metadata;
+        crate::acl::check_file(file, path)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = file;
+        check_private(path, metadata)
+    }
 }
 
 impl Store for DirStore {
@@ -242,7 +284,7 @@ impl Store for DirStore {
                 format!("{} is not a regular file", path.display()),
             ));
         }
-        check_private(&path, &metadata)?;
+        check_private_file(&file, &path, &metadata)?;
         let mut bytes = Vec::new();
         // Read one byte more than allowed, so a file that grows while being read is
         // still caught.
