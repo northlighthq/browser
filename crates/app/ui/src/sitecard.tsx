@@ -190,7 +190,11 @@ function ShieldBody(props: { card: UiSiteCard; shield: ShieldCard }) {
         </div>
         <div class="card-row top">
           <span class="card-label">Filter lists</span>
-          <span class="card-value">{s().lists.length > 0 ? s().lists.join(", ") : "None loaded"}</span>
+          <span class="card-value">
+            <For each={s().lists} fallback={<span>None loaded</span>}>
+              {(list) => <span>{list}</span>}
+            </For>
+          </span>
         </div>
       </section>
       {sessionNote(props.card.session)}

@@ -2068,8 +2068,13 @@ fn refresh_dropdown() {
 // Site cards
 // ---------------------------------------------------------------------------
 
-/// Shadow margins of a site card: the menus' (`.site-card` uses the menu's shadow).
-const CARD_SHADOW: surface::Margins = surface::SHADOW;
+/// Shadow margins of a site card: the menus' (`.site-card` uses the menu's shadow), but
+/// none at the top, where the address field is: a snapshot there would freeze the field
+/// and its icons (the icon of the open card is highlighted after the snapshot is taken).
+const CARD_SHADOW: surface::Margins = surface::Margins {
+    top: 0,
+    ..surface::SHADOW
+};
 /// Longest wait for the cookies and storage of a lock card before it is shown; what has
 /// not arrived by then shows as loading and fills in when it does.
 const CARD_DATA_DEADLINE_MS: i64 = 250;
