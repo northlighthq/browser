@@ -1106,7 +1106,9 @@ try {
     await expectVisibility(url, { generic: true, attribute: true, site: true, content: true });
     if ((await uiState()).shield.allowed) throw new Error("turning hiding off allowed the site's requests");
     if ((await adState()) !== "blocked") throw new Error("requests are no longer blocked on the site");
+    // Loaded first: a navigation still starting would close the card it opens.
     await command({ cmd: "navigate", input: url });
+    await expectVisibility(url, { generic: true, attribute: true, site: true, content: true });
     await toggleHide();
     await expectVisibility(url, hiddenAt127);
   });
