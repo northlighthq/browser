@@ -42,7 +42,7 @@ Plugins can:
   context menus, popovers, status areas and, where it is safe, over the page area; and
   add widgets (cards with live information; the browser itself shows none);
 - register settings categories and typed configuration, shown by the existing settings
-  registry (`registerCategory` in `ui/src/settings.tsx`);
+  registry (`registerCategory` in `ui/src/settings/registry.ts`);
 - add entries to every context menu; a later feature, custom context menus on every
   surface, builds on the same contribution model;
 - receive events for practically every user action and browser event (tabs, navigation,
@@ -585,7 +585,7 @@ animate insertions, removals and moves like the tab list does.
 
 - Plugins choose semantic tones (`neutral`, `accent`, `positive`, `warning`, `danger`)
   and sizes from fixed scales; the UI page maps them to its tokens (`--surface`,
-  `--text-2`, ... in `styles.css`), so plugin components follow the light and dark
+  `--text-2`, ... in `styles/tokens.css`), so plugin components follow the light and dark
   themes automatically.
 - Motion is the browser's: entrance, exit and reordering of plugin nodes use the same
   `--spring` and `--fast` values as the rest of the interface and respect
@@ -820,7 +820,7 @@ bindings. Rules:
 Gestures are recognised by the UI page in the sidebar (where it receives pointer input)
 and sent to the browser as a command carrying the gesture kind and target, never raw
 pointer streams. Initial gestures: middle-click on empty sidebar space, double-click on
-empty sidebar space, middle-click on a tab (today it closes the tab, `ui/src/tablist.tsx`;
+empty sidebar space, middle-click on a tab (today it closes the tab, `ui/src/tablist/state.ts`;
 that becomes its default binding), wheel over the tab list with a modifier. The first
 two are implemented (`Command::Gesture`, `ui/src/gestures.ts`); the other two are not
 yet gestures.
@@ -978,7 +978,7 @@ Candidates:
 | Middle-click on empty sidebar space | not implemented | gesture binding to `open_tab_from_clipboard` |
 | New-tab page search box and tiles | `error_page.rs` | `newtab.tiles` contribution |
 | Keyboard shortcuts | `commands::shortcut` | built-in keymap layer |
-| Appearance, search, downloads, privacy settings categories | `settings.tsx` | stay built-in; they use `custom` and `folder` items that third-party plugins cannot |
+| Appearance, search, downloads, privacy settings categories | `settings/` | stay built-in; they use `custom` and `folder` items that third-party plugins cannot |
 
 Not plugins: the tab governor, the startup guard, ad blocking (`shield`), permission
 prompts, downloads saving, the address bar, profile and settings storage. They are

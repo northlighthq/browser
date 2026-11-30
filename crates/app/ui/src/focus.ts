@@ -1,0 +1,21 @@
+// Requests from the browser to focus a field, shared by the sidebar, the top bar, the
+// address bar and the find bar. Each request bumps a counter, which re-runs the effects
+// that focus; a field mounted later does not take an old request as its own.
+
+import { createSignal } from "solid-js";
+
+/** Bumped when the browser asks for the address bar (Ctrl+L). */
+export const [focusAddress, setFocusAddress] = createSignal(0);
+/** Whether the find bar is shown. */
+export const [findOpen, setFindOpen] = createSignal(false);
+/** Bumped when the browser asks for the find bar (Ctrl+F). */
+export const [focusFind, setFocusFind] = createSignal(0);
+
+/** Asks the address bar to take the focus. */
+export const requestAddressFocus = () => setFocusAddress((n) => n + 1);
+
+/** Shows the find bar and asks it to take the focus. */
+export function requestFind() {
+  setFindOpen(true);
+  setFocusFind((n) => n + 1);
+}

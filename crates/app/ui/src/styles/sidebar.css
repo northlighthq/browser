@@ -1,0 +1,202 @@
+/* The sidebar's frame: navigation buttons, footer, link status, profile avatar, split
+   chip and the compact layout. */
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding-left: 2px;
+}
+
+/* Footer: profile menu, the workspaces, downloads. */
+.footer {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 32px;
+  padding: 0 2px;
+}
+
+.footer .switcher {
+  flex: 1;
+  min-width: 0;
+  margin: 0 4px;
+  padding: 0;
+}
+
+.switch-caret {
+  display: flex;
+  flex: none;
+  color: var(--text-4);
+}
+
+body.compact .switch-caret {
+  display: none;
+}
+
+/* In the compact sidebar's footer the workspaces are a column of icons: each keeps its
+   own height instead of sharing the (unset) height of the column. */
+body.compact .footer .switcher {
+  flex: none;
+  width: 100%;
+  margin: 0;
+}
+
+body.compact .footer .switch {
+  flex: none;
+  height: 30px;
+}
+
+.footer .open {
+  background: var(--fill-active);
+  color: var(--text);
+}
+
+.badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.badge {
+  animation:
+    badge-in 240ms var(--spring),
+    pulse 1.4s 240ms ease-in-out infinite;
+}
+
+@keyframes badge-in {
+  from {
+    transform: scale(0);
+  }
+}
+
+/* Link target under the pointer */
+
+/* The link under the pointer: a pill floating above the footer, so the workspaces
+   under it stay where they are. */
+.status {
+  position: fixed;
+  bottom: 42px;
+  left: 8px;
+  z-index: 12;
+  max-width: calc(100% - 16px);
+  padding: 3px 8px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 4px 12px rgba(0, 0, 0, 0.3);
+  color: var(--text-3);
+  pointer-events: none;
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity 140ms ease,
+    transform 180ms var(--spring);
+}
+
+/* The profile button: a round avatar, a person icon until a picture exists. */
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--fill-active);
+  color: var(--text-2);
+}
+
+.avatar svg {
+  width: 14px;
+  height: 14px;
+}
+
+.status.visible {
+  opacity: 1;
+  transform: none;
+}
+
+/* Compact mode: icons only */
+
+.compact-only {
+  display: none;
+}
+
+body.compact {
+  align-items: center;
+  padding: 8px 0;
+}
+
+body.compact .compact-only {
+  display: flex;
+}
+
+body.compact .omnibox,
+body.compact .find,
+body.compact .status,
+body.compact .title,
+body.compact .tab .icon,
+body.compact .divider {
+  display: none;
+}
+
+body.compact .list {
+  width: 100%;
+  padding: 0 8px;
+}
+
+body.compact .row {
+  justify-content: center;
+  padding: 0;
+}
+
+body.compact .footer {
+  flex-direction: column;
+  height: auto;
+  gap: 2px;
+}
+
+body.compact .highlight {
+  right: 8px;
+  left: 8px;
+}
+
+.chip {
+  flex: none;
+  align-self: flex-start;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: 11.5px;
+  animation: badge-in 210ms var(--spring);
+}
+
+.chip:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+body.compact .chip {
+  display: none;
+}

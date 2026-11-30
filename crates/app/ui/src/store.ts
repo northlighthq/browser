@@ -59,7 +59,7 @@ export const [ui, setUi] = createStore<UiState>({
 /** Favicons arrive as PNGs re-encoded by the browser process; nothing else is shown. */
 export const FAVICON_PREFIX = "data:image/png;base64,";
 
-/** How long a closing tab collapses before it is closed, in ms; matches styles.css. */
+/** How long a closing tab collapses before it is closed, in ms; matches styles/tabs.css. */
 const TAB_CLOSE_MS = 160;
 
 // Tabs collapsing before they close. The browser closes them after the animation.

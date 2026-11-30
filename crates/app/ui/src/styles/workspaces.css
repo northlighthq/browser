@@ -1,0 +1,223 @@
+/* Workspaces: the switcher in the footer and the rows of the workspaces sheet. */
+
+/* Workspaces sheet */
+
+.space-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--text-2);
+  text-align: left;
+  transition: background-color var(--fast) ease;
+}
+
+.space-row:hover {
+  background: var(--fill-hover);
+}
+
+.space-row.active {
+  color: var(--text);
+}
+
+.space-row.add {
+  color: var(--text-3);
+}
+
+.space-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.inline-edit {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  outline: none;
+  background: var(--fill-active);
+  box-shadow: inset 0 0 0 1px var(--focus);
+  color: var(--text);
+  font: inherit;
+  user-select: text;
+}
+
+/* Workspace switcher above the footer: one button per workspace, spread evenly. The
+   active one shows its name in its tint. */
+
+.switcher {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  padding: 4px 0;
+}
+
+.switch {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 28px;
+  height: 30px;
+  padding: 0 8px;
+  overflow: hidden;
+  border-radius: 9px;
+  color: var(--text-3);
+  transition:
+    flex-grow 230ms var(--spring),
+    background-color 200ms ease,
+    color 200ms ease,
+    transform 180ms var(--spring);
+}
+
+.switch:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.switch:active {
+  transform: scale(0.94);
+  transition-duration: 80ms;
+}
+
+/* The viewed workspace: a neutral fill, no colour. */
+.switch.active {
+  flex-grow: 3;
+  background: var(--fill-active);
+  color: var(--text);
+}
+
+.switch-label {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  animation: badge-in 210ms var(--spring);
+}
+
+/* While a tab is dragged, workspaces show they accept it. */
+.switcher.armed .switch:not(.active):not(.more) {
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.switch.drag-over,
+.space-row.drag-over {
+  background: var(--fill-active);
+  color: var(--text);
+  transform: scale(1.06);
+}
+
+/* Workspace rows in the sheet carry the same icon and tint. */
+.space-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  color: var(--text-2);
+}
+
+.space-icon:hover {
+  background: var(--fill-hover);
+}
+
+.space-row.active {
+  background: var(--fill-active);
+}
+
+body.compact .switcher {
+  flex-direction: column;
+  padding: 4px;
+}
+
+body.compact .switch-label {
+  display: none;
+}
+
+/* Workspace rows: icon (opens icon and colour choice), name, tab count, delete */
+
+.space-row {
+  position: relative;
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 38px;
+  transition:
+    background-color var(--fast) ease,
+    transform 180ms var(--spring);
+}
+
+.space-icon {
+  border: 0;
+  cursor: pointer;
+  transition: transform 180ms var(--spring);
+}
+
+.space-icon:hover {
+  transform: scale(1.1);
+}
+
+.space-style {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0 8px 34px;
+  animation: tab-in 180ms var(--spring);
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.swatch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--text-2);
+  cursor: pointer;
+  transition: transform 160ms var(--spring);
+}
+
+.swatch:hover {
+  transform: scale(1.12);
+}
+
+.color-swatch {
+  border-radius: 50%;
+  background: var(--tint);
+}
+
+.swatch.selected {
+  box-shadow:
+    0 0 0 2px var(--ground),
+    0 0 0 3.5px var(--text-2);
+}
+
+.icon-swatch.selected {
+  background: var(--fill-active);
+  color: var(--text);
+}
+
+.switch-icon {
+  position: relative;
+  display: flex;
+}

@@ -1,0 +1,79 @@
+// Sheets that ask or tell: a page's dialog or permission request, and the browser's
+// notices.
+
+import { onMount, Show } from "solid-js";
+import { shownAddress } from "../address";
+import type { UiPrompt } from "../bindings/UiPrompt";
+import { send } from "../bridge";
+
+/** A page dialog or permission request, always naming the site that asks. */
+export function PromptSheet(props: { prompt: UiPrompt }) {
+  let input: HTMLInputElement | undefined;
+  let primary!: HTMLButtonElement;
+  const answer = (accept: boolean) =>
+    send({ cmd: "answer_prompt", id: props.prompt.id, accept, text: accept ? (input?.value ?? "") : "" });
+  const site = () => shownAddress(props.prompt.origin, false) || props.prompt.origin || "This page";
+  const labels = () => {
+    switch (props.prompt.kind) {
+      case "permission":
+        return { accept: "Allow", decline: "Block" };
+      case "leave":
+        return { accept: "Leave", decline: "Stay" };
+      case "alert":
+        return { accept: "OK", decline: null };
+      default:
+        return { accept: "OK", decline: "Cancel" };
+    }
+  };
+  onMount(() => queueMicrotask(() => (input ?? primary).focus()));
+
+  return (
+    <section class="sheet prompt" role="alertdialog" aria-label={`${site()} asks`}>
+      <span class="grabber" aria-hidden="true" />
+      <div class="prompt-site">{site()}</div>
+      <p class="prompt-message">
+        {props.prompt.kind === "permission" ? `wants to ${props.prompt.message}` : props.prompt.message}
+      </p>
+      <Show when={props.prompt.kind === "prompt"}>
+        <input
+          ref={input}
+          class="prompt-input"
+          type="text"
+          value={props.prompt.defaultText}
+          aria-label="Answer"
+          onKeyDown={(e) => {
+            if (e.key === "Enter") answer(true);
+            else if (e.key === "Escape") answer(false);
+          }}
+        />
+      </Show>
+      <div class="prompt-actions">
+        <Show when={labels().decline}>
+          {(text) => (
+            <button class="button" onClick={() => answer(false)}>
+              {text()}
+            </button>
+          )}
+        </Show>
+        <button ref={primary} class="button primary" onClick={() => answer(true)}>
+          {labels().accept}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** A notice from the browser, until the user dismisses it. */
+export function NoticeSheet(props: { notice: string }) {
+  return (
+    <section class="sheet prompt notice" role="alert">
+      <span class="grabber" aria-hidden="true" />
+      <p class="prompt-message">{props.notice}</p>
+      <div class="prompt-actions">
+        <button class="button primary" onClick={() => send({ cmd: "dismiss_notice" })}>
+          OK
+        </button>
+      </div>
+    </section>
+  );
+}
