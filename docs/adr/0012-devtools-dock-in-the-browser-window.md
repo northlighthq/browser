@@ -1,0 +1,110 @@
+# 0012. DevTools dock in the browser window
+
+Status: Proposed
+Date: 2026-11-30
+
+## Context
+
+"Inspect" in the page menu opened Chromium's DevTools in a window of their own. They
+should open inside the browser window, beside or below the page, in a panel of our own
+that can later hold more developer tools, and open and close with the interface's
+motion. DevTools are offered on throwaway profiles only (`guard::is_throwaway`): on the
+real profile, anything able to drive them would reach its cookies and storage.
+
+What CEF 158 does, found by running it (Xvfb, debug build) and reading its sources
+(`libcef/browser/views/browser_view_impl.cc`, `chrome/chrome_browser_delegate.cc`,
+`chrome/chrome_browser_host_impl.cc`, `chrome/views/chrome_browser_widget.cc`):
+
+- `BrowserHost::show_dev_tools` creates DevTools with Chrome's `DevToolsWindow`, as a
+  Chrome-style browser, whatever the inspected browser's style; a delegate asking for
+  Alloy style is overridden.
+- CEF hands that browser view to `on_popup_browser_view_created` and builds the Chrome
+  `Browser` right after, casting the view's widget to `ChromeBrowserWidget`. In our
+  Alloy window, or in an overlay, the browser process crashes (SIGSEGV in
+  `ChromeBrowserWidget::Init` and `BrowserWidget::GetThemeProvider`). With the window
+  made Chrome style, DevTools docked and showed, but the window then belongs to the
+  DevTools `Browser`: closing DevTools asks to close the browser window; refusing that
+  leaves a dead `Browser` that Chrome's download code reached later (SIGSEGV in
+  `DownloadToolbarUIController::UpdateIcon`); removing the view first crashed Chrome's
+  tab strip code. A Chrome-style window also holds one such view only.
+- DevTools' frontend (`devtools://devtools/bundled/devtools_app.html`) runs in an
+  ordinary Alloy browser view and talks to a page over a WebSocket (`?ws=`): shown in a
+  tab and pointed at the remote debugging server, it showed the page's elements.
+- CEF offers a server for HTTP and WebSocket (`CefServer`), and a page's DevTools
+  session to any client in the browser process (`send_dev_tools_message`,
+  `add_dev_tools_message_observer`), which the browser already uses for snapshots and
+  freezing.
+- Views' `BoxLayout` shrinks a child larger than its room rather than clipping it, so a
+  view cannot slide inside a panel at a fixed size.
+
+## Decision
+
+DevTools' frontend is shown in an Alloy browser view of our own in a dock laid out
+after the pages. The browser connects it to the inspected page itself, through a
+WebSocket server of its own that lives only while those DevTools are open. The window
+stays Alloy style.
+
+- **Connection** (`devtools.rs`). One `CefServer` per open DevTools, bound to
+  127.0.0.1 on a random port (20000 to 31999, five attempts), with a random 128-bit
+  token as the only path it serves. It accepts one WebSocket connection at a time,
+  from the `devtools://devtools` origin only, answers 404 to plain HTTP, and shuts down
+  when its DevTools close. Messages from the frontend must be commands with an id;
+  their ids move into a range of their own (from 2^30) before they reach the page's
+  DevTools session, so they never meet the browser's own requests in that session, and
+  move back on the answers. Answers to the browser's own requests stay with the
+  browser. No remote debugging port is opened.
+- **Their view.** DevTools open in the inspected tab's session, so a private tab's
+  DevTools keep nothing on disk either. Only `devtools://` pages load in their main
+  frame; web addresses they open become tabs in the inspected tab's session; of our
+  shortcuts only the toggle works in them, so that DevTools keep their own keys. Each
+  tab can have DevTools; the dock shows the active tab's. Closing a tab, or discarding
+  it, closes its DevTools.
+- **"Inspect".** The browser asks the page for the element under the pointer
+  (`DOM.getNodeForLocation`) once the frontend has enabled its DOM domain, and sends
+  the frontend the event it gets when the user picks that element in the page
+  (`Overlay.inspectNodeRequested`).
+- **Layout.** The page column holds a stage: `[pages][spacer][dock]`, in a row for a
+  dock on the right and in a column for one at the bottom. The dock holds a splitter in
+  the gap that faces the pages, then a column with a header above DevTools. The header
+  and the splitter are popups of the UI page, opened like the top bar (ADR 0009), so
+  they share its renderer and state; the UI page draws them (`ui/src/dock.tsx`). The
+  dock is built on throwaway profiles only.
+- **Motion.** Opening moves room from the spacer to the dock while their sum stays the
+  same, so the pages are laid out once at the start of an opening and once at the end
+  of a closing, never on a frame of the motion. The steps follow the interface's spring
+  (`--spring` in `styles.css`) with its overshoot cut off, placed by elapsed time from a
+  UI-thread task every 8 ms. While the dock moves, DevTools are hidden and the header
+  fills the dock, drawing its body and its rounded corners; only the header's small
+  document is laid out on each frame. DevTools show again when the dock is at rest.
+- **Size.** The dock takes a share of the room in permille on each side, saved in
+  `settings.json` (`dock_side`, `dock_width`, `dock_height`) and held to 150..=800 when
+  loaded. Dragging the splitter changes it; a double click restores the default.
+- **Theme.** DevTools follow the `prefers-color-scheme` media feature. The browser
+  emulates it in their browser through the DevTools protocol
+  (`Emulation.setEmulatedMedia`) to match its light or dark theme. No script or style
+  is injected into the frontend.
+- **Shortcuts and events.** `toggle_dev_tools` is an action of the keymap, bound by
+  default to F12 and Ctrl+Shift+I; on the real profile it is refused and the UI says
+  why. The dock's commands emit no events: developer tools are not in the event
+  catalog.
+
+## Consequences
+
+- DevTools open inside the window, on either side, with the interface's motion, one per
+  tab, and the panel around them is ours to extend.
+- The browser listens on a local port while DevTools are open. Any local program can
+  reach that port; it needs the 128-bit token, which only the DevTools browser's
+  address holds, and the DevTools origin, which a program can send. This is less open
+  than Chromium's remote debugging port (no token, every page), but it is a new
+  listening socket, on throwaway profiles only, and it needs both maintainers' review.
+- The frontend runs without Chromium's embedder bindings (`InspectorFrontendHost` is
+  its stub): features that need them, such as saving files or "Open in new window" for
+  DevTools themselves, behave as in a remotely debugged browser. This is not yet
+  checked feature by feature.
+- How much of DevTools can be rebranded is limited: their theme follows ours; their
+  colours, fonts and layout are Chromium's, and changing them would mean injecting
+  styles into the frontend, which is not done.
+- The frontend's message ids are rewritten; if a CEF bump changes how
+  `execute_dev_tools_method` numbers its ids (today from 1 upwards), the ranges must be
+  checked again.
+- DevTools of a background tab stay alive while hidden, with their renderer and server.

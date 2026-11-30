@@ -185,6 +185,13 @@ All notable changes to this project are documented in this file. The format is b
   tab" lists the containers.
 - Menu entries show their keyboard shortcuts, as bound in the Shortcuts settings.
 - The top bar's address field has the browser's menu too.
+- Developer tools open inside the browser window, in a dock beside or below the page,
+  on throwaway profiles only: "Inspect" in the page menu, F12 or Ctrl+Shift+I. The dock
+  has its own header (move it below or beside the page, close it), a splitter to resize
+  it (double-click restores the size), and slides in and out. Its side and size are
+  kept. Developer tools follow the browser's light or dark theme and belong to their
+  tab: switching tabs shows that tab's, closing or discarding the tab closes them. No
+  remote debugging port is opened for them.
 
 ### Changed
 
