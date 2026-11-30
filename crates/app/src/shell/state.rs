@@ -14,11 +14,6 @@ pub(super) static OPEN_BROWSERS: AtomicUsize = AtomicUsize::new(0);
 
 thread_local! {
     static SHELL: RefCell<Shell> = RefCell::new(Shell::default());
-    /// The event bus, apart from `SHELL` so that events can be emitted while the shell
-    /// state is borrowed (see `emit`).
-    pub(super) static BUS: RefCell<Bus> = RefCell::new(Bus::new());
-    /// A flush of the bus is posted and has not run yet.
-    pub(super) static FLUSH_POSTED: Cell<bool> = const { Cell::new(false) };
 }
 
 #[derive(Default)]

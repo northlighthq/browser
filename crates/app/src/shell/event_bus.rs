@@ -6,6 +6,14 @@
 
 use super::*;
 
+thread_local! {
+    /// The event bus, apart from `SHELL` so that events can be emitted while the shell
+    /// state is borrowed (see `emit`).
+    pub(super) static BUS: RefCell<Bus> = RefCell::new(Bus::new());
+    /// A flush of the bus is posted and has not run yet.
+    static FLUSH_POSTED: Cell<bool> = const { Cell::new(false) };
+}
+
 /// Name of the built-in event receiver that prints events (`--log-events`).
 const LOG_RECEIVER: &str = "browser.log";
 
