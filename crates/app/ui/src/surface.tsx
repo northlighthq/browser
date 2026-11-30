@@ -24,6 +24,8 @@ declare global {
 
 /** The window name the browser accepts for it; `SURFACE_NAME` in shell.rs. */
 const SURFACE_NAME = "browser-surface";
+/** Most frames to wait for the surface to take its size on the window. */
+const SIZE_FRAMES = 30;
 /** Corner radius of the pages, in DIP; `PAGE_RADIUS` in shell.rs. */
 const PAGE_RADIUS = 10;
 
@@ -121,10 +123,7 @@ function paint(doc: Document, message: UiSurface) {
   }
 }
 
-/**
- * Resolves on the surface's next frame. Put away outside the window it may be hidden
- * (X11 hides it; Wayland keeps drawing it), and draws no frames: then on the next task.
- */
+/** Resolves on the surface's next frame, or on the next task if it is not drawn. */
 const frame = (win: Window) =>
   new Promise<void>((resolve) => {
     if (win.document.visibilityState === "visible") win.requestAnimationFrame(() => resolve());
@@ -132,8 +131,8 @@ const frame = (win: Window) =>
   });
 
 /**
- * Draws a use of the surface the browser sent, and asks the browser to show it once
- * the surface has its new size and has drawn it.
+ * Draws a use of the surface the browser sent and asks the browser to show it, with
+ * the veil over it until it has drawn at its size on the window.
  */
 export async function onSurface(message: UiSurface) {
   const doc = surfaceDoc();
@@ -153,16 +152,27 @@ export async function onSurface(message: UiSurface) {
   setCurrent(message);
   // Where it is in the window, for the end-to-end test (no pixels).
   doc.body.dataset.place = JSON.stringify([message.x, message.y, message.width, message.height, message.windowWidth, message.windowHeight]);
-  // The browser has resized the surface; wait for the document to follow, then for a
-  // frame with the new contents.
-  for (let i = 0; i < 10 && (win.innerWidth !== message.width || win.innerHeight !== message.height); i++) await frame(win);
   doc.body.inert = false;
+  if (visible()) {
+    // On the window already (the suggestions changed size): it follows in place.
+    send({ cmd: "show_surface", token: message.token, veil: null });
+    return;
+  }
+  // The surface waits for this at one pixel in the window's corner: CEF clips it to the
+  // window, so it gets its size only when the browser moves it to its place, and draws
+  // at that size a few frames later. Until then the browser covers it with the veil, an
+  // image of the backdrop drawn here, so nothing else shows.
+  const veil = canvas?.toDataURL("image/png") ?? null;
+  send({ cmd: "show_surface", token: message.token, veil });
+  const sized = () => win.innerWidth === message.width && win.innerHeight === message.height;
+  for (let i = 0; i < SIZE_FRAMES && !sized(); i++) await frame(win);
+  if (current()?.token !== message.token) return;
+  // The opening animation starts at the size it is seen at.
   setVisible(true);
   await frame(win);
   await frame(win);
-  if (current()?.token === message.token) send({ cmd: "show_surface", token: message.token });
+  if (current()?.token === message.token) send({ cmd: "surface_drawn", token: message.token });
 }
-
 
 /** Ends use `token` here: the surface is cleared and the snapshots are dropped. */
 export function endSurface(token: number, tell: boolean) {

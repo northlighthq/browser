@@ -259,6 +259,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- A context menu opening for the first time, or in a new place, flicked for a frame:
+  a plain or stretched rectangle showed before the menu. Menus now appear at their
+  size, with only their opening animation.
 - Clicking the lock or the shield in the address bar, or just beside them, could start
   editing the address: the icons sat inside the field's label, and once an address had
   been typed the field took the focus back with the next click anywhere in the sidebar

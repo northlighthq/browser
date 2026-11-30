@@ -1451,6 +1451,43 @@ try {
     await waitFor("focus back in the sidebar", () => ui.eval("document.hasFocus()"));
   });
 
+  await check("a menu is shown at its final size from its first frame", async () => {
+    // The surface gets its size only on the window (CEF clips overlays to it); the menu
+    // must not be shown before it has that size, nor ever be drawn larger than it ends.
+    const url = `${origin}/menu.html`;
+    await command({ cmd: "navigate", input: url });
+    await waitFor("menu page", async () => (await uiState()).url === url);
+    const pageTarget = await waitFor("menu page target", async () => (await targets()).find((t) => t.url === url));
+    const page = new Session(pageTarget.webSocketDebuggerUrl);
+    try {
+      for (const at of [{ x: 300, y: 120 }, { x: 500, y: 200 }]) {
+        await surf.eval(`(() => { window.__frames = []; const f = () => { const m = document.querySelector(".menu-layer > .menu");
+          const r = m?.getBoundingClientRect(); __frames.push([innerWidth, innerHeight, document.body.classList.contains("shown"),
+          document.body.dataset.place ?? null, r ? [r.width, r.height] : null]); if (__frames.length < 120) requestAnimationFrame(f); };
+          requestAnimationFrame(f); return true; })()`);
+        await rightClick(page, at);
+        await waitFor("menu drawn", () => drawnMenu());
+        await sleep(400);
+        const frames = await surf.eval("JSON.stringify(__frames)").then(JSON.parse);
+        const place = JSON.parse(await surf.eval("document.body.dataset.place"));
+        const final = await surf.eval(`(() => { const r = document.querySelector(".menu-layer > .menu").getBoundingClientRect(); return [r.width, r.height]; })()`);
+        for (const [w, h, shown, , rect] of frames) {
+          if (shown && (w !== place[2] || h !== place[3])) throw new Error(`shown at ${w}x${h} for a ${place[2]}x${place[3]} surface`);
+          // One pixel for the spring's overshoot.
+          if (shown && rect && (rect[0] > final[0] + 1 || rect[1] > final[1] + 1)) {
+            throw new Error(`panel drawn at ${rect[0]}x${rect[1]}, larger than its ${final[0]}x${final[1]}`);
+          }
+        }
+        if (!frames.some(([, , shown]) => shown)) throw new Error("no frame was recorded while shown");
+        await press(surf, "Escape");
+        await menuClosed();
+        await surfaceAway();
+      }
+    } finally {
+      page.close();
+    }
+  });
+
   await check("the sidebar and the top bar take clicks after every way a menu closes", async () => {
     // Native input: DevTools input goes straight to a page and would miss a view that no
     // longer gets the window's clicks (an overlay off the window took them once).

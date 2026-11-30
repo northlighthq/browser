@@ -190,6 +190,10 @@ struct Shell {
     opening: std::collections::VecDeque<Popup>,
     /// What the surface shows now (see `SurfaceUse`).
     surface_use: Option<SurfaceUse>,
+    /// The overlay that covers the surface while it gets its size (see `add_veil`), and
+    /// the use it covers.
+    veil: Option<OverlayController>,
+    veil_token: Option<u32>,
     address_bar: AddressBar,
     sidebar_side: SidebarSide,
     /// Corner masks, one set per page (two in split view).
@@ -1314,40 +1318,179 @@ fn adopt_surface(popup: &BrowserView) -> Result<(), String> {
         view.set_focusable(0);
     }
     with_shell(|s| s.surface = Some(overlay));
+    add_veil(&window);
     Ok(())
 }
 
-/// Bounds of the surface while the UI page draws a menu into it: outside the window,
-/// where it is clipped away but stays visible to its renderer on Wayland, so it has
-/// drawn the menu before it moves in. A hidden view's document draws nothing, so showing
-/// it again could first show its last frame from the previous menu.
-///
-/// A visible overlay outside the window still takes the pointer: CEF 158 hit-tests it
-/// as if it sat at the window's top left, at the size its page last had (seen on X11:
-/// after a menu, the sidebar under that rectangle took no clicks). So between uses the
-/// surface rests at `RESTING`, inside the window, where its page is drawn and follows
-/// its size.
-fn parked(width: i32, height: i32) -> Rect {
-    Rect {
-        x: -width - SURFACE_PARK_GAP,
-        y: 0,
-        width: width.max(1),
-        height: height.max(1),
+/// Adds the veil: an overlay above the surface showing, for the few frames after the
+/// surface moves onto the window, the same pixels the surface's backdrop has. CEF clips
+/// an overlay to the window, so the surface's page gets its size only when it is moved
+/// there, and its first frame at that size comes later: until then the window showed
+/// the bare window colour over the menu's place (or the previous frame stretched), a
+/// visible flick. A label button is the only CEF view that shows an image (see the
+/// corner masks); it cannot take the focus and is hidden between uses. Only its overlay
+/// controller is kept (see `CornerMask`).
+fn add_veil(window: &Window) {
+    let veil = (|| {
+        let button = label_button_create(Some(&mut VeilButtonDelegate::new()), None)?;
+        button.set_ink_drop_enabled(0);
+        let mut view = View::from(&button);
+        // No border: the image must fill the overlay exactly.
+        view.set_insets(Some(&Insets::default()));
+        view.set_focusable(0);
+        let overlay = window.add_overlay_view(Some(&mut view), DockingMode::CUSTOM, 0)?;
+        overlay.set_visible(0);
+        Some(overlay)
+    })();
+    if veil.is_none() {
+        eprintln!("warning: cannot add the menu surface's veil; menus may flicker as they open");
+    }
+    let old = with_shell(|s| std::mem::replace(&mut s.veil, veil));
+    if let Some(old) = old {
+        old.destroy();
     }
 }
 
-/// How far left of the window the surface waits while a menu is drawn into it, in DIP.
-const SURFACE_PARK_GAP: i32 = 10_000;
+/// Shows the veil over `cover` with `png` (the backdrop the UI page drew for it), so
+/// that the surface moving there shows nothing else until it has drawn at its size.
+/// `false` when there is no veil or the image is not one of `cover` at `scale`.
+fn show_veil(token: u32, cover: &surface::Area, png: &str, scale: f32) -> bool {
+    let Some(veil) = with_shell(|s| s.veil.clone()) else {
+        return false;
+    };
+    let shown = (|| {
+        let data = png
+            .strip_prefix("data:image/png;base64,")
+            .ok_or("not a PNG data URL")?;
+        if data.len() > VEIL_MAX_LEN {
+            return Err("too large".to_string());
+        }
+        let bytes = base64_decode(Some(&CefString::from(data))).ok_or("not base64")?;
+        let mut png = vec![0; bytes.size()];
+        bytes.data(Some(&mut png), 0);
+        let size = surface::png_size(&png).ok_or("not a PNG")?;
+        if !surface::snapshot_fits(size, cover, scale) {
+            return Err(format!(
+                "{}x{} pixels for {}x{} DIP at scale {scale}",
+                size.0, size.1, cover.width, cover.height
+            ));
+        }
+        let mut image = image_create().ok_or("cannot create an image")?;
+        if image.add_png(scale, Some(&png)) == 0 {
+            return Err("cannot decode the image".to_string());
+        }
+        let button = veil
+            .contents_view()
+            .and_then(|v| v.as_button())
+            .and_then(|b| b.as_label_button())
+            .ok_or("the veil has no button")?;
+        for state in [
+            ButtonState::NORMAL,
+            ButtonState::HOVERED,
+            ButtonState::PRESSED,
+            ButtonState::DISABLED,
+        ] {
+            button.set_image(state, Some(&mut image));
+        }
+        let size = Size {
+            width: cover.width,
+            height: cover.height,
+        };
+        button.set_minimum_size(Some(&size));
+        button.set_maximum_size(Some(&size));
+        Ok::<_, String>(())
+    })();
+    if let Err(e) = shown {
+        eprintln!(
+            "warning: cannot show the menu surface's veil: {e}; the menu may flicker as it opens"
+        );
+        return false;
+    }
+    veil.set_bounds(Some(&Rect {
+        x: cover.x,
+        y: cover.y,
+        width: cover.width,
+        height: cover.height,
+    }));
+    veil.set_visible(1);
+    with_shell(|s| s.veil_token = Some(token));
+    schedule(VeilDeadlineTask::new(token), VEIL_DEADLINE_MS);
+    true
+}
+
+/// Hides the veil (of use `token` only, if given) and drops its image, which shows page
+/// pixels.
+fn hide_veil(token: Option<u32>) {
+    let veil = with_shell(|s| {
+        if token.is_some() && s.veil_token != token {
+            return None;
+        }
+        s.veil_token = None;
+        s.veil.clone()
+    });
+    let Some(veil) = veil else { return };
+    veil.set_visible(0);
+    let button = veil
+        .contents_view()
+        .and_then(|v| v.as_button())
+        .and_then(|b| b.as_label_button());
+    if let Some(button) = button {
+        for state in [
+            ButtonState::NORMAL,
+            ButtonState::HOVERED,
+            ButtonState::PRESSED,
+            ButtonState::DISABLED,
+        ] {
+            button.set_image(state, None);
+        }
+    }
+}
+
+wrap_task! {
+    struct VeilDeadlineTask {
+        token: u32,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            if with_shell(|s| s.veil_token == Some(self.token)) {
+                eprintln!(
+                    "warning: the menu surface did not report its first frame within {VEIL_DEADLINE_MS} ms; it is shown as it is"
+                );
+                hide_veil(Some(self.token));
+            }
+        }
+    }
+}
+
+wrap_button_delegate! {
+    struct VeilButtonDelegate {}
+
+    impl ViewDelegate {}
+
+    impl ButtonDelegate {}
+}
+
 /// Where the surface rests between uses: one pixel in the window's top left corner, on
 /// the sidebar's or the top bar's margin, in the window background colour that its
-/// empty page has too (see `parked`). The overlay is never hidden: showing an overlay
-/// that can take the focus takes it.
+/// empty page has too. It stays there while the UI page draws the next use into it and
+/// moves only to be shown (`show_surface`).
+///
+/// It is never outside the window: CEF 158 hit-tests a visible overlay there as if it
+/// sat at the window's top left, at the size its page last had, so the sidebar under
+/// that rectangle took no clicks. Nor is it hidden: showing an overlay that can take the
+/// focus takes it. And CEF clips an overlay to the window, so its page has its size only
+/// once it is on the window; the veil (`show_veil`) covers the frames until then.
 const RESTING: Rect = Rect {
     x: 0,
     y: 0,
     width: 1,
     height: 1,
 };
+/// Longest the veil may cover the surface if the UI page does not say it has drawn it.
+const VEIL_DEADLINE_MS: i64 = 300;
+/// Largest veil image the UI page may send, base64-encoded.
+const VEIL_MAX_LEN: usize = 16 << 20;
 /// Longest wait for the snapshots behind the surface; whatever has not arrived by then
 /// is drawn as the window background, with a warning.
 const SNAPSHOT_DEADLINE_MS: i64 = 400;
@@ -1966,8 +2109,6 @@ fn place_surface(token: u32, cover: surface::Area, panels: Vec<UiPanel>) {
             width: cover.width,
             height: cover.height,
         }));
-    } else {
-        overlay.set_bounds(Some(&parked(cover.width, cover.height)));
     }
     send_surface();
 }
@@ -2027,7 +2168,7 @@ fn layout_menu(token: u32, root: (i32, i32), subs: &[commands::MenuMeasure]) -> 
 }
 
 /// Moves surface use `token` onto the window, once the UI page drew it.
-fn show_surface(token: u32) {
+fn show_surface(token: u32, veil: Option<&str>) {
     let shown = with_shell(|s| {
         // A menu or card closed meanwhile (a navigation, a tab switch) is not shown at all.
         let menu_open = s.menu.as_ref().is_some_and(|m| m.token == token && m.open)
@@ -2046,6 +2187,16 @@ fn show_surface(token: u32) {
     };
     if watch {
         watch_scroll(token);
+    }
+    // Already on the window (the suggestions changing size) it needs no veil.
+    let at = overlay.bounds();
+    let moving =
+        (at.x, at.y, at.width, at.height) == (RESTING.x, RESTING.y, RESTING.width, RESTING.height);
+    if moving && let Some(png) = veil {
+        let scale = with_shell(|s| s.window.as_ref().and_then(|w| w.display()))
+            .map(|d| d.device_scale_factor())
+            .unwrap_or(1.0);
+        show_veil(token, &cover, png, scale);
     }
     overlay.set_bounds(Some(&Rect {
         x: cover.x,
@@ -2078,6 +2229,8 @@ fn restack_surface() {
             overlay.set_bounds(Some(&bounds));
             overlay.set_visible(visible);
             with_shell(|s| s.surface = Some(overlay));
+            // The veil stays above the surface.
+            add_veil(&window);
         }
         None => {
             eprintln!(
@@ -2097,9 +2250,9 @@ fn end_surface() {
     let (Some(usage), Some(overlay)) = (usage, overlay) else {
         return;
     };
-    // At rest in the window's corner: off the window it would take the clicks over its
-    // last size at the window's top left (see `parked`).
+    // At rest in the window's corner (see `RESTING`).
     overlay.set_bounds(Some(&RESTING));
+    hide_veil(None);
     // Out of the focus order while put away. Its document may still have the focus;
     // it goes back to the window's focused view.
     if let Some(view) = overlay.contents_view() {
@@ -6931,8 +7084,12 @@ fn run(command: Command) {
             Ok(())
         }
         Command::LayoutMenu { menu, root, subs } => layout_menu(menu, root, &subs),
-        Command::ShowSurface { token } => {
-            show_surface(token);
+        Command::ShowSurface { token, veil } => {
+            show_surface(token, veil.as_deref());
+            Ok(())
+        }
+        Command::SurfaceDrawn { token } => {
+            hide_veil(Some(token));
             Ok(())
         }
         Command::ReleaseSurface { token } => {
