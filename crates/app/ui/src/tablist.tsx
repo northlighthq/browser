@@ -307,7 +307,7 @@ function liftedBy(payload: Payload, item: Item): boolean {
 
 /**
  * Whether the row `item` slides down to open the gap where the dragged tabs or group
- * would land. The dragged rows themselves fold away while they are lifted (styles.css),
+ * would land. The dragged rows themselves fold away while they are lifted (styles/drag.css),
  * so the gap is the only space they take. While a drop lands, the gap stays as it was.
  */
 function shiftOf(item: Item): "up" | "down" | null {
@@ -334,7 +334,7 @@ const unpinnedIn = (p: Payload) => (p.kind === "tab" ? p.ids.filter((id) => !tab
 
 // ------------------------------------------------------------------ smooth layout changes
 
-/** Duration and curve of the active tab's highlight (styles.css), shared by moving rows. */
+/** Duration and curve of the active tab's highlight (styles/tabs.css), shared by moving rows. */
 const MOVE_MS = 240;
 const SPRING = "cubic-bezier(0.22, 1.18, 0.36, 1)";
 /** How long a row that leaves the list takes to fade where it was. */
@@ -372,7 +372,7 @@ interface Place {
  * (`push`), or when it waited long enough (`push` false): with transitions held off,
  * the drag's layout is let go and every row glides from where it was seen, the dropped
  * ones from where they were let go, and the highlight comes back on the active row with
- * the same glide (in the drag's layout the active row paints it, styles.css).
+ * the same glide (in the drag's layout the active row paints it, styles/tabs.css).
  */
 export function captureRows(push = true): () => void {
   if (drag()) return () => {};

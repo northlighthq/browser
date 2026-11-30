@@ -1,0 +1,133 @@
+/* The developer tools dock (dock.tsx): header and splitter documents. */
+
+/* The dock of developer tools (dock.tsx): its header, a document of its own above the
+   tools, and its splitter on the edge facing the pages. The header's height is
+   DOCK_HEADER_HEIGHT in shell.rs. While the dock moves, the header fills it and draws
+   the whole dock; at rest it is the header alone, square at the bottom where the
+   tools meet it. The window background shows outside the rounded corners. */
+
+body.dock-header-doc,
+body.dock-splitter-doc {
+  display: block;
+  padding: 0;
+}
+
+.dock {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+@media (max-height: 40px) {
+  .dock {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+}
+
+.dock-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 6px 0 12px;
+  box-shadow: inset 0 -1px 0 var(--hairline);
+}
+
+.dock-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-weight: 560;
+  white-space: nowrap;
+}
+
+.dock-tools {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dock-tool {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.dock-tool[aria-selected="true"] {
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text);
+}
+
+.dock-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.dock-body {
+  flex: 1;
+}
+
+/* The splitter: the gap between the pages and the dock, with a grip that grows and
+   brightens on hover and while dragged, like the split view divider. Taller than wide
+   beside the pages, wider than tall below them. */
+
+body.dock-splitter-doc {
+  height: 100%;
+  overflow: hidden;
+  cursor: col-resize;
+}
+
+.dock-grip {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 28px;
+  margin: -14px 0 0 -2px;
+  border-radius: 2px;
+  background: rgba(128, 128, 128, 0.35);
+  transition:
+    height 210ms var(--spring),
+    margin 210ms var(--spring),
+    background-color 160ms ease;
+}
+
+body.dock-splitter-doc:hover .dock-grip,
+body.dock-splitter-doc.dragging .dock-grip {
+  height: 64px;
+  margin-top: -32px;
+  background: rgba(160, 160, 160, 0.75);
+}
+
+@media (min-aspect-ratio: 1/1) {
+  body.dock-splitter-doc {
+    cursor: row-resize;
+  }
+
+  .dock-grip {
+    width: 28px;
+    height: 4px;
+    margin: -2px 0 0 -14px;
+    transition:
+      width 210ms var(--spring),
+      margin 210ms var(--spring),
+      background-color 160ms ease;
+  }
+
+  body.dock-splitter-doc:hover .dock-grip,
+  body.dock-splitter-doc.dragging .dock-grip {
+    width: 64px;
+    height: 4px;
+    margin: -2px 0 0 -32px;
+  }
+}

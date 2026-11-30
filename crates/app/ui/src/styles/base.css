@@ -1,0 +1,85 @@
+/* Document defaults and the plain icon button. */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ground);
+  color: var(--text);
+  font: 12.5px/1.2 "Inter Variable", system-ui, sans-serif;
+  font-feature-settings: "cv11", "ss01";
+  user-select: none;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+}
+
+button {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: default;
+}
+
+svg {
+  display: block;
+  flex: none;
+}
+
+.icon {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--text-3);
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    transform 180ms var(--spring);
+}
+
+.icon:hover:not(:disabled) {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.icon:active:not(:disabled) {
+  transform: scale(0.86);
+  transition-duration: 80ms;
+}
+
+.icon:disabled {
+  color: var(--text-off);
+}
+
+.icon.small {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}

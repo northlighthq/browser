@@ -186,7 +186,7 @@ export function draggable(el: HTMLElement, source: DragSource) {
     // The drag image is a copy of the grabbed element itself, held where it was grabbed,
     // so what moves under the pointer is the tab (or workspace), not a label. Several
     // tabs show as a stack with a count. The active tab keeps its `active` class, so its
-    // image carries the selection highlight (styles.css); the Shift selection is not shown.
+    // image carries the selection highlight (styles/drag.css); the Shift selection is not shown.
     const rect = el.getBoundingClientRect();
     const image = el.cloneNode(true) as HTMLElement;
     image.classList.add("drag-image");

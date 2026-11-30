@@ -29,7 +29,7 @@ declare global {
   var siteCard: UiSiteCard | undefined;
 }
 
-/** How long a card's closing animation runs, in ms; matches styles.css. */
+/** How long a card's closing animation runs, in ms; matches styles/sitecard.css. */
 const CARD_CLOSE_MS = 120;
 /** Subject alternative names shown before "Show all". */
 const NAMES_SHOWN = 4;

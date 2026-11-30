@@ -62,7 +62,7 @@ import { ui } from "./store";
 import { current, endSurface, visible } from "./surface";
 import { topBarDoc } from "./topbar";
 
-/** How long a menu's closing animation runs, in ms; matches styles.css. */
+/** How long a menu's closing animation runs, in ms; matches styles/menu.css. */
 const MENU_CLOSE_MS = 120;
 /** How long the pointer rests on a submenu's row before it opens, in ms. */
 const HOVER_MS = 140;

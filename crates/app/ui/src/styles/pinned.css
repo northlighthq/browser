@@ -1,0 +1,111 @@
+/* Pinned tabs: favicon tiles above the tab list, and the pin zone. */
+
+.pinned-grid {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  border-radius: 10px;
+  transition:
+    background-color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+.pinned-grid.drag-over {
+  background: var(--fill-active);
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+
+/* While unpinned tabs are dragged, the new-tab row is where they get pinned. */
+.new-tab.pin-zone {
+  outline: 1.5px dashed var(--text-4);
+  outline-offset: -2px;
+  color: var(--text-3);
+  opacity: 0.6;
+  animation: pin-zone-in 240ms var(--spring);
+  transition:
+    opacity 200ms ease,
+    outline-color 200ms ease,
+    background-color 200ms ease,
+    transform 180ms var(--spring);
+}
+
+.new-tab.pin-zone svg {
+  animation: pin-bob 1.4s ease-in-out infinite;
+}
+
+@keyframes pin-zone-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+@keyframes pin-bob {
+  50% {
+    transform: translateY(-2px) rotate(-8deg);
+  }
+}
+
+.new-tab.pin-zone.drag-over {
+  outline-color: var(--text-2);
+  background: var(--fill-active);
+  color: var(--text);
+  opacity: 1;
+  transform: scale(1.02);
+}
+
+.tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 42px;
+  border-radius: 9px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  animation: tab-in 230ms var(--spring);
+  transition:
+    background-color var(--fast) ease,
+    box-shadow var(--fast) ease,
+    transform 180ms var(--spring);
+}
+
+.tile:hover {
+  background: var(--fill-hover);
+}
+
+.tile:active {
+  transform: scale(0.92);
+  transition-duration: 80ms;
+}
+
+.tile.active {
+  background: var(--fill-active);
+  box-shadow:
+    inset 0 0 0 1px var(--focus),
+    0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+.tile.sleeping:not(.active) .favicon {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+
+.tile.waiting::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+body.compact .pinned-grid {
+  grid-template-columns: 1fr;
+  width: 100%;
+  padding: 0 8px;
+}

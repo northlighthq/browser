@@ -30,7 +30,7 @@ declare global {
   var passwordCard: UiPasswordCard | undefined;
 }
 
-/** How long a card's closing animation runs, in ms; matches styles.css. */
+/** How long a card's closing animation runs, in ms; matches styles/passwords.css. */
 const CLOSE_MS = 140;
 
 type Card = { token: number; body: UiCard };

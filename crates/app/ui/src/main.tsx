@@ -36,7 +36,7 @@ import "./shortcuts";
 import { deleteWorkspace, renameWorkspace, SpacesList, Switcher } from "./spaces";
 import { defaultEngine } from "./engines";
 import { closeTab, FAVICON_PREFIX, setUi, ui } from "./store";
-import "./styles.css";
+import "./styles/index.css";
 import { captureRows, NewTabRow, PinnedGrid, renameGroup, rowsMoving, shownTabs, TabRows } from "./tablist";
 import { mountDock } from "./dock";
 import { current, endSurface, mountSurface, onSurface, surfaceDoc, visible } from "./surface";
@@ -48,7 +48,7 @@ declare global {
   var state: UiState;
 }
 
-/** How long a sheet's closing animation runs, in ms; matches styles.css. */
+/** How long a sheet's closing animation runs, in ms; matches styles/sheets.css. */
 const SHEET_CLOSE_MS = 180;
 
 // Requests from the browser to focus a field; each bump re-runs the effect that focuses.
@@ -698,7 +698,7 @@ function Surface(props: { doc: Document }) {
  * The top bar: the window's title bar across its whole width. The navigation buttons at
  * the left, the address field in the middle when the settings put it there, and the
  * window buttons at the right where the window has no frame of its own. Its empty space
- * moves the window (`app-region: drag` in styles.css).
+ * moves the window (`app-region: drag` in styles/topbar.css).
  */
 function TopBar(props: { doc: Document }) {
   createEffect(() => props.doc.body.classList.toggle("light", ui.light));
@@ -753,7 +753,7 @@ function Sidebar() {
   // painting its own background. It is positioned through CSSOM properties, which the
   // page's Content-Security-Policy allows (inline style attributes are not).
   // While rows move under a drag, it belongs to the active tab, not to a slot: the active
-  // row paints it and it is hidden (styles.css); the landing puts it back (tablist.tsx).
+  // row paints it and it is hidden (styles/tabs.css); the landing puts it back (tablist.tsx).
   let list!: HTMLDivElement;
   let highlight!: HTMLSpanElement;
   const placeHighlight = () => {

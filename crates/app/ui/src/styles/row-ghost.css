@@ -1,0 +1,13 @@
+/* Rows that left the tab list, fading where they were (captureRows in tablist.tsx). It
+   overrides the rows it copies, so it comes after pinned.css and groups.css. */
+
+/* A row that left the list, fading where it was (captureRows in tablist.tsx). */
+.row-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--w);
+  pointer-events: none;
+  transform: translate(var(--x), var(--y));
+  animation: none;
+}
