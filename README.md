@@ -19,7 +19,8 @@ Chrome's or Google's user interface.
 - A single slim bar: back, forward, reload/stop, address bar and tabs.
 - Tabs: open, close, switch, cycle; popups and `target=_blank` links open as tabs.
 - Address bar: URLs, bare host names and search queries. `javascript:` and `data:` input
-  is treated as a search.
+  is treated as a search; input with a user name and password (`user:pass@host`) is
+  refused rather than searched or opened.
 - Search engines: six built in, plus your own (https URL with `%s`, optional keyword
   such as `w query`). Suggestions from the search engine are off unless turned on; see
   `docs/adr/0010-private-search-suggestions.md` for what they send.

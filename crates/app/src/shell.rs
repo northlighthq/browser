@@ -2670,10 +2670,17 @@ fn run(command: Command) {
         }
         Command::Navigate { input } => with_shell(|s| {
             let engine = default_engine(s);
-            Template::parse(engine.search_url)
-                .map(|t| omnibox::resolve(&input, t, &s.custom_engines))
-                .map_err(|e| format!("cannot search with {}: the search URL {e}", engine.name))
+            let template = Template::parse(engine.search_url)
+                .map_err(|e| format!("cannot search with {}: the search URL {e}", engine.name))?;
+            omnibox::resolve(&input, template, &s.custom_engines).map_err(|refused| {
+                // Shown to the user: the input is neither opened nor searched. The input
+                // itself is not repeated, in the notice or in the log.
+                let message = refused.to_string();
+                s.notice = Some(format!("{}{}.", message[..1].to_uppercase(), &message[1..]));
+                format!("address bar input refused: {message}")
+            })
         })
+        .inspect_err(|_| push_state())
         .map(|resolved| {
             if let Some(url) = resolved {
                 with_active_browser(|b| {

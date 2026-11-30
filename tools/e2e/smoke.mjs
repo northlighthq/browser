@@ -1326,6 +1326,21 @@ try {
     await waitFor("search url", async () => (await uiState()).url.includes("duckduckgo.com/?q=javascript"));
   });
 
+  await check("credentials typed in the address bar are neither opened nor searched", async () => {
+    const before = (await uiState()).url;
+    for (const input of ["user:hunter2@127.0.0.1", `http://user:hunter2@127.0.0.1:${server.address().port}/one.html`]) {
+      const answer = await command({ cmd: "navigate", input });
+      if (!String(answer).startsWith("ok")) throw new Error(`navigate answered ${answer}`);
+      const notice = await waitFor("notice", async () => (await uiState()).notice);
+      if (!notice.includes("user name or password") || notice.includes("hunter2")) throw new Error(`notice: ${notice}`);
+      await sleep(300);
+      if ((await uiState()).url !== before) throw new Error(`went to ${(await uiState()).url}`);
+      await command({ cmd: "dismiss_notice" });
+      await waitFor("notice dismissed", async () => (await uiState()).notice === null);
+    }
+    if (stderr.includes("hunter2")) throw new Error("the password reached the log");
+  });
+
   let fixtureEngine = null;
   await check("custom search engines are validated, saved and searched by keyword", async () => {
     if (!secure) throw new Error(certProblem);

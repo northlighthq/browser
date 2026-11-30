@@ -272,6 +272,10 @@ All notable changes to this project are documented in this file. The format is b
 - The UI's command channel is only exposed to the UI page, never to web content, and the UI
   page cannot be navigated away.
 - `javascript:` and `data:` input in the address bar is treated as a search.
+- Address-bar input with a user name and password (`user:pass@host`, also inside a
+  search or after a keyword) or a name before `@` in a web address
+  (`https://bank.test@evil.test/`) is neither opened nor searched; the browser says
+  why. It never reaches the search engine.
 - Search URL templates of custom engines are checked when added and when the settings
   are loaded: https only, exactly one `%s` after the host, no user name or password,
   printable ASCII and at most 2048 characters. Invalid engines are dropped with a

@@ -55,3 +55,11 @@ threat model: `docs/adr/0008-vault.md`. Tests are in `crates/vault/src/**` (unit
 | Container data directories are named only from numeric ids; hostile definitions in `settings.json` are dropped. | `session::tests::restored_containers_drop_hostile_entries_with_a_warning`, `session::tests::container_definitions_reject_unknown_fields_and_bad_ids`, `settings::tests::workspaces_lose_bindings_to_missing_or_protected_containers` |
 | Data of a deleted container is removed at the next start; links are not followed. | "data of deleted containers is removed at start, other data is left", "deleting a container closes its tabs and forgets it"; `session::tests::leftover_container_directories_are_removed_without_following_links` |
 | A container's data is removed only after the user deleted it: never because `settings.json` could not be read or no longer defines the container, and never for an id that is defined. | "data of deleted containers is removed at start, other data is left"; `session::tests::only_explicitly_deleted_containers_lose_their_data`, `session::tests::leftover_container_directories_are_removed_without_following_links`, `settings::tests::deleted_containers_never_include_a_defined_one` |
+| Pages opened from a private or container tab's context menu (links, images, media, selected text, "Duplicate tab") stay in its session; "Open link in private tab" starts a new private session. | "menus open links in the page's session, a private tab or a container"; `menus::tests::link_menu_opens_links_in_private_and_container_tabs` |
+| Nothing typed in a private tab is sent for remote search suggestions. | "search suggestions are opt-in, cookieless, filtered and shown as searches"; `suggest::tests::never_sends_in_private_sessions` |
+
+## Address bar (`crates/app/src/omnibox.rs`)
+
+| Claim | Test |
+| --- | --- |
+| Input with a user name and password (`user:pass@host`, in any word, after a keyword or in an `http`/`https`/`view-source:` address) or a name before `@` in a web address is neither opened nor searched, so it never reaches the search engine; the password is not logged. | `omnibox::tests::credentials_are_neither_opened_nor_searched`; `tools/e2e/smoke.mjs`: "credentials typed in the address bar are neither opened nor searched" |

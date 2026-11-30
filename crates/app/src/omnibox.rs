@@ -87,29 +87,83 @@ impl SearchEngine {
 /// deliberately absent: typing or pasting them is a common social-engineering vector.
 const ALLOWED_SCHEMES: &[&str] = &["http", "https", "file", "about", "view-source"];
 
-/// Resolves address-bar input to a URL; `None` when the input is empty. `keyword query`
-/// searches the custom engine with that keyword; other input that is not an address is
-/// searched with `default`.
-pub fn resolve(input: &str, default: Template<'_>, custom: &[CustomEngine]) -> Option<String> {
+/// Address-bar input that holds a user name and password, or a name before `@` in a web
+/// address, which is neither opened nor searched (see [`has_credentials`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CredentialsRefused;
+
+impl std::fmt::Display for CredentialsRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "addresses with a user name or password before @ are not opened or searched: \
+             a search would send them to the search engine, and a name before @ can hide \
+             the real site; type the address with https:// if the @ belongs to its path",
+        )
+    }
+}
+
+/// Whether `input` holds credentials the address bar must not pass on: in an `http` or
+/// `https` address (also inside `view-source:`), anything before `@` in the host part;
+/// otherwise any word with a `name:password@` part (`user:pass@host`, `user:p/ss@host`,
+/// `ftp://user:pass@host`), where the `@` is the last one in the word. `mailto:` and
+/// e-mail addresses (`alice@example.org`) are not credentials. Errs on the side of
+/// refusing: `example.org/a:b@c` without a scheme is refused too.
+pub fn has_credentials(input: &str) -> bool {
+    let input = input.trim();
+    let inner = input
+        .get(..12)
+        .filter(|p| p.eq_ignore_ascii_case("view-source:"))
+        .map_or(input, |_| &input[12..]);
+    if let Some((scheme, rest)) = inner.split_once(':')
+        && ALLOWED_SCHEMES.contains(&scheme.to_ascii_lowercase().as_str())
+    {
+        let web = scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https");
+        let Some(rest) = rest.strip_prefix("//").filter(|_| web) else {
+            // `file:` and `about:` addresses carry no credentials.
+            return false;
+        };
+        // Chromium reads a backslash as a slash, so it also ends the host part.
+        let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or(rest);
+        return authority.contains('@');
+    }
+    input.split_whitespace().any(|word| {
+        word.rsplit_once('@')
+            .and_then(|(userinfo, _)| userinfo.split_once(':'))
+            .is_some_and(|(user, _)| !user.eq_ignore_ascii_case("mailto"))
+    })
+}
+
+/// Resolves address-bar input to a URL; `Ok(None)` when the input is empty. `keyword
+/// query` searches the custom engine with that keyword; other input that is not an
+/// address is searched with `default`. Input with credentials is refused
+/// ([`has_credentials`]), also as a keyword's query.
+pub fn resolve(
+    input: &str,
+    default: Template<'_>,
+    custom: &[CustomEngine],
+) -> Result<Option<String>, CredentialsRefused> {
     let input = input.trim();
     if input.is_empty() {
-        return None;
+        return Ok(None);
+    }
+    if has_credentials(input) {
+        return Err(CredentialsRefused);
     }
     // Custom engines are validated when loaded and when saved, so their templates parse.
     if let Some((engine, query)) = search::by_keyword(input, custom)
         && let Ok(template) = Template::parse(engine.search_url)
     {
-        return Some(template.expand(query));
+        return Ok(Some(template.expand(query)));
     }
     if has_allowed_scheme(input) {
-        return Some(input.to_string());
+        return Ok(Some(input.to_string()));
     }
     if !input.contains(char::is_whitespace) && looks_like_host(input) {
         let host = input.split(['/', '?', '#']).next().unwrap_or(input);
         let scheme = if is_local_host(host) { "http" } else { "https" };
-        return Some(format!("{scheme}://{input}"));
+        return Ok(Some(format!("{scheme}://{input}")));
     }
-    Some(default.expand(input))
+    Ok(Some(default.expand(input)))
 }
 
 /// Whether `resolve` loads the trimmed `input` as an address instead of searching it
@@ -250,7 +304,7 @@ mod tests {
     }
 
     fn resolve_ddg(input: &str) -> Option<String> {
-        resolve(input, ddg(), &[])
+        resolve(input, ddg(), &[]).expect("not refused")
     }
 
     #[test]
@@ -278,8 +332,8 @@ mod tests {
             assert!(engine.template().starts_with(home), "{engine:?}");
             assert!(home.starts_with("https://"), "{engine:?}");
             let template = Template::parse(engine.template()).unwrap();
-            assert_eq!(resolve(home, template, &[]).as_deref(), Some(home));
-            let url = resolve("a b", template, &[]).unwrap();
+            assert_eq!(resolve(home, template, &[]).unwrap().as_deref(), Some(home));
+            let url = resolve("a b", template, &[]).unwrap().unwrap();
             let prefix = engine.template().trim_end_matches("%s");
             assert_eq!(url, format!("{prefix}a+b"));
         }
@@ -291,6 +345,67 @@ mod tests {
             let template = Template::parse(engine.suggest_template());
             assert!(template.is_ok(), "{engine:?}: {template:?}");
         }
+    }
+
+    #[test]
+    fn credentials_are_neither_opened_nor_searched() {
+        let custom = [CustomEngine {
+            id: 1,
+            name: "Wiki".into(),
+            search_url: "https://wiki.example/wiki/%s".into(),
+            suggest_url: None,
+            keyword: Some("w".into()),
+        }];
+        for input in [
+            "user:pass@example.org",
+            "USER:Pass@Example.ORG",
+            " user:pass@example.org ",
+            "user:pass@example.org:8443",
+            "user:pass@example.org/path?q=1#top",
+            "user:p@ss@example.org",
+            "user:pa/ss@example.org",
+            "user:@example.org",
+            "admin:secret@router",
+            "admin:admin@192.168.1.1",
+            "user:pass@[::1]:3000/x",
+            "user:pass@[2001:db8::1]",
+            "https://user:pass@example.org/",
+            "HTTPS://user:pass@example.org",
+            "http://bank.test@evil.test/",
+            "https://user@example.org:8443/a",
+            "https://user:pass@[::1]:3000/",
+            "view-source:https://user:pass@example.org/",
+            "VIEW-SOURCE:http://a:b@example.org",
+            "ftp://user:pass@example.org/",
+            "my login is user:hunter2@example.org",
+            "w user:pass@example.org",
+        ] {
+            assert_eq!(
+                resolve(input, ddg(), &custom),
+                Err(CredentialsRefused),
+                "{input:?}"
+            );
+            assert!(has_credentials(input), "{input:?}");
+        }
+        // E-mail addresses, `mailto:` and an `@` after the host are not credentials.
+        for input in [
+            "alice@example.org",
+            "mailto:alice@example.org",
+            "https://example.org/a@b",
+            "https://example.org/?u=a:b@c",
+            "https://example.org#a:b@c",
+            "example.org",
+            "a:b c@d",
+            "file:///tmp/a:b@c",
+            "about:blank",
+        ] {
+            assert!(!has_credentials(input), "{input:?}");
+            assert!(resolve(input, ddg(), &custom).is_ok(), "{input:?}");
+        }
+        assert_eq!(
+            resolve_ddg("alice@example.org").as_deref(),
+            Some("https://duckduckgo.com/?q=alice%40example.org")
+        );
     }
 
     #[test]
@@ -373,21 +488,21 @@ mod tests {
             keyword: Some("w".to_string()),
         }];
         assert_eq!(
-            resolve("w rust lang", ddg(), &custom).as_deref(),
+            resolve("w rust lang", ddg(), &custom).unwrap().as_deref(),
             Some("https://wiki.example/wiki/rust%20lang")
         );
         // The rest is searched even when it looks like an address.
         assert_eq!(
-            resolve("w example.org", ddg(), &custom).as_deref(),
+            resolve("w example.org", ddg(), &custom).unwrap().as_deref(),
             Some("https://wiki.example/wiki/example.org")
         );
         // Without a query the keyword is an ordinary search, and other input is unchanged.
         assert_eq!(
-            resolve("w", ddg(), &custom).as_deref(),
+            resolve("w", ddg(), &custom).unwrap().as_deref(),
             Some("https://duckduckgo.com/?q=w")
         );
         assert_eq!(
-            resolve("example.org", ddg(), &custom).as_deref(),
+            resolve("example.org", ddg(), &custom).unwrap().as_deref(),
             Some("https://example.org")
         );
     }
