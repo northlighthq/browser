@@ -34,6 +34,8 @@ const secretCookieValue = `cardvalue${Math.random().toString(16).slice(2, 12)}`;
 // of the profile for them finds nothing else.
 const loginPassword = `Login-${Math.random().toString(16).slice(2, 14)}-pw!`;
 const vaultPassword = `Vault-${Math.random().toString(16).slice(2, 14)}-key`;
+// The saved login's user name, unique like the passwords.
+const loginUser = `alice.${Math.random().toString(16).slice(2, 12)}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Longest a DevTools call or event wait may take, in ms. */
 const CALL_TIMEOUT_MS = 15000;
@@ -2999,14 +3001,14 @@ try {
   await check("a submitted login offers to save, and the first save sets up the Passwords keyring", async () => {
     const page = await openLogin();
     try {
-      await typeInPage(page, "#user", "alice");
+      await typeInPage(page, "#user", loginUser);
       await typeInPage(page, "#pass", loginPassword);
       await leftClick(page, await centerOf(page, "#go"));
       const card = await waitFor("save card", async () => {
         const c = await drawnPassword();
         return c?.text.includes("Save password?") ? c : null;
       });
-      if (!card.text.includes("alice") || !card.text.includes("127.0.0.1")) throw new Error(`card: ${card.text}`);
+      if (!card.text.includes(loginUser) || !card.text.includes("127.0.0.1")) throw new Error(`card: ${card.text}`);
       if (card.text.includes(loginPassword)) throw new Error("the save card shows the password");
       await clickInPasswordCard("button", "Save");
       // No keyring yet: the card asks how it should unlock.
@@ -3039,10 +3041,30 @@ try {
       await sleep(600);
       const shown = await page.eval(`[user.value, pass.value]`);
       if (shown.join("") !== "") throw new Error(`filled without a choice: ${shown}`);
+      // A choice that arrives before the dropdown has been on screen for a moment (a
+      // click the page lured there) fills nothing: focus the field again and choose at
+      // once, as soon as the browser has sent the dropdown.
+      // Away from the field: the dropdown closes.
+      await leftClick(page, { x: 5, y: 5 });
+      await passwordCardGone();
+      const before = await ui.eval(`globalThis.passwordCard?.token ?? -1`);
+      await leftClick(page, await centerOf(page, "#pass"));
+      const early = await waitFor("dropdown sent", () => ui.eval(`(() => { const c = globalThis.passwordCard;
+        return c && c.body && c.body.card === "dropdown" && c.token !== ${before} ? c.token : null; })()`), 5000);
+      await command({ cmd: "password_card", token: early, action: { do: "fill", row: 0 } });
+      await sleep(500);
+      const rushed = await page.eval(`[user.value, pass.value]`);
+      if (rushed.join("") !== "") throw new Error(`filled by an immediate choice: ${rushed}`);
+      await waitFor("dropdown with the user name again", async () => {
+        const c = await drawnPassword();
+        return c?.dropdown && c.text.includes("alice");
+      });
+      await sleep(400);
+      // A real click once it has been on screen fills.
       await clickInPasswordCard(".login-row", "alice");
       await waitFor("both fields filled", async () => {
         const [user, pass] = await page.eval(`[user.value, pass.value]`);
-        return user === "alice" && pass === loginPassword;
+        return user === loginUser && pass === loginPassword;
       });
       await passwordCardGone();
     } finally {
@@ -3104,7 +3126,7 @@ try {
       try {
         await leftClick(page, await centerOf(page, "#user"));
         await staysQuiet(1000, "a dropdown in a private tab");
-        await page.send("Input.insertText", { text: "alice" });
+        await page.send("Input.insertText", { text: "private-user" });
         await typeInPage(page, "#pass", "private-only-password");
         await leftClick(page, await centerOf(page, "#go"));
         await waitFor("welcome", async () => (await activeTitle()) === "Welcome");
@@ -3243,13 +3265,52 @@ try {
     await passwordCardGone();
   });
 
+  await check("revealing and copying a saved password ask again, and a copied one leaves the clipboard after 30 s", async () => {
+    await command({ cmd: "set_settings_open", open: true });
+    await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
+    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Passwords")).click(), 1`);
+    const logins = await waitFor("logins listed", async () => {
+      const list = (await uiState()).passwords.logins;
+      return list?.length ? list : null;
+    });
+    const alice = logins.find((l) => l.username === loginUser);
+    const confirm = async () => {
+      await waitFor("confirmation asked", async () => (await drawnPassword())?.text.includes("Confirm it is you"));
+      await typeInPasswordCard(0, vaultPassword);
+      await clickInPasswordCard("button", "Unlock");
+      await passwordCardGone();
+    };
+    await command({ cmd: "passwords", action: { do: "reveal", id: alice.id } });
+    await confirm();
+    await waitFor("revealed", async () => (await ui.eval(`document.querySelector(".login-revealed")?.textContent ?? null`)) === loginPassword);
+    // The clipboard is read as Chromium allows a page to: while it handles a real press.
+    const clipboard = async () => {
+      await ui.eval(`window.__clip = undefined; document.addEventListener("mousedown", () => {
+        const take = (e) => { window.__clip = e.clipboardData.getData("text/plain"); e.preventDefault(); };
+        document.addEventListener("paste", take, { capture: true, once: true });
+        document.execCommand("paste");
+      }, { capture: true, once: true }), 1`);
+      await leftClick(ui, await centerOf(ui, ".login-search"));
+      return ui.eval("window.__clip ?? null");
+    };
+    await command({ cmd: "passwords", action: { do: "copy", id: alice.id } });
+    await confirm();
+    await waitFor("copied", async () => (await clipboard()) === loginPassword);
+    await sleep(31000);
+    const after = await clipboard();
+    if (after === loginPassword) throw new Error("the password is still on the clipboard after 30 s");
+    const hidden = await ui.eval(`document.querySelector(".login-revealed")?.textContent ?? null`);
+    if (hidden !== null) throw new Error("the revealed password is still shown");
+    await command({ cmd: "set_settings_open", open: false });
+  }, 90000);
+
   await check("saved logins are listed in the settings and never exported", async () => {
     await command({ cmd: "passwords", action: { do: "show_logins", open: true } });
     const logins = await waitFor("logins listed", async () => {
       const list = (await uiState()).passwords.logins;
       return list?.length ? list : null;
     });
-    if (!logins.some((l) => l.site === "127.0.0.1" && l.username === "alice")) throw new Error(JSON.stringify(logins));
+    if (!logins.some((l) => l.site === "127.0.0.1" && l.username === loginUser)) throw new Error(JSON.stringify(logins));
     if (JSON.stringify(logins).includes(loginPassword)) throw new Error("the list carries a password");
     const refused = await command({ cmd: "passwords", action: { do: "export" } });
     if (!String(refused).startsWith("ERR")) throw new Error("an export command was accepted");
@@ -3288,6 +3349,8 @@ try {
 
   await check("the profile holds no saved password and no keyring password in plain form", async () => {
     if (child.exitCode === null) throw new Error("the browser is still running");
+    // Not the user name: Chromium's own form history keeps typed user names in "Web Data"
+    // (see ADR 0014).
     const needles = [loginPassword, vaultPassword].flatMap((t) => [Buffer.from(t), Buffer.from(t, "utf16le")]);
     const hits = [];
     const walk = (dir) => {
@@ -3311,7 +3374,8 @@ try {
   server.close();
   secureServer?.close();
   rmSync(certDir, { recursive: true, force: true });
-  rmSync(profile, { recursive: true, force: true });
+  // A browser killed just now may still be writing into it.
+  rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   display?.server.kill("SIGTERM");
   if (windows) {
     for (const f of readdirSync(downloads).filter((f) => !downloadsBefore.has(f))) rmSync(join(downloads, f), { force: true });
