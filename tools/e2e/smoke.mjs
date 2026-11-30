@@ -1314,6 +1314,19 @@ try {
     await command({ cmd: "suggest", input: "fixture find" });
     const found = await waitFor("suggestion", async () => (await uiState()).suggestions.find((s) => s.url === `${origin}/find.html`));
     if (found.title !== "Fixture Find") throw new Error(`unexpected suggestion ${JSON.stringify(found)}`);
+    // Shown in the sidebar, the list floats over the tabs instead of pushing them down.
+    const listTop = () => ui.eval(`document.querySelector(".list").getBoundingClientRect().top`);
+    const top = await listTop();
+    await command({ cmd: "focus_address_bar" });
+    await waitFor("address bar focused", async () => (await ui.eval("document.activeElement?.getAttribute('aria-label')")) === "Address and search bar");
+    await ui.eval(`(() => { const i = document.querySelector(".omnibox input"); i.value = "fixture find";
+      i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await waitFor("suggestions shown", async () => (await ui.eval("document.querySelectorAll('.suggestion').length")) > 0);
+    if ((await listTop()) !== top) throw new Error(`the tab list moved from ${top} to ${await listTop()}`);
+    const covered = await ui.eval(`(() => { const s = document.querySelector(".suggestions").getBoundingClientRect();
+      const e = document.elementFromPoint(s.left + s.width / 2, s.bottom - 4); return !!e?.closest(".suggestions"); })()`);
+    if (!covered) throw new Error("the suggestions are drawn under the tab list");
+    await ui.eval(`document.querySelector(".omnibox input").blur()`);
     await command({ cmd: "suggest", input: "" });
     await waitFor("no suggestions", async () => (await uiState()).suggestions.length === 0);
   });

@@ -1156,6 +1156,20 @@ body.light .button.primary:hover {
   animation: tab-in 190ms var(--spring);
 }
 
+/* In the sidebar the list floats over the tab list below the address bar instead of
+   pushing it down. */
+body:not(.topbar) .omnibox-wrap {
+  position: relative;
+  z-index: 20;
+}
+
+body:not(.topbar) .suggestions {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+}
+
 .suggestion {
   display: flex;
   flex-direction: column;
