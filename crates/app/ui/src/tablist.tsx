@@ -10,7 +10,7 @@ import { shownAddress } from "./address";
 import type { Group } from "./bindings/Group";
 import type { UiTab } from "./bindings/UiTab";
 import { send } from "./bridge";
-import { ChevronDownIcon, CloseIcon, MutedIcon, PinIcon, PlusIcon, SpeakerIcon } from "./icons";
+import { ChevronDownIcon, CloseIcon, FolderIcon, FolderOpenIcon, GlobeIcon, MutedIcon, PinIcon, PlusIcon, SpeakerIcon } from "./icons";
 import { drag, draggable, lowerHalf, onShiftAdd, type Payload, target } from "./interact";
 import { closeTab, closing, FAVICON_PREFIX, openTabMenu, ui } from "./store";
 
@@ -202,7 +202,13 @@ export function editInline(el: HTMLElement, value: string, label: string, save: 
 export function TabIcon(props: { tab: UiTab }) {
   const favicon = () => props.tab.favicon;
   return (
-    <Switch fallback={<span class="favicon blank" />}>
+    <Switch
+      fallback={
+        <span class="favicon blank">
+          <GlobeIcon />
+        </span>
+      }
+    >
       <Match when={props.tab.loading}>
         <span class="spinner" role="img" aria-label="Loading" />
       </Match>
@@ -339,6 +345,13 @@ function Tab(props: { tab: UiTab }) {
   const host = () => shownAddress(props.tab.url, false);
   const label = () => props.tab.title || host() || "New tab";
   const group = () => groupById(props.tab.group);
+  // The last tab of its group closes the group's card.
+  const groupEnd = () => {
+    if (group() === undefined) return false;
+    const list = items();
+    const next = list[list.findIndex((item) => !isGroup(item) && item.id === props.tab.id) + 1];
+    return next === undefined || isGroup(next) || next.group !== props.tab.group;
+  };
   const pointer = tabPointer(props.tab.id);
   const stop = (e: Event) => e.stopPropagation();
   return (
@@ -358,6 +371,7 @@ function Tab(props: { tab: UiTab }) {
         sleeping: props.tab.sleeping,
         selected: selected().includes(props.tab.id),
         "in-group": group() !== undefined,
+        "group-end": groupEnd(),
         waiting: props.tab.waiting && !active(),
         closing: closing().has(props.tab.id),
         split: ui.split === props.tab.id,
@@ -417,6 +431,13 @@ export const [groupMenu, setGroupMenu] = createSignal<{ id: number; x: number; y
 
 function GroupHeader(props: { group: Group }) {
   const count = () => membersOf(props.group.id).length;
+  // A collapsed group still shows its active tab below the header; the card then
+  // continues into that row instead of ending at the header.
+  const joined = () => {
+    const list = items();
+    const next = list[list.indexOf(props.group) + 1];
+    return next !== undefined && !isGroup(next) && next.group === props.group.id;
+  };
   const toggle = () => send({ cmd: "set_group_collapsed", id: props.group.id, collapsed: !props.group.collapsed });
   let name!: HTMLSpanElement;
   return (
@@ -435,6 +456,7 @@ function GroupHeader(props: { group: Group }) {
       class="row group-header"
       classList={{
         collapsed: props.group.collapsed,
+        joined: joined(),
         "shift-up": shiftOf(props.group) === "up",
         "shift-down": shiftOf(props.group) === "down",
       }}
@@ -456,7 +478,11 @@ function GroupHeader(props: { group: Group }) {
       <span class="chevron">
         <ChevronDownIcon />
       </span>
-      <span class="group-dot" />
+      <span class="group-folder">
+        <Show when={props.group.collapsed} fallback={<FolderOpenIcon />}>
+          <FolderIcon />
+        </Show>
+      </span>
       <span ref={name} class="title">
         {props.group.name}
       </span>

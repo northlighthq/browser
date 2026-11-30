@@ -15,19 +15,23 @@ import {
   DownloadIcon,
   FolderIcon,
   ForwardIcon,
-  GearIcon,
+  GlobeIcon,
   HomeIcon,
   InsecureIcon,
   LockIcon,
   ReloadIcon,
   SearchIcon,
-  MoonIcon,
   SidebarIcon,
+  UserIcon,
+  GearIcon,
   SunIcon,
+  MoonIcon,
+  CaretUpDownIcon,
 } from "./icons";
-import { SettingsView } from "./settings";
-import { SpacesList, Switcher, COLOR_NAMES } from "./spaces";
-import { closeTab, setTabMenu, setUi, tabMenu, ui } from "./store";
+import { drag } from "./interact";
+import { ENGINES, SettingsView } from "./settings";
+import { SpacesList, Switcher, COLOR_NAMES, WorkspaceIcon } from "./spaces";
+import { closeTab, FAVICON_PREFIX, setTabMenu, setUi, tabMenu, ui } from "./store";
 import "./styles.css";
 import { groupMenu, NewTabRow, PinnedGrid, setGroupMenu, shownTabs, TabRows } from "./tablist";
 import { ClockWidget, MediaWidget, SessionWidget } from "./widgets";
@@ -198,6 +202,7 @@ function GroupMenu(props: { menu: { id: number; x: number; y: number } }) {
               {(color) => (
                 <button
                   class="swatch color-swatch"
+                  title={`${color.charAt(0).toUpperCase()}${color.slice(1)}`}
                   classList={{ selected: g().color === color }}
                   data-color={color}
                   role="radio"
@@ -262,6 +267,37 @@ function Download(props: { item: DownloadEntry }) {
   );
 }
 
+/** A row of the address bar's list: what Enter does with the typed text, or a suggestion. */
+type Row = UiSuggestion | { kind: "typed"; text: string };
+
+/** Mirrors the address bar's rule closely enough to label the first row: no spaces and a dot or scheme. */
+const looksLikeAddress = (text: string) => !/\s/.test(text) && (/^[a-z][a-z0-9+.-]*:/i.test(text) || /\.[a-z]{2,}(\/|:|$)/i.test(text) || text.startsWith("localhost"));
+
+const engineName = () => ENGINES.find((e) => e.value === ui.settings.search)?.label ?? "the web";
+
+/**
+ * The icon of a suggestion: an open tab's favicon, else the favicon of an open tab on the
+ * same host (no favicon is stored for history), else a globe; the typed row shows what
+ * Enter does.
+ */
+function SuggestionIcon(props: { row: Row }) {
+  const favicon = () => {
+    const row = props.row;
+    if ("kind" in row) return undefined;
+    const host = (url: string) => url.replace(/^[a-z]+:\/\/(www\.)?/i, "").split(/[/?#:]/)[0];
+    const tab = ui.tabs.find((t) => t.id === row.tab) ?? ui.tabs.find((t) => host(t.url) === host(row.url) && t.favicon);
+    return tab?.favicon?.startsWith(FAVICON_PREFIX) ? tab.favicon : undefined;
+  };
+  return (
+    <Switch fallback={<GlobeIcon />}>
+      <Match when={"kind" in props.row && !looksLikeAddress((props.row as { text: string }).text)}>
+        <SearchIcon />
+      </Match>
+      <Match when={favicon()}>{(src) => <img class="favicon" alt="" src={src()} />}</Match>
+    </Switch>
+  );
+}
+
 function Omnibox() {
   let address!: HTMLInputElement;
   // True while the user types: pushed state must not overwrite their input.
@@ -269,14 +305,19 @@ function Omnibox() {
   const [focused, setFocused] = createSignal(false);
   // Highlighted suggestion, -1 for none (Enter then uses the typed text).
   const [selected, setSelected] = createSignal(-1);
-  const suggestions = () => (editing() && focused() ? ui.suggestions : []);
+  const [typed, setTyped] = createSignal("");
+  // The first row always says what Enter does with the typed text; history and open
+  // tabs follow.
+  const suggestions = (): Row[] =>
+    editing() && focused() && typed().trim() !== "" ? [{ kind: "typed", text: typed().trim() }, ...ui.suggestions] : [];
 
   const clearSuggestions = () => {
     setSelected(-1);
     send({ cmd: "suggest", input: "" });
   };
-  const choose = (s: UiSuggestion) => {
-    if (s.tab !== null) send({ cmd: "activate", id: s.tab, focus: true });
+  const choose = (s: Row) => {
+    if ("kind" in s) send({ cmd: "navigate", input: s.text });
+    else if (s.tab !== null) send({ cmd: "activate", id: s.tab, focus: true });
     else send({ cmd: "navigate", input: s.url });
     setEditing(false);
     clearSuggestions();
@@ -323,6 +364,7 @@ function Omnibox() {
           }}
           onInput={() => {
             setEditing(true);
+            setTyped(address.value);
             setSelected(-1);
             send({ cmd: "suggest", input: address.value });
           }}
@@ -368,27 +410,62 @@ function Omnibox() {
         </Show>
       </label>
       <Show when={suggestions().length > 0}>
-        <ul class="suggestions" role="listbox" aria-label="Suggestions">
-          <For each={suggestions()}>
-            {(s, i) => (
-              <li
-                class="suggestion"
-                classList={{ selected: i() === selected() }}
-                role="option"
-                aria-selected={i() === selected()}
-                // Keep focus in the address bar until the choice is made.
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  choose(s);
-                }}
-                onMouseEnter={() => setSelected(i())}
-              >
-                <span class="suggestion-title">{s.title || shownAddress(s.url, false)}</span>
-                <span class="suggestion-url">{s.tab !== null ? "Switch to tab" : shownAddress(s.url, true).replace(/^https?:\/\//, "")}</span>
-              </li>
-            )}
-          </For>
-        </ul>
+        <div class="suggestions">
+          <ul role="listbox" aria-label="Suggestions">
+            <For each={suggestions()}>
+              {(s, i) => (
+                <li
+                  class="suggestion"
+                  classList={{ selected: i() === selected(), typed: "kind" in s }}
+                  role="option"
+                  aria-selected={i() === selected()}
+                  title={"kind" in s ? undefined : (s as UiSuggestion).url}
+                  // Keep focus in the address bar until the choice is made.
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    choose(s);
+                  }}
+                  onMouseEnter={() => setSelected(i())}
+                >
+                  <span class="suggestion-icon">
+                    <SuggestionIcon row={s} />
+                  </span>
+                  <Show
+                    when={"kind" in s && s}
+                    fallback={
+                      <span class="suggestion-text">
+                        <span class="suggestion-title">{(s as UiSuggestion).title || shownAddress((s as UiSuggestion).url, false)}</span>
+                        <span class="suggestion-url">{shownAddress((s as UiSuggestion).url, true).replace(/^https?:\/\//, "")}</span>
+                      </span>
+                    }
+                  >
+                    {(t) => (
+                      <span class="suggestion-text">
+                        <span class="suggestion-title">{t().text}</span>
+                        <span class="suggestion-url">{looksLikeAddress(t().text) ? "Go to this address" : `Search with ${engineName()}`}</span>
+                      </span>
+                    )}
+                  </Show>
+                  <Show when={!("kind" in s) && (s as UiSuggestion).tab !== null}>
+                    <span class="suggestion-badge">Open tab</span>
+                  </Show>
+                </li>
+              )}
+            </For>
+          </ul>
+          <div class="suggestions-hint" aria-hidden="true">
+            <span>
+              <kbd>↑</kbd>
+              <kbd>↓</kbd> choose
+            </span>
+            <span>
+              <kbd>Enter</kbd> open
+            </span>
+            <span>
+              <kbd>Esc</kbd> close
+            </span>
+          </div>
+        </div>
       </Show>
     </div>
   );
@@ -505,8 +582,6 @@ function Sidebar() {
   const downloading = () => ui.downloads.some((d) => d.state === "running");
   const setCompact = (compact: boolean) => send({ cmd: "set_compact", compact });
 
-  createEffect(() => document.body.classList.toggle("compact", ui.compact));
-  createEffect(() => document.body.classList.toggle("light", ui.light));
   // The compact sidebar is too narrow for the address bar, the find bar, sheets and
   // prompts: anything that needs them widens it first.
   createEffect(on(focusAddress, () => ui.compact && setCompact(false), { defer: true }));
@@ -541,10 +616,62 @@ function Sidebar() {
 
   const spaces = createSheet();
   let spacesPanel: HTMLElement | undefined;
-  let spacesButton!: HTMLButtonElement;
+  let spacesButton: HTMLButtonElement | undefined;
+  const profile = createSheet();
+  let profilePanel: HTMLElement | undefined;
+  let profileButton!: HTMLButtonElement;
+  const workspace = () => ui.workspaces.find((w) => w.id === ui.activeWorkspace);
+
+  // Sheets and menus need the expanded sidebar's width. Opened from the compact
+  // sidebar, they widen it while open and make it compact again when they close.
+  const [borrowed, setBorrowed] = createSignal(false);
+  const open = (sheet: ReturnType<typeof createSheet>) => {
+    for (const other of [downloads, spaces, profile]) if (other !== sheet) other.hide();
+    // Shown first: the effect below would otherwise see the room borrowed with nothing
+    // open and give it back at once.
+    sheet.show();
+    if (ui.compact) {
+      setBorrowed(true);
+      setCompact(false);
+    }
+  };
+  const toggle = (sheet: ReturnType<typeof createSheet>) => (sheet.open() ? sheet.hide() : open(sheet));
+  createEffect(() => {
+    if (borrowed() && !downloads.open() && !spaces.open() && !profile.open()) {
+      setBorrowed(false);
+      setCompact(true);
+    }
+  });
+
+  // The downloads sheet's height follows its header when dragged; dragged far down,
+  // it closes.
+  const resizeSheet = (e: PointerEvent) => {
+    if (e.button !== 0 || (e.target as Element).closest("button") || !panel) return;
+    const sheet = panel;
+    const start = e.clientY;
+    const height = sheet.offsetHeight;
+    sheet.classList.add("resizing");
+    const move = (m: PointerEvent) => {
+      const h = Math.max(96, Math.min(window.innerHeight * 0.85, height + start - m.clientY));
+      sheet.style.setProperty("--sheet-h", `${h}px`);
+    };
+    const up = (u: PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      sheet.classList.remove("resizing");
+      if (height + start - u.clientY < 110) {
+        downloads.hide();
+        setTimeout(() => sheet.style.removeProperty("--sheet-h"), SHEET_CLOSE_MS);
+      }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
   const hideAll = () => {
     downloads.hide();
     spaces.hide();
+    profile.hide();
     setTabMenu(null);
     setGroupMenu(null);
   };
@@ -554,7 +681,8 @@ function Sidebar() {
   const onPointerDown = (e: PointerEvent) => {
     const target = e.target as Element;
     if (!(panel?.contains(target) || downloadsButton.contains(target))) downloads.hide();
-    if (!(spacesPanel?.contains(target) || spacesButton.contains(target))) spaces.hide();
+    if (!(spacesPanel?.contains(target) || spacesButton?.contains(target))) spaces.hide();
+    if (!(profilePanel?.contains(target) || profileButton.contains(target))) profile.hide();
     if (!target.closest(".menu")) {
       setTabMenu(null);
       setGroupMenu(null);
@@ -580,7 +708,17 @@ function Sidebar() {
         <MediaWidget tabs={ui.tabs} active={ui.active} />
       </div>
       <nav class="nav">
-        <button class="icon" title="Back (Alt+Left)" aria-label="Back" disabled={!ui.canGoBack} onClick={() => send({ cmd: "back" })}>
+        <button
+          class="icon sidebar-toggle"
+          title={ui.compact ? "Expand sidebar" : "Compact sidebar"}
+          aria-label={ui.compact ? "Expand sidebar" : "Compact sidebar"}
+          aria-pressed={ui.compact}
+          onClick={() => setCompact(!ui.compact)}
+        >
+          <SidebarIcon />
+        </button>
+        <span class="spacer" />
+        <button class="icon back" title="Back (Alt+Left)" aria-label="Back" disabled={!ui.canGoBack} onClick={() => send({ cmd: "back" })}>
           <BackIcon />
         </button>
         <button class="icon" title="Forward (Alt+Right)" aria-label="Forward" disabled={!ui.canGoForward} onClick={() => send({ cmd: "forward" })}>
@@ -615,7 +753,7 @@ function Sidebar() {
       </div>
       <Show when={downloads.mounted()}>
         <section ref={panel} class="sheet downloads" classList={{ closing: !downloads.open() }} aria-label="Downloads">
-          <header class="sheet-header">
+          <header class="sheet-header resizable" title="Drag up or down to resize" onPointerDown={resizeSheet}>
             <span class="grabber" aria-hidden="true" />
             <span class="sheet-title">Downloads</span>
             <button class="icon small" title="Open downloads folder" aria-label="Open downloads folder" onClick={() => send({ cmd: "show_downloads" })}>
@@ -658,17 +796,94 @@ function Sidebar() {
           Close split view
         </button>
       </Show>
-      <Switcher
-        manageOpen={spaces.open()}
-        manageRef={(el) => (spacesButton = el)}
-        onManage={() => {
-          if (spaces.open()) return spaces.hide();
-          if (ui.compact) setCompact(false);
-          downloads.hide();
-          spaces.show();
-        }}
-      />
+      {/* The compact sidebar always shows the workspaces; the expanded one shows them
+          while a tab is dragged, so it can be dropped on one. */}
+      <div class="spaces-rail" classList={{ "compact-only": drag()?.payload.kind !== "tab", dropping: drag()?.payload.kind === "tab" }}>
+        <Switcher />
+      </div>
+      <Show when={profile.mounted()}>
+        <section ref={profilePanel} class="popover profile-menu" classList={{ closing: !profile.open() }} role="menu" aria-label="Profile">
+          <div class="profile-head">
+            <span class="avatar large">
+              <UserIcon />
+            </span>
+            <span class="profile-text">
+              <span class="profile-name">Local profile</span>
+              <span class="profile-note">No account, nothing is synced</span>
+            </span>
+          </div>
+          <div class="menu-separator" />
+          <button
+            class="menu-item"
+            role="menuitem"
+            title="Open the settings"
+            onClick={() => {
+              profile.hide();
+              send({ cmd: "set_settings_open", open: true });
+            }}
+          >
+            <GearIcon />
+            Settings
+          </button>
+          <button class="menu-item" role="menuitem" title="Switch between the light and dark theme" onClick={() => send({ cmd: "set_theme", light: !ui.light })}>
+            <Show when={ui.light} fallback={<MoonIcon />}>
+              <SunIcon />
+            </Show>
+            {ui.light ? "Dark theme" : "Light theme"}
+          </button>
+          <button
+            class="menu-item"
+            role="menuitem"
+            title="Show only icons in the sidebar, or names too"
+            onClick={() => {
+              const compact = !(ui.compact || borrowed());
+              setBorrowed(false);
+              profile.hide();
+              setCompact(compact);
+            }}
+          >
+            <SidebarIcon />
+            {ui.compact || borrowed() ? "Expand sidebar" : "Compact sidebar"}
+          </button>
+        </section>
+      </Show>
       <footer class="footer">
+        <button
+          ref={profileButton}
+          class="icon profile"
+          classList={{ open: profile.open() }}
+          title="Profile, settings and theme"
+          aria-label="Profile menu"
+          aria-haspopup="menu"
+          aria-expanded={profile.open()}
+          onClick={() => toggle(profile)}
+        >
+          <span class="avatar">
+            <UserIcon />
+          </span>
+        </button>
+        <Show
+          when={ui.status === ""}
+          fallback={
+            <span class="status visible" title={ui.status}>
+              {ui.status}
+            </span>
+          }
+        >
+          <button
+            ref={spacesButton}
+            class="workspace-button"
+            classList={{ open: spaces.open() }}
+            title="Switch, add or edit workspaces"
+            aria-label={`Workspace ${workspace()?.name ?? ""}, change`}
+            aria-expanded={spaces.open()}
+            onClick={() => toggle(spaces)}
+          >
+            <Show when={workspace()}>{(w) => <WorkspaceIcon icon={w().icon} />}</Show>
+            <span class="workspace-name">{workspace()?.name}</span>
+            <CaretUpDownIcon />
+          </button>
+        </Show>
         <button
           ref={downloadsButton}
           class="icon"
@@ -676,47 +891,23 @@ function Sidebar() {
           title="Downloads"
           aria-label="Downloads"
           aria-expanded={downloads.open()}
-          onClick={() => {
-            if (downloads.open()) return downloads.hide();
-            if (ui.compact) setCompact(false);
-            spaces.hide();
-            downloads.show();
-          }}
+          onClick={() => toggle(downloads)}
         >
           <DownloadIcon />
           <Show when={downloading()}>
             <span class="badge" />
           </Show>
         </button>
-        <span class="status" classList={{ visible: ui.status !== "" }} title={ui.status}>
-          {ui.status}
-        </span>
-        <button class="icon" title="Settings" aria-label="Settings" onClick={() => send({ cmd: "set_settings_open", open: true })}>
-          <GearIcon />
-        </button>
-        <button
-          class="icon"
-          title={ui.light ? "Dark theme" : "Light theme"}
-          aria-label={ui.light ? "Switch to the dark theme" : "Switch to the light theme"}
-          onClick={() => send({ cmd: "set_theme", light: !ui.light })}
-        >
-          <Show when={ui.light} fallback={<SunIcon />}>
-            <MoonIcon />
-          </Show>
-        </button>
-        <button
-          class="icon"
-          title={ui.compact ? "Expand sidebar" : "Compact sidebar"}
-          aria-label={ui.compact ? "Expand sidebar" : "Compact sidebar"}
-          aria-pressed={ui.compact}
-          onClick={() => setCompact(!ui.compact)}
-        >
-          <SidebarIcon />
-        </button>
       </footer>
     </>
   );
 }
+
+// The settings cover the whole window, so the compact layout never applies to them.
+createRoot(() => {
+  createEffect(() => document.body.classList.toggle("compact", ui.compact && !ui.settingsOpen));
+  createEffect(() => document.body.classList.toggle("light", ui.light));
+});
 
 // With "follow the system" on, the theme tracks the system's colour scheme, which
 // Chromium reports to this page through prefers-color-scheme.

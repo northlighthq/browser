@@ -64,7 +64,8 @@ const workspaceSource = (w: () => Workspace) => ({
 });
 
 /** One click to change workspace (or Alt+1..9); the active one shows its name. */
-export function Switcher(props: { onManage: () => void; manageOpen: boolean; manageRef: (el: HTMLButtonElement) => void }) {
+/** The workspaces as icons, for the compact sidebar; the footer's workspace button opens the full list. */
+export function Switcher() {
   return (
     <div class="switcher" classList={{ armed: drag()?.payload.kind === "tab" }} role="tablist" aria-label="Workspaces">
       <For each={ui.workspaces}>
@@ -91,17 +92,6 @@ export function Switcher(props: { onManage: () => void; manageOpen: boolean; man
           </button>
         )}
       </For>
-      <button
-        ref={props.manageRef}
-        class="switch more"
-        classList={{ open: props.manageOpen }}
-        title="Manage workspaces"
-        aria-label="Manage workspaces"
-        aria-expanded={props.manageOpen}
-        onClick={props.onManage}
-      >
-        <PlusIcon />
-      </button>
     </div>
   );
 }
@@ -173,6 +163,7 @@ function SpaceRow(props: { workspace: Workspace; onDone: () => void }) {
               {(icon) => (
                 <button
                   class="swatch icon-swatch"
+                  title={`${icon.charAt(0).toUpperCase()}${icon.slice(1)} icon`}
                   classList={{ selected: w().icon === icon }}
                   role="radio"
                   aria-checked={w().icon === icon}
@@ -189,6 +180,7 @@ function SpaceRow(props: { workspace: Workspace; onDone: () => void }) {
               {(color) => (
                 <button
                   class="swatch color-swatch"
+                  title={`${color.charAt(0).toUpperCase()}${color.slice(1)}`}
                   classList={{ selected: w().color === color }}
                   data-color={color}
                   role="radio"

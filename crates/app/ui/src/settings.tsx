@@ -416,7 +416,7 @@ export function SettingsView() {
 
 // ------------------------------------------------------------------ built-in categories
 
-const ENGINES: { value: SearchEngine; label: string; note: string }[] = [
+export const ENGINES: { value: SearchEngine; label: string; note: string }[] = [
   { value: "duck_duck_go", label: "DuckDuckGo", note: "No search history kept" },
   { value: "brave", label: "Brave Search", note: "Own independent index" },
   { value: "startpage", label: "Startpage", note: "Google results without tracking" },

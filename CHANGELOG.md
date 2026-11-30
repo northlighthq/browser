@@ -83,9 +83,20 @@ All notable changes to this project are documented in this file. The format is b
   them takes them all; during a drag, Shift over another tab adds it. Dropping on a
   workspace moves the tabs there; resting on it shows its tabs to drop at an exact
   place. Dropping on the pinned tiles or on the new-tab row pins tabs.
-- Settings page (gear icon): theme (dark, light or following the system), compact
+- Settings page (from the profile menu): theme (dark, light or following the system), compact
   sidebar, search engine, download folder, ad blocking and, on Linux, the memory
   budget. Changes apply at once.
+
+- The new tab page lists the sites visited in this session (one per site, most recent
+  first) below the search box, which names the search engine. With no history yet it
+  says where sites will appear.
+- The address bar's list always starts with what Enter does with the typed text
+  (search with the chosen engine, or go to the address), shows favicons, marks open
+  tabs and lists the keys that move through it.
+- Profile menu (the avatar at the bottom left): settings, light or dark theme, and
+  compact or expanded sidebar.
+- The downloads sheet can be dragged up or down to resize it; dragged far down, it
+  closes.
 
 ### Changed
 
@@ -134,8 +145,20 @@ All notable changes to this project are documented in this file. The format is b
   every tab on each state change. The commands and state it exchanges with the browser
   are typed from the Rust definitions.
 
+- Sidebar: the navigation buttons sit at the top right with the sidebar toggle at the
+  left; the current workspace is a button in the footer that opens the workspace list;
+  icons are Phosphor's; pages without a favicon show a globe; tab groups are cards with
+  an open or closed folder in the group's colour. While a tab is dragged, the
+  workspaces show above the footer as drop targets. The theme button and the settings
+  button left the footer for the profile menu.
+- Compact sidebar: the workspaces are a column of icons, and menus and sheets opened
+  from it widen the sidebar only while they are open.
+
 ### Fixed
 
+- The settings showed the compact sidebar's icon-only layout when the sidebar was
+  compact.
+- A collapsed group whose active tab stays visible is drawn as one card with that tab.
 - A page using federated sign-in (FedCM) could crash the browser, because Alloy lacks
   the dialog it opens. FedCM is disabled.
 - Downloads were cancelled: the cef crate's default download handler refuses every

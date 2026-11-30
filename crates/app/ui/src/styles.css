@@ -121,6 +121,10 @@ svg {
   padding-left: 2px;
 }
 
+.nav .spacer {
+  flex: 1;
+}
+
 /* Address bar */
 
 .omnibox {
@@ -129,10 +133,10 @@ svg {
   flex: none;
   align-items: center;
   gap: 8px;
-  height: 34px;
-  padding: 0 10px;
+  height: 36px;
+  padding: 0 12px;
   overflow: hidden;
-  border-radius: 9px;
+  border-radius: 10px;
   background: var(--fill);
   box-shadow: inset 0 0 0 1px var(--hairline);
   color: var(--text-3);
@@ -325,8 +329,17 @@ svg {
 }
 
 /* No favicon: an empty tile. */
+/* Pages without a favicon show a globe instead of an empty square. */
 .favicon.blank {
-  background: rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+}
+
+.favicon.blank svg {
+  width: 15px;
+  height: 15px;
 }
 
 .spinner {
@@ -383,6 +396,154 @@ svg {
   align-items: center;
   height: 32px;
   padding: 0 2px;
+}
+
+/* Footer: profile menu, the current workspace, downloads. */
+.workspace-button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  margin: 0 4px;
+  padding: 0 8px;
+  border-radius: 7px;
+  color: var(--text-2);
+  font-weight: 600;
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease;
+}
+
+.workspace-button:hover,
+.workspace-button.open {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.workspace-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.workspace-button svg {
+  flex: none;
+}
+
+.workspace-button svg:last-child {
+  color: var(--text-4);
+}
+
+/* Menus that open from the footer sit above it, at the left edge. */
+.popover {
+  position: fixed;
+  bottom: 44px;
+  left: 8px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: 220px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 12px 32px rgba(0, 0, 0, 0.45);
+  transform-origin: bottom left;
+  animation: popover-in 140ms ease-out;
+}
+
+.popover.closing {
+  animation: popover-out 120ms ease-in forwards;
+}
+
+@keyframes popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+
+@keyframes popover-out {
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+
+.popover .menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.popover .menu-item svg {
+  color: var(--text-3);
+}
+
+.profile-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+}
+
+.profile-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.profile-name {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.profile-note {
+  color: var(--text-4);
+  font-size: 11px;
+}
+
+.avatar.large {
+  width: 32px;
+  height: 32px;
+}
+
+.avatar.large svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* The workspaces as a column of icons in the compact sidebar, or as a row of drop
+   targets above the footer while a tab is dragged. */
+.spaces-rail.dropping {
+  display: flex;
+  animation: popover-in 140ms ease-out;
+}
+
+.spaces-rail {
+  flex: none;
+  flex-direction: column;
+  width: 100%;
+  padding: 0 8px;
+}
+
+/* A dragged downloads sheet takes the height the pointer gives it. */
+.sheet.downloads {
+  height: var(--sheet-h, auto);
+  max-height: var(--sheet-h, 55%);
+}
+
+.sheet.resizing {
+  transition: none;
+  user-select: none;
+}
+
+.sheet-header.resizable {
+  cursor: ns-resize;
 }
 
 .footer .open {
@@ -734,6 +895,24 @@ body.dragging * {
     transform 260ms var(--spring);
 }
 
+/* The profile button: a round avatar, a person icon until a picture exists. */
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--fill-active);
+  color: var(--text-2);
+}
+
+.avatar svg {
+  width: 14px;
+  height: 14px;
+}
+
 .status.visible {
   opacity: 1;
   transform: none;
@@ -865,7 +1044,8 @@ body.compact .nav {
   padding: 0;
 }
 
-body.compact .nav .icon:not(:first-child) {
+body.compact .nav .spacer,
+body.compact .nav .icon:not(.sidebar-toggle, .back) {
   display: none;
 }
 
@@ -1004,37 +1184,108 @@ body.light .button.primary:hover {
 /* Address-bar suggestions */
 
 .omnibox-wrap {
+  position: relative;
   display: flex;
   flex: none;
   flex-direction: column;
   gap: 4px;
 }
 
+/* Suggestions float over the tab list instead of pushing it down. */
+.omnibox-wrap .suggestions {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  z-index: 15;
+}
+
+/* The suggestion list floats over the sidebar on frosted glass: a lighter, translucent
+   surface that blurs what is behind it, so it reads as a layer above the tabs. */
 .suggestions {
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: rgba(58, 58, 64, 0.72);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 12px 32px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(18px) saturate(1.6);
+  animation: suggestions-in 160ms ease-out;
+}
+
+body.light .suggestions {
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 12px 32px rgba(0, 0, 0, 0.16);
+}
+
+@keyframes suggestions-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.suggestions ul {
   display: flex;
   flex-direction: column;
   gap: 1px;
   margin: 0;
   padding: 4px;
   list-style: none;
-  border-radius: 10px;
-  background: var(--surface);
-  box-shadow:
-    inset 0 0 0 1px var(--hairline),
-    0 8px 24px rgba(0, 0, 0, 0.3);
-  animation: tab-in 280ms var(--spring);
 }
 
 .suggestion {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 7px 8px;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 6px 8px;
   border-radius: 7px;
 }
 
 .suggestion.selected {
-  background: var(--fill-hover);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+body.light .suggestion.selected {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.suggestion-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-2);
+}
+
+body.light .suggestion-icon {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.suggestion.typed .suggestion-icon {
+  background: var(--text);
+  color: var(--ground);
+}
+
+.suggestion-icon .favicon {
+  width: 14px;
+  height: 14px;
+}
+
+.suggestion-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .suggestion-title,
@@ -1044,9 +1295,43 @@ body.light .button.primary:hover {
   text-overflow: ellipsis;
 }
 
+.suggestion-title {
+  color: var(--text);
+}
+
 .suggestion-url {
   color: var(--text-4);
-  font-size: 11.5px;
+  font-size: 11px;
+}
+
+.suggestion-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-3);
+  font-size: 10.5px;
+}
+
+.suggestions-hint {
+  display: flex;
+  gap: 10px;
+  padding: 6px 10px 7px;
+  border-top: 1px solid var(--hairline);
+  color: var(--text-4);
+  font-size: 10.5px;
+}
+
+.suggestions-hint kbd {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  font: inherit;
+}
+
+body.light .suggestions-hint kbd,
+body.light .suggestion-badge {
+  background: rgba(0, 0, 0, 0.06);
 }
 
 body.compact .omnibox-wrap {
@@ -1120,8 +1405,8 @@ body.compact .omnibox-wrap {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 38px;
-  border-radius: 10px;
+  height: 42px;
+  border-radius: 9px;
   background: var(--fill);
   box-shadow: inset 0 0 0 1px var(--hairline);
   animation: tab-in 380ms var(--spring);
@@ -1536,9 +1821,7 @@ body.compact .widgets {
   display: flex;
   flex: none;
   gap: 4px;
-  padding: 4px;
-  border-radius: 12px;
-  background: var(--fill);
+  padding: 4px 0;
 }
 
 .switch {
@@ -1570,11 +1853,14 @@ body.compact .widgets {
   transition-duration: 80ms;
 }
 
+/* The viewed workspace: a neutral fill, no colour. */
 .switch.active {
   flex-grow: 3;
-  background: var(--tint);
-  color: #fff;
+  background: var(--fill-active);
+  color: var(--text);
 }
+
+
 
 .switch.more {
   flex: none;
@@ -1613,8 +1899,8 @@ body.compact .widgets {
 
 .switch.drag-over,
 .space-row.drag-over {
-  background: var(--tint);
-  color: #fff;
+  background: var(--fill-active);
+  color: var(--text);
   transform: scale(1.06);
 }
 
@@ -1646,10 +1932,26 @@ body.compact .switch-label {
 
 /* Tab groups */
 
+/* A group is drawn as one card: its header and its tabs share a neutral background a
+   step lighter than the sidebar, rounded at the ends. The group's colour is on its
+   folder icon only. */
+.group-header,
+.tab.in-group {
+  --card: rgba(255, 255, 255, 0.07);
+  background: var(--card);
+}
+
+body.light .group-header,
+body.light .tab.in-group {
+  --card: rgba(255, 255, 255, 0.75);
+}
+
 .group-header {
   gap: 8px;
-  height: 28px;
-  padding-left: 6px;
+  height: 30px;
+  margin-top: 4px;
+  padding-left: 8px;
+  border-radius: 8px 8px 0 0;
   color: var(--text-2);
   font-weight: 600;
   cursor: default;
@@ -1661,16 +1963,19 @@ body.compact .switch-label {
   transition: transform 260ms var(--spring);
 }
 
+.group-header.collapsed:not(.joined) {
+  margin-bottom: 4px;
+  border-radius: 8px;
+}
+
 .group-header.collapsed .chevron {
   transform: rotate(-90deg);
 }
 
-.group-dot {
+.group-folder {
+  display: flex;
   flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--tint);
+  color: var(--tint);
 }
 
 .group-header .title {
@@ -1696,25 +2001,28 @@ body.compact .switch-label {
   background: var(--fill-active);
 }
 
-/* A grouped tab is indented behind a line in its group's colour. */
+/* Grouped tabs sit inside the card; the shadow fills the gap between rows. */
 .tab.in-group {
-  margin-left: 12px;
+  padding-left: 26px;
+  border-radius: 0;
+  box-shadow: 0 -2px 0 var(--card);
 }
 
-.tab.in-group::before {
-  position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: -7px;
-  width: 2px;
-  border-radius: 1px;
-  background: var(--tint);
-  content: "";
-  opacity: 0.8;
+.tab.in-group:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+body.light .tab.in-group:hover {
+  background: #fff;
+}
+
+.tab.in-group.group-end {
+  margin-bottom: 4px;
+  border-radius: 0 0 8px 8px;
 }
 
 body.compact .tab.in-group {
-  margin-left: 0;
+  padding: 0;
 }
 
 body.compact .group-header .title,
@@ -2240,4 +2548,14 @@ label.setting:hover {
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+
+/* In the compact sidebar the rail of workspace icons replaces the workspace button. */
+body.compact .workspace-button {
+  display: none;
+}
+
+body.compact .spaces-rail .switch {
+  flex: none;
+  height: 30px;
 }
