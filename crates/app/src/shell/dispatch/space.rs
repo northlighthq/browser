@@ -34,7 +34,7 @@ pub(super) fn new_workspace() -> Result<(), String> {
             emit(EventKind::WorkspaceSwitched, || Event::WorkspaceSwitched {
                 workspace,
             });
-            new_tab(NEW_TAB_URL, Open::Normal, None).map(|()| focus_address_bar())
+            new_blank_tab(Open::Normal, None)
         }
         Err(e) => Err(format!("cannot add a workspace: {e}")),
     }
@@ -74,7 +74,7 @@ pub(super) fn new_container_workspace(container: ContainerId) -> Result<(), Stri
                 workspace,
             });
             // The workspace's container makes this tab a container tab.
-            new_tab(NEW_TAB_URL, Open::Normal, None).map(|()| focus_address_bar())
+            new_blank_tab(Open::Normal, None)
         }
         Err(e) => Err(format!(
             "cannot add a workspace for container {container}: {e}"

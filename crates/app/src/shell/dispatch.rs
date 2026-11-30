@@ -27,16 +27,12 @@ pub(super) fn schedule(mut task: Task, delay_ms: i64) {
 pub(super) fn run(command: Command) {
     let result = match command {
         Command::Subscribe => Ok(()),
-        Command::NewTab => new_tab(NEW_TAB_URL, Open::Normal, None).map(|()| focus_address_bar()),
-        Command::NewPrivateTab => {
-            new_tab(NEW_TAB_URL, Open::Private, None).map(|()| focus_address_bar())
-        }
+        Command::NewTab => new_blank_tab(Open::Normal, None),
+        Command::NewPrivateTab => new_blank_tab(Open::Private, None),
         Command::NewPrivateGroup => new_private_group(),
         Command::NewTabInGroup { group } => new_tab_in_group(group),
         Command::OpenTab { url } => new_tab(&url, Open::Normal, None),
-        Command::NewContainerTab { container } => {
-            new_tab(NEW_TAB_URL, Open::InContainer(container), None).map(|()| focus_address_bar())
-        }
+        Command::NewContainerTab { container } => new_blank_tab(Open::InContainer(container), None),
         Command::NewContainer => containers_changed(with_shell(|s| s.containers.add().map(|_| ())))
             .map_err(|e| format!("cannot add a container: {e}")),
         Command::RenameContainer { id, name } => {

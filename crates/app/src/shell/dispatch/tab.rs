@@ -32,7 +32,7 @@ pub(super) fn new_tab_in_group(group: GroupId) -> Result<(), String> {
     match with_shell(|s| s.spaces.group(group).map(|g| g.private)) {
         Some(private) => {
             let open = private.map_or(Open::Normal, Open::InPrivateGroup);
-            new_tab(NEW_TAB_URL, open, Some(group)).map(|()| focus_address_bar())
+            new_blank_tab(open, Some(group))
         }
         None => Err(format!("cannot add a tab to group {group}: no such group")),
     }

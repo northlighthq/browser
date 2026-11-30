@@ -13,6 +13,12 @@ const NEW_TAB_SITES: usize = 8;
 
 pub(super) const NEW_TAB_URL: &str = "about:blank";
 
+/// Opens a blank tab (in the session `open` calls for, and in `group` if given) and
+/// focuses the address bar, so the user can type where to go.
+pub(super) fn new_blank_tab(open: Open, group: Option<GroupId>) -> Result<(), String> {
+    new_tab(NEW_TAB_URL, open, group).map(|()| focus_address_bar())
+}
+
 /// Opens a tab and activates it, in the session `open` calls for (see
 /// `session::session_for`). In `group` it goes to the end of that group, in the group's
 /// workspace; otherwise next to the active tab, or after the active tab's group so that

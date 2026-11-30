@@ -64,7 +64,7 @@ pub(super) fn open_tab_from_clipboard(clipboard: Option<&str>) -> Result<(), Str
     match clipboard.and_then(omnibox::clipboard_url) {
         Some(url) => new_tab(&url, Open::Normal, None)
             .map_err(|_| "cannot open the clipboard's address in a new tab".to_string()),
-        None => new_tab(NEW_TAB_URL, Open::Normal, None).map(|()| focus_address_bar()),
+        None => new_blank_tab(Open::Normal, None),
     }
 }
 
