@@ -1413,6 +1413,10 @@ try {
         socket.on("error", () => resolve(false));
       });
       await waitFor("their server stopped", async () => !(await listening()));
+      // What they turned on in the page ended with them: a debugger statement does not
+      // pause the page (DevTools enable the debugger), so it answers at once.
+      const answer = await Promise.race([page.eval("(() => { debugger; return 1; })()"), sleep(3000).then(() => "paused")]);
+      if (answer !== 1) throw new Error(`the page ${answer} after DevTools closed`);
       await command({ cmd: "toggle_dev_tools" });
       await waitFor("DevTools open again", docked);
       await waitFor("their target", async () => (await devtoolsTargets()).length === 1);
