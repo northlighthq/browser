@@ -36,8 +36,11 @@
 //! # }
 //! ```
 
+#![deny(unsafe_code)]
+
 mod crypto;
 mod error;
+mod fido2;
 mod format;
 mod id;
 mod keyring;
@@ -51,6 +54,7 @@ mod store;
 mod vault;
 
 pub use error::Error;
+pub use fido2::{Fido2, RP_ID as FIDO2_RP_ID};
 pub use format::{MAX_FILE_LEN, MAX_PARAMS_LEN, MAX_SLOTS};
 pub use id::{KeyringId, SlotId};
 pub use keyring::{Keyring, PendingRekey, SlotInfo, UnlockedKeyring};

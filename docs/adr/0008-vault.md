@@ -121,6 +121,16 @@ password params (method 1), exactly 45 bytes
   p_cost       4
   salt        32
 
+FIDO2 params (method 2), 38 + rp_id_len + credential_len bytes
+  version         1   1
+  flags           1   bit 0: the key's PIN was used (user verification); others zero
+  salt           32   hmac-secret salt
+  rp_id_len       1   1..=64
+  rp_id               [a-z0-9.-], ends in ".invalid"; new slots use
+                      "vault.northlight-browser.invalid"
+  credential_len  2   1..=512
+  credential          the key's credential id (non-resident)
+
 sealed blob
   magic        8   "VAULTSL\0"
   version      2   1
@@ -180,6 +190,68 @@ by the tests, so the format description and the code cannot drift apart unnotice
 - Slots do not record whether they hold a passphrase or a recovery code; the UI keeps that
   label if it needs one.
 
+### FIDO2 security keys (method 2)
+
+- Enrolment creates a **non-resident** credential with the `hmac-secret` extension for the
+  relying-party id `vault.northlight-browser.invalid`, then asks for one assertion with
+  `hmac-secret` over a random 32-byte salt. The output is the slot's KEK, wrapped like
+  every other KEK. Non-resident: the credential id the key returns is its own encrypted
+  handle, so enrolling uses none of the key's limited storage and the key itself does not
+  reveal which keyrings it opens. The output is used directly: it is a 256-bit PRF output
+  under a key that never leaves the device, and the slot AAD already binds it to the
+  keyring, slot and parameters. systemd-cryptenroll uses the output the same way for LUKS.
+- The relying-party id is under `.invalid`, which can never be registered (RFC 2606), so
+  no website can ask a browser for assertions with it; a slot naming any other id is
+  refused, so a modified slot cannot point the method at a website's credential. The id
+  is stored in each slot, so renaming the product does not break existing slots. The
+  name in it is a working name and needs a decision before release.
+- User presence (a touch) is always required. User verification through the key's PIN is
+  used when the key has a PIN at enrolment, and the choice is stored in the slot: CTAP
+  2.1 derives different secrets with and without user verification, so unlocking does
+  exactly what enrolment did, whatever the key's state is now. A key enrolled without a
+  PIN keeps working without one after the user sets a PIN. A key that later requires
+  verification for every use (`alwaysUv`) cannot open a slot enrolled without it, and
+  says so. Enrolling a key without a PIN is allowed and announced to the user
+  (`Status::EnrollingWithoutPin`); such a slot falls to anyone who holds the key and a
+  copy of the profile.
+- Each key is its own slot. Unlocking first asks every connected key, without user
+  presence and without the extension, whether it holds the slot's credential (CTAP 2.1
+  `up=false`: no touch, no secret). Only the key that holds it is asked for the PIN and a
+  touch. A slot whose key is not connected is skipped (`NotEnrolledHere`), so any one of
+  several enrolled keys unlocks the keyring. Keys that cannot answer silently (CTAP 2.0)
+  are asked with a touch. Enrolment refuses to start while several keys are connected.
+- PINs: the retries left are shown with each PIN request, a wrong PIN is asked again,
+  three wrong PINs in a row ask the user to reconnect the key, and a blocked PIN is
+  reported without asking. The PIN entered for enrolment is reused for the second
+  request instead of asked twice.
+- Waiting: with no key connected the method shows "connect your key" and checks every
+  250 ms for up to 60 s or until the user cancels. A requested touch cannot be withdrawn
+  from another thread (libfido2 does not document `fido_dev_cancel` as safe during a
+  blocking request on another thread); it ends after 30 s (the device timeout) or when
+  the key is unplugged.
+- Whether a key releases `hmac-secret` output for an assertion without user presence is
+  the authenticator's behaviour, not ours: this method never asks for it, but a resident
+  infostealer could. UNVERIFIED for the keys users own.
+- Access on Linux: systemd's udev rules give the logged-in local user access to FIDO
+  devices (`60-fido-id.rules` tags them `ID_SECURITY_TOKEN`, `70-uaccess.rules` adds
+  `uaccess`, which grants the active seat session an ACL on the hidraw node). No group
+  membership is needed. A key whose node the user cannot open is reported with that
+  explanation. The same ACL lets any process of that user use the key, which is why
+  presence (a touch) matters.
+
+### Prompts and threading
+
+Hardware methods block: they wait for a device, a touch (up to 30 s), a PIN, or the TPM.
+Every vault call that takes an unlock method runs on a worker thread, never on CEF's UI
+or IO thread. Methods report to a `Prompter` on that same thread: `status` (connect the
+key, touch the key, enrolling without a PIN) returns at once, `canceled` is polled while
+waiting for a device, and `pin` blocks the worker until the user answers or cancels, with
+the PIN kind (security key, TPM, new TPM PIN), the retries left and whether the last PIN
+was wrong. Errors name the situation the UI must show: `NoDevice` (device not present),
+`NotEnrolledHere` (another key or another machine's TPM), `PinBlocked`, `ReconnectKey`,
+`LockedOut`, `Timeout`, `Unavailable` (library missing, no access, unsupported device)
+and `Canceled`.
+
 ### Unlock method matrix
 
 "Protects against a same-user infostealer" means: an infostealer that copies the profile
@@ -190,7 +262,7 @@ user (touch, biometric, typed secret) that it cannot perform itself.
 |---|---|---|---|---|---|---|
 | Password (Argon2id) | all | yes (KDF) | copy-and-leave: only by guessing, at Argon2 cost; resident: keylogger or memory read defeats it | guessing at Argon2 cost | none real (offline) | implemented |
 | Recovery code (generated, 140 bits, shown once) | all | yes (password slot) | same as password, but unguessable | unguessable | not needed | implemented |
-| FIDO2 security key, `hmac-secret`/PRF | Linux, Windows, macOS | yes (from the device) | needs the device and a physical touch per unlock; malware can only ask the user to touch (noisy) | useless without the device | on the device (PIN retries) | designed, first next step |
+| FIDO2 security key, `hmac-secret`/PRF | Linux (Windows, macOS later) | yes (from the device) | needs the device and a physical touch per unlock; malware can only ask the user to touch (noisy) | useless without the device | on the device (PIN retries) | implemented (Linux); real-device test UNVERIFIED |
 | Passkey on a phone (hybrid transport + PRF) | all, needs CTAP 2.2 hybrid | yes | as FIDO2 | as FIDO2 | on the phone | designed, later; large implementation |
 | TPM 2.0 sealed key with PIN (authValue) | Linux, Windows | yes | needs the PIN; TPM dictionary-attack lockout limits guessing; access to `/dev/tpmrm0` varies by distribution | bound to this machine's TPM | yes, in hardware | designed, later |
 | Windows Hello (`KeyCredentialManager`, NGC key, TPM-backed when present) | Windows | yes: a deterministic RSA signature over a fixed challenge, hashed into the KEK | each use shows a Hello prompt; malware can trigger the prompt and hope the user accepts | bound to this machine's Hello container | in Windows | designed |
@@ -287,6 +359,32 @@ methods: FIDO2 PIN retry counters, TPM dictionary-attack protection, Windows Hel
 released 2026), and `getrandom` 0.4 for the operating system's CSPRNG. No new C code. The
 `argon2` crate's own Blake2b is used only inside Argon2.
 
+FIDO2: **libfido2** (Yubico, BSD-2-Clause), through a minimal hand-written binding of the
+46 functions the method calls, loaded with `dlopen("libfido2.so.1")` on first use. Evidence
+(2026-11-30): libfido2 1.17.0 is the latest tag, commits land weekly (last 2026-11-30),
+Arch packages it (built 2026-04-17); OpenSSH's FIDO support and systemd-cryptenroll's
+`hmac-secret` unlock of LUKS volumes are built on it; it handles CTAP2 framing, the PIN
+protocols, `hmac-secret` encryption and hidraw access, and its API is opaque pointers and
+integers, so a binding needs no struct layouts. Not linked at build time: every process of
+the browser runs the same executable, so linking would map libfido2, libcbor, OpenSSL's
+libcrypto, libudev and zlib into every renderer, and the browser would not start where
+libfido2 is missing. Loaded on demand it lives only in the process that unlocks, and its
+absence disables the method with a message (install `libfido2`). No new crate: `dlopen`
+and `dlsym` are declared directly (glibc provides them). `unsafe` is allowed only in that
+module (`#![deny(unsafe_code)]` elsewhere), and each block states its invariant.
+Rejected:
+
+- `ctap-hid-fido2` 3.6.1 (MIT, released 2026-11-02, one maintainer): a pure Rust CTAP
+  client with `hmac-secret`, but it compiles C hidapi in statically and pulls `aes`,
+  `cbc`, `ciborium`, `x509-parser`, `anyhow`, `num`, `strum` and more, which is more code
+  to review than the binding, for a less proven implementation of the same protocol.
+- `authenticator` 0.5.0 (Mozilla, MPL-2.0): last release 2025-10-22, outside the
+  12-month maintenance window, and it needs NSS or OpenSSL as its crypto backend.
+- `webauthn-authenticator-rs` 0.6.2 (kanidm, MPL-2.0, 2026-10-31): a WebAuthn client
+  stack built on the `openssl` crate with far more scope than one extension needs.
+- `fido2-rs` 0.6.0 / `libfido2-sys` 0.5.1 (MIT): bindings to the same library, but about
+  6000 downloads in total and linked at build time, which is what is avoided above.
+
 `unicode-normalization` 0.1.26 (unicode-rs; MIT or Apache-2.0, with Unicode-3.0 for the
 Unicode data tables; released 2026-10-16, the de facto standard NFC implementation in
 Rust) normalizes passphrases. Its only dependency is `tinyvec` 1.13 (Zlib, Apache-2.0 or
@@ -300,8 +398,9 @@ MIT, released 2026-09). The standard library has no Unicode normalization.
    in-memory throttling; `mlock`/`MADV_DONTDUMP` for master secrets; `PR_SET_DUMPABLE=0`
    (in `guard`, needs its own review). Recovery codes and `rekey` are implemented in the
    crate.
-3. FIDO2 `hmac-secret` method (dependency decision between `libfido2` through FFI and a
-   Rust CTAP crate, its own ADR or an amendment), tested against real devices.
+3. FIDO2 `hmac-secret` method: implemented (libfido2 through `dlopen`); verification
+   against real keys with the manual tool (`crates/vault/examples/fido2_check.rs`) is
+   pending.
 4. Saved credentials in a keyring; session restore and history moved out of memory-only
    (supersedes parts of ADR 0003).
 5. Windows Hello and TPM methods; rollback anchor; Secret Service as a clearly labelled
