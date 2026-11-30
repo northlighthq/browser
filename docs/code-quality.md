@@ -27,10 +27,10 @@ repository's 10 GB cache space.
 **End-to-end tests are not run in CI.** They need a display and Chromium's sandbox, which
 needs unprivileged user namespaces. Ubuntu 24.04 runners restrict those through AppArmor
 (`kernel.apparmor_restrict_unprivileged_userns`), so the browser would only start after
-the runner's sandbox policy is relaxed. That is not done for the browser under test, so
-`node tools/e2e/smoke.mjs` and `node tools/e2e/governor.mjs` stay a local step before
-committing (see `CLAUDE.md`). UNVERIFIED on GitHub's runners; this is the documented
-behaviour of the image, not something a CI run of this repository has shown.
+the runner's sandbox policy is relaxed, which these workflows do not do.
+`node tools/e2e/smoke.mjs` and `node tools/e2e/governor.mjs` therefore stay a local step
+before committing (see `CLAUDE.md`). UNVERIFIED: this is the reported behaviour of the
+runner image, not something a CI run of this repository has shown.
 
 ## Clippy lints
 
