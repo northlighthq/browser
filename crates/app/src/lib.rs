@@ -8,6 +8,7 @@ mod app;
 mod bus;
 mod certificate;
 mod commands;
+mod components;
 mod cookies;
 mod corners;
 mod devtools;

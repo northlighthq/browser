@@ -946,6 +946,9 @@ try {
   };
   /** Clicks the button labelled `label` in the card on the surface, with mouse input. */
   const clickCardButton = async (label) => {
+    // The card settles first: a section folding resizes it and the surface follows.
+    await atRest(surf);
+    await sleep(250);
     const at = await surf.eval(`(() => { const b = [...document.querySelectorAll(".site-card button")]
       .find((b) => b.textContent.trim() === ${JSON.stringify(label)});
       if (!b) return null; b.scrollIntoView({ block: "nearest" });
@@ -968,9 +971,15 @@ try {
     const drawn = await waitFor("shield card drawn", drawnCard);
     if (!insideWindow(drawn)) throw new Error(`the card is cut off: ${JSON.stringify(drawn)}`);
     if (await ui.eval("document.activeElement?.matches('.omnibox input') ?? false")) throw new Error("the address field took the focus");
-    const hosts = await surf.eval(`[...document.querySelectorAll(".site-card .card-row.host")].map((r) => r.innerText.replace(/\\s+/g, " ").trim())`);
-    if (!hosts.some((h) => h.startsWith("127.0.0.1"))) throw new Error(`blocked hosts: ${JSON.stringify(hosts)}`);
-    if (!hosts.some((h) => h.startsWith("localhost third-party"))) throw new Error(`no third-party host: ${JSON.stringify(hosts)}`);
+    // The hosts are drawn from the browser's own section through the component model.
+    const hosts = JSON.parse(await surf.eval(`JSON.stringify([...document.querySelectorAll(
+      ".site-card [data-section='browser.hosts'] .cm-meter")].map((m) => ({
+        host: m.querySelector(".cm-meter-label").textContent,
+        tags: [...m.querySelectorAll(".cm-tag")].map((t) => t.textContent) })))`));
+    if (!hosts.some((h) => h.host === "127.0.0.1")) throw new Error(`blocked hosts: ${JSON.stringify(hosts)}`);
+    if (!hosts.some((h) => h.host === "localhost" && h.tags.includes("third-party"))) {
+      throw new Error(`no third-party host: ${JSON.stringify(hosts)}`);
+    }
     // Hosts only: no path or query of a blocked request reaches the card.
     if (/e2e-ad-ping|third=1/.test(drawn.text)) throw new Error("a blocked URL is shown");
     // The keyboard is in the card: Escape closes it.
@@ -1055,7 +1064,9 @@ try {
         return d && d.text.includes("privcookie") ? d : null;
       });
       if (drawn.text.includes("keepme")) throw new Error("the private card lists the default jar's cookie");
-      if (!drawn.text.includes("Private tab")) throw new Error("the card does not say the tab is private");
+      if (!(await surf.eval(`document.querySelector(".site-card .card-session")?.textContent.includes("Private")`))) {
+        throw new Error("the card does not say the tab is private");
+      }
       await clickCardButton("Clear site data…");
       await waitFor("confirmation", async () => (await drawnCard())?.text.includes("You may be signed out"));
       await clickCardButton("Clear");
@@ -1077,11 +1088,176 @@ try {
     if (!title.includes("keepme=1")) throw new Error(`the default jar lost its cookie: ${title}`);
   });
 
+  await check("the shield card's switch stops hiding elements on the site while requests stay blocked", async () => {
+    const url = `${origin}/cosmetic.html`;
+    const toggleHide = async () => {
+      await leftClick(ui, await centerOf(ui, ".omnibox .shield"));
+      await waitFor("shield card", drawnCard);
+      const at = await surf.eval(`(() => { const s = document.querySelector(".site-card [data-key='hide'] input");
+        if (!s) return null; s.scrollIntoView({ block: "nearest" }); const r = s.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      await leftClick(surf, at);
+      // The page reloads with the new rule, which closes the card.
+      await waitFor("card closed by the reload", async () => (await uiState()).card === null);
+    };
+    await command({ cmd: "navigate", input: url });
+    await expectVisibility(url, hiddenAt127);
+    await toggleHide();
+    await expectVisibility(url, { generic: true, attribute: true, site: true, content: true });
+    if ((await uiState()).shield.allowed) throw new Error("turning hiding off allowed the site's requests");
+    if ((await adState()) !== "blocked") throw new Error("requests are no longer blocked on the site");
+    await command({ cmd: "navigate", input: url });
+    await toggleHide();
+    await expectVisibility(url, hiddenAt127);
+  });
+
+  await check("each site card opens from its own icon, in the sidebar and the top bar", async () => {
+    await command({ cmd: "navigate", input: `${origin}/ads.html` });
+    await waitFor("ads loaded and blocked", async () => {
+      const st = await uiState();
+      return st.url === `${origin}/ads.html` && !st.loading && st.shield.blocked >= 1;
+    }, 15000);
+    await ui.eval(`window.__presses = []; for (const t of ["pointerdown", "click"]) document.addEventListener(t, (e) =>
+      window.__presses.push(t + ":" + (e.target.closest?.("button")?.className ?? e.target.tagName)), true); 1`);
+    const icons = { lock: ".omnibox .site-button .icon-face", shield: ".omnibox .shield .icon-face" };
+    const controls = { lock: ".omnibox .site-button", shield: ".omnibox .shield" };
+    for (const where of ["sidebar", "top"]) {
+      await command({ cmd: "set_address_bar", position: where });
+      let session = ui;
+      try {
+        if (where === "top") {
+          const t = await waitFor("top bar", async () => (await targets()).find((t) => t.title === "Browser top bar"));
+          session = new Session(t.webSocketDebuggerUrl);
+        }
+        await waitFor(`icons in the ${where}`, () => session.eval(`!!document.querySelector(${JSON.stringify(icons.shield)})
+          && !!document.querySelector(${JSON.stringify(icons.lock)})`));
+        let viewOrigin = null;
+        // Both directions, and straight from one card to the other without closing it.
+        for (const kind of ["lock", "shield", "lock", "shield"]) {
+          // Measured at rest: the top bar slides in when it appears.
+          await atRest(session);
+          const face = await session.eval(`(() => { const r = document.querySelector(${JSON.stringify(icons[kind])}).getBoundingClientRect();
+            return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
+          await leftClick(session, await centerOf(session, controls[kind]));
+          const seen = new Set();
+          const drawn = await waitFor(`${kind} card from the ${where}`, async () => {
+            seen.add(JSON.stringify((await uiState()).card));
+            const ref = (await uiState()).card;
+            const d = ref?.card === kind ? await drawnCard() : null;
+            const data = d && JSON.parse(await ui.eval("JSON.stringify(globalThis.siteCard ?? null)"));
+            return data?.card === kind ? { ...d, anchor: data.anchor } : null;
+          }).catch(async (e) => {
+            const presses = await ui.eval("JSON.stringify(window.__presses?.slice(-6))");
+            throw new Error(`${e.message}; cards seen: ${[...seen].join(" ")}; presses ${presses}`);
+          });
+          // The browser's record of the icon is this icon: the view's origin it implies
+          // is the same for both icons of the bar.
+          const implied = { x: drawn.anchor[0] - Math.round(face.x), y: drawn.anchor[1] - Math.round(face.y) };
+          viewOrigin ??= implied;
+          if (Math.abs(implied.x - viewOrigin.x) > 1 || Math.abs(implied.y - viewOrigin.y) > 1) {
+            throw new Error(`the ${kind} card in the ${where} is anchored elsewhere: ${JSON.stringify({ implied, viewOrigin, anchor: drawn.anchor, face })}`);
+          }
+          // The card spans its icon and hangs from it.
+          const center = viewOrigin.x + face.x + face.w / 2;
+          const inside = center >= drawn.left + 12 && center <= drawn.right - 12;
+          const near = Math.min(center - drawn.left, drawn.right - center) <= 64;
+          if (!inside || !near) {
+            throw new Error(`the ${kind} card in the ${where} does not hang from its icon: ${JSON.stringify({ center, left: drawn.left, right: drawn.right })}`);
+          }
+        }
+        // A click on the open card's own icon closes it rather than opening it again.
+        await leftClick(session, await centerOf(session, controls.shield));
+        await cardClosed();
+        await sleep(300);
+        if ((await uiState()).card !== null) throw new Error("the shield's second click opened its card again");
+      } finally {
+        if (session !== ui) session.close();
+        if ((await uiState()).card) {
+          await press(surf, "Escape");
+          await cardClosed().catch(() => {});
+        }
+        await command({ cmd: "set_address_bar", position: "sidebar" });
+      }
+    }
+  });
+
+  await check("using a site card never plays the address bar's focus animation", async () => {
+    await command({ cmd: "navigate", input: `${cardOrigin}/set-cookie?popcheck=1` });
+    await waitFor("cookie set", async () => (await activeTitle()) === "set popcheck=1");
+    await ui.eval(`window.__pops = 0; document.addEventListener("animationstart", (e) => {
+      if (e.animationName === "focus-pop") window.__pops += 1; }, true); 1`);
+    await leftClick(ui, await centerOf(ui, ".omnibox .site-button"));
+    await waitFor("lock card", async () => (await drawnCard())?.text.includes("popcheck"));
+    // Fold and unfold a section, open the confirmation and cancel it.
+    const foldAt = await surf.eval(`(() => { const b = document.querySelector(".site-card [data-section='lock.cookies'] .card-fold");
+      const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await leftClick(surf, foldAt);
+    await leftClick(surf, foldAt);
+    await clickCardButton("Clear site data…");
+    await clickCardButton("Cancel");
+    await press(surf, "Escape");
+    await cardClosed();
+    await sleep(300);
+    const pops = await ui.eval("window.__pops");
+    const looks = await ui.eval(`document.querySelector(".omnibox").matches(":has(input:focus)")`);
+    if (pops !== 0 || looks) throw new Error(`the address bar animated ${pops} times (focused look: ${looks})`);
+  });
+
+  await check("a cookie can be deleted from the lock card, and a certificate copied as PEM", async () => {
+    await command({ cmd: "navigate", input: `${cardOrigin}/set-cookie?dropme=1` });
+    await waitFor("cookie set", async () => (await activeTitle()) === "set dropme=1");
+    await leftClick(ui, await centerOf(ui, ".omnibox .site-button"));
+    await waitFor("lock card with the cookie", async () => (await drawnCard())?.text.includes("dropme"));
+    const at = await surf.eval(`(() => { const b = [...document.querySelectorAll(".site-card .cookie")]
+      .find((c) => c.querySelector(".cookie-name").textContent === "dropme")?.querySelector("button");
+      if (!b) return null; b.scrollIntoView({ block: "nearest" }); const r = b.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await leftClick(surf, at);
+    await waitFor("cookie gone from the card", async () => {
+      const d = await drawnCard();
+      return d && !d.text.includes("dropme") && d.text.includes("Cookies");
+    });
+    await press(surf, "Escape");
+    await cardClosed();
+    await command({ cmd: "navigate", input: `${cardOrigin}/echo?dropped` });
+    const title = await waitFor("echo", async () => {
+      const t = await activeTitle();
+      return t?.startsWith("echo dropped") ? t : null;
+    });
+    if (title.includes("dropme")) throw new Error(`still sent: ${title}`);
+    // Copy as PEM, on the https fixture: the text put on the clipboard is the certificate.
+    if (!secure) throw new Error(certProblem);
+    await command({ cmd: "navigate", input: `${secure}/search?q=pem` });
+    await waitFor("secure page", async () => (await uiState()).url.startsWith(secure));
+    await ui.eval(`window.__copied = null; window.addEventListener("copy", (e) => {
+      window.__copied = e.clipboardData?.getData("text/plain") ?? null; }); 1`);
+    await leftClick(ui, await centerOf(ui, ".omnibox .site-button"));
+    await waitFor("certificate section", async () => (await drawnCard())?.text.includes("Certificate"));
+    const fold = await surf.eval(`(() => { const b = document.querySelector(".site-card [data-section='lock.certificate'] .card-fold");
+      const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    if (!(await surf.eval(`!!document.querySelector(".site-card [data-section='lock.certificate'].open")`))) await leftClick(surf, fold);
+    const copyAt = await surf.eval(`(() => { const b = document.querySelector(".site-card .card-chain button");
+      if (!b) return null; b.scrollIntoView({ block: "nearest" }); const r = b.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await leftClick(surf, copyAt);
+    const copied = await waitFor("copied", () => ui.eval("window.__copied"));
+    const der = Buffer.from(copied.replace(/-----[^-]+-----/g, "").replace(/\s+/g, ""), "base64");
+    if (new X509Certificate(der).fingerprint256 !== certFingerprint) throw new Error("the copied PEM is not the site's certificate");
+    await press(surf, "Escape");
+    await cardClosed();
+  });
+
   await check("the lock card shows an https page's certificate with its real fingerprint", async () => {
     if (!secure) throw new Error(certProblem);
     await command({ cmd: "navigate", input: `${secure}/search?q=card` });
     await waitFor("secure page", async () => (await uiState()).url.startsWith(secure));
     await leftClick(ui, await centerOf(ui, ".omnibox .site-button"));
+    await waitFor("certificate section", async () => (await drawnCard())?.text.includes("Certificate"));
+    if (!(await surf.eval(`!!document.querySelector(".site-card [data-section='lock.certificate'].open")`))) {
+      const fold = await surf.eval(`(() => { const b = document.querySelector(".site-card [data-section='lock.certificate'] .card-fold");
+        const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      await leftClick(surf, fold);
+    }
     const drawn = await waitFor("certificate", async () => {
       const d = await drawnCard();
       return d && d.text.includes("SHA-256") ? d : null;

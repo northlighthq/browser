@@ -40,16 +40,19 @@ All notable changes to this project are documented in this file. The format is b
   or id apply to the classes and ids a page has when it finishes loading; elements added
   later are matched only by the other rules. Procedural filters and scriptlets (`+js`)
   are not applied.
-- Site cards in the address bar. The shield opens a card with what was blocked on the
-  page: requests per host (third-party hosts marked, never their addresses), hiding rules
-  applied, the filter lists in use and the switch that allows ads on the site. The lock
-  opens a card with the connection (protocol, certificate problems, content loaded
-  without encryption; plain http and certificate errors say "Not secure"), the
-  certificate (issuer, validity, names, SHA-256 fingerprint, chain), the site's cookies
-  (names and attributes, never their values), its storage use, the answers given to its
-  permission requests while the browser runs, and "Clear site data". Both float over the
-  page, name a private or container session, and close on Escape, a click outside, a tab
-  switch or a navigation.
+- Site cards in the address bar. Each opens from its own icon with a verdict in green,
+  amber or red, a row of figures that count up, and sections that fold.
+  - The shield's card shows the requests blocked on the page per host as bars (third-party
+    hosts and request types marked, never their addresses), what kinds of requests were
+    blocked, the hiding rules applied and the filter lists in use, with two switches for
+    the site: allow everything, or keep blocking requests but stop hiding page elements.
+  - The lock's card shows the connection (plain http and certificate errors say "Not
+    secure"), the certificate with its chain (each copyable as PEM), names and SHA-256
+    fingerprint, the site's cookies (names and attributes, never their values; each can
+    be deleted), its storage per type (each can be cleared), the answers given to its
+    permission requests while the browser runs, and "Clear site data".
+  - The cards name a private or container session and close on Escape, a click outside,
+    a second click on their icon, a tab switch or a navigation.
 - Filter lists can be chosen in the settings (Privacy): EasyList and EasyPrivacy are on
   by default; uBlock filters and EasyList Germany, Liste FR, EasyList Spanish, EasyList
   Italy and EasyList Dutch are optional. Each list shows when it was last updated, and
@@ -207,6 +210,8 @@ All notable changes to this project are documented in this file. The format is b
 
 - A click on the shield in the address bar opens its card; allowing ads on the site is a
   switch in the card instead of the click itself.
+- The lock and the shield are easier to hit: the lock answers from the bar's start to the
+  address text, the shield from its icon to the bar's end. Only the icon lights up.
 - Pages no longer show Chromium's own context menu; the browser's menu replaces it,
   in the browser's light or dark theme.
 
@@ -259,6 +264,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- The shield's card sometimes opened where the lock's belongs, in the sidebar: a card
+  now always hangs from its own icon.
+- Using a site card could play the address bar's "focused" bounce: the icon that opened
+  the card kept the focus and gave the bar its focused look whenever the sidebar or top
+  bar got the focus back.
 - Clicking the lock or the shield in the address bar, or just beside them, could start
   editing the address: the icons sat inside the field's label, and once an address had
   been typed the field took the focus back with the next click anywhere in the sidebar

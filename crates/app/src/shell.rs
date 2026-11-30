@@ -2322,8 +2322,14 @@ struct OpenCard {
     /// Clearing the site's data: the DevTools request and whether the cookies are done.
     clear_request: Option<i32>,
     clearing_cookies: bool,
+    /// Clearing one storage type: the DevTools request.
+    part_clear_request: Option<i32>,
     /// Why the site's storage could not be cleared, if it could not.
     clear_failed: Option<String>,
+    /// The cookies the lock card lists, in its order, to delete one by its position.
+    listed_cookies: Vec<CookieFields>,
+    /// The certificate chain in PEM, the site's first, for "Copy".
+    pems: Vec<String>,
     /// Shown: sent to the UI page once, complete or at its deadline; every change is
     /// sent from then on.
     shown: bool,
@@ -2468,7 +2474,10 @@ fn open_site_card(
             storage_request: None,
             clear_request: None,
             clearing_cookies: false,
+            part_clear_request: None,
             clear_failed: None,
+            listed_cookies: Vec::new(),
+            pems: Vec::new(),
             shown: false,
         });
     });
@@ -2506,7 +2515,12 @@ fn lock_card_now(browser: &Browser, session: Session, token: u32) -> LockCard {
             .map(|c| (c.address.scheme.clone(), c.address.origin.clone()))
     })
     .unwrap_or_default();
-    let (ssl, cert) = ssl_facts(browser);
+    let (ssl, cert, pems) = ssl_facts(browser);
+    with_shell(|s| {
+        if let Some(card) = s.card.as_mut().filter(|c| c.token == token) {
+            card.pems = pems;
+        }
+    });
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
@@ -2539,13 +2553,14 @@ fn lock_card_now(browser: &Browser, session: Session, token: u32) -> LockCard {
 
 /// The connection and certificate of the page `browser` shows, from its navigation
 /// entry; `None` for pages without an SSL status (plain http, browser pages).
-fn ssl_facts(browser: &Browser) -> (Option<SslFacts>, Option<CertFacts>) {
+/// Also the chain in PEM, the site's certificate first.
+fn ssl_facts(browser: &Browser) -> (Option<SslFacts>, Option<CertFacts>, Vec<String>) {
     let Some(ssl) = browser
         .host()
         .and_then(|h| h.visible_navigation_entry())
         .and_then(|e| e.sslstatus())
     else {
-        return (None, None);
+        return (None, None, Vec::new());
     };
     let (cert_status, version, content_status) = ssl_flags(&ssl);
     let facts = SslFacts {
@@ -2566,26 +2581,42 @@ fn ssl_facts(browser: &Browser) -> (Option<SslFacts>, Option<CertFacts>) {
         };
         let (subject, subject_org) = principal(c.subject());
         let (issuer, issuer_org) = principal(c.issuer());
-        let der = c
-            .derencoded()
-            .map(|b| {
+        let bytes = |b: Option<BinaryValue>| {
+            b.map(|b| {
                 let mut bytes = vec![0; b.size()];
                 b.data(Some(&mut bytes), 0);
                 bytes
             })
-            .unwrap_or_default();
-        CertFacts {
-            subject,
-            subject_org,
-            issuer,
-            issuer_org,
-            valid_from: certificate::basetime_to_unix(c.valid_start().val),
-            valid_until: certificate::basetime_to_unix(c.valid_expiry().val),
-            der,
-            issuers: c.issuer_chain_size(),
-        }
+            .unwrap_or_default()
+        };
+        let der = bytes(c.derencoded());
+        let mut chain = Vec::new();
+        c.derencoded_issuer_chain(Some(&mut chain));
+        let issuers: Vec<Vec<u8>> = chain.into_iter().map(bytes).collect();
+        let mut pem_chain = Vec::new();
+        c.pemencoded_issuer_chain(Some(&mut pem_chain));
+        let text = |b: Vec<u8>| String::from_utf8(b).unwrap_or_default();
+        let pems: Vec<String> = std::iter::once(text(bytes(c.pemencoded())))
+            .chain(pem_chain.into_iter().map(|b| text(bytes(b))))
+            .collect();
+        (
+            CertFacts {
+                subject,
+                subject_org,
+                issuer,
+                issuer_org,
+                valid_from: certificate::basetime_to_unix(c.valid_start().val),
+                valid_until: certificate::basetime_to_unix(c.valid_expiry().val),
+                der,
+                issuers,
+            },
+            pems,
+        )
     });
-    (Some(facts), cert)
+    match cert {
+        Some((cert, pems)) => (Some(facts), Some(cert), pems),
+        None => (Some(facts), None, Vec::new()),
+    }
 }
 
 /// `SslStatus::cert_status`, `sslversion` and `content_status` as the integers CEF
@@ -2630,7 +2661,7 @@ fn gather_site_data(token: u32) {
     let Some(origin) = address.origin else {
         return;
     };
-    if let Err(e) = visit_cookies(&browser, token, &address.host, false) {
+    if let Err(e) = visit_cookies(&browser, token, &address.host, false, None) {
         set_cookies(token, Pending::Failed(e));
     }
     let message = browser.host().map_or(0, |h| {
@@ -2664,7 +2695,16 @@ fn gather_site_data(token: u32) {
 /// Reads (or with `delete`, deletes) the cookies of `host` in the jar of `browser`'s
 /// request context, which is the tab's own: private and container tabs have theirs.
 /// The result arrives in `cookies_visited` once CEF has visited the whole jar.
-fn visit_cookies(browser: &Browser, token: u32, host: &str, delete: bool) -> Result<(), String> {
+///
+/// With `only`, the visit deletes that one cookie (by name, domain and path) and the
+/// card reads the jar again afterwards.
+fn visit_cookies(
+    browser: &Browser,
+    token: u32,
+    host: &str,
+    delete: bool,
+    only: Option<CookieFields>,
+) -> Result<(), String> {
     let manager = browser
         .host()
         .and_then(|h| h.request_context())
@@ -2674,6 +2714,7 @@ fn visit_cookies(browser: &Browser, token: u32, host: &str, delete: bool) -> Res
         token,
         host: host.to_string(),
         delete,
+        only,
         found: Mutex::new(Vec::new()),
         total: AtomicUsize::new(0),
         started: AtomicBool::new(false),
@@ -2693,6 +2734,8 @@ struct CookieVisit {
     token: u32,
     host: String,
     delete: bool,
+    /// The one cookie to delete, if not all of the site's.
+    only: Option<CookieFields>,
     found: Mutex<Vec<CookieFields>>,
     total: AtomicUsize,
     /// CEF accepted the visit. A refused one reports nothing: its caller reports the
@@ -2717,6 +2760,7 @@ impl Drop for CookieVisit {
         let mut task = CookiesVisitedTask::new(
             self.token,
             self.delete,
+            self.only.is_some(),
             Arc::new(Mutex::new(Some(Visited { found, total }))),
         );
         if post_task(ThreadId::UI, Some(&mut task)) != 1 {
@@ -2740,7 +2784,12 @@ wrap_cookie_visitor! {
             }
             self.visit.total.fetch_add(1, Ordering::Relaxed);
             if self.visit.delete {
-                if let Some(delete) = delete_cookie {
+                let chosen = self.visit.only.as_ref().is_none_or(|only| {
+                    only.domain == domain
+                        && only.name == cookie.name.to_string()
+                        && only.path == cookie.path.to_string()
+                });
+                if chosen && let Some(delete) = delete_cookie {
                     *delete = 1;
                 }
                 return 1;
@@ -2769,6 +2818,7 @@ wrap_task! {
     struct CookiesVisitedTask {
         token: u32,
         delete: bool,
+        one: bool,
         result: Arc<Mutex<Option<Visited>>>,
     }
 
@@ -2777,11 +2827,20 @@ wrap_task! {
             let Some(Visited { found, total }) = self.result.lock().ok().and_then(|mut r| r.take()) else {
                 return;
             };
-            if self.delete {
+            if self.delete && self.one {
+                // One cookie deleted: the card reads the jar again.
+                gather_site_data(self.token);
+            } else if self.delete {
                 cookies_cleared(self.token);
             } else {
-                let mut list = cookies::list(&found);
+                let mut found = found;
+                let mut list = cookies::list(&mut found);
                 list.total = u32::try_from(total).unwrap_or(u32::MAX);
+                with_shell(|s| {
+                    if let Some(card) = s.card.as_mut().filter(|c| c.token == self.token) {
+                        card.listed_cookies = found;
+                    }
+                });
                 set_cookies(self.token, Pending::Ready(list));
             }
         }
@@ -2896,12 +2955,18 @@ fn refresh_shield_card() {
             .as_mut()
             .filter(|c| c.open && c.kind == CardKind::Shield)?;
         let record = shield::page_record(card.browser.identifier());
-        let allowed = !card.address.host.is_empty() && shield::is_site_allowed(&card.address.host);
-        let shield = Some(sitecard::shield_card(
-            &record,
+        let host = &card.address.host;
+        let state = sitecard::ShieldState {
+            record: &record,
             enabled,
-            allowed,
-            shield::active_lists(&filters),
+            allowed: !host.is_empty() && shield::is_site_allowed(host),
+            hiding_off: !host.is_empty() && shield::is_hiding_off(host),
+            lists: shield::active_lists(&filters),
+        };
+        let shield = Some(sitecard::shield_card(
+            &state,
+            host,
+            &sitecard::shield_sections(),
         ));
         // Counts of other tabs change too; only a change of this card is sent.
         if card.shield == shield {
@@ -2921,15 +2986,13 @@ fn layout_site_card(token: u32, (width, height): (i32, i32)) -> Result<(), Strin
     if !(0..MAX).contains(&width) || !(0..MAX).contains(&height) {
         return Err("card size out of range".to_string());
     }
-    let (field, from_right, window) = with_shell(|s| {
+    let (field, icon, window) = with_shell(|s| {
         let card = s.card.as_ref().filter(|c| c.token == token && c.open)?;
-        // A card hangs from the side of the field its icon is on.
-        let from_right =
-            card.anchor.x + card.anchor.width / 2 > card.field.x + card.field.width / 2;
-        Some((card.field, from_right, window_size(s)?))
+        Some((card.field, card.anchor, window_size(s)?))
     })
     .ok_or_else(|| format!("site card {token} is not open"))?;
-    let placed = surface::place_card(field, from_right, (width, height), window);
+    // The card's own icon, recorded with it when it opened: never another card's.
+    let placed = surface::place_card(field, icon, (width, height), window);
     let cover = surface::cover(&[placed.area], CARD_SHADOW, window).ok_or("the card is empty")?;
     let panel = UiPanel {
         path: Vec::new(),
@@ -2953,6 +3016,8 @@ fn close_site_card(token: u32, refocus: bool) {
         card.observer = None;
         card.shield = None;
         card.lock = None;
+        card.listed_cookies.clear();
+        card.pems.clear();
         Some(card.opener)
     });
     let Some(opener) = opener else {
@@ -2999,7 +3064,7 @@ fn clear_site_data(token: u32) -> Result<(), String> {
         return Err("the tab no longer shows the site the card was opened for".to_string());
     }
     // The cookies first: if they cannot be cleared, nothing is.
-    visit_cookies(&browser, token, &address.host, true)
+    visit_cookies(&browser, token, &address.host, true, None)
         .map_err(|e| format!("cannot clear the site's cookies: {e}"))?;
     let message = browser.host().map_or(0, |h| {
         let mut params = dictionary_value_create();
@@ -3029,6 +3094,121 @@ fn clear_site_data(token: u32) -> Result<(), String> {
             }
         }
     });
+    Ok(())
+}
+
+/// Runs switch `key` of section `section` of shield card `token`, if the card last drew
+/// it. The switches are the per-site exceptions; both reload the page, which closes the
+/// card.
+fn card_action(token: u32, section: &str, key: &str, on: Option<bool>) -> Result<(), String> {
+    let found = with_shell(|s| {
+        let card = s
+            .card
+            .as_ref()
+            .filter(|c| c.token == token && c.open && c.kind == CardKind::Shield)?;
+        let check = card
+            .shield
+            .as_ref()
+            .map(|shield| sitecard::card_action_allowed(shield, section, key));
+        Some((check, card.address.host.clone(), card.browser.clone()))
+    });
+    let (check, host, browser) = found.ok_or_else(|| format!("shield card {token} is not open"))?;
+    check
+        .ok_or("the card shows no sections yet")?
+        .map_err(|e| format!("cannot use the card: {e}"))?;
+    let on = on.ok_or("a switch needs its new state")?;
+    if host.is_empty() {
+        return Err("the page has no site to make an exception for".to_string());
+    }
+    match (section, key) {
+        (sitecard::SECTION_SITE, sitecard::KEY_BLOCK) => shield::set_site_allowed(&host, !on),
+        (sitecard::SECTION_SITE, sitecard::KEY_HIDE) => shield::set_hiding_off(&host, !on),
+        _ => return Err(format!("no action for {section}/{key}")),
+    }
+    // Rules already applied to the page stay until it loads again.
+    browser.reload();
+    push_state();
+    Ok(())
+}
+
+/// Deletes cookie `index` of the list lock card `token` shows, from the tab's jar.
+fn delete_card_cookie(token: u32, index: u32) -> Result<(), String> {
+    let found = with_shell(|s| {
+        let card = s
+            .card
+            .as_ref()
+            .filter(|c| c.token == token && c.open && c.kind == CardKind::Lock)?;
+        let cookie = card.listed_cookies.get(index as usize)?.clone();
+        Some((card.browser.clone(), card.address.host.clone(), cookie))
+    });
+    let (browser, host, cookie) =
+        found.ok_or_else(|| format!("lock card {token} lists no cookie {index}"))?;
+    visit_cookies(&browser, token, &host, true, Some(cookie))
+        .map_err(|e| format!("cannot delete the cookie: {e}"))
+}
+
+/// Clears one storage type of the site of lock card `token`; the card reads the
+/// site's storage again when DevTools answers.
+fn clear_card_storage(token: u32, storage: sitecard::StorageType) -> Result<(), String> {
+    let found = with_shell(|s| {
+        let card = s
+            .card
+            .as_ref()
+            .filter(|c| c.token == token && c.open && c.kind == CardKind::Lock)?;
+        let current = s.entries.get(&card.tab)?.url.clone();
+        Some((card.browser.clone(), card.address.origin.clone(), current))
+    });
+    let (browser, origin, current) =
+        found.ok_or_else(|| format!("lock card {token} is not open"))?;
+    let origin = origin.ok_or("this page has no site data to clear")?;
+    if sitecard::site_address(&current)
+        .and_then(|a| a.origin)
+        .as_deref()
+        != Some(origin.as_str())
+    {
+        return Err("the tab no longer shows the site the card was opened for".to_string());
+    }
+    let message = browser.host().map_or(0, |h| {
+        let mut params = dictionary_value_create();
+        if let Some(p) = params.as_mut() {
+            p.set_string(
+                Some(&CefString::from("origin")),
+                Some(&CefString::from(origin.as_str())),
+            );
+            p.set_string(
+                Some(&CefString::from("storageTypes")),
+                Some(&CefString::from(storage.devtools_name())),
+            );
+        }
+        h.execute_dev_tools_method(
+            0,
+            Some(&CefString::from("Storage.clearDataForOrigin")),
+            params.as_mut(),
+        )
+    });
+    if message == 0 {
+        return Err("cannot clear the site's storage: DevTools refused the request".to_string());
+    }
+    with_shell(|s| {
+        if let Some(card) = s.card.as_mut().filter(|c| c.token == token) {
+            card.part_clear_request = Some(message);
+        }
+    });
+    Ok(())
+}
+
+/// Copies certificate `index` of lock card `token`'s chain to the clipboard as PEM.
+/// Certificates are public; nothing else is copied.
+fn copy_card_certificate(token: u32, index: u32) -> Result<(), String> {
+    let pem = with_shell(|s| {
+        let card = s.card.as_ref().filter(|c| c.token == token && c.open)?;
+        card.pems
+            .get(index as usize)
+            .filter(|p| !p.is_empty())
+            .cloned()
+    })
+    .ok_or_else(|| format!("lock card {token} has no certificate {index}"))?;
+    copy_text(&pem);
     Ok(())
 }
 
@@ -3083,6 +3263,7 @@ wrap_dev_tools_message_observer! {
 /// Takes in a DevTools answer for the open site card; others are ignored. Never logs
 /// the answer: it describes the site's data.
 fn card_answer(message: i32, success: bool, result: &[u8]) {
+    let mut gather = None;
     let which = with_shell(|s| {
         let card = s.card.as_mut().filter(|c| c.open)?;
         if card.storage_request == Some(message) {
@@ -3091,10 +3272,22 @@ fn card_answer(message: i32, success: bool, result: &[u8]) {
         } else if card.clear_request == Some(message) {
             card.clear_request = None;
             Some((card.token, false))
+        } else if card.part_clear_request == Some(message) {
+            card.part_clear_request = None;
+            // Read again whatever the answer: the card then shows what is left.
+            if !success {
+                eprintln!("error: cannot clear a storage type of a site");
+            }
+            gather = Some(card.token);
+            None
         } else {
             None
         }
     });
+    if let Some(token) = gather {
+        gather_site_data(token);
+        return;
+    }
     let Some((token, storage)) = which else {
         return;
     };
@@ -6819,6 +7012,15 @@ fn run(command: Command) {
         }
         Command::LayoutSiteCard { card, size } => layout_site_card(card, size),
         Command::ClearSiteData { card } => clear_site_data(card),
+        Command::CardAction {
+            card,
+            section,
+            key,
+            on,
+        } => card_action(card, &section, &key, on),
+        Command::DeleteCookie { card, index } => delete_card_cookie(card, index),
+        Command::ClearSiteStorage { card, storage } => clear_card_storage(card, storage),
+        Command::CopyCertificate { card, index } => copy_card_certificate(card, index),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");

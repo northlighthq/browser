@@ -157,29 +157,52 @@ pub const CARD_GAP: i32 = 6;
 /// The least height a card is given, even in a very short window, in DIP.
 const CARD_MIN_HEIGHT: i32 = 120;
 
-/// Places a card of `width` x `height` below the address field at `field`, lined up
-/// with one of its edges: its left edge (`from_right` false), or its right edge, which
-/// suits an icon at the field's right end. When that edge does not leave room for the
-/// card, the other edge is used, and failing both the card is moved to fit the window.
-/// It moves up only when the window is shorter than the card.
+/// How far a card's edge stays from the centre of the icon that opened it, at least, in
+/// DIP: the icon is always over the card, clear of its rounded corner.
+pub const CARD_ICON_MARGIN: i32 = 12;
+
+/// Places a card of `width` x `height` opened by the icon at `icon`, below the address
+/// field at `field`. The card always spans the icon's centre (with
+/// [`CARD_ICON_MARGIN`]), so it visibly belongs to that icon; within that, it lines up
+/// with the field's edge on the icon's side when it can, else hangs from the icon
+/// towards the field's other end, else from the icon the other way, else is centred on
+/// the icon within the window. It moves up only when the window is shorter than the
+/// card. `from_right` tells the side it grows from.
 pub fn place_card(
     field: Area,
-    from_right: bool,
+    icon: Area,
     (width, height): (i32, i32),
     window: (i32, i32),
 ) -> Placed {
     let (window_width, window_height) = window;
-    let fits = |x: i32| x >= EDGE && x + width <= window_width - EDGE;
-    let left = field.x;
-    let right = field.right() - width;
-    let (x, grows_from_right) = match (from_right, fits(left), fits(right)) {
-        (true, _, true) => (right, true),
-        (false, true, _) => (left, false),
-        (true, true, false) => (left, false),
-        (false, false, true) => (right, true),
-        // Neither edge: as close to the field as the window allows.
-        _ => (EDGE.max(left.min(window_width - EDGE - width)), from_right),
+    let center = icon.x + icon.width / 2;
+    let fits = |x: i32| {
+        x >= EDGE
+            && x + width <= window_width - EDGE
+            && center >= x + CARD_ICON_MARGIN
+            && center <= x + width - CARD_ICON_MARGIN
     };
+    let on_right = center > field.x + field.width / 2;
+    let candidates = if on_right {
+        [
+            (field.right() - width, true),
+            (center + CARD_ICON_MARGIN - width, true),
+            (center - CARD_ICON_MARGIN, false),
+        ]
+    } else {
+        [
+            (field.x, false),
+            (center - CARD_ICON_MARGIN, false),
+            (center + CARD_ICON_MARGIN - width, true),
+        ]
+    };
+    let (x, from_right) = candidates
+        .into_iter()
+        .find(|&(x, _)| fits(x))
+        .unwrap_or_else(|| {
+            let centred = center - width / 2;
+            (EDGE.max(centred.min(window_width - EDGE - width)), on_right)
+        });
     let mut y = field.bottom() + CARD_GAP;
     if y + height > window_height - EDGE {
         y = EDGE.max(window_height - EDGE - height);
@@ -191,7 +214,7 @@ pub fn place_card(
             width,
             height,
         },
-        from_right: grows_from_right,
+        from_right,
         from_bottom: false,
     }
 }
@@ -335,55 +358,93 @@ mod tests {
         assert_eq!(placed.area.y, 574);
     }
 
+    /// The sidebar's address field and its icons at the window's scale of the tests.
+    const SIDEBAR_FIELD: Area = Area {
+        x: 8,
+        y: 140,
+        width: 232,
+        height: 34,
+    };
+
+    fn spans(placed: &Placed, icon: Area) -> bool {
+        let center = icon.x + icon.width / 2;
+        center >= placed.area.x + CARD_ICON_MARGIN
+            && center <= placed.area.right() - CARD_ICON_MARGIN
+    }
+
     #[test]
-    fn a_card_lines_up_with_the_left_edge_of_the_address_field() {
-        let field = area(8, 140, 232, 34);
-        let placed = place_card(field, false, (344, 400), WINDOW);
+    fn the_lock_card_lines_up_with_the_left_edge_of_the_field() {
+        let lock = area(13, 146, 22, 22);
+        let placed = place_card(SIDEBAR_FIELD, lock, (344, 400), WINDOW);
         // 140 + 34 + 6
         assert_eq!(placed.area, area(8, 180, 344, 400));
-        assert!(!placed.from_right);
+        assert!(!placed.from_right && spans(&placed, lock));
     }
 
     #[test]
-    fn a_card_from_the_right_end_lines_up_with_the_right_edge() {
+    fn the_shield_card_hangs_from_the_shield_where_the_field_is_too_narrow() {
+        // The sidebar's field is narrower than the card: lined up with the field's right
+        // edge it would leave the window, so it hangs from the shield to the right
+        // instead of taking the lock card's place.
+        let shield = area(200, 149, 30, 18);
+        let placed = place_card(SIDEBAR_FIELD, shield, (344, 400), WINDOW);
+        // 215 - 12
+        assert_eq!(placed.area.x, 203);
+        assert!(!placed.from_right && spans(&placed, shield));
+        let lock = place_card(SIDEBAR_FIELD, area(13, 146, 22, 22), (344, 400), WINDOW);
+        assert_ne!(placed.area.x, lock.area.x);
+    }
+
+    #[test]
+    fn the_shield_card_lines_up_with_the_right_edge_of_a_wide_field() {
         let field = area(300, 10, 500, 34);
-        let placed = place_card(field, true, (344, 400), WINDOW);
+        let shield = area(760, 16, 30, 22);
+        let placed = place_card(field, shield, (344, 400), WINDOW);
         // 800 - 344
         assert_eq!(placed.area.x, 456);
-        assert!(placed.from_right);
+        assert!(placed.from_right && spans(&placed, shield));
     }
 
     #[test]
-    fn a_card_takes_the_other_edge_when_its_own_leaves_no_room() {
-        // A narrow field in the sidebar: the right edge would put the card past the
-        // window's left edge, so it lines up with the left edge instead.
-        let sidebar = area(8, 140, 232, 34);
-        let placed = place_card(sidebar, true, (344, 400), WINDOW);
-        assert_eq!(placed.area.x, 8);
-        assert!(!placed.from_right);
-        // A field at the window's right end: the left edge leaves no room.
-        let right = area(900, 10, 94, 34);
-        let placed = place_card(right, false, (344, 400), WINDOW);
-        assert_eq!(placed.area.x, 994 - 344);
-        assert!(placed.from_right);
+    fn a_card_near_the_window_edge_still_spans_its_icon() {
+        // The field reaches the window's right edge; the shield is near it.
+        let field = area(700, 10, 294, 34);
+        let shield = area(960, 16, 28, 22);
+        let placed = place_card(field, shield, (344, 400), WINDOW);
+        assert!(placed.area.right() <= WINDOW.0 - EDGE);
+        assert!(spans(&placed, shield));
     }
 
     #[test]
-    fn a_card_wider_than_the_room_on_both_sides_is_moved_to_fit() {
-        let narrow = (400, 700);
-        let placed = place_card(area(100, 10, 120, 34), false, (344, 400), narrow);
-        // min(100, 400 - 6 - 344) = 50
-        assert_eq!(placed.area.x, 50);
-        let tiny = place_card(area(100, 10, 120, 34), false, (344, 400), (300, 700));
-        assert_eq!(tiny.area.x, EDGE);
+    fn a_card_wider_than_the_window_is_centred_on_its_icon_within_the_window() {
+        let placed = place_card(
+            area(10, 10, 280, 34),
+            area(150, 16, 22, 22),
+            (344, 400),
+            (300, 700),
+        );
+        assert_eq!(placed.area.x, EDGE);
+    }
+
+    #[test]
+    fn every_icon_position_gives_a_card_that_spans_it() {
+        // Icons all along a top-bar field: the card always belongs to its icon.
+        let field = area(250, 8, 740, 34);
+        for x in (field.x..field.right() - 22).step_by(7) {
+            let icon = area(x, 14, 22, 22);
+            let placed = place_card(field, icon, (344, 400), WINDOW);
+            assert!(spans(&placed, icon), "icon at {x}: {:?}", placed.area);
+            assert!(placed.area.x >= EDGE && placed.area.right() <= WINDOW.0 - EDGE);
+        }
     }
 
     #[test]
     fn a_card_taller_than_the_room_below_moves_up_only_as_far_as_needed() {
-        let placed = place_card(area(8, 400, 232, 24), false, (344, 400), WINDOW);
+        let lock = area(13, 401, 22, 22);
+        let placed = place_card(area(8, 400, 232, 24), lock, (344, 400), WINDOW);
         // 700 - 6 - 400
         assert_eq!(placed.area.y, 294);
-        let huge = place_card(area(8, 400, 232, 24), false, (344, 5000), WINDOW);
+        let huge = place_card(area(8, 400, 232, 24), lock, (344, 5000), WINDOW);
         assert_eq!(huge.area.y, EDGE);
     }
 

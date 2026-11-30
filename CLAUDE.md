@@ -71,6 +71,8 @@ crates/app/           binary `browser` (package `app`)
                       words, SHA-256 fingerprint (pure, tested, hostile input)
   src/cookies.rs      cookie names and attributes for the lock card, never values (pure,
                       tested)
+  src/components.rs   declarative component model and the shield card's contribution
+                      point (`shield.sections`): validation, capabilities (pure, tested)
   build.rs            refuses a missing or stale UI build
   ui/                 the browser UI: SolidJS + TypeScript (TSX), built by Vite into
                       ui/dist/index.html, which is embedded at build time

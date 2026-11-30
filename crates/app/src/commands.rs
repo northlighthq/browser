@@ -10,7 +10,7 @@ use crate::search::EngineId;
 use crate::session::ContainerId;
 use crate::settings::{AddressBar, SidebarSide};
 use crate::shield::lists::FilterList;
-use crate::sitecard::CardKind;
+use crate::sitecard::{CardKind, StorageType};
 use crate::spaces::{Color, GroupId, Icon, WorkspaceId};
 use crate::tabs::TabId;
 use serde::Deserialize;
@@ -399,6 +399,29 @@ pub enum Command {
     ClearSiteData {
         card: u32,
     },
+    /// A switch or button `key` of section `section` of shield card `card` was used;
+    /// `on` is a switch's new state. Only keys the card last drew are accepted.
+    CardAction {
+        card: u32,
+        section: String,
+        key: String,
+        on: Option<bool>,
+    },
+    /// Deletes cookie `index` of the list lock card `card` shows (from the tab's jar).
+    DeleteCookie {
+        card: u32,
+        index: u32,
+    },
+    /// Clears one storage type of the site of lock card `card`.
+    ClearSiteStorage {
+        card: u32,
+        storage: StorageType,
+    },
+    /// Copies certificate `index` of lock card `card`'s chain to the clipboard as PEM.
+    CopyCertificate {
+        card: u32,
+        index: u32,
+    },
 }
 
 /// A submenu's size, and the row it belongs to: `path` holds the index of the submenu
@@ -559,7 +582,15 @@ pub fn announced(command: &Command) -> Announced {
         | Command::LayoutSiteCard { .. } => Silent(
             "shows or hides a card about the active page; what it shows (hosts, cookie names, storage) is browsing data and nothing in the browser changes",
         ),
-        Command::ClearSiteData { .. } => Silent(
+        Command::CardAction { .. } => Silent(
+            "runs the switch's own command (the per-site exceptions), which are not in the event catalog: which sites the user makes exceptions for is browsing data",
+        ),
+        Command::CopyCertificate { .. } => {
+            Silent("copies a certificate to the clipboard; nothing in the browser changes")
+        }
+        Command::ClearSiteData { .. }
+        | Command::DeleteCookie { .. }
+        | Command::ClearSiteStorage { .. } => Silent(
             "which sites the user clears data of is browsing data, which is not in the event catalog; tabs and settings are unchanged",
         ),
         Command::Gesture { gesture, .. } => Emits(match gesture {
@@ -1023,6 +1054,18 @@ mod tests {
                 size: (344, 400),
             },
             Command::ClearSiteData { card: 1 },
+            Command::CardAction {
+                card: 1,
+                section: "browser.site".into(),
+                key: "block".into(),
+                on: Some(false),
+            },
+            Command::DeleteCookie { card: 1, index: 0 },
+            Command::ClearSiteStorage {
+                card: 1,
+                storage: StorageType::Indexeddb,
+            },
+            Command::CopyCertificate { card: 1, index: 0 },
         ]
     }
 
@@ -1073,6 +1116,11 @@ mod tests {
             r#"{"cmd":"clear_site_data","card":"https://bank.test"}"#,
             r#"{"cmd":"clear_site_data","card":-1}"#,
             r#"{"cmd":"layout_site_card","card":1,"size":[1.5,2]}"#,
+            r#"{"cmd":"clear_site_storage","card":1,"storage":"cookies; rm -rf"}"#,
+            r#"{"cmd":"clear_site_storage","card":1,"storage":"all"}"#,
+            r#"{"cmd":"delete_cookie","card":1,"index":-1}"#,
+            r#"{"cmd":"delete_cookie","card":1,"name":"sid"}"#,
+            r#"{"cmd":"copy_certificate","card":1,"index":"0"}"#,
         ] {
             assert!(parse(hostile).is_err(), "{hostile}");
         }
@@ -1088,6 +1136,11 @@ mod tests {
                 top_bar: false,
             },
             Command::ClearSiteData { card: 1 },
+            Command::DeleteCookie { card: 1, index: 0 },
+            Command::ClearSiteStorage {
+                card: 1,
+                storage: StorageType::LocalStorage,
+            },
         ] {
             assert!(
                 matches!(announced(&command), Announced::Silent(_)),

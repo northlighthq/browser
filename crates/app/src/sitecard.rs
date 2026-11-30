@@ -11,6 +11,10 @@
 //! CEF is in `shell.rs`.
 
 use crate::certificate::{self, AltNames, Validity};
+use crate::components::{
+    ComponentError, Direction, Gap, ListItem, Node, Owner, Section, Sections, SiteFacts, SiteField,
+    TextSize, Tone, facts_for, validate,
+};
 use crate::cookies::CookieList;
 use serde::{Deserialize, Serialize};
 
@@ -138,18 +142,10 @@ pub enum CardSession {
     Container { name: String },
 }
 
-/// A blocked host and its requests.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
-#[serde(rename_all = "camelCase")]
-pub struct BlockedHost {
-    pub host: String,
-    pub requests: u32,
-    pub third_party: bool,
-}
-
-/// What the shield card shows.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// What the shield card shows: a summary the card draws itself (it is the security
+/// indicator), and sections drawn from component trees (`components`), registered
+/// through the shield card's contribution point like a plugin's will be.
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(rename_all = "camelCase")]
 pub struct ShieldCard {
@@ -157,38 +153,323 @@ pub struct ShieldCard {
     pub enabled: bool,
     /// Blocking is allowed (off) on this site for this session.
     pub allowed: bool,
+    /// Page elements are not hidden on this site for this session.
+    pub hiding_off: bool,
     pub requests: u32,
-    pub hosts: Vec<BlockedHost>,
-    /// Requests to hosts beyond the ones listed.
-    pub other_requests: u32,
+    /// Distinct blocked hosts, and how many of them are third-party.
+    pub hosts: u32,
+    pub third_party_hosts: u32,
     pub cosmetic_rules: u32,
-    /// Names of the filter lists in use.
+    pub sections: Vec<UiSection>,
+}
+
+/// A section of the shield card as the UI page draws it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+pub struct UiSection {
+    pub id: String,
+    pub title: String,
+    /// The plugin's name for its frame; `None` for the browser's own sections.
+    pub plugin: Option<String>,
+    /// Shown folded until the user opens it.
+    pub folded: bool,
+    pub node: Node,
+}
+
+/// Section ids of the shield card's own sections.
+pub const SECTION_SITE: &str = "browser.site";
+pub const SECTION_HOSTS: &str = "browser.hosts";
+pub const SECTION_TYPES: &str = "browser.types";
+pub const SECTION_FILTERS: &str = "browser.filters";
+/// Keys of the site section's switches.
+pub const KEY_BLOCK: &str = "block";
+pub const KEY_HIDE: &str = "hide";
+
+/// The shield card's sections: the browser's own, registered as a plugin's are.
+pub fn shield_sections() -> Sections {
+    let mut sections = Sections::default();
+    let own = [
+        (SECTION_SITE, "This site", 0, vec![SiteField::Host], false),
+        (
+            SECTION_HOSTS,
+            "Blocked hosts",
+            1,
+            vec![SiteField::BlockedHosts],
+            false,
+        ),
+        (
+            SECTION_TYPES,
+            "What was blocked",
+            2,
+            vec![SiteField::BlockedCounts],
+            true,
+        ),
+        (SECTION_FILTERS, "Filter lists", 3, Vec::new(), true),
+    ];
+    for (id, title, order, receives, folded) in own {
+        let section = Section {
+            id: id.to_string(),
+            owner: Owner::Browser,
+            title: title.to_string(),
+            order,
+            receives,
+            folded,
+        };
+        if let Err(e) = sections.register(section, &[]) {
+            // The browser's own registrations are constants; a failure is a bug, shown
+            // in the log and leaving the section out.
+            eprintln!("error: cannot register the shield card's section {id}: {e}");
+        }
+    }
+    sections
+}
+
+/// Words for a request type of `shield::REQUEST_KINDS`.
+fn kind_words(kind: &str) -> &'static str {
+    match kind {
+        "script" => "Scripts",
+        "image" => "Images",
+        "stylesheet" => "Styles",
+        "subdocument" => "Frames",
+        "xmlhttprequest" => "Data requests",
+        "ping" => "Pings",
+        "media" => "Media",
+        "font" => "Fonts",
+        "object" => "Plugins",
+        _ => "Other",
+    }
+}
+
+/// What the browser knows about blocking on the page, for the shield card.
+pub struct ShieldState<'a> {
+    pub record: &'a crate::shield::PageRecord,
+    pub enabled: bool,
+    pub allowed: bool,
+    pub hiding_off: bool,
     pub lists: Vec<String>,
 }
 
-/// The shield card for a page's record.
-pub fn shield_card(
-    record: &crate::shield::PageRecord,
-    enabled: bool,
-    allowed: bool,
-    lists: Vec<String>,
-) -> ShieldCard {
-    ShieldCard {
-        enabled,
-        allowed,
-        requests: record.requests,
+fn text(t: impl Into<String>, tone: Tone, size: TextSize) -> Node {
+    Node::Text {
+        text: t.into(),
+        tone,
+        size,
+    }
+}
+
+fn column(gap: Gap, children: Vec<Node>) -> Node {
+    Node::Stack {
+        direction: Direction::Column,
+        gap,
+        children,
+    }
+}
+
+/// The tree of one of the shield card's own sections, from what it receives (`facts`)
+/// and, for the switches, the site's exceptions.
+fn own_section(id: &str, state: &ShieldState, facts: &SiteFacts) -> Option<Node> {
+    let plural = |n: u32, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    Some(match id {
+        SECTION_SITE => column(
+            Gap::Small,
+            vec![
+                Node::Toggle {
+                    key: KEY_BLOCK.into(),
+                    label: "Block ads and trackers".into(),
+                    note: if !state.enabled {
+                        "Blocking is turned off in the settings.".into()
+                    } else if state.allowed {
+                        format!(
+                            "Allowed on {} in every tab until the browser closes.",
+                            facts.host
+                        )
+                    } else {
+                        "Turning it off reloads the page.".into()
+                    },
+                    on: state.enabled && !state.allowed,
+                    enabled: state.enabled,
+                },
+                Node::Toggle {
+                    key: KEY_HIDE.into(),
+                    label: "Hide ad elements".into(),
+                    note: "Turn off if the page looks broken. Requests stay blocked.".into(),
+                    on: state.enabled && !state.allowed && !state.hiding_off,
+                    enabled: state.enabled && !state.allowed,
+                },
+            ],
+        ),
+        SECTION_HOSTS => {
+            if facts.hosts.is_empty() {
+                return Some(text(
+                    "Nothing was blocked on this page.",
+                    Tone::Neutral,
+                    TextSize::Small,
+                ));
+            }
+            let max = facts.hosts.iter().map(|h| h.1).max().unwrap_or(1).max(1);
+            let detail = |host: &str| state.record.hosts.iter().find(|h| h.host == host);
+            let mut items: Vec<ListItem> = facts
+                .hosts
+                .iter()
+                .enumerate()
+                .map(|(i, (host, requests))| {
+                    let record = detail(host);
+                    let third = record.is_some_and(|h| h.third_party);
+                    let mut tags = Vec::new();
+                    if third {
+                        tags.push("third-party".to_string());
+                    }
+                    tags.extend(
+                        record
+                            .map(|h| crate::shield::kind_names(h.kinds))
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|k| kind_words(k).to_lowercase()),
+                    );
+                    ListItem {
+                        key: format!("host-{i}"),
+                        children: vec![Node::Meter {
+                            label: host.clone(),
+                            value: f64::from(*requests),
+                            max: f64::from(max),
+                            tone: if third { Tone::Warning } else { Tone::Accent },
+                            tags,
+                        }],
+                    }
+                })
+                .collect();
+            if state.record.other_requests > 0 {
+                items.push(ListItem {
+                    key: "others".into(),
+                    children: vec![text(
+                        format!(
+                            "and {} to other hosts",
+                            plural(state.record.other_requests, "request", "requests")
+                        ),
+                        Tone::Neutral,
+                        TextSize::Small,
+                    )],
+                });
+            }
+            Node::List { items }
+        }
+        SECTION_TYPES => {
+            if facts.kinds.is_empty() {
+                return None;
+            }
+            Node::Stack {
+                direction: Direction::Row,
+                gap: Gap::Small,
+                children: facts
+                    .kinds
+                    .iter()
+                    .map(|(kind, n)| Node::Badge {
+                        text: format!("{} {n}", kind_words(kind)),
+                        tone: Tone::Neutral,
+                    })
+                    .collect(),
+            }
+        }
+        SECTION_FILTERS => {
+            let mut children = vec![text(
+                if state.lists.is_empty() {
+                    "No filter list is loaded.".to_string()
+                } else {
+                    state.lists.join(" · ")
+                },
+                Tone::Neutral,
+                TextSize::Body,
+            )];
+            children.push(text(
+                format!(
+                    "{} sent to this page's frames.",
+                    plural(state.record.cosmetic_rules, "hiding rule", "hiding rules")
+                ),
+                Tone::Neutral,
+                TextSize::Small,
+            ));
+            column(Gap::Small, children)
+        }
+        _ => return None,
+    })
+}
+
+/// The shield card for a page: the summary and every registered section whose tree is
+/// valid. A section whose tree fails validation is left out, with an error in the log.
+pub fn shield_card(state: &ShieldState, host: &str, sections: &Sections) -> ShieldCard {
+    let record = state.record;
+    let facts = SiteFacts {
+        host: host.to_string(),
+        blocked: record.requests,
+        kinds: crate::shield::REQUEST_KINDS
+            .iter()
+            .zip(record.kinds)
+            .filter(|(_, n)| *n > 0)
+            .map(|(k, n)| ((*k).to_string(), n))
+            .collect(),
         hosts: record
             .by_count()
             .into_iter()
-            .map(|(host, requests, third_party)| BlockedHost {
-                host,
-                requests,
-                third_party,
-            })
+            .map(|h| (h.host, h.requests))
             .collect(),
-        other_requests: record.other_requests,
+    };
+    let mut drawn = Vec::new();
+    for section in sections.ordered() {
+        let given = facts_for(section, &facts);
+        let node = match &section.owner {
+            Owner::Browser => own_section(&section.id, state, &given),
+            // No plugin runtime yet (ADR 0005): nothing can fill a plugin's section.
+            Owner::Plugin { .. } => None,
+        };
+        let Some(node) = node else { continue };
+        if let Err(e) = validate(&node) {
+            eprintln!(
+                "error: the shield card's section {} is invalid: {e}",
+                section.id
+            );
+            continue;
+        }
+        drawn.push(UiSection {
+            id: section.id.clone(),
+            title: section.title.clone(),
+            plugin: match &section.owner {
+                Owner::Plugin { name, .. } => Some(name.clone()),
+                Owner::Browser => None,
+            },
+            folded: section.folded,
+            node,
+        });
+    }
+    ShieldCard {
+        enabled: state.enabled,
+        allowed: state.allowed,
+        hiding_off: state.hiding_off,
+        requests: record.requests,
+        hosts: u32::try_from(record.hosts.len()).unwrap_or(u32::MAX),
+        third_party_hosts: u32::try_from(record.hosts.iter().filter(|h| h.third_party).count())
+            .unwrap_or(u32::MAX),
         cosmetic_rules: record.cosmetic_rules,
-        lists,
+        sections: drawn,
+    }
+}
+
+/// Whether `key` names a switch or button of section `id` as last drawn in `card`: the
+/// only actions the UI page can ask for.
+pub fn card_action_allowed(card: &ShieldCard, id: &str, key: &str) -> Result<(), ComponentError> {
+    let section = card.sections.iter().find(|s| s.id == id).ok_or_else(|| {
+        ComponentError::BadId(id.chars().take(crate::components::MAX_KEY).collect())
+    })?;
+    if section.plugin.is_some() {
+        return Err(ComponentError::NoPluginRuntime);
+    }
+    let keys = validate(&section.node)?;
+    if keys.contains(key) {
+        Ok(())
+    } else {
+        Err(ComponentError::NotInteractive(
+            key.chars().take(crate::components::MAX_KEY).collect(),
+        ))
     }
 }
 
@@ -310,8 +591,8 @@ pub struct CertFacts {
     pub valid_from: Option<i64>,
     pub valid_until: Option<i64>,
     pub der: Vec<u8>,
-    /// Certificates above it in the chain the server sent.
-    pub issuers: usize,
+    /// The DER encodings of the certificates above it in the chain the server sent.
+    pub issuers: Vec<Vec<u8>>,
 }
 
 /// The certificate part of the lock card.
@@ -333,7 +614,38 @@ pub struct Certificate {
     pub sha256: String,
     /// Certificates in the chain, this one included.
     pub chain: u32,
+    /// The chain as the server sent it, this certificate first.
+    pub chain_certs: Vec<ChainCert>,
 }
+
+/// One certificate of a chain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub struct ChainCert {
+    pub subject: String,
+    pub issuer: String,
+    pub sha256: String,
+}
+
+/// The chain entries for DER-encoded certificates, the site's first; a certificate
+/// whose names cannot be read is listed by its fingerprint alone.
+pub fn chain(ders: &[Vec<u8>]) -> Vec<ChainCert> {
+    ders.iter()
+        .take(MAX_CHAIN)
+        .map(|der| {
+            let (subject, issuer) = certificate::subject_and_issuer(der)
+                .unwrap_or_else(|| ("(unreadable)".to_string(), "(unreadable)".to_string()));
+            ChainCert {
+                subject,
+                issuer,
+                sha256: certificate::sha256_fingerprint(der),
+            }
+        })
+        .collect()
+}
+
+/// Most certificates of a chain listed; real chains have two to four.
+pub const MAX_CHAIN: usize = 8;
 
 /// Most organisation names shown for a subject or issuer.
 const MAX_ORGS: usize = 3;
@@ -380,16 +692,73 @@ pub fn certificate(facts: &CertFacts, now: i64) -> Certificate {
         names: names.names,
         names_error,
         sha256: certificate::sha256_fingerprint(&facts.der),
-        chain: u32::try_from(facts.issuers.saturating_add(1)).unwrap_or(u32::MAX),
+        chain: u32::try_from(facts.issuers.len().saturating_add(1)).unwrap_or(u32::MAX),
+        chain_certs: chain(
+            &std::iter::once(facts.der.clone())
+                .chain(facts.issuers.iter().cloned())
+                .collect::<Vec<_>>(),
+        ),
     }
 }
 
 /// A storage type's use, in bytes.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
 pub struct StoragePart {
+    /// DevTools' storage type, which clears just this part (`StorageType`).
+    pub storage_type: StorageType,
     pub what: String,
     pub bytes: f64,
+}
+
+/// A storage type of DevTools' `Storage` domain that the card can clear on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum StorageType {
+    LocalStorage,
+    Indexeddb,
+    CacheStorage,
+    ServiceWorkers,
+    FileSystems,
+    Websql,
+    SharedStorage,
+    StorageBuckets,
+    InterestGroups,
+}
+
+impl StorageType {
+    pub const ALL: [StorageType; 9] = [
+        Self::LocalStorage,
+        Self::Indexeddb,
+        Self::CacheStorage,
+        Self::ServiceWorkers,
+        Self::FileSystems,
+        Self::Websql,
+        Self::SharedStorage,
+        Self::StorageBuckets,
+        Self::InterestGroups,
+    ];
+
+    /// The name DevTools uses (`Storage.clearDataForOrigin`'s `storageTypes`).
+    pub fn devtools_name(self) -> &'static str {
+        match self {
+            Self::LocalStorage => "local_storage",
+            Self::Indexeddb => "indexeddb",
+            Self::CacheStorage => "cache_storage",
+            Self::ServiceWorkers => "service_workers",
+            Self::FileSystems => "file_systems",
+            Self::Websql => "websql",
+            Self::SharedStorage => "shared_storage",
+            Self::StorageBuckets => "storage_buckets",
+            Self::InterestGroups => "interest_groups",
+        }
+    }
+
+    fn of(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.devtools_name() == name)
+    }
 }
 
 /// What a site stores, from `Storage.getUsageAndQuota`.
@@ -414,9 +783,12 @@ pub fn storage_use(result: &serde_json::Value) -> Result<StorageUse, String> {
         .unwrap_or_default()
         .iter()
         .filter_map(|p| {
-            let what = storage_words(p["storageType"].as_str()?)?;
+            let name = p["storageType"].as_str()?;
+            let storage_type = StorageType::of(name)?;
+            let what = storage_words(name)?;
             let bytes = number(&p["usage"]).filter(|b| *b > 0.0)?;
             Some(StoragePart {
+                storage_type,
                 what: what.to_string(),
                 bytes,
             })
@@ -618,7 +990,7 @@ mod tests {
             valid_from: Some(0),
             valid_until: Some(90 * 86_400),
             der: Vec::new(),
-            issuers: 2,
+            issuers: vec![Vec::new(), Vec::new()],
         };
         let c = certificate(&facts, 30 * 86_400);
         assert_eq!(c.subject, "example.org (Example)");
@@ -682,21 +1054,127 @@ mod tests {
         assert!(used.parts.is_empty());
     }
 
-    #[test]
-    fn the_shield_card_lists_hosts_most_blocked_first() {
-        use crate::shield::{Blocked, PageRecord};
-        let mut record = PageRecord::default();
-        for host in ["t.test", "a.test", "t.test"] {
-            record.add(&Blocked {
-                host: host.into(),
-                third_party: true,
+    fn record(hosts: &[(&str, bool, &'static str)]) -> crate::shield::PageRecord {
+        let mut record = crate::shield::PageRecord::default();
+        for (host, third_party, kind) in hosts {
+            record.add(&crate::shield::Blocked {
+                host: (*host).into(),
+                third_party: *third_party,
+                kind,
             });
         }
-        record.cosmetic_rules = 4;
-        let card = shield_card(&record, true, false, vec!["EasyList".into()]);
-        assert_eq!(card.requests, 3);
-        assert_eq!(card.hosts[0].host, "t.test");
-        assert_eq!(card.hosts[0].requests, 2);
-        assert_eq!(card.cosmetic_rules, 4);
+        record
+    }
+
+    fn state(record: &crate::shield::PageRecord) -> ShieldState<'_> {
+        ShieldState {
+            record,
+            enabled: true,
+            allowed: false,
+            hiding_off: false,
+            lists: vec!["EasyList".into()],
+        }
+    }
+
+    #[test]
+    fn the_shield_card_draws_its_own_sections_in_order() {
+        let r = record(&[
+            ("t.test", true, "script"),
+            ("a.test", false, "image"),
+            ("t.test", true, "ping"),
+        ]);
+        let card = shield_card(&state(&r), "site.test", &shield_sections());
+        let ids: Vec<&str> = card.sections.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [SECTION_SITE, SECTION_HOSTS, SECTION_TYPES, SECTION_FILTERS]
+        );
+        assert_eq!(
+            (card.requests, card.hosts, card.third_party_hosts),
+            (3, 2, 1)
+        );
+        // The most blocked host first, as a bar at full length, with its tags.
+        let Node::List { items } = &card.sections[1].node else {
+            panic!("not a list")
+        };
+        let Node::Meter {
+            label,
+            value,
+            max,
+            tags,
+            ..
+        } = &items[0].children[0]
+        else {
+            panic!("not a meter")
+        };
+        assert_eq!((label.as_str(), *value, *max), ("t.test", 2.0, 2.0));
+        assert_eq!(tags, &["third-party", "scripts", "pings"]);
+    }
+
+    #[test]
+    fn only_drawn_switches_can_be_used() {
+        let r = record(&[]);
+        let card = shield_card(&state(&r), "site.test", &shield_sections());
+        assert!(card_action_allowed(&card, SECTION_SITE, KEY_BLOCK).is_ok());
+        assert!(card_action_allowed(&card, SECTION_SITE, KEY_HIDE).is_ok());
+        assert!(card_action_allowed(&card, SECTION_SITE, "host-0").is_err());
+        assert!(card_action_allowed(&card, SECTION_HOSTS, KEY_BLOCK).is_err());
+        assert!(card_action_allowed(&card, "evil.section", KEY_BLOCK).is_err());
+        // Nothing blocked: no types section, and a plain note for the hosts.
+        assert!(!card.sections.iter().any(|s| s.id == SECTION_TYPES));
+    }
+
+    #[test]
+    fn hostile_page_records_still_give_valid_sections() {
+        // Hundreds of hosts (bounded by the record), odd names and huge counts.
+        let mut r = crate::shield::PageRecord::default();
+        for i in 0..5_000 {
+            r.add(&crate::shield::Blocked {
+                host: format!("h{}.test", i % 300),
+                third_party: i % 2 == 0,
+                kind: "script",
+            });
+        }
+        r.add(&crate::shield::Blocked {
+            host: "x".repeat(10_000),
+            third_party: true,
+            kind: "nonsense",
+        });
+        r.cosmetic_rules = u32::MAX;
+        let card = shield_card(&state(&r), "site.test", &shield_sections());
+        for section in &card.sections {
+            assert!(validate(&section.node).is_ok(), "{}", section.id);
+        }
+        assert!(card.sections.iter().any(|s| s.id == SECTION_HOSTS));
+    }
+
+    #[test]
+    fn switches_follow_the_site_exceptions() {
+        let r = record(&[]);
+        let mut st = state(&r);
+        st.allowed = true;
+        let card = shield_card(&st, "site.test", &shield_sections());
+        let Node::Stack { children, .. } = &card.sections[0].node else {
+            panic!()
+        };
+        let Node::Toggle { on, .. } = &children[0] else {
+            panic!()
+        };
+        let Node::Toggle {
+            enabled: hide_enabled,
+            ..
+        } = &children[1]
+        else {
+            panic!()
+        };
+        assert!(!on && !hide_enabled);
+    }
+
+    #[test]
+    fn chains_list_each_certificate_or_its_fingerprint() {
+        let entries = chain(&vec![b"not a certificate".to_vec(); 20]);
+        assert_eq!(entries.len(), MAX_CHAIN);
+        assert_eq!(entries[0].subject, "(unreadable)");
+        assert_eq!(entries[0].sha256.len(), 95);
     }
 }
