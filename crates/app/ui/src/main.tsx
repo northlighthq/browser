@@ -35,6 +35,7 @@ import { deleteWorkspace, renameWorkspace, SpacesList, Switcher } from "./spaces
 import { closeTab, setUi, ui } from "./store";
 import "./styles.css";
 import { captureRows, NewTabRow, PinnedGrid, renameGroup, rowsMoving, shownTabs, TabRows } from "./tablist";
+import { mountDock } from "./dock";
 import { current, endSurface, mountSurface, onSurface, surfaceDoc, visible } from "./surface";
 import { mountTopBar, topBarShown } from "./topbar";
 import { ClockWidget, MediaWidget, SessionWidget } from "./widgets";
@@ -855,3 +856,4 @@ render(
 
 mountTopBar((doc) => <TopBar doc={doc} />);
 mountSurface((doc) => <Surface doc={doc} />);
+mountDock();

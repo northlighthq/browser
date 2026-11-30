@@ -8,6 +8,8 @@ mod app;
 mod bus;
 mod commands;
 mod corners;
+mod devtools;
+mod dock;
 mod downloads;
 mod error_page;
 mod events;

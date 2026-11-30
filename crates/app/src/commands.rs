@@ -1,6 +1,7 @@
 //! Browser commands, as sent by the UI page or produced by keyboard shortcuts.
 
 use crate::actions::Action;
+use crate::dock::DockSide;
 #[cfg(test)]
 use crate::events::EventKind;
 use crate::keymap::Gesture;
@@ -154,6 +155,20 @@ pub enum Command {
     /// back to the middle). The only command the split view divider may send.
     DragSplit {
         screen_x: Option<i32>,
+    },
+    /// Opens the active tab's DevTools in the dock, or closes them when they are on
+    /// screen. Refused, with a notice, on the real profile (see `dock`).
+    ToggleDevTools,
+    /// Closes the DevTools on screen (the dock's close button).
+    CloseDevTools,
+    /// Moves the dock to the right of the pages or below them.
+    SetDockSide {
+        side: DockSide,
+    },
+    /// Moves the dock's splitter to the pointer's screen position (`None`: back to the
+    /// default size); only the coordinate across the splitter counts.
+    DragDock {
+        screen: Option<(i32, i32)>,
     },
     /// Raw address-bar input; resolved by `omnibox::resolve`.
     Navigate {
@@ -437,6 +452,12 @@ pub fn announced(command: &Command) -> Announced {
         Command::SplitWith { .. } => Emits(&[K::SplitOpened]),
         Command::CloseSplit => Emits(&[K::SplitClosed]),
         Command::DragSplit { .. } => Emits(&[K::SplitResized]),
+        Command::ToggleDevTools
+        | Command::CloseDevTools
+        | Command::SetDockSide { .. }
+        | Command::DragDock { .. } => Silent(
+            "developer tools are not in the event catalog: they exist on throwaway profiles only, for the developer at the keyboard",
+        ),
         Command::Navigate { .. }
         | Command::Back
         | Command::Forward
@@ -513,6 +534,42 @@ pub fn announced(command: &Command) -> Announced {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_dock_commands_and_refuses_malformed_ones() {
+        assert_eq!(
+            parse(r#"{"cmd":"toggle_dev_tools"}"#),
+            Ok(Command::ToggleDevTools)
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"set_dock_side","side":"bottom"}"#),
+            Ok(Command::SetDockSide {
+                side: DockSide::Bottom
+            })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"drag_dock","screen":[10,-20]}"#),
+            Ok(Command::DragDock {
+                screen: Some((10, -20))
+            })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"drag_dock","screen":null}"#),
+            Ok(Command::DragDock { screen: None })
+        );
+        for bad in [
+            r#"{"cmd":"set_dock_side","side":"left"}"#,
+            r#"{"cmd":"set_dock_side","side":"Bottom"}"#,
+            r#"{"cmd":"set_dock_side"}"#,
+            r#"{"cmd":"drag_dock","screen":[1]}"#,
+            r#"{"cmd":"drag_dock","screen":[1,2,3]}"#,
+            r#"{"cmd":"drag_dock","screen":[1.5,2]}"#,
+            r#"{"cmd":"drag_dock","screen":[4294967296,0]}"#,
+            r#"{"cmd":"drag_dock","screen":{"x":1,"y":2}}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn parses_ui_commands() {
@@ -817,6 +874,14 @@ mod tests {
             Command::SplitWith { id: 1 },
             Command::CloseSplit,
             Command::DragSplit { screen_x: None },
+            Command::ToggleDevTools,
+            Command::CloseDevTools,
+            Command::SetDockSide {
+                side: DockSide::Bottom,
+            },
+            Command::DragDock {
+                screen: Some((1, 2)),
+            },
             Command::Navigate { input: "a".into() },
             Command::Back,
             Command::Forward,

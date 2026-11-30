@@ -5,6 +5,7 @@
 //! disk until it can be kept in an encrypted store, since readable browsing data on
 //! disk is what infostealers collect.
 
+use crate::dock::{self, DockSide};
 use crate::keymap::{Gestures, Keymap};
 use crate::search::{self, CustomEngine, CustomRef, EngineId};
 use crate::session::{Container, ContainerId, Containers, MAX_DELETED_CONTAINERS};
@@ -63,6 +64,12 @@ pub struct Settings {
     pub address_bar: AddressBar,
     /// Which side of the window the sidebar is on.
     pub sidebar_side: SidebarSide,
+    /// Which side of the pages the developer tools' dock is on (see `dock`).
+    pub dock_side: DockSide,
+    /// The dock's share of the room beside the pages (its width) and below them (its
+    /// height), in permille, held to `dock::MIN_SHARE..=dock::MAX_SHARE` by `sanitized`.
+    pub dock_width: u32,
+    pub dock_height: u32,
     /// Choices `parse` dropped because the file held unknown values, as warnings for
     /// `sanitized` to report; never written back.
     #[serde(skip)]
@@ -109,6 +116,9 @@ impl Default for Settings {
             deleted_containers: Vec::new(),
             address_bar: AddressBar::default(),
             sidebar_side: SidebarSide::default(),
+            dock_side: DockSide::default(),
+            dock_width: dock::DEFAULT_SHARE_RIGHT,
+            dock_height: dock::DEFAULT_SHARE_BOTTOM,
             rejected: Vec::new(),
             shortcuts: BTreeMap::new(),
             gestures: BTreeMap::new(),
@@ -216,6 +226,20 @@ impl Settings {
         let (gestures, gesture_warnings) = Gestures::restore(&self.gestures);
         warnings.extend(gesture_warnings);
         self.gestures = gestures.saved();
+        for (share, what) in [
+            (&mut self.dock_width, "width"),
+            (&mut self.dock_height, "height"),
+        ] {
+            let held = (*share).clamp(dock::MIN_SHARE, dock::MAX_SHARE);
+            if held != *share {
+                warnings.push(format!(
+                    "the developer tools' {what} of {share} permille is outside {}..={}; using {held}",
+                    dock::MIN_SHARE,
+                    dock::MAX_SHARE
+                ));
+                *share = held;
+            }
+        }
         let mut seen = Vec::with_capacity(self.filter_lists.len());
         self.filter_lists.retain(|list| {
             let first = !seen.contains(list);
@@ -242,6 +266,7 @@ pub fn parse(text: &str) -> Result<Settings, String> {
     if let Some(fields) = value.as_object_mut() {
         drop_unknown::<AddressBar>(fields, "address_bar", "address bar position", &mut rejected);
         drop_unknown::<SidebarSide>(fields, "sidebar_side", "sidebar side", &mut rejected);
+        drop_unknown::<DockSide>(fields, "dock_side", "developer tools' side", &mut rejected);
     }
     let mut settings: Settings = if rejected.is_empty() {
         // From the text, so errors keep their line and column.
@@ -533,6 +558,9 @@ mod tests {
             follow_system: true,
             address_bar: AddressBar::Top,
             sidebar_side: SidebarSide::Right,
+            dock_side: DockSide::Bottom,
+            dock_width: 612,
+            dock_height: 250,
             rejected: Vec::new(),
             shortcuts: [("reload".to_string(), vec!["Ctrl+R".to_string()])].into(),
             gestures: [("sidebar_empty_middle_click".to_string(), None)].into(),
@@ -572,6 +600,51 @@ mod tests {
         assert_eq!(one.address_bar, AddressBar::Top);
         assert_eq!(one.sidebar_side, SidebarSide::Left);
         assert_eq!(warnings.len(), 1);
+    }
+
+    #[test]
+    fn dock_sizes_outside_the_limits_are_held_to_them_with_a_warning() {
+        let defaults = parse("{}").unwrap();
+        assert_eq!(defaults.dock_side, DockSide::Right);
+        assert_eq!(defaults.dock_width, dock::DEFAULT_SHARE_RIGHT);
+        assert_eq!(defaults.dock_height, dock::DEFAULT_SHARE_BOTTOM);
+        let text = r#"{"dock_side":"bottom","dock_width":0,"dock_height":4000000000}"#;
+        let (clean, warnings) = parse(text).unwrap().sanitized();
+        assert_eq!(clean.dock_side, DockSide::Bottom);
+        assert_eq!(clean.dock_width, dock::MIN_SHARE);
+        assert_eq!(clean.dock_height, dock::MAX_SHARE);
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        // Values inside the limits, the limits included, are kept as they are.
+        let text = format!(
+            r#"{{"dock_width":{},"dock_height":{}}}"#,
+            dock::MIN_SHARE,
+            dock::MAX_SHARE
+        );
+        let (kept, warnings) = parse(&text).unwrap().sanitized();
+        assert_eq!(
+            (kept.dock_width, kept.dock_height),
+            (dock::MIN_SHARE, dock::MAX_SHARE)
+        );
+        assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    #[test]
+    fn unknown_dock_sides_are_dropped_and_malformed_sizes_are_errors() {
+        let (clean, warnings) = parse(r#"{"dock_side":"left","light":true}"#)
+            .unwrap()
+            .sanitized();
+        assert_eq!(clean.dock_side, DockSide::Right);
+        assert!(clean.light);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        for text in [
+            r#"{"dock_width":-1}"#,
+            r#"{"dock_width":0.5}"#,
+            r#"{"dock_height":"400"}"#,
+            r#"{"dock_height":null}"#,
+            r#"{"dock_side":1}"#,
+        ] {
+            assert!(parse(text).is_err(), "accepted {text}");
+        }
     }
 
     #[test]

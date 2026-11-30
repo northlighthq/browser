@@ -9,4 +9,8 @@ sleeping: boolean, pinned: boolean, favicon: string | null, audible: boolean, mu
 /**
  * A question from this tab is waiting for the user.
  */
-waiting: boolean, workspace: number, group: number | null, session: Session, };
+waiting: boolean, 
+/**
+ * Its DevTools are open (shown in the dock while the tab is active).
+ */
+devtools: boolean, workspace: number, group: number | null, session: Session, };

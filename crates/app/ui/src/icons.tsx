@@ -205,6 +205,22 @@ export const SplitIcon = () => (
   </Icon>
 );
 
+/** A panel on the right of a window: developer tools beside the page. */
+export const PanelRightIcon = () => (
+  <Icon size={14}>
+    <rect x="3.5" y="5" width="17" height="14" rx="2" />
+    <path d="M14 5v14" />
+  </Icon>
+);
+
+/** A panel at the bottom of a window: developer tools below the page. */
+export const PanelBottomIcon = () => (
+  <Icon size={14}>
+    <rect x="3.5" y="5" width="17" height="14" rx="2" />
+    <path d="M3.5 14h17" />
+  </Icon>
+);
+
 export const CheckIcon = () => (
   <Icon size={13} strokeWidth={2}>
     <path d="m5 12.5 4.5 4.5L19 7.5" />

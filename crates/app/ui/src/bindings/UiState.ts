@@ -30,7 +30,11 @@ status: string, compact: boolean,
 /**
  * The oldest question waiting in the active tab.
  */
-prompt: UiPrompt | null, light: boolean, suggestions: Array<UiSuggestion>, workspaces: Array<Workspace>, groups: Array<Group>, settings: UiSettings, settingsOpen: boolean, activeWorkspace: number, split: number | null, containers: Array<Container>, 
+prompt: UiPrompt | null, light: boolean, suggestions: Array<UiSuggestion>, workspaces: Array<Workspace>, groups: Array<Group>, settings: UiSettings, settingsOpen: boolean, 
+/**
+ * The dock shows the active tab's DevTools (see `dock`).
+ */
+dockOpen: boolean, activeWorkspace: number, split: number | null, containers: Array<Container>, 
 /**
  * A message for the user, such as why a container cannot be opened; shown until
  * the UI dismisses it.
