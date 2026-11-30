@@ -4,10 +4,15 @@
 //! bootstrap executable loads a DLL that does (see `docs/adr/0004-*`).
 
 mod app;
+// Not wired into the browser yet: only their tests use the event catalog and bus.
+#[cfg_attr(not(test), allow(dead_code))]
+mod bus;
 mod commands;
 mod corners;
 mod downloads;
 mod error_page;
+#[cfg_attr(not(test), allow(dead_code))]
+mod events;
 mod governor;
 mod guard;
 mod heap;
@@ -40,6 +45,12 @@ pub const FAILURE: u8 = 1;
 /// this crate.
 #[cfg(test)]
 const UI_BINDINGS: &str = "../ui/src/bindings/";
+
+/// Where `cargo test` writes the plugin SDK's TypeScript types (events and their
+/// parts), relative to `bindings/` in this crate. Separate from the UI page's types, so
+/// the plugin API and the UI can change on their own schedules.
+#[cfg(test)]
+const SDK_BINDINGS: &str = "../../../sdk/src/bindings/";
 
 /// Tunes glibc malloc in every process type (see `heap`). Called first in `main`, before
 /// anything allocates much.
