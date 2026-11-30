@@ -3112,9 +3112,10 @@ struct Bridge {
     observer: Option<Registration>,
     /// The element to show once DevTools are ready, in the page's coordinates.
     inspect: Option<Point>,
-    /// The frontend's `DOM.enable`, once forwarded: when it is answered, DevTools can
-    /// show an element.
+    /// The frontend's `DOM.enable`, once forwarded, until it is answered.
     dom_enable: Option<i64>,
+    /// The frontend's DOM domain is on: DevTools can show an element.
+    dom_ready: bool,
     /// Our `DOM.getNodeForLocation` for `inspect`, on its way.
     locate: Option<i32>,
 }
@@ -3157,6 +3158,7 @@ fn start_bridge(tab: TabId, point: Option<Point>, attempt: u32) -> Result<(), St
             observer: None,
             inspect: point,
             dom_enable: None,
+            dom_ready: false,
             locate: None,
         });
         Some(())
@@ -3325,6 +3327,7 @@ fn bridge_to_frontend(tab: TabId, data: &[u8]) {
                 with_shell(|s| {
                     if let Some(bridge) = s.entries.get_mut(&tab).and_then(|e| e.bridge.as_mut()) {
                         bridge.dom_enable = None;
+                        bridge.dom_ready = true;
                     }
                 });
                 reveal_inspected(tab);
@@ -3339,7 +3342,7 @@ fn reveal_inspected(tab: TabId) {
         let entry = s.entries.get_mut(&tab)?;
         let bridge = entry.bridge.as_mut()?;
         // Only once the frontend has enabled the DOM domain.
-        if bridge.dom_enable.is_some() || bridge.connection.is_none() {
+        if !bridge.dom_ready || bridge.connection.is_none() {
             return None;
         }
         Some((bridge.inspect.take()?, entry.browser.clone()?))
