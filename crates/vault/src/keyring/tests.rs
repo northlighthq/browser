@@ -757,3 +757,92 @@ fn debug_output_of_a_pending_rekey_shows_no_secret() {
     assert!(printed.contains("PendingRekey"), "{printed}");
     assert!(!printed.contains("master"), "{printed}");
 }
+
+/// A method whose slots are numbered by their parameters; slots listed in `absent`
+/// report that their device is not connected.
+struct DeviceSlots {
+    next: u8,
+    absent: Vec<u8>,
+    derived: Vec<u8>,
+}
+
+impl DeviceSlots {
+    fn kek(number: u8) -> Kek {
+        Kek::from_bytes(Zeroizing::new([number; KEK_LEN]))
+    }
+}
+
+impl UnlockMethod for DeviceSlots {
+    fn kind(&self) -> MethodKind {
+        MethodKind::FIDO2
+    }
+
+    fn enroll(
+        &mut self,
+        _slot: &SlotContext,
+        _random: &mut dyn Random,
+    ) -> Result<Enrollment, MethodError> {
+        self.next += 1;
+        Ok(Enrollment {
+            params: vec![self.next],
+            kek: Self::kek(self.next),
+        })
+    }
+
+    fn derive(&mut self, _slot: &SlotContext, params: &[u8]) -> Result<Kek, MethodError> {
+        let number = params[0];
+        self.derived.push(number);
+        if self.absent.contains(&number) {
+            return Err(MethodError::NotEnrolledHere(format!("device {number}")));
+        }
+        Ok(Self::kek(number))
+    }
+}
+
+#[test]
+fn slots_of_devices_that_are_not_connected_are_skipped() {
+    let mut method = DeviceSlots {
+        next: 0,
+        absent: vec![],
+        derived: vec![],
+    };
+    let mut keyring = Keyring::create(&mut OsRandom, &mut method).unwrap();
+    keyring.add_slot(&mut OsRandom, &mut method).unwrap();
+    keyring.add_slot(&mut OsRandom, &mut weak("alpha")).unwrap();
+    let parsed = Keyring::parse(&keyring.to_bytes()).unwrap();
+
+    // Only the second device is connected: the first slot is skipped.
+    method.absent = vec![1];
+    assert!(parsed.unlock(&mut method).is_ok());
+    assert_eq!(method.derived, [1, 2]);
+
+    // Neither is connected: the method's own error, not "wrong credential".
+    method.absent = vec![1, 2];
+    method.derived.clear();
+    match parsed.unlock(&mut method) {
+        Err(Error::Method(MethodError::NotEnrolledHere(detail))) => assert_eq!(detail, "device 2"),
+        other => panic!("expected NotEnrolledHere, got {other:?}"),
+    }
+    assert_eq!(method.derived, [1, 2]);
+}
+
+#[test]
+fn a_skipped_slot_does_not_hide_a_wrong_credential() {
+    let mut method = DeviceSlots {
+        next: 0,
+        absent: vec![],
+        derived: vec![],
+    };
+    let mut keyring = Keyring::create(&mut OsRandom, &mut method).unwrap();
+    keyring.add_slot(&mut OsRandom, &mut method).unwrap();
+    // Slot 2's device is connected but produces another key (a different hmac
+    // output); slot 1's device is absent.
+    let mut file = keyring.file.clone();
+    file.slots[1].wrapped[0] ^= 1;
+    let parsed = Keyring::parse(&file.to_bytes()).unwrap();
+    method.absent = vec![1];
+    assert!(matches!(
+        parsed.unlock(&mut method),
+        Err(Error::UnlockFailed)
+    ));
+}

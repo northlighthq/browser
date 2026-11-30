@@ -86,7 +86,10 @@ impl Keyring {
     /// # Errors
     /// - [`Error::NoSlotForMethod`] if no slot has the method's kind.
     /// - [`Error::Method`] as soon as the method refuses a slot's parameters or fails;
-    ///   remaining slots are not tried.
+    ///   remaining slots are not tried. The exception is
+    ///   [`MethodError::NotEnrolledHere`] (the slot belongs to a device that is not
+    ///   connected, such as another security key): the next slot is tried, and if every
+    ///   slot of the method reports it, that error is returned.
     /// - [`Error::UnlockFailed`] if no slot unwraps with the method's key.
     /// - [`Error::Tampered`] if a slot unwraps but the file fails authentication.
     pub fn unlock(&self, method: &mut dyn UnlockMethod) -> Result<UnlockedKeyring, Error> {
@@ -100,12 +103,22 @@ impl Keyring {
         if candidates.is_empty() {
             return Err(Error::NoSlotForMethod(kind));
         }
+        let mut not_here = None;
+        let mut tried = false;
         for slot in candidates {
             let context = SlotContext {
                 keyring: self.file.id,
                 slot: slot.id,
             };
-            let kek = method.derive(&context, &slot.params)?;
+            let kek = match method.derive(&context, &slot.params) {
+                Ok(kek) => kek,
+                Err(MethodError::NotEnrolledHere(detail)) => {
+                    not_here = Some(detail);
+                    continue;
+                }
+                Err(err) => return Err(err.into()),
+            };
+            tried = true;
             let aad = format::slot_aad(&self.file.id, &slot.id, slot.method, &slot.params);
             let mut buffer = Zeroizing::new(slot.wrapped.to_vec());
             if crypto::open(kek.as_bytes(), &slot.nonce, &aad, &mut buffer).is_err() {
@@ -128,7 +141,10 @@ impl Keyring {
                 master,
             });
         }
-        Err(Error::UnlockFailed)
+        match not_here {
+            Some(detail) if !tried => Err(Error::Method(MethodError::NotEnrolledHere(detail))),
+            _ => Err(Error::UnlockFailed),
+        }
     }
 }
 

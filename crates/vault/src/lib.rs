@@ -43,6 +43,7 @@ mod id;
 mod keyring;
 mod method;
 mod password;
+mod prompt;
 mod random;
 mod recovery;
 mod secret;
@@ -55,6 +56,9 @@ pub use id::{KeyringId, SlotId};
 pub use keyring::{Keyring, PendingRekey, SlotInfo, UnlockedKeyring};
 pub use method::{Enrollment, MethodError, MethodKind, SlotContext, UnlockMethod};
 pub use password::{DEFAULT_PARAMS, KdfParams, MAX_PARAMS, MIN_PARAMS, Password};
+pub use prompt::{
+    CONNECT_TIMEOUT, POLL_INTERVAL, PinKind, PinRequest, Prompter, Status, TOUCH_TIMEOUT,
+};
 pub use random::{OsRandom, Random, RandomError};
 pub use recovery::{RECOVERY_CODE_CHARS, RecoveryCode};
 pub use secret::{KEK_LEN, Kek};
