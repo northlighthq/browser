@@ -947,7 +947,8 @@ try {
   const clickCardButton = async (label) => {
     const at = await surf.eval(`(() => { const b = [...document.querySelectorAll(".site-card button")]
       .find((b) => b.textContent.trim() === ${JSON.stringify(label)});
-      if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      if (!b) return null; b.scrollIntoView({ block: "nearest" });
+      const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
     if (!at) throw new Error(`no "${label}" button in the card`);
     await leftClick(surf, at);
   };
@@ -1035,6 +1036,44 @@ try {
       return t?.startsWith("echo cleared") ? t : null;
     });
     if (title.includes("clearme") || title.includes("cardcookie")) throw new Error(`still sent: ${title}`);
+  });
+
+  await check("a private tab's lock card shows and clears its own cookies, never the default jar's", async () => {
+    await command({ cmd: "navigate", input: `${cardOrigin}/set-cookie?keepme=1` });
+    await waitFor("default cookie", async () => (await activeTitle()) === "set keepme=1");
+    const normalTab = (await uiState()).active;
+    await command({ cmd: "new_private_tab" });
+    await waitFor("private tab", async () => (await uiState()).active !== normalTab);
+    const privateTab = (await uiState()).active;
+    try {
+      await command({ cmd: "navigate", input: `${cardOrigin}/set-cookie?privcookie=1` });
+      await waitFor("private cookie", async () => (await activeTitle()) === "set privcookie=1");
+      await leftClick(ui, await centerOf(ui, ".omnibox .site-button"));
+      const drawn = await waitFor("private lock card", async () => {
+        const d = await drawnCard();
+        return d && d.text.includes("privcookie") ? d : null;
+      });
+      if (drawn.text.includes("keepme")) throw new Error("the private card lists the default jar's cookie");
+      if (!drawn.text.includes("Private tab")) throw new Error("the card does not say the tab is private");
+      await clickCardButton("Clear site data…");
+      await waitFor("confirmation", async () => (await drawnCard())?.text.includes("You may be signed out"));
+      await clickCardButton("Clear");
+      await waitFor("cleared", async () => {
+        const text = (await drawnCard())?.text ?? "";
+        return text.includes("Site data cleared") && !text.includes("privcookie");
+      });
+      await press(surf, "Escape");
+      await cardClosed();
+    } finally {
+      await command({ cmd: "close_tab", id: privateTab });
+    }
+    await command({ cmd: "activate", id: normalTab, focus: true });
+    await command({ cmd: "navigate", input: `${cardOrigin}/echo?default` });
+    const title = await waitFor("echo", async () => {
+      const t = await activeTitle();
+      return t?.startsWith("echo default") ? t : null;
+    });
+    if (!title.includes("keepme=1")) throw new Error(`the default jar lost its cookie: ${title}`);
   });
 
   await check("the lock card shows an https page's certificate with its real fingerprint", async () => {
