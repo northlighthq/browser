@@ -21,7 +21,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { createServer } from "node:http";
 import { connect } from "node:net";
 import { createServer as createSecureServer } from "node:https";
-import { homedir, tmpdir } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
 const binary = resolve(process.argv[2] ?? "target/debug/browser");
@@ -330,6 +330,9 @@ const child = spawn(
     `--user-data-dir=${profile}`,
     `--remote-debugging-port=${devtoolsPort}`,
     "--log-events",
+    // The TPM access card is checked against a simulated system: a user outside group
+    // tss and a fake in place of pkexec, so no administrator command ever runs.
+    "--simulate-missing-tpm-access",
     ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []),
     ...(display?.args ?? []),
     `${origin}/one.html`,
@@ -3428,29 +3431,46 @@ try {
     await waitFor("unlocked with the code", async () => (await passwordsKeyring())?.unlocked);
   });
 
-  await check("the TPM method runs through its helper and says what it needs", async () => {
+  await check("picking the TPM without access explains it, and Grant access asks the system", async () => {
+    // Simulated (`--simulate-missing-tpm-access`): the user is not in group tss, and
+    // pkexec is replaced by a fake that logs the command it would have run.
+    if (windows) return;
+    const user = userInfo().username;
     const keyring = await passwordsKeyring();
     await command({ cmd: "passwords", action: { do: "add_method", keyring: keyring.id, method: "tpm" } });
-    // Without access to /dev/tpmrm0 the card says how to get it; with access it asks for
-    // a new PIN, which is canceled here.
-    const text = await waitFor("TPM answer", async () => {
+    const text = await waitFor("access card", async () => {
       const c = await drawnPassword();
-      return c && (c.text.includes("tss") || c.text.includes("TPM") && c.text.includes("PIN") || c.text.includes("no TPM")) ? c.text : null;
-    }, 20000);
-    await clickInPasswordCard("button", text.includes("PIN") && !text.includes("tss") ? "Cancel" : "Close");
-    await passwordCardGone();
-    if (!windows) {
-      // Every helper process was reaped.
-      const zombies = readdirSync("/proc").filter((p) => /^\d+$/.test(p)).filter((pid) => {
-        try {
-          const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-          return stat.includes("(sealer)") && / Z /.test(stat);
-        } catch {
-          return false;
-        }
-      });
-      if (zombies.length) throw new Error(`unreaped helpers: ${zombies}`);
+      return c?.text.includes("Grant access") ? c.text : null;
+    });
+    if (!text.includes("/dev/tpmrm0") || !text.includes("tss")) throw new Error(`card: ${text}`);
+    // The browser never asks for the system's password itself.
+    if (await surf.eval(`document.querySelectorAll(".password-card input").length`)) throw new Error("the access card has a text field");
+    const step = await ui.eval(`globalThis.passwordCard?.body?.step`);
+    const command_ = `sudo gpasswd -a ${user} tss`;
+    if (step?.step !== "access" || step.state !== "missing" || !step.can_grant || step.command !== command_) {
+      throw new Error(`step: ${JSON.stringify(step)}`);
     }
+    await clickInPasswordCard("button", "Show the command");
+    const shown = await waitFor("command", () => surf.eval(`document.querySelector(".password-card .vault-command code")?.textContent ?? null`));
+    if (shown !== command_) throw new Error(`command shown: ${shown}`);
+    const logged = stderr.length;
+    await clickInPasswordCard("button", "Grant access");
+    await waitFor("granted", async () => (await drawnPassword())?.text.includes("You are in the tss group now"));
+    const ran = stderr.slice(logged).split("\n").filter((l) => l.includes("TPM access (simulated): would run "));
+    const expected = `/usr/bin/pkexec --disable-internal-agent /usr/bin/gpasswd -a ${user} tss`;
+    if (ran.length !== 1 || !ran[0].endsWith(`would run ${expected}`)) throw new Error(`fake executor calls: ${JSON.stringify(ran)}`);
+    await clickInPasswordCard("button", "Done");
+    await passwordCardGone();
+    // Now listed in the group but not in this session: a new login, never another grant.
+    await command({ cmd: "passwords", action: { do: "add_method", keyring: keyring.id, method: "tpm" } });
+    const again = await waitFor("relogin", async () => {
+      const c = await drawnPassword();
+      return c?.text.includes("Log out and back in") ? c.text : null;
+    });
+    if (again.includes("Grant access")) throw new Error(`asked again: ${again}`);
+    await clickInPasswordCard("button", "Close");
+    await passwordCardGone();
+    if (stderr.slice(logged).split("would run ").length !== 2) throw new Error("the fake executor ran again");
   });
 
   await check("a protected container opens once its keyring is unlocked", async () => {

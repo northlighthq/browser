@@ -5,4 +5,4 @@ import type { SecretText } from "./SecretText";
 /**
  * What the user did on a password card.
  */
-export type CardAction = { "do": "method", method: Method, } | { "do": "secret", text: SecretText, } | { "do": "continue" } | { "do": "back" } | { "do": "cancel" } | { "do": "save" } | { "do": "never" } | { "do": "not_now" } | { "do": "fill", row: number, };
+export type CardAction = { "do": "method", method: Method, } | { "do": "secret", text: SecretText, } | { "do": "continue" } | { "do": "back" } | { "do": "cancel" } | { "do": "grant_access" } | { "do": "copy_command" } | { "do": "save" } | { "do": "never" } | { "do": "not_now" } | { "do": "fill", row: number, };

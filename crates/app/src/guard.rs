@@ -40,6 +40,10 @@ const DANGEROUS_SWITCHES: &[&str] = &[
     // can attach a debugger or profiler, or read its memory (unlocked keyrings, saved
     // passwords being filled) through ptrace or /proc/<pid>/mem. See `deny_ptrace`.
     "allow-ptrace",
+    // Test double: makes the browser report that the user cannot open the TPM and
+    // replaces the administrator command that would fix it with one that runs nothing.
+    // Harmless in itself, but a real profile must only ever show the system's state.
+    "simulate-missing-tpm-access",
 ];
 
 /// Switches that disable the sandbox. Refused on every profile, throwaway or not:

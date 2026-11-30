@@ -20,7 +20,7 @@ import type { UiLogin } from "./bindings/UiLogin";
 import type { UiPasswordCard } from "./bindings/UiPasswordCard";
 import type { UiRevealed } from "./bindings/UiRevealed";
 import { send } from "./bridge";
-import { ChipIcon, CodeSheetIcon, CopyIcon, EditIcon, EyeIcon, KeyIcon, LockIcon, PlusIcon, SparkleIcon, TokenIcon, TrashIcon } from "./icons";
+import { CheckIcon, ChipIcon, CodeSheetIcon, CopyIcon, EditIcon, EyeIcon, KeyIcon, LockIcon, PlusIcon, SparkleIcon, TokenIcon, TrashIcon } from "./icons";
 import { registerCategory } from "./settings";
 import { ui } from "./store";
 import { current, endSurface, visible } from "./surface";
@@ -76,6 +76,119 @@ const CREATE_NOTES: Record<Method, string> = {
   security_key: "Needs the key and a touch. A recovery code is made too.",
   tpm: "Bound to this computer and a PIN. A recovery code is made too.",
 };
+
+type AccessStep = Extract<UiCard, { card: "vault" }>["step"] & { step: "access" };
+
+/** How long "Copied" shows after the command was copied, in ms. */
+const COPIED_MS = 1600;
+
+/** The command that gives access to the TPM, to run in a terminal, with a copy button. */
+function AccessCommand(props: { token: number; command: string }) {
+  const [copied, setCopied] = createSignal(false);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(timer));
+  return (
+    <div class="vault-command">
+      <code>{props.command}</code>
+      <button
+        class="icon small"
+        classList={{ done: copied() }}
+        title="Copy the command"
+        aria-label="Copy the command"
+        onClick={() => {
+          // The browser copies the command it holds; nothing is sent from here.
+          act(props.token, { do: "copy_command" });
+          setCopied(true);
+          clearTimeout(timer);
+          timer = setTimeout(() => setCopied(false), COPIED_MS);
+        }}
+      >
+        <Show when={copied()} fallback={<CopyIcon />}>
+          <CheckIcon />
+        </Show>
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Access to the TPM is missing: why, and how to get it. "Grant access" has the browser
+ * ask the system (polkit), whose own dialog asks for an administrator's password; the
+ * browser never asks for it.
+ */
+function AccessBody(props: { token: number; step: AccessStep }) {
+  const st = () => props.step;
+  const [shown, setShown] = createSignal(false);
+  const note = () => {
+    const n = st().note;
+    return n ? n.charAt(0).toUpperCase() + n.slice(1) + "." : null;
+  };
+  return (
+    <div class="vault-access" aria-live="polite">
+      <Switch>
+        <Match when={st().state === "missing"}>
+          <p class="vault-access-lead">Your user cannot use the TPM yet</p>
+          <p class="vault-access-text">
+            The browser reaches the TPM through <code>/dev/tpmrm0</code>, which only members of the <code>tss</code> group may open.
+          </p>
+          <Show
+            when={st().can_grant}
+            fallback={
+              <>
+                <Show when={note()}>
+                  <p class="vault-access-text">{note()}</p>
+                </Show>
+                <p class="vault-access-text">Run this in a terminal, then log out and back in:</p>
+                <AccessCommand token={props.token} command={st().command} />
+              </>
+            }
+          >
+            <p class="card-note">Your system asks for an administrator's password in its own window and adds you to the group. The browser never sees the password. Log out and back in afterwards.</p>
+            <Show
+              when={shown()}
+              fallback={
+                <button type="button" class="vault-switch" onClick={() => setShown(true)}>
+                  Show the command to run it yourself
+                </button>
+              }
+            >
+              <AccessCommand token={props.token} command={st().command} />
+            </Show>
+          </Show>
+        </Match>
+        <Match when={st().state === "granting"}>
+          <div class="vault-wait">
+            <span class="vault-pulse" aria-hidden="true">
+              <ChipIcon size={24} />
+            </span>
+            <p>Waiting for your system's password dialog</p>
+          </div>
+        </Match>
+        <Match when={st().state === "granted"}>
+          <div class="vault-wait vault-granted">
+            <span class="vault-done" aria-hidden="true">
+              <CheckIcon />
+            </span>
+            <p>You are in the tss group now</p>
+          </div>
+          <p class="vault-access-text centered">The change reaches programs at your next login. Log out and back in, then choose this computer's TPM again.</p>
+        </Match>
+        <Match when={st().state === "relogin"}>
+          <p class="vault-access-lead">Log out and back in to use the TPM</p>
+          <p class="vault-access-text">
+            You are in the <code>tss</code> group, but this session started before you joined it. A new login gives programs, the browser included, the group.
+          </p>
+        </Match>
+        <Match when={st().state === "blocked"}>
+          <p class="vault-access-lead">The TPM cannot be opened</p>
+          <Show when={note()}>
+            <p class="vault-access-text">{note()}</p>
+          </Show>
+        </Match>
+      </Switch>
+    </div>
+  );
+}
 
 /** A secret field: read once on submit, then cleared. */
 function SecretInput(props: { label: string; code?: boolean; autofocus?: boolean; ref: (el: HTMLInputElement) => void; onEnter: () => void }) {
@@ -141,6 +254,10 @@ function VaultBody(props: { token: number; body: Extract<UiCard, { card: "vault"
     const s = step();
     return s.step === "code" ? s : null;
   };
+  const accessStep = () => {
+    const s = step();
+    return s.step === "access" ? s : null;
+  };
   const creating = () => b().title.startsWith("Choose");
   return (
     <>
@@ -152,6 +269,9 @@ function VaultBody(props: { token: number; body: Extract<UiCard, { card: "vault"
             </Match>
             <Match when={step().step === "code"}>
               <CodeSheetIcon size={18} />
+            </Match>
+            <Match when={accessStep()}>
+              <ChipIcon size={18} />
             </Match>
           </Switch>
         </span>
@@ -264,6 +384,7 @@ function VaultBody(props: { token: number; body: Extract<UiCard, { card: "vault"
             <p>Working…</p>
           </div>
         </Match>
+        <Match when={accessStep()}>{(st) => <AccessBody token={props.token} step={st()} />}</Match>
         <Match when={codeStep()}>
           {(st) => (
             <div class="vault-code">
@@ -292,6 +413,32 @@ function VaultBody(props: { token: number; body: Extract<UiCard, { card: "vault"
               <button class="button primary" onClick={() => act(props.token, { do: "continue" })}>
                 I saved it
               </button>
+            </Match>
+            <Match when={accessStep()}>
+              {(st) => (
+                <>
+                  <Show when={b().methods.length > 1 && st().state !== "granting"}>
+                    <button class="button" onClick={() => act(props.token, { do: "back" })}>
+                      Back
+                    </button>
+                  </Show>
+                  <Show
+                    when={st().state === "missing" && st().can_grant}
+                    fallback={
+                      <button class="button" classList={{ primary: st().state === "granted" }} onClick={() => act(props.token, { do: "cancel" })}>
+                        {st().state === "granting" ? "Cancel" : st().state === "granted" ? "Done" : "Close"}
+                      </button>
+                    }
+                  >
+                    <button class="button" onClick={() => act(props.token, { do: "cancel" })}>
+                      Cancel
+                    </button>
+                    <button class="button primary" onClick={() => act(props.token, { do: "grant_access" })}>
+                      Grant access
+                    </button>
+                  </Show>
+                </>
+              )}
             </Match>
             <Match when={step().step === "failed"}>
               <Show when={b().methods.length > 1}>
