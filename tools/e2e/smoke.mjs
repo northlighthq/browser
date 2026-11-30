@@ -2656,8 +2656,10 @@ try {
   await check("a protected container is not opened, and the UI says why", async () => {
     const before = (await uiState()).tabs.length;
     await command({ cmd: "new_container_tab", container: 7 });
+    // Its keyring is not in the profile (the fixture names a made-up id), so nothing can
+    // open it.
     const notice = await waitFor("notice", async () => (await uiState()).notice);
-    if (!notice.includes("Bank") || !notice.includes("passphrase")) throw new Error(`notice: ${notice}`);
+    if (!notice.includes("Bank") || !notice.includes("keyring")) throw new Error(`notice: ${notice}`);
     await waitFor("notice shown", () => ui.eval(`!!document.querySelector('.notice')`));
     if ((await uiState()).tabs.length !== before) throw new Error("a tab was opened");
     if (existsSync(join(profile, "containers", "7"))) throw new Error("the locked container got a directory");
@@ -3198,6 +3200,47 @@ try {
       });
       if (zombies.length) throw new Error(`unreaped helpers: ${zombies}`);
     }
+  });
+
+  await check("a protected container opens once its keyring is unlocked", async () => {
+    const before = (await uiState()).containers.map((c) => c.id);
+    await command({ cmd: "passwords", action: { do: "new_protected_container" } });
+    await waitFor("method choice", async () => (await drawnPassword())?.text.includes("New protected container"));
+    await clickInPasswordCard(".vault-method", "Password");
+    await typeInPasswordCard(0, "container-only-passphrase");
+    await typeInPasswordCard(1, "container-only-passphrase");
+    await clickInPasswordCard("button", "Continue");
+    await passwordCardGone();
+    const added = await waitFor("protected container", async () => (await uiState()).containers.find((c) => !before.includes(c.id) && c.keyring));
+    const keyrings = (await uiState()).passwords.keyrings;
+    if (!keyrings.some((k) => k.id === added.keyring && !k.passwords)) throw new Error("its keyring is not listed");
+    await command({ cmd: "passwords", action: { do: "lock" } });
+    await waitFor("locked", async () => (await uiState()).passwords.keyrings.every((k) => !k.unlocked));
+    const tabs = (await uiState()).tabs.length;
+    await command({ cmd: "new_container_tab", container: added.id });
+    await waitFor("unlock prompt", async () => (await drawnPassword())?.text.includes(added.name));
+    if ((await uiState()).tabs.length !== tabs) throw new Error("a tab opened before the keyring was unlocked");
+    if (existsSync(join(profile, "containers", String(added.id)))) throw new Error("the locked container got a directory");
+    // The Passwords keyring's password does not open it.
+    await typeInPasswordCard(0, vaultPassword);
+    await clickInPasswordCard("button", "Unlock");
+    await waitFor("refused", async () => (await drawnPassword())?.text.includes("not right"));
+    await typeInPasswordCard(0, "container-only-passphrase");
+    await clickInPasswordCard("button", "Unlock");
+    await passwordCardGone();
+    await waitFor("container tab", async () => {
+      const s = await uiState();
+      return s.tabs.some((t) => t.session.kind === "container" && t.session.id === added.id);
+    });
+    const tab = (await uiState()).tabs.find((t) => t.session.kind === "container" && t.session.id === added.id);
+    await command({ cmd: "close_tab", id: tab.id });
+    await command({ cmd: "delete_container", id: added.id });
+    // The checks after this one use the Passwords keyring.
+    await command({ cmd: "passwords", action: { do: "unlock", keyring: (await passwordsKeyring()).id } });
+    await waitFor("password prompt", async () => (await drawnPassword())?.text.includes("Use a recovery code instead"));
+    await typeInPasswordCard(0, vaultPassword);
+    await clickInPasswordCard("button", "Unlock");
+    await passwordCardGone();
   });
 
   await check("saved logins are listed in the settings and never exported", async () => {
