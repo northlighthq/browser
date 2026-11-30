@@ -4685,6 +4685,100 @@ body.light .vault-badge {
   margin-top: 14px;
 }
 
+/* TPM access: why the TPM cannot be used and how to fix it. */
+.vault-access {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+  animation: vault-step-in 220ms var(--spring);
+}
+
+.vault-access-lead {
+  margin: 0;
+  font-weight: 550;
+}
+
+.vault-access-text {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.vault-access-text.centered {
+  text-align: center;
+}
+
+.vault-access-text code {
+  padding: 1px 4px;
+  border-radius: 5px;
+  background: var(--fill);
+  color: var(--text);
+  font: 11.5px ui-monospace, monospace;
+}
+
+.vault-access .card-note {
+  margin: 2px 0 0;
+}
+
+.vault-access .vault-switch {
+  margin-top: 0;
+}
+
+.vault-access .vault-wait {
+  margin: 6px 0 4px;
+}
+
+.vault-command {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 5px 5px 10px;
+  border-radius: 9px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  animation: vault-step-in 220ms var(--spring);
+}
+
+.vault-command code {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font: 12px/1.45 ui-monospace, monospace;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.vault-command .icon.done {
+  color: var(--good);
+}
+
+/* A finished grant: a check that settles in place of the pulse. */
+.vault-done {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--good) 16%, transparent);
+  color: var(--good);
+  animation: vault-done-in 360ms var(--spring);
+}
+
+.vault-done svg {
+  width: 22px;
+  height: 22px;
+}
+
+@keyframes vault-done-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
 .vault-code-text {
   margin: 0;
   padding: 12px 8px;

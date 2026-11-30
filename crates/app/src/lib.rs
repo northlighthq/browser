@@ -43,6 +43,7 @@ mod spaces;
 mod suggest;
 mod surface;
 mod tabs;
+mod tpm_access;
 mod tuning;
 mod workers;
 mod zoom;
@@ -111,6 +112,15 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
             "warning: --allow-ptrace: other programs of this user can read the browser's \
              memory, including unlocked keyrings; use it only for debugging"
         );
+    }
+
+    // Refused on the real profile by `guard::check_switches`.
+    if is_browser_process
+        && switches
+            .iter()
+            .any(|s| s.name == "simulate-missing-tpm-access")
+    {
+        tpm_access::simulate();
     }
 
     // `args` stays alive as the fallback's storage.

@@ -508,6 +508,10 @@ pub enum CardAction {
     /// Back to the choice of methods after a failure.
     Back,
     Cancel,
+    /// Asks the system, through polkit, for access to the TPM device (`tpm_access`).
+    GrantAccess,
+    /// Copies the command that gives access to the TPM device, to run by hand.
+    CopyCommand,
     /// The save card's answers.
     Save,
     Never,
@@ -751,6 +755,12 @@ pub fn announced(command: &Command) -> Announced {
         | Command::DeleteCookie { .. }
         | Command::ClearSiteStorage { .. } => Silent(
             "which sites the user clears data of is browsing data, which is not in the event catalog; tabs and settings are unchanged",
+        ),
+        Command::PasswordCard {
+            action: CardAction::GrantAccess,
+            ..
+        } => Silent(
+            "asking the system for access to the TPM is never passed on: plugins must not learn when the user authenticated as an administrator or which groups they belong to",
         ),
         Command::PasswordCard { .. }
         | Command::LayoutPasswordCard { .. }
@@ -1358,6 +1368,17 @@ mod tests {
             r#"{"cmd":"password_card","token":3,"action":{"do":"secret","text":7}}"#,
         ] {
             assert!(parse(hostile).is_err(), "{hostile}");
+        }
+    }
+
+    #[test]
+    fn asking_for_tpm_access_never_produces_events() {
+        for action in [CardAction::GrantAccess, CardAction::CopyCommand] {
+            let command = Command::PasswordCard { token: 1, action };
+            assert!(
+                matches!(announced(&command), Announced::Silent(_)),
+                "{command:?}"
+            );
         }
     }
 

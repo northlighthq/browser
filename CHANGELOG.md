@@ -26,6 +26,12 @@ All notable changes to this project are documented in this file. The format is b
 - Protected containers: "New protected container" creates a container with a keyring of
   its own; its tabs open once the keyring is unlocked, and its passwords are saved in
   it.
+- When this computer's TPM is chosen as an unlock method but the user may not open it
+  (not in group `tss`), a card explains why and offers "Grant access": the system's own
+  authentication dialog asks for an administrator's password (through polkit; the browser
+  never sees it) and adds the user to the group, which takes effect after logging out
+  and back in. Without polkit or a running authentication agent, the card shows the
+  command to run in a terminal, with a copy button. Linux only.
 - `--allow-ptrace` (throwaway profiles only) keeps the browser process open to
   debuggers and profilers.
 

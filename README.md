@@ -70,8 +70,8 @@ history UI or settings; Linux only.
 - Node.js 22.12 or newer, to build the UI and run the end-to-end tests.
 - tpm2-tss, to build (the TPM helper process links it for the TPM unlock method of saved
   passwords). The helper, `sealer`, must sit next to the `browser` executable; using the
-  TPM needs access to `/dev/tpmrm0` (on Arch: `sudo usermod -aG tss $USER`, then log in
-  again). libfido2 is optional at run time; FIDO2 security keys are used through it when
+  TPM needs access to `/dev/tpmrm0` (on Arch: group `tss`, which the browser offers to
+  add the user to through polkit, or `sudo gpasswd -a $USER tss`; then log in again). libfido2 is optional at run time; FIDO2 security keys are used through it when
   it is installed.
 
 ## Build and run
