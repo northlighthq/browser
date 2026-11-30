@@ -6,7 +6,7 @@ import { Show } from "solid-js";
 import { addressKind } from "../address";
 import { send } from "../bridge";
 import { InsecureIcon, ShieldFillIcon, SiteIcon } from "../icons";
-import { openCard, openSiteCard, pressSiteIcon } from "../sitecard";
+import { openCard, openSiteCard, pressSiteIcon } from "../sitecard/state";
 import { ui } from "../store";
 
 /**
