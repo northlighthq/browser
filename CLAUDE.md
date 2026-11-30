@@ -33,7 +33,21 @@ rust-toolchain.toml   pinned toolchain (1.99.1) with rustfmt and clippy
 crates/app/           binary `browser` (package `app`)
   src/main.rs         entry point, browser-process preflight, CEF init and message loop
   src/app.rs          CEF App shared by all processes; hands off to `shell`
-  src/shell.rs        window, UI view, tab views, CEF handlers, UI <-> Rust bridge
+  src/shell.rs        the browser window: the module tree below and `open`; the
+                      submodules share one namespace (each starts with `use super::*`)
+  src/shell/          state.rs (thread-local `Shell`, `with_shell`), dispatch.rs (the
+                      `Command` routing table; dispatch/ handlers per domain), event_bus.rs;
+                      window.rs, layout.rs, split_view.rs, top_bar.rs, corner_masks.rs;
+                      ui_page.rs (bridge to the UI page; ui_page/browser.rs its browser),
+                      ui_state.rs (`UiState` pushed to the page), renderer.rs;
+                      tab_views.rs (create, activate, close tabs), handlers.rs (tab client;
+                      handlers/ one file per CEF handler family), workspaces.rs,
+                      tab_governor.rs (freeze, compress, discard); overlay.rs (the surface;
+                      overlay/ snapshots, veil, dropdown), menu.rs (+ menu/),
+                      site_cards.rs (+ site_cards/), prompt_queue.rs, passwords.rs
+                      (+ passwords/: cards, autofill, vault card, settings section);
+                      inspector.rs (DevTools; inspector/ dock, bridge, theme),
+                      suggestions.rs, shortcuts.rs, preferences.rs
   src/commands.rs     browser commands from the UI, and the events each one emits (pure, tested)
   src/actions.rs      bindable actions by stable name, for hotkeys, gestures and menus (pure, tested)
   src/keymap.rs       hotkeys in layers (defaults, plugin suggestions, user) and gestures (pure, tested)
@@ -70,11 +84,10 @@ crates/app/           binary `browser` (package `app`)
                       format), store.rs (files), capture.rs (renderer reports judged in
                       the browser), generate.rs (strong passwords), all tested;
                       inject.rs (the login script in tab renderers)
-  src/shell/passwords.rs  password cards, dropdown and settings glue of the shell
   src/shield.rs       ad and tracker blocking (Brave's `adblock`); src/shield/lists.rs filter
                       list catalog and updates, cosmetic.rs and inject.rs element hiding
   src/sitecard.rs     what the shield and lock cards show: site address, connection,
-                      certificate, storage use (pure, tested); gathered in shell.rs
+                      certificate, storage use (pure, tested); gathered in shell/site_cards/
   src/certificate.rs  certificate facts: DER subject alternative names, dates, status
                       words, SHA-256 fingerprint (pure, tested, hostile input)
   src/cookies.rs      cookie names and attributes for the lock card, never values (pure,
@@ -165,7 +178,7 @@ descendant of the launched process. Do not compile or run heavy jobs while it me
 The end-to-end test launches `target/debug/browser` on a throwaway profile with a DevTools
 port, serves fixture pages locally, drives the UI page and the tabs, and checks tab
 handling, navigation, popups, the error page, bridge isolation and clean exit. Run it after
-any change to `shell.rs`, `ui/` or startup code.
+any change to `shell.rs` or `shell/`, `ui/` or startup code.
 
 On Linux it starts its own X server with `Xvfb :<n> -screen 0 1400x900x24 -nolisten tcp`
 and runs the browser there with `--ozone-platform=x11` (allowed on any profile), so the
@@ -603,9 +616,9 @@ let a human decide (for example a separate `style:` commit).
 - **UI page:** `cargo build` fails until `npm --prefix crates/app/ui run build` has run
   on the current sources: `build.rs` compares a fingerprint of `ui/` with the one Vite
   wrote into `ui/dist/inputs.hash`. The commands and the state the UI exchanges with the
-  browser are Rust types (`commands::Command`, `shell::UiState`); `cargo test` regenerates
-  their TypeScript in `ui/src/bindings/`, which is committed, so changing them makes the UI
-  fail to type-check until it is adapted. The page's scripts and styles are inlined and
+  browser are Rust types (`commands::Command`, `shell::ui_state::UiState`); `cargo test`
+  regenerates their TypeScript in `ui/src/bindings/`, which is committed, so changing them
+  makes the UI fail to type-check until it is adapted. The page's scripts and styles are inlined and
   allowed by hash in its Content-Security-Policy; never add `'unsafe-inline'`, inline
   `style` attributes or remote resources. npm packages never run install scripts
   (`ui/.npmrc`), versions are exact and locked, and runtime dependencies stay minimal.
