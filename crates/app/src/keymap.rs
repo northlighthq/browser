@@ -1,4 +1,4 @@
-//! Keymap: which chord runs which action.
+//! Keymap and gesture bindings: which chord or sidebar gesture runs which action.
 //!
 //! Hotkeys are matched in the browser process before any page sees the key, so a
 //! binding takes its chord away from every page and from the UI's own text fields.
@@ -13,6 +13,7 @@
 //! the hotkeys bound to their own commands (`contribution.hotkey_pressed`).
 
 use crate::actions::Action;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -471,6 +472,12 @@ impl Keymap {
     /// Adds `chord` to `action`. A chord another action has is a conflict, unless
     /// `replace`, which takes it from that action.
     pub fn bind(&mut self, action: Action, chord: Chord, replace: bool) -> Result<(), BindError> {
+        if !action.bindable_to_keys() {
+            return Err(BindError::Refused(
+                "this action needs the clipboard, which only a sidebar gesture can read"
+                    .to_string(),
+            ));
+        }
         user_may_bind(chord).map_err(BindError::Refused)?;
         let mut chords = self.chords(action);
         if chords.contains(&chord) {
@@ -601,6 +608,9 @@ impl Keymap {
             for text in texts {
                 let refused = match text.parse::<Chord>() {
                     Err(e) => Some(e),
+                    Ok(_) if !action.bindable_to_keys() => {
+                        Some(format!("{name} cannot be bound to a key"))
+                    }
                     Ok(chord) => user_may_bind(chord).err().or_else(|| {
                         chords.push(chord);
                         None
@@ -669,6 +679,102 @@ fn action_name(action: Action) -> String {
 
 fn action_from_name(name: &str) -> Option<Action> {
     serde_json::from_value(serde_json::Value::String(name.to_string())).ok()
+}
+
+/// Pointer gestures on the sidebar, recognised by the UI page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum Gesture {
+    /// Middle-click on empty space in the tab list.
+    SidebarEmptyMiddleClick,
+    /// Double-click on empty space in the tab list.
+    SidebarEmptyDoubleClick,
+}
+
+impl Gesture {
+    pub const ALL: [Gesture; 2] = [
+        Gesture::SidebarEmptyMiddleClick,
+        Gesture::SidebarEmptyDoubleClick,
+    ];
+
+    /// What the gesture does until the user changes it.
+    pub fn default_action(self) -> Option<Action> {
+        match self {
+            Gesture::SidebarEmptyMiddleClick => Some(Action::OpenTabFromClipboard),
+            Gesture::SidebarEmptyDoubleClick => Some(Action::NewTab),
+        }
+    }
+}
+
+/// The action bound to each gesture: the user's choice or the default. A gesture can
+/// run any action, including ones that read the clipboard, because it is handled by the
+/// UI page while it handles the user's input.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Gestures {
+    /// `None`: the user turned the gesture off.
+    overrides: BTreeMap<Gesture, Option<Action>>,
+}
+
+impl Gestures {
+    pub fn action(&self, gesture: Gesture) -> Option<Action> {
+        self.overrides
+            .get(&gesture)
+            .copied()
+            .unwrap_or_else(|| gesture.default_action())
+    }
+
+    pub fn is_customized(&self, gesture: Gesture) -> bool {
+        self.overrides.contains_key(&gesture)
+    }
+
+    /// Binds a gesture; binding it to its default forgets the override.
+    pub fn set(&mut self, gesture: Gesture, action: Option<Action>) {
+        if action == gesture.default_action() {
+            self.overrides.remove(&gesture);
+        } else {
+            self.overrides.insert(gesture, action);
+        }
+    }
+
+    pub fn saved(&self) -> BTreeMap<String, Option<String>> {
+        self.overrides
+            .iter()
+            .map(|(gesture, action)| (gesture_name(*gesture), action.map(action_name)))
+            .collect()
+    }
+
+    /// Rebuilds the gesture bindings from `settings.json`, dropping unknown gestures
+    /// and actions with a warning each.
+    pub fn restore(saved: &BTreeMap<String, Option<String>>) -> (Gestures, Vec<String>) {
+        let mut gestures = Gestures::default();
+        let mut warnings = Vec::new();
+        for (name, action) in saved {
+            let gesture: Option<Gesture> =
+                serde_json::from_value(serde_json::Value::String(name.clone())).ok();
+            let Some(gesture) = gesture else {
+                warnings.push(format!("ignoring the unknown gesture {}", shown(name)));
+                continue;
+            };
+            match action.as_deref().map(action_from_name) {
+                Some(None) => warnings.push(format!(
+                    "ignoring the gesture {name}: unknown action {}",
+                    shown(action.as_deref().unwrap_or(""))
+                )),
+                Some(Some(action)) => gestures.set(gesture, Some(action)),
+                None => gestures.set(gesture, None),
+            }
+        }
+        (gestures, warnings)
+    }
+}
+
+fn gesture_name(gesture: Gesture) -> String {
+    match serde_json::to_value(gesture) {
+        Ok(serde_json::Value::String(name)) => name,
+        // Unit variants always serialize to their name.
+        _ => format!("{gesture:?}"),
+    }
 }
 
 #[cfg(test)]
@@ -966,7 +1072,7 @@ mod tests {
     }
 
     #[test]
-    fn users_cannot_bind_typing_keys() {
+    fn users_cannot_bind_typing_keys_or_the_clipboard_action() {
         let mut keymap = Keymap::default();
         for text in ["A", "Shift+A", "Space", "Escape", "Enter", "Shift+Tab"] {
             assert!(
@@ -979,6 +1085,10 @@ mod tests {
         }
         assert!(keymap.bind(Action::Home, chord("F7"), false).is_ok());
         assert!(keymap.bind(Action::Stop, chord("Alt+S"), false).is_ok());
+        assert!(matches!(
+            keymap.bind(Action::OpenTabFromClipboard, chord("Ctrl+Alt+V"), false),
+            Err(BindError::Refused(_))
+        ));
     }
 
     #[test]
@@ -1020,6 +1130,7 @@ mod tests {
             ("format_disk", vec!["Ctrl+Q"]),
             ("NEW_TAB", vec!["Ctrl+Q"]),
             ("home", vec!["Ctrl+Ctrl+H", "A", "Ctrl+T", "", "Alt+H"]),
+            ("open_tab_from_clipboard", vec!["Ctrl+Alt+V"]),
             ("stop", vec!["Alt+H"]),
         ]
         .into_iter()
@@ -1027,14 +1138,15 @@ mod tests {
         .collect();
         let (keymap, warnings) = Keymap::restore(&saved);
         // Unknown action (twice), repeated modifier, typing key, Ctrl+T (New tab's
-        // default), empty, and Alt+H (Home has it already).
-        assert_eq!(warnings.len(), 7, "{warnings:#?}");
+        // default), empty, the clipboard action, and Alt+H (Home has it already).
+        assert_eq!(warnings.len(), 8, "{warnings:#?}");
         assert_eq!(keymap.chords(Action::Home), vec![chord("Alt+H")]);
         assert!(keymap.chords(Action::Stop).is_empty());
         assert_eq!(
             keymap.lookup(chord("Ctrl+T")),
             Some(Target::Action(Action::NewTab))
         );
+        assert!(keymap.chords(Action::OpenTabFromClipboard).is_empty());
     }
 
     #[test]
@@ -1065,5 +1177,56 @@ mod tests {
         let (_, warnings) = Keymap::restore(&saved);
         assert_eq!(warnings.len(), 2);
         assert!(warnings.iter().all(|w| w.len() < 300), "{warnings:?}");
+    }
+
+    #[test]
+    fn gestures_default_to_the_clipboard_and_a_new_tab() {
+        let gestures = Gestures::default();
+        assert_eq!(
+            gestures.action(Gesture::SidebarEmptyMiddleClick),
+            Some(Action::OpenTabFromClipboard)
+        );
+        assert_eq!(
+            gestures.action(Gesture::SidebarEmptyDoubleClick),
+            Some(Action::NewTab)
+        );
+    }
+
+    #[test]
+    fn gesture_bindings_are_saved_validated_and_restored() {
+        let mut gestures = Gestures::default();
+        gestures.set(Gesture::SidebarEmptyMiddleClick, None);
+        gestures.set(Gesture::SidebarEmptyDoubleClick, Some(Action::NewTab));
+        assert!(!gestures.is_customized(Gesture::SidebarEmptyDoubleClick));
+        let saved = gestures.saved();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved["sidebar_empty_middle_click"], None);
+        let (restored, warnings) = Gestures::restore(&saved);
+        assert!(warnings.is_empty());
+        assert_eq!(restored, gestures);
+
+        let hostile: BTreeMap<String, Option<String>> = [
+            ("triple_click".to_string(), Some("new_tab".to_string())),
+            (
+                "sidebar_empty_double_click".to_string(),
+                Some("navigate".to_string()),
+            ),
+            (
+                "sidebar_empty_middle_click".to_string(),
+                Some("reopen_closed_tab".to_string()),
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let (restored, warnings) = Gestures::restore(&hostile);
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert_eq!(
+            restored.action(Gesture::SidebarEmptyMiddleClick),
+            Some(Action::ReopenClosedTab)
+        );
+        assert_eq!(
+            restored.action(Gesture::SidebarEmptyDoubleClick),
+            Some(Action::NewTab)
+        );
     }
 }

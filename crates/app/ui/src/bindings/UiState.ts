@@ -3,6 +3,7 @@ import type { Action } from "./Action";
 import type { DownloadEntry } from "./DownloadEntry";
 import type { Group } from "./Group";
 import type { UiFind } from "./UiFind";
+import type { UiGesture } from "./UiGesture";
 import type { UiPrompt } from "./UiPrompt";
 import type { UiSettings } from "./UiSettings";
 import type { UiShortcut } from "./UiShortcut";
@@ -30,7 +31,7 @@ prompt: UiPrompt | null, light: boolean, suggestions: Array<UiSuggestion>, works
 /**
  * Every action a hotkey can run, with its chords.
  */
-shortcuts: Array<UiShortcut>, 
+shortcuts: Array<UiShortcut>, gestures: Array<UiGesture>, 
 /**
  * The action waiting for a new shortcut (`Command::RecordShortcut`).
  */

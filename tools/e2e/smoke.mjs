@@ -747,7 +747,7 @@ try {
     });
   });
 
-  // ------------------------------------------------------------ events and shortcuts
+  // ------------------------------------------------------------ events, keymap, gestures
   const loggedEvents = () => stderr.split("\n").filter((l) => l.startsWith("event: ")).map((l) => JSON.parse(l.slice(7)));
 
   await check("events are logged, without addresses or titles", async () => {
@@ -824,6 +824,115 @@ try {
     const events = loggedEvents().filter((e) => e.kind === "settings.changed" && e.setting === "shortcuts");
     if (!events.length) throw new Error("no settings.changed event for shortcuts");
   });
+
+  // The list's empty space below the last row, in UI page coordinates.
+  const emptySpace = () => ui.eval(`(() => {
+    const list = document.querySelector(".list").getBoundingClientRect();
+    const rows = [...document.querySelectorAll(".list .row")].map((r) => r.getBoundingClientRect().bottom);
+    const bottom = Math.max(list.top, ...rows);
+    return { x: list.left + list.width / 2, y: (bottom + list.bottom) / 2, room: list.bottom - bottom };
+  })()`);
+  const click = async (target, p, button, clickCount = 1) => {
+    await target.send("Input.dispatchMouseEvent", { type: "mousePressed", x: p.x, y: p.y, button, clickCount, buttons: button === "middle" ? 4 : 1 });
+    await target.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: p.x, y: p.y, button, clickCount, buttons: 0 });
+  };
+  // Puts text on the system clipboard from the UI page, inside a real (DevTools) input
+  // event, as Chromium requires; the press lands on empty space, which a single left
+  // click leaves alone. Other test runs may share the clipboard, so values are unique.
+  const copy = async (text) => {
+    await ui.eval(`document.addEventListener("mousedown", () => {
+      const put = (e) => { e.clipboardData.setData("text/plain", ${JSON.stringify(text)}); e.preventDefault(); };
+      document.addEventListener("copy", put, { once: true });
+      window.__copied = document.execCommand("copy");
+    }, { capture: true, once: true }), 1`);
+    await click(ui, await emptySpace(), "left");
+    if (!(await ui.eval("window.__copied"))) throw new Error("copy refused");
+  };
+  const marker = `clip-${devtoolsPort}`;
+  let savedClipboard = null;
+
+  // The gestures need empty space below the tabs: a workspace of its own has one tab.
+  let gestureSpace = null;
+  await check("middle-click on empty sidebar space opens the copied web address, or a blank tab", async () => {
+    const known = new Set((await uiState()).workspaces.map((w) => w.id));
+    await command({ cmd: "new_workspace" });
+    gestureSpace = (await waitFor("a workspace for the gestures", async () => (await uiState()).workspaces.find((w) => !known.has(w.id)))).id;
+    await waitFor("shown", async () => (await uiState()).activeWorkspace === gestureSpace);
+    const room = (await emptySpace()).room;
+    if (room < 40) throw new Error(`no empty space below the tabs (${room}px)`);
+    // Keep the user's clipboard text, to put it back afterwards.
+    await ui.eval(`document.addEventListener("mousedown", () => {
+      const take = (e) => { window.__saved = e.clipboardData.getData("text/plain"); e.preventDefault(); };
+      document.addEventListener("paste", take, { capture: true, once: true });
+      document.execCommand("paste");
+    }, { capture: true, once: true }), 1`);
+    await click(ui, await emptySpace(), "left");
+    savedClipboard = await ui.eval("window.__saved ?? null");
+    const opened = async (want) => {
+      const before = await uiState();
+      await click(ui, await emptySpace(), "middle");
+      return waitFor(`a new tab with ${want}`, async () => {
+        const s = await uiState();
+        return s.tabs.length === before.tabs.length + 1 && s.active !== before.active && s.url === want && s;
+      });
+    };
+    const url = `${origin}/two.html?${marker}`;
+    await copy(`  ${url}\n`);
+    await opened(url);
+    await waitFor("loaded", async () => (await activeTitle()) === "Fixture Two");
+    await command({ cmd: "close_tab", id: null });
+    for (const hostile of ["javascript:alert(1)", "file:///etc/passwd", `data:text/html,${marker}`, `https://user@127.0.0.1/${marker}`, `not a url ${marker}`]) {
+      await copy(hostile);
+      await opened("about:blank");
+      await command({ cmd: "close_tab", id: null });
+    }
+    if (!loggedEvents().some((e) => e.kind === "gesture.sidebar_empty_middle_click")) throw new Error("no gesture event");
+    if (stderr.includes(marker)) throw new Error("clipboard text reached stderr");
+  });
+
+  await check("the UI page gets the clipboard only while handling the user's input", async () => {
+    await copy(`https://after.test/${marker}`);
+    // Transient user activation lasts about 5 s after the last input.
+    await sleep(6000);
+    const late = await ui.eval(`new Promise((r) => { let got = null;
+      document.addEventListener("paste", (e) => { got = e.clipboardData.getData("text/plain"); e.preventDefault(); }, { capture: true, once: true });
+      document.execCommand("paste"); r(got ?? ""); })`);
+    if (late !== "") throw new Error("the UI page read the clipboard without user input");
+  });
+
+  await check("web pages cannot read the clipboard, even in a click", async () => {
+    await copy(`https://page.test/${marker}`);
+    const page = new Session((await targets()).find((t) => t.url.startsWith(origin)).webSocketDebuggerUrl);
+    await page.eval(`window.__read = "none"; document.addEventListener("mousedown", () => { let got = null;
+      document.addEventListener("paste", (e) => { got = e.clipboardData.getData("text/plain"); }, { once: true });
+      const ok = document.execCommand("paste"); window.__read = ok + " " + got; }, { capture: true, once: true }), 1`);
+    await click(page, { x: 50, y: 50 }, "left");
+    const read = await waitFor("page handler ran", () => page.eval("window.__read !== 'none' && window.__read"));
+    page.close();
+    if (read !== "false null") throw new Error(`a page read the clipboard: ${read}`);
+  });
+
+  await check("double-click on empty sidebar space opens a new tab; gestures can be turned off", async () => {
+    const before = (await uiState()).tabs.length;
+    const p = await emptySpace();
+    await click(ui, p, "left", 1);
+    await click(ui, p, "left", 2);
+    await waitFor("new tab", async () => (await uiState()).tabs.length === before + 1);
+    await command({ cmd: "close_tab", id: null });
+    await waitFor("closed", async () => (await uiState()).tabs.length === before);
+    await command({ cmd: "set_gesture", gesture: "sidebar_empty_middle_click", action: null });
+    await waitFor("off", async () => (await uiState()).gestures.find((g) => g.gesture === "sidebar_empty_middle_click").action === null);
+    await click(ui, await emptySpace(), "middle");
+    await sleep(500);
+    if ((await uiState()).tabs.length !== before) throw new Error("a gesture that is off opened a tab");
+    await command({ cmd: "set_gesture", gesture: "sidebar_empty_middle_click", action: "open_tab_from_clipboard" });
+    await waitFor("default again", async () => !(await uiState()).gestures.find((g) => g.gesture === "sidebar_empty_middle_click").customized);
+    if (!loggedEvents().some((e) => e.kind === "gesture.sidebar_empty_double_click")) throw new Error("no double-click event");
+  });
+
+  // Put the user's clipboard text back (other formats it held are not restored).
+  if (savedClipboard !== null) await copy(savedClipboard).catch(() => {});
+  if (gestureSpace !== null) await command({ cmd: "delete_workspace", id: gestureSpace });
 
   await check("closing every tab exits the browser cleanly", async () => {
     for (const tab of (await uiState()).tabs) await command({ cmd: "close_tab", id: tab.id });

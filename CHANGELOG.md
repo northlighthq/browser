@@ -101,8 +101,13 @@ All notable changes to this project are documented in this file. The format is b
   (new workspace, compact sidebar, settings, close split view, stop, home). Changes
   are kept in `settings.json`; entries the browser cannot use are dropped with a
   warning instead of resetting the other settings.
+- Middle-click on empty space in the sidebar opens the copied web address in a new
+  tab, or a blank tab when the clipboard holds anything other than one `http` or
+  `https` address; double-click there opens a new tab. Both gestures can be changed or
+  turned off in the "Shortcuts" settings. The clipboard is read only for that gesture,
+  never the primary selection.
 - `--log-events` prints the browser's events (tabs, workspaces, groups, split view,
-  window, settings) to stderr, one JSON object per line, for developing
+  window, settings, gestures) to stderr, one JSON object per line, for developing
   against the coming plugin interface. Events carry no addresses, titles or file
   names. Like the debugging switches, it is refused on the real profile.
 
@@ -188,3 +193,6 @@ All notable changes to this project are documented in this file. The format is b
   page cannot be navigated away.
 - `javascript:` and `data:` input in the address bar is treated as a search.
 - Permission requests from websites are denied until permission prompts exist.
+- The browser's own UI page may read the clipboard, for the sidebar's clipboard
+  gesture; Chromium hands it over only while the page handles the user's input. Web
+  pages still cannot read it. Clipboard text is never logged.

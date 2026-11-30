@@ -30,6 +30,7 @@ export const [ui, setUi] = createStore<UiState>({
   activeWorkspace: 0,
   split: null,
   shortcuts: [],
+  gestures: [],
   recording: null,
   shortcutNotice: null,
 });

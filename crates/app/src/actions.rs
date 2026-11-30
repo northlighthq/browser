@@ -51,11 +51,14 @@ pub enum Action {
     CloseSplit,
     ToggleCompact,
     OpenSettings,
+    /// Opens the clipboard's text in a new tab if it is an `http` or `https` URL,
+    /// otherwise a blank tab (see `omnibox::clipboard_url`).
+    OpenTabFromClipboard,
 }
 
 impl Action {
     /// Every action, in the order the settings list them.
-    pub const ALL: [Action; 28] = [
+    pub const ALL: [Action; 29] = [
         Action::NewTab,
         Action::CloseTab,
         Action::ReopenClosedTab,
@@ -84,11 +87,12 @@ impl Action {
         Action::CloseSplit,
         Action::ToggleCompact,
         Action::OpenSettings,
+        Action::OpenTabFromClipboard,
     ];
 
     /// The command that performs this action, when one command does it alone.
-    /// `None` for actions that depend on state (`ToggleCompact`); the browser performs
-    /// those itself.
+    /// `None` for actions that depend on state (`ToggleCompact`) or on data only a
+    /// gesture can supply (`OpenTabFromClipboard`); the browser performs those itself.
     pub fn command(self) -> Option<Command> {
         let workspace = |index| Some(Command::SwitchWorkspaceAt { index });
         match self {
@@ -119,8 +123,15 @@ impl Action {
             Action::SwitchWorkspace9 => workspace(8),
             Action::CloseSplit => Some(Command::CloseSplit),
             Action::OpenSettings => Some(Command::SetSettingsOpen { open: true }),
-            Action::ToggleCompact => None,
+            Action::ToggleCompact | Action::OpenTabFromClipboard => None,
         }
+    }
+
+    /// Whether a hotkey can run this action. The clipboard can only be read by the UI
+    /// page while it handles the user's own input (Chromium refuses the read
+    /// otherwise), and a hotkey is handled in the browser process, before any page.
+    pub fn bindable_to_keys(self) -> bool {
+        self != Action::OpenTabFromClipboard
     }
 }
 
@@ -145,8 +156,8 @@ mod tests {
     #[test]
     fn names_are_stable_snake_case() {
         assert_eq!(
-            serde_json::to_string(&Action::FocusAddressBar).unwrap(),
-            r#""focus_address_bar""#
+            serde_json::to_string(&Action::OpenTabFromClipboard).unwrap(),
+            r#""open_tab_from_clipboard""#
         );
         assert_eq!(
             serde_json::to_string(&Action::SwitchWorkspace3).unwrap(),
@@ -157,9 +168,9 @@ mod tests {
     }
 
     #[test]
-    fn only_state_dependent_actions_lack_a_command() {
+    fn only_state_or_gesture_dependent_actions_lack_a_command() {
         for action in Action::ALL {
-            let expected = action != Action::ToggleCompact;
+            let expected = !matches!(action, Action::ToggleCompact | Action::OpenTabFromClipboard);
             assert_eq!(action.command().is_some(), expected, "{action:?}");
         }
     }
@@ -169,6 +180,16 @@ mod tests {
         let switches = &Action::ALL[16..25];
         for (index, action) in switches.iter().enumerate() {
             assert_eq!(action.command(), Some(Command::SwitchWorkspaceAt { index }));
+        }
+    }
+
+    #[test]
+    fn the_clipboard_action_cannot_be_bound_to_keys() {
+        for action in Action::ALL {
+            assert_eq!(
+                action.bindable_to_keys(),
+                action != Action::OpenTabFromClipboard
+            );
         }
     }
 }

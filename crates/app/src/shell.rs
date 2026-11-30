@@ -20,7 +20,7 @@ use crate::events::{Capability, Event, EventKind, Location, Setting};
 use crate::governor::{self, Action, Policy, TabFacts};
 use crate::history::{self, Visit};
 use crate::icon;
-use crate::keymap::{self, BindError, Chord, Keymap, Target};
+use crate::keymap::{self, BindError, Chord, Gesture, Gestures, Keymap, Target};
 #[cfg(target_os = "linux")]
 use crate::memstat::{self, Monitor};
 use crate::omnibox::{self, SearchEngine};
@@ -187,8 +187,9 @@ struct Shell {
     worker_observer: Option<Registration>,
     /// Tabs being discarded whose service workers are stopped once the tab is closed.
     worker_stops: Vec<TabId>,
-    /// Hotkeys (see `keymap`).
+    /// Hotkeys and sidebar gestures (see `keymap`).
     keymap: Keymap,
+    gestures: Gestures,
     /// The action whose new shortcut the next key pressed in the UI becomes.
     recording: Option<actions::Action>,
     /// Why the last shortcut the user recorded was not bound, until the next attempt.
@@ -372,6 +373,7 @@ struct UiState<'a> {
     split: Option<TabId>,
     /// Every action a hotkey can run, with its chords.
     shortcuts: Vec<UiShortcut>,
+    gestures: Vec<UiGesture>,
     /// The action waiting for a new shortcut (`Command::RecordShortcut`).
     recording: Option<actions::Action>,
     shortcut_notice: Option<UiShortcutNotice>,
@@ -385,6 +387,15 @@ struct UiShortcut {
     /// Chords as the browser prints them (`Ctrl+Shift+T`).
     chords: Vec<String>,
     /// The user changed them; the defaults can be restored.
+    customized: bool,
+}
+
+/// A sidebar gesture and the action it runs (`None`: off).
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+struct UiGesture {
+    gesture: Gesture,
+    action: Option<actions::Action>,
     customized: bool,
 }
 
@@ -597,6 +608,7 @@ pub fn open(
         s.settings_file = Some(settings::path(data_dir));
         // Validated by `Settings::sanitized`, which reported what it dropped.
         s.keymap = Keymap::restore(&prefs.shortcuts).0;
+        s.gestures = Gestures::restore(&prefs.gestures).0;
     });
     schedule_governor();
     // Before the window, whose first tab reports itself.
@@ -748,9 +760,16 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
     let ui_view = browser_view_create(
         Some(&mut ui_client),
         Some(&CefString::from(ui_url.as_str())),
-        // Paint the window background until the UI page renders, instead of white.
         Some(&BrowserSettings {
+            // Paint the window background until the UI page renders, instead of white.
             background_color: background(),
+            // Lets the UI page read the clipboard with `execCommand("paste")` for the
+            // sidebar's clipboard gesture. The page is a data: URL, not a secure
+            // context, so the asynchronous Clipboard API does not exist there; and
+            // Chromium hands it the clipboard only while it handles the user's own
+            // input. Tabs keep the defaults, which refuse both.
+            javascript_access_clipboard: State::ENABLED,
+            javascript_dom_paste: State::ENABLED,
             ..Default::default()
         }),
         Some(&mut extra),
@@ -2404,6 +2423,27 @@ fn run(command: Command) {
             Ok(())
         }
         Command::RunAction { action } => run_action(action),
+        Command::Gesture { gesture, clipboard } => {
+            match gesture {
+                Gesture::SidebarEmptyMiddleClick => {
+                    emit(EventKind::GestureSidebarEmptyMiddleClick, || {
+                        Event::GestureSidebarEmptyMiddleClick {}
+                    })
+                }
+                Gesture::SidebarEmptyDoubleClick => {
+                    emit(EventKind::GestureSidebarEmptyDoubleClick, || {
+                        Event::GestureSidebarEmptyDoubleClick {}
+                    })
+                }
+            }
+            match with_shell(|s| s.gestures.action(gesture)) {
+                Some(actions::Action::OpenTabFromClipboard) => {
+                    open_tab_from_clipboard(clipboard.as_deref())
+                }
+                Some(action) => run_action(action),
+                None => Ok(()),
+            }
+        }
         Command::RecordShortcut { action } => {
             with_shell(|s| {
                 s.recording = action;
@@ -2437,13 +2477,18 @@ fn run(command: Command) {
             });
             settings_changed(Setting::Shortcuts)
         }
+        Command::SetGesture { gesture, action } => {
+            with_shell(|s| s.gestures.set(gesture, action));
+            settings_changed(Setting::Gestures)
+        }
     };
     if let Err(e) = result {
         eprintln!("error: {e}");
     }
 }
 
-/// Runs a bindable action.
+/// Runs a bindable action. The clipboard action needs the text a gesture supplies
+/// (`Command::Gesture`) and is refused here.
 fn run_action(action: actions::Action) -> Result<(), String> {
     match (action, action.command()) {
         (_, Some(command)) => {
@@ -2455,7 +2500,20 @@ fn run_action(action: actions::Action) -> Result<(), String> {
             run(Command::SetCompact { compact });
             Ok(())
         }
-        (other, None) => Err(format!("cannot run {other:?}: it has no command")),
+        (other, None) => Err(format!(
+            "cannot run {other:?} without a gesture: it needs the clipboard"
+        )),
+    }
+}
+
+/// Opens the clipboard's text in a new tab if it is a web address (see
+/// `omnibox::clipboard_url`), otherwise a blank tab with the address bar focused. The
+/// text is never logged, not even in errors.
+fn open_tab_from_clipboard(clipboard: Option<&str>) -> Result<(), String> {
+    match clipboard.and_then(omnibox::clipboard_url) {
+        Some(url) => new_tab(&url)
+            .map_err(|_| "cannot open the clipboard's address in a new tab".to_string()),
+        None => new_tab(NEW_TAB_URL).map(|()| focus_address_bar()),
     }
 }
 
@@ -2586,6 +2644,7 @@ fn push_state() {
             split: s.split,
             shortcuts: actions::Action::ALL
                 .into_iter()
+                .filter(|a| a.bindable_to_keys())
                 .map(|action| UiShortcut {
                     action,
                     chords: s
@@ -2595,6 +2654,14 @@ fn push_state() {
                         .map(Chord::to_string)
                         .collect(),
                     customized: s.keymap.is_customized(action),
+                })
+                .collect(),
+            gestures: Gesture::ALL
+                .into_iter()
+                .map(|gesture| UiGesture {
+                    gesture,
+                    action: s.gestures.action(gesture),
+                    customized: s.gestures.is_customized(gesture),
                 })
                 .collect(),
             recording: s.recording,
@@ -3647,6 +3714,7 @@ fn save_settings() {
                 memory_budget_mb: s.memory_budget_mb,
                 workspaces: s.spaces.saved(),
                 shortcuts: s.keymap.saved(),
+                gestures: s.gestures.saved(),
             },
         )
     });

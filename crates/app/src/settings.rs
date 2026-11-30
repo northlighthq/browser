@@ -5,7 +5,7 @@
 //! disk until it can be kept in an encrypted store, since readable browsing data on
 //! disk is what infostealers collect.
 
-use crate::keymap::Keymap;
+use crate::keymap::{Gestures, Keymap};
 use crate::omnibox::SearchEngine;
 use crate::spaces::SavedWorkspace;
 use serde::{Deserialize, Serialize};
@@ -40,6 +40,9 @@ pub struct Settings {
     /// `keymap::Keymap::restore`, so one unknown entry is dropped instead of making the
     /// whole file unreadable.
     pub shortcuts: BTreeMap<String, Vec<String>>,
+    /// The user's sidebar gesture bindings by gesture name (`null`: off), validated by
+    /// `keymap::Gestures::restore`.
+    pub gestures: BTreeMap<String, Option<String>>,
 }
 
 impl Default for Settings {
@@ -54,6 +57,7 @@ impl Default for Settings {
             memory_budget_mb: None,
             workspaces: Vec::new(),
             shortcuts: BTreeMap::new(),
+            gestures: BTreeMap::new(),
         }
     }
 }
@@ -86,6 +90,9 @@ impl Settings {
         let (keymap, keymap_warnings) = Keymap::restore(&self.shortcuts);
         warnings.extend(keymap_warnings);
         self.shortcuts = keymap.saved();
+        let (gestures, gesture_warnings) = Gestures::restore(&self.gestures);
+        warnings.extend(gesture_warnings);
+        self.gestures = gestures.saved();
         (self, warnings)
     }
 }
@@ -163,15 +170,20 @@ mod tests {
     }
 
     #[test]
-    fn unusable_shortcuts_are_dropped_without_losing_the_rest() {
+    fn unusable_shortcuts_and_gestures_are_dropped_without_losing_the_rest() {
         let text = r#"{"light":true,
-            "shortcuts":{"reload":["Ctrl+R","Q"],"launch_missiles":["Ctrl+M"]}}"#;
+            "shortcuts":{"reload":["Ctrl+R","Q"],"launch_missiles":["Ctrl+M"]},
+            "gestures":{"sidebar_empty_middle_click":"navigate","sidebar_empty_double_click":null}}"#;
         let (clean, warnings) = parse(text).unwrap().sanitized();
         assert!(clean.light);
-        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
         assert_eq!(
             clean.shortcuts,
             BTreeMap::from([("reload".to_string(), vec!["Ctrl+R".to_string()])])
+        );
+        assert_eq!(
+            clean.gestures,
+            BTreeMap::from([("sidebar_empty_double_click".to_string(), None)])
         );
         // Chords are text, never a command with arguments.
         assert!(parse(r#"{"shortcuts":{"reload":[{"cmd":"navigate"}]}}"#).is_err());
@@ -210,6 +222,7 @@ mod tests {
             memory_budget_mb: Some(2048),
             follow_system: true,
             shortcuts: [("reload".to_string(), vec!["Ctrl+R".to_string()])].into(),
+            gestures: [("sidebar_empty_middle_click".to_string(), None)].into(),
         };
         save(&file, &saved).unwrap();
         assert_eq!(load(&file), Ok(saved));

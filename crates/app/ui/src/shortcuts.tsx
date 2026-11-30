@@ -1,4 +1,4 @@
-// The "Shortcuts" settings category: keyboard shortcuts.
+// The "Shortcuts" settings category: keyboard shortcuts and sidebar gestures.
 //
 // The browser owns the keymap (`keymap.rs`): this page shows it, and changes go back
 // as commands. Recording a shortcut happens in the browser process too, which takes the
@@ -7,6 +7,7 @@
 
 import { createMemo, For, onCleanup, Show } from "solid-js";
 import type { Action } from "./bindings/Action";
+import type { Gesture } from "./bindings/Gesture";
 import { send } from "./bridge";
 import { CloseIcon, KeyboardIcon, PlusIcon } from "./icons";
 import { registerCategory, type SettingItem, type SettingsSection } from "./settings";
@@ -42,6 +43,7 @@ export const ACTION_LABELS: Record<Action, string> = {
   close_split: "Close split view",
   toggle_compact: "Compact sidebar on or off",
   open_settings: "Open settings",
+  open_tab_from_clipboard: "Open the copied address",
 };
 
 const GROUPS: { title: string; actions: Action[] }[] = [
@@ -64,6 +66,19 @@ const GROUPS: { title: string; actions: Action[] }[] = [
     ],
   },
   { title: "Interface", actions: ["toggle_compact", "open_settings"] },
+];
+
+const GESTURES: { gesture: Gesture; label: string }[] = [
+  { gesture: "sidebar_empty_middle_click", label: "Middle-click on empty sidebar space" },
+  { gesture: "sidebar_empty_double_click", label: "Double-click on empty sidebar space" },
+];
+
+/** What a gesture can do, as a compact choice; "off" stands for no action. */
+const GESTURE_CHOICES: { value: Action | "off"; label: string }[] = [
+  { value: "open_tab_from_clipboard", label: "Copied address" },
+  { value: "new_tab", label: "New tab" },
+  { value: "reopen_closed_tab", label: "Reopen" },
+  { value: "off", label: "Off" },
 ];
 
 /** Keys drawn as symbols; the rest keep the browser's names (`Ctrl`, `F5`, `T`). */
@@ -193,13 +208,33 @@ function ShortcutRow(props: { action: Action }) {
   );
 }
 
+function gestureItem(g: (typeof GESTURES)[number]): SettingItem {
+  const current = () => ui.gestures.find((x) => x.gesture === g.gesture)?.action ?? null;
+  return {
+    kind: "choice",
+    id: `gesture-${g.gesture}`,
+    label: g.label,
+    note: () =>
+      current() === "open_tab_from_clipboard"
+        ? "Opens a copied web address in a new tab, or a blank tab when the clipboard holds none"
+        : current() === null
+          ? "Does nothing"
+          : ACTION_LABELS[current() as Action],
+    layout: "segmented",
+    options: GESTURE_CHOICES,
+    value: () => current() ?? "off",
+    set: (value) => send({ cmd: "set_gesture", gesture: g.gesture, action: value === "off" ? null : (value as Action) }),
+  };
+}
+
 registerCategory({
   id: "shortcuts",
   title: "Shortcuts",
-  description: "Shortcuts work everywhere, in pages too; each needs Ctrl or Alt, or a function key.",
+  description: "Keys and sidebar gestures. Shortcuts work everywhere, in pages too; each needs Ctrl or Alt, or a function key.",
   icon: KeyboardIcon,
   order: 60,
   sections: (): SettingsSection[] => [
+    { title: "Sidebar gestures", items: GESTURES.map(gestureItem) },
     ...GROUPS.map((group) => ({
       title: group.title,
       items: group.actions.map(
@@ -222,6 +257,7 @@ registerCategory({
             <div class="setting">
               <span class="setting-text">
                 <span class="setting-label">Restore default shortcuts</span>
+                <span class="setting-note">Gestures keep their choice</span>
               </span>
               <button
                 class="button"

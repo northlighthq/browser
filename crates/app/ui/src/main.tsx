@@ -7,6 +7,7 @@ import type { UiPrompt } from "./bindings/UiPrompt";
 import type { UiState } from "./bindings/UiState";
 import type { UiSuggestion } from "./bindings/UiSuggestion";
 import { send, subscribe } from "./bridge";
+import { onEmptySpace, runGesture } from "./gestures";
 import {
   BackIcon,
   ChevronDownIcon,
@@ -612,7 +613,16 @@ function Sidebar() {
         <FindBar />
       </Show>
       <PinnedGrid />
-      <div class="list" ref={list} data-autoscroll>
+      <div
+        class="list"
+        ref={list}
+        data-autoscroll
+        // Middle-click and double-click on empty space run their gesture's binding. The
+        // middle press itself is kept from scrolling or moving the focus.
+        onMouseDown={(e) => e.button === 1 && onEmptySpace(e) && e.preventDefault()}
+        onAuxClick={(e) => e.button === 1 && onEmptySpace(e) && runGesture("sidebar_empty_middle_click")}
+        onDblClick={(e) => e.button === 0 && onEmptySpace(e) && runGesture("sidebar_empty_double_click")}
+      >
         <span ref={highlight} class="highlight" aria-hidden="true" />
         <NewTabRow />
         <TabRows />

@@ -3,6 +3,7 @@
 use crate::actions::Action;
 #[cfg(test)]
 use crate::events::EventKind;
+use crate::keymap::Gesture;
 use crate::omnibox::SearchEngine;
 use crate::spaces::{Color, GroupId, Icon, WorkspaceId};
 use crate::tabs::TabId;
@@ -188,9 +189,18 @@ pub enum Command {
         accept: bool,
         text: String,
     },
-    /// Runs a bindable action, as a hotkey or a menu entry bound to it does.
+    /// Runs a bindable action, as a hotkey or a menu entry bound to it does. Actions
+    /// that need data only a gesture supplies (the clipboard) are refused.
     RunAction {
         action: Action,
+    },
+    /// A sidebar gesture the UI page recognised; the browser runs its binding.
+    /// `clipboard` is the clipboard's text, which the UI page reads while handling the
+    /// gesture, and only when the gesture is bound to an action that needs it. It is
+    /// never logged or passed on in events.
+    Gesture {
+        gesture: Gesture,
+        clipboard: Option<String>,
     },
     /// Takes the next key pressed in the UI as a new shortcut for `action` (Escape
     /// cancels), or with `None` stops waiting for one. While waiting, keys pressed in
@@ -214,10 +224,15 @@ pub enum Command {
     ResetShortcuts {
         action: Option<Action>,
     },
+    /// Binds a sidebar gesture to an action, or turns it off with `None`.
+    SetGesture {
+        gesture: Gesture,
+        action: Option<Action>,
+    },
 }
 
 /// Parses a UI request. Unknown or malformed commands are errors, never ignored. The
-/// error never repeats the request, which can carry typed input.
+/// error never repeats the request, which can carry clipboard text or typed input.
 pub fn parse(request: &str) -> Result<Command, String> {
     serde_json::from_str(request).map_err(|e| format!("invalid command: {e}"))
 }
@@ -295,7 +310,8 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetMemoryBudget { .. }
         | Command::BindShortcut { .. }
         | Command::UnbindShortcut { .. }
-        | Command::ResetShortcuts { .. } => Emits(&[K::SettingsChanged]),
+        | Command::ResetShortcuts { .. }
+        | Command::SetGesture { .. } => Emits(&[K::SettingsChanged]),
         Command::RecordShortcut { .. } => {
             Silent("waits for a key; the binding it makes reports settings.changed")
         }
@@ -308,6 +324,10 @@ pub fn announced(command: &Command) -> Announced {
         Command::RunAction { .. } => {
             Silent("runs the action's own command, which reports its events")
         }
+        Command::Gesture { gesture, .. } => Emits(match gesture {
+            Gesture::SidebarEmptyMiddleClick => &[K::GestureSidebarEmptyMiddleClick],
+            Gesture::SidebarEmptyDoubleClick => &[K::GestureSidebarEmptyDoubleClick],
+        }),
     }
 }
 
@@ -386,7 +406,14 @@ mod tests {
     }
 
     #[test]
-    fn parses_shortcut_commands() {
+    fn parses_gestures_and_shortcut_commands() {
+        assert_eq!(
+            parse(r#"{"cmd":"gesture","gesture":"sidebar_empty_middle_click","clipboard":null}"#),
+            Ok(Command::Gesture {
+                gesture: Gesture::SidebarEmptyMiddleClick,
+                clipboard: None
+            })
+        );
         assert_eq!(
             parse(
                 r#"{"cmd":"bind_shortcut","action":"reload","chord":"Ctrl+Alt+R","replace":false}"#
@@ -398,6 +425,11 @@ mod tests {
             })
         );
         assert!(parse(r#"{"cmd":"run_action","action":"navigate"}"#).is_err());
+        assert!(parse(r#"{"cmd":"gesture","gesture":"triple_click","clipboard":null}"#).is_err());
+        assert!(
+            parse(r#"{"cmd":"set_gesture","gesture":"sidebar_empty_double_click","action":5}"#)
+                .is_err()
+        );
     }
 
     /// One command of every variant. `announced` has no catch-all arm, so a new variant
@@ -499,6 +531,14 @@ mod tests {
             Command::RunAction {
                 action: Action::Reload,
             },
+            Command::Gesture {
+                gesture: Gesture::SidebarEmptyMiddleClick,
+                clipboard: None,
+            },
+            Command::Gesture {
+                gesture: Gesture::SidebarEmptyDoubleClick,
+                clipboard: None,
+            },
             Command::RecordShortcut { action: None },
             Command::BindShortcut {
                 action: Action::Reload,
@@ -510,6 +550,10 @@ mod tests {
                 chord: "F5".into(),
             },
             Command::ResetShortcuts { action: None },
+            Command::SetGesture {
+                gesture: Gesture::SidebarEmptyMiddleClick,
+                action: None,
+            },
         ]
     }
 
