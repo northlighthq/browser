@@ -64,7 +64,7 @@ const PAGE_MARGIN: i32 = 8;
 /// Height of the top bar (navigation buttons and address bar) above the pages, in DIP,
 /// including the gap above the page.
 const TOP_BAR_HEIGHT: i32 = 50;
-/// Window name the UI page gives its top bar (`window.open`), the only window it may open.
+/// Window name the UI page gives its top bar (`window.open`); see `on_before_popup`.
 const TOP_BAR_NAME: &str = "browser-top-bar";
 /// Window name of the surface the UI page draws menus and dropdowns into over the
 /// window (see `adopt_surface`).
@@ -161,8 +161,9 @@ struct Shell {
     surface: Option<OverlayController>,
     surface_browser: Option<Browser>,
     surface_request: Option<i32>,
-    /// Which window the UI page is opening, from `on_before_popup` until its view exists.
-    opening: Option<Popup>,
+    /// The windows the UI page is opening, in order, from `on_before_popup` until their
+    /// views exist: at startup it may open the top bar and the surface back to back.
+    opening: std::collections::VecDeque<Popup>,
     /// What the surface shows now (see `SurfaceUse`).
     surface_use: Option<SurfaceUse>,
     address_bar: AddressBar,
@@ -5047,7 +5048,7 @@ wrap_browser_view_delegate! {
             if is_devtools != 0 {
                 return None;
             }
-            match with_shell(|s| s.opening) {
+            match with_shell(|s| s.opening.front().copied()) {
                 Some(Popup::Surface) => Some(SurfaceViewDelegate::new()),
                 _ => Some(TopBarViewDelegate::new()),
             }
@@ -5063,7 +5064,7 @@ wrap_browser_view_delegate! {
             let Some(popup) = popup_browser_view.filter(|_| is_devtools == 0) else {
                 return 0;
             };
-            if with_shell(|s| s.opening.take()) == Some(Popup::Surface) {
+            if with_shell(|s| s.opening.pop_front()) == Some(Popup::Surface) {
                 return match adopt_surface(popup) {
                     Ok(()) => 1,
                     Err(e) => {
@@ -5238,7 +5239,7 @@ wrap_life_span_handler! {
                 eprintln!("warning: blocked a window opened by the browser UI");
                 return 1;
             };
-            with_shell(|s| s.opening = Some(popup));
+            with_shell(|s| s.opening.push_back(popup));
             if let Some(client) = client {
                 *client = Some(match popup {
                     Popup::TopBar => TopBarClient::new(),

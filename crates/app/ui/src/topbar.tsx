@@ -16,7 +16,7 @@ declare global {
   var openTopBar: () => boolean;
 }
 
-/** The only window name the browser accepts from this page; `TOP_BAR_NAME` in shell.rs. */
+/** The window name the browser accepts for the top bar; `TOP_BAR_NAME` in shell.rs. */
 const TOP_BAR_NAME = "browser-top-bar";
 
 /** The top bar's document, once it is open. */

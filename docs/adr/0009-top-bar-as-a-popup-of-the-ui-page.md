@@ -38,9 +38,10 @@ and placed by the browser in a column above the content panel. The sidebar view 
 the full window height, so moving the sidebar to the other side only reorders the
 window's two children.
 
-- `UiLifeSpanHandler::on_before_popup` allows exactly this popup: from the UI page's
-  main frame, a blank URL with that window name, while the address bar is set to the
-  top and no top bar exists. Everything else stays blocked.
+- `UiLifeSpanHandler::on_before_popup` allows this popup: from the UI page's main
+  frame, a blank URL with that window name, while the address bar is set to the top
+  and no top bar exists. The only other window it allows is the UI page's surface for
+  menus (ADR 0006), under the same conditions and once. Everything else stays blocked.
 - The popup gets its own client: it shows only `about:blank`, opens nothing, has the
   keyboard shortcuts and no extra info, so the renderer does not inject the bridge into
   it. The UI page renders the bar's contents into its document with the same Solid
@@ -70,7 +71,8 @@ window's two children.
 - The bar depends on CEF placing popups of a browser view in the client's layout and
   on `Runtime.evaluate` granting a user gesture; a CEF bump that changes either breaks
   the top bar, which the end-to-end test covers.
-- This changes the process model of the interface and lets the UI page open one window,
-  so it is security-sensitive and needs review by both maintainers.
+- This changes the process model of the interface and lets the UI page open a window
+  (two with the surface of ADR 0006), so it is security-sensitive and needs review by
+  both maintainers.
 - Revisit if CEF gains a way to draw a view over another, or to open such a popup
   without a gesture.
