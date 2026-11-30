@@ -1559,6 +1559,9 @@ body.light .menu {
   color: var(--text-4);
   font: inherit;
   font-size: 11px;
+  /* The label's line height (12.5px x 1.2): both boxes are centred in the row, so equal
+     heights put the smaller text on nearly the same baseline. */
+  line-height: 15px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
   text-align: right;
