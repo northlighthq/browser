@@ -78,6 +78,7 @@ export function Switcher(props: { onManage: () => void; manageOpen: boolean; man
             class="switch"
             classList={{ active: w.id === viewedWorkspace() }}
             data-color={w.color}
+            data-workspace={w.id}
             role="tab"
             aria-selected={w.id === ui.activeWorkspace}
             aria-label={w.name}
@@ -109,10 +110,23 @@ export function Switcher(props: { onManage: () => void; manageOpen: boolean; man
 /** The workspace whose delete is waiting for confirmation (it still has tabs). */
 const [confirming, setConfirming] = createSignal<number | null>(null);
 
+/** Starts renaming a workspace in the workspaces sheet, which must be open. */
+export function renameWorkspace(id: number) {
+  const label = document.querySelector<HTMLElement>(`.space-row[data-workspace="${id}"] .space-label`);
+  const w = ui.workspaces.find((s) => s.id === id);
+  if (label && w) editInline(label, w.name, "Workspace name", (name) => send({ cmd: "rename_workspace", id, name }));
+}
+
+/** Deletes a workspace, asking first in the workspaces sheet if it still has tabs. */
+export function deleteWorkspace(id: number) {
+  if (tabsIn(id) === 0) return send({ cmd: "delete_workspace", id });
+  setConfirming(id);
+  queueMicrotask(() => document.querySelector<HTMLElement>(`.space-row[data-workspace="${id}"] .space-delete`)?.focus());
+}
+
 function SpaceRow(props: { workspace: Workspace; onDone: () => void }) {
   const w = () => props.workspace;
   const [editing, setEditing] = createSignal(false);
-  let label!: HTMLSpanElement;
   const remove = () => {
     if (tabsIn(w().id) > 0 && confirming() !== w().id) return setConfirming(w().id);
     setConfirming(null);
@@ -128,6 +142,7 @@ function SpaceRow(props: { workspace: Workspace; onDone: () => void }) {
       class="space-row"
       classList={{ active: w().id === ui.activeWorkspace, editing: editing() }}
       data-color={w().color}
+      data-workspace={w().id}
       role="tab"
       aria-selected={w().id === ui.activeWorkspace}
       onClick={(e) => {
@@ -135,9 +150,7 @@ function SpaceRow(props: { workspace: Workspace; onDone: () => void }) {
         send({ cmd: "switch_workspace", id: w().id, focus: true });
         props.onDone();
       }}
-      onDblClick={() =>
-        editInline(label, w().name, "Workspace name", (name) => send({ cmd: "rename_workspace", id: w().id, name }))
-      }
+      onDblClick={() => renameWorkspace(w().id)}
     >
       <button
         class="space-icon"
@@ -148,7 +161,7 @@ function SpaceRow(props: { workspace: Workspace; onDone: () => void }) {
       >
         <WorkspaceIcon icon={w().icon} />
       </button>
-      <span ref={label} class="space-label" title="Double-click to rename">
+      <span class="space-label" title="Double-click to rename">
         {w().name}
       </span>
       <span class="space-count">{tabsIn(w().id)}</span>

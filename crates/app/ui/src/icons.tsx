@@ -184,6 +184,39 @@ export const HeartIcon = () => (
   </Icon>
 );
 
+export const CopyIcon = () => (
+  <Icon size={14}>
+    <rect x="8.5" y="8.5" width="11" height="11" rx="2" />
+    <path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" />
+  </Icon>
+);
+
+export const LinkIcon = () => (
+  <Icon size={14}>
+    <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
+    <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+  </Icon>
+);
+
+export const SplitIcon = () => (
+  <Icon size={14}>
+    <rect x="3.5" y="5" width="17" height="14" rx="2" />
+    <path d="M12 5v14" />
+  </Icon>
+);
+
+export const CheckIcon = () => (
+  <Icon size={13} strokeWidth={2}>
+    <path d="m5 12.5 4.5 4.5L19 7.5" />
+  </Icon>
+);
+
+export const ChevronRightIcon = () => (
+  <Icon size={12} strokeWidth={1.75}>
+    <path d="m9 6 6 6-6 6" />
+  </Icon>
+);
+
 export const GearIcon = () => (
   <Icon size={15}>
     <circle cx="12" cy="12" r="3" />

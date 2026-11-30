@@ -1,5 +1,5 @@
 // State shared by the sidebar's modules: the browser state pushed by the browser
-// process, tabs collapsing before they close, and the open context menu.
+// process and tabs collapsing before they close.
 
 import { createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
@@ -48,6 +48,7 @@ export const [ui, setUi] = createStore<UiState>({
   recording: null,
   shortcutNotice: null,
   shield: { blocked: 0, applies: false, allowed: false },
+  menu: null,
 });
 
 /** Favicons arrive as PNGs re-encoded by the browser process; nothing else is shown. */
@@ -71,14 +72,3 @@ export function closeTab(id: number) {
     });
   }, TAB_CLOSE_MS);
 }
-
-/** The tab whose context menu is open, and where the pointer was. */
-export const [tabMenu, setTabMenu] = createSignal<{ id: number; x: number; y: number } | null>(null);
-
-export function openTabMenu(e: MouseEvent, id: number) {
-  e.preventDefault();
-  setTabMenu({ id, x: e.clientX, y: e.clientY });
-}
-
-/** The new-tab row's context menu, open where the pointer was. */
-export const [newTabMenu, setNewTabMenu] = createSignal<{ x: number; y: number } | null>(null);

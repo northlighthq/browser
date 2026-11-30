@@ -5,6 +5,7 @@ import type { DownloadEntry } from "./DownloadEntry";
 import type { Group } from "./Group";
 import type { UiFind } from "./UiFind";
 import type { UiGesture } from "./UiGesture";
+import type { UiMenu } from "./UiMenu";
 import type { UiPrompt } from "./UiPrompt";
 import type { UiSettings } from "./UiSettings";
 import type { UiShield } from "./UiShield";
@@ -46,4 +47,8 @@ recording: Action | null, shortcutNotice: UiShortcutNotice | null,
 /**
  * Blocking in the active tab.
  */
-shield: UiShield, };
+shield: UiShield, 
+/**
+ * The context menu on screen.
+ */
+menu: UiMenu | null, };

@@ -13,7 +13,7 @@ import type { UiTab } from "./bindings/UiTab";
 import { send } from "./bridge";
 import { ChevronDownIcon, CloseIcon, IncognitoIcon, MutedIcon, PinIcon, PlusIcon, SpeakerIcon } from "./icons";
 import { drag, draggable, onShiftAdd, type Payload, target } from "./interact";
-import { closeTab, closing, FAVICON_PREFIX, openTabMenu, setNewTabMenu, ui } from "./store";
+import { closeTab, closing, FAVICON_PREFIX, ui } from "./store";
 
 /** How long dragged tabs rest on a collapsed group before it opens, in ms. */
 const EXPAND_DWELL_MS = 550;
@@ -392,7 +392,6 @@ function PinnedTile(props: { tab: UiTab }) {
       onPointerDown={pointer.onPointerDown}
       onClick={pointer.onClick}
       onMouseDown={pointer.onMouseDown}
-      onContextMenu={(e) => openTabMenu(e, props.tab.id)}
     >
       <TabIcon tab={props.tab} />
     </button>
@@ -431,12 +430,8 @@ export function NewTabRow() {
     const d = drag();
     return !!d && unpinnedIn(d.payload).length > 0;
   };
-  const menu = (e: MouseEvent) => {
-    e.preventDefault();
-    setNewTabMenu({ x: e.clientX, y: e.clientY });
-  };
   return (
-    <div class="new-tab-row" onContextMenu={menu}>
+    <div class="new-tab-row">
       <button
         ref={(el) =>
           target(el, {
@@ -503,7 +498,6 @@ function Tab(props: { tab: UiTab }) {
       onPointerDown={pointer.onPointerDown}
       onClick={pointer.onClick}
       onMouseDown={pointer.onMouseDown}
-      onContextMenu={(e) => openTabMenu(e, props.tab.id)}
     >
       <TabIcon tab={props.tab} />
       <span class="title">{label()}</span>
@@ -557,13 +551,16 @@ function Tab(props: { tab: UiTab }) {
   );
 }
 
-/** The group whose context menu is open, and where the pointer was. */
-export const [groupMenu, setGroupMenu] = createSignal<{ id: number; x: number; y: number } | null>(null);
+/** Turns a group's name into a text field to rename it (double-click, or its menu). */
+export function renameGroup(id: number) {
+  const name = document.querySelector<HTMLElement>(`.group-header[data-group="${id}"] .title`);
+  const group = groupById(id);
+  if (name && group) editInline(name, group.name, "Group name", (value) => send({ cmd: "rename_group", id, name: value }));
+}
 
 function GroupHeader(props: { group: Group }) {
   const count = () => membersOf(props.group.id).length;
   const toggle = () => send({ cmd: "set_group_collapsed", id: props.group.id, collapsed: !props.group.collapsed });
-  let name!: HTMLSpanElement;
   return (
     <div
       ref={(el) =>
@@ -592,11 +589,7 @@ function GroupHeader(props: { group: Group }) {
       onClick={toggle}
       onDblClick={(e) => {
         e.stopPropagation();
-        editInline(name, props.group.name, "Group name", (value) => send({ cmd: "rename_group", id: props.group.id, name: value }));
-      }}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        setGroupMenu({ id: props.group.id, x: e.clientX, y: e.clientY });
+        renameGroup(props.group.id);
       }}
     >
       <span class="chevron">
@@ -607,7 +600,7 @@ function GroupHeader(props: { group: Group }) {
           <IncognitoIcon />
         </span>
       </Show>
-      <span ref={name} class="title">
+      <span class="title">
         {props.group.name}
       </span>
       <Show when={props.group.collapsed}>

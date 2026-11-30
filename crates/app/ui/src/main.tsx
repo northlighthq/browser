@@ -27,12 +27,13 @@ import {
   SidebarIcon,
   SunIcon,
 } from "./icons";
-import { SettingsView } from "./settings";
+import { copyText, MenuLayer, onContextMenu, onPerform, perform } from "./menu";
+import { SettingsView, performSetting } from "./settings";
 import "./shortcuts";
-import { SpacesList, Switcher, COLOR_NAMES } from "./spaces";
-import { closeTab, newTabMenu, setNewTabMenu, setTabMenu, setUi, tabMenu, ui } from "./store";
+import { deleteWorkspace, renameWorkspace, SpacesList, Switcher } from "./spaces";
+import { closeTab, setUi, ui } from "./store";
 import "./styles.css";
-import { captureRows, groupMenu, NewTabRow, PinnedGrid, setGroupMenu, shownTabs, TabRows } from "./tablist";
+import { captureRows, NewTabRow, PinnedGrid, renameGroup, shownTabs, TabRows } from "./tablist";
 import { mountTopBar, TOP_BAR_HEIGHT, topBarShown } from "./topbar";
 import { ClockWidget, MediaWidget, SessionWidget } from "./widgets";
 
@@ -58,6 +59,10 @@ subscribe((message) => {
     setUi(reconcile(message, { key: "id" }));
     // Solid updates the DOM synchronously; measure the new layout and animate from the old.
     glide();
+  } else if (message.type === "perform") {
+    perform(message.action, message.target, message.value);
+  } else if (message.type === "copy") {
+    copyText(message.text);
   } else if (message.type === "focus-find") {
     setFindOpen(true);
     setFocusFind((n) => n + 1);
@@ -87,202 +92,13 @@ function createSheet() {
   };
 }
 
-/** Keeps a menu inside the sidebar and focuses its first item. */
-function placeMenu(menu: HTMLElement, x: number, y: number) {
-  // CSSOM properties are allowed by the Content-Security-Policy.
-  menu.style.setProperty("--x", `${Math.max(6, Math.min(x, window.innerWidth - menu.offsetWidth - 6))}px`);
-  menu.style.setProperty("--y", `${Math.max(6, Math.min(y, window.innerHeight - menu.offsetHeight - 6))}px`);
-  menu.querySelector<HTMLButtonElement>("button")?.focus();
-}
-
-/** Actions for one tab, opened by right-clicking it. */
-function TabMenu(props: { menu: { id: number; x: number; y: number } }) {
-  let menu!: HTMLDivElement;
-  const tab = () => ui.tabs.find((t) => t.id === props.menu.id);
-  const others = () => ui.workspaces.filter((w) => w.id !== tab()?.workspace);
-  const run = (action: () => void) => {
-    action();
-    setTabMenu(null);
-  };
-  onMount(() => placeMenu(menu, props.menu.x, props.menu.y));
-  return (
-    <Show when={tab()}>
-      {(t) => (
-        <div ref={menu} class="menu" role="menu" aria-label="Tab actions" onKeyDown={(e) => e.key === "Escape" && setTabMenu(null)}>
-          <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "set_pinned", id: t().id, pinned: !t().pinned }))}>
-            {t().pinned ? "Unpin tab" : "Pin tab"}
-          </button>
-          <Show when={!t().pinned}>
-            <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "new_group", tab: t().id }))}>
-              {t().session.kind === "private" ? "Add to new private group" : "Add to new group"}
-            </button>
-          </Show>
-          <Show when={t().group !== null}>
-            <button
-              class="menu-item"
-              role="menuitem"
-              onClick={() => run(() => send({ cmd: "move_tab", id: t().id, before: null, workspace: null, group: null }))}
-            >
-              Remove from group
-            </button>
-          </Show>
-          <Show when={t().id !== ui.active}>
-            <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "split_with", id: t().id }))}>
-              Open side by side
-            </button>
-          </Show>
-          <Show when={t().audible || t().muted}>
-            <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "set_muted", id: t().id, muted: !t().muted }))}>
-              {t().muted ? "Unmute tab" : "Mute tab"}
-            </button>
-          </Show>
-          <Show when={others().length > 0}>
-            <div class="menu-separator" />
-            <div class="menu-label">Move to workspace</div>
-            <For each={others()}>
-              {(w) => (
-                <button
-                  class="menu-item"
-                  role="menuitem"
-                  data-color={w.color}
-                  onClick={() =>
-                    run(() => {
-                      if (t().pinned) send({ cmd: "set_pinned", id: t().id, pinned: false });
-                      send({ cmd: "move_tab", id: t().id, before: null, workspace: w.id, group: null });
-                    })
-                  }
-                >
-                  <span class="menu-dot" />
-                  {w.name}
-                </button>
-              )}
-            </For>
-          </Show>
-          <div class="menu-separator" />
-          <button class="menu-item" role="menuitem" onClick={() => run(() => closeTab(t().id))}>
-            Close tab
-          </button>
-        </div>
-      )}
-    </Show>
-  );
-}
-
-/** Actions for one group, opened by right-clicking its header. */
-function GroupMenu(props: { menu: { id: number; x: number; y: number } }) {
-  let menu!: HTMLDivElement;
-  const group = () => ui.groups.find((g) => g.id === props.menu.id);
-  const run = (action: () => void) => {
-    action();
-    setGroupMenu(null);
-  };
-  onMount(() => placeMenu(menu, props.menu.x, props.menu.y));
-  return (
-    <Show when={group()}>
-      {(g) => (
-        <div ref={menu} class="menu" role="menu" aria-label="Group actions" onKeyDown={(e) => e.key === "Escape" && setGroupMenu(null)}>
-          <button
-            class="menu-item"
-            role="menuitem"
-            onClick={() => run(() => send({ cmd: "set_group_collapsed", id: g().id, collapsed: !g().collapsed }))}
-          >
-            {g().collapsed ? "Expand group" : "Collapse group"}
-          </button>
-          <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "new_tab_in_group", group: g().id }))}>
-            {g().private !== null ? "New private tab in group" : "New tab in group"}
-          </button>
-          <button
-            class="menu-item"
-            role="menuitem"
-            onClick={() =>
-              run(() => {
-                const header = document.querySelector<HTMLElement>(`.group-header[data-group="${g().id}"] .title`);
-                header?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-              })
-            }
-          >
-            Rename group
-          </button>
-          <div class="menu-swatches" role="radiogroup" aria-label="Group colour">
-            <For each={COLOR_NAMES}>
-              {(color) => (
-                <button
-                  class="swatch color-swatch"
-                  classList={{ selected: g().color === color }}
-                  data-color={color}
-                  role="radio"
-                  aria-checked={g().color === color}
-                  aria-label={color}
-                  onClick={() => run(() => send({ cmd: "set_group_color", id: g().id, color }))}
-                />
-              )}
-            </For>
-          </div>
-          <div class="menu-separator" />
-          <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "ungroup", id: g().id }))}>
-            Ungroup
-          </button>
-          <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "close_group", id: g().id }))}>
-            Close group
-          </button>
-        </div>
-      )}
-    </Show>
-  );
-}
-
-/** The new-tab row's menu: a tab, a private tab, or a private group. */
-function NewTabMenu(props: { menu: { x: number; y: number } }) {
-  let menu!: HTMLDivElement;
-  const run = (action: () => void) => {
-    action();
-    setNewTabMenu(null);
-  };
-  onMount(() => placeMenu(menu, props.menu.x, props.menu.y));
-  return (
-    <div ref={menu} class="menu" role="menu" aria-label="New tab" onKeyDown={(e) => e.key === "Escape" && setNewTabMenu(null)}>
-      <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "new_tab" }))}>
-        New tab
-      </button>
-      <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "new_private_tab" }))}>
-        New private tab
-      </button>
-      <button class="menu-item" role="menuitem" onClick={() => run(() => send({ cmd: "new_private_group" }))}>
-        New private group
-      </button>
-      <Show when={ui.containers.length > 0}>
-        <div class="menu-separator" />
-        <div class="menu-label">New tab in container</div>
-        <For each={ui.containers}>
-          {(c) => (
-            <button
-              class="menu-item"
-              role="menuitem"
-              data-color={c.color}
-              onClick={() => run(() => send({ cmd: "new_container_tab", container: c.id }))}
-            >
-              <span class="menu-dot" />
-              {c.name}
-              <Show when={c.keyring}>
-                <span class="menu-lock" title="Protected by a passphrase">
-                  <LockIcon />
-                </span>
-              </Show>
-            </button>
-          )}
-        </For>
-      </Show>
-    </div>
-  );
-}
-
 function Download(props: { item: DownloadEntry }) {
   const size = () =>
     props.item.total > 0
       ? `${formatBytes(props.item.received)} of ${formatBytes(props.item.total)}`
       : formatBytes(props.item.received);
   return (
-    <div class="download">
+    <div class="download" data-download={props.item.id}>
       <div class="download-head">
         <span class="name" title={props.item.name}>
           {props.item.name}
@@ -346,6 +162,13 @@ function Omnibox() {
     if (focusAddress() === 0) return;
     setEditing(false);
     address.focus();
+  });
+
+  // The browser has just pasted into the field (its menu's "Paste and go").
+  onPerform("address.paste_and_go", () => {
+    send({ cmd: "navigate", input: address.value });
+    setEditing(false);
+    clearSuggestions();
   });
 
   return (
@@ -711,22 +534,32 @@ function Sidebar() {
   const hideAll = () => {
     downloads.hide();
     spaces.hide();
-    setTabMenu(null);
-    setGroupMenu(null);
-    setNewTabMenu(null);
   };
+  const showSpaces = () => {
+    if (ui.compact) setCompact(false);
+    downloads.hide();
+    spaces.show();
+  };
+  // Menu entries that need the workspaces sheet open; it renders before the next task.
+  onPerform("workspace.manage", showSpaces);
+  onPerform("workspace.rename", (target) => {
+    showSpaces();
+    if (target?.kind === "workspace") setTimeout(() => renameWorkspace(target.id));
+  });
+  onPerform("workspace.delete", (target) => {
+    if (target?.kind !== "workspace") return;
+    showSpaces();
+    setTimeout(() => deleteWorkspace(target.id));
+  });
 
   // Close sheets and menus on any click outside them. Clicks on the page never reach
   // this document, but they take focus from it, which `blur` reports.
   const onPointerDown = (e: PointerEvent) => {
     const target = e.target as Element;
     if (!(panel?.contains(target) || downloadsButton.contains(target))) downloads.hide();
-    if (!(spacesPanel?.contains(target) || spacesButton.contains(target))) spaces.hide();
-    if (!target.closest(".menu")) {
-      setTabMenu(null);
-      setGroupMenu(null);
-      setNewTabMenu(null);
-    }
+    // A choice in a menu can open the workspaces sheet: the click that made it does
+    // not count as a click outside.
+    if (!(spacesPanel?.contains(target) || spacesButton.contains(target) || target.closest(".menu"))) spaces.hide();
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") hideAll();
@@ -819,15 +652,6 @@ function Sidebar() {
           </section>
         )}
       </Show>
-      <Show when={tabMenu()} keyed>
-        {(menu) => <TabMenu menu={menu} />}
-      </Show>
-      <Show when={groupMenu()} keyed>
-        {(menu) => <GroupMenu menu={menu} />}
-      </Show>
-      <Show when={newTabMenu()} keyed>
-        {(menu) => <NewTabMenu menu={menu} />}
-      </Show>
       <Show when={ui.split !== null}>
         <button class="chip" title="Show one page" onClick={() => send({ cmd: "close_split" })}>
           Close split view
@@ -836,12 +660,7 @@ function Sidebar() {
       <Switcher
         manageOpen={spaces.open()}
         manageRef={(el) => (spacesButton = el)}
-        onManage={() => {
-          if (spaces.open()) return spaces.hide();
-          if (ui.compact) setCompact(false);
-          downloads.hide();
-          spaces.show();
-        }}
+        onManage={() => (spaces.open() ? spaces.hide() : showSpaces())}
       />
       <footer class="footer">
         <button
@@ -915,11 +734,22 @@ createRoot(() => {
   createEffect(() => document.body.classList.toggle("top-bar", topBarShown()));
 });
 
+// Menu actions this page carries out itself.
+onPerform("tab.close", (target) => target?.kind === "tab" && closeTab(target.id));
+onPerform("group.rename", (target) => target?.kind === "group" && renameGroup(target.id));
+for (const action of ["setting.toggle", "setting.choose", "setting.reset"]) {
+  onPerform(action, (target, value) => target?.kind === "setting" && performSetting(action, target.key, value));
+}
+document.addEventListener("contextmenu", onContextMenu);
+
 render(
   () => (
-    <Show when={ui.settingsOpen} fallback={<Sidebar />}>
-      <SettingsView />
-    </Show>
+    <>
+      <Show when={ui.settingsOpen} fallback={<Sidebar />}>
+        <SettingsView />
+      </Show>
+      <MenuLayer />
+    </>
   ),
   document.body,
 );

@@ -17,6 +17,7 @@ wrap_app! {
         reserved_containers: Vec<u32>,
         // Print events to stderr (`--log-events`, throwaway profiles only).
         log_events: bool,
+        throwaway: bool,
     }
 
     impl App {
@@ -47,6 +48,7 @@ wrap_app! {
                 self.settings.clone(),
                 self.reserved_containers.clone(),
                 self.log_events,
+                self.throwaway,
             ))
         }
 
@@ -65,6 +67,7 @@ wrap_browser_process_handler! {
         reserved_containers: Vec<u32>,
         // Print events to stderr (`--log-events`, throwaway profiles only).
         log_events: bool,
+        throwaway: bool,
     }
 
     impl BrowserProcessHandler {
@@ -77,6 +80,7 @@ wrap_browser_process_handler! {
                 self.settings.clone(),
                 &self.reserved_containers,
                 self.log_events,
+                self.throwaway,
             );
         }
 

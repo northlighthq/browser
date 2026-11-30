@@ -193,6 +193,12 @@ pub fn clipboard_url(text: &str) -> Option<String> {
     (!host.is_empty() && port_ok).then(|| url.to_string())
 }
 
+/// The search results URL for `text`, whatever it looks like: searching for selected
+/// text never navigates to it.
+pub fn search(text: &str, engine: Template) -> String {
+    engine.expand(text.trim())
+}
+
 /// `example.org`, `example.org/path`, `localhost:8080`, `192.168.1.10`, `[::1]:3000`.
 pub fn looks_like_host(input: &str) -> bool {
     let host = input.split(['/', '?', '#']).next().unwrap_or(input);
@@ -245,6 +251,19 @@ mod tests {
 
     fn resolve_ddg(input: &str) -> Option<String> {
         resolve(input, ddg(), &[])
+    }
+
+    #[test]
+    fn search_never_turns_text_into_an_address() {
+        let template = |e: SearchEngine| Template::parse(e.template()).unwrap();
+        assert_eq!(
+            search(" example.org ", template(SearchEngine::DuckDuckGo)),
+            "https://duckduckgo.com/?q=example.org"
+        );
+        assert_eq!(
+            search("javascript:alert(1)", template(SearchEngine::Bing)),
+            "https://www.bing.com/search?q=javascript%3Aalert%281%29"
+        );
     }
 
     #[test]

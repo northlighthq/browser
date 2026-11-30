@@ -665,16 +665,25 @@ memory use (Linux) and its state (running, idle, failed with reason).
 
 ## 13. Context menus
 
-Two menu systems exist today: CEF's native context menu for pages
-(`TabContextMenuHandler` in `shell.rs`, which inserts "Open link in new tab") and menus
-drawn by the UI page for its own elements (`tabMenu` in `ui/src/store.ts`). Both become
-data assembled from contributions, so built-in entries and plugin entries use one model.
+Every menu, for pages and for the browser's own interface, is data: `menus.rs` holds
+one table of entries, each bound to a built-in action with a stable id
+(`menu_actions.rs`), and assembles a menu from the entries of its contexts whose `when`
+predicate holds. Plugin entries join the same table (ADR 0006).
 
 ### 13.1 Contexts
 
-`page`, `link`, `image`, `media`, `selection`, `editable`, `frame` (page menus);
-`tab`, `pinned_tab`, `group`, `workspace`, `sidebar_empty`, `download`, `widget`
-(UI menus); `plugin_component` (the plugin's own components).
+The contexts are `menus::Context`; their names are the contribution points:
+
+- page menus: `page` (nothing more specific under the pointer), `link`, `image`,
+  `media`, `selection`, `editable`, and `developer` (throwaway profiles only). A page
+  menu combines the contexts that apply, most specific first; `page` is added only
+  when none of the others is. Frames have no context of their own: a menu in a frame
+  is a page menu with that frame's facts.
+- interface menus: `tab` (pinned tabs included; `tab.pinned` tells them apart),
+  `group`, `workspace`, `switcher`, `new_tab_row`, `sidebar_empty`, `address_bar`,
+  `field` (other text fields of the interface), `settings`, `setting`, `download`,
+  `downloads`, `divider` (the split view divider).
+- later: `widget` and `plugin_component`, once plugin widgets and components exist.
 
 ### 13.2 Contribution
 
@@ -687,7 +696,11 @@ data assembled from contributions, so built-in entries and plugin entries use on
 - `when` is a small declarative predicate over context facts (scheme of the link, whether
   there is a selection, whether the tab is pinned, editable or not), evaluated by the
   browser. Menus open without a round trip to any plugin, so a slow or idle plugin never
-  delays a menu.
+  delays a menu. The grammar (`menus::Expr`): facts combined with `!`, `&&`, `||` and
+  parentheses, `fact == value`, `fact != value` and `fact in [a, b]`, plus `true`,
+  `false` and `always`. Only facts listed in `menus::FACT_KEYS` are accepted; input is
+  limited to 512 bytes, 16 levels of nesting and 64 terms. Built-in entries also use
+  predicates for their enabled and checked states.
 - `receives` lists the context fields the plugin gets when its entry is activated
   (`link.url`, `selection.text`, `page.url`, `tab.id`, `image.url`). These are page data
   and delivered only on activation, as a gesture-scoped grant (section 7.3), and only the
@@ -696,23 +709,30 @@ data assembled from contributions, so built-in entries and plugin entries use on
   gets at most two top-level entries per context; more go into a submenu named after it.
   The user can reorder or hide any plugin entry.
 - Native menu IDs: CEF reserves `MENU_ID_USER_FIRST` to `MENU_ID_USER_LAST` (26500 to
-  28500) for applications; 26500 is used by "Open link in new tab". The browser allocates
-  IDs in that range dynamically per open menu and maps them back to contributions in
-  `on_context_menu_command`, so the number of plugins is not limited by the range.
-- The menu model is built on the UI thread in `on_before_context_menu` from the in-memory
-  registry; no I/O and no plugin call happens there.
+  28500) for applications. Item ids are positions in the open menu (at most 1,900
+  items, then 100 submenu ids), mapped to native ids per menu and back when an item is
+  chosen, so the number of plugins is not limited by the range.
+- The menu is built on the UI thread from the in-memory table: for pages in
+  `run_context_menu` (CEF's own model is emptied in `on_before_context_menu`), for the
+  interface when the UI page reports what was right-clicked. No I/O and no plugin call
+  happens there.
+- Every choice, from either kind of menu, passes through `shell::choose_menu_item`;
+  that is where `contribution.menu_invoked` will be emitted.
 - Built-in entries are bound to actions by name from `actions.rs`, the closed list the
   keymap and the gestures use too (`Command::RunAction` runs one). A stored binding
   can only name an action from that list, never a `Command` with arguments.
 
-### 13.3 Basis for custom menus on every surface
+### 13.3 Rendering
 
-Custom context menus on every surface reuse this model: one `MenuSpec` built from
-contributions, rendered by the UI page for UI surfaces and, for pages, either through
-CEF's native menu (`MenuModel`) or, if the browser draws its own menu over the page
-(`RunContextMenu`), through an overlay browser view that does not exist yet (ADR 0002).
-The contribution format, the `when` predicates and the `receives` rule stay the same
-whichever renders the menu.
+Every surface has a menu built from this model (ADR 0006). The same `menus::Built` is
+drawn by the UI page where it fits (the expanded sidebar and the settings, with the
+interface's motion and icons) and shown as a native CEF Views menu
+(`Window::show_menu`) where the UI page cannot draw: pages, the split view divider and
+the compact sidebar. A styled menu window over the page was tried and rejected: CEF
+158's Views windows cannot be translucent, so it showed as an opaque rectangle, and it
+cost a renderer. The contribution format, the `when` predicates and the `receives`
+rule stay the same whichever renders the menu; plugin icons appear only in menus the
+UI page draws.
 
 ## 14. Hotkeys and gestures
 
@@ -908,8 +928,7 @@ Candidates:
 | Feature | Today | As first-party plugin |
 |---|---|---|
 | Clock, media and theme cards | `ui/src/widgets.tsx` | `sidebar.widgets` cards with Tier 0 bindings |
-| "Open link in new tab" | `TabContextMenuHandler` | `link` menu entry bound to a built-in action |
-| Tab menu (pin, mute, split, group, close) | `tabMenu` in the UI | `tab` menu entries bound to `Command`s |
+| Context menus | `menus.rs` entries bound to `menu_actions.rs` | built-in contributions in the same table |
 | Middle-click on empty sidebar space | not implemented | gesture binding to `open_tab_from_clipboard` |
 | New-tab page search box and tiles | `error_page.rs` | `newtab.tiles` contribution |
 | Keyboard shortcuts | `commands::shortcut` | built-in keymap layer |
@@ -1049,17 +1068,17 @@ Acceptance and tests:
 Implemented so far: gestures from the UI page and the middle-click default, with the
 end-to-end checks listed below for them (section 14.3).
 
-- Contribution registry in Rust; menus as data for page menus and UI menus, dynamic native
-  menu IDs; `when` predicates; gestures from the UI page; the middle-click default.
-- First-party plugins: widgets, link menu entry, tab menu entries, new-tab tiles.
+- Contribution registry in Rust; gestures from the UI page; the middle-click default.
+  Menus as data for pages and the interface, `when` predicates and per-menu native ids
+  already exist (`menus.rs`, ADR 0006): plugin entries join that table, with the
+  per-plugin limit and submenu overflow of section 13.2.
+- First-party plugins: widgets, new-tab tiles.
 - Settings categories built from schemas (no third-party code yet), new `string` and
   `list` item kinds.
 
 Acceptance and tests:
-- unit: `when` predicate parser and evaluator, with hostile input (unknown fields, deep
-  nesting, oversized strings);
-- unit: menu assembly order, per-plugin limit and submenu overflow; ID allocation and
-  reverse mapping, including exhaustion of the ID range;
+- unit: per-plugin limit and submenu overflow in menus (the predicate parser, assembly
+  order and native id mapping are tested in `menus.rs`);
 - unit: schema validation and migrations (golden tests with hand-written values);
 - e2e (`tools/e2e/smoke.mjs`): middle-click on empty sidebar space opens a blank tab, and
   a tab with the URL when the clipboard holds an `https` URL; a `javascript:` or `file:`
@@ -1150,7 +1169,6 @@ Acceptance and tests:
   isolated world created with the DevTools protocol (`Page.createIsolatedWorld`), which is
   experimental: code using it checks the result and fails visibly, and a test covers it
   so that a CEF bump catches changes.
-- Custom context menus on every surface (section 13.3), on top of M2.
 - Page overlays, if the open question is settled.
 
 ## 20. Risks

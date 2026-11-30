@@ -145,14 +145,24 @@ pub fn check_switches(switches: &[Switch], real_profile_root: &Path) -> Result<(
     check_switches_for(switches, real_profile_root, cfg!(windows))
 }
 
+/// Whether the browser runs on a throwaway profile: a `--user-data-dir` that is not
+/// the real profile. Developer features (such as the page menu's "Inspect") are only
+/// offered there.
+pub fn is_throwaway(switches: &[Switch], real_profile_root: &Path) -> bool {
+    throwaway_for(switches, real_profile_root, cfg!(windows))
+}
+
+fn throwaway_for(switches: &[Switch], real_profile_root: &Path, windows: bool) -> bool {
+    user_data_dir(switches).is_some_and(|dir| !same_location(&dir, real_profile_root, windows))
+}
+
 /// [`check_switches`] with or without the Windows path rules.
 fn check_switches_for(
     switches: &[Switch],
     real_profile_root: &Path,
     windows: bool,
 ) -> Result<(), Refusal> {
-    let throwaway =
-        user_data_dir(switches).is_some_and(|dir| !same_location(&dir, real_profile_root, windows));
+    let throwaway = throwaway_for(switches, real_profile_root, windows);
 
     let mut refused: Vec<String> = switches
         .iter()
@@ -313,6 +323,21 @@ mod tests {
             "--remote-debugging-port=9222",
         ]);
         assert_eq!(check_switches(&switches, &real_root()), Ok(()));
+    }
+
+    #[test]
+    fn only_another_user_data_dir_is_a_throwaway_profile() {
+        let throwaway = |args: &[String]| is_throwaway(&parse_switches(args), &real_root());
+        let real = real_root().display().to_string();
+        assert!(throwaway(&["--user-data-dir=/tmp/throwaway".into()]));
+        assert!(!throwaway(&[]));
+        assert!(!throwaway(&[format!("--user-data-dir={real}")]));
+        assert!(!throwaway(&[format!("--user-data-dir={real}/profile")]));
+        // The last occurrence wins, as for the checks.
+        assert!(!throwaway(&[
+            "--user-data-dir=/tmp/throwaway".into(),
+            format!("--user-data-dir={real}")
+        ]));
     }
 
     #[test]
