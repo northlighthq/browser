@@ -24,8 +24,12 @@ session until it can be kept in an encrypted store.
   search engine (a built-in engine's name or the id of a custom engine, never a URL),
   the custom search engines (name, https search and suggestion URL templates, keyword),
   whether remote suggestions are on, `ad_blocking`, `filter_lists` (names from a fixed
-  catalog, never URLs; see ADR 0011), `download_dir`, `memory_budget_mb`
-  and the workspaces' names, icons and colours, but not their tabs. Unknown fields are
+  catalog, never URLs; see ADR 0011), `download_dir`, `memory_budget_mb`, the layout
+  (`address_bar`, `sidebar_side`; see ADR 0009), the user's `shortcuts` and `gestures`
+  (action names and chords, never commands), the workspaces' names, icons, colours and
+  default container, but not their tabs, and the containers (`containers`: id, name,
+  colour, keyring id) with the ids of deleted containers whose data is still to be
+  removed (`deleted_containers`; see ADR 0007). Unknown fields are
   rejected, so the file cannot silently grow into a store for something else, and
   values are validated on load (absolute download folder, budget floor, workspace name
   length and count, search URL templates as described in `search.rs`). An invalid
