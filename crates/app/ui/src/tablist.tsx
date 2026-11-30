@@ -671,6 +671,15 @@ export function NewTabRow() {
   );
 }
 
+/** The ribbon a bookmarked tab wears: hanging from the row's top edge, notched below. */
+function Ribbon() {
+  return (
+    <svg viewBox="0 0 18 26" width="18" height="26" aria-hidden="true">
+      <path d="M2 0 V24 L9 18.5 L16 24 V0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+    </svg>
+  );
+}
+
 function Tab(props: { tab: UiTab }) {
   const active = () => props.tab.id === ui.active;
   const host = () => shownAddress(props.tab.url, false);
@@ -735,6 +744,24 @@ function Tab(props: { tab: UiTab }) {
           <Show when={props.tab.muted} fallback={<SpeakerIcon />}>
             <MutedIcon />
           </Show>
+        </button>
+      </Show>
+      {/* Private pages are never bookmarked: a bookmark is kept on disk. */}
+      <Show when={!isPrivate() && /^https?:\/\//.test(props.tab.url)}>
+        <button
+          class="ribbon"
+          classList={{ on: props.tab.bookmarked }}
+          title={props.tab.bookmarked ? "Remove bookmark" : "Bookmark this page"}
+          aria-label={props.tab.bookmarked ? "Remove bookmark" : "Bookmark this page"}
+          aria-pressed={props.tab.bookmarked}
+          draggable="false"
+          onPointerDown={stop}
+          onClick={(e) => {
+            stop(e);
+            send({ cmd: "toggle_bookmark", id: props.tab.id });
+          }}
+        >
+          <Ribbon />
         </button>
       </Show>
       <button
