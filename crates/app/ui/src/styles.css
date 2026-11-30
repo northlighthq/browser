@@ -4057,7 +4057,8 @@ body.light .vault-badge {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-top: 14px;
+  /* Forms carry a 1em bottom margin by default. */
+  margin: 14px 0 0;
 }
 
 .vault-field {
@@ -4125,6 +4126,7 @@ body.light .vault-badge {
 .vault-form .vault-error {
   margin: 0;
 }
+
 
 .vault-wait {
   display: flex;
@@ -4206,13 +4208,14 @@ body.light .vault-badge {
 
 .vault-code-text {
   margin: 0;
-  padding: 12px 10px;
+  padding: 12px 8px;
   border-radius: 9px;
   background: var(--fill);
-  font: 600 13.5px/1.5 ui-monospace, monospace;
-  letter-spacing: 0.05em;
+  /* 34 characters on one line in the card's width. */
+  font: 600 12.5px/1.5 ui-monospace, monospace;
+  letter-spacing: 0.01em;
   text-align: center;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   user-select: all;
 }
 
@@ -4531,7 +4534,8 @@ body.light .card-note.warn {
 
 .vault-switch {
   align-self: flex-start;
-  padding: 2px 0;
+  margin-top: -2px;
+  padding: 0;
   color: var(--text-3);
   font-size: 11.5px;
   transition: color var(--fast) ease;

@@ -192,8 +192,10 @@ function VaultBody(props: { token: number; body: Extract<UiCard, { card: "vault"
                 <Show when={st().new}>
                   <SecretInput label="Repeat it" ref={(el) => (second = el)} onEnter={() => submit(true)} />
                 </Show>
-                <Show when={mismatch()}>
-                  <p class="vault-error" role="alert">The two passwords differ.</p>
+                <Show when={mismatch() || b().error}>
+                  <p class="vault-error" role="alert">
+                    {mismatch() ? "The two passwords differ." : b().error}
+                  </p>
                 </Show>
                 <Show when={!st().new && b().methods.length > 1}>
                   <button
@@ -232,8 +234,10 @@ function VaultBody(props: { token: number; body: Extract<UiCard, { card: "vault"
                     {st().kind === "tpm" ? " before the TPM locks for a while" : ""}
                   </p>
                 </Show>
-                <Show when={mismatch()}>
-                  <p class="vault-error" role="alert">The two PINs differ.</p>
+                <Show when={mismatch() || b().error}>
+                  <p class="vault-error" role="alert">
+                    {mismatch() ? "The two PINs differ." : b().error}
+                  </p>
                 </Show>
               </form>
             );
@@ -277,7 +281,7 @@ function VaultBody(props: { token: number; body: Extract<UiCard, { card: "vault"
       <Show when={b().no_pin && (step().step === "touch" || step().step === "working")}>
         <p class="card-note warn">This key has no PIN: the key alone, with a touch, will open the keyring. Set a PIN on the key for more protection.</p>
       </Show>
-      <Show when={b().error}>
+      <Show when={b().error && !secretStep() && !pinStep()}>
         <p class="vault-error" role="alert">
           {b().error}
         </p>
@@ -427,7 +431,8 @@ export function PasswordLayer(props: { doc: Document }) {
   createEffect(() => {
     const c = card();
     if (visible() && c && c.body.card !== "dropdown" && current()?.token === c.token) {
-      const field = el?.querySelector<HTMLElement>("input, .vault-method, .button.primary");
+      // A text field or the main button; never a method row, which would look chosen.
+      const field = el?.querySelector<HTMLElement>("input, .button.primary");
       (field ?? el)?.focus({ preventScroll: true });
     }
   });
