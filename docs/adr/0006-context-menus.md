@@ -49,10 +49,11 @@ Constraints on drawing a menu:
   - Pointer latency (pointer frame to the window's next commit, ydotool moving the
     pointer over a page for 8 s, `WAYLAND_DEBUG`): p50 3.9-4.5 ms with no surface,
     3.9-4.5 ms after a surface was shown and hidden five times, and the same after it
-    was removed five times (three interleaved runs each). One run with the surface
-    left visible outside the window: p50 4.6 ms. A hidden or parked overlay costs no
+    was removed five times (three interleaved runs each). A hidden overlay costs no
     measurable latency; this machine's spread between runs is larger than any
-    difference.
+    difference. The surface as it ships waits outside the window instead of hidden
+    (so its document keeps drawing on Wayland); that state was measured in one run
+    only, p50 4.6 ms (UNVERIFIED).
   - A view is opaque (`cef_types.h`, `background_color`), so a menu's rounded corners
     and shadow need what lies under them. `Page.captureScreenshot` of a page's whole
     view (`fromSurface`, PNG, `optimizeForSpeed`) took 170-200 ms on Wayland with the

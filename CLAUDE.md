@@ -588,9 +588,11 @@ let a human decide (for example a separate `style:` commit).
   reference dropped after CEF shut down destroys the view then, and Chromium's
   accessibility code aborts (`AXPlatform::GetInstance`). The menu surface is one more
   overlay, a browser view that is never removed: between menus it waits outside the
-  window (`parked`), where it costs no measurable pointer latency and keeps drawing, so
-  it never shows a stale frame when it moves back in. A hidden view's document is
-  hidden and draws nothing until it is shown again.
+  window (`parked`). A hidden overlay cost no measurable pointer latency on Hyprland
+  (three runs); the parked one was measured once (UNVERIFIED). On Wayland the parked
+  document keeps drawing, so it shows no stale frame when it moves back in; on X11 it
+  is hidden while parked and draws nothing, and whether its first frame on the window
+  is stale is UNVERIFIED. A hidden view's document draws nothing until it is shown.
 - **Snapshots of a page (`Page.captureScreenshot`):** never pass `clip`; Chromium
   applies it by resizing the page's view and emulating the clipped viewport, which the
   page can notice and which redraws it on screen for a frame. Take the whole view (it
