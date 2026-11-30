@@ -55,7 +55,7 @@ const downloads = windows ? join(homedir(), "Downloads") : mkdtempSync(join(tmpd
 const downloadsBefore = new Set(existsSync(downloads) ? readdirSync(downloads) : []);
 const child = spawn(
   binary,
-  [`--user-data-dir=${profile}`, `--remote-debugging-port=${devtoolsPort}`, `${origin}/one.html`],
+  [`--user-data-dir=${profile}`, `--remote-debugging-port=${devtoolsPort}`, "--log-events", `${origin}/one.html`],
   { env: { ...process.env, LD_LIBRARY_PATH: dirname(binary), XDG_DOWNLOAD_DIR: downloads }, stdio: ["ignore", "ignore", "pipe"] },
 );
 let stderr = "";
@@ -745,6 +745,24 @@ try {
       const x = await uiState();
       return !x.workspaces.some((w) => w.id === reading.id) && !x.tabs.some((t) => t.workspace === reading.id) && x.active !== null;
     });
+  });
+
+  // ------------------------------------------------------------ events
+  const loggedEvents = () => stderr.split("\n").filter((l) => l.startsWith("event: ")).map((l) => JSON.parse(l.slice(7)));
+
+  await check("events are logged, without addresses or titles", async () => {
+    const events = loggedEvents();
+    const kinds = new Set(events.map((e) => e.kind));
+    for (const kind of ["browser.started", "tab.created", "tab.activated", "tab.closed", "navigation.committed", "tab.loaded", "workspace.created", "settings.changed"]) {
+      if (!kinds.has(kind)) throw new Error(`no ${kind} event in ${[...kinds].join(", ")}`);
+    }
+    // The log holds low- and medium-grade capabilities only: locations are redacted.
+    const located = events.filter((e) => e.location);
+    if (!located.length || located.some((e) => e.location.url !== null || e.location.origin !== null || e.location.title !== null)) {
+      throw new Error("an event carried a location");
+    }
+    const leaked = stderr.split("\n").filter((l) => l.startsWith("event: ") && l.includes("127.0.0.1"));
+    if (leaked.length) throw new Error(`addresses in the event log: ${leaked[0]}`);
   });
 
   await check("closing every tab exits the browser cleanly", async () => {

@@ -1,5 +1,7 @@
 //! Browser commands, as sent by the UI page or produced by keyboard shortcuts.
 
+#[cfg(test)]
+use crate::events::EventKind;
 use crate::omnibox::SearchEngine;
 use crate::spaces::{Color, GroupId, Icon, WorkspaceId};
 use crate::tabs::TabId;
@@ -187,9 +189,90 @@ pub enum Command {
     },
 }
 
-/// Parses a UI request. Unknown or malformed commands are errors, never ignored.
+/// Parses a UI request. Unknown or malformed commands are errors, never ignored. The
+/// error never repeats the request, which can carry typed input.
 pub fn parse(request: &str) -> Result<Command, String> {
-    serde_json::from_str(request).map_err(|e| format!("invalid command {request:?}: {e}"))
+    serde_json::from_str(request).map_err(|e| format!("invalid command: {e}"))
+}
+
+/// What a command reports on the event bus once it has taken effect.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Announced {
+    /// The events the command can emit (which one depends on the outcome).
+    Emits(&'static [EventKind]),
+    /// It emits nothing, for the stated reason.
+    Silent(&'static str),
+}
+
+/// The event decision for every command: a new command cannot be added without
+/// deciding which events it emits or why it emits none (the match has no catch-all).
+/// Compiled with the tests, which check it, so the decision is made before a change
+/// passes them.
+#[cfg(test)]
+pub fn announced(command: &Command) -> Announced {
+    use Announced::{Emits, Silent};
+    use EventKind as K;
+    match command {
+        Command::Subscribe => Silent("opens the UI page's own channel; changes nothing"),
+        Command::NewTab | Command::OpenTab { .. } | Command::ReopenClosedTab => {
+            Emits(&[K::TabCreated, K::TabActivated])
+        }
+        Command::CloseTab { .. } => Emits(&[K::TabClosed]),
+        Command::Activate { .. } | Command::NextTab | Command::PreviousTab => {
+            Emits(&[K::TabActivated, K::WorkspaceSwitched, K::SplitClosed])
+        }
+        Command::MoveTab { .. } => Emits(&[K::TabMoved]),
+        Command::SetPinned { .. } => Emits(&[K::TabPinned]),
+        Command::NewWorkspace => Emits(&[K::WorkspaceCreated, K::WorkspaceSwitched]),
+        Command::SwitchWorkspace { .. } | Command::SwitchWorkspaceAt { .. } => {
+            Emits(&[K::WorkspaceSwitched])
+        }
+        Command::RenameWorkspace { .. } => Emits(&[K::WorkspaceRenamed]),
+        Command::DeleteWorkspace { .. } => Emits(&[K::WorkspaceDeleted]),
+        Command::MoveWorkspace { .. } => Emits(&[K::WorkspaceMoved]),
+        Command::StyleWorkspace { .. } => Emits(&[K::WorkspaceStyled]),
+        Command::NewGroup { .. } => Emits(&[K::GroupCreated]),
+        Command::RenameGroup { .. } => Emits(&[K::GroupRenamed]),
+        Command::SetGroupColor { .. } => Emits(&[K::GroupRecoloured]),
+        Command::SetGroupCollapsed { .. } => Emits(&[K::GroupCollapsed]),
+        Command::Ungroup { .. } => Emits(&[K::GroupDissolved]),
+        Command::CloseGroup { .. } => Emits(&[K::GroupClosed]),
+        Command::SplitWith { .. } => Emits(&[K::SplitOpened]),
+        Command::CloseSplit => Emits(&[K::SplitClosed]),
+        Command::DragSplit { .. } => Emits(&[K::SplitResized]),
+        Command::Navigate { .. }
+        | Command::Back
+        | Command::Forward
+        | Command::Reload
+        | Command::Home => Silent("the navigation reports itself (navigation.committed)"),
+        Command::Stop => Silent("the tab reports its loading state (tab.loaded)"),
+        Command::FocusAddressBar | Command::FocusFind => {
+            Silent("moves the keyboard focus; typed text never produces events")
+        }
+        Command::Find { .. } => Emits(&[K::FindStarted, K::FindEnded]),
+        Command::StopFind => Emits(&[K::FindEnded]),
+        Command::ZoomIn | Command::ZoomOut | Command::ZoomReset => {
+            Emits(&[K::NavigationZoomChanged])
+        }
+        Command::SetMuted { .. } => Emits(&[K::TabMuted]),
+        Command::SetCompact { .. } => Emits(&[K::WindowCompactChanged]),
+        Command::Suggest { .. } => {
+            Silent("address-bar input is typed text, which never produces events")
+        }
+        Command::SetTheme { .. } => Emits(&[K::WindowThemeChanged]),
+        Command::SetFollowSystemTheme { .. }
+        | Command::SetSearchEngine { .. }
+        | Command::SetAdBlocking { .. }
+        | Command::SetDownloadDir { .. }
+        | Command::SetMemoryBudget { .. } => Emits(&[K::SettingsChanged]),
+        Command::SetSettingsOpen { .. } => Emits(&[K::SettingsOpened, K::SettingsClosed]),
+        Command::CancelDownload { .. } => Emits(&[K::DownloadCanceled]),
+        Command::ShowDownloads => Silent("opens the file manager; nothing in the browser changes"),
+        Command::AnswerPrompt { .. } => {
+            Silent("page dialogs and permission requests would reveal what sites ask for")
+        }
+    }
 }
 
 // Windows virtual-key codes, which CEF reports on every platform.
@@ -370,5 +453,164 @@ mod tests {
     fn ignores_non_modifier_flags() {
         // Caps lock (bit 0) must not break shortcuts.
         assert_eq!(shortcut(VK_T, CONTROL | 1), Some(Command::NewTab));
+    }
+
+    #[test]
+    fn errors_never_repeat_the_request() {
+        let secret = "https://bank.test/reset?token=s3cr3t";
+        for request in [
+            format!(r#"{{"cmd":"navigat","input":"{secret}"}}"#),
+            format!(r#"{{"cmd":"navigate","input":"{secret}","extra":{{"#),
+            format!(r#"{{"cmd":"navigate","text":"{secret}"}}"#),
+        ] {
+            let error = parse(&request).unwrap_err();
+            assert!(!error.contains("s3cr3t"), "{error}");
+        }
+    }
+
+    /// One command of every variant. `announced` has no catch-all arm, so a new variant
+    /// does not compile without a decision; this list makes the test see it too.
+    fn one_of_each() -> Vec<Command> {
+        use crate::spaces::{Color, Icon};
+        vec![
+            Command::Subscribe,
+            Command::NewTab,
+            Command::OpenTab {
+                url: "https://a.test/".into(),
+            },
+            Command::CloseTab { id: None },
+            Command::Activate { id: 1, focus: true },
+            Command::MoveTab {
+                id: 1,
+                before: None,
+                workspace: None,
+                group: None,
+            },
+            Command::SetPinned {
+                id: 1,
+                pinned: true,
+            },
+            Command::NextTab,
+            Command::PreviousTab,
+            Command::NewWorkspace,
+            Command::SwitchWorkspace { id: 1, focus: true },
+            Command::SwitchWorkspaceAt { index: 0 },
+            Command::RenameWorkspace {
+                id: 1,
+                name: "a".into(),
+            },
+            Command::DeleteWorkspace { id: 1 },
+            Command::MoveWorkspace {
+                id: 1,
+                before: None,
+            },
+            Command::StyleWorkspace {
+                id: 1,
+                icon: Icon::Home,
+                color: Color::Blue,
+            },
+            Command::NewGroup { tab: 1 },
+            Command::RenameGroup {
+                id: 1,
+                name: "a".into(),
+            },
+            Command::SetGroupColor {
+                id: 1,
+                color: Color::Red,
+            },
+            Command::SetGroupCollapsed {
+                id: 1,
+                collapsed: true,
+            },
+            Command::Ungroup { id: 1 },
+            Command::CloseGroup { id: 1 },
+            Command::SplitWith { id: 1 },
+            Command::CloseSplit,
+            Command::DragSplit { screen_x: None },
+            Command::Navigate { input: "a".into() },
+            Command::Back,
+            Command::Forward,
+            Command::Reload,
+            Command::Stop,
+            Command::Home,
+            Command::FocusAddressBar,
+            Command::FocusFind,
+            Command::Find {
+                text: "a".into(),
+                forward: true,
+                next: false,
+            },
+            Command::StopFind,
+            Command::ZoomIn,
+            Command::ZoomOut,
+            Command::ZoomReset,
+            Command::ReopenClosedTab,
+            Command::SetMuted { id: 1, muted: true },
+            Command::SetCompact { compact: true },
+            Command::Suggest { input: "a".into() },
+            Command::SetTheme { light: true },
+            Command::SetFollowSystemTheme { follow: true },
+            Command::SetSettingsOpen { open: true },
+            Command::SetSearchEngine {
+                engine: SearchEngine::Brave,
+            },
+            Command::SetAdBlocking { enabled: true },
+            Command::SetDownloadDir { path: None },
+            Command::SetMemoryBudget { mib: None },
+            Command::CancelDownload { id: 1 },
+            Command::ShowDownloads,
+            Command::AnswerPrompt {
+                id: 1,
+                accept: true,
+                text: String::new(),
+            },
+        ]
+    }
+
+    #[test]
+    fn every_command_emits_events_or_says_why_not() {
+        for command in one_of_each() {
+            match announced(&command) {
+                Announced::Emits(kinds) => assert!(!kinds.is_empty(), "{command:?}"),
+                Announced::Silent(reason) => assert!(reason.len() > 10, "{command:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn commands_never_announce_internal_or_plugin_owned_events() {
+        use crate::events::Requirement;
+        for command in one_of_each() {
+            if let Announced::Emits(kinds) = announced(&command) {
+                for kind in kinds {
+                    assert!(
+                        matches!(kind.requirement(), Requirement::Capability(_)),
+                        "{command:?} {kind:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn typed_text_never_produces_events() {
+        for command in [
+            Command::Navigate {
+                input: "secret".into(),
+            },
+            Command::Suggest {
+                input: "secret".into(),
+            },
+            Command::AnswerPrompt {
+                id: 1,
+                accept: true,
+                text: "secret".into(),
+            },
+        ] {
+            assert!(
+                matches!(announced(&command), Announced::Silent(_)),
+                "{command:?}"
+            );
+        }
     }
 }

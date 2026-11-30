@@ -4,14 +4,11 @@
 //! bootstrap executable loads a DLL that does (see `docs/adr/0004-*`).
 
 mod app;
-// Not wired into the browser yet: only their tests use the event catalog and bus.
-#[cfg_attr(not(test), allow(dead_code))]
 mod bus;
 mod commands;
 mod corners;
 mod downloads;
 mod error_page;
-#[cfg_attr(not(test), allow(dead_code))]
 mod events;
 mod governor;
 mod guard;
@@ -131,7 +128,10 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     {
         policy.budget_bytes = mb * 1024 * 1024;
     }
-    let mut app = app::BrowserApp::new(start_url(&raw_args), policy, data_dir, settings);
+    // Refused on the real profile by `guard::check_switches`.
+    let log_events = switches.iter().any(|s| s.name == "log-events");
+    let mut app =
+        app::BrowserApp::new(start_url(&raw_args), policy, data_dir, settings, log_events);
 
     // Subprocesses run to completion here; the browser process gets -1.
     let code = execute_process(Some(&main_args), Some(&mut app), sandbox_info);

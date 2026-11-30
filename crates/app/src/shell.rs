@@ -10,10 +10,12 @@
 //! are never made while the state is borrowed: handlers either update plain data or
 //! post a [`Command`] to run as a separate UI-thread task.
 
+use crate::bus::{self, Bus, Subscription};
 use crate::commands::{self, Command};
 use crate::corners::{self, Corner};
 use crate::downloads;
 use crate::error_page;
+use crate::events::{Capability, Event, EventKind, Location, Setting};
 use crate::governor::{self, Action, Policy, TabFacts};
 use crate::history::{self, Visit};
 use crate::icon;
@@ -36,7 +38,7 @@ use cef::wrapper::message_router::{
 };
 use cef::*;
 use serde::Serialize;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -105,7 +107,15 @@ static UI_BROWSERS: Mutex<Option<HashSet<i32>>> = Mutex::new(None);
 
 thread_local! {
     static SHELL: RefCell<Shell> = RefCell::new(Shell::default());
+    /// The event bus, apart from `SHELL` so that events can be emitted while the shell
+    /// state is borrowed (see `emit`).
+    static BUS: RefCell<Bus> = RefCell::new(Bus::new());
+    /// A flush of the bus is posted and has not run yet.
+    static FLUSH_POSTED: Cell<bool> = const { Cell::new(false) };
 }
+
+/// Name of the built-in event receiver that prints events (`--log-events`).
+const LOG_RECEIVER: &str = "browser.log";
 
 #[derive(Default)]
 struct Shell {
@@ -142,6 +152,9 @@ struct Shell {
     closed: Vec<String>,
     /// Result of the search in the active tab while the find bar is open.
     find: Option<UiFind>,
+    /// The tab being searched since the search started (`find.started`), so that each
+    /// typed letter does not report a new search.
+    searching: Option<TabId>,
     /// Target of the link under the pointer in the active tab (empty: none).
     status: String,
     /// Questions waiting for the user, oldest first.
@@ -408,6 +421,94 @@ fn with_shell<R>(f: impl FnOnce(&mut Shell) -> R) -> R {
     SHELL.with(|s| f(&mut s.borrow_mut()))
 }
 
+// ---------------------------------------------------------------------------
+// Events
+// ---------------------------------------------------------------------------
+
+/// Reports that something happened. `payload` runs only if a receiver gets `kind`,
+/// so an event nobody receives costs one atomic load. Call it after the change took
+/// effect, on the UI thread, outside `with_shell` if `payload` reads the shell state;
+/// `payload` must not emit. Delivery happens later, in a posted task.
+fn emit(kind: EventKind, payload: impl FnOnce() -> Event) {
+    debug_assert_ne!(currently_on(ThreadId::UI), 0);
+    if BUS.with(|bus| bus.borrow_mut().emit(kind, payload)) {
+        post_flush(0);
+    }
+}
+
+/// Posts one flush of the bus, unless one is already on its way.
+fn post_flush(delay_ms: i64) {
+    if FLUSH_POSTED.with(|posted| posted.replace(true)) {
+        return;
+    }
+    let mut task = FlushEventsTask::new();
+    if post_delayed_task(ThreadId::UI, Some(&mut task), delay_ms) != 1 {
+        FLUSH_POSTED.with(|posted| posted.set(false));
+        eprintln!("error: cannot post an event delivery to the UI thread");
+    }
+}
+
+/// Delivers the batches that are due and schedules the next flush.
+fn flush_events() {
+    FLUSH_POSTED.with(|posted| posted.set(false));
+    let now = Instant::now();
+    let flush = BUS.with(|bus| bus.borrow_mut().flush(now));
+    let mut more = false;
+    for batch in flush.batches {
+        match batch.receiver.as_str() {
+            LOG_RECEIVER => {
+                for event in &batch.events {
+                    match serde_json::to_string(event) {
+                        Ok(json) => eprintln!("event: {json}"),
+                        Err(e) => eprintln!("error: cannot serialize an event: {e}"),
+                    }
+                }
+            }
+            // Plugin hosts, which receive batches through their own subscription, do
+            // not exist yet; the bus has no other receivers.
+            other => eprintln!("error: no delivery path for event receiver {other}"),
+        }
+        match BUS.with(|bus| bus.borrow_mut().ack(&batch.receiver, batch.id)) {
+            Ok(pending) => more |= pending,
+            Err(e) => eprintln!("error: {e}"),
+        }
+    }
+    let next = flush
+        .next
+        .map(|at| at.saturating_duration_since(now))
+        .or(more.then_some(bus::FLUSH_INTERVAL));
+    if let Some(delay) = next {
+        post_flush(i64::try_from(delay.as_millis()).unwrap_or(i64::MAX).max(1));
+    }
+}
+
+/// The built-in receiver behind `--log-events`: every event a plugin with low- and
+/// medium-grade capabilities could receive, printed to stderr. Addresses, titles and
+/// download names need High-grade capabilities, so they never reach the log.
+fn log_subscription() -> Subscription {
+    Subscription {
+        receiver: LOG_RECEIVER.to_string(),
+        grants: [
+            Capability::BrowserEvents,
+            Capability::TabsRead,
+            Capability::WorkspacesRead,
+        ]
+        .into(),
+        events: EventKind::ALL.iter().copied().collect(),
+        switches: Default::default(),
+    }
+}
+
+wrap_task! {
+    struct FlushEventsTask {}
+
+    impl Task {
+        fn execute(&self) {
+            flush_events();
+        }
+    }
+}
+
 fn browser_router() -> &'static Arc<BrowserSideRouter> {
     BROWSER_ROUTER.get_or_init(|| {
         let router = BrowserSideRouter::new(MessageRouterConfig::default());
@@ -420,9 +521,19 @@ fn renderer_router() -> &'static Arc<RendererSideRouter> {
     RENDERER_ROUTER.get_or_init(|| RendererSideRouter::new(MessageRouterConfig::default()))
 }
 
-/// Creates the main window with one tab. Must run on the UI thread.
-pub fn open(start_url: &str, policy: Policy, data_dir: &std::path::Path, prefs: Settings) {
+/// Creates the main window with one tab. Must run on the UI thread. With `log_events`,
+/// events are printed to stderr (see `log_subscription`).
+pub fn open(
+    start_url: &str,
+    policy: Policy,
+    data_dir: &std::path::Path,
+    prefs: Settings,
+    log_events: bool,
+) {
     debug_assert_ne!(currently_on(ThreadId::UI), 0);
+    if log_events {
+        BUS.with(|bus| bus.borrow_mut().subscribe(log_subscription()));
+    }
     LIGHT_THEME.store(prefs.light, Ordering::Relaxed);
     browser_router();
     shield::start(data_dir.join("filter-lists"));
@@ -451,6 +562,8 @@ pub fn open(start_url: &str, policy: Policy, data_dir: &std::path::Path, prefs: 
         s.settings_file = Some(settings::path(data_dir));
     });
     schedule_governor();
+    // Before the window, whose first tab reports itself.
+    emit(EventKind::BrowserStarted, || Event::BrowserStarted {});
     let mut delegate = MainWindowDelegate::new(start_url.to_string());
     if window_create_top_level(Some(&mut delegate)).is_none() {
         eprintln!("error: CEF failed to create the main window");
@@ -932,19 +1045,24 @@ fn drag_split(screen_x: Option<i32>) -> Result<(), String> {
 
 /// Opens a tab next to the active one and activates it.
 fn new_tab(url: &str) -> Result<(), String> {
-    let id = with_shell(|s| {
+    let (id, workspace) = with_shell(|s| {
         s.next_id += 1;
         let id = s.next_id;
         let mut entry = TabEntry::new(url);
         entry.workspace = s.active_workspace;
         s.entries.insert(id, entry);
         s.tabs.add(id);
-        id
+        (id, s.active_workspace)
     });
     if let Err(e) = create_view(id, url) {
         remove_tab(id);
         return Err(e);
     }
+    emit(EventKind::TabCreated, || Event::TabCreated {
+        tab: id,
+        workspace,
+        location: Location::of(url, ""),
+    });
     activate(id, true);
     Ok(())
 }
@@ -1105,6 +1223,24 @@ fn new_group(s: &mut Shell, tab: TabId) -> Result<(), String> {
     Ok(())
 }
 
+fn workspace_name(s: &Shell, id: WorkspaceId) -> Option<String> {
+    let workspace = s.spaces.workspaces().iter().find(|w| w.id == id)?;
+    Some(workspace.name.clone())
+}
+
+fn group_name(s: &Shell, id: GroupId) -> Option<String> {
+    let group = s.spaces.groups().iter().find(|g| g.id == id)?;
+    Some(group.name.clone())
+}
+
+/// The name a unit enum (an icon, a colour) has on the wire: `home`, `blue`.
+fn wire_name(value: impl Serialize) -> String {
+    match serde_json::to_value(value) {
+        Ok(serde_json::Value::String(name)) => name,
+        other => format!("{other:?}"),
+    }
+}
+
 /// Tabs of `workspace` in list order.
 fn workspace_tabs(s: &Shell, workspace: u32) -> Vec<TabId> {
     s.tabs
@@ -1128,6 +1264,13 @@ fn wake(id: TabId) {
     let Some((recreate, resume)) = found else {
         return;
     };
+    revive(id, recreate, resume);
+}
+
+/// Recreates a discarded tab's view from `recreate` (its address) or resumes a frozen
+/// tab's `resume` browser, and reports that the tab woke.
+fn revive(id: TabId, recreate: Option<String>, resume: Option<Browser>) {
+    let woke = recreate.is_some() || resume.is_some();
     if let Some(url) = recreate
         && let Err(e) = create_view(id, &url)
     {
@@ -1136,14 +1279,20 @@ fn wake(id: TabId) {
     if let Some(browser) = resume {
         set_lifecycle_state(&browser, "active");
     }
+    if woke {
+        emit(EventKind::TabWoke, || Event::TabWoke { tab: id });
+    }
 }
 
 /// Shows the given tab, hides the others and focuses its content. A discarded tab is
 /// recreated; a frozen tab is resumed.
 fn activate(id: TabId, focus: bool) {
     let now = Instant::now();
+    let mut changes = (None, None, false);
+    let mut searched = None;
     let found = with_shell(|s| {
         let previous = s.tabs.active();
+        let (previous_workspace, previous_split) = (s.active_workspace, s.split);
         if !s.tabs.activate(id) {
             return None;
         }
@@ -1151,6 +1300,7 @@ fn activate(id: TabId, focus: bool) {
         if previous != Some(id) {
             s.find = None;
             s.status.clear();
+            searched = s.searching.take();
         }
         // Activating the other half of a split swaps the halves; any other tab ends it.
         if s.split == Some(id) {
@@ -1161,6 +1311,11 @@ fn activate(id: TabId, focus: bool) {
         if let Some(workspace) = s.entries.get(&id).map(|e| e.workspace) {
             s.active_workspace = workspace;
         }
+        changes = (
+            (previous != Some(id)).then_some(id),
+            (s.active_workspace != previous_workspace).then_some(s.active_workspace),
+            previous_split.is_some() && s.split.is_none(),
+        );
         if let Some(prev) = previous.filter(|&p| p != id)
             && let Some(entry) = s.entries.get_mut(&prev)
         {
@@ -1175,13 +1330,21 @@ fn activate(id: TabId, focus: bool) {
     let Some((recreate, resume)) = found else {
         return;
     };
-    if let Some(url) = recreate
-        && let Err(e) = create_view(id, &url)
-    {
-        eprintln!("error: {e}");
+    revive(id, recreate, resume);
+    let (activated, workspace, split_closed) = changes;
+    if let Some(tab) = searched {
+        emit(EventKind::FindEnded, || Event::FindEnded { tab });
     }
-    if let Some(browser) = resume {
-        set_lifecycle_state(&browser, "active");
+    if let Some(tab) = activated {
+        emit(EventKind::TabActivated, || Event::TabActivated { tab });
+    }
+    if let Some(workspace) = workspace {
+        emit(EventKind::WorkspaceSwitched, || Event::WorkspaceSwitched {
+            workspace,
+        });
+    }
+    if split_closed {
+        emit(EventKind::SplitClosed, || Event::SplitClosed {});
     }
 
     let (views, content, window, title) = with_shell(|s| {
@@ -1327,6 +1490,7 @@ fn remove_tab(id: TabId) {
     let Some((view, content, next, empty, closing, window)) = removed else {
         return;
     };
+    emit(EventKind::TabClosed, || Event::TabClosed { tab: id });
     if let (Some(content), Some(view)) = (content, view) {
         content.remove_child_view(Some(&mut View::from(&view)));
     }
@@ -1567,13 +1731,17 @@ fn govern() {
         let changed = !work.is_empty();
         for (action, browser) in work {
             match action {
-                Action::Freeze(_) => set_lifecycle_state(&browser, "frozen"),
+                Action::Freeze(tab) => {
+                    set_lifecycle_state(&browser, "frozen");
+                    emit(EventKind::TabSlept, || Event::TabSlept { tab });
+                }
                 // Forced close: skips beforeunload, which would block an unattended discard.
                 // Tabs with typed input are never discarded (see the governor policy).
-                Action::Discard(_) => {
+                Action::Discard(tab) => {
                     if let Some(host) = browser.host() {
                         host.close_browser(1);
                     }
+                    emit(EventKind::TabDiscarded, || Event::TabDiscarded { tab });
                 }
                 Action::Compress(_) => {}
             }
@@ -1639,6 +1807,10 @@ fn run(command: Command) {
             match found {
                 Some(()) => {
                     push_state();
+                    emit(EventKind::TabPinned, || Event::TabPinned {
+                        tab: id,
+                        pinned,
+                    });
                     Ok(())
                 }
                 None => Err(format!("cannot pin tab {id}: no such tab")),
@@ -1651,6 +1823,14 @@ fn run(command: Command) {
             group,
         } => match with_shell(|s| move_tab(s, id, before, workspace, group)) {
             Ok(left_screen) => {
+                if let Some(to) = with_shell(|s| s.entries.get(&id).map(|e| e.workspace)) {
+                    emit(EventKind::TabMoved, || Event::TabMoved {
+                        tab: id,
+                        before,
+                        workspace: to,
+                        group,
+                    });
+                }
                 // The active tab went to another workspace: show one of this workspace.
                 if left_screen {
                     show_workspace(with_shell(|s| s.active_workspace), true)
@@ -1683,21 +1863,33 @@ fn run(command: Command) {
                 Ok::<_, String>(id)
             });
             match added {
-                Ok(_) => {
+                Ok(workspace) => {
                     save_settings();
+                    emit(EventKind::WorkspaceCreated, || Event::WorkspaceCreated {
+                        workspace,
+                    });
+                    emit(EventKind::WorkspaceSwitched, || Event::WorkspaceSwitched {
+                        workspace,
+                    });
                     new_tab(NEW_TAB_URL).map(|()| focus_address_bar())
                 }
                 Err(e) => Err(format!("cannot add a workspace: {e}")),
             }
         }
         Command::SwitchWorkspace { id, focus } => {
-            let known = with_shell(|s| {
+            let (known, switched) = with_shell(|s| {
                 let known = s.spaces.has_workspace(id);
+                let switched = known && s.active_workspace != id;
                 if known {
                     s.active_workspace = id;
                 }
-                known
+                (known, switched)
             });
+            if switched {
+                emit(EventKind::WorkspaceSwitched, || Event::WorkspaceSwitched {
+                    workspace: id,
+                });
+            }
             if known {
                 show_workspace(id, focus)
             } else {
@@ -1718,6 +1910,14 @@ fn run(command: Command) {
         }
         Command::RenameWorkspace { id, name } => {
             spaces_changed(with_shell(|s| s.spaces.rename_workspace(id, &name)), true)
+                .map(|()| {
+                    if let Some(name) = with_shell(|s| workspace_name(s, id)) {
+                        emit(EventKind::WorkspaceRenamed, || Event::WorkspaceRenamed {
+                            workspace: id,
+                            name,
+                        });
+                    }
+                })
                 .map_err(|e| format!("cannot rename workspace {id}: {e}"))
         }
         Command::DeleteWorkspace { id } => {
@@ -1733,6 +1933,14 @@ fn run(command: Command) {
             match removed {
                 Ok((tabs, switch_to)) => {
                     save_settings();
+                    emit(EventKind::WorkspaceDeleted, || Event::WorkspaceDeleted {
+                        workspace: id,
+                    });
+                    if let Some(workspace) = switch_to {
+                        emit(EventKind::WorkspaceSwitched, || Event::WorkspaceSwitched {
+                            workspace,
+                        });
+                    }
                     // Show another workspace first, so closing the tabs never leaves the
                     // window without a tab on screen.
                     let shown = switch_to.map_or(Ok(()), |w| show_workspace(w, true));
@@ -1747,27 +1955,69 @@ fn run(command: Command) {
         }
         Command::MoveWorkspace { id, before } => {
             spaces_changed(with_shell(|s| s.spaces.move_workspace(id, before)), true)
+                .map(|()| {
+                    emit(EventKind::WorkspaceMoved, || Event::WorkspaceMoved {
+                        workspace: id,
+                        before,
+                    })
+                })
                 .map_err(|e| format!("cannot move workspace {id}: {e}"))
         }
         Command::StyleWorkspace { id, icon, color } => spaces_changed(
             with_shell(|s| s.spaces.style_workspace(id, icon, color)),
             true,
         )
+        .map(|()| {
+            emit(EventKind::WorkspaceStyled, || Event::WorkspaceStyled {
+                workspace: id,
+                icon: wire_name(icon),
+                color: wire_name(color),
+            })
+        })
         .map_err(|e| format!("cannot restyle workspace {id}: {e}")),
         Command::NewGroup { tab } => spaces_changed(with_shell(|s| new_group(s, tab)), false)
+            .map(|()| {
+                let placed = with_shell(|s| s.entries.get(&tab).map(|e| (e.group, e.workspace)));
+                if let Some((Some(group), workspace)) = placed {
+                    emit(EventKind::GroupCreated, || Event::GroupCreated {
+                        group,
+                        workspace,
+                    });
+                }
+            })
             .map_err(|e| format!("cannot group tab {tab}: {e}")),
         Command::RenameGroup { id, name } => {
             spaces_changed(with_shell(|s| s.spaces.rename_group(id, &name)), false)
+                .map(|()| {
+                    if let Some(name) = with_shell(|s| group_name(s, id)) {
+                        emit(EventKind::GroupRenamed, || Event::GroupRenamed {
+                            group: id,
+                            name,
+                        });
+                    }
+                })
                 .map_err(|e| format!("cannot rename group {id}: {e}"))
         }
         Command::SetGroupColor { id, color } => {
             spaces_changed(with_shell(|s| s.spaces.color_group(id, color)), false)
+                .map(|()| {
+                    emit(EventKind::GroupRecoloured, || Event::GroupRecoloured {
+                        group: id,
+                        color: wire_name(color),
+                    })
+                })
                 .map_err(|e| format!("cannot recolor group {id}: {e}"))
         }
         Command::SetGroupCollapsed { id, collapsed } => spaces_changed(
             with_shell(|s| s.spaces.collapse_group(id, collapsed)),
             false,
         )
+        .map(|()| {
+            emit(EventKind::GroupCollapsed, || Event::GroupCollapsed {
+                group: id,
+                collapsed,
+            })
+        })
         .map_err(|e| format!("cannot collapse group {id}: {e}")),
         Command::Ungroup { id } => spaces_changed(
             with_shell(|s| {
@@ -1779,6 +2029,11 @@ fn run(command: Command) {
             }),
             false,
         )
+        .map(|()| {
+            emit(EventKind::GroupDissolved, || Event::GroupDissolved {
+                group: id,
+            })
+        })
         .map_err(|e| format!("cannot ungroup {id}: {e}")),
         Command::CloseGroup { id } => {
             let members: Vec<TabId> = with_shell(|s| {
@@ -1795,6 +2050,7 @@ fn run(command: Command) {
                 for tab in members {
                     close_tab(Some(tab));
                 }
+                emit(EventKind::GroupClosed, || Event::GroupClosed { group: id });
                 Ok(())
             }
         }
@@ -1810,20 +2066,29 @@ fn run(command: Command) {
                         // The split tab may be frozen or discarded: bring it back first.
                         wake(id);
                         activate(active, true);
+                        emit(EventKind::SplitOpened, || Event::SplitOpened {
+                            left: active,
+                            right: id,
+                        });
                     }
                     Ok(())
                 }
                 None => Err(format!("cannot split with tab {id}")),
             }
         }
-        Command::DragSplit { screen_x } => drag_split(screen_x),
+        Command::DragSplit { screen_x } => drag_split(screen_x).map(|()| {
+            emit(EventKind::SplitResized, || Event::SplitResized {
+                // The ratio is clamped to [MIN_SPLIT, 1 - MIN_SPLIT].
+                percent: (with_shell(|s| s.split_ratio).unwrap_or(0.5) * 100.0).round() as u32,
+            })
+        }),
         Command::CloseSplit => {
-            let active = with_shell(|s| {
-                s.split = None;
-                s.tabs.active()
-            });
+            let (active, was_split) = with_shell(|s| (s.tabs.active(), s.split.take().is_some()));
             if let Some(active) = active {
                 activate(active, true);
+            }
+            if was_split {
+                emit(EventKind::SplitClosed, || Event::SplitClosed {});
             }
             Ok(())
         }
@@ -1877,6 +2142,7 @@ fn run(command: Command) {
                 });
                 with_shell(|s| s.find = None);
                 push_state();
+                end_search();
             } else {
                 with_active_browser(|b| {
                     if let Some(host) = b.host() {
@@ -1884,6 +2150,16 @@ fn run(command: Command) {
                         host.find(Some(&text), i32::from(forward), 0, i32::from(next));
                     }
                 });
+                let started = with_shell(|s| {
+                    let active = s.tabs.active()?;
+                    (s.searching != Some(active)).then(|| {
+                        s.searching = Some(active);
+                        active
+                    })
+                });
+                if let Some(tab) = started {
+                    emit(EventKind::FindStarted, || Event::FindStarted { tab });
+                }
             }
             Ok(())
         }
@@ -1895,6 +2171,7 @@ fn run(command: Command) {
             });
             with_shell(|s| s.find = None);
             push_state();
+            end_search();
             Ok(())
         }
         Command::ZoomIn | Command::ZoomOut | Command::ZoomReset => {
@@ -1913,6 +2190,15 @@ fn run(command: Command) {
                     host.set_zoom_level(level);
                 }
                 push_state();
+                if let Some(tab) = tab_of(&browser) {
+                    emit(EventKind::NavigationZoomChanged, || {
+                        Event::NavigationZoomChanged {
+                            tab,
+                            // Bounded by the largest zoom step (500 %).
+                            percent: zoom::percent(level).round() as u32,
+                        }
+                    });
+                }
             }
             Ok(())
         }
@@ -1932,6 +2218,7 @@ fn run(command: Command) {
                         host.set_audio_muted(i32::from(muted));
                     }
                     push_state();
+                    emit(EventKind::TabMuted, || Event::TabMuted { tab: id, muted });
                     Ok(())
                 }
                 None => Err(format!("cannot mute tab {id}: no such tab")),
@@ -1951,6 +2238,9 @@ fn run(command: Command) {
             }
             push_state();
             save_settings();
+            emit(EventKind::WindowCompactChanged, || {
+                Event::WindowCompactChanged { compact }
+            });
             Ok(())
         }
         Command::AnswerPrompt { id, accept, text } => answer_prompt(id, accept, &text),
@@ -1997,11 +2287,14 @@ fn run(command: Command) {
             }
             push_state();
             save_settings();
+            emit(EventKind::WindowThemeChanged, || {
+                Event::WindowThemeChanged { light }
+            });
             Ok(())
         }
         Command::SetFollowSystemTheme { follow } => {
             with_shell(|s| s.follow_system = follow);
-            settings_changed()
+            settings_changed(Setting::FollowSystemTheme)
         }
         Command::SetSettingsOpen { open } => {
             show_settings(open);
@@ -2009,12 +2302,12 @@ fn run(command: Command) {
         }
         Command::SetSearchEngine { engine } => {
             with_shell(|s| s.search = engine);
-            settings_changed()
+            settings_changed(Setting::SearchEngine)
         }
         Command::SetAdBlocking { enabled } => {
             with_shell(|s| s.ad_blocking = enabled);
             shield::set_enabled(enabled);
-            settings_changed()
+            settings_changed(Setting::AdBlocking)
         }
         Command::SetDownloadDir { path } => match path.map(std::path::PathBuf::from) {
             Some(dir) if !dir.is_absolute() => Err(format!(
@@ -2036,7 +2329,7 @@ fn run(command: Command) {
                     s.custom_download_dir = custom;
                     s.download_dir = dir;
                 });
-                settings_changed()
+                settings_changed(Setting::DownloadDir)
             }
         },
         Command::SetMemoryBudget { mib } => set_memory_budget(mib),
@@ -2379,6 +2672,14 @@ wrap_window_delegate! {
 
         fn window_runtime_style(&self) -> RuntimeStyle {
             RuntimeStyle::ALLOY
+        }
+
+        fn on_window_activation_changed(&self, _window: Option<&mut Window>, active: i32) {
+            if active == 1 {
+                emit(EventKind::WindowFocused, || Event::WindowFocused {});
+            } else {
+                emit(EventKind::WindowBlurred, || Event::WindowBlurred {});
+            }
         }
 
         // The cef crate's defaults return 0 for these, which made the window fixed-size:
@@ -2937,11 +3238,31 @@ wrap_download_handler! {
                 // Kept only while running: it is how the download is canceled.
                 cancel: (state == DownloadState::Running).then(|| callback.cloned()).flatten(),
             };
-            with_shell(|s| match s.downloads.iter_mut().find(|d| d.id == entry.id) {
-                Some(existing) => *existing = entry,
-                None => s.downloads.push(entry),
+            let (id, received, total) = (entry.id, entry.received, entry.total);
+            let started = entry.name.clone();
+            let previous = with_shell(|s| match s.downloads.iter_mut().find(|d| d.id == entry.id) {
+                Some(existing) => Some(std::mem::replace(existing, entry).state),
+                None => {
+                    s.downloads.push(entry);
+                    None
+                }
             });
             push_state();
+            if previous.is_none() {
+                emit(EventKind::DownloadStarted, || Event::DownloadStarted { download: id, name: started });
+            }
+            match (previous, state) {
+                (Some(DownloadState::Running) | None, DownloadState::Done) => {
+                    emit(EventKind::DownloadCompleted, || Event::DownloadCompleted { download: id });
+                }
+                (Some(DownloadState::Running) | None, DownloadState::Canceled) => {
+                    emit(EventKind::DownloadCanceled, || Event::DownloadCanceled { download: id });
+                }
+                (_, DownloadState::Running) => {
+                    emit(EventKind::DownloadProgressed, || Event::DownloadProgressed { download: id, received, total });
+                }
+                _ => {}
+            }
         }
     }
 }
@@ -2959,12 +3280,25 @@ wrap_audio_handler! {
         }
 
         fn on_audio_stream_started(&self, browser: Option<&mut Browser>, _params: Option<&AudioParameters>, _channels: i32) {
-            update_tab(browser, |e| e.audible = true);
+            set_audible(browser, true);
         }
 
         fn on_audio_stream_stopped(&self, browser: Option<&mut Browser>) {
-            update_tab(browser, |e| e.audible = false);
+            set_audible(browser, false);
         }
+    }
+}
+
+/// Records whether a tab plays audio and reports a change.
+fn set_audible(browser: Option<&mut Browser>, audible: bool) {
+    let tab = browser.as_deref().and_then(tab_of);
+    let mut changed = false;
+    update_tab(browser, |e| {
+        changed = e.audible != audible;
+        e.audible = audible;
+    });
+    if let (Some(tab), true) = (tab, changed) {
+        emit(EventKind::TabAudible, || Event::TabAudible { tab, audible });
     }
 }
 
@@ -3081,11 +3415,21 @@ fn log_denied(origin: &str, unknown: u32) {
     );
 }
 
-/// Pushes and saves the state after a settings change.
-fn settings_changed() -> Result<(), String> {
+/// Pushes and saves the state after a settings change, and reports it.
+fn settings_changed(setting: Setting) -> Result<(), String> {
     push_state();
     save_settings();
+    emit(EventKind::SettingsChanged, || Event::SettingsChanged {
+        setting,
+    });
     Ok(())
+}
+
+/// Ends the search reported by `find.started`, if one is going on.
+fn end_search() {
+    if let Some(tab) = with_shell(|s| s.searching.take()) {
+        emit(EventKind::FindEnded, || Event::FindEnded { tab });
+    }
 }
 
 /// Sets the memory budget from the settings and applies it at the next governor tick.
@@ -3101,7 +3445,7 @@ fn set_memory_budget(mib: Option<u64>) -> Result<(), String> {
         s.memory_budget_mb = mib;
         s.policy.budget_bytes = mib.map_or(Policy::default().budget_bytes, |m| m * 1024 * 1024);
     });
-    settings_changed()
+    settings_changed(Setting::MemoryBudget)
 }
 
 /// The memory budget exists only on Linux (see `memory_monitor`).
@@ -3116,7 +3460,8 @@ fn set_memory_budget(_mib: Option<u64>) -> Result<(), String> {
 /// Shows the settings over the page area, or the pages again: the UI view takes the
 /// whole window while the content panel and its corner masks are hidden.
 fn show_settings(open: bool) {
-    let (view, content, window, masks, divider) = with_shell(|s| {
+    let (view, content, window, masks, divider, changed) = with_shell(|s| {
+        let changed = s.settings_open != open;
         s.settings_open = open;
         (
             s.ui_view.clone(),
@@ -3124,6 +3469,7 @@ fn show_settings(open: bool) {
             s.window.clone(),
             s.corner_masks.clone(),
             s.divider.as_ref().map(|(_, o)| o.clone()),
+            changed,
         )
     });
     if let Some(content) = content {
@@ -3145,6 +3491,11 @@ fn show_settings(open: bool) {
         layout_pages();
     }
     push_state();
+    match (changed, open) {
+        (false, _) => {}
+        (true, true) => emit(EventKind::SettingsOpened, || Event::SettingsOpened {}),
+        (true, false) => emit(EventKind::SettingsClosed, || Event::SettingsClosed {}),
+    }
 }
 
 /// Saves the interface preferences on a worker thread: the UI thread never touches the
@@ -3497,7 +3848,15 @@ wrap_display_handler! {
                 // Error pages are data: URLs; keep showing the address that failed.
                 if !url.starts_with("data:") {
                     with_shell(|s| history::record(&mut s.history, &url, ""));
+                    let tab = browser.as_deref().and_then(tab_of);
+                    let committed = url.clone();
                     update_tab(browser, |e| e.url = url);
+                    if let Some(tab) = tab {
+                        emit(EventKind::NavigationCommitted, || Event::NavigationCommitted {
+                            tab,
+                            location: Location::of(&committed, ""),
+                        });
+                    }
                 }
             }
         }
@@ -3595,11 +3954,17 @@ wrap_load_handler! {
             can_go_back: i32,
             can_go_forward: i32,
         ) {
+            let tab = browser.as_deref().and_then(tab_of);
             update_tab(browser, |e| {
                 e.loading = is_loading == 1;
                 e.can_go_back = can_go_back == 1;
                 e.can_go_forward = can_go_forward == 1;
             });
+            match (tab, is_loading == 1) {
+                (Some(tab), true) => emit(EventKind::TabLoading, || Event::TabLoading { tab }),
+                (Some(tab), false) => emit(EventKind::TabLoaded, || Event::TabLoaded { tab }),
+                (None, _) => {}
+            }
         }
 
         fn on_load_error(
@@ -3622,7 +3987,15 @@ wrap_load_handler! {
             let text = error_text.map(|t| t.to_string()).unwrap_or_default();
             // A failed navigation never commits, so record the address that failed.
             let failed = url.clone();
+            let tab = browser.as_deref().and_then(tab_of);
             update_tab(browser, |e| e.url = failed);
+            if let Some(tab) = tab {
+                emit(EventKind::NavigationFailed, || Event::NavigationFailed {
+                    tab,
+                    error: code as i32,
+                    location: Location::of(&url, ""),
+                });
+            }
             let page = data_url(&error_page::render(&url, &text, code as i32, LIGHT_THEME.load(Ordering::Relaxed)));
             frame.load_url(Some(&CefString::from(page.as_str())));
         }

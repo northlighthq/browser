@@ -94,6 +94,11 @@ All notable changes to this project are documented in this file. The format is b
   differently (each page keeps at least a fifth), double-click it to go back to
   halves. Both pages now have rounded corners on every side.
 
+- `--log-events` prints the browser's events (tabs, workspaces, groups, split view,
+  window, settings) to stderr, one JSON object per line, for developing
+  against the coming plugin interface. Events carry no addresses, titles or file
+  names. Like the debugging switches, it is refused on the real profile.
+
 ### Changed
 
 - The browser UI is a sidebar on the left (navigation, address bar, tabs, downloads)
