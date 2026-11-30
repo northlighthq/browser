@@ -25,6 +25,7 @@ catalog in the crate `plugins` by the refactor).
 | `tabs.write` | Medium | Open `http`/`https` tabs, close, move, pin, mute, activate; rate-limited; never private tabs | Install card |
 | `workspaces.read`, `workspaces.write` | Medium | Workspace and group names, icons, colours; create, rename, restyle | Install card |
 | `net:<host>` | Medium | HTTPS to that exact host ([storage-and-network](storage-and-network.md)) | Install card, each host listed |
+| `net:user` | Medium | HTTPS to hosts the user enters in the plugin's `url` settings marked `grants_host` (an LLM endpoint, a self-hosted server), each host confirmed in a prompt when the setting is saved | Install card ("hosts you enter in its settings"), then per host |
 | `omnibox.keyword` | Medium | What the user types in the address bar after the plugin's keyword and a space, nothing else | Install card, with the keyword |
 | `tabs.origins` | High | Origin of each tab and navigation | Install card, emphasised |
 | `tabs.urls` | High | Full address and title of each tab and navigation; addresses can carry session tokens | Install card, emphasised |
@@ -41,7 +42,7 @@ text, the vault, other plugins' storage and grants, the keystroke stream, DevToo
 protocol access, process flags and switches, the profile directory and file system
 paths, browser `Command`s, script evaluation in pages, private tabs.
 
-Any High or Critical reading capability combined with any `net:` capability is shown
+Any High, Critical or sensitive reading capability combined with any `net:` capability is shown
 as one sentence on the install card: "Tab counter can read the addresses of your tabs
 and send them to api.example.org."
 
