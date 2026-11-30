@@ -3453,6 +3453,7 @@ try {
     await clickInPasswordCard("button", "Show the command");
     const shown = await waitFor("command", () => surf.eval(`document.querySelector(".password-card .vault-command code")?.textContent ?? null`));
     if (shown !== command_) throw new Error(`command shown: ${shown}`);
+    await clickInPasswordCard(".vault-command button", "");
     const logged = stderr.length;
     await clickInPasswordCard("button", "Grant access");
     await waitFor("granted", async () => (await drawnPassword())?.text.includes("You are in the tss group now"));
@@ -3461,6 +3462,20 @@ try {
     if (ran.length !== 1 || !ran[0].endsWith(`would run ${expected}`)) throw new Error(`fake executor calls: ${JSON.stringify(ran)}`);
     await clickInPasswordCard("button", "Done");
     await passwordCardGone();
+    // The copy button put the command on the clipboard, read as Chromium allows a page
+    // to: while it handles a real press (on empty sidebar space, which a single left click
+    // leaves alone).
+    const pasted = async () => {
+      await ui.eval(`window.__clip = undefined; document.addEventListener("mousedown", () => {
+        const take = (e) => { window.__clip = e.clipboardData.getData("text/plain"); e.preventDefault(); };
+        document.addEventListener("paste", take, { capture: true, once: true });
+        document.execCommand("paste");
+      }, { capture: true, once: true }), 1`);
+      await click(ui, await emptySpace(), "left");
+      return ui.eval("window.__clip ?? null");
+    };
+    const clip = await pasted();
+    if (clip !== command_) throw new Error(`clipboard after copying the command: ${JSON.stringify(clip)}`);
     // Now listed in the group but not in this session: a new login, never another grant.
     await command({ cmd: "passwords", action: { do: "add_method", keyring: keyring.id, method: "tpm" } });
     const again = await waitFor("relogin", async () => {

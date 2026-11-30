@@ -26,6 +26,10 @@
 //! - Decisions are pure functions of injected facts ([`assess`], [`outcome`]); reading
 //!   the system and running pkexec happen at the edges, on worker threads.
 
+// Elsewhere the check reports nothing to fix and the grant refuses, so the decisions used
+// only by the Linux probe are compiled (and tested) but unused there.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The kernel's TPM resource manager, which the TPM helper opens.
