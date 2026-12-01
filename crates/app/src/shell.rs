@@ -59,6 +59,7 @@ use cef::wrapper::message_router::{
     MessageRouterRendererSideHandlerCallbacks, RendererSideRouter,
 };
 use cef::*;
+use ipc::text::Text;
 use plugins::bus::{self, Bus, Subscription};
 use plugins::capabilities::Capability;
 use plugins::events::{Event, EventKind, Location, Setting};

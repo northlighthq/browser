@@ -69,7 +69,10 @@ wrap_keyboard_handler! {
                 }
                 // Only the plugin that owns the binding hears about it.
                 Some(Err((owner, command))) => {
-                    emit(EventKind::HotkeyPressed, || Event::HotkeyPressed { owner, command });
+                    emit(EventKind::HotkeyPressed, || Event::HotkeyPressed {
+                        owner: Text::truncated(&owner),
+                        command: Text::truncated(&command),
+                    });
                     1
                 }
                 None => {

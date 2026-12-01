@@ -124,7 +124,7 @@ impl EventRules for Event {
 
     fn owner(&self) -> Option<&str> {
         match self {
-            Event::HotkeyPressed { owner, .. } => Some(owner),
+            Event::HotkeyPressed { owner, .. } => Some(owner.as_str()),
             _ => None,
         }
     }
@@ -268,7 +268,7 @@ mod tests {
             Event::NavigationCommitted {
                 tab: 7,
                 location: Location {
-                    origin: Some("https://example.org".into()),
+                    origin: Some(ipc::text::Text::truncated("https://example.org")),
                     url: None,
                     title: None
                 }
@@ -287,8 +287,8 @@ mod tests {
     fn own_events_reach_only_their_owner_and_internal_ones_nobody() {
         let all = grants(&Capability::ALL);
         let hotkey = Event::HotkeyPressed {
-            owner: "org.example.a".into(),
-            command: "reset".into(),
+            owner: ipc::text::Text::truncated("org.example.a"),
+            command: ipc::text::Text::truncated("reset"),
         };
         assert_eq!(
             redact(&hotkey, "org.example.a", &BTreeSet::new()),

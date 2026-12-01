@@ -125,7 +125,7 @@ pub(super) fn rename_workspace(id: u32, name: String) -> Result<(), String> {
             if let Some(name) = with_shell(|s| workspace_name(s, id)) {
                 emit(EventKind::WorkspaceRenamed, || Event::WorkspaceRenamed {
                     workspace: id,
-                    name,
+                    name: Text::truncated(&name),
                 });
             }
         })
@@ -192,8 +192,8 @@ pub(super) fn style_workspace(
     .map(|()| {
         emit(EventKind::WorkspaceStyled, || Event::WorkspaceStyled {
             workspace: id,
-            icon: wire_name(icon),
-            color: wire_name(color),
+            icon: Text::truncated(&wire_name(icon)),
+            color: Text::truncated(&wire_name(color)),
         })
     })
     .map_err(|e| format!("cannot restyle workspace {id}: {e}"))
@@ -213,7 +213,7 @@ pub(super) fn rename_group(id: GroupId, name: String) -> Result<(), String> {
             if let Some(name) = with_shell(|s| group_name(s, id)) {
                 emit(EventKind::GroupRenamed, || Event::GroupRenamed {
                     group: id,
-                    name,
+                    name: Text::truncated(&name),
                 });
             }
         })
@@ -226,7 +226,7 @@ pub(super) fn set_group_color(id: GroupId, color: spaces::Color) -> Result<(), S
         .map(|()| {
             emit(EventKind::GroupRecoloured, || Event::GroupRecoloured {
                 group: id,
-                color: wire_name(color),
+                color: Text::truncated(&wire_name(color)),
             })
         })
         .map_err(|e| format!("cannot recolor group {id}: {e}"))

@@ -413,8 +413,8 @@ mod tests {
         bus.subscribe(subscription("org.example.a", &Capability::ALL, &kinds));
         bus.subscribe(subscription("org.example.b", &Capability::ALL, &kinds));
         bus.emit(EventKind::HotkeyPressed, || Event::HotkeyPressed {
-            owner: "org.example.a".into(),
-            command: "reset".into(),
+            owner: ipc::text::Text::truncated("org.example.a"),
+            command: ipc::text::Text::truncated("reset"),
         });
         let batches = deliver(&mut bus, Instant::now());
         assert_eq!(batches.len(), 1);

@@ -300,7 +300,7 @@ wrap_download_handler! {
             });
             push_state();
             if previous.is_none() {
-                emit(EventKind::DownloadStarted, || Event::DownloadStarted { download: id, name: started });
+                emit(EventKind::DownloadStarted, || Event::DownloadStarted { download: id, name: Text::truncated(&started) });
             }
             match (previous, state) {
                 (Some(DownloadState::Running) | None, DownloadState::Done) => {
