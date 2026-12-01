@@ -30,14 +30,14 @@ use std::fmt;
 
 use zeroize::Zeroizing;
 
-use crate::method::{Enrollment, MethodError, MethodKind, SlotContext, UnlockMethod};
-use crate::password::{
+use crate::crypto::random::{Random, array};
+use crate::crypto::secret::{KEK_LEN, Kek};
+use crate::methods::password::{
     KDF_LEN, KdfParams, KdfPolicy, PRODUCTION, SALT_LEN, argon2id, check_bounds, decode_kdf,
     encode_kdf, nfc,
 };
+use crate::methods::{Enrollment, MethodError, MethodKind, SlotContext, UnlockMethod};
 use crate::prompt::{PinKind, PinRequest, Prompter};
-use crate::random::{Random, array};
-use crate::secret::{KEK_LEN, Kek};
 
 /// Length of the sealed secret, which is the slot's KEK.
 pub const SECRET_LEN: usize = KEK_LEN;

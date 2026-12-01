@@ -6,11 +6,11 @@
 //! because the file's authentication tag is checked over the re-serialized header, and
 //! because a lenient parser is where hostile files find room.
 
+use crate::crypto::secret::MASTER_LEN;
 use crate::crypto::{NONCE_LEN, TAG_LEN};
 use crate::error::Error;
 use crate::id::{KeyringId, SlotId};
-use crate::method::MethodKind;
-use crate::secret::MASTER_LEN;
+use crate::methods::MethodKind;
 
 /// Magic bytes at the start of every keyring file.
 pub(crate) const MAGIC: [u8; 8] = *b"VAULTKR\0";

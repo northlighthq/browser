@@ -1,11 +1,11 @@
 use std::collections::VecDeque;
 
 use super::*;
+use crate::crypto::random::OsRandom;
 use crate::error::Error;
 use crate::id::{KeyringId, SlotId};
 use crate::keyring::Keyring;
-use crate::password::{KdfParams, Password, TEST_ONLY_WEAK, argon2id};
-use crate::random::OsRandom;
+use crate::methods::password::{KdfParams, Password, TEST_ONLY_WEAK, argon2id};
 
 /// A simulated security key. Its `hmac-secret` is a keyed function of its own secret,
 /// the credential, the salt and whether the PIN was used, as on real keys (CTAP 2.1

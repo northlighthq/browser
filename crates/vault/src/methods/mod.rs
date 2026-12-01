@@ -7,11 +7,16 @@
 //! that adversary without the user (a passphrase in their head, a key inside a hardware
 //! device that needs a touch).
 
+pub(crate) mod fido2;
+pub(crate) mod password;
+pub(crate) mod recovery;
+pub(crate) mod tpm;
+
 use std::fmt;
 
+use crate::crypto::random::Random;
+use crate::crypto::secret::Kek;
 use crate::id::{KeyringId, SlotId};
-use crate::random::Random;
-use crate::secret::Kek;
 
 /// The kind of unlock method a key slot was created with, stored in the slot.
 ///

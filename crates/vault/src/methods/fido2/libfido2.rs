@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 use super::{Authenticators, Device, DeviceError, SALT_LEN, SECRET_LEN};
-use crate::method::MethodError;
+use crate::methods::MethodError;
 use crate::prompt::TOUCH_TIMEOUT;
 
 /// The library's soname: major version 1.

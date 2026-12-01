@@ -14,9 +14,9 @@ use std::fmt;
 
 use zeroize::Zeroizing;
 
-use crate::method::MethodError;
-use crate::password::Password;
-use crate::random::{Random, RandomError};
+use crate::crypto::random::{Random, RandomError};
+use crate::methods::MethodError;
+use crate::methods::password::Password;
 
 /// Crockford's base32 alphabet, value order.
 const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";

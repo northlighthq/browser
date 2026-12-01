@@ -8,13 +8,13 @@
 
 use std::io;
 
+use crate::crypto::random::Random;
 use crate::error::Error;
-use crate::format::KeyringFile;
 use crate::id::{KeyringId, SlotId};
+use crate::keyring::format::KeyringFile;
 use crate::keyring::{Keyring, PendingRekey, UnlockedKeyring};
-use crate::method::UnlockMethod;
-use crate::random::Random;
-use crate::recovery::RecoveryCode;
+use crate::methods::UnlockMethod;
+use crate::methods::recovery::RecoveryCode;
 use crate::store::Store;
 
 /// Keyrings in a store, with the randomness to create and change them.
@@ -232,8 +232,8 @@ impl<S: Store, R: Random> Vault<S, R> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::password::{Password, TEST_ONLY_WEAK};
-    use crate::random::OsRandom;
+    use crate::crypto::random::OsRandom;
+    use crate::methods::password::{Password, TEST_ONLY_WEAK};
     use crate::store::MemoryStore;
 
     fn weak(passphrase: &str) -> Password {

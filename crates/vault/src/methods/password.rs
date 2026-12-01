@@ -17,9 +17,9 @@ use argon2::{Algorithm, Argon2, Block, Params, Version};
 use unicode_normalization::UnicodeNormalization;
 use zeroize::Zeroizing;
 
-use crate::method::{Enrollment, MethodError, MethodKind, SlotContext, UnlockMethod};
-use crate::random::{Random, array};
-use crate::secret::{KEK_LEN, Kek};
+use crate::crypto::random::{Random, array};
+use crate::crypto::secret::{KEK_LEN, Kek};
+use crate::methods::{Enrollment, MethodError, MethodKind, SlotContext, UnlockMethod};
 
 /// Argon2id cost parameters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -304,8 +304,8 @@ pub(crate) fn argon2id(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::crypto::random::OsRandom;
     use crate::id::{KeyringId, SlotId};
-    use crate::random::OsRandom;
 
     fn context() -> SlotContext {
         SlotContext {

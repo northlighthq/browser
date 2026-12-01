@@ -6,9 +6,9 @@
 
 use std::{fmt, io};
 
+use crate::crypto::random::RandomError;
 use crate::id::{KeyringId, SlotId};
-use crate::method::{MethodError, MethodKind};
-use crate::random::RandomError;
+use crate::methods::{MethodError, MethodKind};
 
 /// A vault operation failed.
 #[derive(Debug)]

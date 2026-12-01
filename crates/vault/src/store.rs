@@ -11,8 +11,8 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use crate::format::MAX_FILE_LEN;
 use crate::id::KeyringId;
+use crate::keyring::format::MAX_FILE_LEN;
 
 /// Where keyring files live.
 pub trait Store {

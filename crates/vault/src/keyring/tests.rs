@@ -1,8 +1,8 @@
 use super::*;
-use crate::method::Enrollment;
-use crate::password::{Password, TEST_ONLY_WEAK};
-use crate::random::{OsRandom, RandomError};
-use crate::secret::{KEK_LEN, Kek};
+use crate::crypto::random::{OsRandom, RandomError};
+use crate::crypto::secret::{KEK_LEN, Kek};
+use crate::methods::Enrollment;
+use crate::methods::password::{Password, TEST_ONLY_WEAK};
 
 /// A password method with test-only cheap Argon2 parameters, so sweeps over every byte
 /// of a file stay fast. Production parameters are covered by

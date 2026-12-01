@@ -30,10 +30,10 @@ use std::time::Duration;
 
 use zeroize::Zeroizing;
 
-use crate::method::{Enrollment, MethodError, MethodKind, SlotContext, UnlockMethod};
+use crate::crypto::random::Random;
+use crate::crypto::secret::{KEK_LEN, Kek};
+use crate::methods::{Enrollment, MethodError, MethodKind, SlotContext, UnlockMethod};
 use crate::prompt::{CONNECT_TIMEOUT, POLL_INTERVAL, PinKind, PinRequest, Prompter, Status};
-use crate::random::Random;
-use crate::secret::{KEK_LEN, Kek};
 
 /// Relying-party id of new credentials. It ends in `.invalid`, a top-level domain that
 /// can never be registered (RFC 2606), so no website can ask a browser for assertions

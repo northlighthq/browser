@@ -40,39 +40,31 @@
 
 mod crypto;
 mod error;
-mod fido2;
-mod format;
 mod id;
 mod keyring;
-mod locked;
-mod method;
-mod password;
+mod methods;
 mod prompt;
-mod random;
-mod recovery;
-mod secret;
 mod store;
-mod tpm;
 mod vault;
 
+pub use crypto::random::{OsRandom, Random, RandomError};
+pub use crypto::secret::{KEK_LEN, Kek};
 pub use error::Error;
-pub use fido2::{Fido2, RP_ID as FIDO2_RP_ID};
-pub use format::{MAX_FILE_LEN, MAX_PARAMS_LEN, MAX_SLOTS};
 pub use id::{KeyringId, SlotId};
+pub use keyring::format::{MAX_FILE_LEN, MAX_PARAMS_LEN, MAX_SLOTS};
 pub use keyring::{Keyring, PendingRekey, SlotInfo, UnlockedKeyring};
-pub use method::{Enrollment, MethodError, MethodKind, SlotContext, UnlockMethod};
-pub use password::{DEFAULT_PARAMS, KdfParams, MAX_PARAMS, MIN_PARAMS, Password};
-pub use prompt::{
-    CONNECT_TIMEOUT, POLL_INTERVAL, PinKind, PinRequest, Prompter, Status, TOUCH_TIMEOUT,
-};
-pub use random::{OsRandom, Random, RandomError};
-pub use recovery::{RECOVERY_CODE_CHARS, RecoveryCode};
-pub use secret::{KEK_LEN, Kek};
-pub use store::{DirStore, MemoryStore, Store};
-pub use tpm::{
+pub use methods::fido2::{Fido2, RP_ID as FIDO2_RP_ID};
+pub use methods::password::{DEFAULT_PARAMS, KdfParams, MAX_PARAMS, MIN_PARAMS, Password};
+pub use methods::recovery::{RECOVERY_CODE_CHARS, RecoveryCode};
+pub use methods::tpm::{
     AUTH_LEN as TPM_AUTH_LEN, DictionaryAttack, MAX_PRIVATE_LEN as TPM_MAX_PRIVATE_LEN,
     MAX_PUBLIC_LEN as TPM_MAX_PUBLIC_LEN, SECRET_LEN as TPM_SECRET_LEN, Sealed, Tpm, Tpm2,
     TpmError, wire as tpm_wire,
 };
+pub use methods::{Enrollment, MethodError, MethodKind, SlotContext, UnlockMethod};
+pub use prompt::{
+    CONNECT_TIMEOUT, POLL_INTERVAL, PinKind, PinRequest, Prompter, Status, TOUCH_TIMEOUT,
+};
+pub use store::{DirStore, MemoryStore, Store};
 pub use vault::Vault;
 pub use zeroize::Zeroizing;

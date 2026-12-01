@@ -4,6 +4,9 @@
 //! zero), and so nonce and tag sizes are defined once. XChaCha20's 192-bit nonce makes
 //! random nonces safe, so no counter has to be stored.
 
+pub(crate) mod random;
+pub(crate) mod secret;
+
 use chacha20poly1305::aead::{AeadInOut, KeyInit};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 

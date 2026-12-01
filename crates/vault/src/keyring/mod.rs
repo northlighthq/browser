@@ -7,18 +7,23 @@
 //! authenticates under it, so a slot that was added, removed or edited by someone
 //! without the master secret is detected even if it is not the slot used.
 
+pub(crate) mod format;
+pub(crate) mod locked;
+
 use std::fmt;
 
 use zeroize::Zeroizing;
 
+use crate::crypto::random::{Random, array};
+use crate::crypto::secret::{MASTER_LEN, MasterSecret};
 use crate::crypto::{self, NONCE_LEN, TAG_LEN};
 use crate::error::Error;
-use crate::format::{self, KeyringFile, MAX_PARAMS_LEN, MAX_SLOTS, SealedBlob, Slot, WRAPPED_LEN};
 use crate::id::{KeyringId, SlotId};
-use crate::method::{MethodError, MethodKind, SlotContext, UnlockMethod};
-use crate::random::{Random, array};
-use crate::recovery::RecoveryCode;
-use crate::secret::{MASTER_LEN, MasterSecret};
+use crate::keyring::format::{
+    KeyringFile, MAX_PARAMS_LEN, MAX_SLOTS, SealedBlob, Slot, WRAPPED_LEN,
+};
+use crate::methods::recovery::RecoveryCode;
+use crate::methods::{MethodError, MethodKind, SlotContext, UnlockMethod};
 
 /// A slot as shown to callers: enough to list unlock methods, nothing secret.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -558,7 +563,7 @@ fn wrap_slot(
     let id = SlotId::from_bytes(array(random)?);
     if existing.iter().any(|slot| slot.id == id) {
         // 128 random bits do not collide; a generator that repeats itself is broken.
-        return Err(Error::Random(crate::random::RandomError(
+        return Err(Error::Random(crate::crypto::random::RandomError(
             "the generator repeated a 128-bit slot id".into(),
         )));
     }

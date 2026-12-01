@@ -8,7 +8,7 @@ use std::fmt;
 
 use zeroize::Zeroizing;
 
-use crate::locked::LockedArray;
+use crate::keyring::locked::LockedArray;
 
 /// Length of a key-encryption key in bytes.
 pub const KEK_LEN: usize = 32;

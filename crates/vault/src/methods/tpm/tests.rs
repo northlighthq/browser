@@ -1,13 +1,13 @@
 use std::collections::VecDeque;
 
 use super::*;
+use crate::crypto::random::OsRandom;
 use crate::error::Error;
 use crate::id::{KeyringId, SlotId};
 use crate::keyring::Keyring;
-use crate::password::TEST_ONLY_WEAK;
+use crate::methods::password::TEST_ONLY_WEAK;
+use crate::methods::recovery::RecoveryCode;
 use crate::prompt::Status;
-use crate::random::OsRandom;
-use crate::recovery::RecoveryCode;
 
 /// A simulated TPM: objects it sealed load only on it, and wrong authorization values
 /// count towards a lockout, as the TPM's dictionary-attack protection does.
