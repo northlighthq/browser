@@ -151,6 +151,7 @@ pub(super) fn run(command: Command) {
         Command::RemoveSearchEngine { id } => remove_search_engine(id),
         Command::SetRemoteSuggestions { enabled } => set_remote_suggestions(enabled),
         Command::SetAdBlocking { enabled } => set_ad_blocking(enabled),
+        Command::SetPrivacy { privacy } => set_privacy(privacy),
         Command::SetFilterList { list, enabled } => set_filter_list(list, enabled),
         Command::UpdateFilterLists => {
             shield::update_now();

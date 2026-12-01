@@ -85,6 +85,7 @@ struct UiSettings<'a> {
     remote_suggestions: bool,
     follow_system: bool,
     ad_blocking: bool,
+    privacy: crate::privacy::Choices,
     /// The filter lists and their state.
     filters: &'a shield::FilterStatus,
     /// The folder downloads go to, and whether it was chosen in the settings.
@@ -180,6 +181,7 @@ pub(super) fn push_state() {
                 remote_suggestions: s.remote_suggestions,
                 follow_system: s.follow_system,
                 ad_blocking: s.ad_blocking,
+                privacy: s.privacy,
                 filters: &s.filters,
                 download_dir: s
                     .download_dir

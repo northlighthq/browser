@@ -31,6 +31,17 @@ export const [ui, setUi] = createStore<UiState>({
     remoteSuggestions: false,
     followSystem: false,
     adBlocking: true,
+    // Replaced by the browser's first state; these are the defaults of `privacy::Choices`.
+    privacy: {
+      gpc: true,
+      do_not_track: false,
+      block_third_party_cookies: true,
+      webrtc: "public_interface_only",
+      component_updates: false,
+      spellcheck: false,
+      strip_tracking: true,
+      strip_campaign: true,
+    },
     filters: { lists: [], updating: false, error: null },
     downloadDir: "",
     customDownloadDir: false,
