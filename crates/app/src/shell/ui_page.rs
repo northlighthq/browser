@@ -47,7 +47,15 @@ pub(super) fn focus_address_bar() {
     }
 }
 
+/// Sends a message to the UI page, after the state if a push of it is pending: the
+/// message may refer to what that state brings (a menu's items, a card's site).
 pub(super) fn send(subscriber: &Arc<Mutex<dyn BrowserSideCallback>>, json: &str) {
+    send_pending_state();
+    deliver(subscriber, json);
+}
+
+/// Sends a message to the UI page as it is.
+pub(super) fn deliver(subscriber: &Arc<Mutex<dyn BrowserSideCallback>>, json: &str) {
     match subscriber.lock() {
         Ok(callback) => callback.success_str(json),
         Err(_) => eprintln!("error: UI subscription lock is poisoned"),
@@ -114,6 +122,7 @@ impl BrowserSideHandler for UiQueryHandler {
         match commands::parse(request) {
             Ok(Command::Subscribe) if persistent => {
                 with_shell(|s| s.subscriber = Some(callback.clone()));
+                restart_pushes();
                 push_state();
                 // The UI page is ready: open the top bar if the settings put it there.
                 ensure_top_bar();

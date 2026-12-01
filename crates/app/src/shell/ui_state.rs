@@ -1,6 +1,11 @@
 //! The state pushed to the UI page: one JSON message describing everything the page shows,
 //! built from the shell state and sent on the page's subscription after every change.
 //!
+//! A change only asks for a push ([`push_state`]); one posted task builds and sends the
+//! state for all changes made until it runs, and leaves out a state identical to the
+//! last one sent. Any other message to the page sends a pending state first, so the
+//! page never sees a message before the state it depends on (see `ui_page::send`).
+//!
 //! These types are the wire format; `cargo test` generates their TypeScript for the UI
 //! page (`ui/src/bindings/`).
 
@@ -129,7 +134,78 @@ struct UiTab<'a> {
     session: Session,
 }
 
+/// Whether a push is waiting and what was sent last, kept so that changes made in one
+/// go cause one push and an unchanged state is not sent again. The last state is kept
+/// as a 64-bit SipHash value, not a copy.
+#[derive(Default)]
+struct Pushes {
+    /// A push was asked for and has not been sent yet.
+    pending: bool,
+    /// Hash of the last state sent; `None` until the current subscriber got one.
+    last_state: Option<u64>,
+}
+
+impl Pushes {
+    /// Records that the state changed. True when no push was pending yet, so a task
+    /// must be posted to send it.
+    fn request(&mut self) -> bool {
+        !std::mem::replace(&mut self.pending, true)
+    }
+
+    /// Takes the pending push: true when one was asked for since the last take.
+    fn take(&mut self) -> bool {
+        std::mem::take(&mut self.pending)
+    }
+
+    /// Whether the state with `hash` differs from the last one sent; it counts as sent.
+    fn state_changed(&mut self, hash: u64) -> bool {
+        self.last_state.replace(hash) != Some(hash)
+    }
+
+    /// A new subscriber has seen nothing yet: the next state goes out whatever it is.
+    fn restart(&mut self) {
+        self.last_state = None;
+    }
+}
+
+thread_local! {
+    // UI thread only, like the shell state.
+    static PUSHES: RefCell<Pushes> = RefCell::default();
+}
+
+/// Asks for the state to be sent to the UI page. The push runs as a UI-thread task
+/// once the current work is done, so many changes in a row cause one push.
 pub(super) fn push_state() {
+    if PUSHES.with(|p| p.borrow_mut().request()) {
+        let mut task = PushStateTask::new();
+        if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+            eprintln!("error: cannot post the UI state to the UI thread");
+            send_pending_state();
+        }
+    }
+}
+
+/// The UI page subscribed (again): it gets the whole state at the next push, even if
+/// it equals the last one sent.
+pub(super) fn restart_pushes() {
+    PUSHES.with(|p| p.borrow_mut().restart());
+}
+
+wrap_task! {
+    struct PushStateTask {}
+
+    impl Task {
+        fn execute(&self) {
+            send_pending_state();
+        }
+    }
+}
+
+/// Sends the state if a push is pending and it changed since the last one sent.
+pub(super) fn send_pending_state() {
+    if !PUSHES.with(|p| p.borrow_mut().take()) {
+        return;
+    }
     let message = with_shell(|s| {
         let subscriber = s.subscriber.clone()?;
         let active = s.tabs.active();
@@ -272,7 +348,54 @@ pub(super) fn push_state() {
             }
         }
     });
-    if let Some((subscriber, json)) = message {
-        send(&subscriber, &json);
+    let Some((subscriber, json)) = message else {
+        return;
+    };
+    if PUSHES.with(|p| p.borrow_mut().state_changed(hash_of(&json))) {
+        deliver(&subscriber, &json);
+    }
+}
+
+/// SipHash of `text`: equal texts give equal hashes; different ones collide with a
+/// chance of about 2^-64.
+fn hash_of(text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changes_in_a_row_post_one_push() {
+        let mut pushes = Pushes::default();
+        assert!(pushes.request());
+        assert!(!pushes.request());
+        assert!(!pushes.request());
+        assert!(pushes.take());
+        // Already sent: a second task for the same push sends nothing.
+        assert!(!pushes.take());
+        assert!(pushes.request());
+    }
+
+    #[test]
+    fn an_unchanged_state_is_not_sent_again() {
+        let mut pushes = Pushes::default();
+        assert!(pushes.state_changed(1));
+        assert!(!pushes.state_changed(1));
+        assert!(pushes.state_changed(2));
+        assert!(pushes.state_changed(1));
+    }
+
+    #[test]
+    fn a_new_subscriber_gets_the_state_even_if_unchanged() {
+        let mut pushes = Pushes::default();
+        assert!(pushes.state_changed(1));
+        pushes.restart();
+        assert!(pushes.state_changed(1));
+        assert!(!pushes.state_changed(1));
     }
 }
