@@ -386,12 +386,14 @@ pub(super) fn choose_row(token: u32, row: usize) -> Result<(), String> {
     if unlock {
         let keyring = field
             .store
-            .ok_or("there are no saved passwords yet")?
+            .ok_or("there are no saved passwords yet")
+            .map_err(dropdown_failed)?
             .keyring;
         return open_vault(Goal::Unlock {
             keyring,
             then: Then::Field,
-        });
+        })
+        .map_err(|e| dropdown_failed(format!("cannot ask to unlock saved passwords: {e}")));
     }
     // A press on the dropdown took the system's focus from the page (see
     // `capture::blur_closes_dropdown`); the page's field gets it back, so that typing
@@ -401,7 +403,10 @@ pub(super) fn choose_row(token: u32, row: usize) -> Result<(), String> {
         Some(id) => {
             used();
             let now = unix_now();
-            let store = field.store.ok_or("there are no saved passwords yet")?;
+            let store = field
+                .store
+                .ok_or("there are no saved passwords yet")
+                .map_err(dropdown_failed)?;
             let op = next_op(After::Fill(field.clone()));
             submit(Job::Logins {
                 op,
@@ -413,11 +418,21 @@ pub(super) fn choose_row(token: u32, row: usize) -> Result<(), String> {
             });
         }
         None => {
-            let password = generate::password(&mut vault::OsRandom)?;
+            let password = generate::password(&mut vault::OsRandom)
+                .map_err(|e| dropdown_failed(format!("cannot make a password: {e}")))?;
             fill(&field, "", &Secret(password), true);
         }
     }
     Ok(())
+}
+
+/// A row was chosen and the dropdown is gone, but what it was chosen for cannot happen:
+/// the window says why, since the dropdown no longer can. Returns `reason` for the log.
+pub(super) fn dropdown_failed(reason: impl Into<String>) -> String {
+    let reason = reason.into();
+    with_shell(|s| s.notice = Some(capitalized(&reason)));
+    push_state();
+    reason
 }
 
 /// Gives the keyboard focus back to the page of `field`, if its tab still shows it.

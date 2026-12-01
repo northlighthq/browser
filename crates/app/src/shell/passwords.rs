@@ -339,11 +339,14 @@ fn done(op: u32, after: Option<After>, result: Result<(), Failure>) {
                 refresh_list();
             }
         }
-        Some(After::Dropdown)
-        | Some(After::Offer)
-        | Some(After::Fill(_))
-        | Some(After::Reveal(_))
-        | Some(After::Copy) => {
+        // The user chose a row of the dropdown, which is gone: the window says it failed.
+        Some(After::Fill(_)) => {
+            if let Err(e) = result {
+                eprintln!("warning: saved passwords: {e}");
+                dropdown_failed(format!("the login could not be filled: {e}"));
+            }
+        }
+        Some(After::Dropdown) | Some(After::Offer) | Some(After::Reveal(_)) | Some(After::Copy) => {
             if let Err(e) = result {
                 with_shell(|s| s.passwords.message = Some(e.to_string()));
                 eprintln!("warning: saved passwords: {e}");

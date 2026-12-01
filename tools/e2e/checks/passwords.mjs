@@ -268,6 +268,47 @@ export const dropdownTakesRealClicks = check("the dropdown's rows answer a click
   }
 });
 
+export const fillFailureShown = check("a chosen login that cannot be filled says why in the window", async () => {
+  // A second login, deleted between showing its row and the click: the vault no longer
+  // has it, and the dropdown is gone by then.
+  if (!(await passwordsKeyring())?.unlocked) throw new Error("needs the Passwords keyring unlocked");
+  const other = `bob.${Date.now()}`;
+  const page = await openLogin();
+  try {
+    await typeInPage(page, "#user", other);
+    await typeInPage(page, "#pass", "bob-only-password");
+    await leftClick(page, await centerOf(page, "#go"));
+    await waitFor("save card", async () => (await drawnPassword())?.text.includes(other));
+    await clickInPasswordCard("button", "Save");
+    await passwordCardGone();
+  } finally {
+    page.close();
+  }
+  await command({ cmd: "passwords", action: { do: "show_logins", open: true } });
+  const id = await waitFor("second login listed", async () => (await uiState()).passwords.logins?.find((l) => l.username === other)?.id);
+  const again = await openLogin();
+  try {
+    await leftClick(again, await centerOf(again, "#user"));
+    await waitFor("dropdown with both logins", async () => {
+      const c = await drawnPassword();
+      return c?.dropdown && c.text.includes(loginUser) && c.text.includes(other);
+    });
+    await command({ cmd: "passwords", action: { do: "delete", id } });
+    await waitFor("deleted", async () => !(await uiState()).passwords.logins?.some((l) => l.username === other));
+    await sleep(400);
+    await clickInPasswordCard(".login-row", other);
+    await passwordCardGone();
+    const notice = await waitFor("notice", async () => (await uiState()).notice);
+    if (!notice.includes("could not be filled")) throw new Error(`notice: ${notice}`);
+    const values = await again.eval(`[user.value, pass.value]`);
+    if (values.join("") !== "") throw new Error(`filled: ${values}`);
+    await command({ cmd: "dismiss_notice" });
+  } finally {
+    again.close();
+    await command({ cmd: "passwords", action: { do: "show_logins", open: false } });
+  }
+});
+
 export const unlockFromDropdown = check("a locked keyring is unlocked from the dropdown with its password", async () => {
   // The dropdown's keys are typed on the real keyboard, which reaches the dropdown only
   // through the view that has the focus.
