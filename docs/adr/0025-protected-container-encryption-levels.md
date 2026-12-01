@@ -201,3 +201,31 @@ change is refused with that explanation.
   rest of that offer is dropped; back/forward history is not restored.
 - Revisit when level `everything` gets a mechanism, if CEF gains a partition key in
   `cef_cookie_t`, or if a hook to encrypt Chromium's profile files appears.
+
+## Amendment 2026-12-01: a private mount namespace does not provide level `everything`
+
+A spike ran the browser process in a user namespace of its own (identity uid and gid
+map, `setgroups` denied) with a private mount namespace and a 0700 tmpfs at
+`<root>/container-<id>`, entered after `CefExecuteProcess` and before CEF started any
+process. CEF 158 accepted the directory, the container's files stayed off the disk,
+Chromium's sandbox started as before (renderers: seccomp-bpf, `no_new_privs`, their
+own PID and network namespaces) and the end-to-end tests passed.
+
+It is rejected:
+
+- **No isolation.** Every process CEF starts runs inside a user namespace owned by the
+  user, who holds every capability there. A program of the user reaches the tmpfs
+  through the GPU process, the network service or the zygote (`/proc/<pid>/root`, or
+  entering the namespaces with `nsenter`).
+- **Weaker protection.** The same program can read the memory of those processes
+  despite Yama's `ptrace_scope` 1, and the browser process's memory in the seconds
+  between entering the namespace and becoming non-dumpable.
+- **Not "never on disk".** Removing or renaming the mountpoint from outside the
+  namespace makes CEF's next files land on disk in plain form.
+- **TPM elevation breaks.** pkexec, kdesu and sudo cannot run inside a user namespace
+  (set-user-ID is ignored), and the TPM access diagnosis reads unmapped groups as
+  65534.
+
+Level `everything` stays unbuilt. The remaining candidate is the whole
+`root_cache_path` on a tmpfs (`$XDG_RUNTIME_DIR`) with every profile packed at exit
+and lock; it provides "nothing on disk" without isolation and needs its own spike.
