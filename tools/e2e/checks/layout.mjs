@@ -145,8 +145,8 @@ export const splitView = check("split view shows a second tab and can be closed"
   // The divider is a small browser that exists only in split view.
   const dividerTarget = await waitFor("divider", async () => (await targets()).find((t) => t.title === "Split divider"));
   const divider = new Session(dividerTarget.webSocketDebuggerUrl);
-  const ask = (request) => divider.eval(`new Promise((r) => cefQuery({ request: ${JSON.stringify(JSON.stringify(request))},
-    onSuccess: () => r("ok"), onFailure: (c) => r("ERR " + c) }))`);
+  const ask = (request) => divider.call((request) => new Promise((r) => cefQuery({ request,
+    onSuccess: () => r("ok"), onFailure: (c) => r("ERR " + c) })), JSON.stringify(request));
   const width = async (u) => {
     const t = (await targets()).find((x) => x.url === u);
     const page = new Session(t.webSocketDebuggerUrl);

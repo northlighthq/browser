@@ -31,9 +31,10 @@ const passwordCardGone = () => waitFor("password card closed", async () => {
 /** Clicks the element of the password card matching `selector` whose text includes `label`. */
 const clickInPasswordCard = async (selector, label) => {
   await atRest(surf);
-  const at = await surf.eval(`(() => { const e = [...document.querySelectorAll(".password-card " + ${JSON.stringify(selector)})]
-    .find((e) => e.textContent.includes(${JSON.stringify(label)}));
-    if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  const at = await surf.call((selector, label) => {
+    const e = [...document.querySelectorAll(`.password-card ${selector}`)].find((e) => e.textContent.includes(label));
+    if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, selector, label);
   if (!at) throw new Error(`no "${label}" in the password card`);
   await leftClick(surf, at);
 };
@@ -180,7 +181,7 @@ export const crossOriginFrame = check("a cross-origin frame's login form gets no
     await waitFor("frame laid out", () => frame.eval(`!!document.querySelector("#user")`));
     const box = await top.eval(`(() => { const r = frame.getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);
     const field = async (sel) => {
-      const r = await frame.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      const r = await frame.call((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, sel);
       return { x: box.x + r.x, y: box.y + r.y };
     };
     await leftClick(top, await field("#user"));

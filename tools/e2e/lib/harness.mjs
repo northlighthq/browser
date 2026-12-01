@@ -162,6 +162,28 @@ export class Session {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
     return r.result.value;
   }
+  /**
+   * Calls `fn` in the page with `args` and returns its result (awaited, by value). `fn` is
+   * a self-contained function or its source; the arguments are passed as values, never
+   * spliced into source text, so a selector or label cannot change the code that runs.
+   */
+  async call(fn, ...args) {
+    // A fresh handle on the page's global object each time: a navigation invalidates it.
+    this.calls = (this.calls ?? 0) + 1;
+    const objectGroup = `e2e-call-${this.calls}`;
+    const { result: global } = await this.send("Runtime.evaluate", { expression: "globalThis", objectGroup });
+    try {
+      const r = await this.send("Runtime.callFunctionOn", {
+        functionDeclaration: String(fn), objectId: global.objectId, arguments: args.map((value) => ({ value })),
+        awaitPromise: true, returnByValue: true,
+      });
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
+      return r.result.value;
+    } finally {
+      // Gone with its page if it navigated; nothing else holds the handle.
+      this.send("Runtime.releaseObjectGroup", { objectGroup }).catch(() => {});
+    }
+  }
   /** The next event `method`, or an error after `timeout` ms. */
   once(method, timeout = CALL_TIMEOUT_MS) {
     const event = new Promise((resolve, reject) => {
@@ -202,8 +224,8 @@ export let ui;
 export let surf;
 export const uiState = async () => JSON.parse(await ui.eval("JSON.stringify(state)"));
 export const command = (cmd) =>
-  ui.eval(`new Promise((r) => cefQuery({ request: ${JSON.stringify(JSON.stringify(cmd))},
-            onSuccess: r, onFailure: (c, m) => r("ERR " + c + " " + m) }))`);
+  ui.call((request) => new Promise((r) => cefQuery({ request, onSuccess: r, onFailure: (c, m) => r("ERR " + c + " " + m) })),
+    JSON.stringify(cmd));
 /**
  * Waits until the page's finite animations (rows gliding, items sliding in) are over, so
  * a position read next is where the element stays; endless ones (spinners) are ignored.

@@ -57,6 +57,29 @@ class Session {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
     return r.result.value;
   }
+  /**
+   * Calls `fn` in the page with `args`, passed as values rather than spliced into source
+   * text, as `eval` does: `undefined` after `timeout` ms.
+   */
+  async call(fn, args, timeout = 3000) {
+    this.calls = (this.calls ?? 0) + 1;
+    const objectGroup = `call-${this.calls}`;
+    const run = async () => {
+      const { result: global } = await this.send("Runtime.evaluate", { expression: "globalThis", objectGroup });
+      try {
+        return await this.send("Runtime.callFunctionOn", {
+          functionDeclaration: String(fn), objectId: global.objectId, arguments: args.map((value) => ({ value })),
+          awaitPromise: true, returnByValue: true,
+        });
+      } finally {
+        this.send("Runtime.releaseObjectGroup", { objectGroup }).catch(() => {});
+      }
+    };
+    const r = await Promise.race([run(), sleep(timeout).then(() => ({ timedOut: true }))]);
+    if (r.timedOut) return undefined;
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
+    return r.result.value;
+  }
   close() { this.ws.close(); }
 }
 
@@ -79,8 +102,8 @@ async function launch(extraArgs, startUrl) {
   const uiTarget = await waitFor("UI target", async () => (await targets()).find((t) => t.title === "Browser UI"));
   const ui = new Session(uiTarget.webSocketDebuggerUrl);
   const state = async () => JSON.parse(await ui.eval("JSON.stringify(state)"));
-  const command = (cmd) => ui.eval(`new Promise((r) => cefQuery({ request: ${JSON.stringify(JSON.stringify(cmd))},
-                                       onSuccess: r, onFailure: (c, m) => r("ERR " + m) }))`);
+  const command = (cmd) => ui.call((request) => new Promise((r) => cefQuery({ request,
+                                       onSuccess: r, onFailure: (c, m) => r("ERR " + m) })), [JSON.stringify(cmd)]);
   const stop = async () => {
     ui.close();
     child.kill("SIGTERM");
