@@ -16,12 +16,13 @@ source (details and sources in `docs/privacy.md`):
   preconnections to Google as default search engine, and Safe Browsing a few minutes
   later (`results/privacy-netlog-2026-12-01`).
 - Each has a control that works without patching Chromium: a switch, a feature or a
-  profile preference. With all of them the audit saw no request but the page's own
-  (`defaults` run in the same directory).
-- Safe Browsing's updates are refused (HTTP 400): CEF has no Google API key. Certificate
-  Transparency is not enforced in unbranded builds. The certificate revocation list
-  (CRLSet) arrives only through the component updater, together with about twenty
-  components the browser does not use.
+  profile preference. With all of them the NetLog showed no request but the page's own,
+  and `strace` no host name but the page's and our filter lists' (`easylist.to`)
+  (`defaults` and `defaultsStrace` runs in the same directory).
+- Safe Browsing's update was refused (HTTP 400; it carries a placeholder API key).
+  Certificate Transparency is not enforced in unbranded builds. The certificate
+  revocation list (CRLSet) arrives only through the component updater, together with
+  about twenty components the browser does not use.
 - Chromium 158 implements Global Privacy Control natively, per profile, behind two
   features and the preference `universal_optout.enabled`. California and Colorado give
   the signal legal weight; California requires browsers to offer one from 2027-01-01.
@@ -62,10 +63,10 @@ search suggestions), and sends Global Privacy Control by default.
 
 - A fresh start sends nothing to Google; the user's IP address and browser version stop
   reaching it on every launch.
-- Without component updates the CRLSet copy ages from first start, Widevine (DRM video)
-  is never installed, and new Chromium components never arrive between CEF bumps. If
-  the updater stays on, its traffic is the one remaining exception and is stated in the
-  settings.
+- Without component updates the browser has no CRLSet at all (none is downloaded on a
+  new profile), Widevine (DRM video) is never installed, and new Chromium components
+  never arrive between CEF bumps. If the updater stays on, its traffic is the one
+  remaining exception and is stated in the settings.
 - No Safe Browsing: malware and phishing protection rests on the filter lists. The UI
   says so.
 - Spell checking is off until the user accepts a dictionary download from Google.

@@ -25,7 +25,7 @@ network stack. Details, the raw counts and the protocol are in the run's README.
 | `redirector.gvt1.com`, then a Google cache node `rr*---sn-*.gvt1.com` | Spell checking dictionary `en-us-10-2.bdic` (`spellcheck_hunspell_dictionary`); the redirect carries the client's IP address in its query | At start | Pref `browser.enable_spellchecking` | Stops it |
 | `www.google.com/async/folae` | "AI mode" eligibility check (`aim_eligibility_fetch`) | At start | Feature `AimEnabled` | Stops it |
 | `www.google.com` (connections only) | Preconnections to the default search engine (Google, Chromium's default; our address bar does not use it) | At start, after each navigation, at close | Pref `net.network_prediction_options` = 2 | Stops it |
-| `safebrowsing.googleapis.com` | Safe Browsing list update (`safe_browsing_v4_update`); Google answers **HTTP 400** because CEF has no API key | Minutes after start (298 s in `baseline`) | Pref `safebrowsing.enabled`; `--disable-background-networking` | Both together stop it over 7 minutes; the pref alone stopped it over 4 minutes, shorter than the latest update seen (UNVERIFIED alone) |
+| `safebrowsing.googleapis.com` | Safe Browsing list update (`safe_browsing_v4_update`); Google answers **HTTP 400**; the request carries the placeholder key `dummytoken` (response body not captured) | Minutes after start (298 s in `baseline`) | Pref `safebrowsing.enabled`; `--disable-background-networking` | Both together stop it over 7 minutes; the pref alone stopped it over 4 minutes, shorter than the latest update seen (UNVERIFIED alone) |
 | `easylist.to` | Our own filter-list download (ADR 0011), outside Chromium's network stack: invisible in the NetLog, seen in `strace` | First start, then daily | Settings, Privacy, filter lists | Ours |
 
 Not observed in these runs, with their control (from Chromium's source at the 158 tag;
@@ -45,8 +45,10 @@ Connections to `2001:4860:4860::8888` port 443 in `strace` carry no data: Chromi
 IPv6 reachability check connects a UDP socket to Google's DNS address to choose a route
 and closes it without sending (no `sendto` on it, never in the socket table).
 
-With every control above applied (the `defaults` run in the same results directory) the
-browser makes no request but the page's own, idle before and after the page.
+With every control above applied, the NetLog showed no request but the page's own,
+idle before and after the page (`defaults`, 7 minutes), and `strace` showed no name
+resolved but the page's and `easylist.to` for our filter lists (`defaultsStrace`,
+3 minutes).
 
 ### Other findings
 
@@ -76,8 +78,10 @@ browser makes no request but the page's own, idle before and after the page.
   Chromium's renderer preferences; all three took effect in tabs (GPC and WebRTC in
   the stored `defaults` probe; `DNT: 1` on every request in an earlier probe that is
   not stored).
-- **Safe Browsing gives no protection in this build**: its updates are refused (HTTP
-  400, no API key), so it only tells Google that the browser runs.
+- **Safe Browsing gives no protection in this build**: its update was refused (HTTP
+  400). The request carries the placeholder API key `dummytoken`, the likely cause
+  (inferred; the response body was not captured). It only tells Google that the
+  browser runs.
 - **Certificate Transparency is not enforced**: `CertificateTransparencyAskBeforeEnabling`
   is on only in Google-branded builds (`chrome/browser/browser_features.cc`), so the PKI
   metadata component (the CT log list) buys nothing today.
@@ -188,15 +192,17 @@ Exceptions, each justified:
    address and a fixed User-Agent.
 2. **Search suggestions**, only when the user turns them on (ADR 0010).
 3. **Component updates: proposed off, decision needed.** They are the only source of
-   CRLSet updates. CRLSet is Chromium's revocation list for a small set of
-   high-value certificates; without updates the copy shipped in the profile at first
-   start ages. Against it: one request every few hours to Google with the browser's
-   version, plus about twenty components we do not use (Widevine, models, Privacy
-   Sandbox attestations), downloaded over plain http (signed, so not tampered with,
-   but visible). CT enforcement is off in this build, so PKI metadata adds nothing.
-   CEF's `CefComponentUpdater` can update one component on demand, but only while the
-   updater runs; with `--disable-component-update` no component is registered.
-   Whether the updater can be limited to CRLSet without the others is UNVERIFIED.
+   the CRLSet, Chromium's revocation list for a small set of high-value certificates.
+   With the updater off from the first start the browser has **no CRLSet at all**: the
+   `defaults` and `attributionA` profiles have no `CertificateRevocation` directory,
+   the baseline profiles do. Against it: repeated requests to Google with the
+   browser's version (a check every few hours after the first burst, UNVERIFIED), plus
+   about twenty components we do not use (Widevine, models, Privacy Sandbox
+   attestations), downloaded over plain http (signed, so not tampered with, but
+   visible). CT enforcement is off in this build, so PKI metadata adds nothing. CEF's
+   `CefComponentUpdater` can update one component on demand, but only while the
+   updater runs; with `--disable-component-update` no component is registered. Whether
+   the updater can be limited to CRLSet without the others is UNVERIFIED.
 4. **Safe Browsing: off.** It does not work in this build (HTTP 400). The filter lists
    block known malware and phishing domains only partly; that gap is stated in the UI.
 5. **Spell checking: off by default**, because enabling it downloads the dictionary of
@@ -344,9 +350,16 @@ Work packages, each with its test; all need the `shell` refactor to have landed.
 ## 10. Decisions needed
 
 - Component updates (CRLSet) off by default, or on with the other components?
-- Safe Browsing: confirm "off" given that it does not work without an API key.
+- Safe Browsing: confirm "off" given that its updates are refused (HTTP 400).
 - Spell checking off by default (dictionary downloads from Google)?
 - Per-site third-party cookie exceptions written to the profile, or session-only?
 - GPC on by default (recommended), DNT off (recommended).
 - `utm_*` removal on by default (no other browser does it by default)?
+- `net.network_prediction_options` = 2 turns off all preconnection and prefetching,
+  not only the preconnections to Google, and may slow page loads (not measured). The
+  narrower `default_search_provider.enabled` = false (Chromium's own default search
+  engine, unused by our address bar) was only ever tried together with the prediction
+  preference; alone it is untested.
+- Private sessions force GPC on and block third-party cookies even when the user
+  turned those settings off. Keep that, or follow the settings everywhere?
 - The `guard` change for `--log-net-log`.
