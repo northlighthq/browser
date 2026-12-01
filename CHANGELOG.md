@@ -332,6 +332,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Find in page highlights the first match as soon as something is typed and counts from
+  it ("1/3"); it used to show "0/3", with no match highlighted, until Enter was pressed.
 - Windows: typing a character with AltGr (`@`, `€`, brackets on many European layouts)
   no longer runs a Ctrl+Alt shortcut that happens to be bound to the same key
   (UNVERIFIED: not yet tried on Windows).

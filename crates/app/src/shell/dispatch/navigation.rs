@@ -45,7 +45,14 @@ pub(super) fn find(text: String, forward: bool, next: bool) -> Result<(), String
     with_active_browser(|b| {
         if let Some(host) = b.host() {
             let text = CefString::from(text.as_str());
-            host.find(Some(&text), i32::from(forward), 0, i32::from(next));
+            // CEF's `findNext` makes a match active: a request without it only counts
+            // the matches, and the find bar said "0/3". With the same text it moves on,
+            // so a new search first ends the one before, keeping its active match as the
+            // place to start from (typing more of a word keeps the same match).
+            if !next {
+                host.stop_finding(0);
+            }
+            host.find(Some(&text), i32::from(forward), 0, 1);
         }
     });
     let started = with_shell(|s| {
