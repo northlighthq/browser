@@ -113,7 +113,7 @@ export function SettingsView() {
           </button>
           <span class="settings-nav-title">Settings</span>
         </nav>
-        <label class="omnibox settings-search">
+        <label class="settings-search">
           <SearchIcon />
           <input
             ref={search}

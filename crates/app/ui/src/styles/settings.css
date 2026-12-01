@@ -87,16 +87,6 @@ body.light .settings-page {
   height: 36px;
 }
 
-.settings-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-}
-
 .settings-categories .settings-category {
   position: relative;
   border: 0;
