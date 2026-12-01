@@ -4,8 +4,7 @@
 //! Freezing goes through DevTools' Page Lifecycle states. Compressing asks the memory
 //! thread to reclaim the renderers' cgroups (Linux only, see `memstat`); its effect is
 //! judged from the next measurements, and if it freed too little the governor discards
-//! instead for a while. With `--compress-frozen-tabs` (an experiment, off by default),
-//! a tab's renderers are also compressed as soon as it is frozen, under budget too.
+//! instead for a while.
 
 use super::*;
 
@@ -56,10 +55,6 @@ pub(super) enum Monitor {}
 #[cfg(not(target_os = "linux"))]
 impl Monitor {
     fn request_reclaim(&self, _bytes: u64, _renderers: HashSet<u32>) {
-        match *self {}
-    }
-
-    fn compress_renderers(&self, _renderers: HashSet<u32>) {
         match *self {}
     }
 
@@ -179,36 +174,6 @@ fn govern() {
         let since_last_discard = s.last_discard.map(|at| now.duration_since(at));
         let can_compress = can_compress(s, &facts, used, now);
         let actions = governor::decide(&s.policy, &facts, used, since_last_discard, can_compress);
-        // A tab compressed after it was frozen is compressed again only after its next
-        // freeze; its frames are asked for once the state is no longer borrowed.
-        s.compressed_frozen.retain(|id| {
-            facts
-                .iter()
-                .any(|f| f.id == *id && f.frozen && !f.discarded)
-        });
-        let mut freeze_compress = None;
-        if s.memory.as_ref().is_some_and(Monitor::reclaim_available) {
-            let ids = governor::compress_after_freeze(&s.policy, &facts, &s.compressed_frozen);
-            if !ids.is_empty() {
-                // The chosen tabs, and the tabs in use whose renderers must be kept;
-                // other background tabs neither add a renderer nor protect one.
-                let mut tabs: Vec<(bool, Browser)> = facts
-                    .iter()
-                    .filter_map(|f| {
-                        let chosen = ids.contains(&f.id);
-                        if !chosen && governor::compressible(&s.policy, f) {
-                            return None;
-                        }
-                        Some((chosen, s.entries.get(&f.id)?.browser.clone()?))
-                    })
-                    .collect();
-                if let Some(ui) = &s.ui_browser {
-                    tabs.push((false, ui.clone()));
-                }
-                s.compressed_frozen.extend(ids);
-                freeze_compress = Some(tabs);
-            }
-        }
         let mut work = Vec::new();
         // Workers are stopped only once their discarded page is gone: a page that is
         // still closing can send one more request and restart its worker.
@@ -281,30 +246,10 @@ fn govern() {
             }
             work.push((action, browser));
         }
-        Some((
-            work,
-            stop_workers,
-            s.ui_browser.clone(),
-            compress,
-            freeze_compress,
-        ))
+        Some((work, stop_workers, s.ui_browser.clone(), compress))
     });
 
-    if let Some((work, stop_workers, ui_browser, compress, freeze_compress)) = decided {
-        if let Some(tabs) = freeze_compress {
-            let tabs: Vec<(bool, Vec<u32>)> = tabs
-                .iter()
-                .map(|(chosen, browser)| (*chosen, frame_renderers(browser)))
-                .collect();
-            let renderers = governor::compressible_renderers(&tabs);
-            if !renderers.is_empty() {
-                with_shell(|s| {
-                    if let Some(monitor) = &s.memory {
-                        monitor.compress_renderers(renderers);
-                    }
-                });
-            }
-        }
+    if let Some((work, stop_workers, ui_browser, compress)) = decided {
         if let Some((bytes, tabs)) = compress {
             let tabs: Vec<(bool, Vec<u32>)> = tabs
                 .iter()

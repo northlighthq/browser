@@ -354,14 +354,9 @@ fn browser_process_preflight(
     Ok((paths, throwaway))
 }
 
-/// Tab governor policy, with the memory budget from `--memory-budget-mb=<MiB>` and
-/// compression of frozen tabs from `--compress-frozen-tabs` (an experiment, off by
-/// default).
+/// Tab governor policy, with the memory budget from `--memory-budget-mb=<MiB>`.
 fn memory_policy(switches: &[guard::Switch]) -> Result<governor::Policy, String> {
-    let mut policy = governor::Policy {
-        compress_frozen: switches.iter().any(|s| s.name == "compress-frozen-tabs"),
-        ..governor::Policy::default()
-    };
+    let mut policy = governor::Policy::default();
     if let Some(switch) = switches.iter().rev().find(|s| s.name == "memory-budget-mb") {
         let value = switch.value.as_deref().unwrap_or("");
         let mib: u64 = value.parse().ok().filter(|&m| m >= 128).ok_or_else(|| {
@@ -417,15 +412,6 @@ mod tests {
         assert!(memory_policy(&guard::parse_switches(["--memory-budget-mb=abc"])).is_err());
         assert!(memory_policy(&guard::parse_switches(["--memory-budget-mb=64"])).is_err());
         assert!(memory_policy(&guard::parse_switches(["--memory-budget-mb"])).is_err());
-    }
-
-    #[test]
-    fn compressing_frozen_tabs_is_off_unless_asked() {
-        let p = memory_policy(&guard::parse_switches(["--memory-budget-mb=512"])).unwrap();
-        assert!(!p.compress_frozen);
-        let p = memory_policy(&guard::parse_switches(["--compress-frozen-tabs"])).unwrap();
-        assert!(p.compress_frozen);
-        assert_eq!(p.budget_bytes, governor::Policy::default().budget_bytes);
     }
 
     #[test]
