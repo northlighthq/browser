@@ -11,12 +11,13 @@
 //
 // --display x11: on a private Xvfb display (through the e2e harness). The input is real
 // (XTEST, sent by xgrab.py) and xgrab.py then reads the opened panel's rectangle of the
-// composed screen every few milliseconds: "visible" is the first read whose difference
-// from the screen before the input (inside the panel, 12 px in from its edges) reaches
-// 20 % of the difference once settled, "end" is the first read from which the panel's
-// rectangle no longer changes. Over the whole rectangle, corners included, it also
+// composed screen every few milliseconds. Over the whole rectangle, corners included, it
 // reports flashes: pixels showing the plain window background colour that showed
-// another colour both before the input and once settled.
+// another colour both before the input and once settled. "first change" is the first
+// read whose difference from the screen before the input (inside the panel, 12 px in
+// from its edges) reaches 2 % of the difference once settled; "visible" is the first
+// read that reaches 20 % with less than 1 % of the rectangle flashing (a plain box is
+// not the panel); "end" is the first read from which the rectangle no longer changes.
 // --display wayland: on a private headless Weston, which has no input seat and no screen
 // reader; the input is DevTools input (`Input.dispatch*Event` on the UI page or the page)
 // and only the traced times are available. "visible (trace)" is the end of the first
@@ -471,7 +472,7 @@ function analyse({ kind, cold, t0, grab, events, warnings, drawn }) {
     const f = grab.frames;
     const settled = f.length ? f[f.length - 1] : null;
     const threshold = settled ? settled[1] * 0.2 : Infinity;
-    const visible = settled && settled[1] >= 2 ? f.find((x) => x[1] >= threshold) : null;
+    const visible = settled && settled[1] >= 2 ? f.find((x) => x[1] >= threshold && (x[3] ?? 0) < 0.01) : null;
     const changed = settled && settled[1] >= 2 ? f.find((x) => x[1] >= settled[1] * 0.02) : null;
     let endIndex = f.length - 1;
     while (endIndex > 0 && f[endIndex - 1][2] === settled[2]) endIndex--;
