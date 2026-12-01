@@ -62,9 +62,12 @@ resolved but the page's and `easylist.to` for our filter lists (`defaultsStrace`
   stops it (`defaults` run: no rows), but Chromium still records every download there
   (URL and target path), and CEF cannot mark a download as not to be kept; the browser
   therefore removes `History` and `History-journal` before CEF starts and after it shut
-  down (`privacy::CHROMIUM_HISTORY_FILES`). `Favicons`, `Top Sites`, `Network Persistent
-  State` (servers and their protocols) and `TransportSecurity` (HSTS hosts) are also
-  written; they need their own review.
+  down (`privacy::CHROMIUM_HISTORY_FILES`). After a visit to example.org and a clean
+  exit with the defaults, the host was still named in two files of `Default`:
+  `Network Persistent State` (servers and the protocols they offered) and
+  `Preferences` (per-site data Chromium keeps there; not inspected further). Both are
+  browsing data on disk, against ADR 0003, and remain open. `Favicons`, `Top Sites` and
+  `TransportSecurity` did not name it in that run.
 - **`RequestContext::set_preference` from the cef crate fails with an empty error
   buffer.** The cef crate (158.0.0) turns an empty `CefString` passed as the `error`
   out-parameter, and `None`, into a null pointer; CEF's C API rejects a null `error`
@@ -224,24 +227,21 @@ removed, component updates off, spell checking off.
 ## 5. Settings (Settings, Privacy)
 
 Below "Blocking" and before "Filter lists" (`ui/src/settings/privacy.tsx`; label, then
-note, then default):
+note, then default). Notes are kept to one line, so each switch stays beside its label:
 
 **Signals to sites**
 
-- *Ask sites not to sell or share my data* — "Sends Global Privacy Control with every
-  request. In California and Colorado sites must treat it as an opt-out. Private tabs
-  always send it". On.
+- *Ask sites not to sell or share my data* — "Global Privacy Control: a legal opt-out
+  in some US states. Always on in private tabs". On.
 - *Send Do Not Track (deprecated)* — "An older signal that most sites ignore. It makes
   the browser easier to tell apart". Off.
 
 **Cookies and tracking**
 
-- *Block third-party cookies* — "Sites embedded in a page cannot keep or read cookies.
-  Sign-in widgets and some embedded players may stop working. Private tabs always block
-  them". On.
-- *Remove tracking parameters from links* — "Removes click identifiers such as fbclid
-  and gclid when you follow a link to another site. The shield in the address bar keeps
-  them for one site until the browser closes". On.
+- *Block third-party cookies* — "Embedded sites cannot use cookies; some sign-ins may
+  break. Always on in private tabs". On.
+- *Remove tracking parameters from links* — "Removes fbclid, gclid and similar from
+  links to other sites; the shield can keep them". On.
 - *Also remove campaign parameters (utm_)* — "They tell a site where you found a link"
   ("Only while tracking parameters are removed" when the previous one is off). On.
 
@@ -254,9 +254,8 @@ note, then default):
 
 **Connections the browser makes**
 
-- *Download components from Google* — "Certificate revocation lists (CRLSet) and about
-  twenty other components, partly over unencrypted HTTP, and the browser's version
-  every few hours. Off: no revocation list at all. Takes effect at the next start". Off.
+- *Download components from Google* — "CRLSet and ~20 others, partly over plain HTTP;
+  off means no CRLSet. Applies at restart". Off.
 - *Check spelling* — "Downloads a dictionary for each language from Google". Off.
 - A line without a switch: "Safe Browsing is not available — Google refuses its updates
   in this browser. The filter lists block some malicious sites".
