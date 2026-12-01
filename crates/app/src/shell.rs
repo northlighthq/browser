@@ -164,17 +164,11 @@ pub fn open(
     let ui_url = data_url(UI_HTML);
     let memory = memory_monitor();
     shield::set_enabled(prefs.ad_blocking);
-    let download_dir = match &prefs.download_dir {
-        Some(dir) => Some(dir.clone()),
-        None => download_directory()
-            .map_err(|e| eprintln!("warning: no download directory ({e}); downloads are disabled"))
-            .ok(),
-    };
     with_shell(|s| {
         s.ui_url = ui_url;
         s.policy = policy;
         s.memory = memory;
-        s.download_dir = download_dir;
+        s.download_dir = prefs.download_dir.clone();
         s.compact = prefs.compact;
         s.address_bar = prefs.address_bar;
         s.sidebar_side = prefs.sidebar_side;
@@ -206,6 +200,9 @@ pub fn open(
         s.gestures = Gestures::restore(&prefs.gestures).0;
         s.throwaway = throwaway;
     });
+    if prefs.download_dir.is_none() {
+        find_default_download_dir();
+    }
     schedule_governor();
     // Before the window, whose first tab reports itself.
     emit(EventKind::BrowserStarted, || Event::BrowserStarted {});

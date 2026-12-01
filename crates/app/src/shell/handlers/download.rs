@@ -1,5 +1,10 @@
 //! Downloads: saved to the download folder without asking, listed for the UI, and the
 //! folder shown in the file manager. Downloaded files are never opened or run.
+//!
+//! The UI thread never touches the disk: the downloads thread finds the default folder,
+//! creates it and chooses each file's name, and posts the answer back. CEF lets a
+//! download wait for its name: `on_before_download` keeps the callback and the answer
+//! continues it; a callback dropped without an answer cancels the download.
 
 use super::*;
 
@@ -29,36 +34,55 @@ pub(in crate::shell) enum DownloadState {
     Canceled,
 }
 
-/// Opens `dir` in the desktop's file manager. Only directories the browser owns are
-/// passed here, never a downloaded file, so nothing downloaded is ever executed.
+/// Shows `dir` in the file manager, from a thread of its own: creating the folder and
+/// starting the file manager touch the disk, and the thread waits for the opener to exit
+/// so it leaves no zombie process. Failures are printed.
+pub(in crate::shell) fn show_directory(dir: std::path::PathBuf) -> Result<(), String> {
+    std::thread::Builder::new()
+        .name("show-downloads".into())
+        .spawn(move || {
+            if let Err(e) = open_directory(&dir) {
+                eprintln!("error: {e}");
+            }
+        })
+        .map(drop)
+        .map_err(|e| format!("cannot show downloads: cannot start a thread: {e}"))
+}
+
+/// Opens `dir` in the desktop's file manager and waits for `xdg-open` to exit. Only
+/// directories the browser owns are passed here, never a downloaded file, so nothing
+/// downloaded is ever executed.
 #[cfg(target_os = "linux")]
-pub(in crate::shell) fn open_directory(dir: &std::path::Path) -> Result<(), String> {
+fn open_directory(dir: &std::path::Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    // `spawn` returns once the process starts; the file manager runs on its own.
     std::process::Command::new("xdg-open")
         .arg(dir)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .spawn()
-        .map(drop)
+        .status()
         .map_err(|e| format!("cannot open {} with xdg-open: {e}", dir.display()))
+        .and_then(|status| match status.success() {
+            true => Ok(()),
+            false => Err(format!("cannot open {}: xdg-open {status}", dir.display())),
+        })
 }
 
 /// Opens `dir` in Explorer. Only directories the browser owns are passed here, never a
 /// downloaded file, so nothing downloaded is ever executed.
 #[cfg(windows)]
-pub(in crate::shell) fn open_directory(dir: &std::path::Path) -> Result<(), String> {
+fn open_directory(dir: &std::path::Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    // Explorer's exit code says nothing about success, so only starting it is checked.
     std::process::Command::new("explorer.exe")
         .arg(dir)
-        .spawn()
+        .status()
         .map(drop)
         .map_err(|e| format!("cannot open {} with explorer.exe: {e}", dir.display()))
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
-pub(in crate::shell) fn open_directory(_dir: &std::path::Path) -> Result<(), String> {
+fn open_directory(_dir: &std::path::Path) -> Result<(), String> {
     Err(format!(
         "showing downloads is not supported on {}",
         std::env::consts::OS
@@ -66,8 +90,9 @@ pub(in crate::shell) fn open_directory(_dir: &std::path::Path) -> Result<(), Str
 }
 
 /// The XDG download directory, reading the xdg-user-dirs configuration if present.
+/// Reads a file: only for the downloads thread.
 #[cfg(not(windows))]
-pub(in crate::shell) fn download_directory() -> Result<std::path::PathBuf, String> {
+fn download_directory() -> Result<std::path::PathBuf, String> {
     let env = |k: &str| std::env::var(k).ok();
     let config_home = env("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
@@ -80,8 +105,121 @@ pub(in crate::shell) fn download_directory() -> Result<std::path::PathBuf, Strin
 
 /// The user's Downloads folder.
 #[cfg(windows)]
-pub(in crate::shell) fn download_directory() -> Result<std::path::PathBuf, String> {
+fn download_directory() -> Result<std::path::PathBuf, String> {
     downloads::windows_downloads_folder()
+}
+
+/// Work for the downloads thread.
+enum FileJob {
+    /// Find the default download folder; [`DefaultDirTask`] gets the answer.
+    DefaultDir,
+    /// Choose the file download `id` is saved to, named after `name` (already
+    /// sanitized), in `dir` or else in the default folder; [`NamedTask`] gets the answer.
+    Name {
+        id: u32,
+        dir: Option<std::path::PathBuf>,
+        name: String,
+    },
+}
+
+/// The downloads thread's queue, started by the first job.
+static FILE_JOBS: Mutex<Option<std::sync::mpsc::Sender<FileJob>>> = Mutex::new(None);
+
+/// Queues `job` for the downloads thread, starting it if needed.
+fn queue_file_job(job: FileJob) -> Result<(), String> {
+    let mut jobs = FILE_JOBS
+        .lock()
+        .map_err(|_| "the downloads thread's lock is poisoned".to_string())?;
+    if jobs.is_none() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name("downloads".into())
+            .spawn(move || {
+                for job in receiver {
+                    run_file_job(job);
+                }
+            })
+            .map_err(|e| format!("cannot start the downloads thread: {e}"))?;
+        *jobs = Some(sender);
+    }
+    jobs.as_ref()
+        .and_then(|j| j.send(job).ok())
+        .ok_or_else(|| "the downloads thread has stopped".to_string())
+}
+
+/// Runs on the downloads thread and posts the answer to the UI thread.
+fn run_file_job(job: FileJob) {
+    let posted = match job {
+        FileJob::DefaultDir => {
+            let mut task = DefaultDirTask::new(download_directory());
+            post_task(ThreadId::UI, Some(&mut task))
+        }
+        FileJob::Name { id, dir, name } => {
+            let path = dir.map_or_else(download_directory, Ok).and_then(|dir| {
+                std::fs::create_dir_all(&dir)
+                    .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+                Ok(downloads::unique_path(&dir, &name, std::path::Path::exists))
+            });
+            let mut task = NamedTask::new(id, path);
+            post_task(ThreadId::UI, Some(&mut task))
+        }
+    };
+    if posted != 1 {
+        eprintln!("error: cannot post the downloads thread's answer to the UI thread");
+    }
+}
+
+/// Finds the default download folder on the downloads thread; until it answers,
+/// downloads still find it themselves.
+pub(in crate::shell) fn find_default_download_dir() {
+    if let Err(e) = queue_file_job(FileJob::DefaultDir) {
+        eprintln!("warning: {e}; the download folder is unknown");
+    }
+}
+
+wrap_task! {
+    struct DefaultDirTask {
+        dir: Result<std::path::PathBuf, String>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let dir = match &self.dir {
+                Ok(dir) => Some(dir.clone()),
+                Err(e) => {
+                    eprintln!("warning: no download directory ({e}); downloads are disabled");
+                    None
+                }
+            };
+            // A folder chosen in the settings meanwhile wins.
+            with_shell(|s| {
+                if s.custom_download_dir.is_none() {
+                    s.download_dir = dir;
+                }
+            });
+            push_state();
+        }
+    }
+}
+
+wrap_task! {
+    struct NamedTask {
+        id: u32,
+        path: Result<std::path::PathBuf, String>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let Some(callback) = with_shell(|s| s.naming.remove(&self.id)) else {
+                return eprintln!("error: download {} has no file to continue", self.id);
+            };
+            match &self.path {
+                Ok(path) => callback.cont(Some(&CefString::from(path.to_string_lossy().as_ref())), 0),
+                // Dropping the callback without continuing cancels the download.
+                Err(e) => eprintln!("error: download cancelled: {e}"),
+            }
+        }
+    }
 }
 
 wrap_download_handler! {
@@ -93,24 +231,29 @@ wrap_download_handler! {
             1
         }
 
+        // The file is chosen on the downloads thread; the download waits for it.
         fn on_before_download(
             &self,
             _browser: Option<&mut Browser>,
-            _download_item: Option<&mut DownloadItem>,
+            download_item: Option<&mut DownloadItem>,
             suggested_name: Option<&CefString>,
             callback: Option<&mut BeforeDownloadCallback>,
         ) -> i32 {
-            let (Some(callback), Some(dir)) = (callback, with_shell(|s| s.download_dir.clone())) else {
-                eprintln!("error: download cancelled: no download directory");
+            let (Some(callback), Some(item)) = (callback, download_item) else {
+                eprintln!("error: download cancelled: CEF gave no download to continue");
                 return 0;
             };
-            if let Err(e) = std::fs::create_dir_all(&dir) {
-                eprintln!("error: download cancelled: cannot create {}: {e}", dir.display());
-                return 0;
-            }
+            let id = item.id();
             let name = downloads::sanitize(&suggested_name.map(|n| n.to_string()).unwrap_or_default());
-            let path = downloads::unique_path(&dir, &name, std::path::Path::exists);
-            callback.cont(Some(&CefString::from(path.to_string_lossy().as_ref())), 0);
+            let dir = with_shell(|s| {
+                s.naming.insert(id, callback.clone());
+                s.download_dir.clone()
+            });
+            if let Err(e) = queue_file_job(FileJob::Name { id, dir, name }) {
+                // Dropping the callback without continuing cancels the download.
+                with_shell(|s| s.naming.remove(&id));
+                eprintln!("error: download cancelled: {e}");
+            }
             1
         }
 

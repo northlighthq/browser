@@ -82,6 +82,8 @@ pub(super) struct Shell {
     pub(super) download_dir: Option<std::path::PathBuf>,
     /// Downloads of this session, oldest first.
     pub(super) downloads: Vec<DownloadEntry>,
+    /// Downloads waiting for the downloads thread to choose their file, by download id.
+    pub(super) naming: HashMap<u32, BeforeDownloadCallback>,
     /// The sidebar shows icons only.
     pub(super) compact: bool,
     /// URLs of closed tabs and their sessions, most recent last, for Ctrl+Shift+T.

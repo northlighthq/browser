@@ -159,7 +159,7 @@ pub(super) fn run(command: Command) {
         Command::SetMemoryBudget { mib } => set_memory_budget(mib),
         Command::CancelDownload { id } => cancel_download(id),
         Command::ShowDownloads => match with_shell(|s| s.download_dir.clone()) {
-            Some(dir) => open_directory(&dir),
+            Some(dir) => show_directory(dir),
             None => Err("cannot show downloads: no download directory".to_string()),
         },
         Command::Home => go_home(),

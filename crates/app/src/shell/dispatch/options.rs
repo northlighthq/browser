@@ -129,18 +129,14 @@ pub(super) fn set_download_dir(path: Option<String>) -> Result<(), String> {
             dir.display()
         )),
         custom => {
-            let dir = match &custom {
-                Some(dir) => Some(dir.clone()),
-                None => download_directory()
-                    .map_err(|e| {
-                        eprintln!("warning: no download directory ({e}); downloads are disabled")
-                    })
-                    .ok(),
-            };
+            let default = custom.is_none();
             with_shell(|s| {
+                s.download_dir = custom.clone();
                 s.custom_download_dir = custom;
-                s.download_dir = dir;
             });
+            if default {
+                find_default_download_dir();
+            }
             settings_changed(Setting::DownloadDir)
         }
     }
