@@ -7,7 +7,7 @@
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { origin, privateToken, loginPassword, loginUser, vaultPassword, sealedToken, sealedPage } from "../lib/fixtures.mjs";
+import { origin, privateToken, loginPassword, loginUser, lockedPassword, lockedUser, vaultPassword, sealedToken, sealedPage } from "../lib/fixtures.mjs";
 import { sleep, profile, child, exited, waitFor, check, step, relaunch, uiState, command } from "../lib/harness.mjs";
 
 export const cleanExit = check("closing every tab exits the browser cleanly", async () => {
@@ -54,7 +54,8 @@ export const noPlainPasswords = check("the profile holds no saved password, no k
   if (child.exitCode === null) throw new Error("the browser is still running");
   // The user name too: Chromium's own form history ("Web Data") is turned off with
   // autofill.profile_enabled (see ADR 0014 and docs/privacy.md).
-  const needles = [loginPassword, vaultPassword, loginUser].flatMap((t) => [Buffer.from(t), Buffer.from(t, "utf16le")]);
+  // The login saved while locked too, which went through the queue (see passwords.mjs).
+  const needles = [loginPassword, vaultPassword, loginUser, lockedPassword, lockedUser].flatMap((t) => [Buffer.from(t), Buffer.from(t, "utf16le")]);
   const hits = [];
   const walk = (dir) => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {

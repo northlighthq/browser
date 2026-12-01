@@ -4,13 +4,15 @@
 // Order: a sequence. "a submitted login offers to save" saves the only login and sets up
 // the Passwords keyring; every later check uses them. "a locked keyring is unlocked"
 // and "a recovery code" lock and unlock it, and "a protected container opens" locks
-// every keyring and unlocks the Passwords keyring again for the checks after it.
+// every keyring and unlocks the Passwords keyring again for the checks after it. "a login
+// saved while locked" adds a second login on the fixture's site, which "with hints on"
+// fills from a hint.
 // shutdown.mjs searches the profile for the passwords after exit.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
-import { origin, loginUrl, loginPassword, vaultPassword, loginUser, sealedToken, sealedPage, sealedPassphrase, siteDataHosts, siteDataMarkers, siteDataExitMarker, siteDataBigMarker, siteDataPassphrase, siteDataReports, internalRequests, connections } from "../lib/fixtures.mjs";
+import { origin, loginUrl, loginPassword, vaultPassword, loginUser, lockedPassword, lockedUser, sealedToken, sealedPage, sealedPassphrase, siteDataHosts, siteDataMarkers, siteDataExitMarker, siteDataBigMarker, siteDataPassphrase, siteDataReports, internalRequests, connections } from "../lib/fixtures.mjs";
 import { sleep, profile, windows, stderr, shownTarget, waitFor, check, ui, surf, uiState, command, atRest, activeTitle, display, child } from "../lib/harness.mjs";
 import { centerOf, leftClick, click } from "../lib/input.mjs";
 import { emptySpace } from "../lib/sidebar.mjs";
@@ -603,6 +605,140 @@ export const recoveryCode = check("a recovery code is shown once and unlocks the
   await passwordCardGone();
   await waitFor("unlocked with the code", async () => (await passwordsKeyring())?.unlocked);
 });
+
+/**
+ * The files of the browser's own saved-password directories (`passwords`, `vault`) that
+ * hold `text`, in UTF-8 or UTF-16. Chromium's own files are left out: the fixture's
+ * address is in its caches by design, and the whole profile is searched for the user
+ * names and passwords after exit (shutdown.mjs).
+ */
+const ownFilesWith = (text) => {
+  const needles = [Buffer.from(text), Buffer.from(text, "utf16le")];
+  const hits = [];
+  const walk = (dir) => {
+    if (!existsSync(dir)) return;
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, e.name);
+      if (e.isDirectory()) walk(path);
+      else if (e.isFile() && needles.some((n) => readFileSync(path).includes(n))) hits.push(path.slice(profile.length + 1));
+    }
+  };
+  walk(join(profile, "passwords"));
+  walk(join(profile, "vault"));
+  return hits;
+};
+
+/** Unlocks the saved passwords from the settings with their password. */
+const unlockPasswords = async (keyring) => {
+  await command({ cmd: "passwords", action: { do: "unlock", keyring } });
+  await waitFor("password prompt", () => surf.eval(`document.querySelectorAll(".password-card input").length === 1`));
+  await typeInPasswordCard(0, vaultPassword);
+  await clickInPasswordCard("button", "Unlock");
+  await passwordCardGone();
+  await waitFor("unlocked", async () => (await passwordsKeyring())?.unlocked);
+};
+
+export const savedWhileLocked = check("a login saved while locked is sealed until the next unlock, then added and offered for review", async () => {
+  const keyring = await passwordsKeyring();
+  if (!keyring?.lockedSaves) throw new Error(`saving while locked is not available: ${JSON.stringify(keyring)}`);
+  await command({ cmd: "passwords", action: { do: "lock" } });
+  await waitFor("locked", async () => !(await passwordsKeyring())?.unlocked);
+  const queue = join(profile, "passwords", `${keyring.id}.queue`);
+  const page = await openLogin();
+  try {
+    await typeInPage(page, "#user", lockedUser);
+    await typeInPage(page, "#pass", lockedPassword);
+    await leftClick(page, await centerOf(page, "#go"));
+    // The card says the login waits for an unlock, and saving asks for none.
+    const card = await waitFor("save card while locked", async () => {
+      const c = await drawnPassword();
+      return c?.text.includes("Save password for 127.0.0.1?") ? c : null;
+    });
+    if (!card.text.includes("can be filled after you unlock them")) throw new Error(`save card: ${card.text}`);
+    const token = await cardToken();
+    await cardClick("button", "Save");
+    await waitFor("kept until the unlock", async () => (await drawnPassword())?.text.includes("Encrypted until you unlock saved passwords"));
+    if ((await cardToken()) !== token) throw new Error("the confirmation is another card");
+    if (await surf.eval(`document.querySelectorAll(".password-card input").length`)) throw new Error("saving while locked asked for something");
+    await passwordCardGone();
+    if ((await passwordsKeyring())?.unlocked) throw new Error("saving unlocked the keyring");
+  } finally {
+    page.close();
+  }
+  const items = readdirSync(queue).filter((f) => f.endsWith(".item"));
+  if (items.length !== 1) throw new Error(`queue: ${readdirSync(queue)}`);
+  // Nothing of the login is readable in the browser's files while it waits.
+  for (const text of [lockedUser, lockedPassword, origin.replace(/^https?:\/\//, "")]) {
+    const hits = ownFilesWith(text);
+    if (hits.length) throw new Error(`${JSON.stringify(text)} found in ${hits.join(", ")}`);
+  }
+
+  await unlockPasswords(keyring.id);
+  // A notice that does not block anything, with the way to the review.
+  const notice = await waitFor("notice", () => ui.eval(`document.querySelector(".sheet.locked-saves")?.innerText ?? null`));
+  if (!notice.includes("1 login saved while locked was added.")) throw new Error(`notice: ${notice}`);
+  if (readdirSync(queue).some((f) => f.endsWith(".item"))) throw new Error(`still queued: ${readdirSync(queue)}`);
+  await leftClick(ui, await centerOf(ui, ".sheet.locked-saves .button.primary"));
+  await waitFor("notice gone", async () => (await uiState()).lockedSaves === null);
+  await waitFor("settings on Passwords & keys", () => ui.eval(`document.querySelector(".settings-category.active")?.textContent.includes("Passwords & keys") ?? false`));
+  const row = await waitFor("listed for review", () => ui.eval(`(() => {
+    const row = [...document.querySelectorAll(".review-list .review-item")].find((r) => r.textContent.includes(${JSON.stringify(lockedUser)}));
+    return row ? row.innerText : null; })()`));
+  if (!row.includes("Added") || !row.includes("127.0.0.1")) throw new Error(`review row: ${row}`);
+  // It is a saved login now, and nothing else changed.
+  await waitFor("in the saved logins", async () => (await uiState()).passwords.logins?.some((l) => l.username === lockedUser));
+  if (!(await uiState()).passwords.logins.some((l) => l.username === loginUser)) throw new Error("the earlier login is gone");
+  await leftClick(ui, await centerOf(ui, ".review-list .keyring-actions .button"));
+  await waitFor("review list emptied", async () => (await uiState()).passwords.review.length === 0);
+  await command({ cmd: "set_settings_open", open: false });
+}, 120000);
+
+export const hintsWhileLocked = check("with hints on, a locked dropdown shows masked user names; one unlocks and fills that login", async () => {
+  const keyring = await passwordsKeyring();
+  const hints = join(profile, "passwords", `${keyring.id}.hints`);
+  // Off by default: no hint file.
+  if (keyring.options?.hints !== false) throw new Error(`options: ${JSON.stringify(keyring.options)}`);
+  if (existsSync(hints)) throw new Error(`hint files with hints off: ${readdirSync(hints)}`);
+  await command({ cmd: "passwords", action: { do: "set_options", save_while_locked: true, hints: true } });
+  await waitFor("option shown on", async () => (await passwordsKeyring())?.options?.hints === true);
+  // Written on their own thread, one per site: both logins are on the fixture's site.
+  await waitFor("hints written", () => existsSync(join(hints, "salt")) && readdirSync(hints).some((f) => f.endsWith(".hint")), 10000);
+  for (const text of [loginUser, lockedUser, lockedUser.split("@")[1], origin.replace(/^https?:\/\//, "")]) {
+    const hits = ownFilesWith(text);
+    if (hits.length) throw new Error(`${JSON.stringify(text)} found in ${hits.join(", ")}`);
+  }
+  await command({ cmd: "passwords", action: { do: "lock" } });
+  await waitFor("locked", async () => !(await passwordsKeyring())?.unlocked);
+  const page = await openLogin();
+  try {
+    await leftClick(page, await centerOf(page, "#user"));
+    const dropdown = await waitFor("hint rows", async () => {
+      const c = await drawnPassword();
+      return c?.dropdown && c.text.includes("ali•") ? c : null;
+    });
+    const domain = lockedUser.split("@")[1];
+    if (!dropdown.text.includes(`•@${domain}`) || !dropdown.text.includes(lockedUser.slice(0, 3))) throw new Error(`rows: ${dropdown.text}`);
+    if (dropdown.text.includes(loginUser) || dropdown.text.includes(lockedUser.split("@")[0])) throw new Error(`a full user name is shown: ${dropdown.text}`);
+    if (!dropdown.text.includes("Unlock saved passwords")) throw new Error(`no unlock row: ${dropdown.text}`);
+    await waitFor("rows lit", () => surf.eval(`!!document.querySelector(".password-card .login-rows:not(.arming)")`), 3000);
+    await clickInPasswordCard(".login-row", "ali•");
+    await waitFor("password prompt", () => surf.eval(`document.querySelectorAll(".password-card input").length === 1`));
+    if (!(await drawnPassword()).text.includes("to fill 127.0.0.1")) throw new Error(`unlock card: ${(await drawnPassword()).text}`);
+    await typeInPasswordCard(0, vaultPassword);
+    await clickInPasswordCard("button", "Unlock");
+    // That login, not the other one of the site.
+    await waitFor("both fields filled", async () => {
+      const [user, pass] = await page.eval(`[user.value, pass.value]`);
+      return user === loginUser && pass === loginPassword;
+    });
+    await passwordCardGone();
+  } finally {
+    page.close();
+  }
+  // Off again: every hint file goes, salt included.
+  await command({ cmd: "passwords", action: { do: "set_options", save_while_locked: true, hints: false } });
+  await waitFor("hint files deleted", () => !existsSync(hints), 10000);
+}, 120000);
 
 export const tpmAccess = check("picking the TPM without access explains it, and Grant access asks the system", async () => {
   // Simulated (`--simulate-missing-tpm-access`): the user is not in group tss, and

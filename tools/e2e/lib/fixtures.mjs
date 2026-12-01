@@ -48,6 +48,10 @@ export const loginPassword = `Login-${Math.random().toString(16).slice(2, 14)}-p
 export const vaultPassword = `Vault-${Math.random().toString(16).slice(2, 14)}-key`;
 // The saved login's user name, unique like the passwords.
 export const loginUser = `alice.${Math.random().toString(16).slice(2, 12)}`;
+// A login saved while the saved passwords are locked: an email address, so its user-name
+// hint shows a domain, and a password, both unique.
+export const lockedUser = `bob${Math.random().toString(16).slice(2, 10)}@mail${Math.random().toString(16).slice(2, 8)}.test`;
+export const lockedPassword = `Locked-${Math.random().toString(16).slice(2, 14)}-pw!`;
 // The protected container of the seeded profile (see `seedProfile`), which must stay
 // locked.
 export const lockedKeyring = "0123456789abcdef0123456789abcdef";

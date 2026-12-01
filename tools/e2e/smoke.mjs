@@ -168,6 +168,8 @@ await runSuite([
   passwords.unlockFromDropdown,
   passwords.dropdownAboveField,
   passwords.recoveryCode,
+  passwords.savedWhileLocked,
+  passwords.hintsWhileLocked,
   passwords.tpmAccess,
   passwords.protectedContainerOpens,
   passwords.revealAndCopy,
