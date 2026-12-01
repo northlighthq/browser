@@ -42,7 +42,7 @@ Plugins can:
   context menus, popovers, status areas and, where it is safe, over the page area; and
   add widgets (cards with live information; the browser itself shows none);
 - register settings categories and typed configuration, shown by the existing settings
-  registry (`registerCategory` in `ui/src/settings.tsx`);
+  registry (`registerCategory` in `ui/src/settings/settings.tsx`);
 - add entries to every context menu; a later feature, custom context menus on every
   surface, builds on the same contribution model;
 - receive events for practically every user action and browser event (tabs, navigation,
@@ -598,7 +598,7 @@ animate insertions, removals and moves like the tab list does.
 ### 10.5 Drag and drop
 
 Plugin components can be drop targets for tabs and workspaces through the existing
-framework (`target()` in `ui/src/interact.ts`), declared in the component tree
+framework (`target()` in `ui/src/app/interact.ts`), declared in the component tree
 (`accepts: ["tab"]`). A drop sends `drag.dropped_on_contribution` with the tab IDs, and
 addresses only with `tabs.urls`. Plugins cannot start drags carrying browser payloads;
 plugin list items can be reordered within their own list.
@@ -820,9 +820,9 @@ bindings. Rules:
 Gestures are recognised by the UI page in the sidebar (where it receives pointer input)
 and sent to the browser as a command carrying the gesture kind and target, never raw
 pointer streams. Initial gestures: middle-click on empty sidebar space, double-click on
-empty sidebar space, middle-click on a tab (today it closes the tab, `ui/src/tablist.tsx`;
+empty sidebar space, middle-click on a tab (today it closes the tab, `ui/src/sidebar/tablist.tsx`;
 that becomes its default binding), wheel over the tab list with a modifier. The first
-two are implemented (`Command::Gesture`, `ui/src/gestures.ts`); the other two are not
+two are implemented (`Command::Gesture`, `ui/src/app/gestures.ts`); the other two are not
 yet gestures.
 Gestures over page content are not available: CEF's client handlers report key events
 for windowed pages (`on_pre_key_event`) but no pointer events, and intercepting them

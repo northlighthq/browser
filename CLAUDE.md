@@ -30,78 +30,85 @@ Reply to the user in the user's language. Everything that goes into the reposito
 ```
 Cargo.toml            workspace; exact pin for `cef`; shared dependency versions
 rust-toolchain.toml   pinned toolchain (1.99.1) with rustfmt and clippy
-crates/app/           binary `browser` (package `app`)
-  src/main.rs         entry point, browser-process preflight, CEF init and message loop
-  src/app.rs          CEF App shared by all processes; hands off to `shell`
-  src/shell.rs        window, UI view, tab views, CEF handlers, UI <-> Rust bridge
-  src/commands.rs     browser commands from the UI, and the events each one emits (pure, tested)
-  src/actions.rs      bindable actions by stable name, for hotkeys, gestures and menus (pure, tested)
-  src/keymap.rs       hotkeys in layers (defaults, plugin suggestions, user) and gestures (pure, tested)
-  src/events.rs       event catalog, capabilities and redaction (pure, tested)
-  src/bus.rs          event subscriptions, per-receiver queues and batching (pure, tested)
-  src/menus.rs        context menus of every surface: entries, `when` predicates (pure, tested)
-  src/menu_actions.rs menu actions by stable id, and the shortcut each entry shows (tested)
-  src/tabs.rs         tab order and selection (pure, tested)
-  src/omnibox.rs      address-bar input to URL (pure, tested)
-  src/search.rs       custom search engines, URL templates, keywords (pure, tested)
-  src/suggest.rs      remote search suggestions: send rules, parsing (tested), request
-  src/error_page.rs   browser pages: error and new tab (pure, tested)
-  src/corners.rs      rounded page corners: one overlay image each (pure pixels, tested)
-  src/dock.rs         dock of developer tools: size, splitter and motion math (pure, tested)
-  src/devtools.rs     DevTools' connection to the page: bridge rules, own session, refused
-                      commands (pure, tested)
-  src/prompts.rs      words for permission requests; unknown ones are denied (pure, tested)
-  src/zoom.rs         page zoom steps and CEF zoom levels (pure, tested)
-  src/history.rs      session history and address-bar suggestions, memory only (pure, tested)
+crates/app/           binary `browser` (package `app`); every folder has a `mod.rs`
+  src/main.rs         Linux entry point; src/argv.rs original argv handed to CEF, so
+                      process titles name each process
+  src/lib.rs          browser-process preflight, CEF init and message loop
   src/settings.rs     preferences in settings.json, validated on load (tested)
-  src/spaces.rs       workspaces and tab groups, placement rules (pure, tested)
-  src/session.rs      sessions (private tabs, containers): one CEF request context each,
-                      container definitions, leftover container data (tested)
-  src/icon.rs         placeholder window icon drawn in code (pure, tested)
-  src/guard.rs        startup hardening: switch and environment checks (pure, tested)
-  src/profile.rs      XDG profile location (pure, tested)
-  src/scope.rs        own systemd scope, one cgroup per renderer (Linux)
-  src/argv.rs         original argv handed to CEF, so process titles name each process
-  src/workers.rs      service workers of discarded tabs (pure, tested)
-  src/keys.rs         the vault's worker thread: keyrings, unlock methods, saved-login
-                      jobs; keys/policy.rs (method rules), keys/throttle.rs (pure,
-                      tested), keys/tpm.rs (client of the TPM helper)
-  src/logins/         saved logins: origin.rs (exact-origin rules), record.rs (sealed
-                      format), store.rs (files), capture.rs (renderer reports judged in
-                      the browser), generate.rs (strong passwords), all tested;
-                      inject.rs (the login script in tab renderers)
-  src/shell/passwords.rs  password cards, dropdown and settings glue of the shell
-  src/shield.rs       ad and tracker blocking (Brave's `adblock`); src/shield/lists.rs filter
-                      list catalog and updates, cosmetic.rs and inject.rs element hiding
-  src/sitecard.rs     what the shield and lock cards show: site address, connection,
-                      certificate, storage use (pure, tested); gathered in shell.rs
-  src/certificate.rs  certificate facts: DER subject alternative names, dates, status
-                      words, SHA-256 fingerprint (pure, tested, hostile input)
-  src/cookies.rs      cookie names and attributes for the lock card, never values (pure,
-                      tested)
-  src/components.rs   declarative component model and the shield card's contribution
-                      point (`shield.sections`): validation, capabilities (pure, tested)
+  src/shell/          window, UI view, tab views, CEF handlers, UI <-> Rust bridge;
+                      mod.rs holds the `Shell` state and the shared types, the rest is
+                      one file per area: window.rs (layout, top bar, veil, corners),
+                      overlay.rs (the surface: menus, dropdowns, snapshots),
+                      site_cards.rs, dock_view.rs, inspector.rs (DevTools' bridge),
+                      tab_views.rs, lifecycle.rs (freeze, discard), dispatch.rs (UI
+                      commands), ui_state.rs, ui_bridge.rs, views.rs (view delegates),
+                      handlers.rs and page_handlers.rs (CEF clients and handlers),
+                      settings_view.rs, permission_prompts.rs, context_menu.rs,
+                      renderer.rs (renderer process), passwords.rs (vault glue)
+  src/system/         process setup: app.rs (CEF App shared by all processes; hands off
+                      to `shell`), profile.rs (XDG profile location, pure, tested),
+                      scope.rs (own systemd scope, one cgroup per renderer, Linux),
+                      heap.rs (glibc malloc tuning), tuning.rs (Chromium switches)
+  src/security/       guard.rs (startup hardening: switch and environment checks),
+                      shield/ (ad and tracker blocking with Brave's `adblock`; lists.rs
+                      filter list catalog and updates, cosmetic.rs and inject.rs element
+                      hiding), sitecard.rs (what the shield and lock cards show),
+                      certificate.rs (DER facts, fingerprint; hostile input),
+                      cookies.rs (names and attributes, never values), prompts.rs
+                      (words for permission requests; unknown ones are denied); all
+                      pure and tested except the shield's I/O
+  src/passwords/      keys/ (the vault's worker thread: keyrings, unlock methods,
+                      saved-login jobs; policy.rs, throttle.rs, tpm.rs client of the TPM
+                      helper), logins/ (origin.rs exact-origin rules, record.rs sealed
+                      format, store.rs files, capture.rs renderer reports judged in the
+                      browser, generate.rs strong passwords, inject.rs the login script)
+  src/workspace/      tabs.rs (order and selection), spaces.rs (workspaces and groups),
+                      session.rs (private tabs and containers: one request context each),
+                      zoom.rs (zoom steps); pure, tested
+  src/memory/         governor.rs (which background tabs to freeze or discard),
+                      memstat.rs (Linux), workers.rs (service workers of discarded tabs)
+  src/navigation/     omnibox.rs (input to URL), search.rs (custom engines, templates,
+                      keywords), suggest.rs (remote suggestions), history.rs (session
+                      history, memory only), bookmarks.rs, error_page.rs (error and new
+                      tab pages), downloads.rs
+  src/input/          actions.rs (bindable actions by stable name), keymap.rs (hotkeys in
+                      layers, gestures), menus.rs (context menus of every surface,
+                      `when` predicates), menu_actions.rs (menu actions by stable id)
+  src/ui/             commands.rs (browser commands from the UI and the events each
+                      emits), events.rs (event catalog, capabilities, redaction), bus.rs
+                      (subscriptions, queues, batching), components.rs (declarative
+                      component model), surface.rs (menu placement), corners.rs
+                      (rounded page corners), icon.rs (window icon); pure, tested
+  src/developer/      devtools.rs (DevTools' connection rules), dock.rs (dock size,
+                      splitter and motion math); pure, tested
   build.rs            refuses a missing or stale UI build
   ui/                 the browser UI: SolidJS + TypeScript (TSX), built by Vite into
                       ui/dist/index.html, which is embedded at build time
-  ui/src/bindings/    TypeScript types generated from the Rust types by `cargo test`
-  ui/src/interact.ts  drag and drop: native drags, declared drop targets with dwell
-  ui/src/tablist.tsx  tab list, groups, selection; ui/src/spaces.tsx workspaces
-  ui/src/settings.tsx settings view shown over the whole window
-  ui/src/topbar.tsx   top bar: a popup of the UI page that the page draws into
-  ui/src/dock.tsx     the dock's header and splitter, popups of the UI page like the top bar
   ui/devtools-theme.css  DevTools' appearance: overrides of their design tokens (ADR 0013)
-  ui/src/engines.tsx  search engine list and editor in the settings
-  ui/src/shortcuts.tsx  "Shortcuts" settings category; ui/src/gestures.ts sidebar gestures
-  ui/src/menu.tsx     context menus the UI page draws; reports right-clicks to the browser
-  ui/src/sitecard.tsx the shield and lock cards drawn on the surface over the window
-  ui/src/passwords.tsx vault prompts, save card and login dropdown on the surface;
-                      the "Passwords & keys" settings
+  ui/src/main.tsx     the sidebar page and the entry point
+  ui/src/bindings/    TypeScript types generated from the Rust types by `cargo test`
+  ui/src/app/         bridge.ts (messages to the browser), store.ts (UI state),
+                      interact.ts (drag and drop, drop targets with dwell), gestures.ts
+                      (sidebar gestures), address.ts
+  ui/src/components/  icons.tsx, enginelogos.tsx
+  ui/src/sidebar/     tablist.tsx (tab list, groups, selection), spaces.tsx (workspaces)
+  ui/src/layout/      topbar.tsx and dock.tsx (popups of the UI page that it draws
+                      into), surface.tsx (the surface over the window)
+  ui/src/overlays/    menu.tsx (context menus; reports right-clicks to the browser),
+                      sitecard.tsx (shield and lock cards), passwords.tsx (vault
+                      prompts, save card, login dropdown, "Passwords & keys" settings)
+  ui/src/settings/    settings.tsx (settings view over the whole window), engines.tsx
+                      (search engines), shortcuts.tsx ("Shortcuts" category)
+  ui/src/styles/      index.css imports the parts in cascade order; appearance.css
+                      holds accent, density and corner variables
 crates/vault/         keyrings with several unlock methods, sealed data (pure, injected
                       storage and randomness; used by `keys` in the browser): password and
                       recovery codes, FIDO2 hmac-secret (libfido2 loaded with dlopen),
-                      TPM 2.0 with a PIN (backend injected; `tpm/wire.rs` is the helper's
+                      TPM 2.0 with a PIN (backend injected; `methods/tpm/wire.rs` is the helper's
                       message format)
+  src/                lib.rs, vault.rs, store.rs, prompt.rs; crypto/ (primitives, secret,
+                      random), keyring/ (keyring, file format, locked keyring),
+                      methods/ (the UnlockMethod trait: password, recovery, fido2/, tpm/)
   examples/           manual hardware check: fido2_check.rs
 crates/sealer/        TPM helper process, the only executable linking tpm2-tss (tss-esapi);
                       one request on stdin, one response on stdout
@@ -165,7 +172,7 @@ descendant of the launched process. Do not compile or run heavy jobs while it me
 The end-to-end test launches `target/debug/browser` on a throwaway profile with a DevTools
 port, serves fixture pages locally, drives the UI page and the tabs, and checks tab
 handling, navigation, popups, the error page, bridge isolation and clean exit. Run it after
-any change to `shell.rs`, `ui/` or startup code.
+any change to `shell/`, `ui/` or startup code.
 
 On Linux it starts its own X server with `Xvfb :<n> -screen 0 1400x900x24 -nolisten tcp`
 and runs the browser there with `--ozone-platform=x11` (allowed on any profile), so the
