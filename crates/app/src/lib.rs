@@ -235,6 +235,8 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         return FAILURE;
     }
     run_message_loop();
+    // A change saved just before the window closed still reaches the disk.
+    shell::finish_settings();
     shutdown();
     0
 }

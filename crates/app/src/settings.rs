@@ -322,6 +322,64 @@ pub fn save(file: &Path, settings: &Settings) -> Result<(), String> {
     std::fs::rename(&temp, file).map_err(|e| format!("cannot replace {}: {e}", file.display()))
 }
 
+/// The thread that writes the preferences: the only writer of the file, so saves land in
+/// the order they were made, and one that falls behind writes only the newest snapshot.
+pub struct Writer {
+    snapshots: std::sync::mpsc::Sender<Settings>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+impl Writer {
+    /// Starts the thread that saves to `file`. Fails when the thread cannot start.
+    pub fn start(file: PathBuf) -> Result<Writer, String> {
+        let (snapshots, thread) = spawn_latest("settings", move |settings: Settings| {
+            if let Err(e) = save(&file, &settings) {
+                eprintln!("warning: {e}; interface settings are not kept");
+            }
+        })
+        .map_err(|e| format!("cannot start the settings thread: {e}"))?;
+        Ok(Writer { snapshots, thread })
+    }
+
+    /// Queues `settings` to be saved. Fails only when the thread has stopped.
+    pub fn save(&self, settings: Settings) -> Result<(), String> {
+        self.snapshots
+            .send(settings)
+            .map_err(|_| "the settings thread has stopped".to_string())
+    }
+
+    /// Waits until the last queued snapshot is on disk, then ends the thread.
+    pub fn finish(self) {
+        drop(self.snapshots);
+        if self.thread.join().is_err() {
+            eprintln!("warning: the settings thread panicked; the last change may be lost");
+        }
+    }
+}
+
+/// Starts a thread named `name` that hands what is sent to it to `write`, one value at a
+/// time and in order; values that queued up while `write` ran are skipped for the newest.
+/// The thread ends once every sender is dropped and the newest value is written.
+fn spawn_latest<T: Send + 'static>(
+    name: &str,
+    mut write: impl FnMut(T) + Send + 'static,
+) -> std::io::Result<(std::sync::mpsc::Sender<T>, std::thread::JoinHandle<()>)> {
+    let (sender, receiver) = std::sync::mpsc::channel::<T>();
+    let thread = std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            while let Ok(first) = receiver.recv() {
+                write(newest(first, receiver.try_iter()));
+            }
+        })?;
+    Ok((sender, thread))
+}
+
+/// The last of `first` and the values queued after it.
+fn newest<T>(first: T, queued: impl Iterator<Item = T>) -> T {
+    queued.last().unwrap_or(first)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -717,6 +775,54 @@ mod tests {
         let file = path(&dir);
         std::fs::write(&file, "{").unwrap();
         assert!(load(&file).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn newest_is_the_last_queued_value() {
+        assert_eq!(newest(1, std::iter::empty()), 1);
+        assert_eq!(newest(1, [2, 3].into_iter()), 3);
+    }
+
+    #[test]
+    fn writer_writes_in_order_and_ends_with_the_newest_value() {
+        let written = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = written.clone();
+        let (sender, thread) = spawn_latest("test-writer", move |n: u32| {
+            // Slow writes, so later values queue up behind one in progress.
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            log.lock().unwrap().push(n);
+        })
+        .unwrap();
+        for n in 0..200 {
+            sender.send(n).unwrap();
+        }
+        drop(sender);
+        thread.join().unwrap();
+        let written = written.lock().unwrap();
+        assert_eq!(written.last(), Some(&199));
+        assert!(written.windows(2).all(|w| w[0] < w[1]), "{written:?}");
+        // Values that queued up behind a write were skipped.
+        assert!(written.len() < 200, "{}", written.len());
+    }
+
+    #[test]
+    fn writer_saves_the_last_settings_before_finishing() {
+        let dir = std::env::temp_dir().join(format!("settings-writer-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = path(&dir);
+        let writer = Writer::start(file.clone()).unwrap();
+        for compact in [true, false, true] {
+            writer
+                .save(Settings {
+                    compact,
+                    ..Settings::default()
+                })
+                .unwrap();
+        }
+        writer.save(Settings::default()).unwrap();
+        writer.finish();
+        assert_eq!(load(&file), Ok(Settings::default()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

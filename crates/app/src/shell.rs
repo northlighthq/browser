@@ -123,6 +123,7 @@ mod preferences;
 mod shortcuts;
 mod suggestions;
 use inspector::*;
+pub use preferences::finish_settings;
 use preferences::*;
 use shortcuts::*;
 use suggestions::*;

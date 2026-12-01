@@ -57,8 +57,11 @@ pub(super) fn show_settings(open: bool) {
     }
 }
 
-/// Saves the interface preferences on a worker thread: the UI thread never touches the
-/// disk.
+/// The thread that writes `settings.json`, started by the first save.
+static SETTINGS_WRITER: Mutex<Option<settings::Writer>> = Mutex::new(None);
+
+/// Saves the interface preferences on the settings thread: the UI thread never touches
+/// the disk, and saves reach the file in the order they were made.
 pub(super) fn save_settings() {
     let (file, prefs) = with_shell(|s| {
         (
@@ -90,17 +93,35 @@ pub(super) fn save_settings() {
         )
     });
     let Some(file) = file else { return };
-    let spawned = std::thread::Builder::new()
-        .name("settings".into())
-        .spawn(move || {
-            if let Err(e) = settings::save(&file, &prefs) {
-                eprintln!("warning: {e}; interface settings are not kept");
-            }
-        });
-    if let Err(e) = spawned {
-        eprintln!(
-            "warning: cannot start the settings thread: {e}; interface settings are not kept"
+    let Ok(mut writer) = SETTINGS_WRITER.lock() else {
+        return eprintln!(
+            "error: the settings thread's lock is poisoned; interface settings are not kept"
         );
+    };
+    if writer.is_none() {
+        match settings::Writer::start(file) {
+            Ok(started) => *writer = Some(started),
+            Err(e) => return eprintln!("warning: {e}; interface settings are not kept"),
+        }
+    }
+    if let Some(Err(e)) = writer.as_ref().map(|w| w.save(prefs)) {
+        eprintln!("warning: {e}; interface settings are not kept");
+    }
+}
+
+/// Waits for the settings thread to write the last change. Called once the message loop
+/// has ended, so the last change is not lost when the process exits.
+pub fn finish_settings() {
+    let writer = match SETTINGS_WRITER.lock() {
+        Ok(mut writer) => writer.take(),
+        Err(_) => {
+            return eprintln!(
+                "error: the settings thread's lock is poisoned; the last change may be lost"
+            );
+        }
+    };
+    if let Some(writer) = writer {
+        writer.finish();
     }
 }
 
