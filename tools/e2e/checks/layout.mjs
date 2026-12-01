@@ -2,8 +2,8 @@
 // view.
 //
 // Order: "the address bar moves to a top bar" types "fixture" and needs suggestions
-// from fixture pages visited before. "split view" splits its new tab with another tab of
-// the same workspace, so the workspace needs one. Each check puts the layout back.
+// from fixture pages visited before. "split view" opens the two tabs it splits and closes
+// them. Each check puts the layout back.
 
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -132,10 +132,16 @@ export const topBarAndSidebarSide = check("the address bar moves to a top bar ab
 });
 
 export const splitView = check("split view shows a second tab and can be closed", async () => {
+  // A page's width is read from the target with its address, so both pages are at
+  // addresses no other tab shows: /json/list orders targets by their last activity, and
+  // another tab at the same address (or the browser's own about:blank pages) could come
+  // first.
+  const mainUrl = `${origin}/one.html?split-left`;
   const url = `${origin}/two.html?split`;
+  await command({ cmd: "open_tab", url: mainUrl });
+  const main = await waitFor("first tab", async () => (await uiState()).tabs.find((t) => t.url === mainUrl));
   await command({ cmd: "open_tab", url });
   const other = await waitFor("second tab", async () => (await uiState()).tabs.find((t) => t.url === url));
-  const main = (await uiState()).tabs.find((t) => t.id !== other.id && t.workspace === other.workspace);
   await command({ cmd: "activate", id: main.id, focus: true });
   await command({ cmd: "split_with", id: other.id });
   await waitFor("split", async () => {
@@ -154,7 +160,6 @@ export const splitView = check("split view shows a second tab and can be closed"
     page.close();
     return w;
   };
-  const mainUrl = (await uiState()).tabs.find((t) => t.id === main.id).url;
   // Dragging the divider far to the left gives the left page the smallest share.
   if ((await ask({ cmd: "drag_split", screen_x: -100000 })) !== "ok") throw new Error("drag refused");
   await waitFor("left page narrower", async () => (await width(mainUrl)) < (await width(url)) * 0.5);
@@ -182,5 +187,6 @@ export const splitView = check("split view shows a second tab and can be closed"
   await waitFor("no split", async () => (await uiState()).split === null);
   await waitFor("divider gone", async () => !(await targets()).some((t) => t.title === "Split divider"));
   await command({ cmd: "close_tab", id: other.id });
-  await waitFor("tab closed", async () => !(await uiState()).tabs.some((t) => t.id === other.id));
+  await command({ cmd: "close_tab", id: main.id });
+  await waitFor("tabs closed", async () => !(await uiState()).tabs.some((t) => t.id === other.id || t.id === main.id));
 });
