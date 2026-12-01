@@ -529,7 +529,8 @@ try {
     processes: after.map(({ pid, kind, clientId, comm, threads, pss, pssAnon, pssFile, pssShmem, rss, swap, swapPss }) =>
       ({ pid, kind, clientId, comm, threads, pss, pssAnon, pssFile, pssShmem, rss, swap, swapPss })),
     idleCpuPercent: (cpuTicks / CLK_TCK) / idleSec * 100,
-    finalState: await state(),
+    // The download directory is a local path that names the user.
+    finalState: await state().then((s) => ({ ...s, settings: s.settings && { ...s.settings, downloadDir: undefined } })),
   });
   // Memory the browser occupies including the compressed size of what it swapped to
   // zram: the same formula the governor uses.
