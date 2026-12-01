@@ -124,6 +124,7 @@ impl BrowserSideHandler for UiQueryHandler {
                 with_shell(|s| s.subscriber = Some(callback.clone()));
                 restart_pushes();
                 push_state();
+                send_status();
                 // The UI page is ready: open the top bar if the settings put it there.
                 ensure_top_bar();
                 ensure_surface();

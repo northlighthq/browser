@@ -52,6 +52,7 @@ await runSuite([
   security.noComponentExtensionWorker,
   navigation.addressBarNavigates,
   navigation.backAndForward,
+  navigation.hoverShowsLinkTarget,
   tabs.newTabOpensNextToActive,
   tabs.switchingTabs,
   dragdrop.pressKeepsFocus,

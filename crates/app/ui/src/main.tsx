@@ -25,7 +25,7 @@ import "./shortcuts";
 import { Sidebar } from "./sidebar/sidebar";
 import { CardLayer } from "./sitecard/layer";
 import { onSiteCard } from "./sitecard/state";
-import { closeTab, setFavicons, setUi, ui } from "./store";
+import { closeTab, setFavicons, setStatus, setUi, ui } from "./store";
 import "./styles/index.css";
 import { mountSurface, onSurface, current, visible } from "./surface";
 import { captureRows } from "./tablist/glide";
@@ -57,6 +57,8 @@ subscribe((message) => {
         }
       }),
     );
+  } else if (message.type === "status") {
+    setStatus(message.text);
   } else if (message.type === "surface") {
     placeMenu(message);
     void onSurface(message);

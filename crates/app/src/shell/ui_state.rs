@@ -6,7 +6,8 @@
 //! last one sent. Any other message to the page sends a pending state first, so the
 //! page never sees a message before the state it depends on (see `ui_page::send`).
 //! Favicons, most of a state's size, travel apart ([`UiFavicons`]): only those that
-//! changed, before the state.
+//! changed, before the state. So does the link target under the pointer ([`UiStatus`]),
+//! which changes with every link the pointer crosses.
 //!
 //! These types are the wire format; `cargo test` generates their TypeScript for the UI
 //! page (`ui/src/bindings/`).
@@ -31,8 +32,6 @@ struct UiState<'a> {
     find: Option<UiFind>,
     /// Zoom of the active tab in percent.
     zoom: u32,
-    /// Target of the link under the pointer (empty: none).
-    status: &'a str,
     compact: bool,
     /// The oldest question waiting in the active tab.
     prompt: Option<UiPrompt<'a>>,
@@ -152,6 +151,34 @@ struct UiFavicon<'a> {
     tab: TabId,
     /// A PNG `data:` URL re-encoded by the browser process.
     favicon: Option<&'a str>,
+}
+
+/// The target of the link under the pointer in the active tab (empty: none).
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+struct UiStatus<'a> {
+    #[serde(rename = "type")]
+    #[cfg_attr(test, ts(type = "\"status\""))]
+    kind: &'static str,
+    text: &'a str,
+}
+
+/// Sends the link target under the pointer (`Shell::status`) to the UI page, if it
+/// listens.
+pub(super) fn send_status() {
+    let message = with_shell(|s| {
+        let subscriber = s.subscriber.clone()?;
+        let json = serde_json::to_string(&UiStatus {
+            kind: "status",
+            text: &s.status,
+        });
+        Some((subscriber, json))
+    });
+    match message {
+        Some((subscriber, Ok(json))) => send(&subscriber, &json),
+        Some((_, Err(e))) => eprintln!("error: cannot serialize the link status: {e}"),
+        None => {}
+    }
 }
 
 /// Whether a push is waiting and what was sent last, kept so that changes made in one
@@ -287,7 +314,6 @@ pub(super) fn send_pending_state() {
             find: s.find,
             // Bounded by the largest zoom step (500 %).
             zoom: current.map_or(100, |e| zoom::percent(e.zoom).round() as u32),
-            status: &s.status,
             compact: s.compact,
             light: LIGHT_THEME.load(Ordering::Relaxed),
             suggestions: &s.suggestions,

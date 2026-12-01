@@ -18,7 +18,6 @@ export const [ui, setUi] = createStore<UiState>({
   downloads: [],
   find: null,
   zoom: 100,
-  status: "",
   compact: false,
   prompt: null,
   light: false,
@@ -55,6 +54,9 @@ export const [ui, setUi] = createStore<UiState>({
   passwords: { available: false, created: false, keyrings: [], autoLockMinutes: 15, logins: null, message: null },
   windowButtons: false,
 });
+
+/** The target of the link under the pointer in the active tab, sent apart from the state. */
+export const [status, setStatus] = createSignal("");
 
 /** Favicons arrive as PNGs re-encoded by the browser process; nothing else is shown. */
 export const FAVICON_PREFIX = "data:image/png;base64,";

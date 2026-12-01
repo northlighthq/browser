@@ -17,7 +17,7 @@ import { NoticeSheet, PromptSheet } from "../sheets/prompt";
 import { createSheet } from "../sheets/sheet";
 import { WorkspacesSheet } from "../sheets/workspaces";
 import { deleteWorkspace, renameWorkspace } from "../spaces";
-import { ui } from "../store";
+import { status, ui } from "../store";
 import { NewTabRow } from "../tablist/newtab";
 import { PinnedGrid } from "../tablist/pinned";
 import { TabRows } from "../tablist/rows";
@@ -157,8 +157,8 @@ export function Sidebar() {
           Close split view
         </button>
       </Show>
-      <span class="status" classList={{ visible: ui.status !== "" }} title={ui.status} aria-live="polite">
-        {ui.status}
+      <span class="status" classList={{ visible: status() !== "" }} title={status()} aria-live="polite">
+        {status()}
       </span>
       <Footer
         downloads={downloads}

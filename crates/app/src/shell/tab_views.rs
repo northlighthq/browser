@@ -304,6 +304,7 @@ pub(super) fn activate(id: TabId, focus: bool) {
     let now = Instant::now();
     let mut changes = (None, None, false);
     let mut searched = None;
+    let mut status_cleared = false;
     let found = with_shell(|s| {
         let previous = s.tabs.active();
         let (previous_workspace, previous_split) = (s.active_workspace, s.split);
@@ -313,6 +314,7 @@ pub(super) fn activate(id: TabId, focus: bool) {
         // Search results and the hovered link belonged to the previous tab.
         if previous != Some(id) {
             s.find = None;
+            status_cleared = !s.status.is_empty();
             s.status.clear();
             searched = s.searching.take();
         }
@@ -393,6 +395,9 @@ pub(super) fn activate(id: TabId, focus: bool) {
         set_window_title(&title);
     }
     push_state();
+    if status_cleared {
+        send_status();
+    }
 }
 
 /// Closes a tab. A live tab's browser runs `beforeunload` first, then CEF calls

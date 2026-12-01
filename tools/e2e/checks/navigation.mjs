@@ -8,7 +8,7 @@
 // page that "page dialogs are asked" leaves open.
 
 import { origin, server } from "../lib/fixtures.mjs";
-import { allTargets, targets, waitFor, Session, check, uiState, command, activeTitle } from "../lib/harness.mjs";
+import { allTargets, targets, waitFor, Session, check, uiState, command, activeTitle, ui } from "../lib/harness.mjs";
 
 export const addressBarNavigates = check("address bar input navigates and enables back", async () => {
   await command({ cmd: "navigate", input: `127.0.0.1:${server.address().port}/two.html` });
@@ -21,6 +21,23 @@ export const backAndForward = check("back and forward", async () => {
   await waitFor("title One", async () => (await activeTitle()) === "Fixture One");
   await command({ cmd: "forward" });
   await waitFor("title Two", async () => (await activeTitle()) === "Fixture Two");
+});
+
+export const hoverShowsLinkTarget = check("the link under the pointer is shown in the sidebar", async () => {
+  const url = `${origin}/menu.html#hover`;
+  await command({ cmd: "open_tab", url });
+  const tab = await waitFor("hover tab", async () => (await uiState()).tabs.find((t) => t.url === url && !t.loading));
+  const page = new Session((await waitFor("its target", async () => (await targets()).find((t) => t.url === url))).webSocketDebuggerUrl);
+  const [x, y] = await waitFor("the link", () => page.eval(`(() => { const r = document.getElementById("l")?.getBoundingClientRect();
+    return r && [r.x + 5, r.y + r.height / 2]; })()`));
+  const shown = () => ui.eval(`document.querySelector(".status")?.textContent ?? ""`);
+  await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  await waitFor("link target shown", async () => (await shown()).endsWith("/two.html"));
+  await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: x + 400, y: y + 300 });
+  await waitFor("link target gone", async () => (await shown()) === "");
+  page.close();
+  await command({ cmd: "close_tab", id: tab.id });
+  await waitFor("hover tab closed", async () => !(await uiState()).tabs.some((t) => t.id === tab.id));
 });
 
 export const windowOpenOpensTab = check("window.open from a page opens a tab", async () => {

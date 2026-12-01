@@ -9,10 +9,11 @@ import type { UiPerform } from "./bindings/UiPerform";
 import type { UiRevealed } from "./bindings/UiRevealed";
 import type { UiSiteCard } from "./bindings/UiSiteCard";
 import type { UiState } from "./bindings/UiState";
+import type { UiStatus } from "./bindings/UiStatus";
 import type { UiSurface } from "./bindings/UiSurface";
 
 /** Messages the browser pushes through the subscription. */
-export type UiMessage = UiState | UiFavicons | UiSurface | UiPerform | UiCopy | UiSiteCard | UiPasswordCard | UiRevealed | { type: "focus-address-bar" } | { type: "focus-find" };
+export type UiMessage = UiState | UiFavicons | UiStatus | UiSurface | UiPerform | UiCopy | UiSiteCard | UiPasswordCard | UiRevealed | { type: "focus-address-bar" } | { type: "focus-find" };
 
 interface QueryOptions {
   request: string;

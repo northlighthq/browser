@@ -24,11 +24,7 @@ export type UiState = { type: "state", tabs: Array<UiTab>, active: number | null
 /**
  * Zoom of the active tab in percent.
  */
-zoom: number, 
-/**
- * Target of the link under the pointer (empty: none).
- */
-status: string, compact: boolean, 
+zoom: number, compact: boolean, 
 /**
  * The oldest question waiting in the active tab.
  */

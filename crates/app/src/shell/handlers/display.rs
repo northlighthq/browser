@@ -69,7 +69,7 @@ wrap_display_handler! {
                 Some(())
             });
             if changed.is_some() {
-                push_state();
+                send_status();
             }
         }
 
