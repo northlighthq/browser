@@ -944,6 +944,11 @@ dependencies = [
 [[package]]
 name = "ipc"
 version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ts-rs",
+]
 
 [[package]]
 name = "is_terminal_polyfill"
@@ -1267,6 +1272,7 @@ dependencies = [
 name = "plugins"
 version = "0.0.1"
 dependencies = [
+ "ipc",
  "serde",
  "serde_json",
  "ts-rs",

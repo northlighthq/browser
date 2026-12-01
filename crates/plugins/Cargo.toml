@@ -10,12 +10,14 @@ workspace = true
 [features]
 # TypeScript types for the plugin SDK and the UI page. `app` turns it on for its tests,
 # whose UI types contain types of this crate; the browser itself is built without it.
-ts = ["dep:ts-rs"]
+ts = ["dep:ts-rs", "ipc/ts"]
 
 [dependencies]
+ipc = { path = "../ipc" }
 serde.workspace = true
 ts-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
+ipc = { path = "../ipc", features = ["test-support"] }
 serde_json.workspace = true
 ts-rs.workspace = true

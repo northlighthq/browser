@@ -11,7 +11,7 @@ use crate::keymap::{self, Chord};
 use crate::menus::{self, Context};
 use package::manifest::Vocabulary;
 use plugins::capabilities::{Capability, Grade};
-use plugins::events::{EventKind, Requirement};
+use plugins::events::{EventKind, KindRules, Requirement};
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
 use serde::de::value::{Error as ValueError, StrDeserializer};

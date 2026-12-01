@@ -17,7 +17,7 @@
 //! thread and delivers batches from posted tasks, never inside the emitting code.
 
 use crate::capabilities::Capability;
-use crate::events::{self, Event, EventKind, Requirement};
+use crate::events::{self, Event, EventKind, EventRules, KindRules, Requirement};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -279,8 +279,8 @@ impl Bus {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::events::tests::sample_events;
     use crate::events::{Location, Requirement};
+    use ipc::events::samples::sample_events;
 
     fn subscription(receiver: &str, grants: &[Capability], events: &[EventKind]) -> Subscription {
         Subscription {

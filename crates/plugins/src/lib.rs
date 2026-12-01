@@ -12,12 +12,7 @@ pub mod capabilities;
 pub mod components;
 pub mod events;
 
-/// A tab, as the browser's tab list numbers them.
-pub type TabId = u32;
-/// A workspace, as the browser numbers them.
-pub type WorkspaceId = u32;
-/// A tab group, as the browser numbers them.
-pub type GroupId = u32;
+pub use ipc::{GroupId, TabId, WorkspaceId};
 
 /// Where `cargo test` writes the UI page's TypeScript types, relative to `bindings/` in
 /// the crate being tested (this one, or `app`, whose UI types contain types of this
