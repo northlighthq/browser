@@ -956,6 +956,141 @@ fn rotating_a_container_keyring_keeps_its_state() {
     assert_eq!(open_state(&mut h, bank, 3).unwrap(), Some(sealed_sample()));
 }
 
+fn site_data_sample() -> SiteData {
+    let mut data = SiteData::default();
+    let json = br#"{"localStorage":[["token","site-data-in-the-bank"]],"indexedDB":[],"caches":[],"opfs":[]}"#;
+    data.insert(
+        Origin::parse_canonical("https://bank.test").unwrap(),
+        Zeroizing::new(json.to_vec()),
+    )
+    .unwrap();
+    data
+}
+
+fn seal_site_data(
+    h: &mut Harness,
+    keyring: KeyringId,
+    container: ContainerId,
+) -> Result<(), Failure> {
+    h.run(Job::SealSiteData {
+        op: 45,
+        keyring,
+        container,
+        plain: Plain(site_data_sample().encode().unwrap()),
+    })
+}
+
+fn open_site_data(
+    h: &mut Harness,
+    keyring: KeyringId,
+    container: ContainerId,
+) -> Result<Option<SiteData>, Failure> {
+    h.take();
+    h.run(Job::OpenSiteData {
+        op: 46,
+        keyring,
+        container,
+    })?;
+    Ok(h.take()
+        .into_iter()
+        .find_map(|e| match e {
+            Event::SiteData { data, .. } => Some(data),
+            _ => None,
+        })
+        .expect("the site data was reported"))
+}
+
+#[test]
+fn a_containers_site_data_is_sealed_apart_and_opens_only_for_it() {
+    let mut h = Harness::new("site-data");
+    let bank = container_keyring(&mut h, "bank");
+    assert_eq!(open_site_data(&mut h, bank, 3).unwrap(), None, "none yet");
+    seal_site_data(&mut h, bank, 3).unwrap();
+    assert_eq!(
+        open_site_data(&mut h, bank, 3).unwrap(),
+        Some(site_data_sample())
+    );
+    let file = container_site_data::path(&h.paths.root, bank, 3);
+    let bytes = std::fs::read(&file).unwrap();
+    for needle in ["site-data-in-the-bank", "bank.test", "token"] {
+        assert!(
+            !bytes.windows(needle.len()).any(|w| w == needle.as_bytes()),
+            "{needle} in plain form"
+        );
+    }
+    // The container's state file is another file, and neither opens as the other.
+    seal(&mut h, bank, 3).unwrap();
+    let state = container_state::path(&h.paths.root, bank, 3);
+    let site = std::fs::read(&file).unwrap();
+    std::fs::copy(&state, &file).unwrap();
+    assert!(
+        open_site_data(&mut h, bank, 3).is_err(),
+        "a state file as site data"
+    );
+    store::write_private(&state, &site).unwrap();
+    assert!(
+        open_state(&mut h, bank, 3).is_err(),
+        "site data as a state file"
+    );
+    seal(&mut h, bank, 3).unwrap();
+    // Another container's or keyring's file is refused, and left alone.
+    seal_site_data(&mut h, bank, 4).unwrap();
+    std::fs::copy(container_site_data::path(&h.paths.root, bank, 4), &file).unwrap();
+    assert!(
+        open_site_data(&mut h, bank, 3).is_err(),
+        "another container's"
+    );
+    assert!(file.exists(), "a file that does not open is kept");
+    let other = container_keyring(&mut h, "other");
+    seal_site_data(&mut h, other, 3).unwrap();
+    std::fs::copy(container_site_data::path(&h.paths.root, other, 3), &file).unwrap();
+    assert!(
+        open_site_data(&mut h, bank, 3).is_err(),
+        "another keyring's"
+    );
+    // Locked: nothing is sealed or opened.
+    seal_site_data(&mut h, bank, 3).unwrap();
+    h.run(Job::Lock {
+        keyring: Some(bank),
+    })
+    .unwrap();
+    assert_eq!(seal_site_data(&mut h, bank, 3), Err(Failure::Locked));
+    assert!(matches!(
+        open_site_data(&mut h, bank, 3),
+        Err(Failure::Locked)
+    ));
+}
+
+#[test]
+fn rotating_a_container_keyring_keeps_its_site_data() {
+    let mut h = Harness::new("site-data-rotate");
+    let bank = container_keyring(&mut h, "bank");
+    seal(&mut h, bank, 3).unwrap();
+    seal_site_data(&mut h, bank, 3).unwrap();
+    let file = container_site_data::path(&h.paths.root, bank, 3);
+    let before = std::fs::read(&file).unwrap();
+    h.run(Job::Rotate {
+        op: 47,
+        keyring: bank,
+        password: secret("new bank"),
+    })
+    .unwrap();
+    assert_ne!(std::fs::read(&file).unwrap(), before, "re-sealed");
+    h.run(Job::Lock { keyring: None }).unwrap();
+    h.run(Job::Unlock {
+        op: 48,
+        keyring: bank,
+        method: Method::Password,
+        secret: secret("new bank"),
+    })
+    .unwrap();
+    assert_eq!(
+        open_site_data(&mut h, bank, 3).unwrap(),
+        Some(site_data_sample())
+    );
+    assert_eq!(open_state(&mut h, bank, 3).unwrap(), Some(sealed_sample()));
+}
+
 #[test]
 fn flushing_answers_once_the_jobs_before_it_ran() {
     let mut h = Harness::new("flush");

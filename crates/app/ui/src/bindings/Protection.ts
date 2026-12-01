@@ -4,4 +4,4 @@
  * What a protected container keeps sealed under its keyring (see
  * `docs/adr/0025-protected-container-encryption-levels.md`).
  */
-export type Protection = "passwords" | "cookies";
+export type Protection = "passwords" | "cookies" | "everything";

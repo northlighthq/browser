@@ -85,6 +85,7 @@ wrap_life_span_handler! {
         fn on_before_close(&self, browser: Option<&mut Browser>) {
             if let Some(browser) = browser {
                 shield::reset_blocked(browser.identifier());
+                passwords::tab_browser_closed(browser.identifier());
             }
             browser_closed();
         }

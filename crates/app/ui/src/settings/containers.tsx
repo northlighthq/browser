@@ -14,7 +14,7 @@ import { registerCategory, type SettingItem } from "./registry";
 const [deleting, setDeleting] = createSignal<number | null>(null);
 
 /** What each level of a protected container keeps encrypted, and what it loses. */
-const LEVELS: { value: Protection | "everything"; label: string; note: string }[] = [
+const LEVELS: { value: Protection; label: string; note: string }[] = [
   {
     value: "passwords",
     label: "Passwords",
@@ -28,11 +28,87 @@ const LEVELS: { value: Protection | "everything"; label: string; note: string }[
   {
     value: "everything",
     label: "Everything",
-    note: "Not available yet: nothing of the container on disk unencrypted.",
+    note: "Its saved passwords, cookies, open tabs and site data (local storage, IndexedDB, caches, private files) are encrypted. Nothing of it is written to disk unencrypted.",
   },
 ];
 
 const [level, setLevel] = createSignal<Protection>("cookies");
+
+/** What level `value` keeps encrypted, in a sentence. */
+const noteOf = (value: Protection) => LEVELS.find((l) => l.value === value)?.note ?? "";
+
+/** A level chosen on an existing container but not applied yet, by container. */
+const [switching, setSwitching] = createSignal<number | null>(null);
+
+/** What level "everything" does not keep, said before it is chosen. */
+function EverythingLimits() {
+  return (
+    <div class="level-limits">
+      <span class="level-limits-title">Not kept</span>
+      <ul>
+        <li>Storage of sites embedded from other sites</li>
+        <li>Keys a site marks as not exportable: some encrypted mail and chat apps ask you to sign in again</li>
+        <li>Service workers and cross-site cached responses: offline use and notifications return when the site sets them up again</li>
+        <li>Session storage, back and forward history, and unsaved form input</li>
+        <li>Site data over 64 MiB or too slow to save at a lock, and changes since the last lock after a crash; the window says when</li>
+      </ul>
+      <p class="level-warn">
+        While it is unlocked, and for a while after it locks, its data is in memory, which the system can write to disk unencrypted:
+        swap, hibernation, crash reports.
+      </p>
+    </div>
+  );
+}
+
+/** Moves an existing container from "cookies" to "everything", from its next lock on. */
+function LevelSwitch(props: { container: Container }) {
+  const c = () => props.container;
+  const shown = () => (switching() === c().id ? "everything" : (c().protection ?? "cookies"));
+  return (
+    <>
+      <div class="segmented level-switch" role="radiogroup" aria-label="What is encrypted">
+        <button
+          class="segment"
+          classList={{ selected: shown() === "cookies" }}
+          role="radio"
+          aria-checked={shown() === "cookies"}
+          disabled={c().protection === "everything"}
+          title={c().protection === "everything" ? "A container keeps its site data once it does" : noteOf("cookies")}
+          onClick={() => setSwitching(null)}
+        >
+          Cookies
+        </button>
+        <button
+          class="segment"
+          classList={{ selected: shown() === "everything" }}
+          role="radio"
+          aria-checked={shown() === "everything"}
+          title={noteOf("everything")}
+          onClick={() => c().protection !== "everything" && setSwitching(c().id)}
+        >
+          Everything
+        </button>
+      </div>
+      <Show when={shown() === "everything"}>
+        <EverythingLimits />
+      </Show>
+      <Show when={switching() === c().id}>
+        <div class="setting-row level-apply">
+          <span class="setting-note">Applies from its next lock, and cannot be changed back.</span>
+          <button
+            class="button"
+            onClick={() => {
+              setSwitching(null);
+              send({ cmd: "set_container_protection", id: c().id, protection: "everything" });
+            }}
+          >
+            Keep site data
+          </button>
+        </div>
+      </Show>
+    </>
+  );
+}
 
 /** The note a protected container shows for its level. */
 function levelNote(c: Container): string {
@@ -58,15 +134,17 @@ function NewProtected() {
               classList={{ selected: level() === l.value }}
               role="radio"
               aria-checked={level() === l.value}
-              disabled={l.value === "everything"}
               title={l.note}
-              onClick={() => l.value !== "everything" && setLevel(l.value)}
+              onClick={() => setLevel(l.value)}
             >
               {l.label}
             </button>
           )}
         </For>
       </div>
+      <Show when={level() === "everything"}>
+        <EverythingLimits />
+      </Show>
       <button
         class="setting container-add"
         onClick={() => send({ cmd: "passwords", action: { do: "new_protected_container", protection: level() } })}
@@ -135,6 +213,9 @@ function ContainerSetting(props: { container: Container }) {
           {deleting() === c().id ? "Delete?" : "Delete"}
         </button>
       </div>
+      <Show when={c().protection === "cookies" || c().protection === "everything" || (locked() && !c().protection)}>
+        <LevelSwitch container={c()} />
+      </Show>
       <div class="swatches" role="radiogroup" aria-label="Colour">
         <For each={COLOR_NAMES}>
           {(color) => (

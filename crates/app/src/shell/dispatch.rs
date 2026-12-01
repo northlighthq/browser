@@ -46,6 +46,10 @@ pub(super) fn run(command: Command) {
             containers_changed(with_shell(|s| s.containers.recolor(id, color)))
                 .map_err(|e| format!("cannot recolor container {id}: {e}"))
         }
+        Command::SetContainerProtection { id, protection } => {
+            passwords::set_protection(id, protection)
+                .map_err(|e| format!("cannot change the protection of container {id}: {e}"))
+        }
         Command::DeleteContainer { id } => delete_container(id),
         Command::SetWorkspaceContainer { id, container } => set_workspace_container(id, container),
         Command::DismissNotice => dismiss_notice(),

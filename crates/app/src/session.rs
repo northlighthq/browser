@@ -214,6 +214,25 @@ pub enum Protection {
     /// defined before levels existed, which were memory-only.
     #[default]
     Cookies,
+    /// As `Cookies`, and the local storage, IndexedDB, Cache Storage and private files
+    /// of the sites it used are sealed too (`container_site_data`).
+    Everything,
+}
+
+impl Protection {
+    /// Whether the container's context is memory-only: its cookies and storage never
+    /// reach the disk in plain form, and what is kept is sealed apart.
+    pub fn memory_only(self) -> bool {
+        match self {
+            Protection::Passwords => false,
+            Protection::Cookies | Protection::Everything => true,
+        }
+    }
+
+    /// Whether its site data is sealed when it locks or the browser exits.
+    pub fn keeps_site_data(self) -> bool {
+        self == Protection::Everything
+    }
 }
 
 /// A named, coloured, persistent session, as kept in `settings.json` and shown in the UI.
@@ -387,6 +406,34 @@ impl Containers {
     /// now, so the workspace never gets a default that cannot be opened.
     pub fn bindable(&self, id: ContainerId, unlocked: &[String]) -> Result<(), String> {
         self.unlock(id, unlocked).map_err(|e| e.to_string())
+    }
+
+    /// Changes the level of protected container `id`. Only "cookies" to "everything" (or
+    /// to its own level) is allowed: both keep the context in memory, so no data of the
+    /// container on disk changes form. Moving data a container keeps on disk ("passwords")
+    /// into the sealed store, and dropping a level, are not offered.
+    ///
+    /// # Errors
+    /// No such container, an unprotected one, or a change that is not allowed.
+    pub fn set_protection(
+        &mut self,
+        id: ContainerId,
+        protection: Protection,
+    ) -> Result<(), String> {
+        let container = self.get_mut(id)?;
+        let current = container
+            .protection()
+            .ok_or("the container is not protected")?;
+        match (current, protection) {
+            (a, b) if a == b => Ok(()),
+            (Protection::Cookies, Protection::Everything) => {
+                container.protection = Some(Protection::Everything);
+                Ok(())
+            }
+            _ => Err(format!(
+                "a protected container cannot change from {current:?} to {protection:?}"
+            )),
+        }
     }
 
     /// Adds a container protected by `keyring` (a keyring created for it just now, so
@@ -823,8 +870,13 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(level.protection(), Some(Protection::Passwords));
-        let unknown = parse(&format!(
+        let everything = parse(&format!(
             r#"{{"id":2,"name":"Bank","color":"green",{keyring},"protection":"everything"}}"#
+        ))
+        .unwrap();
+        assert_eq!(everything.protection(), Some(Protection::Everything));
+        let unknown = parse(&format!(
+            r#"{{"id":2,"name":"Bank","color":"green",{keyring},"protection":"nothing"}}"#
         ));
         assert!(unknown.is_err(), "a level this build does not have");
         assert_eq!(container(1, "Work").protection(), None);
@@ -886,6 +938,85 @@ mod tests {
         let own = "0123456789abcdef0123456789abcdef".to_string();
         assert!(containers.unlock(2, std::slice::from_ref(&own)).is_ok());
         assert!(containers.bindable(2, &[own]).is_ok());
+    }
+
+    #[test]
+    fn only_the_passwords_level_keeps_data_on_disk_and_only_everything_keeps_site_data() {
+        for level in [
+            Protection::Passwords,
+            Protection::Cookies,
+            Protection::Everything,
+        ] {
+            assert_eq!(
+                level.memory_only(),
+                level != Protection::Passwords,
+                "{level:?}"
+            );
+            assert_eq!(
+                level.keeps_site_data(),
+                level == Protection::Everything,
+                "{level:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_protected_container_only_moves_from_cookies_to_everything() {
+        let keyring = "00112233445566778899aabbccddeeff";
+        let mut containers = Containers::default();
+        let cookies = containers
+            .add_protected(keyring, Protection::Cookies)
+            .unwrap();
+        let passwords = containers
+            .add_protected(keyring, Protection::Passwords)
+            .unwrap();
+        let plain = containers.add().unwrap();
+        // Its own level is no change.
+        assert!(
+            containers
+                .set_protection(cookies, Protection::Cookies)
+                .is_ok()
+        );
+        containers
+            .set_protection(cookies, Protection::Everything)
+            .unwrap();
+        assert_eq!(
+            containers.get(cookies).unwrap().protection(),
+            Some(Protection::Everything)
+        );
+        // Back down, from disk into the sealed store, or onto an unprotected container:
+        // refused.
+        for level in [Protection::Cookies, Protection::Passwords] {
+            assert!(
+                containers.set_protection(cookies, level).is_err(),
+                "{level:?}"
+            );
+        }
+        for level in [Protection::Cookies, Protection::Everything] {
+            assert!(
+                containers.set_protection(passwords, level).is_err(),
+                "{level:?}"
+            );
+            assert!(
+                containers.set_protection(plain, level).is_err(),
+                "{level:?}"
+            );
+        }
+        assert!(
+            containers
+                .set_protection(99, Protection::Everything)
+                .is_err()
+        );
+        // A container from before levels existed is at "cookies" and may move too.
+        let mut old = containers.get(cookies).unwrap().clone();
+        old.id = 50;
+        old.protection = None;
+        let (mut restored, _) = Containers::restore(&[old], &[]);
+        restored.set_protection(50, Protection::Everything).unwrap();
+        assert_eq!(
+            restored.get(50).unwrap().protection(),
+            Some(Protection::Everything)
+        );
     }
 
     #[test]

@@ -48,6 +48,9 @@ wrap_display_handler! {
                         && with_shell(|s| s.containers.get(id).is_some_and(|c| c.keyring.is_some()))
                     {
                         passwords::used();
+                        // Its origin's site data is sealed with the container's (level
+                        // "everything"); the address is the one the browser committed.
+                        passwords::visited_origin(id, &committed);
                     }
                     // Private pages never reach the address bar's suggestions.
                     if recorded {

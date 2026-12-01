@@ -38,6 +38,7 @@ mod clipboard;
 mod manage;
 mod save_offer;
 mod sealed;
+mod site_sealing;
 mod tpm_grant;
 mod vault_card;
 
@@ -53,6 +54,7 @@ use cards::send_card;
 use clipboard::*;
 use save_offer::*;
 pub(super) use sealed::*;
+pub(super) use site_sealing::tab_browser_closed;
 
 /// How long the dropdown must be on screen before a click on it fills, in ms. Against a
 /// page that opens it (by focusing a field) just before a click it lured the user into.
@@ -95,6 +97,12 @@ pub(super) struct Passwords {
     /// Locks waiting for their containers' snapshots, by id.
     locks: HashMap<u32, sealed::PendingLock>,
     next_lock: u32,
+    /// Exports and restores of protected containers' site data, by container.
+    site_jobs: HashMap<ContainerId, site_sealing::SiteJob>,
+    next_site_job: u32,
+    /// Views of hidden browsers that are closing, by container and job: removed from the
+    /// window when CEF asks to close them.
+    closed_hidden: Vec<(ContainerId, u32, BrowserView)>,
 }
 
 /// What to do when an operation of the vault's thread ends.
@@ -118,6 +126,10 @@ enum After {
     OpenState(ContainerId),
     /// A protected container's state was sealed.
     SealState(ContainerId),
+    /// A protected container's sealed site data was asked for.
+    OpenSiteData(ContainerId),
+    /// A protected container's site data was sealed.
+    SealSiteData(ContainerId),
 }
 
 /// What a card on the surface shows.
@@ -321,6 +333,17 @@ fn on_key_event(event: KeyEvent) {
                 state_arrived(container, state);
             }
         }
+        KeyEvent::SiteData {
+            op,
+            container,
+            data,
+        } => {
+            if with_shell(
+                |s| matches!(s.passwords.afters.get(&op), Some(After::OpenSiteData(c)) if *c == container),
+            ) {
+                site_data_arrived(container, data);
+            }
+        }
         KeyEvent::Warning(text) => {
             eprintln!("warning: {text}");
             with_shell(|s| s.passwords.message = Some(text));
@@ -405,6 +428,16 @@ fn done(op: u32, after: Option<After>, result: Result<(), Failure>) {
         Some(After::SealState(container)) => {
             if let Err(e) = result {
                 seal_failed(container, &e.to_string());
+            }
+        }
+        Some(After::OpenSiteData(container)) => {
+            if let Err(e) = result {
+                site_data_failed(container, &e.to_string());
+            }
+        }
+        Some(After::SealSiteData(container)) => {
+            if let Err(e) = result {
+                site_seal_failed(container, &e.to_string());
             }
         }
         Some(After::Quiet) | Some(After::List) | None => {

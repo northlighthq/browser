@@ -45,6 +45,12 @@ pub enum Command {
         id: ContainerId,
         color: Color,
     },
+    /// Changes what a protected container keeps sealed (only "cookies" to
+    /// "everything"); it applies from the container's next lock.
+    SetContainerProtection {
+        id: ContainerId,
+        protection: crate::session::Protection,
+    },
     /// Forgets a container and closes its tabs; its data is removed at the next start.
     DeleteContainer {
         id: ContainerId,
@@ -668,6 +674,7 @@ pub fn announced(command: &Command) -> Announced {
         Command::NewContainer
         | Command::RenameContainer { .. }
         | Command::SetContainerColor { .. }
+        | Command::SetContainerProtection { .. }
         | Command::SetWorkspaceContainer { .. } => Silent(
             "containers are not in the event catalog: which identities the user keeps apart is not passed on",
         ),
@@ -1086,6 +1093,10 @@ mod tests {
             Command::SetContainerColor {
                 id: 1,
                 color: Color::Red,
+            },
+            Command::SetContainerProtection {
+                id: 1,
+                protection: crate::session::Protection::Everything,
             },
             Command::DeleteContainer { id: 1 },
             Command::SetWorkspaceContainer {

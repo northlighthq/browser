@@ -253,15 +253,15 @@ const CONTEXT_DEADLINE_MS: i64 = 10_000;
 
 /// Where the context of `session` keeps its data: the directory of a plain container or
 /// of a protected one at level `Passwords` (which keeps only its logins sealed), or
-/// `None` (memory only) for private sessions and protected containers at level
-/// `Cookies`, whose cookies and storage must not reach the disk unencrypted (their
-/// cookies are sealed apart, see `passwords::sealed`).
+/// `None` (memory only) for private sessions and protected containers at levels
+/// `Cookies` and `Everything`, whose cookies and storage must not reach the disk
+/// unencrypted (what they keep is sealed apart, see `passwords::sealed`).
 fn cache_path_of(s: &Shell, session: Session) -> Option<std::path::PathBuf> {
     match session {
         Session::Container { id } => s
             .containers
             .get(id)
-            .filter(|c| c.protection() != Some(session::Protection::Cookies))
+            .filter(|c| !c.protection().is_some_and(session::Protection::memory_only))
             .map(|_| session::container_dir(&s.data_dir, id)),
         Session::Default | Session::Private { .. } => None,
     }

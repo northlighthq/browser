@@ -34,6 +34,7 @@ use vault::{
     RecoveryCode, SlotId, Status, Tpm, UnlockMethod, UnlockedKeyring, Vault, Zeroizing,
 };
 
+use crate::container_site_data::{self, SiteData};
 use crate::container_state::{self, State};
 use crate::logins::origin::Origin;
 use crate::logins::record::{Login, LoginId, Logins, check_login};
@@ -142,6 +143,21 @@ pub enum Job {
     /// Opens the sealed state of a protected container: answered with
     /// [`Event::ContainerState`].
     OpenContainer {
+        op: u32,
+        keyring: KeyringId,
+        container: ContainerId,
+    },
+    /// Seals the site data of a protected container at level "everything"
+    /// (`container_site_data`), already encoded, under its keyring and writes it.
+    SealSiteData {
+        op: u32,
+        keyring: KeyringId,
+        container: ContainerId,
+        plain: Plain,
+    },
+    /// Opens the sealed site data of a protected container: answered with
+    /// [`Event::SiteData`].
+    OpenSiteData {
         op: u32,
         keyring: KeyringId,
         container: ContainerId,
@@ -329,6 +345,12 @@ pub enum Event {
         op: u32,
         container: ContainerId,
         state: Option<State>,
+    },
+    /// The sealed site data of a protected container; `None` when it has none yet.
+    SiteData {
+        op: u32,
+        container: ContainerId,
+        data: Option<SiteData>,
     },
     /// Something the user should know that is not an operation's result.
     Warning(String),
@@ -696,6 +718,8 @@ impl Keys {
                 | Job::Verify { .. }
                 | Job::SealContainer { .. }
                 | Job::OpenContainer { .. }
+                | Job::SealSiteData { .. }
+                | Job::OpenSiteData { .. }
                 | Job::Flush { .. }
         );
         let op = match &job {
@@ -708,7 +732,9 @@ impl Keys {
             | Job::Rotate { op, .. }
             | Job::Logins { op, .. }
             | Job::SealContainer { op, .. }
-            | Job::OpenContainer { op, .. } => Some(*op),
+            | Job::OpenContainer { op, .. }
+            | Job::SealSiteData { op, .. }
+            | Job::OpenSiteData { op, .. } => Some(*op),
             Job::Lock { .. } | Job::Flush { .. } => None,
         };
         let result = match job {
@@ -784,6 +810,23 @@ impl Keys {
                     op,
                     container,
                     state,
+                })
+            }),
+            Job::SealSiteData {
+                keyring,
+                container,
+                plain,
+                ..
+            } => self.seal_site_data(keyring, container, &plain),
+            Job::OpenSiteData {
+                op,
+                keyring,
+                container,
+            } => self.open_site_data(keyring, container).map(|data| {
+                out(Event::SiteData {
+                    op,
+                    container,
+                    data,
                 })
             }),
             Job::Flush { done } => {
@@ -1050,10 +1093,12 @@ impl Keys {
                 "rotating the keys needs a password, a security key or the TPM to enroll again",
             ));
         }
-        // Saved logins and protected containers' states: re-sealed together, and every
-        // file is staged, committed and finished the same way (`.next` beside it).
+        // Saved logins and protected containers' states and site data: re-sealed
+        // together, and every file is staged, committed and finished the same way
+        // (`.next` beside it).
         let logins = store::sealed_stores(&self.paths.logins, id).map_err(other)?;
         let states = container_state::sealed_states(&self.paths.root, id).map_err(other)?;
+        let site_data = container_site_data::sealed_files(&self.paths.root, id).map_err(other)?;
         let stores: Vec<(Vec<u8>, PathBuf, Vec<u8>)> = logins
             .into_iter()
             .map(|(scope, file, bytes)| (scope.context(), file, bytes))
@@ -1061,6 +1106,11 @@ impl Keys {
                 states
                     .into_iter()
                     .map(|(c, file, bytes)| (container_state::context(c), file, bytes)),
+            )
+            .chain(
+                site_data
+                    .into_iter()
+                    .map(|(c, file, bytes)| (container_site_data::context(c), file, bytes)),
             )
             .collect();
         let pairs: Vec<(&[u8], &[u8])> = stores
@@ -1153,6 +1203,28 @@ impl Keys {
         let unlocked = self.unlocked.get(&keyring).ok_or(Failure::Locked)?;
         let file = container_state::path(&self.paths.root, keyring, container);
         container_state::load(&file, unlocked, container).map_err(other)
+    }
+
+    fn seal_site_data(
+        &mut self,
+        keyring: KeyringId,
+        container: ContainerId,
+        plain: &Plain,
+    ) -> Result<(), Failure> {
+        let unlocked = self.unlocked.get(&keyring).ok_or(Failure::Locked)?;
+        let file = container_site_data::path(&self.paths.root, keyring, container);
+        container_site_data::save(&file, &mut self.vault, unlocked, container, &plain.0)
+            .map_err(other)
+    }
+
+    fn open_site_data(
+        &mut self,
+        keyring: KeyringId,
+        container: ContainerId,
+    ) -> Result<Option<SiteData>, Failure> {
+        let unlocked = self.unlocked.get(&keyring).ok_or(Failure::Locked)?;
+        let file = container_site_data::path(&self.paths.root, keyring, container);
+        container_site_data::load(&file, unlocked, container).map_err(other)
     }
 
     /// Opens a whole store, passwords included.

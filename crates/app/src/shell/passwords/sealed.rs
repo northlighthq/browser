@@ -14,8 +14,13 @@
 //! Never overwrite what was not read: a container is snapshotted only once its state
 //! was loaded (or found absent) and every cookie was set ([`Phase::Ready`]). If the
 //! sealed file cannot be opened, the container's tabs do not open and the file stays.
+//!
+//! At level "everything" its site data is sealed too, in a file of its own
+//! (`site_sealing`): put back after the cookies and before the tabs open, and exported
+//! when it locks or the browser exits.
 
 use super::*;
+use crate::container_site_data::{OriginLog, SiteData};
 use crate::container_state::{self, SavedCookie, SavedGroup, SavedTab, State};
 use crate::keys::Plain;
 use std::hash::{Hash, Hasher};
@@ -26,12 +31,32 @@ const SNAPSHOT_EVERY_MS: i64 = 120_000;
 
 /// A protected container whose state is sealed, while its context exists.
 pub(in crate::shell) struct Sealed {
-    keyring: KeyringId,
+    pub(super) keyring: KeyringId,
     phase: Phase,
     /// CEF initialized the container's context (`tab_views::context_ready`).
     initialized: bool,
     /// Digest of the plaintext sealed last, so an unchanged state is not written again.
     last: Option<u64>,
+    /// The origins its pages were on, and those whose site data was put back: the
+    /// origins whose site data is exported.
+    pub(super) origins: OriginLog,
+    /// Where its sealed site data stands.
+    pub(super) site: Site,
+    /// Browsers of its tabs that are closing for a lock: its site data is exported once
+    /// they are gone, so no page writes while it is read.
+    pub(super) closing: HashSet<i32>,
+}
+
+impl Sealed {
+    /// Restored: snapshots may be taken.
+    pub(super) fn ready(&self) -> bool {
+        matches!(self.phase, Phase::Ready)
+    }
+
+    /// Its cookies are set and its tabs wait for its site data.
+    pub(super) fn waiting_for_site_data(&self) -> bool {
+        matches!(self.phase, Phase::SiteData)
+    }
 }
 
 /// Where restoring a container stands.
@@ -42,8 +67,27 @@ enum Phase {
     Loaded(State),
     /// Cookies are being set: answers still to come, and how many CEF refused.
     Setting { left: usize, refused: usize },
+    /// Cookies are set; its site data is being read or put back.
+    SiteData,
     /// Restored: snapshots may be taken.
     Ready,
+}
+
+/// Where a container's sealed site data stands.
+pub(super) enum Site {
+    /// Not kept: its level keeps no site data, and nothing was read.
+    Off,
+    /// The vault's thread is reading the sealed site data.
+    Loading,
+    /// The sealed site data arrived (`None`: there is none yet).
+    Loaded(Option<SiteData>),
+    /// It is being put back.
+    Restoring,
+    /// Put back, or there was none: exported over the file when it locks.
+    Kept,
+    /// The file could not be read or put back: it is left as it is, and nothing is
+    /// exported over it until it was put back at a later unlock.
+    Untouched,
 }
 
 /// Tabs a container had open, offered to the user once it is unlocked.
@@ -85,11 +129,21 @@ pub(in crate::shell) fn is_sealed(s: &Shell, id: ContainerId) -> bool {
         .is_some_and(|c| c.protection().is_some())
 }
 
-/// Whether container `id` keeps its cookies sealed (level "cookies").
+/// Whether container `id` keeps its cookies sealed (levels "cookies" and "everything",
+/// whose context is memory-only).
 fn keeps_cookies(s: &Shell, id: ContainerId) -> bool {
     s.containers
         .get(id)
-        .is_some_and(|c| c.protection() == Some(session::Protection::Cookies))
+        .and_then(Container::protection)
+        .is_some_and(session::Protection::memory_only)
+}
+
+/// Whether container `id` keeps its site data sealed (level "everything").
+fn keeps_site_data(s: &Shell, id: ContainerId) -> bool {
+    s.containers
+        .get(id)
+        .and_then(Container::protection)
+        .is_some_and(session::Protection::keeps_site_data)
 }
 
 fn keyring_of(s: &Shell, id: ContainerId) -> Option<KeyringId> {
@@ -100,6 +154,7 @@ fn keyring_of(s: &Shell, id: ContainerId) -> Option<KeyringId> {
 /// The context of sealed container `id` is being created: its sealed state is read.
 pub(in crate::shell) fn begin_restore(id: ContainerId) -> Result<(), String> {
     let keyring = with_shell(|s| keyring_of(s, id)).ok_or("the container has no valid keyring")?;
+    let site_data = with_shell(|s| keeps_site_data(s, id));
     with_shell(|s| {
         s.passwords.sealed.insert(
             id,
@@ -108,6 +163,9 @@ pub(in crate::shell) fn begin_restore(id: ContainerId) -> Result<(), String> {
                 phase: Phase::Loading,
                 initialized: false,
                 last: None,
+                origins: OriginLog::default(),
+                site: if site_data { Site::Loading } else { Site::Off },
+                closing: HashSet::new(),
             },
         );
     });
@@ -116,7 +174,115 @@ pub(in crate::shell) fn begin_restore(id: ContainerId) -> Result<(), String> {
         op,
         keyring,
         container: id,
+    })?;
+    if site_data {
+        open_site_data(id, keyring)?;
+    }
+    Ok(())
+}
+
+/// Asks the vault's thread for the sealed site data of container `id`.
+fn open_site_data(id: ContainerId, keyring: KeyringId) -> Result<(), String> {
+    let op = next_op(After::OpenSiteData(id));
+    keys::submit(Job::OpenSiteData {
+        op,
+        keyring,
+        container: id,
     })
+    .inspect_err(|_| {
+        with_shell(|s| s.passwords.afters.remove(&op));
+    })
+}
+
+/// The sealed site data of container `id` arrived (`None`: it has none yet).
+pub(super) fn site_data_arrived(id: ContainerId, data: Option<SiteData>) {
+    let changed_level = with_shell(|s| {
+        let sealed = s.passwords.sealed.get_mut(&id)?;
+        if !matches!(sealed.site, Site::Loading) {
+            return None;
+        }
+        if sealed.ready() {
+            // Its level became "everything" while it was open: its pages exist, so
+            // nothing is put back now. A file found then is left for the next unlock.
+            let found = data.is_some();
+            sealed.site = if found { Site::Untouched } else { Site::Kept };
+            return Some(found);
+        }
+        sealed.site = Site::Loaded(data);
+        None
+    });
+    match changed_level {
+        Some(true) => {
+            with_shell(|s| {
+                let name = s
+                    .containers
+                    .get(id)
+                    .map_or_else(|| format!("container {id}"), |c| format!("\"{}\"", c.name));
+                s.notice = Some(format!(
+                    "Site data saved earlier for {name} comes back at its next unlock; until then its site data is not saved."
+                ));
+            });
+            push_state();
+        }
+        Some(false) => {}
+        None => site_sealing::restore_site_data(id),
+    }
+}
+
+/// The sealed site data of container `id` cannot be opened: its tabs open without it,
+/// the user is told, and the file is left as it is.
+pub(super) fn site_data_failed(id: ContainerId, why: &str) {
+    let loading = with_shell(|s| {
+        s.passwords
+            .sealed
+            .get(&id)
+            .is_some_and(|sealed| matches!(sealed.site, Site::Loading))
+    });
+    if loading {
+        site_sealing::restore_failed(id, why);
+    }
+}
+
+/// The site data of container `id` could not be sealed.
+pub(super) fn site_seal_failed(id: ContainerId, why: &str) {
+    site_sealing::site_not_saved(id, why);
+}
+
+/// A page of container `id` committed `url` in its main frame: its origin's site data is
+/// exported with the container's.
+pub(in crate::shell) fn visited_origin(id: ContainerId, url: &str) {
+    with_shell(|s| {
+        if let Some(sealed) = s.passwords.sealed.get_mut(&id) {
+            sealed.origins.record(url);
+        }
+    });
+}
+
+/// Changes the level of protected container `id`. Only "cookies" to "everything" is
+/// offered: both keep the context in memory, so nothing on disk changes; its site data
+/// is sealed from its next lock on. If it is open, a site-data file left from before is
+/// looked for first, so it is never overwritten unread.
+pub(in crate::shell) fn set_protection(
+    id: ContainerId,
+    protection: session::Protection,
+) -> Result<(), String> {
+    let changed = containers_changed(with_shell(|s| s.containers.set_protection(id, protection)));
+    changed?;
+    let open = with_shell(|s| {
+        let keeps = keeps_site_data(s, id);
+        let sealed = s.passwords.sealed.get_mut(&id)?;
+        if !matches!(sealed.site, Site::Off) || !keeps {
+            return None;
+        }
+        sealed.site = Site::Loading;
+        Some(sealed.keyring)
+    });
+    if let Some(keyring) = open
+        && let Err(e) = open_site_data(id, keyring)
+    {
+        site_data_failed(id, &e);
+    }
+    Ok(())
 }
 
 /// CEF initialized the context of sealed container `id`.
@@ -289,12 +455,12 @@ fn cookie_set(id: ContainerId, success: bool) {
     }
 }
 
-/// Every cookie of container `id` was answered: its tabs open, and snapshots may be
-/// taken from now on.
+/// Every cookie of container `id` was answered: its site data is put back, then its
+/// tabs open.
 fn restored(id: ContainerId, refused: usize) {
     with_shell(|s| {
         if let Some(sealed) = s.passwords.sealed.get_mut(&id) {
-            sealed.phase = Phase::Ready;
+            sealed.phase = Phase::SiteData;
         }
         if refused > 0 {
             let name = s
@@ -307,7 +473,19 @@ fn restored(id: ContainerId, refused: usize) {
             ));
         }
     });
-    open_waiting(Session::Container { id });
+    site_sealing::restore_site_data(id);
+}
+
+/// Container `id` is restored: its tabs open, and snapshots may be taken from now on.
+pub(super) fn open_container(id: ContainerId) {
+    let known = with_shell(|s| {
+        let sealed = s.passwords.sealed.get_mut(&id)?;
+        sealed.phase = Phase::Ready;
+        Some(())
+    });
+    if known.is_some() {
+        open_waiting(Session::Container { id });
+    }
     push_state();
 }
 
@@ -346,6 +524,7 @@ pub(in crate::shell) fn forget_sealed(id: ContainerId) {
         s.passwords.sealed.remove(&id);
         s.passwords.offers.retain(|o| o.container != id);
     });
+    site_sealing::cancel_site_job(id);
 }
 
 // ---------------------------------------------------------------------------
@@ -654,19 +833,25 @@ pub(in crate::shell) fn seal_before_exit() -> bool {
     with_shell(|s| s.passwords.exit_snapshots = Some(ids.len()));
     // A snapshot whose cookie visit never ends must not keep the window open.
     schedule(ExitDeadlineTask::new(), EXIT_DEADLINE_MS);
+    let since = Instant::now();
     for id in ids {
+        let done = Box::new(|| {
+            let done = with_shell(|s| {
+                let left = s.passwords.exit_snapshots.as_mut()?;
+                *left = left.saturating_sub(1);
+                (*left == 0).then(|| s.window.clone()).flatten()
+            });
+            if let Some(window) = done {
+                window.close();
+            }
+        });
+        // At level "everything" its site data follows its cookies, within the same
+        // deadline; its pages are still open while it is read.
         snapshot(
             id,
             true,
-            Some(Box::new(|| {
-                let done = with_shell(|s| {
-                    let left = s.passwords.exit_snapshots.as_mut()?;
-                    *left = left.saturating_sub(1);
-                    (*left == 0).then(|| s.window.clone()).flatten()
-                });
-                if let Some(window) = done {
-                    window.close();
-                }
+            Some(Box::new(move || {
+                site_sealing::seal_site_data(id, since, EXIT_DEADLINE_MS as u64, done);
             })),
         );
     }
@@ -743,20 +928,36 @@ pub(in crate::shell) fn lock_keyrings(keyring: Option<KeyringId>) {
                 keyring,
                 left: targets.len(),
                 targets: targets.clone(),
+                cookies: HashSet::new(),
             },
         );
         lock
     });
     // A cookie visit that never ends must not leave the keyring unlocked.
     schedule(LockDeadlineTask::new(lock), LOCK_DEADLINE_MS);
+    let since = Instant::now();
     for id in targets {
         // The tab list is taken when the snapshot starts; the tabs close right after.
+        // At level "everything" its site data is exported once they closed, within the
+        // same deadline, and its context released after that.
         snapshot(
             id,
             true,
             Some(Box::new(move || {
-                release_container(id);
-                lock_step(lock);
+                with_shell(|s| {
+                    if let Some(pending) = s.passwords.locks.get_mut(&lock) {
+                        pending.cookies.insert(id);
+                    }
+                });
+                site_sealing::seal_site_data(
+                    id,
+                    since,
+                    LOCK_DEADLINE_MS as u64,
+                    Box::new(move || {
+                        release_container(id);
+                        lock_step(lock);
+                    }),
+                );
             })),
         );
         close_container_tabs(id);
@@ -769,6 +970,9 @@ pub(in crate::shell) struct PendingLock {
     /// Snapshots still to be handed to the vault's thread.
     left: usize,
     targets: Vec<ContainerId>,
+    /// Containers whose cookies and tabs were handed to the vault's thread; at level
+    /// "everything" their site data may still be on its way.
+    cookies: HashSet<ContainerId>,
 }
 
 /// How long a lock waits for its containers' snapshots before it locks anyway, in ms.
@@ -815,11 +1019,16 @@ wrap_task! {
             for &id in &pending.targets {
                 release_container(id);
             }
+            // Only site data was late when every container's cookies and tabs were
+            // handed over: those are sealed before the keyrings lock.
+            let only_site_data = pending.targets.iter().all(|id| pending.cookies.contains(id));
             with_shell(|s| {
-                s.notice = Some(
+                s.notice = Some(if only_site_data {
+                    "The keyrings were locked, but the latest site data of a protected container could not be saved in time. Its cookies and tabs were saved; the site data saved before, if any, comes back when it is unlocked."
+                } else {
                     "The keyrings were locked, but the latest tabs and cookies of a protected container could not be saved first."
-                        .into(),
-                );
+                }
+                .into());
             });
             finish_lock(pending.keyring);
         }
@@ -833,11 +1042,19 @@ fn close_container_tabs(id: ContainerId) {
     let tabs: Vec<(TabId, Option<Browser>)> = with_shell(|s| {
         s.permission_answers.retain(|a| a.session != session);
         s.passwords.offers.retain(|o| o.container != id);
-        s.entries
+        let tabs: Vec<(TabId, Option<Browser>)> = s
+            .entries
             .iter()
             .filter(|(_, e)| e.session == session)
             .map(|(&tab, e)| (tab, e.browser.clone()))
-            .collect()
+            .collect();
+        if let Some(sealed) = s.passwords.sealed.get_mut(&id) {
+            sealed.closing = tabs
+                .iter()
+                .filter_map(|(_, b)| b.as_ref().map(Browser::identifier))
+                .collect();
+        }
+        tabs
     });
     for (tab, browser) in tabs {
         tab_closed(tab);
