@@ -7,11 +7,12 @@
 // every keyring and unlocks the Passwords keyring again for the checks after it.
 // shutdown.mjs searches the profile for the passwords after exit.
 
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { origin, loginUrl, loginPassword, vaultPassword, loginUser } from "../lib/fixtures.mjs";
-import { sleep, profile, windows, stderr, allTargets, waitFor, Session, check, ui, surf, uiState, command, atRest, activeTitle } from "../lib/harness.mjs";
+import { sleep, profile, windows, child, display, findProgram, stderr, allTargets, waitFor, Session, check, ui, surf, uiState, command, atRest, activeTitle } from "../lib/harness.mjs";
 import { centerOf, leftClick, click } from "../lib/input.mjs";
 import { emptySpace } from "../lib/sidebar.mjs";
 
@@ -221,6 +222,16 @@ export const privateTabsNoPasswords = check("private tabs never offer to save or
 });
 
 export const unlockFromDropdown = check("a locked keyring is unlocked from the dropdown with its password", async () => {
+  // The dropdown's keys are typed on a real keyboard: XTEST input on the browser's own
+  // display goes to whichever view has the keyboard focus, as a user's keys do, where
+  // DevTools input would go straight to the page.
+  if (!display) throw new Error("needs the isolated display: keys would go to the desktop");
+  if (!findProgram("xdotool")) throw new Error("needs xdotool to type on the isolated display");
+  const xdo = (...args) => execFileSync("xdotool", args.map(String), { env: { ...process.env, ...display.env } }).toString();
+  // The window has the system's keyboard focus, as the window a user types in does.
+  const [window] = xdo("search", "--onlyvisible", "--pid", child.pid).trim().split("\n");
+  if (!window) throw new Error("no window of the browser on its display");
+  xdo("windowfocus", "--sync", window);
   await command({ cmd: "passwords", action: { do: "lock" } });
   await waitFor("locked", async () => !(await passwordsKeyring())?.unlocked);
   const page = await openLogin();
@@ -240,26 +251,14 @@ export const unlockFromDropdown = check("a locked keyring is unlocked from the d
       return c?.dropdown && c.text.includes("alice");
     });
     if (!(await passwordsKeyring())?.unlocked) throw new Error("not unlocked");
-    // The password was typed into the card on the surface, which keeps the keyboard
-    // focus after unlocking. Keys sent to the page while it lacked the focus were often
-    // lost (the page took the focus as they arrived, and no row was highlighted), so
-    // the page gets the focus first, as from a press in its field.
-    await leftClick(page, await centerOf(page, "#user"));
-    await waitFor("the page focused", () => page.eval("document.hasFocus()"));
-    await waitFor("dropdown shown again", async () => {
-      const c = await drawnPassword();
-      return c?.dropdown && c.text.includes("alice");
-    });
-    // The dropdown's keys reach the browser before the page (raw key events, as a
-    // keyboard sends them): Down chooses the first row, Escape closes the dropdown.
-    const key = async (code, name) => {
-      for (const type of ["rawKeyDown", "keyUp"]) {
-        await page.send("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code });
-      }
-    };
-    await key(40, "ArrowDown");
+    // The password was typed into the card on the surface; once it closes, the keyboard
+    // focus is back in the page's field, with nothing pressed in between.
+    await waitFor("the page's field focused again", () => page.eval(`document.hasFocus() && document.activeElement?.id === "user"`));
+    // The dropdown's keys reach the browser before the page: Down chooses the first
+    // row, Escape closes the dropdown.
+    xdo("key", "Down");
     await waitFor("row highlighted", () => surf.eval(`!!document.querySelector(".password-card .login-row.highlighted")`));
-    await key(27, "Escape");
+    xdo("key", "Escape");
     await passwordCardGone();
     const values = await page.eval(`[user.value, pass.value]`);
     if (values.join("") !== "") throw new Error(`filled by keys without Enter: ${values}`);
