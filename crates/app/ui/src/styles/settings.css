@@ -550,6 +550,15 @@ label.setting:hover {
   color: var(--text);
 }
 
+/* A designed ring for the keyboard in place of Chromium's default outline, which
+   stayed on the chosen option after a click and any key press. */
+.segment:focus-visible,
+.settings-category:focus-visible,
+.choice:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+
 .choices {
   display: flex;
   flex-direction: column;
@@ -711,11 +720,6 @@ kbd {
   width: 22px;
   padding: 0;
   box-shadow: inset 0 0 0 1px var(--hairline);
-  opacity: 0.6;
-}
-
-.shortcut:hover .chord-add {
-  opacity: 1;
 }
 
 .chord-add:hover {

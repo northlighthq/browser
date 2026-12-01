@@ -305,7 +305,22 @@ function Omnibox(props: { bar?: boolean }) {
       focusAddress,
       () => {
         setEditing(false);
-        address.focus();
+        // Hidden in the compact sidebar, which widens first: the field takes the focus
+        // once it is shown (a hidden field refuses it silently).
+        if (address.checkVisibility()) address.focus();
+        else focusWhenShown = true;
+      },
+      { defer: true },
+    ),
+  );
+  let focusWhenShown = false;
+  createEffect(
+    on(
+      () => ui.compact,
+      (compact) => {
+        if (compact || !focusWhenShown) return;
+        focusWhenShown = false;
+        requestAnimationFrame(() => address.focus());
       },
       { defer: true },
     ),
@@ -822,9 +837,18 @@ function Sidebar() {
     const row = list.querySelector<HTMLElement>(`.tab[data-id="${ui.active}"]`);
     highlight.classList.toggle("visible", !!row);
     if (!row) return;
+    // The density changes the row's height without moving any row: the highlight
+    // follows the active row's size.
+    if (row !== watchedRow) {
+      if (watchedRow) rowResize.unobserve(watchedRow);
+      watchedRow = row;
+      rowResize.observe(row);
+    }
     highlight.style.setProperty("--y", `${row.offsetTop}px`);
     highlight.style.setProperty("--h", `${row.offsetHeight}px`);
   };
+  let watchedRow: HTMLElement | undefined;
+  const rowResize = new ResizeObserver(() => placeHighlight());
   createEffect(() => {
     // Track what moves the active row: the active id, the tab order and the layout.
     void ui.active;

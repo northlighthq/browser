@@ -11,7 +11,7 @@
 // process flags, the startup guard) are never read from the profile, which other
 // programs can write.
 
-import { createMemo, createSignal, For, type JSX, Match, onMount, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, type JSX, Match, onMount, Show, Switch } from "solid-js";
 import type { AddressBar } from "../bindings/AddressBar";
 import type { Container } from "../bindings/Container";
 import type { FilterList } from "../bindings/FilterList";
@@ -389,6 +389,11 @@ export function SettingsView() {
   onMount(() => {
     queueMicrotask(place);
     search.focus();
+  });
+  // The density changes the rows' height: the background follows.
+  createEffect(() => {
+    void ui.settings.density;
+    queueMicrotask(place);
   });
   let page!: HTMLElement;
   const choose = (id: string) => {
