@@ -71,6 +71,7 @@ pub(super) fn save_settings() {
                 custom_engines: s.custom_engines.clone(),
                 remote_suggestions: s.remote_suggestions,
                 ad_blocking: s.ad_blocking,
+                privacy: s.privacy,
                 filter_lists: s.filter_lists.clone(),
                 download_dir: s.custom_download_dir.clone(),
                 memory_budget_mb: s.memory_budget_mb,

@@ -206,6 +206,8 @@ pub enum Setting {
     SearchEngines,
     RemoteSuggestions,
     FilterLists,
+    /// Privacy signals, cookies, tracking parameters and background connections.
+    Privacy,
 }
 
 /// Where a tab is or navigated to. Each field needs more than the event's base

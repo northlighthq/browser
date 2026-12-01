@@ -178,6 +178,20 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         }
         None => Vec::new(),
     };
+    if let Some(p) = &paths {
+        remove_chromium_history(&p.root, &settings.containers);
+    }
+    // A new default profile (`<root>/Default`, where CEF keeps the global context's
+    // profile) starts with the privacy preferences, before CEF creates it (see
+    // `privacy::first_run_preferences`). Containers are not seeded: a protected one must
+    // get no directory before it is unlocked.
+    if let Some(p) = &paths {
+        let prefs = privacy::context_preferences(&settings.privacy, session::Session::Default);
+        let dir = p.root.join("Default");
+        if let Err(e) = seed_preferences(&dir, &privacy::first_run_preferences(&prefs)) {
+            eprintln!("warning: {e}; Chromium starts the profile with its own defaults");
+        }
+    }
     // The switch wins over the setting, so a test or a user can override it per launch.
     let mut policy = policy;
     if !switches.iter().any(|s| s.name == "memory-budget-mb")
@@ -187,6 +201,8 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     }
     // Refused on the real profile by `guard::check_switches`.
     let log_events = switches.iter().any(|s| s.name == "log-events");
+    // For removing Chromium's history again after shutdown.
+    let containers = settings.containers.clone();
     let mut app = app::BrowserApp::new(
         start_url(&raw_args),
         policy,
@@ -237,7 +253,49 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     }
     run_message_loop();
     shutdown();
+    remove_chromium_history(&paths.root, &containers);
     0
+}
+
+/// Removes Chromium's history database (`privacy::CHROMIUM_HISTORY_FILES`) from the
+/// default profile and from the containers' directories that exist; reports what it
+/// cannot remove.
+fn remove_chromium_history(root: &std::path::Path, containers: &[session::Container]) {
+    let mut dirs = vec![root.join("Default")];
+    dirs.extend(
+        containers
+            .iter()
+            .map(|c| session::container_dir(root, c.id))
+            .filter(|d| d.is_dir()),
+    );
+    for dir in dirs {
+        for name in privacy::CHROMIUM_HISTORY_FILES {
+            let file = dir.join(name);
+            match std::fs::remove_file(&file) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => eprintln!(
+                    "warning: cannot remove {}: {e}; Chromium's download records stay there",
+                    file.display()
+                ),
+            }
+        }
+    }
+}
+
+/// Writes `prefs` as Chromium's `Preferences` file in `dir`, unless the profile already
+/// has one: Chromium owns the file once it exists, and the browser then sets its
+/// preferences through `set_preference`.
+fn seed_preferences(dir: &std::path::Path, prefs: &serde_json::Value) -> Result<(), String> {
+    let file = dir.join("Preferences");
+    if file.exists() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(dir)
+        .map_err(|e| format!("cannot create profile directory {}: {e}", dir.display()))?;
+    let text = serde_json::to_string(prefs)
+        .map_err(|e| format!("cannot serialize the first preferences: {e}"))?;
+    std::fs::write(&file, text).map_err(|e| format!("cannot write {}: {e}", file.display()))
 }
 
 /// Profile resolution and startup checks for the browser process.

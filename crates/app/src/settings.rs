@@ -72,6 +72,9 @@ pub struct Settings {
     /// height), in permille, held to `dock::MIN_SHARE..=dock::MAX_SHARE` by `sanitized`.
     pub dock_width: u32,
     pub dock_height: u32,
+    /// Privacy signals, cookies, tracking parameters and the connections Chromium makes
+    /// on its own (see `privacy`).
+    pub privacy: crate::privacy::Choices,
     /// Choices `parse` dropped because the file held unknown values, as warnings for
     /// `sanitized` to report; never written back.
     #[serde(skip)]
@@ -122,6 +125,7 @@ impl Default for Settings {
             dock_side: DockSide::default(),
             dock_width: dock::DEFAULT_SHARE_RIGHT,
             dock_height: dock::DEFAULT_SHARE_BOTTOM,
+            privacy: crate::privacy::Choices::default(),
             rejected: Vec::new(),
             shortcuts: BTreeMap::new(),
             gestures: BTreeMap::new(),
@@ -273,6 +277,14 @@ pub fn parse(text: &str) -> Result<Settings, String> {
         drop_unknown::<AddressBar>(fields, "address_bar", "address bar position", &mut rejected);
         drop_unknown::<SidebarSide>(fields, "sidebar_side", "sidebar side", &mut rejected);
         drop_unknown::<DockSide>(fields, "dock_side", "developer tools' side", &mut rejected);
+        if let Some(privacy) = fields.get_mut("privacy").and_then(|p| p.as_object_mut()) {
+            drop_unknown::<crate::privacy::WebRtc>(
+                privacy,
+                "webrtc",
+                "WebRTC network policy",
+                &mut rejected,
+            );
+        }
     }
     let mut settings: Settings = if rejected.is_empty() {
         // From the text, so errors keep their line and column.
@@ -552,6 +564,39 @@ mod tests {
     }
 
     #[test]
+    fn privacy_choices_default_to_sharing_the_least() {
+        let p = parse("{}").unwrap().privacy;
+        assert_eq!(p, crate::privacy::Choices::default());
+        let p = parse(r#"{"privacy":{"do_not_track":true}}"#)
+            .unwrap()
+            .privacy;
+        assert!(p.do_not_track && p.gpc && p.block_third_party_cookies);
+    }
+
+    #[test]
+    fn an_unknown_webrtc_policy_is_dropped_with_a_warning() {
+        let s = parse(r#"{"privacy":{"webrtc":"leak_everything","gpc":false}}"#).unwrap();
+        assert_eq!(
+            s.privacy.webrtc,
+            crate::privacy::WebRtc::PublicInterfaceOnly
+        );
+        assert!(!s.privacy.gpc);
+        let (_, warnings) = s.sanitized();
+        assert!(
+            warnings.iter().any(|w| w.contains("WebRTC")),
+            "{warnings:?}"
+        );
+    }
+
+    #[test]
+    fn unknown_or_mistyped_privacy_fields_are_refused() {
+        assert!(parse(r#"{"privacy":{"gpc":true,"telemetry":true}}"#).is_err());
+        assert!(parse(r#"{"privacy":{"gpc":"yes"}}"#).is_err());
+        assert!(parse(r#"{"privacy":{"webrtc":7}}"#).is_err());
+        assert!(parse(r#"{"privacy":"on"}"#).is_err());
+    }
+
+    #[test]
     fn missing_file_means_defaults_and_saved_settings_load_back() {
         let dir = std::env::temp_dir().join(format!("settings-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -594,6 +639,16 @@ mod tests {
             dock_side: DockSide::Bottom,
             dock_width: 612,
             dock_height: 250,
+            privacy: crate::privacy::Choices {
+                gpc: false,
+                do_not_track: true,
+                block_third_party_cookies: false,
+                webrtc: crate::privacy::WebRtc::ProxyOnly,
+                component_updates: true,
+                spellcheck: true,
+                strip_tracking: false,
+                strip_campaign: false,
+            },
             rejected: Vec::new(),
             shortcuts: [("reload".to_string(), vec!["Ctrl+R".to_string()])].into(),
             gestures: [("sidebar_empty_middle_click".to_string(), None)].into(),

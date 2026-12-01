@@ -1,7 +1,11 @@
-// Privacy: ad and tracker blocking, and the filter lists.
+// Privacy: ad and tracker blocking, the filter lists, the signals sent to sites,
+// cookies and tracking parameters, WebRTC, and the connections the browser makes on its
+// own (see docs/privacy.md).
 
 import { Show } from "solid-js";
+import type { Choices } from "../bindings/Choices";
 import type { FilterList } from "../bindings/FilterList";
+import type { WebRtc } from "../bindings/WebRtc";
 import { send } from "../bridge";
 import { LockIcon } from "../icons";
 import { ui } from "../store";
@@ -48,6 +52,10 @@ function ListsUpdate() {
   );
 }
 
+/** Changes some privacy choices; the browser gets them all at once. */
+const setPrivacy = (change: Partial<Choices>) => send({ cmd: "set_privacy", privacy: { ...ui.settings.privacy, ...change } });
+const privacy = () => ui.settings.privacy;
+
 registerCategory({
   id: "privacy",
   title: "Privacy",
@@ -65,6 +73,108 @@ registerCategory({
           note: "Requests and page elements that the filter lists below match. The shield in the address bar allows ads on a site until the browser closes",
           value: () => ui.settings.adBlocking,
           set: (enabled) => send({ cmd: "set_ad_blocking", enabled }),
+        },
+      ],
+    },
+    {
+      title: "Signals to sites",
+      items: [
+        {
+          kind: "toggle",
+          id: "gpc",
+          label: "Ask sites not to sell or share my data",
+          note: "Sends Global Privacy Control with every request. In California and Colorado sites must treat it as an opt-out. Private tabs always send it",
+          value: () => privacy().gpc,
+          set: (gpc) => setPrivacy({ gpc }),
+        },
+        {
+          kind: "toggle",
+          id: "do-not-track",
+          label: "Send Do Not Track (deprecated)",
+          note: "An older signal that most sites ignore. It makes the browser easier to tell apart",
+          value: () => privacy().do_not_track,
+          set: (do_not_track) => setPrivacy({ do_not_track }),
+        },
+      ],
+    },
+    {
+      title: "Cookies and tracking",
+      items: [
+        {
+          kind: "toggle",
+          id: "third-party-cookies",
+          label: "Block third-party cookies",
+          note: "Sites embedded in a page cannot keep or read cookies. Sign-in widgets and some embedded players may stop working. Private tabs always block them",
+          value: () => privacy().block_third_party_cookies,
+          set: (block_third_party_cookies) => setPrivacy({ block_third_party_cookies }),
+        },
+        {
+          kind: "toggle",
+          id: "strip-tracking",
+          label: "Remove tracking parameters from links",
+          note: "Removes click identifiers such as fbclid and gclid when you follow a link to another site. The shield in the address bar keeps them for one site until the browser closes",
+          value: () => privacy().strip_tracking,
+          set: (strip_tracking) => setPrivacy({ strip_tracking }),
+        },
+        {
+          kind: "toggle",
+          id: "strip-campaign",
+          label: "Also remove campaign parameters (utm_)",
+          note: () => (privacy().strip_tracking ? "They tell a site where you found a link" : "Only while tracking parameters are removed"),
+          value: () => privacy().strip_campaign,
+          set: (strip_campaign) => setPrivacy({ strip_campaign }),
+        },
+      ],
+    },
+    {
+      title: "WebRTC",
+      items: [
+        {
+          kind: "choice",
+          id: "webrtc",
+          label: "Networks calls can use",
+          layout: "list",
+          options: [
+            { value: "public_interface_only", label: "Default route only", note: "Calls work; a VPN or a second network is not revealed" },
+            { value: "all", label: "All networks", note: "Local addresses are still hidden behind generated names" },
+            { value: "proxy_only", label: "Only through a proxy", note: "No address is revealed; calls without a proxy fail" },
+          ],
+          value: () => privacy().webrtc,
+          set: (webrtc) => setPrivacy({ webrtc: webrtc as WebRtc }),
+        },
+      ],
+    },
+    {
+      title: "Connections the browser makes",
+      items: [
+        {
+          kind: "toggle",
+          id: "component-updates",
+          label: "Download components from Google",
+          note: "Certificate revocation lists (CRLSet) and about twenty other components, partly over unencrypted HTTP, and the browser's version every few hours. Off: no revocation list at all. Takes effect at the next start",
+          value: () => privacy().component_updates,
+          set: (component_updates) => setPrivacy({ component_updates }),
+        },
+        {
+          kind: "toggle",
+          id: "spellcheck",
+          label: "Check spelling",
+          note: "Downloads a dictionary for each language from Google",
+          value: () => privacy().spellcheck,
+          set: (spellcheck) => setPrivacy({ spellcheck }),
+        },
+        {
+          kind: "custom",
+          id: "safe-browsing",
+          label: "Safe Browsing",
+          render: () => (
+            <div class="setting">
+              <span class="setting-text">
+                <span class="setting-label">Safe Browsing is not available</span>
+                <span class="setting-note">Google refuses its updates in this browser. The filter lists block some malicious sites</span>
+              </span>
+            </div>
+          ),
         },
       ],
     },

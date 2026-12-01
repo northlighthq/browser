@@ -17,11 +17,8 @@
 //! CEF starts and into preferences of each request context, and calls
 //! [`strip_tracking_parameters`] on the IO thread.
 
-// Nothing outside the tests calls this module yet: the browser process adopts it once
-// the request handler and the settings take these inputs.
-#![allow(dead_code)]
-
 use crate::session::Session;
+use serde::{Deserialize, Serialize};
 
 /// Query parameters that carry a per-click or per-user identifier, removed from the
 /// address of a cross-site top-level navigation. Compared ASCII-case-insensitively
@@ -78,8 +75,10 @@ pub const TRACKING_PARAMETERS: &[&str] = &[
 /// choice, behind a setting of its own (`campaign`).
 pub const CAMPAIGN_PREFIX: &str = "utm_";
 
-/// The user's privacy choices (Settings, Privacy), as the browser process reads them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The user's privacy choices (Settings, Privacy), kept in `settings.json` as `privacy`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(default, deny_unknown_fields)]
 pub struct Choices {
     /// Send Global Privacy Control: `Sec-GPC: 1` on every request and
     /// `navigator.globalPrivacyControl` in pages and workers.
@@ -96,6 +95,11 @@ pub struct Choices {
     pub component_updates: bool,
     /// Check spelling; the dictionary of the page's language is downloaded from Google.
     pub spellcheck: bool,
+    /// Remove click and e-mail identifiers ([`TRACKING_PARAMETERS`]) from the address of
+    /// a cross-site navigation.
+    pub strip_tracking: bool,
+    /// Also remove campaign parameters ([`CAMPAIGN_PREFIX`]); only with `strip_tracking`.
+    pub strip_campaign: bool,
 }
 
 impl Default for Choices {
@@ -107,13 +111,17 @@ impl Default for Choices {
             webrtc: WebRtc::PublicInterfaceOnly,
             component_updates: false,
             spellcheck: false,
+            strip_tracking: true,
+            strip_campaign: true,
         }
     }
 }
 
 /// Chromium's WebRTC IP handling policies (`webrtc.ip_handling_policy`,
 /// `third_party/blink/common/peerconnection/webrtc_ip_handling_policy.cc`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
 pub enum WebRtc {
     /// Every interface; local addresses are still hidden behind mDNS names.
     All,
@@ -235,6 +243,9 @@ pub const FIXED_PREFERENCES: &[(&str, Pref)] = &[
     // Chromium's own history database (`Default/History`) recorded visited addresses
     // on disk; the browser keeps its history in memory (`docs/adr/0003-*`).
     ("history.saving_disabled", Pref::Bool(true)),
+    // Chromium's form history (Autocomplete) kept typed user names in plain form in
+    // `Web Data` (`docs/adr/0014-*`); saved logins are the browser's own.
+    ("autofill.profile_enabled", Pref::Bool(false)),
     // Privacy Sandbox preferences, explicitly off; Related Website Sets is on by
     // default and lets listed sites share cookies.
     ("privacy_sandbox.m1.topics_enabled", Pref::Bool(false)),
@@ -283,6 +294,56 @@ pub fn context_preferences(choices: &Choices, session: Session) -> Vec<(&'static
         ),
     ]);
     prefs
+}
+
+/// Files of Chromium's history database in a profile directory. With
+/// `history.saving_disabled` it holds no visited address, but Chromium still records
+/// every download there (URL and target path; observed with `sqlite3`), and CEF has no
+/// way to mark a download as not to be kept. The browser removes the files before CEF
+/// starts and after it shut down, so a download's record lasts for the session at most
+/// (`docs/adr/0003-*`).
+pub const CHROMIUM_HISTORY_FILES: &[&str] = &["History", "History-journal"];
+
+/// The preferences of a new profile, as the JSON of Chromium's `Preferences` file:
+/// dotted names become nested objects. Some services read their preference once, when
+/// the profile is created, before `set_preference` can reach them (the spelling
+/// dictionary was downloaded at the first start although `browser.enable_spellchecking`
+/// was set at once), so a profile that has no `Preferences` file yet gets this one.
+pub fn first_run_preferences(prefs: &[(&str, Pref)]) -> serde_json::Value {
+    let mut root = serde_json::Map::new();
+    for (name, value) in prefs {
+        let value = match *value {
+            Pref::Bool(b) => serde_json::Value::from(b),
+            Pref::Int(i) => serde_json::Value::from(i),
+            Pref::Str(s) => serde_json::Value::from(s),
+        };
+        let parts: Vec<&str> = name.split('.').collect();
+        insert(&mut root, &parts, value);
+    }
+    serde_json::Value::Object(root)
+}
+
+/// Puts `value` at the path `parts` of `node`. A name that is also a prefix of another
+/// (none in Chromium's preferences) is skipped rather than overwritten.
+fn insert(
+    node: &mut serde_json::Map<String, serde_json::Value>,
+    parts: &[&str],
+    value: serde_json::Value,
+) {
+    match parts {
+        [] => {}
+        [last] => {
+            node.entry(last.to_string()).or_insert(value);
+        }
+        [first, rest @ ..] => {
+            let entry = node
+                .entry(first.to_string())
+                .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+            if let Some(map) = entry.as_object_mut() {
+                insert(map, rest, value);
+            }
+        }
+    }
 }
 
 /// Longest address processed. Chromium refuses longer URLs (`url::kMaxURLChars`, 2 MiB).
@@ -540,6 +601,36 @@ mod tests {
         assert!(d.gpc && d.block_third_party_cookies && !d.component_updates && !d.spellcheck);
         assert!(!d.do_not_track);
         assert_eq!(d.webrtc, WebRtc::PublicInterfaceOnly);
+    }
+
+    #[test]
+    fn first_run_preferences_nest_every_preference_once() {
+        let prefs = context_preferences(&Choices::default(), Session::Default);
+        let json = first_run_preferences(&prefs);
+        for (name, value) in &prefs {
+            let mut node = &json;
+            for part in name.split('.') {
+                node = node.get(part).unwrap_or_else(|| panic!("{name} missing"));
+            }
+            let expected = match *value {
+                Pref::Bool(b) => serde_json::Value::from(b),
+                Pref::Int(i) => serde_json::Value::from(i),
+                Pref::Str(s) => serde_json::Value::from(s),
+            };
+            assert_eq!(*node, expected, "{name}");
+        }
+        assert_eq!(json["browser"]["enable_spellchecking"], false);
+        assert_eq!(json["universal_optout"]["enabled"], true);
+    }
+
+    #[test]
+    fn a_name_that_is_a_prefix_of_another_does_not_overwrite_it() {
+        let json = first_run_preferences(&[
+            ("a.b", Pref::Bool(true)),
+            ("a.b.c", Pref::Int(1)),
+            ("a", Pref::Int(2)),
+        ]);
+        assert_eq!(json["a"]["b"], true);
     }
 
     /// Tracking and campaign parameters both removed.
