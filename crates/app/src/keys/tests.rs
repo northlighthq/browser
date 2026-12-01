@@ -204,6 +204,13 @@ fn the_passwords_keyring_is_created_recorded_and_unlocked_with_its_password() {
     let id = create_with_password(&mut h, "correct horse");
     let recorded = std::fs::read_to_string(h.paths.logins.join("keyring")).unwrap();
     assert_eq!(recorded, id.to_string());
+    // A recovery code was made with it and shown once, and it opens the keyring too.
+    let methods: Vec<_> = h.methods(id).into_iter().map(|(_, m)| m).collect();
+    assert_eq!(
+        methods,
+        [Some(Method::Password), Some(Method::RecoveryCode)]
+    );
+    let code = h.recovery_code();
     // A second Passwords keyring is refused.
     assert!(
         h.run(Job::Create {
@@ -228,6 +235,15 @@ fn the_passwords_keyring_is_created_recorded_and_unlocked_with_its_password() {
         keyring: id,
         method: Method::Password,
         secret: secret("correct horse"),
+    })
+    .unwrap();
+    assert!(h.keys.unlocked.contains_key(&id));
+    h.run(Job::Lock { keyring: None }).unwrap();
+    h.run(Job::Unlock {
+        op: 4,
+        keyring: id,
+        method: Method::RecoveryCode,
+        secret: secret(&code),
     })
     .unwrap();
     assert!(h.keys.unlocked.contains_key(&id));
@@ -386,6 +402,15 @@ fn the_tpm_pin_comes_from_the_ui_and_a_cancel_stops_the_request() {
 fn the_last_portable_method_stays_and_hardware_methods_can_go() {
     let mut h = Harness::new("remove");
     let id = create_with_password(&mut h, "pw");
+    // Without the recovery code it got at creation, the password is its only portable
+    // method; with it, the password alone may go.
+    let code = h.methods(id)[1].0;
+    h.run(Job::RemoveMethod {
+        op: 7,
+        keyring: id,
+        slot: code,
+    })
+    .unwrap();
     h.run(Job::AddMethod {
         op: 2,
         keyring: id,

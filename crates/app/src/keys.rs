@@ -902,7 +902,7 @@ impl Keys {
         };
         drop(unlock_method);
         let id = keyring.id();
-        if policy::needs_recovery_code(method) {
+        if policy::needs_recovery_code(method, purpose == Purpose::Passwords) {
             match self.vault.add_recovery_code(&mut keyring) {
                 Ok((slot, code)) => {
                     self.labels(id).mark_recovery_code(slot);
