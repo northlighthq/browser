@@ -126,6 +126,7 @@ dependencies = [
  "adblock",
  "cef",
  "getrandom 0.4.3",
+ "package",
  "plugins",
  "ring",
  "serde",

@@ -24,6 +24,8 @@ ring.workspace = true
 vault = { path = "../vault" }
 # Events, the event bus and the component model of plugin contributions.
 plugins = { path = "../plugins" }
+# Plugin manifests, checked against the catalogs of `plugins` and of this crate.
+package = { path = "../package" }
 
 [dev-dependencies]
 ts-rs.workspace = true

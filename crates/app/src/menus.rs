@@ -59,6 +59,33 @@ pub enum Context {
 }
 
 impl Context {
+    /// Every context, in declaration order.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub const ALL: [Context; 22] = [
+        Context::Page,
+        Context::Link,
+        Context::Image,
+        Context::Media,
+        Context::Selection,
+        Context::Editable,
+        Context::Developer,
+        Context::Divider,
+        Context::Tab,
+        Context::Group,
+        Context::Workspace,
+        Context::Switcher,
+        Context::NewTabRow,
+        Context::Sidebar,
+        Context::Profile,
+        Context::ContainerPicker,
+        Context::AddressBar,
+        Context::Field,
+        Context::Settings,
+        Context::Setting,
+        Context::Download,
+        Context::Downloads,
+    ];
+
     /// The name plugin manifests use.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn name(self) -> &'static str {
@@ -2244,6 +2271,39 @@ mod tests {
             menu.actions[1],
             (A::SettingChoose, Param::Text("brave".into()))
         );
+    }
+
+    #[test]
+    fn all_lists_every_context_in_declaration_order() {
+        // No catch-all arm: a new context does not compile here until it has a
+        // position, which reminds whoever adds it to put it in `Context::ALL` too.
+        for (i, context) in Context::ALL.into_iter().enumerate() {
+            let position = match context {
+                C::Page => 0,
+                C::Link => 1,
+                C::Image => 2,
+                C::Media => 3,
+                C::Selection => 4,
+                C::Editable => 5,
+                C::Developer => 6,
+                C::Divider => 7,
+                C::Tab => 8,
+                C::Group => 9,
+                C::Workspace => 10,
+                C::Switcher => 11,
+                C::NewTabRow => 12,
+                C::Sidebar => 13,
+                C::Profile => 14,
+                C::ContainerPicker => 15,
+                C::AddressBar => 16,
+                C::Field => 17,
+                C::Settings => 18,
+                C::Setting => 19,
+                C::Download => 20,
+                C::Downloads => 21,
+            };
+            assert_eq!(position, i, "{context:?}");
+        }
     }
 
     #[test]

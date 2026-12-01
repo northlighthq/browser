@@ -21,6 +21,9 @@ mod icon;
 mod keymap;
 mod keys;
 mod logins;
+// Only tests check manifests until plugin packages can be installed.
+#[cfg_attr(not(test), allow(dead_code))]
+mod manifests;
 #[cfg(target_os = "linux")]
 mod memstat;
 mod menu_actions;
