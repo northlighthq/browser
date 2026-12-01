@@ -15,7 +15,7 @@ use crate::spaces::{Color, GroupId, Icon, WorkspaceId};
 use crate::tabs::TabId;
 use serde::Deserialize;
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum Command {
@@ -459,9 +459,9 @@ pub enum Command {
     },
 }
 
-/// A password, PIN or recovery code typed in the browser's own UI. Zeroed when dropped
-/// and never printed; `Clone` only because `Command` is.
-#[derive(Clone, PartialEq, Eq)]
+/// A password, PIN or recovery code typed in the browser's own UI. Zeroed when dropped,
+/// never printed and never copied.
+#[derive(PartialEq, Eq)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS, type = "string"))]
 pub struct SecretText(vault::Zeroizing<String>);
 
@@ -490,7 +490,7 @@ impl<'de> Deserialize<'de> for SecretText {
 }
 
 /// What the user did on a password card.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum CardAction {
@@ -524,7 +524,7 @@ pub enum CardAction {
 
 /// The settings' "Passwords & keys" section. Keyring, slot and login ids are the hex
 /// strings the state lists.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum PasswordsAction {

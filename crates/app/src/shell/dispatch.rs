@@ -235,7 +235,7 @@ pub(super) fn run(command: Command) {
 
 /// Posts a command to run as its own UI-thread task.
 pub(super) fn post(command: Command) {
-    let mut task = CommandTask::new(command);
+    let mut task = CommandTask::new(Arc::new(Mutex::new(Some(command))));
     if post_task(ThreadId::UI, Some(&mut task)) != 1 {
         eprintln!("error: cannot post a browser command to the UI thread");
     }
@@ -243,12 +243,21 @@ pub(super) fn post(command: Command) {
 
 wrap_task! {
     struct CommandTask {
-        command: Command,
+        // Taken when the task runs, so the command (which can carry a password) is moved,
+        // never copied.
+        command: Arc<Mutex<Option<Command>>>,
     }
 
     impl Task {
         fn execute(&self) {
-            run(self.command.clone());
+            let command = match self.command.lock() {
+                Ok(mut command) => command.take(),
+                Err(_) => return eprintln!("error: a browser command's lock is poisoned"),
+            };
+            match command {
+                Some(command) => run(command),
+                None => eprintln!("error: a browser command task ran twice"),
+            }
         }
     }
 }
