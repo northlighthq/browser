@@ -126,6 +126,7 @@ fn tile(url: &str, label: &str, title: &str, favicon: Option<&str>) -> String {
 /// its plain colour). It runs no script; the form is plain HTML, so it exists only when
 /// the engine's template can be expressed as a form (`Template::form`). Otherwise the
 /// page points to the address bar.
+#[allow(clippy::too_many_arguments)]
 pub fn new_tab(
     template: Template<'_>,
     engine: &str,
