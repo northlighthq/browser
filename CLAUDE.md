@@ -597,7 +597,12 @@ let a human decide (for example a separate `style:` commit).
   `ERROR` line, expected) and everything stays in the browser's own scope. If the unit
   name Chromium computes changes, this silently stops working: keep `scope::unit_name`
   in step with `version_info::nix::GetAppName`. Without the scope, `memory.reclaim` is
-  only written to cgroups that contain browser processes exclusively.
+  only written to cgroups that contain browser processes exclusively. Other programs can
+  move the browser out of its scope too (a process manager that groups processes by
+  executable name, e.g. every `browser`); systemd then removes the empty scope. The
+  browser warns once, gives the scope up and measures its process tree through `/proc`
+  (`Scope::still_inside`). To test the in-scope path on such a machine, run a copy of
+  the binary under another name in `target/debug/`.
 - **cgroup charging:** memory stays charged to the cgroup that allocated it; moving a
   process to another cgroup does not move its memory. Renderers are therefore moved
   into their own cgroup within milliseconds of the fork (when CEF announces the
