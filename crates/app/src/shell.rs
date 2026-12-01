@@ -60,7 +60,8 @@ use cef::wrapper::message_router::{
 };
 use cef::*;
 use plugins::bus::{self, Bus, Subscription};
-use plugins::events::{Capability, Event, EventKind, Location, Setting};
+use plugins::capabilities::Capability;
+use plugins::events::{Event, EventKind, Location, Setting};
 use serde::Serialize;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};

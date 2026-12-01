@@ -1,5 +1,6 @@
-//! The browser's plugin logic that needs no CEF: the events plugins observe and the bus
-//! that delivers them, and the component model of their contributions.
+//! The browser's plugin logic that needs no CEF: the capabilities plugins are granted,
+//! the events they observe and the bus that delivers them, and the component model of
+//! their contributions.
 //!
 //! The browser (`app`) owns the window, the tabs and every CEF call; it emits events and
 //! carries out what this crate decides. Keeping the decisions here, as pure logic with
@@ -7,6 +8,7 @@
 //! and keeps CEF's threading rules out of them.
 
 pub mod bus;
+pub mod capabilities;
 pub mod components;
 pub mod events;
 

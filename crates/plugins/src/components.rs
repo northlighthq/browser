@@ -13,6 +13,7 @@
 //! The lock card has no contribution point: the connection and the site's data are a
 //! security indicator, which plugins never contribute to (section 10.1).
 
+use crate::capabilities::Capability;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fmt;
@@ -290,25 +291,6 @@ fn walk(
         }
     }
     Ok(())
-}
-
-/// Capabilities a section contribution can ask for (`docs/plugins.md`, section 7.1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Capability {
-    /// The origin (scheme, host, port) of the active tab. Graded High.
-    TabsOrigins,
-    /// What blocking did on the active page: counts per request type and the blocked
-    /// hosts. Graded High: blocked hosts are browsing data.
-    ShieldRead,
-}
-
-impl Capability {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::TabsOrigins => "tabs.origins",
-            Self::ShieldRead => "shield.read",
-        }
-    }
 }
 
 /// What a section is given about the site, each behind a capability.

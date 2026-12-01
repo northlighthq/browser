@@ -135,10 +135,13 @@ crates/ipc/           plugin protocol between browser, plugin host and plugins (
 crates/package/       plugin packages: manifest and package checks (no types yet); pure:
                       no I/O of its own, no CEF; MIT OR Apache-2.0
 crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF work):
-  src/events.rs       event catalog, capabilities and redaction (pure, tested)
+  src/capabilities.rs one capability catalog for events and contributions, grades (pure,
+                      tested)
+  src/events.rs       event catalog and redaction (pure, tested)
   src/bus.rs          event subscriptions, per-receiver queues and batching (pure, tested)
   src/components.rs   declarative component model and the shield card's contribution
-                      point (`shield.sections`): validation, capabilities (pure, tested)
+                      point (`shield.sections`): validation, required capabilities (pure,
+                      tested)
 sdk/src/bindings/     plugin SDK types (events) generated from the Rust types by `cargo test`
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: the list of
                       checks in run order

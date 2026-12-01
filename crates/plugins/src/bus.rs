@@ -16,7 +16,8 @@
 //! The bus is pure logic with the clock passed in; the browser keeps it on the UI
 //! thread and delivers batches from posted tasks, never inside the emitting code.
 
-use crate::events::{self, Capability, Event, EventKind, Requirement};
+use crate::capabilities::Capability;
+use crate::events::{self, Event, EventKind, Requirement};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};

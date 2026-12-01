@@ -10,66 +10,10 @@
 //! lists only kinds the browser emits; kinds planned for later milestones are listed
 //! in `docs/plugins.md`.
 
+use crate::capabilities::{Capability, Grade};
 use crate::{GroupId, TabId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-
-/// A named right a receiver of events holds. Event-related capabilities only; the
-/// request capabilities of the plugin API come with plugin hosts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS), ts(export, export_to = crate::SDK_BINDINGS))]
-pub enum Capability {
-    /// Window focus, theme, compact mode, settings opened, closed and changed, startup,
-    /// sidebar gestures.
-    #[serde(rename = "browser.events")]
-    BrowserEvents,
-    /// Tab identifiers and state, without addresses or titles.
-    #[serde(rename = "tabs.read")]
-    TabsRead,
-    /// Workspace and group names, icons and colours.
-    #[serde(rename = "workspaces.read")]
-    WorkspacesRead,
-    /// The origin (scheme, host, port) of tabs and navigations.
-    #[serde(rename = "tabs.origins")]
-    TabsOrigins,
-    /// Full addresses of tabs and navigations, which can carry session tokens.
-    #[serde(rename = "tabs.urls")]
-    TabsUrls,
-    /// Download file names, sizes and states.
-    #[serde(rename = "downloads.read")]
-    DownloadsRead,
-}
-
-/// How much a capability reveals; it decides how consent is asked and whether events
-/// that need it are on by default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Grade {
-    Low,
-    Medium,
-    High,
-}
-
-impl Capability {
-    #[cfg(test)]
-    pub const ALL: [Capability; 6] = [
-        Capability::BrowserEvents,
-        Capability::TabsRead,
-        Capability::WorkspacesRead,
-        Capability::TabsOrigins,
-        Capability::TabsUrls,
-        Capability::DownloadsRead,
-    ];
-
-    pub fn grade(self) -> Grade {
-        match self {
-            Capability::BrowserEvents => Grade::Low,
-            Capability::TabsRead | Capability::WorkspacesRead => Grade::Medium,
-            Capability::TabsOrigins | Capability::TabsUrls | Capability::DownloadsRead => {
-                Grade::High
-            }
-        }
-    }
-}
 
 /// What a receiver needs to get an event of some kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
