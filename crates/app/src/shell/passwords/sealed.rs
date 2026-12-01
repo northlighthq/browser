@@ -720,14 +720,8 @@ pub(in crate::shell) fn lock_keyrings(keyring: Option<KeyringId>) {
             })
             .collect()
     });
-    let finish = move || {
-        submit(Job::Lock { keyring });
-        with_shell(|s| s.passwords.logins.clear());
-        close_dropdown();
-        push_state();
-    };
     if targets.is_empty() {
-        finish();
+        finish_lock(keyring);
         return;
     }
     // Locking must not close the window: if only locked tabs are open, a blank tab of
@@ -740,25 +734,95 @@ pub(in crate::shell) fn lock_keyrings(keyring: Option<KeyringId>) {
     if only_locked && let Err(e) = new_tab(NEW_TAB_URL, Open::Normal, None) {
         eprintln!("error: {e}");
     }
-    let left = std::rc::Rc::new(std::cell::Cell::new(targets.len()));
-    let finish = std::rc::Rc::new(std::cell::RefCell::new(Some(finish)));
+    let lock = with_shell(|s| {
+        s.passwords.next_lock = s.passwords.next_lock.wrapping_add(1);
+        let lock = s.passwords.next_lock;
+        s.passwords.locks.insert(
+            lock,
+            PendingLock {
+                keyring,
+                left: targets.len(),
+                targets: targets.clone(),
+            },
+        );
+        lock
+    });
+    // A cookie visit that never ends must not leave the keyring unlocked.
+    schedule(LockDeadlineTask::new(lock), LOCK_DEADLINE_MS);
     for id in targets {
-        let (left, finish) = (left.clone(), finish.clone());
         // The tab list is taken when the snapshot starts; the tabs close right after.
         snapshot(
             id,
             true,
             Some(Box::new(move || {
                 release_container(id);
-                left.set(left.get() - 1);
-                if left.get() == 0
-                    && let Some(finish) = finish.borrow_mut().take()
-                {
-                    finish();
-                }
+                lock_step(lock);
             })),
         );
         close_container_tabs(id);
+    }
+}
+
+/// A lock waiting for its containers' snapshots.
+pub(in crate::shell) struct PendingLock {
+    keyring: Option<KeyringId>,
+    /// Snapshots still to be handed to the vault's thread.
+    left: usize,
+    targets: Vec<ContainerId>,
+}
+
+/// How long a lock waits for its containers' snapshots before it locks anyway, in ms.
+const LOCK_DEADLINE_MS: i64 = 5_000;
+
+/// One container of lock `lock` was snapshotted; the last one locks the keyrings.
+fn lock_step(lock: u32) {
+    let done = with_shell(|s| {
+        let pending = s.passwords.locks.get_mut(&lock)?;
+        pending.left = pending.left.saturating_sub(1);
+        if pending.left > 0 {
+            return None;
+        }
+        s.passwords.locks.remove(&lock)
+    });
+    if let Some(pending) = done {
+        finish_lock(pending.keyring);
+    }
+}
+
+/// Locks the keyrings, after the snapshots were handed to the vault's thread (which
+/// seals them first).
+fn finish_lock(keyring: Option<KeyringId>) {
+    submit(Job::Lock { keyring });
+    with_shell(|s| s.passwords.logins.clear());
+    close_dropdown();
+    push_state();
+}
+
+wrap_task! {
+    struct LockDeadlineTask {
+        lock: u32,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let Some(pending) = with_shell(|s| s.passwords.locks.remove(&self.lock)) else {
+                return;
+            };
+            eprintln!(
+                "error: {} protected containers were not sealed within {LOCK_DEADLINE_MS} ms; locking anyway",
+                pending.left
+            );
+            for &id in &pending.targets {
+                release_container(id);
+            }
+            with_shell(|s| {
+                s.notice = Some(
+                    "The keyrings were locked, but the latest tabs and cookies of a protected container could not be saved first."
+                        .into(),
+                );
+            });
+            finish_lock(pending.keyring);
+        }
     }
 }
 

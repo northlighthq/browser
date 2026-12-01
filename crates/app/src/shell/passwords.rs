@@ -92,6 +92,9 @@ pub(super) struct Passwords {
     /// The window waits for these containers' snapshots before it closes; `Some(0)`:
     /// done, it may close.
     exit_snapshots: Option<usize>,
+    /// Locks waiting for their containers' snapshots, by id.
+    locks: HashMap<u32, sealed::PendingLock>,
+    next_lock: u32,
 }
 
 /// What to do when an operation of the vault's thread ends.
@@ -227,11 +230,25 @@ fn auto_lock() {
         any_unlocked && p.last_use.is_some_and(|t| t.elapsed() >= limit) && p.card.is_none()
     });
     if due {
+        let closes_tabs = with_shell(|s| {
+            s.entries.values().any(|e| match e.session {
+                Session::Container { id } => {
+                    s.containers.get(id).is_some_and(|c| c.keyring.is_some())
+                }
+                _ => false,
+            })
+        });
         with_shell(|s| {
-            s.passwords.message = Some(
-                "Keyrings were locked after a while without use; protected containers' tabs were closed and saved."
-                    .into(),
-            );
+            let text = if closes_tabs {
+                "Keyrings were locked after a while without use; the tabs of protected containers were saved encrypted and closed. Unlock a container to open them again."
+            } else {
+                "Keyrings were locked after a while without use."
+            };
+            s.passwords.message = Some(text.into());
+            // Tabs that vanish from the window need a reason the user sees there.
+            if closes_tabs {
+                s.notice = Some(text.into());
+            }
         });
         lock_keyrings(None);
     }
