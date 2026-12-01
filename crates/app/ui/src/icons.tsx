@@ -364,3 +364,12 @@ export const EyeIcon = () => (
     <circle cx="12" cy="12" r="2.8" />
   </StrokeIcon>
 );
+
+/** More choices: three dots. */
+export const MoreIcon = (props: { size?: number }) => (
+  <StrokeIcon size={props.size ?? 16}>
+    <circle cx="5.5" cy="12" r="0.9" fill="currentColor" />
+    <circle cx="12" cy="12" r="0.9" fill="currentColor" />
+    <circle cx="18.5" cy="12" r="0.9" fill="currentColor" />
+  </StrokeIcon>
+);

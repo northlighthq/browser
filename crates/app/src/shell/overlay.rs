@@ -133,6 +133,9 @@ pub(super) struct UiPanel {
     pub(super) path: Vec<u32>,
     pub(super) x: i32,
     pub(super) y: i32,
+    /// The size the browser placed the panel for (the UI page's last measure of it).
+    pub(super) width: i32,
+    pub(super) height: i32,
     pub(super) from_right: bool,
     pub(super) from_bottom: bool,
 }
@@ -380,6 +383,8 @@ pub(super) fn layout_menu(
             path,
             x: p.area.x - cover.x,
             y: p.area.y - cover.y,
+            width: p.area.width,
+            height: p.area.height,
             from_right: p.from_right,
             from_bottom: p.from_bottom,
         })
@@ -498,6 +503,47 @@ pub(super) fn surface_closing(token: u32) {
         && overlay.contents_view().is_some_and(|v| v.has_focus() != 0)
     {
         give_focus_back(recorded);
+    }
+}
+
+/// Surface use `token` changes in place between something that takes the keyboard (a
+/// card with fields and buttons) and something that leaves it where it was (a login
+/// dropdown, a confirmation). With `keep_focus` the keyboard goes back to the view that
+/// had it before (see `focus_return`) and the surface leaves the focus order; without,
+/// the surface takes the keyboard now if it is on the window, else when it is shown.
+pub(super) fn set_surface_keeps_focus(token: u32, keep_focus: bool) {
+    let found = with_shell(|s| {
+        let usage = s.surface_use.as_mut().filter(|u| u.token == token)?;
+        let changed = usage.keep_focus != keep_focus;
+        usage.keep_focus = keep_focus;
+        Some((
+            changed,
+            usage.on_window,
+            usage.focus_back,
+            s.surface.clone()?,
+        ))
+    });
+    let Some((true, on_window, recorded, overlay)) = found else {
+        return;
+    };
+    let Some(view) = overlay.contents_view() else {
+        return;
+    };
+    if keep_focus {
+        if view.has_focus() != 0 {
+            give_focus_back(recorded);
+        }
+        view.set_focusable(0);
+    } else if on_window {
+        if let Some(before) = focused_opener() {
+            with_shell(|s| {
+                if let Some(usage) = s.surface_use.as_mut().filter(|u| u.token == token) {
+                    usage.focus_back = Some(before);
+                }
+            });
+        }
+        view.set_focusable(1);
+        view.request_focus();
     }
 }
 

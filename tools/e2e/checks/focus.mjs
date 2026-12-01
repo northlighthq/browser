@@ -52,7 +52,9 @@ const passwordSettings = async () => {
   await command({ cmd: "set_settings_open", open: true });
   await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
   await leftClick(ui, await buttonIn("Passwords & keys"));
-  await waitFor("keyring listed", () => ui.eval(`!!document.querySelector(".keyring-actions")`));
+  await waitFor("keyring listed", () => ui.eval(`!!document.querySelector(".passwords-keyring")`));
+  // The ways to unlock, folded under the keyring.
+  if (!(await ui.eval(`!!document.querySelector(".ways-toggle.open")`))) await leftClick(ui, await centerOf(ui, ".ways-toggle"));
   await nativeClickUi(await centerOf(ui, ".settings-nav-title"));
   await waitFor("the settings focused", () => ui.eval("document.hasFocus()"));
 };
@@ -148,7 +150,7 @@ export const afterSaveCard = focusReturns("the save card is answered with Not no
     await typeInPage(page, "#user", `${loginUser}-other`);
     await typeInPage(page, "#pass", "not-saved");
     await leftClick(page, await centerOf(page, "#go"));
-    await waitFor("save card", async () => (await drawnPassword())?.text.includes("Save password?"));
+    await waitFor("save card", async () => (await drawnPassword())?.text.includes("Save password for"));
   },
   close: async () => {
     await clickInPasswordCard("button", "Not now");
@@ -184,7 +186,7 @@ export const afterSettingsVault = focusReturns("the keyring is unlocked from the
     return null;
   },
   open: async () => {
-    await leftClick(ui, await buttonIn("Lock now"));
+    await leftClick(ui, await buttonIn("Lock"));
     await waitFor("locked", async () => !(await passwordsKeyring())?.unlocked);
     await leftClick(ui, await buttonIn("Unlock"));
     await waitFor("password prompt", async () => (await drawnPassword())?.text.includes("Use a recovery code instead"));

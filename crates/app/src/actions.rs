@@ -141,6 +141,7 @@ impl Action {
             Action::ToggleDevTools => Some(Command::ToggleDevTools),
             Action::LockEverything => Some(Command::Passwords {
                 action: crate::commands::PasswordsAction::Lock,
+                anchor: None,
             }),
             Action::ToggleCompact | Action::OpenTabFromClipboard | Action::NewContainerTab => None,
         }

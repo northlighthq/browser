@@ -4,9 +4,11 @@
 //
 // The browser decides everything; this page draws what it is sent (`UiPasswordCard`,
 // `UiPasswords` in the state) and reports clicks and typed text. Secrets:
-// - A password, PIN or recovery code typed here is sent once (`secret` action) and the
-//   field is cleared at once; no copy is kept in a signal or a variable. While the user
-//   types, the text is in this renderer's memory, which nothing can zero.
+// - A password, PIN or recovery code typed here is sent once (`secret` action); no copy
+//   is kept in a signal or a variable. It stays in its field while the browser checks
+//   it, so that a wrong one can be corrected, and the field is cleared when the card
+//   moves on or closes. While it is in the field, the text is in this renderer's memory,
+//   which nothing can zero.
 // - A saved password never comes here to be filled: the browser sends it straight to the
 //   page's renderer. Only "Reveal" (shown for a while, then dropped) and "Copy" bring
 //   one here, after a fresh unlock-method check.
@@ -23,8 +25,8 @@ declare global {
   var passwordCard: UiPasswordCard | undefined;
 }
 
-/** How long a card's closing animation runs, in ms; matches styles/passwords.css. */
-const CLOSE_MS = 140;
+/** How long a card's closing animation runs, in ms; the menus' (styles/passwords.css). */
+const CLOSE_MS = 120;
 
 export type Card = { token: number; body: UiCard };
 

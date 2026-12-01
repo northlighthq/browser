@@ -24,9 +24,13 @@ pub(super) struct Field {
 pub(super) struct Dropdown {
     pub(super) field: Field,
     pub(super) rows: Vec<Row>,
-    /// When it went on screen (`surface_shown`); `None` until then.
+    /// When it went on screen (`surface_shown`), or its rows changed; `None` until then.
     pub(super) shown: Option<Instant>,
     pub(super) highlight: Option<usize>,
+    /// Counts the times its rows were shown anew, which arms them again.
+    pub(super) epoch: u32,
+    /// Where it was on the window (DIP) when it armed; `None` until it is on it.
+    pub(super) armed_at: Option<(i32, i32)>,
 }
 
 pub(super) enum Row {
@@ -235,19 +239,38 @@ pub(super) fn show_dropdown_rows(logins: Vec<(LoginId, String)>) {
     open_dropdown(field, rows);
 }
 
+/// The token of an unlock card opened from the dropdown that waits for the user names
+/// to turn back into the dropdown.
+fn waiting_card(s: &Shell) -> Option<u32> {
+    match &s.passwords.card {
+        Some(Card {
+            token,
+            open: true,
+            kind: CardKind::Vault(VaultCard {
+                then_rows: true, ..
+            }),
+            ..
+        }) => Some(*token),
+        _ => None,
+    }
+}
+
 fn open_dropdown(field: Field, rows: Vec<Row>) {
-    // Never over another card, menu or the address bar's suggestions.
+    // Never over another card, menu or the address bar's suggestions; the unlock card
+    // that waits for these rows turns into them.
+    let waiting = with_shell(|s| waiting_card(s));
     let busy = with_shell(|s| {
         s.menu.as_ref().is_some_and(|m| m.open)
             || s.card.as_ref().is_some_and(|c| c.open)
             || s.surface_use.as_ref().is_some_and(|u| u.dropdown)
-            || matches!(
-                &s.passwords.card,
-                Some(Card {
-                    kind: CardKind::Vault(_) | CardKind::Save,
-                    ..
-                })
-            )
+            || (waiting.is_none()
+                && matches!(
+                    &s.passwords.card,
+                    Some(Card {
+                        kind: CardKind::Vault(_) | CardKind::Save | CardKind::Saved(..),
+                        ..
+                    })
+                ))
     });
     if busy {
         return;
@@ -255,29 +278,61 @@ fn open_dropdown(field: Field, rows: Vec<Row>) {
     let existing = with_shell(|s| match &s.passwords.card {
         Some(Card {
             token,
-            kind: CardKind::Dropdown(_),
+            kind: CardKind::Dropdown(d),
             ..
-        }) => Some(*token),
+        }) => Some((*token, d.epoch)),
         _ => None,
     });
+    let anchor = CardAnchor::Field(field.area);
+    let shown = |token: u32, epoch: u32| {
+        CardKind::Dropdown(Dropdown {
+            field: field.clone(),
+            rows: Vec::new(),
+            // Already on screen: it arms from now, where it is.
+            shown: Some(Instant::now()),
+            highlight: None,
+            epoch: epoch.wrapping_add(1),
+            armed_at: with_shell(|s| placed_at(s, token)),
+        })
+    };
+    if let Some(token) = waiting {
+        with_shell(|s| {
+            if let Some(card) = s.passwords.card.as_mut() {
+                card.anchor = anchor;
+            }
+        });
+        let mut kind = shown(token, 0);
+        if let CardKind::Dropdown(d) = &mut kind {
+            d.rows = rows;
+        }
+        turn_card(token, kind, false);
+        return;
+    }
     let token = match existing {
-        Some(token) => token,
-        None => with_shell(|s| {
-            s.next_menu = s.next_menu.wrapping_add(1);
-            s.next_menu
+        Some((token, _)) => token,
+        None => new_card_token(),
+    };
+    let mut kind = match existing {
+        Some((token, epoch)) => shown(token, epoch),
+        // Arms from `surface_shown`.
+        None => CardKind::Dropdown(Dropdown {
+            field: field.clone(),
+            rows: Vec::new(),
+            shown: None,
+            highlight: None,
+            epoch: 1,
+            armed_at: None,
         }),
     };
+    if let CardKind::Dropdown(d) = &mut kind {
+        d.rows = rows;
+    }
     with_shell(|s| {
         s.passwords.card = Some(Card {
             token,
             open: true,
-            kind: CardKind::Dropdown(Dropdown {
-                field,
-                rows,
-                // Already on screen when it changes in place; else from `surface_shown`.
-                shown: existing.map(|_| Instant::now()),
-                highlight: None,
-            }),
+            kind,
+            anchor,
         })
     });
     if existing.is_none() && !begin_card_surface(token, true) {
@@ -287,6 +342,8 @@ fn open_dropdown(field: Field, rows: Vec<Row>) {
     send_card();
 }
 
+/// Closes the dropdown, or the unlock card opened from it while it waits for the user
+/// names.
 pub(super) fn close_dropdown() {
     let token = with_shell(|s| match &s.passwords.card {
         Some(Card {
@@ -294,10 +351,22 @@ pub(super) fn close_dropdown() {
             kind: CardKind::Dropdown(_),
             ..
         }) => Some(*token),
-        _ => None,
+        _ => waiting_card(s),
     });
     if let Some(token) = token {
         close_card(token);
+    }
+}
+
+/// Closes the unlock card opened from the dropdown that waits for the user names, if it
+/// is open. Returns whether it was.
+pub(super) fn close_waiting_card() -> bool {
+    match with_shell(|s| waiting_card(s)) {
+        Some(token) => {
+            close_card(token);
+            true
+        }
+        None => false,
     }
 }
 
@@ -310,6 +379,7 @@ pub(in crate::shell) fn dropdown_key(key: &str) -> bool {
             token,
             kind: CardKind::Dropdown(d),
             open: true,
+            ..
         }) => Some((*token, d.rows.len(), d.highlight)),
         _ => None,
     });
@@ -382,19 +452,29 @@ pub(super) fn choose_row(token: u32, row: usize) -> Result<(), String> {
     if !armed {
         return Err("the dropdown was chosen too soon after it appeared".into());
     }
-    close_card(token);
     if unlock {
-        let keyring = field
-            .store
-            .ok_or("there are no saved passwords yet")
-            .map_err(dropdown_failed)?
-            .keyring;
-        return open_vault(Goal::Unlock {
-            keyring,
-            then: Then::Field,
-        })
-        .map_err(|e| dropdown_failed(format!("cannot ask to unlock saved passwords: {e}")));
+        // The row opens into the unlock card, in the dropdown's place.
+        let keyring = field.store.map(|s| s.keyring);
+        let opened = keyring
+            .ok_or_else(|| "there are no saved passwords yet".to_string())
+            .and_then(|keyring| {
+                open_vault_at(
+                    Goal::Unlock {
+                        keyring,
+                        then: Then::Field,
+                    },
+                    Opening::Turn(token),
+                )
+            });
+        if let Err(e) = opened {
+            close_card(token);
+            return Err(dropdown_failed(format!(
+                "cannot ask to unlock saved passwords: {e}"
+            )));
+        }
+        return Ok(());
     }
+    close_card(token);
     // A press on the dropdown took the system's focus from the page (see
     // `capture::blur_closes_dropdown`); the page's field gets it back, so that typing
     // goes on there.

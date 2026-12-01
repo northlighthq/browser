@@ -7,4 +7,8 @@ export type UiPanel = {
 /**
  * Submenu rows from the root down; empty for the root (or the suggestions).
  */
-path: Array<number>, x: number, y: number, fromRight: boolean, fromBottom: boolean, };
+path: Array<number>, x: number, y: number, 
+/**
+ * The size the browser placed the panel for (the UI page's last measure of it).
+ */
+width: number, height: number, fromRight: boolean, fromBottom: boolean, };

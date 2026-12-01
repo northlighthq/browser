@@ -193,19 +193,44 @@ pub(in crate::shell) fn ui_state(s: &Shell) -> UiPasswords {
     }
 }
 
-pub(in crate::shell) fn run_settings(action: PasswordsAction) -> Result<(), String> {
-    with_shell(|s| s.passwords.message = None);
+/// Runs an action of the settings' "Passwords & keys" section. A card it opens hangs from
+/// `anchor`, the row of the settings it came from (in the UI page's document).
+pub(in crate::shell) fn run_settings(
+    action: PasswordsAction,
+    anchor: Option<(i32, i32, i32, i32)>,
+) -> Result<(), String> {
+    let anchor = match anchor {
+        Some(rect) => {
+            let row = ui_area(rect)?;
+            with_shell(|s| {
+                let origin = area_in_window(s, &View::from(s.ui_view.as_ref()?));
+                Some(CardAnchor::Row(surface::Area {
+                    x: origin.x + row.x,
+                    y: origin.y + row.y,
+                    ..row
+                }))
+            })
+            .unwrap_or(CardAnchor::None)
+        }
+        None => CardAnchor::None,
+    };
+    let open = |goal: Goal| open_vault_at(goal, Opening::New(anchor));
+    // A new action replaces what the section said; showing the logins is not one (the
+    // section asks for them whenever it is drawn).
+    if !matches!(action, PasswordsAction::ShowLogins { .. }) {
+        with_shell(|s| s.passwords.message = None);
+    }
     match action {
         PasswordsAction::Create => {
             if with_shell(|s| s.passwords.passwords.is_some()) {
                 return Err("the Passwords keyring exists already".into());
             }
-            open_vault(Goal::Create {
+            open(Goal::Create {
                 purpose: Purpose::Passwords,
                 then: Then::Nothing,
             })
         }
-        PasswordsAction::Unlock { keyring } => open_vault(Goal::Unlock {
+        PasswordsAction::Unlock { keyring } => open(Goal::Unlock {
             keyring: keyring_arg(&keyring)?,
             then: Then::Nothing,
         }),
@@ -217,7 +242,7 @@ pub(in crate::shell) fn run_settings(action: PasswordsAction) -> Result<(), Stri
             lock_keyrings(Some(keyring_arg(&keyring)?));
             Ok(())
         }
-        PasswordsAction::AddMethod { keyring, method } => open_vault(Goal::AddMethod {
+        PasswordsAction::AddMethod { keyring, method } => open(Goal::AddMethod {
             keyring: keyring_arg(&keyring)?,
             method,
         }),
@@ -228,11 +253,11 @@ pub(in crate::shell) fn run_settings(action: PasswordsAction) -> Result<(), Stri
             submit(Job::RemoveMethod { op, keyring, slot });
             Ok(())
         }
-        PasswordsAction::ChangePassword { keyring, slot } => open_vault(Goal::ChangePassword {
+        PasswordsAction::ChangePassword { keyring, slot } => open(Goal::ChangePassword {
             keyring: keyring_arg(&keyring)?,
             slot: SlotId::from_hex(&slot).ok_or("not a slot id")?,
         }),
-        PasswordsAction::Rotate { keyring } => open_vault(Goal::Rotate {
+        PasswordsAction::Rotate { keyring } => open(Goal::Rotate {
             keyring: keyring_arg(&keyring)?,
         }),
         PasswordsAction::SetAutoLock { minutes } => {
@@ -262,7 +287,7 @@ pub(in crate::shell) fn run_settings(action: PasswordsAction) -> Result<(), Stri
         PasswordsAction::Reveal { id } => {
             let id = LoginId::from_hex(&id).ok_or("not a login id")?;
             let store = login_store(id)?;
-            open_vault(Goal::Verify {
+            open(Goal::Verify {
                 keyring: store.keyring,
                 then: Then::Reveal(id),
             })
@@ -270,7 +295,7 @@ pub(in crate::shell) fn run_settings(action: PasswordsAction) -> Result<(), Stri
         PasswordsAction::Copy { id } => {
             let id = LoginId::from_hex(&id).ok_or("not a login id")?;
             let store = login_store(id)?;
-            open_vault(Goal::Verify {
+            open(Goal::Verify {
                 keyring: store.keyring,
                 then: Then::Copy(id),
             })
@@ -310,7 +335,7 @@ pub(in crate::shell) fn run_settings(action: PasswordsAction) -> Result<(), Stri
         }
         PasswordsAction::NewProtectedContainer { protection } => {
             with_shell(|s| s.passwords.new_protection = protection.unwrap_or_default());
-            open_vault(Goal::Create {
+            open(Goal::Create {
                 purpose: Purpose::Container,
                 then: Then::Nothing,
             })

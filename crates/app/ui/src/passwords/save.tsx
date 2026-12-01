@@ -1,34 +1,76 @@
-// The card that offers to save (or update) a password the user just used.
+// The card that offers to save (or update) a password the user just used. The user
+// name can be corrected before saving; "Never for this site" waits behind the "more"
+// button, away from the two answers people give.
 
+import { createSignal, onCleanup, Show } from "solid-js";
 import type { UiCard } from "../bindings/UiCard";
-import { KeyIcon } from "../icons";
+import { KeyIcon, MoreIcon } from "../icons";
 import { act } from "./state";
 
 export function SaveBody(props: { token: number; body: Extract<UiCard, { card: "save" }> }) {
+  let user!: HTMLInputElement;
+  const [more, setMore] = createSignal(false);
+  const save = () => act(props.token, { do: "save", username: user.value });
+  // A press anywhere else in the card closes the little menu.
+  const onDown = (e: PointerEvent) => {
+    if (more() && !(e.target as Element | null)?.closest?.(".pw-more")) setMore(false);
+  };
+  const doc = () => user?.ownerDocument;
+  queueMicrotask(() => doc()?.addEventListener("pointerdown", onDown, true));
+  onCleanup(() => doc()?.removeEventListener("pointerdown", onDown, true));
   return (
     <>
-      <header class="card-head">
-        <span class="card-badge vault-badge">
-          <KeyIcon size={17} />
+      <header class="pw-head">
+        <span class="pw-badge">
+          <KeyIcon size={16} />
         </span>
-        <div class="card-title">
-          <h2>{props.body.update ? "Update the saved password?" : "Save password?"}</h2>
-          <p class="card-site">{props.body.site}</p>
-        </div>
+        <h2 class="pw-title">
+          {props.body.update ? "Update the password for " : "Save password for "}
+          <span class="pw-host">{props.body.site}</span>?
+        </h2>
       </header>
-      <p class="save-user">
-        <span class="save-user-label">User name</span>
-        <span class="save-user-name">{props.body.username || "(none)"}</span>
-      </p>
-      <footer class="card-foot">
-        <button class="button subtle" onClick={() => act(props.token, { do: "never" })}>
-          Never for this site
-        </button>
+      <label class="pw-field">
+        <span>User name</span>
+        <input
+          ref={user}
+          value={props.body.username}
+          placeholder="None"
+          autocomplete="off"
+          spellcheck={false}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              save();
+            }
+          }}
+        />
+      </label>
+      <footer class="pw-foot">
+        <div class="pw-more">
+          <button
+            class="icon"
+            classList={{ open: more() }}
+            title="More"
+            aria-label="More"
+            aria-haspopup="menu"
+            aria-expanded={more()}
+            onClick={() => setMore(!more())}
+          >
+            <MoreIcon />
+          </button>
+          <Show when={more()}>
+            <div class="pw-menu" role="menu">
+              <button class="pw-menu-item" role="menuitem" onClick={() => act(props.token, { do: "never" })}>
+                Never for this site
+              </button>
+            </div>
+          </Show>
+        </div>
         <div class="card-actions">
           <button class="button" onClick={() => act(props.token, { do: "not_now" })}>
             Not now
           </button>
-          <button class="button primary" onClick={() => act(props.token, { do: "save" })}>
+          <button class="button primary" onClick={save}>
             {props.body.update ? "Update" : "Save"}
           </button>
         </div>

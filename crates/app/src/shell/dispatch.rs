@@ -232,8 +232,13 @@ pub(super) fn run(command: Command) {
         Command::ClearSiteStorage { card, storage } => clear_card_storage(card, storage),
         Command::CopyCertificate { card, index } => copy_card_certificate(card, index),
         Command::PasswordCard { token, action } => passwords::card_action(token, action),
-        Command::LayoutPasswordCard { token, size } => passwords::layout_card(token, size),
-        Command::Passwords { action } => passwords::run_settings(action),
+        Command::LayoutPasswordCard {
+            token,
+            size,
+            field,
+            top_bar,
+        } => passwords::layout_card(token, size, field, top_bar),
+        Command::Passwords { action, anchor } => passwords::run_settings(action, anchor),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");

@@ -1,5 +1,6 @@
-//! Copying a saved password: put on the clipboard by the UI page as a user gesture, and
-//! cleared again after a while unless something else was copied since.
+//! Copying a saved password or a new recovery code: put on the clipboard by the UI page
+//! as a user gesture, and cleared again after a while unless something else was copied
+//! since.
 
 use super::*;
 
@@ -26,6 +27,19 @@ pub(super) fn copy_password(password: Secret) {
     schedule(CopyTask::new(password.0), COPY_DELAY_MS);
     push_state();
     schedule(ClipboardTask::new(token), CLIPBOARD_MS + COPY_DELAY_MS);
+}
+
+/// Copies the recovery code a vault card shows, from the card's Copy button; it leaves
+/// the clipboard like a copied password. The card keeps the keyboard focus: the UI
+/// page copies without it (the TPM command's copy does the same).
+pub(super) fn copy_recovery_code(code: &str) {
+    let token = with_shell(|s| {
+        s.next_menu = s.next_menu.wrapping_add(1);
+        s.next_menu
+    });
+    with_shell(|s| s.passwords.clipboard = Some(Clip { token }));
+    copy_secret(code);
+    schedule(ClipboardTask::new(token), CLIPBOARD_MS);
 }
 
 /// Puts `text` on the clipboard from the UI page, as a user gesture: Chromium lets a

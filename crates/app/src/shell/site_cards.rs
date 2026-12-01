@@ -107,7 +107,9 @@ fn card_session(s: &Shell, session: Session) -> CardSession {
 }
 
 /// An area the UI page reports in its document, checked for range.
-fn ui_area((x, y, width, height): (i32, i32, i32, i32)) -> Result<surface::Area, String> {
+pub(super) fn ui_area(
+    (x, y, width, height): (i32, i32, i32, i32),
+) -> Result<surface::Area, String> {
     const MAX: i32 = 100_000;
     if x.abs() > MAX || y.abs() > MAX || !(0..MAX).contains(&width) || !(0..MAX).contains(&height) {
         return Err("area out of range".to_string());
@@ -357,6 +359,8 @@ pub(super) fn layout_site_card(token: u32, (width, height): (i32, i32)) -> Resul
         path: Vec::new(),
         x: placed.area.x - cover.x,
         y: placed.area.y - cover.y,
+        width: placed.area.width,
+        height: placed.area.height,
         from_right: placed.from_right,
         from_bottom: placed.from_bottom,
     };

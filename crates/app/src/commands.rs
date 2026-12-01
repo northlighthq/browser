@@ -460,14 +460,23 @@ pub enum Command {
         token: u32,
         action: CardAction,
     },
-    /// The size of password card `token` as the UI page drew it (DIP).
+    /// The size of password card `token` as the UI page drew it (DIP). A save card hangs
+    /// from the address field `field`, in the UI page's document or the top bar's.
     LayoutPasswordCard {
         token: u32,
         size: (i32, i32),
+        #[serde(default)]
+        field: Option<(i32, i32, i32, i32)>,
+        #[serde(default)]
+        top_bar: bool,
     },
-    /// The settings' "Passwords & keys" section.
+    /// The settings' "Passwords & keys" section. A card the action opens hangs from
+    /// `anchor`, the row it came from in the UI page's document.
     Passwords {
         action: PasswordsAction,
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        anchor: Option<(i32, i32, i32, i32)>,
     },
 }
 
@@ -517,7 +526,9 @@ pub enum CardAction {
     },
     /// Saw the recovery code.
     Continue,
-    /// Back to the choice of methods after a failure.
+    /// Copies the recovery code the card shows (the browser holds it).
+    CopyCode,
+    /// Back to the choice of methods after a failure, or from a new keyring's password.
     Back,
     Cancel,
     /// Asks the system for access to the TPM device, the best way first (`tpm_access`).
@@ -528,8 +539,11 @@ pub enum CardAction {
     OtherWay,
     /// Copies the command that gives access to the TPM device, to run by hand.
     CopyCommand,
-    /// The save card's answers.
-    Save,
+    /// The save card's answers; `username` when the user corrected it.
+    Save {
+        #[serde(default)]
+        username: Option<String>,
+    },
     Never,
     NotNow,
     /// Chose a row of the login dropdown.
@@ -1288,9 +1302,12 @@ mod tests {
             Command::LayoutPasswordCard {
                 token: 1,
                 size: (360, 200),
+                field: None,
+                top_bar: false,
             },
             Command::Passwords {
                 action: PasswordsAction::Lock,
+                anchor: None,
             },
         ]
     }

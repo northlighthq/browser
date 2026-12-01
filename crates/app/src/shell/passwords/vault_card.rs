@@ -9,9 +9,12 @@ use super::*;
 /// A card that asks for an unlock method or shows a vault operation.
 pub(super) struct VaultCard {
     pub(super) goal: Goal,
-    pub(super) title: String,
-    /// What the card is about, for the user: "Passwords", a container's name.
-    pub(super) subject: String,
+    /// It is about the Passwords keyring (else a container's).
+    pub(super) passwords: bool,
+    /// The site (host) it was opened for: a field to fill, a password to save.
+    pub(super) site: Option<String>,
+    /// The keyring's name, for the user: "Passwords", a container's name.
+    pub(super) keyring_name: String,
     pub(super) methods: Vec<Method>,
     pub(super) method: Option<Method>,
     pub(super) op: Option<u32>,
@@ -23,6 +26,11 @@ pub(super) struct VaultCard {
     pub(super) no_pin: bool,
     /// What the TPM method needs before it can run (`Step::Access`).
     pub(super) access: Option<AccessCard>,
+    /// Typed attempts are refused until then (too many wrong ones).
+    pub(super) wait_until: Option<Instant>,
+    /// Unlocked from the login dropdown: it turns back into the dropdown once the user
+    /// names arrive (`open_dropdown`).
+    pub(super) then_rows: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -134,36 +142,53 @@ pub(in crate::shell) fn unlock_then(
     })
 }
 
+/// How a vault card comes on screen.
+#[derive(Clone, Copy)]
+pub(super) enum Opening {
+    /// A card of its own, replacing whatever the surface shows, hanging from `CardAnchor`.
+    New(CardAnchor),
+    /// In place of open card `token` (the save card, the login dropdown), keeping its
+    /// place; a card of its own if that one is gone.
+    Turn(u32),
+}
+
+/// Opens a vault card for `goal`, at the top of the page area.
 pub(super) fn open_vault(goal: Goal) -> Result<(), String> {
-    let (title, subject, methods, step) = with_shell(|s| -> Result<_, String> {
+    open_vault_at(goal, Opening::New(CardAnchor::None))
+}
+
+/// Opens a vault card for `goal`, as `opening` says.
+pub(super) fn open_vault_at(goal: Goal, opening: Opening) -> Result<(), String> {
+    let (passwords, keyring_name, methods, step) = with_shell(|s| -> Result<_, String> {
         let name = |id: KeyringId| keyring_name(s, id);
+        let is_passwords = |id: KeyringId| s.passwords.passwords == Some(id);
         Ok(match &goal {
-            Goal::Unlock { keyring, .. } => {
+            Goal::Unlock { keyring, .. } | Goal::Verify { keyring, .. } => {
                 let methods = methods_of(s, *keyring);
                 let step = only_step(&methods);
-                ("Unlock".to_string(), name(*keyring), methods, step)
-            }
-            Goal::Verify { keyring, .. } => {
-                let methods = methods_of(s, *keyring);
-                let step = only_step(&methods);
-                (
-                    "Confirm it is you".to_string(),
-                    name(*keyring),
-                    methods,
-                    step,
-                )
+                (is_passwords(*keyring), name(*keyring), methods, step)
             }
             Goal::Create { purpose, .. } => {
-                let subject = match purpose {
-                    Purpose::Passwords => "Passwords".to_string(),
-                    Purpose::Container => "New protected container".to_string(),
-                };
-                (
-                    "Choose how to unlock".to_string(),
-                    subject,
-                    vec![Method::Password, Method::SecurityKey, Method::Tpm],
-                    Step::Choose,
-                )
+                let methods = vec![Method::Password, Method::SecurityKey, Method::Tpm];
+                match purpose {
+                    // Saved passwords start with a password; the other ways are a click
+                    // away.
+                    Purpose::Passwords => (
+                        true,
+                        "Passwords".to_string(),
+                        methods,
+                        Step::Secret {
+                            method: Method::Password,
+                            new: true,
+                        },
+                    ),
+                    Purpose::Container => (
+                        false,
+                        "New protected container".to_string(),
+                        methods,
+                        Step::Choose,
+                    ),
+                }
             }
             Goal::AddMethod { keyring, method } => {
                 if !is_unlocked(s, *keyring) {
@@ -176,19 +201,14 @@ pub(super) fn open_vault(goal: Goal) -> Result<(), String> {
                     },
                     _ => Step::Working,
                 };
-                (
-                    "Add an unlock method".to_string(),
-                    name(*keyring),
-                    vec![*method],
-                    step,
-                )
+                (is_passwords(*keyring), name(*keyring), vec![*method], step)
             }
             Goal::ChangePassword { keyring, .. } => {
                 if !is_unlocked(s, *keyring) {
                     return Err("unlock the keyring first".into());
                 }
                 (
-                    "Change the password".to_string(),
+                    is_passwords(*keyring),
                     name(*keyring),
                     vec![Method::Password],
                     Step::Secret {
@@ -210,48 +230,97 @@ pub(super) fn open_vault(goal: Goal) -> Result<(), String> {
                 } else {
                     Step::Working
                 };
-                ("Rotate the keys".to_string(), name(*keyring), methods, step)
+                (is_passwords(*keyring), name(*keyring), methods, step)
             }
         })
     })?;
-    // Replaces whatever the surface shows.
-    close_card_now();
-    dismiss_menu();
-    if with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.dropdown)) {
-        end_surface();
-    }
-    let token = with_shell(|s| {
-        s.next_menu = s.next_menu.wrapping_add(1);
-        s.next_menu
+    // The site the card is for, when it was opened for a page.
+    let site = with_shell(|s| match &goal {
+        Goal::Unlock {
+            then: Then::Field, ..
+        } => s
+            .passwords
+            .field
+            .as_ref()
+            .map(|f| f.origin.host().to_string()),
+        Goal::Unlock {
+            then: Then::SaveOffer | Then::NeverOffer,
+            ..
+        }
+        | Goal::Create {
+            then: Then::SaveOffer,
+            ..
+        } => s
+            .passwords
+            .offer
+            .as_ref()
+            .map(|o| o.origin.host().to_string()),
+        _ => None,
     });
     let method = match step {
         Step::Secret { method, .. } => Some(method),
         _ => methods.first().copied().filter(|_| methods.len() == 1),
     };
     let start_now = step == Step::Working;
-    with_shell(|s| {
-        s.passwords.card = Some(Card {
-            token,
-            open: true,
-            kind: CardKind::Vault(VaultCard {
-                goal,
-                title,
-                subject,
-                methods,
-                method,
-                op: None,
-                step,
-                error: None,
-                code: None,
-                no_pin: false,
-                access: None,
-            }),
-        })
-    });
-    if !begin_card_surface(token, false) {
-        with_shell(|s| s.passwords.card = None);
-        return Err("the surface for cards is not available".into());
-    }
+    let card = VaultCard {
+        goal,
+        passwords,
+        site,
+        keyring_name,
+        methods,
+        method,
+        op: None,
+        step,
+        error: None,
+        code: None,
+        no_pin: false,
+        access: None,
+        wait_until: None,
+        then_rows: false,
+    };
+    let turn = match opening {
+        Opening::Turn(token)
+            if with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.token == token)) =>
+        {
+            Some(token)
+        }
+        _ => None,
+    };
+    let token = match turn {
+        Some(token) => {
+            if !turn_card(token, CardKind::Vault(card), true) {
+                return Err("the card to ask in is no longer open".into());
+            }
+            token
+        }
+        None => {
+            let anchor = match opening {
+                Opening::New(anchor) => anchor,
+                Opening::Turn(_) => CardAnchor::None,
+            };
+            // Replaces whatever the surface shows.
+            close_card_now();
+            dismiss_menu();
+            if with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.dropdown)) {
+                end_surface();
+            }
+            let token = new_card_token();
+            with_shell(|s| {
+                s.passwords.card = Some(Card {
+                    token,
+                    open: true,
+                    kind: CardKind::Vault(card),
+                    anchor,
+                })
+            });
+            if !begin_card_surface(token, false) {
+                with_shell(|s| s.passwords.card = None);
+                return Err("the surface for cards is not available".into());
+            }
+            send_card();
+            token
+        }
+    };
     if start_now {
         if method == Some(Method::Tpm) {
             check_tpm_access(token);
@@ -259,8 +328,69 @@ pub(super) fn open_vault(goal: Goal) -> Result<(), String> {
             start_vault_op(token, None, None);
         }
     }
-    send_card();
     Ok(())
+}
+
+/// The title of a vault card for `goal` at `step`, and the line under it (empty:
+/// none). `passwords`: the keyring is the Passwords keyring; `site`: the site the card
+/// was opened for; `keyring`: the keyring's name, for other keyrings.
+pub(super) fn vault_words(
+    goal: &Goal,
+    passwords: bool,
+    site: Option<&str>,
+    step: Step,
+    keyring: &str,
+) -> (String, String) {
+    let words = |title: &str, subject: String| (title.to_string(), subject);
+    let for_site = |text: &str| site.map_or_else(String::new, |site| format!("{text} {site}"));
+    if step == Step::Code {
+        return words("Write down your recovery code", String::new());
+    }
+    let subject = if passwords {
+        "Saved passwords".to_string()
+    } else {
+        keyring.to_string()
+    };
+    match goal {
+        Goal::Unlock { then, .. } if passwords => words(
+            "Unlock saved passwords",
+            match then {
+                Then::Field => for_site("to fill"),
+                Then::SaveOffer => for_site("to save the password for"),
+                Then::NeverOffer => for_site("to stop offering to save on"),
+                _ => String::new(),
+            },
+        ),
+        Goal::Unlock { .. } => words("Unlock", subject),
+        Goal::Verify { then, .. } => words(
+            "Confirm it is you",
+            match then {
+                Then::Reveal(_) => "to show a saved password".to_string(),
+                Then::Copy(_) => "to copy a saved password".to_string(),
+                _ => subject,
+            },
+        ),
+        Goal::Create {
+            purpose: Purpose::Passwords,
+            ..
+        } => words(
+            "Protect your saved passwords",
+            match step {
+                Step::Choose => "Choose how to lock them.".to_string(),
+                Step::Secret { .. } => {
+                    "Choose a password to lock them. You will type it once per session.".to_string()
+                }
+                _ => String::new(),
+            },
+        ),
+        Goal::Create { .. } => words(
+            "Choose how to unlock",
+            "New protected container".to_string(),
+        ),
+        Goal::AddMethod { .. } => words("Add an unlock method", subject),
+        Goal::ChangePassword { .. } => words("Change the password", subject),
+        Goal::Rotate { .. } => words("Rotate the keys", subject),
+    }
 }
 
 /// The first step when a keyring offers `methods`: straight to the only one, else a
@@ -349,6 +479,8 @@ pub(super) fn start_vault_op(token: u32, method: Option<Method>, secret: Option<
     match job {
         Some(job) => {
             used();
+            // The card shows that it is checking (a key derivation takes a moment).
+            send_card();
             submit(job);
         }
         None => {
@@ -427,17 +559,10 @@ pub(super) fn card_done(op: u32, result: Result<(), Failure>) {
         }),
         Err(Failure::Wrong { wait }) => update_card(op, |v| {
             v.op = None;
-            v.step = Step::Secret {
-                method: v.method.unwrap_or(Method::Password),
-                new: false,
-            };
-            v.error = Some(match wait {
-                Some(wait) => format!(
-                    "That is not right. Wait {} s before the next try.",
-                    wait.as_secs().max(1)
-                ),
-                None => "That is not right.".into(),
-            });
+            let method = v.method.unwrap_or(Method::Password);
+            v.step = Step::Secret { method, new: false };
+            v.error = Some(wrong_secret(method, wait.is_some()).into());
+            v.wait_until = wait.map(|w| Instant::now() + w);
         }),
         Err(Failure::Throttled(wait)) => update_card(op, |v| {
             v.op = None;
@@ -445,16 +570,25 @@ pub(super) fn card_done(op: u32, result: Result<(), Failure>) {
                 method: v.method.unwrap_or(Method::Password),
                 new: false,
             };
-            v.error = Some(format!(
-                "Too many wrong attempts. Try again in {} s.",
-                wait.as_secs().max(1)
-            ));
+            v.error = Some("Too many wrong attempts.".into());
+            v.wait_until = Some(Instant::now() + wait);
         }),
         Err(e) => update_card(op, |v| {
             v.op = None;
             v.step = Step::Failed;
             v.error = Some(capitalized(&e.to_string()));
         }),
+    }
+}
+
+/// What a vault card says when the typed `method` did not open the keyring. With
+/// `waits` the next try must wait, and the UI page says how long, counting down.
+pub(super) fn wrong_secret(method: Method, waits: bool) -> &'static str {
+    match (method, waits) {
+        (Method::RecoveryCode, false) => "Wrong recovery code. Try again.",
+        (Method::RecoveryCode, true) => "Wrong recovery code.",
+        (_, false) => "Wrong password. Try again.",
+        (_, true) => "Wrong password.",
     }
 }
 
@@ -468,32 +602,92 @@ pub(super) fn capitalized(text: &str) -> String {
 
 /// The vault card's operation succeeded (and its recovery code, if any, was seen): it
 /// closes and what it was opened for happens.
+///
+/// Opened from a save card or the login dropdown, it goes on in place: into the
+/// confirmation of the save, or back into the dropdown with the user names.
 pub(super) fn finish_vault_card() {
+    // Back into the dropdown of the field it was opened from, once the names arrive.
+    let rows_for = with_shell(|s| {
+        let field = s.passwords.field.clone()?;
+        let card = s.passwords.card.as_mut()?;
+        let CardAnchor::Field(_) = card.anchor else {
+            return None;
+        };
+        let CardKind::Vault(v) = &mut card.kind else {
+            return None;
+        };
+        if !matches!(
+            v.goal,
+            Goal::Unlock {
+                then: Then::Field,
+                ..
+            }
+        ) {
+            return None;
+        }
+        v.then_rows = true;
+        v.step = Step::Working;
+        v.op = None;
+        Some(field)
+    });
+    if let Some(field) = rows_for {
+        send_card();
+        lookup_field(field);
+        refresh_list();
+        push_state();
+        return;
+    }
     let goal = with_shell(|s| {
         let card = s.passwords.card.take()?;
         let token = card.token;
         match card.kind {
-            CardKind::Vault(v) => Some((token, v.goal)),
+            CardKind::Vault(v) => {
+                // The save card's own questions keep the card for what comes next.
+                let keep = matches!(
+                    v.goal,
+                    Goal::Unlock {
+                        then: Then::SaveOffer | Then::NeverOffer,
+                        ..
+                    } | Goal::Create {
+                        then: Then::SaveOffer,
+                        ..
+                    }
+                );
+                if keep {
+                    s.passwords.card = Some(Card {
+                        token,
+                        open: card.open,
+                        kind: CardKind::Save,
+                        anchor: card.anchor,
+                    });
+                }
+                Some((token, v.goal, keep))
+            }
             other => {
                 s.passwords.card = Some(Card {
                     token,
                     open: card.open,
                     kind: other,
+                    anchor: card.anchor,
                 });
                 None
             }
         }
     });
-    let Some((token, goal)) = goal else { return };
-    close_surface_card(token);
+    let Some((token, goal, kept)) = goal else {
+        return;
+    };
+    if !kept {
+        close_surface_card(token);
+    }
     let then = match goal {
         Goal::Unlock { then, .. } | Goal::Verify { then, .. } | Goal::Create { then, .. } => then,
         _ => Then::Nothing,
     };
     match then {
         Then::Nothing => {}
-        Then::SaveOffer => save_offer(),
-        Then::NeverOffer => never_offer(),
+        Then::SaveOffer => save_offer(token),
+        Then::NeverOffer => never_offer(token),
         Then::Field => {
             if let Some(field) = with_shell(|s| s.passwords.field.clone()) {
                 lookup_field(field);
@@ -514,4 +708,168 @@ pub(super) fn finish_vault_card() {
     }
     refresh_list();
     push_state();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn keyring() -> KeyringId {
+        KeyringId::from_hex("0123456789abcdef0123456789abcdef").unwrap()
+    }
+
+    const ASKING: Step = Step::Secret {
+        method: Method::Password,
+        new: false,
+    };
+
+    #[test]
+    fn unlocking_saved_passwords_for_a_page_names_the_site() {
+        let fill = Goal::Unlock {
+            keyring: keyring(),
+            then: Then::Field,
+        };
+        assert_eq!(
+            vault_words(&fill, true, Some("example.com"), ASKING, "Passwords"),
+            (
+                "Unlock saved passwords".into(),
+                "to fill example.com".into()
+            )
+        );
+        let save = Goal::Unlock {
+            keyring: keyring(),
+            then: Then::SaveOffer,
+        };
+        assert_eq!(
+            vault_words(&save, true, Some("example.com"), ASKING, "Passwords").1,
+            "to save the password for example.com"
+        );
+        // From the settings: nothing under the title.
+        let plain = Goal::Unlock {
+            keyring: keyring(),
+            then: Then::Nothing,
+        };
+        assert_eq!(
+            vault_words(&plain, true, None, ASKING, "Passwords"),
+            ("Unlock saved passwords".into(), String::new())
+        );
+    }
+
+    #[test]
+    fn a_containers_keyring_keeps_its_own_words() {
+        let goal = Goal::Unlock {
+            keyring: keyring(),
+            then: Then::Nothing,
+        };
+        assert_eq!(
+            vault_words(&goal, false, None, ASKING, "Container “Bank”"),
+            ("Unlock".into(), "Container “Bank”".into())
+        );
+        let create = Goal::Create {
+            purpose: Purpose::Container,
+            then: Then::Nothing,
+        };
+        assert_eq!(
+            vault_words(
+                &create,
+                false,
+                None,
+                Step::Choose,
+                "New protected container"
+            ),
+            (
+                "Choose how to unlock".into(),
+                "New protected container".into()
+            )
+        );
+    }
+
+    #[test]
+    fn protecting_saved_passwords_keeps_its_title_while_its_steps_change() {
+        let goal = Goal::Create {
+            purpose: Purpose::Passwords,
+            then: Then::SaveOffer,
+        };
+        let new = Step::Secret {
+            method: Method::Password,
+            new: true,
+        };
+        for step in [Step::Choose, new, Step::Touch, Step::Working] {
+            assert_eq!(
+                vault_words(&goal, true, Some("example.com"), step, "Passwords").0,
+                "Protect your saved passwords"
+            );
+        }
+        assert_eq!(
+            vault_words(&goal, true, None, new, "Passwords").1,
+            "Choose a password to lock them. You will type it once per session."
+        );
+        assert_eq!(
+            vault_words(&goal, true, None, Step::Choose, "Passwords").1,
+            "Choose how to lock them."
+        );
+    }
+
+    #[test]
+    fn the_recovery_code_step_says_what_to_do_with_it_for_every_goal() {
+        let goals = [
+            Goal::Create {
+                purpose: Purpose::Passwords,
+                then: Then::Nothing,
+            },
+            Goal::Create {
+                purpose: Purpose::Container,
+                then: Then::Nothing,
+            },
+            Goal::AddMethod {
+                keyring: keyring(),
+                method: Method::RecoveryCode,
+            },
+            Goal::Rotate { keyring: keyring() },
+        ];
+        for goal in &goals {
+            assert_eq!(
+                vault_words(goal, true, None, Step::Code, "Passwords"),
+                ("Write down your recovery code".into(), String::new())
+            );
+        }
+    }
+
+    #[test]
+    fn confirming_names_what_it_is_for() {
+        let id = LoginId::from_hex("00112233445566778899aabbccddeeff").unwrap();
+        let reveal = Goal::Verify {
+            keyring: keyring(),
+            then: Then::Reveal(id),
+        };
+        assert_eq!(
+            vault_words(&reveal, true, None, ASKING, "Passwords"),
+            (
+                "Confirm it is you".into(),
+                "to show a saved password".into()
+            )
+        );
+        let change = Goal::ChangePassword {
+            keyring: keyring(),
+            slot: SlotId::from_hex("00112233445566778899aabbccddeeff").unwrap(),
+        };
+        assert_eq!(
+            vault_words(&change, true, None, ASKING, "Passwords"),
+            ("Change the password".into(), "Saved passwords".into())
+        );
+    }
+
+    #[test]
+    fn a_wrong_secret_is_named_after_what_was_typed() {
+        assert_eq!(
+            wrong_secret(Method::Password, false),
+            "Wrong password. Try again."
+        );
+        assert_eq!(
+            wrong_secret(Method::RecoveryCode, false),
+            "Wrong recovery code. Try again."
+        );
+        // The wait is said by the card, counting down.
+        assert_eq!(wrong_secret(Method::Password, true), "Wrong password.");
+    }
 }

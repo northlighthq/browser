@@ -37,6 +37,13 @@ const current = createRoot(() => createMemo(() => visible().find((c) => c.catego
 
 const closeSettings = () => send({ cmd: "set_settings_open", open: false });
 
+/** Opens the settings at category `id` (from elsewhere in the browser's UI). */
+export function showSettingsCategory(id: string) {
+  setQuery("");
+  setSelected(id);
+  send({ cmd: "set_settings_open", open: true });
+}
+
 /** Sets `--i` on an element, which styles/settings.css uses to stagger entrance animations. */
 const stagger = (el: HTMLElement, i: number) => el.style.setProperty("--i", String(i));
 

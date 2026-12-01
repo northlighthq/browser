@@ -105,6 +105,8 @@ enum After {
     Dropdown,
     /// What saving the offered login would do.
     Offer,
+    /// Saving the offered login, which card `0` confirms.
+    Saved(u32),
     /// Fill the focused field with the password that arrives.
     Fill(Field),
     Reveal(LoginId),
@@ -123,12 +125,15 @@ struct Card {
     token: u32,
     open: bool,
     kind: CardKind,
+    anchor: CardAnchor,
 }
 
 enum CardKind {
     Vault(VaultCard),
     Save,
     Dropdown(Dropdown),
+    /// The save the user asked for, on the site (host) it is for.
+    Saved(String, Saved),
 }
 
 // ---------------------------------------------------------------------------
@@ -297,6 +302,10 @@ fn on_key_event(event: KeyEvent) {
             });
             refresh_list();
             push_state();
+            // A card over the settings covers the keyrings' rows, which change now.
+            if with_shell(|s| s.settings_open) {
+                refresh_card();
+            }
             if !opened.is_empty() {
                 keyrings_unlocked(&opened);
             }
@@ -327,7 +336,7 @@ fn on_key_event(event: KeyEvent) {
         }),
         KeyEvent::Pin { op, request } => update_card(op, |card| {
             card.step = Step::Pin(request);
-            card.error = request.retry.then(|| "That PIN is not right.".to_string());
+            card.error = request.retry.then(|| "Wrong PIN. Try again.".to_string());
         }),
         KeyEvent::RecoveryCode { op, code } => update_card(op, |card| card.code = Some(code)),
         KeyEvent::Created {
@@ -410,6 +419,16 @@ fn done(op: u32, after: Option<After>, result: Result<(), Failure>) {
                 refresh_list();
             }
         }
+        Some(After::Saved(token)) => match result {
+            Ok(()) => show_saved(token, Saved::Done),
+            Err(e) => {
+                eprintln!("warning: saved passwords: {e}");
+                show_saved(
+                    token,
+                    Saved::Failed(capitalized(&format!("the password was not saved: {e}"))),
+                );
+            }
+        },
         // The user chose a row of the dropdown, which is gone: the window says it failed.
         Some(After::Fill(_)) => {
             if let Err(e) = result {
@@ -419,6 +438,10 @@ fn done(op: u32, after: Option<After>, result: Result<(), Failure>) {
         }
         Some(After::Dropdown) | Some(After::Offer) | Some(After::Reveal(_)) | Some(After::Copy) => {
             if let Err(e) = result {
+                // An unlock card waiting to turn back into the dropdown says why it cannot.
+                if matches!(after, Some(After::Dropdown)) && close_waiting_card() {
+                    dropdown_failed(format!("the saved logins could not be listed: {e}"));
+                }
                 with_shell(|s| s.passwords.message = Some(e.to_string()));
                 eprintln!("warning: saved passwords: {e}");
                 push_state();

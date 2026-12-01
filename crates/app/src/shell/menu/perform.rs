@@ -260,6 +260,7 @@ pub(super) fn perform(
         }),
         MenuAction::KeyringsLockAll => run(Command::Passwords {
             action: crate::commands::PasswordsAction::Lock,
+            anchor: None,
         }),
         MenuAction::DownloadCancel | MenuAction::DownloadCopyName => {
             let Some(MenuTarget::Download { id }) = ui else {

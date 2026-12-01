@@ -76,6 +76,8 @@ pub(in crate::shell) fn place_dropdown(area: Option<(i32, i32, i32, i32)>) -> Re
         path: Vec::new(),
         x: list.x - cover.x,
         y: list.y - cover.y,
+        width: list.width,
+        height: list.height,
         from_right: false,
         from_bottom: false,
     };
