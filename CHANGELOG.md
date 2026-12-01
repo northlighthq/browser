@@ -383,6 +383,33 @@ All notable changes to this project are documented in this file. The format is b
   their cards drop the coloured badge, put each section in a block of its own and fold
   the certificate's details.
 - Compact sidebar: the workspaces are a column of icons.
+- Saving a password: the save card hangs from the address field, names the site in its
+  title and lets the user name be corrected; "Never for this site" moved behind the
+  card's "more" button. With no saved passwords yet, the same card asks for a password
+  to protect them ("Use a security key or this computer instead" for the other ways),
+  then shows the new recovery code, and ends with a short "Saved for <site>".
+- The saved passwords' keyring always gets a recovery code when it is created, also
+  when it starts with a password. The card shows it once, with a Copy button (the
+  clipboard is cleared after 30 seconds); "I wrote it down" can be pressed after a copy
+  or after three seconds.
+- The login dropdown lists the user names without repeating the site under each, links
+  to "Manage passwords…", and draws its rows dimmed until it takes a choice. Its
+  "Unlock saved passwords" row opens into the unlock card in the dropdown's place
+  ("Unlock saved passwords / to fill <site>"), which turns back into the user names once
+  unlocked. Without room below its field it opens above it and grows upwards.
+- Unlocking: a wrong password shakes the card and stays selected to be typed over
+  ("Wrong password. Try again."); after too many, the card counts down to the next try
+  and holds the Unlock button until then. A new password typed twice that does not match
+  clears only the second field ("Does not match the first one"), and a strength hint
+  shows under the first.
+- Password cards open and close with the menus' motion and change size smoothly from
+  one step to the next instead of jumping; a card opened from the settings hangs below
+  the row it came from instead of covering the page's title.
+- Settings › Passwords & keys: the saved passwords come first with their state and Lock
+  (which locks only them) or Unlock, the ways to unlock folded under "Ways to unlock…",
+  the saved logins next, and "Rotate keys" under Advanced. Protected containers'
+  keyrings list only their ways to unlock; they are locked, unlocked and created in
+  Containers. When a button's action fails, the reason shows at the top of the section.
 
 ### Fixed
 

@@ -699,6 +699,28 @@ saved-logins directory alike.
   libfido2 one, and the `windows` crate would be a large new dependency. Both are left
   for a decision.
 
+## Amendment (2026-12-01): the saved passwords' recovery code and typed secrets
+
+Status of this amendment: Proposed (security-sensitive; needs both maintainers).
+
+- The keyring of saved passwords gets a recovery code in the operation that creates it,
+  whatever its first method (`keys::policy::needs_recovery_code`). A forgotten password
+  otherwise lost every saved login with no way back. The card that creates the keyring
+  shows the code once; its Copy button has the browser copy the code it holds and clear
+  the clipboard after 30 s, as for a copied saved password. Protected containers'
+  keyrings keep the earlier rule (a code at once only when created with hardware).
+- A password, PIN or recovery code typed into a card now stays in its field while the
+  browser checks it, so that a wrong one can be corrected in place (it is selected, not
+  cleared); the field is cleared when the card moves on to its next step or closes. It
+  is still sent once, in one command, and no copy is kept in the UI page's script. The
+  exposure stays within the browser's own UI renderer, as before, and lasts until the
+  answer instead of until the send.
+- Cards change in place between steps (the save card asking to protect or unlock the
+  saved passwords, the dropdown's unlock row opening into the unlock card and back) and
+  keep one surface use. The dropdown's rows still take a choice only 350 ms after they
+  are shown or move; a change of size below their top edge does not move them and does
+  not arm them again.
+
 ## Consequences
 
 - Unlock methods can be added and removed without touching stored data, and keyrings are
