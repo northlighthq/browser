@@ -2223,6 +2223,131 @@
     }
    },
    "os": null
+  },
+  "defaultsStrace": {
+   "tool": "tools/privacy/netaudit.mjs",
+   "chromiumVersion": "158.0.8127.89",
+   "captureMode": "Default",
+   "settings": {
+    "idleBefore": 120,
+    "page": "https://example.org/",
+    "idleAfter": 60,
+    "strace": true,
+    "switches": [
+     "--disable-background-networking",
+     "--disable-domain-reliability",
+     "--disable-component-update",
+     "--disable-features=NetworkTimeServiceQuerying,AimEnabled,OptimizationHints,OptimizationGuideModelExecution,PredictionModelComponentDelivery,MediaRouter,AutofillServerCommunication,BrowsingTopics,ConversionMeasurement,FencedFrames,Fledge,AdInterestGroupAPI,PrivacySandboxAdsAPIsOverride",
+     "--enable-features=GlobalPrivacyControlApi,UniversalOptOutSettings"
+    ],
+    "prefs": {
+     "safebrowsing": {
+      "enabled": false
+     },
+     "net": {
+      "network_prediction_options": 2
+     },
+     "enable_a_ping": false,
+     "translate": {
+      "enabled": false
+     },
+     "spellcheck": {
+      "use_spelling_service": false
+     },
+     "history": {
+      "saving_disabled": true
+     },
+     "privacy_sandbox": {
+      "m1": {
+       "topics_enabled": false,
+       "fledge_enabled": false,
+       "ad_measurement_enabled": false
+      },
+      "first_party_sets_enabled": false
+     },
+     "universal_optout": {
+      "enabled": true
+     },
+     "enable_do_not_track": false,
+     "profile": {
+      "cookie_controls_mode": 1
+     },
+     "webrtc": {
+      "ip_handling_policy": "default_public_interface_only"
+     },
+     "browser": {
+      "enable_spellchecking": false
+     }
+    }
+   },
+   "exit": {
+    "code": 0,
+    "signal": null
+   },
+   "requests": [
+    {
+     "t": 120.2,
+     "phase": "page",
+     "annotation": "navigation_url_loader",
+     "source": "content/browser/loader/navigation_url_loader_impl.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "example.org",
+       "path": "/"
+      }
+     ]
+    },
+    {
+     "t": 120.4,
+     "phase": "page",
+     "annotation": "blink_resource_loader",
+     "source": "third_party/blink/renderer/platform/loader/fetch/fetch_utils.cc",
+     "method": "GET",
+     "status": 200,
+     "hops": [
+      {
+       "scheme": "https",
+       "host": "example.org",
+       "path": "/s.js"
+      }
+     ]
+    }
+   ],
+   "resolvedHosts": [
+    {
+     "host": "example.org",
+     "first": 120.2,
+     "count": 3
+    }
+   ],
+   "sockets": {
+    "samples": 481,
+    "remote": {
+     "browser udp": 28,
+     "browser tcp": 111
+    }
+   },
+   "os": {
+    "resolvedNames": [
+     {
+      "name": "easylist.to",
+      "count": 2,
+      "inNetLog": false
+     },
+     {
+      "name": "example.org",
+      "count": 1,
+      "inNetLog": true
+     }
+    ],
+    "inetConnectsByPort": {
+     "0": 12,
+     "443": 5
+    }
+   }
   }
  },
  "probes": {

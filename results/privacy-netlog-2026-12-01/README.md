@@ -6,8 +6,10 @@ around one page load, and which control stops each one?
 Result: at start the browser contacts Google for component updates, network time, a
 spelling dictionary, the "AI mode" eligibility check and preconnections to Google as
 search engine; Safe Browsing follows a few minutes later and is refused with HTTP 400.
-Our own filter-list download goes to `easylist.to`. With the proposed controls
-(`defaults`) the only requests in 7 minutes were the page's own two. Interpretation and
+Our own filter-list download goes to `easylist.to`. With the proposed controls the
+NetLog showed only the page's own two requests in 7 minutes (`defaults`), and `strace`
+showed only two names resolved besides the page: `easylist.to`, for the filter lists
+(`defaultsStrace`). Interpretation and
 the design: `docs/privacy.md`.
 
 ## Runs
@@ -20,6 +22,7 @@ All with `tools/privacy/netaudit.mjs` and `tools/privacy/summarize.mjs` (protoco
 | `baseline` | 120 s / 300 s | The browser as it is at commit `8908920` |
 | `defaults` | 120 s / 300 s | The proposed defaults: `privacy::startup` switches and features, and `privacy::context_preferences` for the default session seeded into `Default/Preferences` (`settings.prefs`) |
 | `strace` | 120 s / 60 s | As `baseline`, under `strace` |
+| `defaultsStrace` | 120 s / 60 s | As `defaults`, under `strace`; run alone, after the others |
 | `attributionA` | 100 s / 150 s | `--disable-component-update`, features `AimEnabled` and `NetworkTimeServiceQuerying` disabled, `browser.enable_spellchecking` and `safebrowsing.enabled` false |
 | `attributionB` | 100 s / 150 s | `attributionA` plus `net.network_prediction_options` = 2 |
 
@@ -35,7 +38,8 @@ DNS cache.
 | Run | Requests (NetLog, incl. preconnections) | Not caused by the page |
 |---|---|---|
 | `baseline` | 62 | 58: 44 component updater (23 checks, 21 downloads over http), 10 preconnections to `www.google.com`, network time, spelling dictionary, AI mode check, Safe Browsing (at 298 s, HTTP 400) |
-| `defaults` | 2 | none |
+| `defaults` | 2 | none in the NetLog (the filter-list download is outside it) |
+| `defaultsStrace` | 2 | none in the NetLog; `strace`: `easylist.to` resolved twice (filter lists) |
 | `attributionA` | 14 | 10 preconnections to `www.google.com` |
 | `attributionB` | 2 | none |
 
