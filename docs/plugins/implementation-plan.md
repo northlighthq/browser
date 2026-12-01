@@ -23,7 +23,7 @@ them as dependencies. R1 and the CodeQL half of R4 are done.
 | Id | Package | Acceptance |
 |---|---|---|
 | R1 | Split `shell.rs` into modules, one move per commit, no behaviour change (done: `crates/app/src/shell/`, process-model section 8.2) | End-to-end tests pass after each commit; no module over about 2,000 lines |
-| R2 | Create the crates `ipc`, `package`, `plugins` (empty APIs), move `events.rs`, `bus.rs`, `components.rs` into `plugins`, merge the two `Capability` enums; the `ts-rs` output for plugin types moves from `sdk/src/bindings/` to `crates/ipc/bindings/` | `cargo test` passes; the bus and shield tests run unchanged in the new crate |
+| R2 | Create the crates `ipc`, `package`, `plugins` (empty APIs), move `events.rs`, `bus.rs`, `components.rs` into `plugins`, merge the two `Capability` enums; the `ts-rs` output for plugin types moves from `sdk/src/bindings/` to `crates/ipc/bindings/` (done; `plugins` does not depend on `ipc` or `package` yet, nothing uses them) | `cargo test` passes; the bus and shield tests run unchanged in the new crate |
 | R3 | One UI-thread posting helper and one worker facility; one browser-held DevTools client used by snapshots, freezing, site cards and the dock | Existing users migrated; no new behaviour |
 | R4 | CodeQL baseline for the workspace (done, `docs/code-quality.md`); `cargo fuzz` scaffolding (development only) | Baseline stored; findings triaged by a maintainer |
 

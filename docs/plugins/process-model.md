@@ -252,8 +252,8 @@ choice, so that authors and other tools can use them whatever the browser's lice
 The licence of `plugins`, `host` and the rest of the browser is not decided yet
 (`README.md`).
 
-`components.rs` and `events.rs` each define a `Capability` enum today; the move into
-`plugins` merges them into one catalog ([permissions](permissions.md)). `menus.rs`,
+`plugins` holds one capability catalog (`capabilities.rs`), shared by events and
+components ([permissions](permissions.md)). `menus.rs`,
 `actions.rs` and `keymap.rs` stay in `app` (they depend on `commands::Command`) and
 accept plugin contributions through types from `plugins`.
 

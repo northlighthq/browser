@@ -1,7 +1,7 @@
 # Plugins: interface components, modals and menus
 
 Status: the vocabulary's first nodes and the shield card's contribution point are
-implemented (`crates/app/src/components.rs`, `crates/app/src/sitecard.rs`,
+implemented (`crates/plugins/src/components.rs`, `crates/app/src/sitecard.rs`,
 `ui/src/sitecard/`); the rest is proposed design. Sections 1 to 5 keep the text of
 the earlier design (`docs/plugins.md`, sections 10.2 to 10.6). Placements (the earlier
 "slots") are in [widgets](widgets.md).
@@ -91,7 +91,7 @@ plugin list items can be reordered within their own list.
 The shield card (ADR 0012) is drawn from sections registered at the `shield.sections`
 contribution point. The browser's own sections ("This site", "Blocked hosts", "What was
 blocked", "Filter lists") are registered and validated through the same model a
-plugin's will be (`crates/app/src/components.rs`, `sitecard::shield_sections`), so the
+plugin's will be (`crates/plugins/src/components.rs`, `sitecard::shield_sections`), so the
 model is in use before any plugin runtime exists.
 
 A contribution:

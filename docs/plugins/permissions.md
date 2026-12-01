@@ -1,8 +1,8 @@
 # Plugins: capabilities, consent and the sensitive tier
 
 Status: proposed design. The capabilities used by events and shield sections are
-implemented in `events.rs` and `components.rs` (two enums today, merged into one
-catalog in the crate `plugins` by the refactor).
+implemented as one catalog in the crate `plugins` (`capabilities.rs`), shared by
+events and shield sections.
 
 ## 1. Model
 

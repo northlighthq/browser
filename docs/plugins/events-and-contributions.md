@@ -130,10 +130,11 @@ needs events so far.
 
 ### 1.5 Implementation (M1)
 
-- `events.rs` holds the catalog (`Event`, `EventKind`), the event capabilities and
-  their grades, and `redact`. `bus.rs` holds subscriptions, the per-kind flags, the
+- In the crate `plugins`, `events.rs` holds the catalog (`Event`, `EventKind`) and
+  `redact`; `capabilities.rs` holds the capabilities that events and shield card
+  sections need, and their grades. `bus.rs` holds subscriptions, the per-kind flags, the
   queues and the flush logic, with the clock passed in. `ts-rs` writes `Event`,
-  `EventKind`, `Capability`, `Location` and `Setting` to `sdk/src/bindings/`.
+  `EventKind`, `Capability`, `Location` and `Setting` to `crates/ipc/bindings/`.
 - The catalog contains only kinds the browser emits. Of the table in 9.2, these are
   not emitted yet: `download.failed` (the browser does not tell interrupted downloads
   apart yet; the downloads sheet shows them as running),
