@@ -1,7 +1,10 @@
 # Plugins: IPC protocol
 
-Status: proposed design. Types live in the crate `ipc` (pure, no I/O of its own). This
-specification and the crate are licensed MIT or Apache-2.0 at the user's choice.
+Status: the messages, frame codec, limits and request validation are implemented in the
+crate `ipc` (pure, no I/O of its own); section 10 lists the choices the implementation
+made where this text left them open. Nothing sends or receives these messages yet: the
+plugin host and the browser's side of the channel come later. This specification and
+the crate are licensed MIT or Apache-2.0 at the user's choice.
 
 There are two boundaries, and one set of types serves both:
 
@@ -218,3 +221,93 @@ non-zero code.
 - integration: the real `plugin-host` executable fed malformed frames exits non-zero
   and answers nothing; started as a dedicated host, it exits non-zero on a second
   `load`; a host that stops reading is killed.
+
+## 10. Implementation (`crates/ipc`)
+
+| Module | Holds |
+|---|---|
+| `codec` | Frame decoder and encoder, attachment pairing, `Violation` |
+| `messages` | `BrowserMessage`, `HostMessage` and their rules as a whole |
+| `delivery` | `Delivery`, `Start` and their parts |
+| `request` | `GuestCall`, `PluginRequest` with `validate`, `Response`, `Error`, `ErrorCode` |
+| `events` | The event kinds and payloads (the wire part of the bus's events) |
+| `limits` | Every limit, with the document it comes from |
+| `text`, `names`, `json`, `url` | Bounded text and lists, names of fixed forms, 53-bit integers and strict free-form JSON, canonical web addresses |
+
+The TypeScript types are generated into `crates/ipc/bindings/` by `cargo test`. A fuzz
+target for both directions' decoders lives in `crates/ipc/fuzz` (outside the workspace;
+`cargo +nightly fuzz run frames` there).
+
+### 10.1 Where the text left a choice
+
+Where this document was silent or ambiguous, the implementation took the stricter
+reading:
+
+- **Limits are checked while decoding.** Every string and list has its limit in its type
+  and a value one past it does not decode, so the decoder refuses what section 6 step 3
+  calls lengths before `validate` runs. Text is counted in characters; the limits this
+  document set do not give (URLs 8,192, page titles 1,024, names 256, and others) are in
+  `ipc::limits`, each marked "Not documented".
+- **Frame sizes**: the length field counts the four bytes after it, so a message's JSON
+  is at most 256 KiB − 4 and an attachment at most 8 MiB − 4 bytes (a module of exactly
+  8 MiB does not fit, process-model section 6).
+- **Attachments** are announced by an `attachment` field on the message itself (as in
+  section 5) and are allowed only where a document puts bytes: `load` (the module,
+  required), the `reply` to a `net_fetch` (the body, at most 4 MiB), `net_chunk` (at most
+  64 KiB) and `request` carrying a `net_fetch` with `POST`, `PUT` or `PATCH` (the body,
+  at most 1 MiB). Everywhere else an attachment is a violation. An attachment of zero
+  bytes is never announced. The decoder knows the announced length and refuses a
+  frame of another kind or length at its header, before buffering its body.
+- `net_chunk` and `net_fetch` have no `data` or `body` field: the bytes are the
+  attachment, never JSON.
+- **Free-form JSON** (configuration, stored values, trees, data bodies) refuses
+  duplicate keys, numbers beyond ±(2^53 − 1) including floats (a large integer written
+  without a fraction reads as a float), and nesting deeper than 64 levels.
+- **Message rules that are violations**: `init` with another protocol version, an inbox
+  of 0 or over 64, 0 or more than 2 workers, a zero fuel hint, or `max_instances` other
+  than absent or 1 (and 1 only with one worker); `load` with memory outside 1 to 64 MiB
+  or zero fuel; `ready` with another protocol version or without seccomp (a host
+  without it must exit, process-model section 3); `pong` with more entries than
+  workers or one instance on two workers; HTTP statuses outside 100 to 599.
+- **Gesture tokens** are carried by `command` and `component_action`; `settings_open`
+  takes one, like the other requests that need a gesture.
+- **`component_action`** names its widget (and optionally the placed copy) or, for a
+  control in a modal, the `modal`; exactly one of them. Notice buttons (`notify`
+  `actions`) run a plugin command instead of sending a component action.
+- `widget` deliveries: `placed` carries no fields (the copy's placement is in `start`);
+  `start.reason` is one of `event`, `command`, `component_action`, `timer`, `data`,
+  `automation`. The `data` delivery's `status` is the HTTP status.
+- **Answers**: only `done` (nothing to return) and `net_response` exist so far; the
+  others come with the requests that return them. The requests of the sensitive
+  capabilities (`automation_*`, `credentials_*`) are not defined and do not decode;
+  they come with the automation and credentials work.
+- **`validate`** checks what a request means on its own. It leaves to the browser what
+  needs its state: grants, rates, gesture freshness, whether a tab, modal or key
+  exists, the 60 s timer minimum outside agent sessions (the message is held to 1 s),
+  the loopback `http` exception for development, and address resolution. Its refusal
+  details never repeat a value from the request.
+- **Addresses** are accepted only in one canonical spelling: printable ASCII, lowercase
+  `http`/`https` and host, no user name or password, no backslash. `net_fetch`
+  additionally needs `https`, a host name rather than an IP address in any notation the
+  WHATWG URL standard accepts, and no port other than 443. Request header names are
+  lowercase tokens, values printable ASCII; the refused names of storage-and-network
+  section 2.2 and the `proxy-` and `sec-` prefixes are refused, and so is a name given
+  twice.
+- **Capability names** in `start`, `grants_changed` and `capability_request` are checked
+  for their form only (catalog words, or `net:` and a host name); the catalog itself
+  stays in `plugins`.
+- **Events** keep their kinds and payloads in `ipc::events`; which capability a kind
+  needs, redaction and coalescing stay with the bus in `plugins::events`. Events refuse
+  unknown fields like every message. An address longer than 8,192 characters is not
+  passed on in an event (its origin still is), and titles are cut to 1,024 characters.
+
+### 10.2 Not done yet
+
+- The JSON Schema export for non-Rust SDKs (host-api section 1).
+- Re-serializing a message can make it larger than it arrived (`1e15` becomes
+  `1000000000000000.0`), so a guest call that fits can exceed 256 KiB once the host
+  wraps it in a `request`. The host must check the size after wrapping and answer 413
+  (`codec::encode` refuses the message with `TooLarge`).
+- The bus counts events per batch; a batch must also fit one message, so the delivery
+  of batches (plugin host work) has to split them by size: 64 events with long
+  addresses exceed 256 KiB.

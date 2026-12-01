@@ -130,16 +130,19 @@ crates/vault/         keyrings with several unlock methods, sealed data (pure, i
 crates/sealer/        TPM helper process, the only executable linking tpm2-tss (tss-esapi);
                       one request on stdin, one response on stdout
   examples/           manual hardware check: tpm_check.rs
-crates/ipc/           plugin protocol between browser, plugin host and plugins (no types
-                      yet); pure: no I/O of its own, no CEF; MIT OR Apache-2.0
-  bindings/           plugin SDK types (events, from `plugins`) generated from the Rust
-                      types by `cargo test`
+crates/ipc/           plugin protocol between browser, plugin host and plugins: frame
+                      codec, messages, requests with `validate`, event wire types, limits
+                      (`docs/plugins/ipc.md`); pure: no I/O of its own, no CEF; MIT OR
+                      Apache-2.0
+  bindings/           plugin SDK types generated from the Rust types by `cargo test`
+  fuzz/               `cargo +nightly fuzz` target for the decoders (own workspace)
 crates/package/       plugin packages: manifest and package checks (no types yet); pure:
                       no I/O of its own, no CEF; MIT OR Apache-2.0
 crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF work):
   src/capabilities.rs one capability catalog for events and contributions, grades (pure,
                       tested)
-  src/events.rs       event catalog and redaction (pure, tested)
+  src/events.rs       capability each event kind needs, redaction (kinds and payloads
+                      are `ipc::events`) (pure, tested)
   src/bus.rs          event subscriptions, per-receiver queues and batching (pure, tested)
   src/components.rs   declarative component model and the shield card's contribution
                       point (`shield.sections`): validation, required capabilities (pure,
