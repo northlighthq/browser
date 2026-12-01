@@ -88,7 +88,9 @@ Where the table above is silent or ambiguous, the stricter reading was taken:
 
 - **Presence**: `description` (1 to 280 characters) and `icon` are required; `homepage`,
   `publisher.url`, `logic`, `capabilities`, `scopes`, `storage`, `events`, `contributes`
-  and `update` are optional. An explicit `null` is refused for every field.
+  and `update` are optional. An explicit `null` is refused for every field, and so is
+  an array anywhere but as the value of a list field (serde would otherwise read an
+  object written as an array of its values).
 - **Plain text** (`name`, `description`, `publisher.name`, command and menu titles):
   lengths in Unicode scalar values; refused, besides control, bidi and zero-width
   characters: line and paragraph separators, the soft hyphen, Hangul fillers, tag
