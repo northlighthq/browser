@@ -411,6 +411,7 @@ pub(super) fn close_card(token: u32) {
 }
 
 pub(super) fn close_surface_card(token: u32) {
+    surface_closing(token);
     let json = serde_json::to_string(&UiPasswordCard {
         kind: "password_card",
         token,

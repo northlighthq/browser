@@ -119,6 +119,9 @@ pub(super) struct SurfaceUse {
     /// On the window (moved in by `show_surface`); it then changes size in place.
     on_window: bool,
     started: Instant,
+    /// The view that had the keyboard focus when this use took it, which gets it back
+    /// when the use ends (`end_surface`).
+    focus_back: Option<Opener>,
 }
 
 /// A panel's place on the surface, relative to the surface (DIP).
@@ -240,6 +243,7 @@ pub(super) fn begin_surface(
                     sent: false,
                     on_window: false,
                     started: Instant::now(),
+                    focus_back: None,
                 });
             }
         },
@@ -426,7 +430,98 @@ pub(super) fn show_surface(token: u32, veil: Option<&str>) {
         height: cover.height,
     }));
     if !keep_focus && let Some(view) = overlay.contents_view() {
+        // Shown again in place (a new size), the surface may have the focus already.
+        if let Some(before) = focused_opener() {
+            with_shell(|s| {
+                if let Some(usage) = s.surface_use.as_mut().filter(|u| u.token == token) {
+                    usage.focus_back = Some(before);
+                }
+            });
+        }
         view.set_focusable(1);
+        view.request_focus();
+    }
+}
+
+/// The browser's own view (the UI page, the top bar or a tab) that has the keyboard
+/// focus, if one has.
+fn focused_opener() -> Option<Opener> {
+    let views =
+        with_shell(|s| {
+            let mut views: Vec<(Opener, View)> = Vec::new();
+            views.extend(s.ui_view.as_ref().map(|v| (Opener::Ui, View::from(v))));
+            views.extend(s.top_bar.as_ref().map(|v| (Opener::TopBar, View::from(v))));
+            views.extend(s.entries.iter().filter_map(|(id, entry)| {
+                Some((Opener::Tab(*id), View::from(entry.view.as_ref()?)))
+            }));
+            views
+        });
+    views
+        .into_iter()
+        .find(|(_, view)| view.has_focus() != 0)
+        .map(|(opener, _)| opener)
+}
+
+/// The view of `opener`, if it still exists.
+pub(super) fn opener_view(s: &Shell, opener: Opener) -> Option<View> {
+    match opener {
+        Opener::Ui => s.ui_view.as_ref().map(View::from),
+        Opener::TopBar => s.top_bar.as_ref().map(View::from),
+        Opener::Tab(id) => s.entries.get(&id)?.view.as_ref().map(View::from),
+        Opener::Divider => None,
+    }
+}
+
+/// Where the keyboard focus goes when a surface use that had it ends: back to
+/// `recorded`, the view that had it before, while that view is shown; else the active
+/// tab's page; else the UI page. The divider takes no keys, so it never gets it.
+fn focus_return(
+    recorded: Option<Opener>,
+    active: Option<TabId>,
+    shown: impl Fn(Opener) -> bool,
+) -> Opener {
+    recorded
+        .filter(|&o| o != Opener::Divider && shown(o))
+        .or_else(|| active.map(Opener::Tab).filter(|&o| shown(o)))
+        .unwrap_or(Opener::Ui)
+}
+
+/// Surface use `token` is closing: if the surface has the keyboard focus, it goes back
+/// now (see `focus_return`) rather than when the surface is put away after the closing
+/// animation, so that keys pressed meanwhile are not lost on the closing card or menu.
+pub(super) fn surface_closing(token: u32) {
+    let recorded = with_shell(|s| {
+        let usage = s.surface_use.as_ref().filter(|u| u.token == token)?;
+        Some((usage.focus_back, s.surface.clone()?))
+    });
+    if let Some((recorded, overlay)) = recorded
+        && overlay.contents_view().is_some_and(|v| v.has_focus() != 0)
+    {
+        give_focus_back(recorded);
+    }
+}
+
+/// Gives the keyboard focus back after a surface use that had it (see `focus_return`).
+/// Without this it would go to no view at all when the surface becomes unfocusable, and
+/// keys would be lost until something was clicked.
+fn give_focus_back(recorded: Option<Opener>) {
+    let (views, active) = with_shell(|s| {
+        let active = s.tabs.active();
+        let candidates = [recorded, active.map(Opener::Tab), Some(Opener::Ui)];
+        let views: Vec<(Opener, View)> = candidates
+            .into_iter()
+            .flatten()
+            .filter_map(|o| Some((o, opener_view(s, o)?)))
+            .collect();
+        (views, active)
+    });
+    let shown = |o: Opener| {
+        views
+            .iter()
+            .any(|(candidate, view)| *candidate == o && view.is_drawn() != 0)
+    };
+    let target = focus_return(recorded, active, shown);
+    if let Some((_, view)) = views.iter().find(|(o, _)| *o == target) {
         view.request_focus();
     }
 }
@@ -474,9 +569,13 @@ pub(super) fn end_surface() {
     // At rest in the window's corner (see `RESTING`).
     overlay.set_bounds(Some(&RESTING));
     hide_veil(None);
-    // Out of the focus order while put away. Its document may still have the focus;
-    // it goes back to the window's focused view.
+    // Out of the focus order while put away. If it still has the keyboard focus (a card
+    // closed with a button or a key, not with a click elsewhere), the focus goes back
+    // first: an unfocusable view hands it to no other view.
     if let Some(view) = overlay.contents_view() {
+        if view.has_focus() != 0 {
+            give_focus_back(usage.focus_back);
+        }
         view.set_focusable(0);
     }
     drop(usage);
@@ -597,5 +696,61 @@ wrap_task! {
             overlay.destroy();
             drop(view);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_focus_goes_back_to_the_view_that_had_it() {
+        let shown = |_| true;
+        assert_eq!(
+            focus_return(Some(Opener::Tab(3)), Some(7), shown),
+            Opener::Tab(3)
+        );
+        assert_eq!(
+            focus_return(Some(Opener::TopBar), Some(7), shown),
+            Opener::TopBar
+        );
+        assert_eq!(focus_return(Some(Opener::Ui), Some(7), shown), Opener::Ui);
+    }
+
+    #[test]
+    fn a_hidden_view_gives_way_to_the_active_page() {
+        // The tab the card was opened over was switched away from meanwhile.
+        let shown = |o| o != Opener::Tab(3);
+        assert_eq!(
+            focus_return(Some(Opener::Tab(3)), Some(7), shown),
+            Opener::Tab(7)
+        );
+    }
+
+    #[test]
+    fn without_a_shown_page_the_ui_gets_the_focus() {
+        assert_eq!(
+            focus_return(Some(Opener::Tab(3)), None, |o| o == Opener::Ui),
+            Opener::Ui
+        );
+        assert_eq!(focus_return(None, Some(7), |o| o == Opener::Ui), Opener::Ui);
+        assert_eq!(focus_return(None, None, |_| true), Opener::Ui);
+    }
+
+    #[test]
+    fn nothing_recorded_means_the_active_page() {
+        assert_eq!(focus_return(None, Some(7), |_| true), Opener::Tab(7));
+    }
+
+    #[test]
+    fn the_divider_never_gets_the_focus() {
+        assert_eq!(
+            focus_return(Some(Opener::Divider), Some(7), |_| true),
+            Opener::Tab(7)
+        );
+        assert_eq!(
+            focus_return(Some(Opener::Divider), None, |_| true),
+            Opener::Ui
+        );
     }
 }

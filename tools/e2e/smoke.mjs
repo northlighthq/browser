@@ -30,6 +30,7 @@ import { runSuite } from "./lib/harness.mjs";
 import * as devtools from "./checks/devtools.mjs";
 import * as downloads from "./checks/downloads.mjs";
 import * as dragdrop from "./checks/dragdrop.mjs";
+import * as focus from "./checks/focus.mjs";
 import * as gestures from "./checks/gestures.mjs";
 import * as groups from "./checks/groups.mjs";
 import * as layout from "./checks/layout.mjs";
@@ -166,6 +167,14 @@ await runSuite([
   passwords.protectedContainerOpens,
   passwords.revealAndCopy,
   passwords.listedNotExported,
+  focus.afterPageMenu,
+  focus.afterTabMenu,
+  focus.afterSiteCard,
+  focus.afterSaveCard,
+  focus.afterDropdown,
+  focus.afterCardOverLoginField,
+  focus.afterSettingsVault,
+  focus.afterTpmCard,
   shutdown.cleanExit,
   shutdown.noPrivateTraces,
   shutdown.noChromiumHistory,
