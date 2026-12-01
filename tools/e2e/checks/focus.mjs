@@ -26,10 +26,18 @@ const buttonIn = (text) => waitFor(`"${text}" button`, () => ui.call((text) => {
   const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
 }, text));
 
-/** Gives the active tab's page the keyboard focus, as a click in it would. */
+/**
+ * Gives the active tab's page the keyboard focus, as a click in it would, and waits until
+ * it has kept it for 300 ms: a navigation just started may still move the focus.
+ */
 const focusPage = async (page) => {
-  await command({ cmd: "activate", id: (await uiState()).active, focus: true });
-  await waitFor("the page focused", () => page.eval("document.hasFocus()"));
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await command({ cmd: "activate", id: (await uiState()).active, focus: true });
+    if (!(await waitFor("the page focused", () => page.eval("document.hasFocus()"), 2000).catch(() => false))) continue;
+    await sleep(300);
+    if (await page.eval("document.hasFocus()")) return;
+  }
+  throw new Error("the page never kept the keyboard focus");
 };
 
 /** Gives the sidebar the keyboard focus with a real click on its empty space. */
