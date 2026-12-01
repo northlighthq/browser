@@ -38,6 +38,14 @@ All notable changes to this project are documented in this file. The format is b
 - Protected containers: "New protected container" creates a container with a keyring of
   its own; its tabs open once the keyring is unlocked, and its passwords are saved in
   it.
+- Protected containers have a level, chosen in Settings › Containers when one is made:
+  "Passwords" encrypts only its saved passwords and keeps its cookies and site data on
+  disk like a plain container; "Cookies" (also the level of protected containers made
+  before) keeps its cookies and the tabs it had open encrypted under its keyring, and
+  other site data in memory only. "Everything" is shown but not available yet.
+- A protected container at level "Cookies" is saved encrypted when the browser closes
+  and every 2 minutes while it is unlocked; once it is unlocked again, its cookies are
+  back before any of its pages loads, and the window offers to open its tabs again.
 - When this computer's TPM is chosen as an unlock method but the user may not open it
   (not in group `tss`), a card explains why and offers "Grant access": a password window
   of the system asks for an administrator's password and adds the user to the group,

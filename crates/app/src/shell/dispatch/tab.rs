@@ -33,7 +33,7 @@ pub(super) fn new_tab_in_group(group: GroupId) -> Result<(), String> {
 }
 
 /// Pins or unpins tab `id`, keeping pinned tabs at the start of the list.
-pub(super) fn set_pinned(id: TabId, pinned: bool) -> Result<(), String> {
+pub(in crate::shell) fn set_pinned(id: TabId, pinned: bool) -> Result<(), String> {
     // Pinned tabs stay at the start of the list: a newly pinned tab joins the
     // end of that block, an unpinned one leads the rest.
     let found = with_shell(|s| {

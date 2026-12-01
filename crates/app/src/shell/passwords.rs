@@ -37,6 +37,7 @@ mod cards;
 mod clipboard;
 mod manage;
 mod save_offer;
+mod sealed;
 mod tpm_grant;
 mod vault_card;
 
@@ -51,6 +52,7 @@ pub(super) use cards::card_action;
 use cards::send_card;
 use clipboard::*;
 use save_offer::*;
+pub(super) use sealed::*;
 
 /// How long the dropdown must be on screen before a click on it fills, in ms. Against a
 /// page that opens it (by focusing a field) just before a click it lured the user into.
@@ -78,6 +80,18 @@ pub(super) struct Passwords {
     /// The last thing the settings section should say (an error, a result).
     message: Option<String>,
     clipboard: Option<Clip>,
+    /// The level of the protected container being created (its keyring first).
+    new_protection: session::Protection,
+    /// Protected containers whose cookies and tabs are sealed (see `sealed`).
+    sealed: HashMap<ContainerId, sealed::Sealed>,
+    /// Snapshots of sealed containers waiting for CEF's cookie visit.
+    snapshots: HashMap<u32, sealed::Snapshot>,
+    next_snapshot: u32,
+    /// Tabs of protected containers the user is offered to bring back, oldest first.
+    offers: Vec<sealed::RestoreOffer>,
+    /// The window waits for these containers' snapshots before it closes; `Some(0)`:
+    /// done, it may close.
+    exit_snapshots: Option<usize>,
 }
 
 /// What to do when an operation of the vault's thread ends.
@@ -95,6 +109,10 @@ enum After {
     List,
     /// Only refresh the list and say if it failed.
     Quiet,
+    /// A protected container's sealed state was asked for.
+    OpenState(ContainerId),
+    /// A protected container's state was sealed.
+    SealState(ContainerId),
 }
 
 /// What a card on the surface shows.
@@ -170,7 +188,10 @@ pub(super) fn start(
         }
     });
     match started {
-        Ok(()) => schedule(AutoLockTask::new(), AUTO_LOCK_CHECK_MS),
+        Ok(()) => {
+            schedule(AutoLockTask::new(), AUTO_LOCK_CHECK_MS);
+            start_snapshots();
+        }
         Err(e) => eprintln!("warning: saved passwords are unavailable: {e}"),
     }
 }
@@ -251,6 +272,17 @@ fn on_key_event(event: KeyEvent) {
             refresh_list();
             push_state();
         }
+        KeyEvent::ContainerState {
+            op,
+            container,
+            state,
+        } => {
+            if with_shell(
+                |s| matches!(s.passwords.afters.get(&op), Some(After::OpenState(c)) if *c == container),
+            ) {
+                state_arrived(container, state);
+            }
+        }
         KeyEvent::Warning(text) => {
             eprintln!("warning: {text}");
             with_shell(|s| s.passwords.message = Some(text));
@@ -327,6 +359,16 @@ fn on_key_event(event: KeyEvent) {
 fn done(op: u32, after: Option<After>, result: Result<(), Failure>) {
     match after {
         Some(After::Card) => card_done(op, result),
+        Some(After::OpenState(container)) => {
+            if let Err(e) = result {
+                state_failed(container, &e.to_string());
+            }
+        }
+        Some(After::SealState(container)) => {
+            if let Err(e) = result {
+                seal_failed(container, &e.to_string());
+            }
+        }
         Some(After::Quiet) | Some(After::List) | None => {
             if let Err(e) = result {
                 if e == Failure::Locked {

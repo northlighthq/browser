@@ -1,0 +1,693 @@
+//! Protected containers whose cookies and tab session are sealed under their keyring
+//! (level "cookies", `docs/adr/0025-protected-container-encryption-levels.md`).
+//!
+//! The container's context is memory-only. When it opens, the vault's thread reads the
+//! sealed state, the cookies are set in the fresh context before any tab of the
+//! container gets a browser, and the window offers to bring back the tabs. While the
+//! container is unlocked its cookies and tabs are read again and sealed: every
+//! [`SNAPSHOT_EVERY_MS`] when something changed, and before the window closes.
+//!
+//! Never overwrite what was not read: a container is snapshotted only once its state
+//! was loaded (or found absent) and every cookie was set ([`Phase::Ready`]). If the
+//! sealed file cannot be opened, the container's tabs do not open and the file stays.
+
+use super::*;
+use crate::container_state::{self, SavedCookie, SavedGroup, SavedTab, State};
+use crate::keys::Plain;
+use std::hash::{Hash, Hasher};
+use std::sync::Mutex;
+
+/// How often an unlocked container's state is sealed again when it changed, in ms.
+const SNAPSHOT_EVERY_MS: i64 = 120_000;
+
+/// A protected container whose state is sealed, while its context exists.
+pub(in crate::shell) struct Sealed {
+    keyring: KeyringId,
+    phase: Phase,
+    /// CEF initialized the container's context (`tab_views::context_ready`).
+    initialized: bool,
+    /// Digest of the plaintext sealed last, so an unchanged state is not written again.
+    last: Option<u64>,
+}
+
+/// Where restoring a container stands.
+enum Phase {
+    /// The vault's thread is reading the sealed state.
+    Loading,
+    /// The state arrived; it waits for the context.
+    Loaded(State),
+    /// Cookies are being set: answers still to come, and how many CEF refused.
+    Setting { left: usize, refused: usize },
+    /// Restored: snapshots may be taken.
+    Ready,
+}
+
+/// Tabs a container had open, offered to the user once it is unlocked.
+pub(in crate::shell) struct RestoreOffer {
+    pub(in crate::shell) container: ContainerId,
+    groups: Vec<SavedGroup>,
+    tabs: Vec<SavedTab>,
+    active: Option<usize>,
+}
+
+/// A snapshot waiting for CEF's cookie visit.
+pub(in crate::shell) struct Snapshot {
+    container: ContainerId,
+    keyring: KeyringId,
+    state: State,
+    /// Seal even if nothing changed.
+    force: bool,
+    /// What happens once the snapshot is handed to the vault's thread (or skipped).
+    then: Option<Box<dyn FnOnce()>>,
+}
+
+/// The offer the UI shows: the first one waiting.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub(in crate::shell) struct UiRestoreOffer {
+    container: ContainerId,
+    name: String,
+    tabs: u32,
+}
+
+/// Whether container `id` keeps its cookies and tabs sealed.
+pub(in crate::shell) fn is_sealed(s: &Shell, id: ContainerId) -> bool {
+    s.containers
+        .get(id)
+        .is_some_and(|c| c.protection() == Some(session::Protection::Cookies))
+}
+
+fn keyring_of(s: &Shell, id: ContainerId) -> Option<KeyringId> {
+    let keyring = s.containers.get(id)?.keyring.clone()?;
+    KeyringId::from_hex(&String::from(keyring))
+}
+
+/// The context of sealed container `id` is being created: its sealed state is read.
+pub(in crate::shell) fn begin_restore(id: ContainerId) -> Result<(), String> {
+    let keyring = with_shell(|s| keyring_of(s, id)).ok_or("the container has no valid keyring")?;
+    with_shell(|s| {
+        s.passwords.sealed.insert(
+            id,
+            Sealed {
+                keyring,
+                phase: Phase::Loading,
+                initialized: false,
+                last: None,
+            },
+        );
+    });
+    let op = next_op(After::OpenState(id));
+    keys::submit(Job::OpenContainer {
+        op,
+        keyring,
+        container: id,
+    })
+}
+
+/// CEF initialized the context of sealed container `id`.
+pub(in crate::shell) fn restore_context_ready(id: ContainerId) {
+    with_shell(|s| {
+        if let Some(sealed) = s.passwords.sealed.get_mut(&id) {
+            sealed.initialized = true;
+        }
+    });
+    advance(id);
+}
+
+/// The sealed state of container `id` arrived (`None`: it has none yet).
+pub(super) fn state_arrived(id: ContainerId, state: Option<State>) {
+    let known = with_shell(|s| {
+        let sealed = s.passwords.sealed.get_mut(&id)?;
+        matches!(sealed.phase, Phase::Loading).then(|| {
+            sealed.phase = Phase::Loaded(state.unwrap_or_default());
+        })
+    });
+    if known.is_some() {
+        advance(id);
+    }
+}
+
+/// The sealed state of container `id` cannot be opened: its tabs do not open, and the
+/// file is left as it is.
+pub(super) fn state_failed(id: ContainerId, why: &str) {
+    with_shell(|s| s.passwords.sealed.remove(&id));
+    context_failed(Session::Container { id }, why);
+}
+
+/// Sealing the state of container `id` failed: the user is told, since a later restore
+/// would bring back an older state.
+pub(super) fn seal_failed(id: ContainerId, why: &str) {
+    eprintln!("error: cannot seal the state of container {id}: {why}");
+    with_shell(|s| {
+        if let Some(sealed) = s.passwords.sealed.get_mut(&id) {
+            sealed.last = None;
+        }
+        let name = s
+            .containers
+            .get(id)
+            .map_or_else(|| format!("container {id}"), |c| format!("\"{}\"", c.name));
+        s.notice = Some(format!(
+            "The cookies and tabs of {name} could not be saved: {why}."
+        ));
+    });
+    push_state();
+}
+
+/// Sets the loaded cookies once the context is initialized; tabs wait until every
+/// cookie was answered.
+fn advance(id: ContainerId) {
+    let found = with_shell(|s| {
+        let sealed = s.passwords.sealed.get_mut(&id)?;
+        if !sealed.initialized || !matches!(sealed.phase, Phase::Loaded(_)) {
+            return None;
+        }
+        let Phase::Loaded(state) = std::mem::replace(&mut sealed.phase, Phase::Ready) else {
+            return None;
+        };
+        let context = s.contexts.get(&Session::Container { id }).cloned();
+        Some((state, context))
+    });
+    let Some((state, context)) = found else {
+        return;
+    };
+    let State {
+        cookies,
+        groups,
+        tabs,
+        active,
+    } = state;
+    if !tabs.is_empty() {
+        with_shell(|s| {
+            s.passwords.offers.retain(|o| o.container != id);
+            s.passwords.offers.push(RestoreOffer {
+                container: id,
+                groups,
+                tabs,
+                active,
+            });
+        });
+    }
+    if cookies.is_empty() {
+        restored(id, 0);
+        return;
+    }
+    let Some(manager) = context.and_then(|c| c.cookie_manager(None)) else {
+        state_failed(
+            id,
+            "its cookies cannot be set: the context has no cookie manager",
+        );
+        return;
+    };
+    with_shell(|s| {
+        if let Some(sealed) = s.passwords.sealed.get_mut(&id) {
+            sealed.phase = Phase::Setting {
+                left: cookies.len(),
+                refused: 0,
+            };
+        }
+    });
+    for cookie in &cookies {
+        let restore = container_state::restore(cookie);
+        let mut callback = CookieSetCallback::new(id);
+        let cef_cookie = cef_cookie(cookie, &restore.domain);
+        let accepted = manager.set_cookie(
+            Some(&CefString::from(restore.url.as_str())),
+            Some(&cef_cookie),
+            Some(&mut callback),
+        );
+        if accepted != 1 {
+            // Refused at once: no answer will come.
+            cookie_set(id, false);
+        }
+    }
+}
+
+fn cef_cookie(cookie: &SavedCookie, domain: &str) -> Cookie {
+    use cef::sys::{cef_cookie_priority_t as P, cef_cookie_same_site_t as S};
+    let same_site = match cookie.same_site {
+        1 => S::CEF_COOKIE_SAME_SITE_NO_RESTRICTION,
+        2 => S::CEF_COOKIE_SAME_SITE_LAX_MODE,
+        3 => S::CEF_COOKIE_SAME_SITE_STRICT_MODE,
+        _ => S::CEF_COOKIE_SAME_SITE_UNSPECIFIED,
+    };
+    let priority = match cookie.priority {
+        0 => P::CEF_COOKIE_PRIORITY_LOW,
+        2 => P::CEF_COOKIE_PRIORITY_HIGH,
+        _ => P::CEF_COOKIE_PRIORITY_MEDIUM,
+    };
+    Cookie {
+        size: std::mem::size_of::<cef::sys::_cef_cookie_t>(),
+        name: CefString::from(cookie.name.as_str()),
+        value: CefString::from(cookie.value.as_str()),
+        domain: CefString::from(domain),
+        path: CefString::from(cookie.path.as_str()),
+        secure: i32::from(cookie.secure),
+        httponly: i32::from(cookie.http_only),
+        creation: Basetime {
+            val: cookie.creation,
+        },
+        last_access: Basetime {
+            val: cookie.last_access,
+        },
+        has_expires: i32::from(cookie.expires.is_some()),
+        expires: Basetime {
+            val: cookie.expires.unwrap_or(0),
+        },
+        same_site: same_site.into(),
+        priority: priority.into(),
+    }
+}
+
+/// CEF answered one cookie of container `id`.
+fn cookie_set(id: ContainerId, success: bool) {
+    let done = with_shell(|s| {
+        let sealed = s.passwords.sealed.get_mut(&id)?;
+        let Phase::Setting { left, refused } = &mut sealed.phase else {
+            return None;
+        };
+        *left = left.saturating_sub(1);
+        *refused += usize::from(!success);
+        (*left == 0).then_some(*refused)
+    });
+    if let Some(refused) = done {
+        restored(id, refused);
+    }
+}
+
+/// Every cookie of container `id` was answered: its tabs open, and snapshots may be
+/// taken from now on.
+fn restored(id: ContainerId, refused: usize) {
+    with_shell(|s| {
+        if let Some(sealed) = s.passwords.sealed.get_mut(&id) {
+            sealed.phase = Phase::Ready;
+        }
+        if refused > 0 {
+            let name = s
+                .containers
+                .get(id)
+                .map_or_else(|| format!("container {id}"), |c| format!("\"{}\"", c.name));
+            eprintln!("warning: {refused} cookies of container {id} could not be set again");
+            s.notice = Some(format!(
+                "{refused} saved cookies of {name} could not be restored; some sites may ask you to sign in again."
+            ));
+        }
+    });
+    open_waiting(Session::Container { id });
+    push_state();
+}
+
+wrap_set_cookie_callback! {
+    struct CookieSetCallback {
+        container: ContainerId,
+    }
+
+    impl SetCookieCallback {
+        fn on_complete(&self, success: i32) {
+            let mut task = CookieSetTask::new(self.container, success == 1);
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot post a restored cookie's answer; the container's tabs stay waiting");
+            }
+        }
+    }
+}
+
+wrap_task! {
+    struct CookieSetTask {
+        container: ContainerId,
+        success: bool,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            cookie_set(self.container, self.success);
+        }
+    }
+}
+
+/// The context of container `id` is gone (deleted, locked): nothing more is sealed for
+/// it until it opens again.
+pub(in crate::shell) fn forget_sealed(id: ContainerId) {
+    with_shell(|s| {
+        s.passwords.sealed.remove(&id);
+        s.passwords.offers.retain(|o| o.container != id);
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Snapshots
+// ---------------------------------------------------------------------------
+
+/// Reads the cookies and tabs of sealed container `id` and hands them to the vault's
+/// thread to seal (only when they changed, unless `force`), then runs `then`. Nothing is
+/// read or sealed, and `then` runs at once, when the container is not restored (its
+/// state was never read, so sealing would overwrite it) or its keyring is locked.
+pub(in crate::shell) fn snapshot(id: ContainerId, force: bool, then: Option<Box<dyn FnOnce()>>) {
+    let session = Session::Container { id };
+    let prepared = with_shell(|s| {
+        let sealed = s.passwords.sealed.get(&id)?;
+        if !matches!(sealed.phase, Phase::Ready) || !is_unlocked(s, sealed.keyring) {
+            return None;
+        }
+        let context = s.contexts.get(&session).cloned()?;
+        let keyring = sealed.keyring;
+        let state = tabs_of(s, session);
+        s.passwords.next_snapshot = s.passwords.next_snapshot.wrapping_add(1);
+        let token = s.passwords.next_snapshot;
+        Some((context, keyring, state, token))
+    });
+    let Some((context, keyring, state, token)) = prepared else {
+        if let Some(then) = then {
+            then();
+        }
+        return;
+    };
+    let Some(manager) = context.cookie_manager(None) else {
+        seal_failed(id, "the context has no cookie manager");
+        if let Some(then) = then {
+            then();
+        }
+        return;
+    };
+    with_shell(|s| {
+        s.passwords.snapshots.insert(
+            token,
+            Snapshot {
+                container: id,
+                keyring,
+                state,
+                force,
+                then,
+            },
+        );
+    });
+    let visit = Arc::new(Visit {
+        token,
+        found: Mutex::new(Vec::new()),
+        started: AtomicBool::new(false),
+    });
+    let mut visitor = StateCookieVisitor::new(visit.clone());
+    if manager.visit_all_cookies(Some(&mut visitor)) != 1 {
+        let then = with_shell(|s| s.passwords.snapshots.remove(&token)).and_then(|p| p.then);
+        seal_failed(id, "CEF refused to list its cookies");
+        if let Some(then) = then {
+            then();
+        }
+        return;
+    }
+    visit.started.store(true, Ordering::Release);
+}
+
+/// The container's tabs, in the order of the tab strip, with their groups and which
+/// one is active. Addresses longer than the format keeps are left out.
+fn tabs_of(s: &Shell, session: Session) -> State {
+    let mut state = State::default();
+    let mut group_index: HashMap<GroupId, usize> = HashMap::new();
+    for id in s.tabs.ids() {
+        let Some(entry) = s.entries.get(id).filter(|e| e.session == session) else {
+            continue;
+        };
+        let url = entry.awaiting.as_deref().unwrap_or(&entry.url);
+        if url.is_empty() || url.len() > container_state::MAX_URL_LEN {
+            continue;
+        }
+        if state.tabs.len() >= container_state::MAX_TABS {
+            break;
+        }
+        let group = entry.group.and_then(|g| {
+            if let Some(&i) = group_index.get(&g) {
+                return Some(i);
+            }
+            let group = s.spaces.group(g)?;
+            if state.groups.len() >= container_state::MAX_GROUPS {
+                return None;
+            }
+            state.groups.push(SavedGroup {
+                name: container_state::cut(&group.name, container_state::MAX_TITLE_LEN),
+                color: group.color,
+            });
+            group_index.insert(g, state.groups.len() - 1);
+            Some(state.groups.len() - 1)
+        });
+        if s.tabs.active() == Some(*id) {
+            state.active = Some(state.tabs.len());
+        }
+        state.tabs.push(SavedTab {
+            url: url.to_string(),
+            title: container_state::cut(&entry.title, container_state::MAX_TITLE_LEN),
+            pinned: entry.pinned,
+            group,
+        });
+    }
+    state
+}
+
+/// One visit of a container's cookie jar. CEF calls the visitor once per cookie (or not
+/// at all for an empty jar) and releases it when the visit is over; the last reference
+/// going away hands the cookies to [`visited`].
+struct Visit {
+    token: u32,
+    found: Mutex<Vec<SavedCookie>>,
+    /// CEF accepted the visit; a refused one is reported by its caller.
+    started: AtomicBool,
+}
+
+impl Drop for Visit {
+    fn drop(&mut self) {
+        if !*self.started.get_mut() {
+            return;
+        }
+        let found = std::mem::take(self.found.get_mut().unwrap_or_else(|e| e.into_inner()));
+        let mut task = CookiesReadTask::new(self.token, Arc::new(Mutex::new(Some(found))));
+        if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+            eprintln!("error: cannot post a protected container's cookies to be sealed");
+        }
+    }
+}
+
+wrap_cookie_visitor! {
+    struct StateCookieVisitor {
+        visit: Arc<Visit>,
+    }
+
+    impl CookieVisitor {
+        fn visit(&self, cookie: Option<&Cookie>, _count: i32, _total: i32, _delete_cookie: Option<&mut i32>) -> i32 {
+            let Some(cookie) = cookie else { return 1 };
+            let saved = SavedCookie {
+                name: cookie.name.to_string(),
+                value: Zeroizing::new(cookie.value.to_string()),
+                domain: cookie.domain.to_string(),
+                path: cookie.path.to_string(),
+                secure: cookie.secure == 1,
+                http_only: cookie.httponly == 1,
+                same_site: (*cookie.same_site.as_ref() as i32).clamp(0, 3) as u8,
+                priority: (*cookie.priority.as_ref() as i32 + 1).clamp(0, 2) as u8,
+                creation: cookie.creation.val,
+                last_access: cookie.last_access.val,
+                expires: (cookie.has_expires == 1).then_some(cookie.expires.val),
+            };
+            if let Ok(mut found) = self.visit.found.lock()
+                && found.len() < container_state::MAX_COOKIES
+            {
+                found.push(saved);
+            }
+            1
+        }
+    }
+}
+
+wrap_task! {
+    struct CookiesReadTask {
+        token: u32,
+        cookies: Arc<Mutex<Option<Vec<SavedCookie>>>>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let Some(cookies) = self.cookies.lock().ok().and_then(|mut c| c.take()) else {
+                return;
+            };
+            visited(self.token, cookies);
+        }
+    }
+}
+
+/// The cookies of snapshot `token` were read: the state is sealed if it changed.
+fn visited(token: u32, cookies: Vec<SavedCookie>) {
+    let Some(snapshot) = with_shell(|s| s.passwords.snapshots.remove(&token)) else {
+        return;
+    };
+    let Snapshot {
+        container,
+        keyring,
+        mut state,
+        force,
+        then,
+    } = snapshot;
+    // A cookie the format cannot hold is left out rather than losing the whole state.
+    state.cookies = cookies
+        .into_iter()
+        .filter(|c| {
+            State {
+                cookies: vec![c.clone()],
+                ..State::default()
+            }
+            .encode()
+            .is_ok()
+        })
+        .collect();
+    match state.encode() {
+        Ok(plain) => {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            plain.hash(&mut hasher);
+            let digest = hasher.finish();
+            let changed = with_shell(|s| {
+                let sealed = s.passwords.sealed.get_mut(&container)?;
+                let changed = sealed.last != Some(digest);
+                sealed.last = Some(digest);
+                Some(changed)
+            });
+            if changed.is_some_and(|changed| changed || force) {
+                let op = next_op(After::SealState(container));
+                if let Err(e) = keys::submit(Job::SealContainer {
+                    op,
+                    keyring,
+                    container,
+                    plain: Plain(plain),
+                }) {
+                    with_shell(|s| s.passwords.afters.remove(&op));
+                    seal_failed(container, &e);
+                }
+            }
+        }
+        Err(e) => seal_failed(container, &e),
+    }
+    if let Some(then) = then {
+        then();
+    }
+}
+
+/// Starts the periodic snapshots of unlocked sealed containers.
+pub(in crate::shell) fn start_snapshots() {
+    schedule(SnapshotTimerTask::new(), SNAPSHOT_EVERY_MS);
+}
+
+wrap_task! {
+    struct SnapshotTimerTask {}
+
+    impl Task {
+        fn execute(&self) {
+            let ids: Vec<ContainerId> = with_shell(|s| s.passwords.sealed.keys().copied().collect());
+            for id in ids {
+                snapshot(id, false, None);
+            }
+            schedule(SnapshotTimerTask::new(), SNAPSHOT_EVERY_MS);
+        }
+    }
+}
+
+/// Called when the window is asked to close: seals every restored container first.
+/// Returns whether the window must wait; it is closed again once every snapshot was
+/// handed to the vault's thread.
+pub(in crate::shell) fn seal_before_exit() -> bool {
+    let (ids, waiting) = with_shell(|s| {
+        let ids: Vec<ContainerId> = s
+            .passwords
+            .sealed
+            .iter()
+            .filter(|(_, sealed)| matches!(sealed.phase, Phase::Ready))
+            .map(|(id, _)| *id)
+            .collect();
+        (ids, s.passwords.exit_snapshots)
+    });
+    match waiting {
+        Some(0) => return false,
+        Some(_) => return true,
+        None => {}
+    }
+    if ids.is_empty() {
+        with_shell(|s| s.passwords.exit_snapshots = Some(0));
+        return false;
+    }
+    with_shell(|s| s.passwords.exit_snapshots = Some(ids.len()));
+    for id in ids {
+        snapshot(
+            id,
+            true,
+            Some(Box::new(|| {
+                let done = with_shell(|s| {
+                    let left = s.passwords.exit_snapshots.as_mut()?;
+                    *left = left.saturating_sub(1);
+                    (*left == 0).then(|| s.window.clone()).flatten()
+                });
+                if let Some(window) = done {
+                    window.close();
+                }
+            })),
+        );
+    }
+    true
+}
+
+// ---------------------------------------------------------------------------
+// Bringing tabs back
+// ---------------------------------------------------------------------------
+
+/// The offer the UI shows, if any.
+pub(in crate::shell) fn ui_offer(s: &Shell) -> Option<UiRestoreOffer> {
+    let offer = s.passwords.offers.first()?;
+    Some(UiRestoreOffer {
+        container: offer.container,
+        name: s
+            .containers
+            .get(offer.container)
+            .map_or_else(String::new, |c| c.name.clone()),
+        tabs: u32::try_from(offer.tabs.len()).unwrap_or(u32::MAX),
+    })
+}
+
+/// Answers the offer of container `id`: with `restore`, its tabs open again in the
+/// active workspace, with their groups, pinned state and active tab.
+pub(in crate::shell) fn answer_offer(id: ContainerId, restore: bool) -> Result<(), String> {
+    let offer = with_shell(|s| {
+        let at = s.passwords.offers.iter().position(|o| o.container == id)?;
+        Some(s.passwords.offers.remove(at))
+    })
+    .ok_or("no tabs of that container are offered")?;
+    if !restore {
+        push_state();
+        return Ok(());
+    }
+    let workspace = with_shell(|s| s.active_workspace);
+    let groups: Vec<Option<GroupId>> = offer
+        .groups
+        .iter()
+        .map(|g| {
+            with_shell(|s| {
+                let id = s.spaces.add_group(workspace, None).ok()?;
+                // A name the format kept but `rename_group` refuses keeps "Group".
+                let _ = s.spaces.rename_group(id, &g.name);
+                let _ = s.spaces.color_group(id, g.color);
+                Some(id)
+            })
+        })
+        .collect();
+    let mut active = None;
+    for (i, tab) in offer.tabs.iter().enumerate() {
+        let group = tab.group.and_then(|g| groups.get(g).copied().flatten());
+        new_tab(&tab.url, Open::InContainer(id), group)?;
+        let opened = with_shell(|s| s.tabs.active());
+        if let Some(opened) = opened {
+            if tab.pinned {
+                set_pinned(opened, true)?;
+            }
+            if offer.active == Some(i) {
+                active = Some(opened);
+            }
+        }
+    }
+    if let Some(active) = active {
+        activate(active, true);
+    }
+    push_state();
+    Ok(())
+}

@@ -782,3 +782,159 @@ fn secrets_are_not_printed() {
     );
     assert!(!printed.contains("hunter2"), "{printed}");
 }
+
+fn container_keyring(h: &mut Harness, password: &str) -> KeyringId {
+    h.take();
+    h.run(Job::Create {
+        op: 40,
+        purpose: Purpose::Container,
+        method: Method::Password,
+        secret: secret(password),
+    })
+    .unwrap();
+    h.take()
+        .into_iter()
+        .find_map(|e| match e {
+            Event::Created { keyring, .. } => Some(keyring),
+            _ => None,
+        })
+        .unwrap()
+}
+
+fn sealed_sample() -> State {
+    State {
+        cookies: vec![container_state::SavedCookie {
+            name: "sid".into(),
+            value: Zeroizing::new("cookie-in-the-bank".into()),
+            domain: "bank.test".into(),
+            path: "/".into(),
+            secure: true,
+            http_only: true,
+            same_site: 2,
+            priority: 1,
+            creation: 1,
+            last_access: 2,
+            expires: None,
+        }],
+        groups: vec![],
+        tabs: vec![container_state::SavedTab {
+            url: "https://bank.test/statements".into(),
+            title: "Statements".into(),
+            pinned: false,
+            group: None,
+        }],
+        active: Some(0),
+    }
+}
+
+fn seal(h: &mut Harness, keyring: KeyringId, container: ContainerId) -> Result<(), Failure> {
+    h.run(Job::SealContainer {
+        op: 41,
+        keyring,
+        container,
+        plain: Plain(sealed_sample().encode().unwrap()),
+    })
+}
+
+fn open_state(
+    h: &mut Harness,
+    keyring: KeyringId,
+    container: ContainerId,
+) -> Result<Option<State>, Failure> {
+    h.take();
+    h.run(Job::OpenContainer {
+        op: 42,
+        keyring,
+        container,
+    })?;
+    Ok(h.take()
+        .into_iter()
+        .find_map(|e| match e {
+            Event::ContainerState { state, .. } => Some(state),
+            _ => None,
+        })
+        .expect("the state was reported"))
+}
+
+#[test]
+fn a_containers_state_is_sealed_and_opens_only_for_it() {
+    let mut h = Harness::new("state");
+    let bank = container_keyring(&mut h, "bank");
+    assert_eq!(open_state(&mut h, bank, 3).unwrap(), None, "none yet");
+    seal(&mut h, bank, 3).unwrap();
+    assert_eq!(open_state(&mut h, bank, 3).unwrap(), Some(sealed_sample()));
+    let file = container_state::path(&h.paths.root, bank, 3);
+    let bytes = std::fs::read(&file).unwrap();
+    for needle in ["cookie-in-the-bank", "bank.test", "Statements"] {
+        assert!(
+            !bytes.windows(needle.len()).any(|w| w == needle.as_bytes()),
+            "{needle} in plain form"
+        );
+    }
+    // Another container's file under this container's name is refused, and left alone.
+    seal(&mut h, bank, 4).unwrap();
+    std::fs::copy(container_state::path(&h.paths.root, bank, 4), &file).unwrap();
+    assert!(
+        open_state(&mut h, bank, 3).is_err(),
+        "another container's state"
+    );
+    assert!(file.exists(), "a file that does not open is kept");
+    // Another keyring's file is refused.
+    let other = container_keyring(&mut h, "other");
+    seal(&mut h, other, 3).unwrap();
+    std::fs::copy(container_state::path(&h.paths.root, other, 3), &file).unwrap();
+    assert!(
+        open_state(&mut h, bank, 3).is_err(),
+        "another keyring's state"
+    );
+    // Any changed byte is refused.
+    seal(&mut h, bank, 3).unwrap();
+    let good = std::fs::read(&file).unwrap();
+    for at in [0, good.len() / 2, good.len() - 1] {
+        let mut bad = good.clone();
+        bad[at] ^= 1;
+        store::write_private(&file, &bad).unwrap();
+        assert!(open_state(&mut h, bank, 3).is_err(), "byte {at} changed");
+    }
+    store::write_private(&file, &good).unwrap();
+    // Locked: nothing is sealed or opened.
+    h.run(Job::Lock {
+        keyring: Some(bank),
+    })
+    .unwrap();
+    assert_eq!(seal(&mut h, bank, 3), Err(Failure::Locked));
+    assert!(matches!(open_state(&mut h, bank, 3), Err(Failure::Locked)));
+}
+
+#[test]
+fn rotating_a_container_keyring_keeps_its_state() {
+    let mut h = Harness::new("state-rotate");
+    let bank = container_keyring(&mut h, "bank");
+    seal(&mut h, bank, 3).unwrap();
+    let file = container_state::path(&h.paths.root, bank, 3);
+    let before = std::fs::read(&file).unwrap();
+    h.run(Job::Rotate {
+        op: 43,
+        keyring: bank,
+        password: secret("new bank"),
+    })
+    .unwrap();
+    assert_ne!(std::fs::read(&file).unwrap(), before, "re-sealed");
+    h.run(Job::Lock { keyring: None }).unwrap();
+    h.run(Job::Unlock {
+        op: 44,
+        keyring: bank,
+        method: Method::Password,
+        secret: secret("new bank"),
+    })
+    .unwrap();
+    assert_eq!(open_state(&mut h, bank, 3).unwrap(), Some(sealed_sample()));
+}
+
+#[test]
+fn flushing_answers_once_the_jobs_before_it_ran() {
+    let mut h = Harness::new("flush");
+    let (done, finished) = mpsc::channel();
+    h.run(Job::Flush { done }).unwrap();
+    assert!(finished.try_recv().is_ok());
+}

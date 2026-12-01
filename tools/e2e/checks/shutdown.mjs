@@ -7,7 +7,7 @@
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { origin, privateToken, loginPassword, loginUser, vaultPassword } from "../lib/fixtures.mjs";
+import { origin, privateToken, loginPassword, loginUser, vaultPassword, sealedToken, sealedPage } from "../lib/fixtures.mjs";
 import { sleep, profile, child, exited, waitFor, check, step, relaunch, uiState, command } from "../lib/harness.mjs";
 
 export const cleanExit = check("closing every tab exits the browser cleanly", async () => {
@@ -67,6 +67,36 @@ export const noPlainPasswords = check("the profile holds no saved password, no k
   if (hits.length) throw new Error(`found in ${hits.join(", ")}`);
   if (!existsSync(join(profile, "passwords")) || !readdirSync(join(profile, "passwords")).some((f) => f.endsWith(".logins"))) {
     throw new Error("no saved-logins file was written, so the search proves nothing");
+  }
+});
+
+export const windowCloseExits = check("closing the window with tabs open exits the browser cleanly", async () => {
+  if (!(await uiState()).tabs.length) throw new Error("no tab is open, so this is not the case it checks");
+  await command({ cmd: "close_window" }).catch((e) => {
+    if (!e.message.includes("connection closed")) throw e;
+  });
+  const { code, signal } = await Promise.race([exited, sleep(15000).then(() => ({ code: "timeout" }))]);
+  if (code !== 0) throw new Error(`exit code ${code} signal ${signal}`);
+});
+
+export const noSealedTraces = check("a protected container's cookies and tab addresses are only on disk sealed", async () => {
+  if (child.exitCode === null) throw new Error("the browser is still running");
+  // The cookie value and the page were only ever in the protected container, which was
+  // unlocked with that page open when the browser closed.
+  const needles = [sealedToken, sealedPage].flatMap((t) => [Buffer.from(t), Buffer.from(t, "utf16le")]);
+  const hits = [];
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, e.name);
+      if (e.isDirectory()) walk(path);
+      else if (e.isFile() && needles.some((n) => readFileSync(path).includes(n))) hits.push(path.slice(profile.length + 1));
+    }
+  };
+  walk(profile);
+  if (hits.length) throw new Error(`found in ${hits.join(", ")}`);
+  const sealed = join(profile, "sealed");
+  if (!existsSync(sealed) || !readdirSync(sealed).some((f) => f.endsWith(".state"))) {
+    throw new Error("no sealed state was written, so the search proves nothing");
   }
 });
 

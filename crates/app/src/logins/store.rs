@@ -97,7 +97,7 @@ fn next_path(file: &Path) -> PathBuf {
 
 /// Reads a file that is private to the user, refusing anything larger than a sealed
 /// maximal plaintext.
-fn read_private(file: &Path) -> io::Result<Vec<u8>> {
+pub fn read_private(file: &Path) -> io::Result<Vec<u8>> {
     let handle = File::open(file)?;
     let meta = handle.metadata()?;
     if !meta.is_file() {

@@ -56,6 +56,13 @@ pub enum Command {
     },
     /// Hides the message the UI shows (see `UiState::notice`).
     DismissNotice,
+    /// Answers the offer to bring back the tabs a protected container had open when it
+    /// was last locked or the browser closed: `restore` opens them, else they are
+    /// forgotten (they stay sealed until the container's next snapshot).
+    RestoreContainerTabs {
+        container: ContainerId,
+        restore: bool,
+    },
     /// Opens `url` (already a URL, not address-bar input) in a new tab.
     OpenTab {
         url: String,
@@ -586,8 +593,14 @@ pub enum PasswordsAction {
     Delete {
         id: String,
     },
-    /// Adds a container protected by a keyring of its own (asks for its first method).
-    NewProtectedContainer,
+    /// Adds a container protected by a keyring of its own (asks for its first method),
+    /// keeping sealed what `protection` says.
+    NewProtectedContainer {
+        /// Absent: `Cookies`.
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        protection: Option<crate::session::Protection>,
+    },
 }
 
 /// A submenu's size, and the row it belongs to: `path` holds the index of the submenu
@@ -643,6 +656,7 @@ pub fn announced(command: &Command) -> Announced {
         Command::DismissNotice => {
             Silent("hides a message in the UI page; nothing in the browser changes")
         }
+        Command::RestoreContainerTabs { .. } => Emits(&[K::TabCreated, K::TabActivated]),
         Command::NewTab | Command::OpenTab { .. } | Command::ReopenClosedTab => {
             Emits(&[K::TabCreated, K::TabActivated])
         }
@@ -1060,6 +1074,10 @@ mod tests {
                 container: None,
             },
             Command::DismissNotice,
+            Command::RestoreContainerTabs {
+                container: 1,
+                restore: true,
+            },
             Command::SetAddressBar {
                 position: AddressBar::Top,
             },

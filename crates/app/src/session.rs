@@ -200,6 +200,22 @@ impl From<KeyringRef> for String {
     }
 }
 
+/// What a protected container keeps sealed under its keyring (see
+/// `docs/adr/0025-protected-container-encryption-levels.md`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum Protection {
+    /// Only its saved logins; its cookies and site data are on disk in plain form,
+    /// like a plain container's.
+    Passwords,
+    /// Its saved logins, cookies and tab session; other site data is kept in memory
+    /// and lost when it locks or the browser closes. The level of protected containers
+    /// defined before levels existed, which were memory-only.
+    #[default]
+    Cookies,
+}
+
 /// A named, coloured, persistent session, as kept in `settings.json` and shown in the UI.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
@@ -215,6 +231,18 @@ pub struct Container {
     /// `Containers::unlock`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keyring: Option<KeyringRef>,
+    /// What is sealed under `keyring`; only with a keyring. Absent: `Cookies`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protection: Option<Protection>,
+}
+
+impl Container {
+    /// The container's level, `None` when it is not protected.
+    pub fn protection(&self) -> Option<Protection> {
+        self.keyring
+            .as_ref()
+            .map(|_| self.protection.unwrap_or_default())
+    }
 }
 
 /// The containers of the profile.
@@ -241,6 +269,8 @@ impl Containers {
                 Some(format!("id {} is used twice", entry.id))
             } else if containers.list.len() >= MAX_CONTAINERS {
                 Some(format!("at most {MAX_CONTAINERS} containers are kept"))
+            } else if entry.protection.is_some() && entry.keyring.is_none() {
+                Some("it has a protection level but no keyring".to_string())
             } else {
                 None
             };
@@ -310,6 +340,7 @@ impl Containers {
             name: format!("Container {}", n + 1),
             color,
             keyring: None,
+            protection: None,
         });
         self.last_id = id;
         Ok(id)
@@ -361,11 +392,16 @@ impl Containers {
     /// Adds a container protected by `keyring` (a keyring created for it just now, so
     /// no data of the container exists unprotected), named after its position, and
     /// returns its id.
-    pub fn add_protected(&mut self, keyring: &str) -> Result<ContainerId, String> {
+    pub fn add_protected(
+        &mut self,
+        keyring: &str,
+        protection: Protection,
+    ) -> Result<ContainerId, String> {
         let keyring = KeyringRef::try_from(keyring.to_string())?;
         let id = self.add()?;
         let container = self.get_mut(id)?;
         container.keyring = Some(keyring);
+        container.protection = Some(protection);
         container.name = format!("Protected {}", container.name);
         Ok(id)
     }
@@ -713,6 +749,7 @@ mod tests {
             name: name.to_string(),
             color: Color::Blue,
             keyring: None,
+            protection: None,
         }
     }
 
@@ -772,6 +809,33 @@ mod tests {
     }
 
     #[test]
+    fn protection_levels_need_a_keyring_and_default_to_cookies() {
+        let parse = |json: &str| serde_json::from_str::<Container>(json);
+        let keyring = r#""keyring":"0123456789abcdef0123456789abcdef""#;
+        // Protected before levels existed: memory-only then, so never on disk now.
+        let old = parse(&format!(
+            r#"{{"id":2,"name":"Bank","color":"green",{keyring}}}"#
+        ))
+        .unwrap();
+        assert_eq!(old.protection(), Some(Protection::Cookies));
+        let level = parse(&format!(
+            r#"{{"id":2,"name":"Bank","color":"green",{keyring},"protection":"passwords"}}"#
+        ))
+        .unwrap();
+        assert_eq!(level.protection(), Some(Protection::Passwords));
+        let unknown = parse(&format!(
+            r#"{{"id":2,"name":"Bank","color":"green",{keyring},"protection":"everything"}}"#
+        ));
+        assert!(unknown.is_err(), "a level this build does not have");
+        assert_eq!(container(1, "Work").protection(), None);
+        let mut stray = container(3, "Stray");
+        stray.protection = Some(Protection::Passwords);
+        let (containers, warnings) = Containers::restore(&[stray], &[]);
+        assert!(containers.list().is_empty(), "a level without a keyring");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+    }
+
+    #[test]
     fn container_ids_are_never_reused() {
         let (mut containers, _) = Containers::restore(&[container(2, "a")], &[7]);
         let first = containers.add().unwrap();
@@ -828,18 +892,23 @@ mod tests {
     fn a_protected_container_is_added_with_its_keyring_and_a_bad_id_is_refused() {
         let (mut containers, _) = Containers::restore(&[container(1, "Work")], &[]);
         let id = containers
-            .add_protected("00112233445566778899aabbccddeeff")
+            .add_protected("00112233445566778899aabbccddeeff", Protection::Passwords)
             .unwrap();
         let added = containers.get(id).unwrap();
+        assert_eq!(added.protection(), Some(Protection::Passwords));
         assert_eq!(
             added.keyring.clone().map(String::from).as_deref(),
             Some("00112233445566778899aabbccddeeff")
         );
         let before = containers.list().len();
-        assert!(containers.add_protected("../../etc").is_err());
         assert!(
             containers
-                .add_protected("00112233445566778899AABBCCDDEEFF")
+                .add_protected("../../etc", Protection::Cookies)
+                .is_err()
+        );
+        assert!(
+            containers
+                .add_protected("00112233445566778899AABBCCDDEEFF", Protection::Cookies)
                 .is_err()
         );
         assert_eq!(

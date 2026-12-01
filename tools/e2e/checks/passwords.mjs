@@ -10,7 +10,7 @@
 import { existsSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
-import { origin, loginUrl, loginPassword, vaultPassword, loginUser } from "../lib/fixtures.mjs";
+import { origin, loginUrl, loginPassword, vaultPassword, loginUser, sealedToken, sealedPage, sealedPassphrase } from "../lib/fixtures.mjs";
 import { sleep, profile, windows, stderr, shownTarget, waitFor, check, ui, surf, uiState, command, atRest, activeTitle } from "../lib/harness.mjs";
 import { centerOf, leftClick, click } from "../lib/input.mjs";
 import { emptySpace } from "../lib/sidebar.mjs";
@@ -544,4 +544,68 @@ export const listedNotExported = check("saved logins are listed in the settings 
   const refused = await command({ cmd: "passwords", action: { do: "export" } });
   if (!String(refused).startsWith("ERR")) throw new Error("an export command was accepted");
   await command({ cmd: "passwords", action: { do: "show_logins", open: false } });
+});
+
+// Sealed containers: a protected container at level "cookies" keeps its cookies and tabs
+// sealed under its keyring. "...keeps its cookies and tabs sealed" leaves the container
+// unlocked with a tab open, so they are sealed as the browser exits; shutdown.mjs then
+// searches the profile for the cookie value and the address. "...come back after a
+// restart" runs after shutdown.restart.
+let sealedBox;
+
+const echoTitle = (part) => waitFor(`echo ${part}`, async () => {
+  const title = (await uiState()).tabs.find((t) => t.url.includes(part))?.title;
+  return title?.startsWith("echo ") && title;
+});
+
+const activeSession = async () => {
+  const s = await uiState();
+  return s.tabs.find((t) => t.id === s.active)?.session;
+};
+
+export const sealedContainerCookies = check("a protected container at level \"cookies\" keeps its cookies and tabs sealed", async () => {
+  const before = (await uiState()).containers.map((c) => c.id);
+  await command({ cmd: "passwords", action: { do: "new_protected_container", protection: "cookies" } });
+  await waitFor("method choice", async () => (await drawnPassword())?.text.includes("New protected container"));
+  await clickInPasswordCard(".vault-method", "Password");
+  await typeInPasswordCard(0, sealedPassphrase);
+  await typeInPasswordCard(1, sealedPassphrase);
+  await clickInPasswordCard("button", "Continue");
+  await passwordCardGone();
+  sealedBox = await waitFor("protected container", async () => (await uiState()).containers.find((c) => !before.includes(c.id) && c.keyring));
+  if (sealedBox.protection !== "cookies") throw new Error(`level ${sealedBox.protection}`);
+  await command({ cmd: "new_container_tab", container: sealedBox.id });
+  await waitFor("container tab", async () => (await activeSession())?.id === sealedBox.id);
+  await command({ cmd: "navigate", input: `${origin}/set-cookie?box=${sealedToken};Max-Age=86400` });
+  await waitFor("lasting cookie", async () => (await activeTitle())?.startsWith(`set box=${sealedToken}`));
+  await command({ cmd: "navigate", input: `${origin}/set-cookie?boxsession=1` });
+  await waitFor("session cookie", async () => (await activeTitle()) === "set boxsession=1");
+  await command({ cmd: "navigate", input: `${origin}/echo?${sealedPage}` });
+  const seen = await echoTitle(sealedPage);
+  if (!seen.includes(`box=${sealedToken}`)) throw new Error(`the container sees ${seen}`);
+  // Its context is memory-only: no profile directory of its own.
+  if (existsSync(join(profile, `container-${sealedBox.id}`))) throw new Error("the protected container got a profile directory");
+});
+
+export const sealedContainerAfterRestart = check("a protected container's cookies and tabs come back after a restart and an unlock", async () => {
+  if (!sealedBox) throw new Error("needs the container from the check before the restart");
+  const box = (await uiState()).containers.find((c) => c.id === sealedBox.id);
+  if (!box) throw new Error("the container was not kept");
+  if ((await uiState()).restoreOffer) throw new Error("tabs were offered before the container was unlocked");
+  await command({ cmd: "new_container_tab", container: box.id });
+  await waitFor("unlock prompt", async () => (await drawnPassword())?.text.includes(box.name));
+  await typeInPasswordCard(0, sealedPassphrase);
+  await clickInPasswordCard("button", "Unlock");
+  await passwordCardGone();
+  const offer = await waitFor("tabs offered", async () => (await uiState()).restoreOffer);
+  if (offer.container !== box.id || offer.tabs < 1) throw new Error(`offer ${JSON.stringify(offer)}`);
+  await command({ cmd: "restore_container_tabs", container: box.id, restore: true });
+  // The page it had open is back, in the container.
+  await waitFor("the tab back", async () => (await uiState()).tabs.some((t) => t.url.includes(sealedPage) && t.session.id === box.id));
+  // Its cookies, the lasting one and the session one, are sent again.
+  await command({ cmd: "new_container_tab", container: box.id });
+  await waitFor("container tab", async () => (await activeSession())?.id === box.id);
+  await command({ cmd: "navigate", input: `${origin}/echo?afterrestart` });
+  const seen = await echoTitle("afterrestart");
+  if (!seen.includes(`box=${sealedToken}`) || !seen.includes("boxsession=1")) throw new Error(`after a restart the container sees "${seen}"`);
 });

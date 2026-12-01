@@ -281,6 +281,11 @@ wrap_window_delegate! {
         }
 
         fn can_close(&self, _window: Option<&mut Window>) -> i32 {
+            // Protected containers' cookies and tabs are sealed first, while their
+            // browsers and contexts still exist; the window is closed again then.
+            if passwords::seal_before_exit() {
+                return 0;
+            }
             // Close every browser first; the window goes away with the message loop
             // once the last browser reports `on_before_close`.
             let browsers = with_shell(|s| {

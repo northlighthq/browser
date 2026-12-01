@@ -7,6 +7,7 @@ mod actions;
 mod app;
 mod certificate;
 mod commands;
+mod container_state;
 mod cookies;
 mod corners;
 mod devtools;
@@ -255,6 +256,10 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         return FAILURE;
     }
     run_message_loop();
+    // Protected containers' states sealed as the window closed still reach the disk.
+    if let Err(e) = keys::flush(std::time::Duration::from_secs(10)) {
+        eprintln!("error: {e}");
+    }
     // A change saved just before the window closed still reaches the disk.
     shell::finish_settings();
     shutdown();

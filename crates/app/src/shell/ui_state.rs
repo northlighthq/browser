@@ -63,6 +63,8 @@ struct UiState<'a> {
     card: Option<UiCardRef>,
     /// The "Passwords & keys" settings.
     passwords: passwords::UiPasswords,
+    /// Tabs of a protected container the user may bring back, once it was unlocked.
+    restore_offer: Option<passwords::UiRestoreOffer>,
     /// The window has no frame of its own: the top bar draws minimize, maximize and
     /// close (see `FRAMELESS`).
     window_buttons: bool,
@@ -395,6 +397,7 @@ pub(super) fn send_pending_state() {
                 context: m.context,
             }),
             passwords: passwords::ui_state(s),
+            restore_offer: passwords::ui_offer(s),
             card: s.card.as_ref().filter(|c| c.open).map(|c| UiCardRef {
                 token: c.token,
                 card: c.kind,

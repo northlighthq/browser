@@ -689,6 +689,7 @@ mod tests {
                 name: "Work".to_string(),
                 color: crate::spaces::Color::Blue,
                 keyring: None,
+                protection: None,
             }],
             deleted_containers: vec![5],
             search: EngineId::Custom(CustomRef { custom: 9 }),

@@ -63,6 +63,7 @@ export const [ui, setUi] = createStore<UiState>({
   menu: null,
   card: null,
   passwords: { available: false, created: false, keyrings: [], autoLockMinutes: 15, logins: null, message: null },
+  restoreOffer: null,
   windowButtons: false,
 });
 

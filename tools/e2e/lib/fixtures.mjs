@@ -16,6 +16,12 @@ export const privateToken = `private${Math.random().toString(16).slice(2, 12)}`;
 // The value of a lasting cookie set in a plain container, which must be there again
 // after a restart.
 export const containerToken = `kept${Math.random().toString(16).slice(2, 12)}`;
+// A cookie value and an address part seen only in a protected container whose cookies and
+// tabs are sealed: the profile is searched for both after exit, and they must come back
+// after a restart and an unlock. Its passphrase is unique too.
+export const sealedToken = `sealed${Math.random().toString(16).slice(2, 12)}`;
+export const sealedPage = `sealedpage${Math.random().toString(16).slice(2, 12)}`;
+export const sealedPassphrase = `Sealed-${Math.random().toString(16).slice(2, 12)}-box`;
 // The value of the cookie the lock card must never show.
 export const secretCookieValue = `cardvalue${Math.random().toString(16).slice(2, 12)}`;
 // A saved login's password and the Passwords keyring's own password: unique, so a search

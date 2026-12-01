@@ -4,6 +4,7 @@
 import { onMount, Show } from "solid-js";
 import { shownAddress } from "../address";
 import type { UiPrompt } from "../bindings/UiPrompt";
+import type { UiRestoreOffer } from "../bindings/UiRestoreOffer";
 import { send } from "../bridge";
 
 /** A page dialog or permission request, always naming the site that asks. */
@@ -57,6 +58,28 @@ export function PromptSheet(props: { prompt: UiPrompt }) {
         </Show>
         <button ref={primary} class="button primary" onClick={() => answer(true)}>
           {labels().accept}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** The tabs a protected container had open, offered once it is unlocked again. */
+export function RestoreSheet(props: { offer: UiRestoreOffer }) {
+  const answer = (restore: boolean) => send({ cmd: "restore_container_tabs", container: props.offer.container, restore });
+  return (
+    <section class="sheet prompt" role="alertdialog" aria-label={`Tabs of ${props.offer.name}`}>
+      <span class="grabber" aria-hidden="true" />
+      <div class="prompt-site">{props.offer.name}</div>
+      <p class="prompt-message">
+        {props.offer.tabs === 1 ? "had 1 tab open when it was locked." : `had ${props.offer.tabs} tabs open when it was locked.`}
+      </p>
+      <div class="prompt-actions">
+        <button class="button" onClick={() => answer(false)}>
+          Not now
+        </button>
+        <button class="button primary" onClick={() => answer(true)}>
+          Open them again
         </button>
       </div>
     </section>

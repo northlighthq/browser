@@ -2,6 +2,7 @@
 
 import { createSignal, For, Show } from "solid-js";
 import type { Container } from "../bindings/Container";
+import type { Protection } from "../bindings/Protection";
 import { send } from "../bridge";
 import { editInline } from "../editinline";
 import { BoxIcon, LockIcon, PlusIcon } from "../icons";
@@ -11,6 +12,71 @@ import { registerCategory, type SettingItem } from "./registry";
 
 /** The container whose delete waits for a second click. */
 const [deleting, setDeleting] = createSignal<number | null>(null);
+
+/** What each level of a protected container keeps encrypted, and what it loses. */
+const LEVELS: { value: Protection | "everything"; label: string; note: string }[] = [
+  {
+    value: "passwords",
+    label: "Passwords",
+    note: "Its saved passwords are encrypted. Its cookies and site data stay on disk unencrypted, like a plain container's.",
+  },
+  {
+    value: "cookies",
+    label: "Cookies",
+    note: "Its saved passwords, cookies and open tabs are encrypted. Other site data (local storage, caches) is lost when it locks or the browser closes.",
+  },
+  {
+    value: "everything",
+    label: "Everything",
+    note: "Not available yet: nothing of the container on disk unencrypted.",
+  },
+];
+
+const [level, setLevel] = createSignal<Protection>("cookies");
+
+/** The note a protected container shows for its level. */
+function levelNote(c: Container): string {
+  const note = LEVELS.find((l) => l.value === (c.protection ?? "cookies"))?.note ?? "";
+  return `Protected: its tabs open once it is unlocked. ${note}`;
+}
+
+/** Choosing a level, then creating a protected container with it. */
+function NewProtected() {
+  return (
+    <div class="setting column">
+      <div class="setting-row">
+        <span class="setting-text">
+          <span class="setting-label">New protected container</span>
+          <span class="setting-note">{LEVELS.find((l) => l.value === level())?.note}</span>
+        </span>
+      </div>
+      <div class="segmented" role="radiogroup" aria-label="What is encrypted">
+        <For each={LEVELS}>
+          {(l) => (
+            <button
+              class="segment"
+              classList={{ selected: level() === l.value }}
+              role="radio"
+              aria-checked={level() === l.value}
+              disabled={l.value === "everything"}
+              title={l.note}
+              onClick={() => l.value !== "everything" && setLevel(l.value)}
+            >
+              {l.label}
+            </button>
+          )}
+        </For>
+      </div>
+      <button
+        class="setting container-add"
+        onClick={() => send({ cmd: "passwords", action: { do: "new_protected_container", protection: level() } })}
+      >
+        <LockIcon />
+        <span class="setting-label">Choose how to unlock it…</span>
+      </button>
+    </div>
+  );
+}
 
 /** One container: name (double-click to rename), colour, and delete. */
 function ContainerSetting(props: { container: Container }) {
@@ -33,7 +99,7 @@ function ContainerSetting(props: { container: Container }) {
           </span>
           <span class="setting-note">
             {locked()
-              ? "Protected: its tabs open once its keyring is unlocked (Passwords & keys). Its cookies and site data are kept in memory only and are gone when the browser closes"
+              ? levelNote(c())
               : `Own cookies and site data${tabs() ? `, ${tabs()} open tab${tabs() === 1 ? "" : "s"}` : ""}`}
           </span>
         </span>
@@ -99,6 +165,7 @@ registerCategory({
             </button>
           ),
         },
+        { kind: "custom", id: "new-protected-container", label: "New protected container", render: () => <NewProtected /> },
       ],
     },
   ],

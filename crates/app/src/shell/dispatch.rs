@@ -14,6 +14,7 @@ use navigation::*;
 use options::*;
 use shortcut::*;
 use space::*;
+pub(super) use tab::set_pinned;
 use tab::*;
 
 /// Posts `task` to run on the UI thread after `delay_ms`.
@@ -48,6 +49,9 @@ pub(super) fn run(command: Command) {
         Command::DeleteContainer { id } => delete_container(id),
         Command::SetWorkspaceContainer { id, container } => set_workspace_container(id, container),
         Command::DismissNotice => dismiss_notice(),
+        Command::RestoreContainerTabs { container, restore } => {
+            passwords::answer_offer(container, restore)
+        }
         Command::CloseTab { id } => {
             close_tab(id);
             Ok(())

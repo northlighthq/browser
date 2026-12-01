@@ -48,6 +48,7 @@ pub(super) fn delete_container(id: ContainerId) -> Result<(), String> {
     match removed {
         Ok((tabs, context)) => {
             drop(context);
+            passwords::forget_sealed(id);
             for tab in tabs {
                 close_tab(Some(tab));
             }

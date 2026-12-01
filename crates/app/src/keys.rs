@@ -34,9 +34,11 @@ use vault::{
     RecoveryCode, SlotId, Status, Tpm, UnlockMethod, UnlockedKeyring, Vault, Zeroizing,
 };
 
+use crate::container_state::{self, State};
 use crate::logins::origin::Origin;
 use crate::logins::record::{Login, LoginId, Logins, check_login};
 use crate::logins::store::{self, Scope, StoreError};
+use crate::session::ContainerId;
 use policy::{AllLabels, Labels};
 use throttle::Throttle;
 
@@ -129,12 +131,39 @@ pub enum Job {
     },
     /// Locks one keyring, or all of them.
     Lock { keyring: Option<KeyringId> },
+    /// Seals the state of a protected container (`container_state`), already encoded,
+    /// under its keyring and writes it.
+    SealContainer {
+        op: u32,
+        keyring: KeyringId,
+        container: ContainerId,
+        plain: Plain,
+    },
+    /// Opens the sealed state of a protected container: answered with
+    /// [`Event::ContainerState`].
+    OpenContainer {
+        op: u32,
+        keyring: KeyringId,
+        container: ContainerId,
+    },
+    /// Answers on `done` once every job sent before it has run (at exit, so the process
+    /// does not end in the middle of writing).
+    Flush { done: Sender<()> },
     /// Saved logins.
     Logins {
         op: u32,
         store: StoreRef,
         job: LoginJob,
     },
+}
+
+/// A plaintext to seal: zeroed when dropped, never printed.
+pub struct Plain(pub Zeroizing<Vec<u8>>);
+
+impl fmt::Debug for Plain {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Plain([redacted])")
+    }
 }
 
 /// Work on saved logins; the keyring must be unlocked.
@@ -295,6 +324,12 @@ pub enum Event {
         store: StoreRef,
         entries: Vec<Entry>,
     },
+    /// The sealed state of a protected container; `None` when it has none yet.
+    ContainerState {
+        op: u32,
+        container: ContainerId,
+        state: Option<State>,
+    },
     /// Something the user should know that is not an operation's result.
     Warning(String),
 }
@@ -316,6 +351,8 @@ static CANCELED: AtomicU32 = AtomicU32::new(0);
 /// Where the keyrings of a profile live.
 #[derive(Debug, Clone)]
 pub struct Paths {
+    /// The profile root; protected containers' states are in its `sealed` directory.
+    pub root: PathBuf,
     /// Keyring files and their labels.
     pub vault: PathBuf,
     /// Saved-logins files and the id of the Passwords keyring.
@@ -325,6 +362,7 @@ pub struct Paths {
 impl Paths {
     pub fn of_profile(root: &Path) -> Paths {
         Paths {
+            root: root.to_path_buf(),
             vault: root.join("vault"),
             logins: root.join("passwords"),
         }
@@ -382,6 +420,34 @@ pub fn submit(job: Job) -> Result<(), String> {
         .jobs
         .send(job)
         .map_err(|_| "the key vault has stopped".to_string())
+}
+
+/// Waits until every job sent so far has run, at most `timeout`; at exit, so that the
+/// process does not end while the vault's thread is writing. Returns at once when the
+/// vault's thread does not run.
+///
+/// # Errors
+/// The thread stopped, or did not finish in time.
+pub fn flush(timeout: Duration) -> Result<(), String> {
+    let (done, finished) = mpsc::channel();
+    {
+        let channels = CHANNELS
+            .lock()
+            .map_err(|_| "the vault's channels are poisoned".to_string())?;
+        let Some(channels) = channels.as_ref() else {
+            return Ok(());
+        };
+        channels
+            .jobs
+            .send(Job::Flush { done })
+            .map_err(|_| "the key vault stopped before its last writes".to_string())?;
+    }
+    finished.recv_timeout(timeout).map_err(|_| {
+        format!(
+            "the key vault did not finish writing within {} s; the last state of a protected container may be lost",
+            timeout.as_secs()
+        )
+    })
 }
 
 /// Answers the PIN request of operation `op`; `None` cancels it.
@@ -624,7 +690,14 @@ impl Keys {
         out: &dyn Fn(Event),
         answers: &Receiver<(u32, Option<Secret>)>,
     ) {
-        let changes_keyrings = !matches!(job, Job::Logins { .. } | Job::Verify { .. });
+        let changes_keyrings = !matches!(
+            job,
+            Job::Logins { .. }
+                | Job::Verify { .. }
+                | Job::SealContainer { .. }
+                | Job::OpenContainer { .. }
+                | Job::Flush { .. }
+        );
         let op = match &job {
             Job::Unlock { op, .. }
             | Job::Verify { op, .. }
@@ -633,8 +706,10 @@ impl Keys {
             | Job::RemoveMethod { op, .. }
             | Job::ChangePassword { op, .. }
             | Job::Rotate { op, .. }
-            | Job::Logins { op, .. } => Some(*op),
-            Job::Lock { .. } => None,
+            | Job::Logins { op, .. }
+            | Job::SealContainer { op, .. }
+            | Job::OpenContainer { op, .. } => Some(*op),
+            Job::Lock { .. } | Job::Flush { .. } => None,
         };
         let result = match job {
             Job::Unlock {
@@ -694,6 +769,27 @@ impl Keys {
                 Ok(())
             }
             Job::Logins { op, store, job } => self.logins(op, store, job, out),
+            Job::SealContainer {
+                keyring,
+                container,
+                plain,
+                ..
+            } => self.seal_container(keyring, container, &plain),
+            Job::OpenContainer {
+                op,
+                keyring,
+                container,
+            } => self.open_container(keyring, container).map(|state| {
+                out(Event::ContainerState {
+                    op,
+                    container,
+                    state,
+                })
+            }),
+            Job::Flush { done } => {
+                let _ = done.send(());
+                Ok(())
+            }
         };
         // The keyrings first: what happens when the operation is done may depend on them
         // (saving into a keyring that was just created or unlocked).
@@ -954,12 +1050,23 @@ impl Keys {
                 "rotating the keys needs a password, a security key or the TPM to enroll again",
             ));
         }
-        let stores = store::sealed_stores(&self.paths.logins, id).map_err(other)?;
-        let sealed: Vec<(Vec<u8>, &[u8])> = stores
-            .iter()
-            .map(|(scope, _, bytes)| (scope.context(), bytes.as_slice()))
+        // Saved logins and protected containers' states: re-sealed together, and every
+        // file is staged, committed and finished the same way (`.next` beside it).
+        let logins = store::sealed_stores(&self.paths.logins, id).map_err(other)?;
+        let states = container_state::sealed_states(&self.paths.root, id).map_err(other)?;
+        let stores: Vec<(Vec<u8>, PathBuf, Vec<u8>)> = logins
+            .into_iter()
+            .map(|(scope, file, bytes)| (scope.context(), file, bytes))
+            .chain(
+                states
+                    .into_iter()
+                    .map(|(c, file, bytes)| (container_state::context(c), file, bytes)),
+            )
             .collect();
-        let pairs: Vec<(&[u8], &[u8])> = sealed.iter().map(|(c, b)| (c.as_slice(), *b)).collect();
+        let pairs: Vec<(&[u8], &[u8])> = stores
+            .iter()
+            .map(|(c, _, b)| (c.as_slice(), b.as_slice()))
+            .collect();
         let mut refs: Vec<&mut dyn UnlockMethod> = enrolled
             .iter_mut()
             .map(|m| m.as_mut() as &mut dyn UnlockMethod)
@@ -1025,6 +1132,27 @@ impl Keys {
                 self.indexes.clear();
             }
         }
+    }
+
+    fn seal_container(
+        &mut self,
+        keyring: KeyringId,
+        container: ContainerId,
+        plain: &Plain,
+    ) -> Result<(), Failure> {
+        let unlocked = self.unlocked.get(&keyring).ok_or(Failure::Locked)?;
+        let file = container_state::path(&self.paths.root, keyring, container);
+        container_state::save(&file, &mut self.vault, unlocked, container, &plain.0).map_err(other)
+    }
+
+    fn open_container(
+        &mut self,
+        keyring: KeyringId,
+        container: ContainerId,
+    ) -> Result<Option<State>, Failure> {
+        let unlocked = self.unlocked.get(&keyring).ok_or(Failure::Locked)?;
+        let file = container_state::path(&self.paths.root, keyring, container);
+        container_state::load(&file, unlocked, container).map_err(other)
     }
 
     /// Opens a whole store, passwords included.

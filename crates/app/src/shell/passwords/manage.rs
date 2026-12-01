@@ -121,7 +121,10 @@ pub(super) fn refresh_list() {
 
 /// Adds a container protected by `keyring`, which was just created for it.
 pub(super) fn add_protected_container(keyring: KeyringId) {
-    let added = with_shell(|s| s.containers.add_protected(&keyring.to_string()));
+    let added = with_shell(|s| {
+        let protection = s.passwords.new_protection;
+        s.containers.add_protected(&keyring.to_string(), protection)
+    });
     match added {
         Ok(_) => {
             save_settings();
@@ -303,9 +306,12 @@ pub(in crate::shell) fn run_settings(action: PasswordsAction) -> Result<(), Stri
             });
             Ok(())
         }
-        PasswordsAction::NewProtectedContainer => open_vault(Goal::Create {
-            purpose: Purpose::Container,
-            then: Then::Nothing,
-        }),
+        PasswordsAction::NewProtectedContainer { protection } => {
+            with_shell(|s| s.passwords.new_protection = protection.unwrap_or_default());
+            open_vault(Goal::Create {
+                purpose: Purpose::Container,
+                then: Then::Nothing,
+            })
+        }
     }
 }

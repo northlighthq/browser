@@ -184,4 +184,9 @@ await runSuite([
   shutdown.noPlainPasswords,
   shutdown.restart,
   sessions.containerCookiesAfterRestart,
+  passwords.sealedContainerCookies,
+  shutdown.windowCloseExits,
+  shutdown.noSealedTraces,
+  shutdown.restart,
+  passwords.sealedContainerAfterRestart,
 ]);

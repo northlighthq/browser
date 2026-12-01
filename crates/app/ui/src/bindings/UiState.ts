@@ -9,6 +9,7 @@ import type { UiGesture } from "./UiGesture";
 import type { UiMenu } from "./UiMenu";
 import type { UiPasswords } from "./UiPasswords";
 import type { UiPrompt } from "./UiPrompt";
+import type { UiRestoreOffer } from "./UiRestoreOffer";
 import type { UiSettings } from "./UiSettings";
 import type { UiShield } from "./UiShield";
 import type { UiShortcut } from "./UiShortcut";
@@ -62,6 +63,10 @@ card: UiCardRef | null,
  * The "Passwords & keys" settings.
  */
 passwords: UiPasswords, 
+/**
+ * Tabs of a protected container the user may bring back, once it was unlocked.
+ */
+restoreOffer: UiRestoreOffer | null, 
 /**
  * The window has no frame of its own: the top bar draws minimize, maximize and
  * close (see `FRAMELESS`).

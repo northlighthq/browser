@@ -251,16 +251,17 @@ pub(super) enum SessionContext {
 /// How long a session's context may take to be ready before the user is told, in ms.
 const CONTEXT_DEADLINE_MS: i64 = 10_000;
 
-/// Where the context of `session` keeps its data: a plain container's directory, or
-/// `None` (memory only) for private sessions and protected containers. A protected
-/// container's cookies and storage must not reach the disk unencrypted, so its context
-/// is deliberately kept in memory.
+/// Where the context of `session` keeps its data: the directory of a plain container or
+/// of a protected one at level `Passwords` (which keeps only its logins sealed), or
+/// `None` (memory only) for private sessions and protected containers at level
+/// `Cookies`, whose cookies and storage must not reach the disk unencrypted (their
+/// cookies are sealed apart, see `passwords::sealed`).
 fn cache_path_of(s: &Shell, session: Session) -> Option<std::path::PathBuf> {
     match session {
         Session::Container { id } => s
             .containers
             .get(id)
-            .filter(|c| c.keyring.is_none())
+            .filter(|c| c.protection() != Some(session::Protection::Cookies))
             .map(|_| session::container_dir(&s.data_dir, id)),
         Session::Default | Session::Private { .. } => None,
     }
@@ -312,6 +313,15 @@ pub(super) fn session_context(session: Session) -> Result<SessionContext, String
         return Ok(SessionContext::Preparing);
     }
     with_shell(|s| s.preparing.insert(session));
+    // A sealed container's cookies are read from its sealed state while CEF prepares
+    // the context; its tabs wait for both (see `passwords::sealed`).
+    if let Session::Container { id } = session
+        && with_shell(|s| passwords::is_sealed(s, id))
+        && let Err(e) = passwords::begin_restore(id)
+    {
+        context_failed(session, &format!("its saved state cannot be read: {e}"));
+        return Err(format!("cannot open the container: {e}"));
+    }
     match cache_path {
         // A new profile directory starts with the privacy preferences: some services
         // read theirs once, when the profile is created, before `set_preference` can
@@ -395,6 +405,18 @@ fn context_ready(session: Session) {
     }
     // GPC, cookies and the rest apply from the first request.
     apply_privacy(&context, session, &choices);
+    // A sealed container's tabs wait until its cookies are set again.
+    if let Session::Container { id } = session
+        && with_shell(|s| passwords::is_sealed(s, id))
+    {
+        passwords::restore_context_ready(id);
+        return;
+    }
+    open_waiting(session);
+}
+
+/// The context of `session` can take browsers: the tabs that waited for it get theirs.
+pub(super) fn open_waiting(session: Session) {
     let (waiting, shown) = with_shell(|s| {
         s.preparing.remove(&session);
         s.ready.insert(session);
@@ -424,8 +446,11 @@ fn context_ready(session: Session) {
 
 /// The context of `session` cannot be used: its waiting tabs close and the user is told
 /// why. A tab of another session never falls back to the default context.
-fn context_failed(session: Session, why: &str) {
+pub(super) fn context_failed(session: Session, why: &str) {
     eprintln!("error: cannot open the storage of {session:?}: {why}");
+    if let Session::Container { id } = session {
+        passwords::forget_sealed(id);
+    }
     let (context, waiting) = with_shell(|s| {
         s.preparing.remove(&session);
         s.ready.remove(&session);
