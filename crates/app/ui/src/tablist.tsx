@@ -674,8 +674,8 @@ export function NewTabRow() {
 /** The ribbon a bookmarked tab wears: hanging from the row's top edge, notched below. */
 function Ribbon() {
   return (
-    <svg viewBox="0 0 18 26" width="18" height="26" aria-hidden="true">
-      <path d="M2 0 V24 L9 18.5 L16 24 V0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+    <svg viewBox="0 0 12 16" width="12" height="16" aria-hidden="true">
+      <path d="M0 0 H12 V16 L6 11.5 L0 16 Z" fill="currentColor" />
     </svg>
   );
 }

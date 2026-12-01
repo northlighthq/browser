@@ -4428,21 +4428,23 @@ body.dock-splitter-doc.dragging .dock-grip {
   animation: tab-in 180ms var(--spring);
 }
 
-/* A tab's bookmark: a ribbon hanging from the top edge of the row, before the close
-   button. Bookmarked, it stays in the warm accent; otherwise a faint one shows on hover
-   or on the active tab, as the way to bookmark the page. */
+/* A tab's bookmark: a small solid ribbon hanging from the top edge of the row, before
+   the close button. Bookmarked, it is the warm accent; otherwise a faint one shows on
+   hover or on the active tab, as the way to bookmark the page. */
 .tab .ribbon {
   display: none;
   flex: none;
   align-self: flex-start;
-  height: 26px;
-  margin: -1px 2px 0 0;
+  height: 16px;
+  margin: 0 4px 0 0;
   padding: 0;
   border: 0;
   background: none;
   color: var(--text-4);
+  opacity: 0.6;
   transition:
     color var(--fast) ease,
+    opacity var(--fast) ease,
     transform 180ms var(--spring);
 }
 
@@ -4454,15 +4456,13 @@ body.dock-splitter-doc.dragging .dock-grip {
 
 .tab .ribbon:hover {
   color: #e8913a;
+  opacity: 1;
   transform: translateY(1px);
 }
 
 .tab .ribbon.on {
   color: #e8913a;
-}
-
-.tab .ribbon.on path {
-  fill: rgba(232, 145, 58, 0.14);
+  opacity: 1;
 }
 
 body.compact .tab .ribbon {
