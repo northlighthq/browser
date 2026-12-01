@@ -134,9 +134,10 @@ Every result gets one of three outcomes, recorded here with file, function and r
 - **Won't fix**: the finding is accurate but the risk does not apply (test fixtures,
   local developer tools); the reason is stated.
 
-Results are never silenced without a written reason: no `query-filters` in the CodeQL
-configuration and no `#[allow]` or `// codeql` suppression without a reason next to it
-and an entry here. Line numbers move; each entry also names the function or component,
+Results are never silenced without a written reason: a `query-filters` exclusion in the
+CodeQL configuration, an `#[allow]` or a `// codeql` suppression carries its reason next
+to it and has an entry here. The configuration excludes two queries, for the SolidJS refs
+(see below). Line numbers move; each entry also names the function or component,
 which is how to find it again.
 
 ## Baseline: 2026-12-01
@@ -164,7 +165,13 @@ error or warning.
 By area: UI page 51, `app` Rust 2, `vault` 1, `tools/bench` 5, `tools/e2e` 16. One is a
 true positive (a dead assignment in the UI); none is a vulnerability.
 
-### UI page (`crates/app/ui`), recorded for later
+A local rerun of the JavaScript analysis on 2026-12-01, with the same CLI, packs and the
+`query-filters` exclusion, gave 13 results: the SolidJS refs are no longer reported, and
+the true positive and the nine `js/bad-code-sanitization` results in `tools/e2e` are
+fixed. What remains is listed below as false positive or won't fix. Rust and the
+workflows were not rerun.
+
+### UI page (`crates/app/ui`)
 
 **True positive, fixed.** `js/useless-assignment-to-local`, `ui/src/menu.tsx:156` (now
 `ui/src/menu/state.ts`), function `targetOf`: the `.downloads` branch assigned `found` and
@@ -172,14 +179,15 @@ returned `null` instead of it, so the assignment was dead. `.downloads` is the d
 sheet, a container like `.settings`, which is not outlined as the menu's target either,
 so the branch keeps returning `null` and no longer assigns.
 
-**False positive: SolidJS refs (49 results).** `js/property-access-on-non-object` (37)
+**False positive, excluded: SolidJS refs (49 results).** `js/property-access-on-non-object` (37)
 and `js/trivial-conditional` (12). CodeQL does not model Solid's `ref={x}` attribute,
 which the Solid compiler turns into an assignment to `x` when the element is created. It
 sees `let x!: HTMLElement;` (or `let x: HTMLElement | undefined;`) with no assignment
 and concludes that `x` is always undefined. Every result reads a ref after the element
 exists (in an event handler, `onMount` or an effect). TypeScript checks these files in
 `strict` mode, so a ref that could really be undefined is a type error unless declared
-with `!`. Results, by component and ref:
+with `!`. Results at `efdc2da`, before the UI page was split into modules, by component
+and ref:
 
 | File | Component or function | Refs |
 | --- | --- | --- |
@@ -196,11 +204,13 @@ with `!`. Results, by component and ref:
 | `ui/src/sitecard.tsx:700-761` | `CardLayer` (`layout`, `Card`) | `el` |
 | `ui/src/surface.tsx:85, 185` | `paint`, `endSurface` | `canvas` (module-level) |
 
-These two rules run on every new ref and `js/property-access-on-non-object` has error
-severity, so they will add alerts to UI pull requests. Excluding them in
-`.github/codeql/codeql-config.yml` would also hide them in `tools/` and `sdk/`, which have
-no type checking, so that is left to the maintainers (see below); until then, dismiss
-them as false positives with a link here.
+These two queries would flag every new ref, and `js/property-access-on-non-object` has
+error severity, so each UI pull request would bring new alerts to dismiss.
+`.github/codeql/codeql-config.yml` therefore excludes both with `query-filters`, by query
+id, with the reason as a comment. Query filters cannot be limited to a path, so the two
+queries are also off for `tools/` and `sdk/`, which have no type checking; at the
+baseline neither query had a result there. If CodeQL learns Solid's refs, or the UI page
+stops using them, remove the exclusion.
 
 **False positive.** `js/bad-tag-filter`, `ui/vite.config.ts:89`, plugin `singleFile`
 (the `divider.html` step): the regular expressions find the one `<script>` and `<style>`
@@ -280,10 +290,6 @@ it is written in the same test.
   build, clippy and tests`, and the three `Analyze` jobs are candidates. Code scanning
   alerts fail a pull request's check according to the repository's alert severity
   threshold.
-- **SolidJS ref false positives.** Dismiss them one by one, or exclude
-  `js/property-access-on-non-object` and `js/trivial-conditional` with `query-filters`
-  in `.github/codeql/codeql-config.yml` (with the reason above as a comment), accepting
-  that they are then off for `tools/` and `sdk/` too.
 - **Cache budget.** The CEF cache holds 1.6 GB per CEF version before compression (its
   compressed size is not measured), plus
   the crate and npm caches; GitHub evicts beyond 10 GB per repository. Caching `target/`
