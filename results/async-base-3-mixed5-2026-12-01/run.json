@@ -1,0 +1,948 @@
+{
+  "label": "async-base-3-mixed5",
+  "date": "2026-12-01T00:57:50.648Z",
+  "tabset": "tools/bench/tabsets/mixed-5.txt",
+  "tabs": 5,
+  "extraSwitches": [
+    "--ozone-platform=x11",
+    "--memory-budget-mb=100000"
+  ],
+  "settleSec": 45,
+  "idleSec": 30,
+  "activeTab": "first",
+  "binary": "target/debug/browser-7da00d3",
+  "loadSeconds": 6.917,
+  "cgroups": [
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1697821.scope/browser",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1697821.scope/renderers/1697937",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1697821.scope/renderers/1698033",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1697821.scope/renderers/1698054",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1697821.scope/renderers/1698066",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1697821.scope/renderers/1698139",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1697821.scope/renderers/1698291",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1697821.scope/renderers/1698310",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1697821.scope/renderers/1698345",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1697821.scope/renderers/1698386"
+  ],
+  "cgroup": {
+    "memoryCurrent": 1152950272,
+    "anon": 789159936,
+    "file": 324349952,
+    "kernel": 37949440,
+    "swapCurrent": 0,
+    "zswap": 0,
+    "refaultAnon": 0,
+    "pswpin": 0
+  },
+  "systemDelta": 1168052224,
+  "processCount": 17,
+  "pssTotal": 1152943104,
+  "governedTotal": 859036672,
+  "swapPssTotal": 0,
+  "zramRatio": 2.9459488154342397,
+  "byKind": {
+    "browser": {
+      "count": 1,
+      "pss": 239562752,
+      "pssAnon": 151011328
+    },
+    "zygote(unsandboxed)": {
+      "count": 1,
+      "pss": 17659904,
+      "pssAnon": 8597504
+    },
+    "zygote": {
+      "count": 1,
+      "pss": 10646528,
+      "pssAnon": 1690624
+    },
+    "renderer": {
+      "count": 10,
+      "pss": 721651712,
+      "pssAnon": 558907392
+    },
+    "gpu-process": {
+      "count": 1,
+      "pss": 78786560,
+      "pssAnon": 32043008
+    },
+    "utility:network.mojom.NetworkService": {
+      "count": 1,
+      "pss": 47285248,
+      "pssAnon": 29265920
+    },
+    "utility:storage.mojom.StorageService": {
+      "count": 1,
+      "pss": 8925184,
+      "pssAnon": 5422080
+    },
+    "utility:audio.mojom.AudioService": {
+      "count": 1,
+      "pss": 28425216,
+      "pssAnon": 17346560
+    }
+  },
+  "processes": [
+    {
+      "pid": 1697821,
+      "kind": "browser",
+      "threads": [
+        "browser-7da00d3",
+        "sandbox_ipc_thr",
+        "HangWatcher",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio"
+      ],
+      "pss": 239562752,
+      "pssAnon": 151011328,
+      "pssFile": 82374656,
+      "pssShmem": 6176768,
+      "rss": 368611328,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1697826,
+      "kind": "zygote(unsandboxed)",
+      "threads": [
+        "browser-7da00d3"
+      ],
+      "pss": 17659904,
+      "pssAnon": 8597504,
+      "pssFile": 9062400,
+      "pssShmem": 0,
+      "rss": 82739200,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1697827,
+      "kind": "zygote",
+      "threads": [
+        "browser-7da00d3"
+      ],
+      "pss": 10646528,
+      "pssAnon": 1690624,
+      "pssFile": 8954880,
+      "pssShmem": 0,
+      "rss": 82845696,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1697829,
+      "kind": "renderer",
+      "threads": [
+        "browser-7da00d3"
+      ],
+      "pss": 2087936,
+      "pssAnon": 1789952,
+      "pssFile": 297984,
+      "pssShmem": 0,
+      "rss": 21786624,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1697855,
+      "kind": "gpu-process",
+      "threads": [
+        "browser-7da00d3",
+        "llvmpipe-0",
+        "llvmpipe-1",
+        "llvmpipe-2",
+        "llvmpipe-3",
+        "llvmpipe-4",
+        "llvmpipe-5",
+        "llvmpipe-6"
+      ],
+      "pss": 78786560,
+      "pssAnon": 32043008,
+      "pssFile": 28938240,
+      "pssShmem": 17805312,
+      "rss": 167899136,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1697857,
+      "kind": "utility:network.mojom.NetworkService",
+      "threads": [
+        "browser-7da00d3",
+        "HangWatcher",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT"
+      ],
+      "pss": 47285248,
+      "pssAnon": 29265920,
+      "pssFile": 17352704,
+      "pssShmem": 665600,
+      "rss": 132587520,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1697871,
+      "kind": "utility:storage.mojom.StorageService",
+      "threads": [
+        "browser-7da00d3",
+        "PerfettoTrace",
+        "HangWatcher",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT"
+      ],
+      "pss": 8925184,
+      "pssAnon": 5422080,
+      "pssFile": 2945024,
+      "pssShmem": 557056,
+      "rss": 53841920,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1697937,
+      "kind": "renderer",
+      "threads": [
+        "browser-7da00d3",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 40400896,
+      "pssAnon": 26741760,
+      "pssFile": 12523520,
+      "pssShmem": 1134592,
+      "rss": 164098048,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1698033,
+      "kind": "renderer",
+      "threads": [
+        "browser-7da00d3",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 134709248,
+      "pssAnon": 112313344,
+      "pssFile": 18083840,
+      "pssShmem": 4311040,
+      "rss": 278745088,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1698054,
+      "kind": "renderer",
+      "threads": [
+        "browser-7da00d3",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 81484800,
+      "pssAnon": 57037824,
+      "pssFile": 17052672,
+      "pssShmem": 7393280,
+      "rss": 222556160,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1698066,
+      "kind": "renderer",
+      "threads": [
+        "browser-7da00d3",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 17129472,
+      "pssAnon": 8055808,
+      "pssFile": 8665088,
+      "pssShmem": 407552,
+      "rss": 120479744,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1698093,
+      "kind": "utility:audio.mojom.AudioService",
+      "threads": [
+        "browser-7da00d3",
+        "HangWatcher",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT"
+      ],
+      "pss": 28425216,
+      "pssAnon": 17346560,
+      "pssFile": 11040768,
+      "pssShmem": 36864,
+      "rss": 94343168,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1698139,
+      "kind": "renderer",
+      "threads": [
+        "browser-7da00d3",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 117252096,
+      "pssAnon": 99185664,
+      "pssFile": 14936064,
+      "pssShmem": 3129344,
+      "rss": 253026304,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1698291,
+      "kind": "renderer",
+      "threads": [
+        "browser-7da00d3",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 162073600,
+      "pssAnon": 137847808,
+      "pssFile": 21734400,
+      "pssShmem": 2490368,
+      "rss": 309501952,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1698310,
+      "kind": "renderer",
+      "threads": [
+        "browser-7da00d3",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 18525184,
+      "pssAnon": 8775680,
+      "pssFile": 9271296,
+      "pssShmem": 477184,
+      "rss": 125054976,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1698345,
+      "kind": "renderer",
+      "threads": [
+        "browser-7da00d3",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 107473920,
+      "pssAnon": 80000000,
+      "pssFile": 18109440,
+      "pssShmem": 9363456,
+      "rss": 254132224,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1698386,
+      "kind": "renderer",
+      "threads": [
+        "browser-7da00d3",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 40514560,
+      "pssAnon": 27159552,
+      "pssFile": 12549120,
+      "pssShmem": 803840,
+      "rss": 164597760,
+      "swap": 0,
+      "swapPss": 0
+    }
+  ],
+  "idleCpuPercent": 4.7,
+  "finalState": {
+    "type": "state",
+    "tabs": [
+      {
+        "id": 1,
+        "title": "YouTube",
+        "url": "https://www.youtube.com/",
+        "loading": false,
+        "sleeping": false,
+        "pinned": false,
+        "favicon": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAH2klEQVR4nOxab4hVRRQ/c+9z3U3dp4n/+keWFRn+WYQ+lB+WMiGkTwl9iFCiwKJPBX0pjLRIsE8pJUSWBlFgVlRCFKRmEYT5bykyMysz1LJd/627++6dfmfmzH3zdt++5+K979l7e2De3Jl738w5Z845c86ZCajJIaAmh1EGUJPDKAOoyaHpGZCjFEETqTLdii4NdJkBNaUEVZHTVkpUaVfJADHVEfRQKS7BtRp+qtKgF0scvh9DNLcFT1IIJYB05UKMgnqAnzFmhHaIOh5G9QLMF6GEEWqUHIou4HtXBjBevy37+4HfwEXiNyw9qszHyomYprnjgMwsPF2D5gyUqzHWFNSTUfL4tB31FXg/FjWKEuKZIaxeOmdrBcIprDBtcfakVkw8CoFwVbA1E6xBPHHpQz8KnUffaTx3oz6FcgLlGPr/Qt9RMPKQov3nBtM2BJNSwjsWgdCH8bgQrWl4brFM1FUQH66d9OsqHwg+SlV8PWzb7+fFjllajuNhF543KtrzhUye0Kr8Dk2zxxO1rUdzWXEQAxENRXrQ7DoLA5gMXmboalznuUXq3OLpzURnn1D00xlHc8IAoqvaiKZ9CunthLQVqPhPb1XcCqq0CEsZfPxKpE1WMgd1jLZDO5YQHevljwI2EFYcpq+F+naCeNYrMV6DRZLry5V4Bh+/BE8ltISWtrAT5myNcCgQCeiYhxe7bR9b6CCwz5czsSMBR0sc252GJSLugE34QbYjtRwvwuKHjUQ8g08T1yGMunqQ3+S03a7uAEd0qdg0GhjazP4q9mGhIVjTPOztYReeJ+IFREM1eHxgaGQmnIRNmANi1fXonShc8a1nA0JCI0sDHLrctbzas+yemtUW54b1nusGiRrEFiF9E1v8mXa7Z+uY9uoLw0lc+jDn9dcLxNk1eKkbWQWmkbAj/dXn4UB4HmHDZIQP0b+2Kwh9ZGoMxldwtM7g/X6qe5M6A8xw8D1uvo7oO3ihDz1gY5n4rHU1VKX4IisooXEqM+DKYlyQsgoYdx1T9COIm4nNZvNqoi/fxAZ0O5hw2jKj5mqRGEJuTOZlyBcnT1kCtGgWrzY7YQXYgs4FRNs3Er32AsKP6VYt2CbVTC0cjWaePMtgO2UFSn60MIE9b46zeNYVS4n2vkv01Aqi1tBKhFHPJHKjGkA7z9YqE2bn/fmCFfJKKysNUyYRvfwkonXYh3sXAwXkLXSv/SbZsbIALSqg21gFWotLlTH4USpny4xaQCIW3Eq07RWiLeuIbrsFatFtt83s1ELJNsgM0G0ySW2skItYnVqYEF1SgfffTfTN20Srn4ZvOgEM6rb/MYxIE72E1lZRAYdZDcExwQRnSuwD1KIdKcZnHyHaDfuwDNsmpwHZPiSQBiMSWtuCYvBTh/A3kQZp5yQiZ7W4AdvmW9g2P3+daPFdYJIzjGmgmSRNgnp4IkMh2ZkElUB8B4ZF8BmW3oNkVZiFleK0teNqnZIgg9N4bAtYElrAhJ3fEz0Dw7jrW3zApsqt1yUfNiWJ4Zx1x9TYujDAT9Kw/vPZCRP/G1L6L0L03/gA+n8BdI+3+ZrUVCCZuJ8PLTCDOdSgmoG/6rwVcpMJ78NarIPxWwNP8R8+28BOEEyw36RGvJnY1b3MAHgeOk+14ICv47EYuzESC3y0g+j5V4n27CFz2BROsqdjcSSopYqes7zMAH2haAMyZkKJuIf2+LDrF6LnQPjWz8jGDZKcigqUAeEOnLpfYAk4l6QDMgEZ1xAV2XmZ+L97iNZuIlr/Dk73OE/QLioRyf+yFkhz8nUWDIh77AmSS4ulaAj9NCOLfE7EfdPHRKs2EB3+GQ0YuCAvtiCm7Ak3NLrV7mGMery36SdEjKcnp+I7od8rIe47viJziJytnldAKoFuZsBJzw9I1w5oSYicgZY9/hLRhvfQhwxR0F4LPa+AlJKcIJ1gG3CCShQ1bRVAqHHwV5QfyVj3TLa1kSLlUtT6OMcCR4v5gLRzAs64sgpMsO2aGbmKOLlt8A+ORQ/JIWmQugr4ENVz1UtAdI6ZEB3kezvYiJO7Nir9vIAa5rkeoMWfNtYZDmB8hMOuP9H5uzAmplrHAzWF5EyAy2FsAscCvi6CNwegAXJk5LIUjQYJXXIsFu9TdLTXnQS/T8YGaC870UhM0N4up8UGRFu5Rxhwags40mWdcyX+qqLGYILb9gxNkaUx2gf/+xN+K3eEjiAg0o9aL4Xv0+gBsdjq/6sSWvuJD0uTGmPzH/oxRYf6dPGOkHmAtz73PsSnm9CcZG/GKXdbzOWsVGn7sgOXaNClbc58cbzDcU+0XNHeDx3NyvunMKFjNj5eha4l9sxg8Pi+jVDx8EhkBmWYrwMv0Vnmk5hvvm3Dbr9S0f4uR+uQwfwXmhbMQXUnnuaTuUTBNyr4JgmnaWgcmWux1W7TpCkolfhqnCxO7eHYWfOuhpXmKzAKTp7ai/bXinYfkFESGstiqCXzqMrMqGk+GFAAA8aCAQPs2HOmMm+TduzoK27jXcyS02Jzjf7dYbYvsdTlbnaa46CCrc3dYLkYzTVfew3YeTlvs1h8R5jP2Q2xeM6hrw9RV+4MRLy7DF3OEsaDJi0PunhLVMuHdb0WP1LQRfF0zn9Z/Ecko9rLJl7KOCmCLtdWI7BDDez2Xhw0+J3A6jDKAGpyGGUANTk0PQP+AwAA//8WXsvmAAAABklEQVQDAAAc65t5CVGRAAAAAElFTkSuQmCC",
+        "audible": false,
+        "muted": false,
+        "waiting": false,
+        "devtools": false,
+        "workspace": 1,
+        "group": null,
+        "session": {
+          "kind": "default"
+        }
+      },
+      {
+        "id": 2,
+        "title": "GitHub - torvalds/linux: Linux kernel source tree · GitHub",
+        "url": "https://github.com/torvalds/linux",
+        "loading": false,
+        "sleeping": true,
+        "pinned": false,
+        "favicon": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAEyklEQVR4nLRXe2hbVRj/zrk36cOua03TCuvapMm2JDTZRHxMGD4qin/MoogiCvqX/ykqqKzIxAcWVASngoggbOg/MhHEN9jpP1qGjyU1TezNY2191NUtrUkfyb338zt3zbhLTpt0jT+4Oed83/ke55zvfOeLCnXC4/E0q03bDiJjdzEGAUDsQoAuwWMA88DYPCJMEu24ubL4aTabXalHL6s1wesd7OFO/iLNvJ8Mt0AdICeWqDnKSkuHNU07A5fkQCjk9BnKMzTjScZYM1wCzjuCo6nJ2CgNjbod2BEIuJrB8TkZvhoaADqaMSzm70yn0ws1HfDsDgcUhX1BjH5oIGg3pnBVvyWdjk+v64A4b6WJ/0jUHfA/QDhRKuC109Oxc2WaUu64Q6G2FoWPUTTvssmMmwjHKPi2Uf8K2AQQMUarew+BlUjeK2g0dnEHHNje1vpBLpfTBY2XBdpRpUhne+1KTMQj6UR0RJuMXokmDCGgZrOwSEai9J2kleVsqzxtoHlbKhGLaInYIWT4ql0nxdX1anP70xfG4scTCHhU5kjS0GmfbBjGvsxvv54qj61c0NoaLOaVrH0bBfx+f7vBm7yKuZqhq7dYpvftCg84VZaq2J88lJYHxBVVxVBhzuepcUIFFBW5fbyWXH4GCdaMnqrSwZmjejZrA7XlEHWe4L29vS0M8R6ZUtNUgrBFUJDtkdGRwUOWf862jtvpYJqqJgDOmSvKZ7BFrBTOfk15IFtJZ8A6B3aH9nPq3CGVRHg2m/0lB1vE7OzsMgXmiIzHFOUgp6gMSHj6IjfehwYhzfXjtAvLEtYgR9n9Rpg7E4/noVGIx4uMYabaDuvjZKy7isGwrqd0c2CyBe3kFA1YSaXs5YJGg+qHShLtiiJ24O8qBkBHX1+4ExoEcdXJ2s4qBtmmRIN/yoTUVnYzNAiOto4DoqmkU3X1O90CGJcJ0dY8Ag0CGXlKzsHv6Rbgd1IeYzf4AoNbdsIXCD9MuWZIyjTgBM+f5V/RHV2Q+8CPDATCh8H2bG8C6prs21Iu4j9G8d8xpVCYK7m6urvJ2n5Bpyf4LWrepUjcR55vp0R1U6e750FXl7tlm9uVWpif3zA/+P2R3s6e7kcvd/ccpa0fJnlp2WcCez2jJb9kZSFUccoqPq13nt0LOvxEYTNO4p6LPYdPtER02OpVGg+EP6SF3A01IIpVg+m+bDz+l/Xcalp0lqivWFzG2ul+fkzZuN1Ec9h6u20wwHwTJMYtcOMlqAP0+r4gjFsiZeJq4dyoqNnWnGhiDmUkk5yIkqlb6XtOfKYJjyn6yrfrai4W41ADFG8TGjdeu+CMnekNBvs5qD/Q2dP7gEWKh/vSiYmPYBPwByMlalSpcVGuMf268uqrHLAU+EMhUNUTxHGf95iKSwYnKWvMiDGdv6ieTFgHdO1MWeDRdZ8p6XDj9FQsbadLI9TnC/nBqXxDO1GVPqlAFRlNh3VAO1AdH4iJVSwOzSSTf1SyuExJKhXXSgXYS6t/hz55wElxleNiu2CQ+Bs5LF4jMy5Q888pJZMwefk4BeYDQqU2GWuFdf7nCX2+YCTPrLyPxwyTvZxJRpMb6a/pQBk+X6RbV+Gy08loZqN5/XsiXl40lzKZiTmoA/8BAAD//7QsHs4AAAAGSURBVAMA6MzgNELWasQAAAAASUVORK5CYII=",
+        "audible": false,
+        "muted": false,
+        "waiting": false,
+        "devtools": false,
+        "workspace": 1,
+        "group": null,
+        "session": {
+          "kind": "default"
+        }
+      },
+      {
+        "id": 3,
+        "title": "United States - Wikipedia",
+        "url": "https://en.wikipedia.org/wiki/United_States",
+        "loading": false,
+        "sleeping": true,
+        "pinned": false,
+        "favicon": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAC2ElEQVR4nOxXO2sqQRQ+mvyDkJAqpAsp0oSEdCljqWijWCmKrVoIWlj4wEehtqJoJVpqJdhYWYhiqegv8PEf9PLNZZbZ2VlNuNyYIh8ss7tn5pwz5/Ht7CVJ2O/3B/qPsFqtFvHZ8l2GzRyxnMO46ISVzgzLuXbPcfYI/DrAHHh7e6OLiwtUpXbh2ev1ahMfHx918tvbW6rVakxWLBbZsyjnMozyWlxct1aEu92Onp6e2Hg4HGiz2dD19bXO21AopCmeTqf0/PysyZbLJTP08PBA3W6XjSJgsN1uk8fjoUqlounWUoAX0WiUGQdGo5EcLcpkMmSx/OWuarWqky0WCzbmcjmDcY6bmxudcV0ExChst1t6fX2l8XhsUJJIJKhQKLD79XqtKcPu7+/vqd/vG9ZAL1IE52KxmE6mK0Io8/v97H4ymbBQyohEIprRcrnMRsxbrVaUzWZJBczDGp/PZ5AZiIh7C3x8fCh3JEfh/f2d1UOr1SIVoM9utxvSBhjaEJ663W52PxgMWHHJEKMQDofZ7pPJJKmA6CClqC8VlDwgKkulUqRyEqlCwXY6HQoEAqaFh7zbbDZTudIBTEb4uQGkRQaiwDvCDLPZjLUr2tcMpkyIRTAAJ3ixiUAUeBp6vZ7SSeT85eWFHA4HfdkBLMJiONFoNAwGkFv+DmOz2dTJ8a5er7P0HMPRb0E8HmcRUBmADMpRsJhTKpV0csxHhILB4DETp88DaCE4AGVoOQC7d7lcNJ/P2TNICMjn8xrRYB0qXyYeGSe/hul0mo1wgn8H+O5RrLhQ5QCPAk+PinhknIyASM8whrZyOp2M+3lr8YgAkA+HQ7q7u1MSz5cdAETmA5B3mfXwSUfLAagJ0cF/dkCkZwC5l5UjCogMusaMwlX41IkIBcjbCbtX7Qxty98fIx4Zl5+diLPA1dUVY0AzIAogpWPEI+Psx/LfP6Of8XMq4rt/z/8AAAD//+UZWtkAAAAGSURBVAMAlKh+h5FLU74AAAAASUVORK5CYII=",
+        "audible": false,
+        "muted": false,
+        "waiting": false,
+        "devtools": false,
+        "workspace": 1,
+        "group": null,
+        "session": {
+          "kind": "default"
+        }
+      },
+      {
+        "id": 4,
+        "title": "The New York Times - Breaking News, US News, World News and Videos",
+        "url": "https://www.nytimes.com/",
+        "loading": false,
+        "sleeping": true,
+        "pinned": false,
+        "favicon": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAD50lEQVR4nMSXW0hUQRjHx7Nb7q7pqj1oRZeHLk/doBRDIoMiM1LJLkgXiijxJSgoLHoyfKggQTKyB6UIiigIL9iFQkJITDEkCyQsLHuI1tUiFdbdfpN74Hh29pz1Ev3h45v9Zr75/vPNNzNnNfGf4RSzj7kpKSkZ6FxkcygUuuX3+29HGxxnN1tycnJOXFxcCc00ZADpRt4ODg6+Qv+08oVIPb67INHA+EJMgZgJpKamJuF4nwl2qPrpC6Je0/88EAg0Dg8Pt0uzaY5HqMLwz9M+n+9arAQ8OLegN4gYAaEfkGlBtyEfaOchJwz9rWQhOyYCpP2qpmlnxCwCAp8hsMxsVxYhwQ+I2cd7lVFJALZppE//+QV5iPixr8SeT9sjpghZTzETAJ+Q5Tg1kbYi2iNGH7ZoNfogmSpGpwv74M0cxTpVn6YyssqmsK4zBHd4vd49FGcD9iImvURVLx4fH99G+4oky5jfpsDfkTIWkSeiQJkBJi7jDC+hmYM8SExMXOV0OuWRXMuEJUx400C2F1sWK5RB3GRnI5lxB4NBF7bHwgaWFxEr3kqAZUg1Ek+gCoJfkH0EWo/tHM19SD/2pQZXSWQVBLqEDSyvYgJsYjXlsk3wLoJcZOJ87KeQHH0cfWK6iEqAvT6OKjeYGtkWeb+nG4PPFEoCBFrDqqr1o0h7nNVLMmNkoMBwRFXQ8K9EL0T2IqNTJkCAGtQcw+8OGVzYw03we4zfLX/I65x3Ipd3whfNIeIYJiUlrUBlmsz9IgYQ/KkePIwMh8PRhp4nYiVA0anO7C9hDX1PLrNd5kxVWvlHEGAFC802Jk1VBIsAdVLP+c9m/JAkQrsA23VhAdVN6FXYjGdcdeaCemNoaOgNSpIoNl9Ebrd7kbAjgGPEVw5ZWUNt6FlQZWDSPKy6D9VntFEf3vj4+KOWjn8NmjYgFKCYinWOim6zLaiwVbCQMVsCPC7dQo2zhixMRGWfkRomzrUixN1xmDGlSLctAfbwhXzFzHacF5OFZ2RoPj+/yVcOSSfdJ3m8eqLNK19QfGsZG2Jcq3leh4hEyOPxJKC3KEgsQOUw1xEC144CoYaTOZZQdMfwqUJknGaG10bMGWUC+VHaKyau02hoh0gnuovj9gTtly8nei16u/wcp52oD2ZrN5DdjlgJyKrdiZIfH7b/HewA0RtkrFTV54jmRLp6XS6XT1FgU0VP+LMuoOrUrDy5SKpQ+2X9iOlBbk2WmPxNOQkOYYORkZF3VP4dToCLn+vCBWUJCH+Ux46qP4+/5Ss6pf1NSEhI4zY7RFOmNNMQUB7brwTtpNjuUmwvhfrCmhmBf4E/AAAA///rNErFAAAABklEQVQDAJQCsPtJbkzfAAAAAElFTkSuQmCC",
+        "audible": false,
+        "muted": false,
+        "waiting": false,
+        "devtools": false,
+        "workspace": 1,
+        "group": null,
+        "session": {
+          "kind": "default"
+        }
+      },
+      {
+        "id": 5,
+        "title": "The Verge",
+        "url": "https://www.theverge.com/",
+        "loading": false,
+        "sleeping": true,
+        "pinned": false,
+        "favicon": "data:image/png;base64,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",
+        "audible": false,
+        "muted": false,
+        "waiting": false,
+        "devtools": false,
+        "workspace": 1,
+        "group": null,
+        "session": {
+          "kind": "default"
+        }
+      }
+    ],
+    "active": 1,
+    "url": "https://www.youtube.com/",
+    "loading": false,
+    "canGoBack": false,
+    "canGoForward": false,
+    "downloads": [],
+    "find": null,
+    "zoom": 100,
+    "status": "",
+    "compact": false,
+    "prompt": null,
+    "light": false,
+    "suggestions": [],
+    "workspaces": [
+      {
+        "id": 1,
+        "name": "Main",
+        "icon": "home",
+        "color": "blue",
+        "container": null
+      }
+    ],
+    "groups": [],
+    "settings": {
+      "search": "duck_duck_go",
+      "customEngines": [],
+      "remoteSuggestions": false,
+      "followSystem": false,
+      "adBlocking": true,
+      "filters": {
+        "lists": [
+          {
+            "list": "easy_list",
+            "name": "EasyList (ads)",
+            "enabled": true,
+            "updated": 1796086670,
+            "error": null
+          },
+          {
+            "list": "easy_privacy",
+            "name": "EasyPrivacy (trackers)",
+            "enabled": true,
+            "updated": 1796086670,
+            "error": null
+          },
+          {
+            "list": "ublock_filters",
+            "name": "uBlock filters",
+            "enabled": false,
+            "updated": null,
+            "error": null
+          },
+          {
+            "list": "easy_list_germany",
+            "name": "EasyList Germany",
+            "enabled": false,
+            "updated": null,
+            "error": null
+          },
+          {
+            "list": "liste_fr",
+            "name": "Liste FR",
+            "enabled": false,
+            "updated": null,
+            "error": null
+          },
+          {
+            "list": "easy_list_spanish",
+            "name": "EasyList Spanish",
+            "enabled": false,
+            "updated": null,
+            "error": null
+          },
+          {
+            "list": "easy_list_italian",
+            "name": "EasyList Italy",
+            "enabled": false,
+            "updated": null,
+            "error": null
+          },
+          {
+            "list": "easy_list_dutch",
+            "name": "EasyList Dutch",
+            "enabled": false,
+            "updated": null,
+            "error": null
+          }
+        ],
+        "updating": false,
+        "error": null
+      },
+      "downloadDir": "/home/redactado/Downloads",
+      "customDownloadDir": false,
+      "memoryBudgetMb": 100000,
+      "addressBar": "sidebar",
+      "sidebarSide": "left",
+      "dockSide": "right"
+    },
+    "settingsOpen": false,
+    "dockOpen": false,
+    "activeWorkspace": 1,
+    "split": null,
+    "containers": [],
+    "notice": null,
+    "shortcuts": [
+      {
+        "action": "new_tab",
+        "chords": [
+          "Ctrl+T"
+        ],
+        "customized": false
+      },
+      {
+        "action": "new_private_tab",
+        "chords": [
+          "Ctrl+Shift+N"
+        ],
+        "customized": false
+      },
+      {
+        "action": "close_tab",
+        "chords": [
+          "Ctrl+W"
+        ],
+        "customized": false
+      },
+      {
+        "action": "reopen_closed_tab",
+        "chords": [
+          "Ctrl+Shift+T"
+        ],
+        "customized": false
+      },
+      {
+        "action": "next_tab",
+        "chords": [
+          "Ctrl+Tab"
+        ],
+        "customized": false
+      },
+      {
+        "action": "previous_tab",
+        "chords": [
+          "Ctrl+Shift+Tab"
+        ],
+        "customized": false
+      },
+      {
+        "action": "back",
+        "chords": [
+          "Alt+Left"
+        ],
+        "customized": false
+      },
+      {
+        "action": "forward",
+        "chords": [
+          "Alt+Right"
+        ],
+        "customized": false
+      },
+      {
+        "action": "reload",
+        "chords": [
+          "Ctrl+R",
+          "F5"
+        ],
+        "customized": false
+      },
+      {
+        "action": "stop",
+        "chords": [],
+        "customized": false
+      },
+      {
+        "action": "home",
+        "chords": [],
+        "customized": false
+      },
+      {
+        "action": "focus_address_bar",
+        "chords": [
+          "Ctrl+L"
+        ],
+        "customized": false
+      },
+      {
+        "action": "focus_find",
+        "chords": [
+          "Ctrl+F"
+        ],
+        "customized": false
+      },
+      {
+        "action": "zoom_in",
+        "chords": [
+          "Ctrl+Plus",
+          "Ctrl+NumpadAdd",
+          "Ctrl+Shift+Plus"
+        ],
+        "customized": false
+      },
+      {
+        "action": "zoom_out",
+        "chords": [
+          "Ctrl+Minus",
+          "Ctrl+NumpadSubtract"
+        ],
+        "customized": false
+      },
+      {
+        "action": "zoom_reset",
+        "chords": [
+          "Ctrl+0",
+          "Ctrl+Numpad0"
+        ],
+        "customized": false
+      },
+      {
+        "action": "new_workspace",
+        "chords": [],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_1",
+        "chords": [
+          "Alt+1"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_2",
+        "chords": [
+          "Alt+2"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_3",
+        "chords": [
+          "Alt+3"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_4",
+        "chords": [
+          "Alt+4"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_5",
+        "chords": [
+          "Alt+5"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_6",
+        "chords": [
+          "Alt+6"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_7",
+        "chords": [
+          "Alt+7"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_8",
+        "chords": [
+          "Alt+8"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_9",
+        "chords": [
+          "Alt+9"
+        ],
+        "customized": false
+      },
+      {
+        "action": "close_split",
+        "chords": [],
+        "customized": false
+      },
+      {
+        "action": "toggle_compact",
+        "chords": [],
+        "customized": false
+      },
+      {
+        "action": "open_settings",
+        "chords": [],
+        "customized": false
+      },
+      {
+        "action": "toggle_dev_tools",
+        "chords": [
+          "F12",
+          "Ctrl+Shift+I"
+        ],
+        "customized": false
+      },
+      {
+        "action": "new_container_tab",
+        "chords": [
+          "Ctrl+Shift+E"
+        ],
+        "customized": false
+      }
+    ],
+    "gestures": [
+      {
+        "gesture": "sidebar_empty_middle_click",
+        "action": "open_tab_from_clipboard",
+        "customized": false
+      },
+      {
+        "gesture": "sidebar_empty_double_click",
+        "action": "new_tab",
+        "customized": false
+      }
+    ],
+    "recording": null,
+    "shortcutNotice": null,
+    "shield": {
+      "blocked": 1,
+      "applies": true,
+      "allowed": false
+    },
+    "menu": null,
+    "card": null,
+    "passwords": {
+      "available": true,
+      "created": false,
+      "keyrings": [],
+      "autoLockMinutes": 15,
+      "logins": null,
+      "message": null
+    },
+    "windowButtons": false
+  },
+  "honestTotal": 859036672,
+  "targets": [
+    {
+      "type": "page",
+      "url": "https://www.youtube.com/"
+    },
+    {
+      "type": "iframe",
+      "url": "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fs"
+    },
+    {
+      "type": "page",
+      "url": "https://www.theverge.com/"
+    },
+    {
+      "type": "iframe",
+      "url": "https://www.google.com/recaptcha/api2/anchor?ar=1&k=6LeCFmwfAAAAAA4qBtkgg3WVJWVYGkt05yKT6gi1&co=aHR0cHM6Ly93d3cudGhldmVy"
+    },
+    {
+      "type": "page",
+      "url": "https://www.nytimes.com/"
+    },
+    {
+      "type": "iframe",
+      "url": "https://static01.nyt.com/ads/tpc-check.html"
+    },
+    {
+      "type": "iframe",
+      "url": "https://pay.google.com/gp/p/ui/payframe?origin=https%3A%2F%2Fwww.nytimes.com&mid=&expids=106894903%2C106943270%2C1070124"
+    },
+    {
+      "type": "page",
+      "url": "https://en.wikipedia.org/wiki/United_States"
+    },
+    {
+      "type": "page",
+      "url": "https://github.com/torvalds/linux"
+    },
+    {
+      "type": "page",
+      "url": "about:blank"
+    },
+    {
+      "type": "page",
+      "url": "about:blank"
+    },
+    {
+      "type": "page",
+      "url": "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+CjxodG1sIGxhbmc9ImVuIj4KPGhlYWQ+PG1ldGEgaHR0cC1lcXVpdj0iQ29udGVu"
+    },
+    {
+      "type": "worker",
+      "url": ""
+    }
+  ],
+  "tabStates": {
+    "live": 7,
+    "discarded": -2,
+    "frozen": 6
+  },
+  "environment": {
+    "kernel": "7.1.9-arch1-2",
+    "memTotal": 32602783744,
+    "swapsBefore": [
+      "/dev/zram0                              partition\t15919100\t9856512\t\t100"
+    ],
+    "swaps": [
+      "/dev/zram0                              partition\t15919100\t9850464\t\t100"
+    ],
+    "zswapEnabled": "N",
+    "mglru": "0x0007",
+    "commit": "ffadd30",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M"
+  },
+  "stderrErrors": [
+    "warning: --allow-ptrace: other programs of this user can read the browser's memory, including unlocked keyrings; use it only for debugging",
+    "warning: the key vault runs although other programs can read the browser's memory: --allow-ptrace was given",
+    "[1697821:1697821:1201/015750.893605:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.systemd1.Manager.StartTransientUnit: object_path= /org/freedesktop/systemd1: org.freedesktop.systemd1.UnitExists: Unit app-org.chromium.Chromium-1697821.scope was already loaded or has a fragment file.",
+    "[1697937:9:1201/015750.895710:ERROR:gpu/ipc/client/command_buffer_proxy_impl.cc:277] ContextResult::kTransientFailure: Failed to send GpuControl.CreateCommandBuffer.",
+    "[1697949:9:1201/015750.896600:ERROR:gpu/ipc/client/command_buffer_proxy_impl.cc:277] ContextResult::kTransientFailure: Failed to send GpuControl.CreateCommandBuffer.",
+    "[1697855:1697855:1201/015751.938722:ERROR:gpu/command_buffer/service/context_group.cc:140] ContextResult::kFatalFailure: WebGL1 blocklisted"
+  ]
+}
