@@ -42,7 +42,17 @@ All notable changes to this project are documented in this file. The format is b
   "Passwords" encrypts only its saved passwords and keeps its cookies and site data on
   disk like a plain container; "Cookies" (also the level of protected containers made
   before) keeps its cookies and the tabs it had open encrypted under its keyring, and
-  other site data in memory only. "Everything" is shown but not available yet.
+  other site data in memory only.
+- Protected containers at level "Everything": besides its cookies and tabs, the local
+  storage, IndexedDB, Cache Storage and private files of the sites it used are saved
+  encrypted when it locks or the browser closes, up to 64 MiB, and are back before any
+  of its pages loads once it is unlocked. Nothing of it is written to disk unencrypted.
+  Settings › Containers lists what the level does not keep (storage of embedded
+  third-party frames, keys a site made unexportable, service workers, session storage)
+  and that memory can reach disk through swap, hibernation or crash reports. A
+  container at level "Cookies" can move to "Everything"; it applies from its next lock.
+  When its site data cannot be saved in time or is too large, its cookies and tabs are
+  still saved and the window says so; the site data saved before stays.
 - A protected container at level "Cookies" is saved encrypted when the browser closes
   and every 2 minutes while it is unlocked; once it is unlocked again, its cookies are
   back before any of its pages loads, and the window offers to open its tabs again.
