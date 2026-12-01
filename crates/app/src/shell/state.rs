@@ -154,6 +154,12 @@ pub(super) struct Shell {
     /// (discarded ones included) belongs to the session. Dropping a private session's
     /// context, once its browsers are gone, is what discards its data.
     pub(super) contexts: HashMap<Session, RequestContext>,
+    /// Sessions whose context CEF has initialized and that use the profile directory
+    /// they were given: only their contexts take browsers (see `tab_views::session_context`).
+    pub(super) ready: HashSet<Session>,
+    /// Sessions whose context is being prepared (its directory seeded, or CEF still
+    /// initializing it); their tabs wait (`TabEntry::awaiting`).
+    pub(super) preparing: HashSet<Session>,
     /// Last private session id handed out; ids are never reused.
     pub(super) last_private: PrivateId,
     /// The profile's containers (see `session::Containers`).
@@ -215,6 +221,9 @@ pub(super) struct TabEntry {
     pub(super) devtools: Option<BrowserView>,
     pub(super) devtools_browser: Option<Browser>,
     pub(super) bridge: Option<Bridge>,
+    /// The address to load once the tab's session can take browsers: CEF initializes a
+    /// request context asynchronously, and a browser created before fails.
+    pub(super) awaiting: Option<String>,
 }
 
 impl TabEntry {
@@ -243,11 +252,14 @@ impl TabEntry {
             devtools: None,
             devtools_browser: None,
             bridge: None,
+            awaiting: None,
         }
     }
 
+    /// The tab has no browser because it was discarded (not because its session is
+    /// still opening).
     pub(super) fn discarded(&self) -> bool {
-        self.view.is_none()
+        self.view.is_none() && self.awaiting.is_none()
     }
 }
 
@@ -334,7 +346,11 @@ pub(super) fn browser_closed() {
     if OPEN_BROWSERS.fetch_sub(1, Ordering::SeqCst) == 1 {
         // Request contexts are CEF objects: released after CEF shut down (with the
         // thread-local shell), they would crash.
-        let contexts = with_shell(|s| std::mem::take(&mut s.contexts));
+        let contexts = with_shell(|s| {
+            s.ready.clear();
+            s.preparing.clear();
+            std::mem::take(&mut s.contexts)
+        });
         drop(contexts);
         quit_message_loop();
     }

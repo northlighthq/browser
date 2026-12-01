@@ -41,6 +41,8 @@ pub(super) fn delete_container(id: ContainerId) -> Result<(), String> {
             .copied()
             .filter(|t| s.entries.get(t).is_some_and(|e| e.session == session))
             .collect();
+        s.ready.remove(&session);
+        s.preparing.remove(&session);
         Ok::<_, String>((tabs, s.contexts.remove(&session)))
     });
     match removed {

@@ -82,8 +82,14 @@ pub(super) fn apply_privacy_everywhere(choices: &Choices) {
             "warning: no global request context; privacy preferences of the default session are not set"
         ),
     }
-    let contexts: Vec<_> =
-        with_shell(|s| s.contexts.iter().map(|(k, v)| (*k, v.clone())).collect());
+    // Contexts still being initialized get the choices when they are ready.
+    let contexts: Vec<_> = with_shell(|s| {
+        s.contexts
+            .iter()
+            .filter(|(k, _)| s.ready.contains(k))
+            .map(|(k, v)| (*k, v.clone()))
+            .collect()
+    });
     for (session, context) in contexts {
         apply_privacy(&context, session, choices);
     }

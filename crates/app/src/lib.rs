@@ -161,6 +161,15 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     let reserved_containers = match &paths {
         Some(p) => {
             let defined: Vec<_> = settings.containers.iter().map(|c| c.id).collect();
+            let protected: Vec<_> = settings
+                .containers
+                .iter()
+                .filter(|c| c.keyring.is_some())
+                .map(|c| c.id)
+                .collect();
+            for w in session::migrate_legacy(&p.root, &protected, &settings.deleted_containers) {
+                eprintln!("warning: {w}");
+            }
             let cleanup =
                 session::remove_leftovers(&p.root, &defined, &settings.deleted_containers);
             for w in &cleanup.warnings {
@@ -282,7 +291,10 @@ fn remove_chromium_history(root: &std::path::Path, containers: &[session::Contai
 /// Writes `prefs` as Chromium's `Preferences` file in `dir`, unless the profile already
 /// has one: Chromium owns the file once it exists, and the browser then sets its
 /// preferences through `set_preference`.
-fn seed_preferences(dir: &std::path::Path, prefs: &serde_json::Value) -> Result<(), String> {
+pub(crate) fn seed_preferences(
+    dir: &std::path::Path,
+    prefs: &serde_json::Value,
+) -> Result<(), String> {
     let file = dir.join("Preferences");
     if file.exists() {
         return Ok(());

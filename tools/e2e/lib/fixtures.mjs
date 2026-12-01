@@ -13,6 +13,9 @@ import { join } from "node:path";
 
 // Marks what only private tabs see; the profile is searched for it after exit.
 export const privateToken = `private${Math.random().toString(16).slice(2, 12)}`;
+// The value of a lasting cookie set in a plain container, which must be there again
+// after a restart.
+export const containerToken = `kept${Math.random().toString(16).slice(2, 12)}`;
 // The value of the cookie the lock card must never show.
 export const secretCookieValue = `cardvalue${Math.random().toString(16).slice(2, 12)}`;
 // A saved login's password and the Passwords keyring's own password: unique, so a search
@@ -271,18 +274,23 @@ export function stopFixtures() {
 
 // A protected container, which must stay locked; the data of a deleted container (id 99),
 // which the browser must remove at start; the data of container 42, which nothing
-// defines or deleted (as after settings that could not be read), which must stay; and
-// "notes", which is not the browser's.
+// defines or deleted (as after settings that could not be read), which must stay;
+// "container-07", which is not a name the browser gives; and the old layout.
 export function seedProfile(profile) {
   writeFileSync(join(profile, "settings.json"), JSON.stringify({
     containers: [{ id: 7, name: "Bank", color: "green", keyring: lockedKeyring }],
     deleted_containers: [99],
   }));
-  mkdirSync(join(profile, "containers", "99"), { recursive: true });
-  writeFileSync(join(profile, "containers", "99", "Cookies"), "cookies of a deleted container");
-  mkdirSync(join(profile, "containers", "42"), { recursive: true });
-  writeFileSync(join(profile, "containers", "42", "Cookies"), "cookies of an undefined container");
-  mkdirSync(join(profile, "containers", "notes"));
+  mkdirSync(join(profile, "container-99"));
+  writeFileSync(join(profile, "container-99", "Cookies"), "cookies of a deleted container");
+  mkdirSync(join(profile, "container-42"));
+  writeFileSync(join(profile, "container-42", "Cookies"), "cookies of an undefined container");
+  mkdirSync(join(profile, "container-07"));
+  // The layout before containers moved to the root: an empty directory, as CEF left
+  // them, which goes, and one with data, which moves to container-41.
+  mkdirSync(join(profile, "containers", "8"), { recursive: true });
+  mkdirSync(join(profile, "containers", "41"));
+  writeFileSync(join(profile, "containers", "41", "Cookies"), "cookies of a container kept in the old place");
   // The default lists, stored and fresh: the browser compiles them and downloads nothing.
   mkdirSync(join(profile, "filter-lists"));
   writeFileSync(join(profile, "filter-lists", "easylist.txt"), filterList());

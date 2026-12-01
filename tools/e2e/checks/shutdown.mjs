@@ -7,8 +7,8 @@
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { privateToken, loginPassword, loginUser, vaultPassword } from "../lib/fixtures.mjs";
-import { sleep, profile, child, exited, waitFor, check, uiState, command } from "../lib/harness.mjs";
+import { origin, privateToken, loginPassword, loginUser, vaultPassword } from "../lib/fixtures.mjs";
+import { sleep, profile, child, exited, waitFor, check, step, relaunch, uiState, command } from "../lib/harness.mjs";
 
 export const cleanExit = check("closing every tab exits the browser cleanly", async () => {
   // With DevTools open, which close with their tab.
@@ -69,3 +69,7 @@ export const noPlainPasswords = check("the profile holds no saved password, no k
     throw new Error("no saved-logins file was written, so the search proves nothing");
   }
 });
+
+// Not a check: starts the browser again on the profile the checks above searched, for
+// the checks of what lasts across a restart.
+export const restart = step(() => relaunch(`${origin}/one.html`));

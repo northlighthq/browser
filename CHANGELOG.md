@@ -181,7 +181,7 @@ All notable changes to this project are documented in this file. The format is b
   turn into the close button on hover; a private group shows them in its header.
 - A group's context menu opens a new tab in the group.
 - Containers: named, coloured sessions with their own cookies, storage and cache, kept
-  in the profile under `containers/<id>/` (Settings, Containers). A tab opens in one from
+  in the profile under `container-<id>/` (Settings, Containers). A tab opens in one from
   the new-tab row's right-click menu, shows the container's colour as a dot on its
   favicon, and its links and popups stay in it. A workspace can open all its new tabs
   in a container (workspace sheet, icon and colour). Deleting a container closes its
@@ -369,6 +369,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Containers kept nothing: their cookies and site data were held in memory only and
+  were gone after a restart, without a warning. A container now keeps them in its own
+  directory of the profile (`container-<id>`); data in the old place
+  (`containers/<id>`) is moved there at start. Protected containers stay in memory only
+  until their data can be kept encrypted. If a container's data cannot be opened, its
+  tabs do not open and the window says why.
 - Clicking a row of the saved-logins list under a login field ("Unlock saved
   passwords", a saved user name, "Use a strong password") with the mouse did nothing:
   the list closed as the button went down. It now acts on the click, and typing goes on

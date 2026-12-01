@@ -167,6 +167,18 @@ pub(super) fn go_home() -> Result<(), String> {
 
 /// Loads `url` in the active tab and gives the page the keyboard focus.
 fn load_in_active_tab(url: &str) {
+    // A tab whose session is still opening loads the address once it can.
+    let waiting = with_shell(|s| {
+        let entry = s.tabs.active().and_then(|id| s.entries.get_mut(&id))?;
+        let awaiting = entry.awaiting.as_mut()?;
+        *awaiting = url.to_string();
+        entry.url = url.to_string();
+        Some(())
+    });
+    if waiting.is_some() {
+        push_state();
+        return;
+    }
     with_active_browser(|b| {
         if let Some(frame) = b.main_frame() {
             frame.load_url(Some(&CefString::from(url)));

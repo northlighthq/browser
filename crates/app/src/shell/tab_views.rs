@@ -125,7 +125,20 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
     };
     let session = session.ok_or_else(|| format!("no tab {id}"))?;
     // A tab of another session must never fall back to the default context.
-    let mut context = request_context(session)?;
+    let mut context = match session_context(session)? {
+        SessionContext::Global => None,
+        SessionContext::Ready(context) => Some(context),
+        SessionContext::Preparing => {
+            // Created by `context_ready`.
+            with_shell(|s| {
+                if let Some(entry) = s.entries.get_mut(&id) {
+                    entry.awaiting = Some(url.to_string());
+                    entry.loading = true;
+                }
+            });
+            return Ok(());
+        }
+    };
     let mut client = TabClient::new();
     let mut delegate = TabViewDelegate::new(id);
     // A blank tab shows the new tab page. It is a data: URL, which `on_address_change`
@@ -214,27 +227,61 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The request context of `session`: `None` for the default session (CEF's global
-/// context), else the session's own, created on first use and kept in `Shell::contexts`
-/// while the session has tabs.
+/// The request context of `session` for a browser that is about to be created: `None`
+/// for the default session (CEF's global context), else the session's own, once it is
+/// ready. Fails while the session's context is still being prepared (see
+/// [`session_context`]).
 pub(super) fn request_context(session: Session) -> Result<Option<RequestContext>, String> {
-    if session == Session::Default {
-        return Ok(None);
+    match session_context(session)? {
+        SessionContext::Global => Ok(None),
+        SessionContext::Ready(context) => Ok(Some(context)),
+        SessionContext::Preparing => Err("the tab's session is still being opened".into()),
     }
-    let (existing, cache_path) = with_shell(|s| {
-        let cache_path = match session {
-            Session::Container { id } => s
-                .containers
-                .unlock(id, &passwords::unlocked_keyrings(s))
-                .map(|()| Some(session::container_dir(&s.data_dir, id))),
-            _ => Ok(None),
-        };
-        (s.contexts.get(&session).cloned(), cache_path)
+}
+
+/// What [`session_context`] found.
+pub(super) enum SessionContext {
+    /// The default session: CEF's global context.
+    Global,
+    Ready(RequestContext),
+    /// The context is being prepared; tabs of the session wait for [`context_ready`].
+    Preparing,
+}
+
+/// How long a session's context may take to be ready before the user is told, in ms.
+const CONTEXT_DEADLINE_MS: i64 = 10_000;
+
+/// Where the context of `session` keeps its data: a plain container's directory, or
+/// `None` (memory only) for private sessions and protected containers. A protected
+/// container's cookies and storage must not reach the disk unencrypted, so its context
+/// is deliberately kept in memory.
+fn cache_path_of(s: &Shell, session: Session) -> Option<std::path::PathBuf> {
+    match session {
+        Session::Container { id } => s
+            .containers
+            .get(id)
+            .filter(|c| c.keyring.is_none())
+            .map(|_| session::container_dir(&s.data_dir, id)),
+        Session::Default | Session::Private { .. } => None,
+    }
+}
+
+/// The context of `session`, created on first use and kept in `Shell::contexts` while
+/// the session has tabs. CEF initializes a context asynchronously (a browser created
+/// before fails), so a new one is [`SessionContext::Preparing`] until
+/// [`context_ready`] has checked it and applied the privacy preferences.
+pub(super) fn session_context(session: Session) -> Result<SessionContext, String> {
+    if session == Session::Default {
+        return Ok(SessionContext::Global);
+    }
+    let gate = with_shell(|s| match session {
+        Session::Container { id } => s.containers.unlock(id, &passwords::unlocked_keyrings(s)),
+        _ => Ok(()),
     });
     // The gate applies to every browser of a container, also when a tab is recreated:
     // a locked keyring is asked for, and the tab is opened again by the user.
-    let cache_path = match cache_path {
-        Ok(path) => path,
+    match gate {
+        Ok(()) => {}
         Err(session::Closed::Locked { keyring, name }) => {
             if let Err(e) = passwords::unlock_then(&keyring, Box::new(|| {})) {
                 eprintln!("error: {e}");
@@ -244,26 +291,236 @@ pub(super) fn request_context(session: Session) -> Result<Option<RequestContext>
             ));
         }
         Err(e) => return Err(e.to_string()),
-    };
-    if let Some(context) = existing {
-        return Ok(Some(context));
     }
+    let (ready, started, cache_path, seed) = with_shell(|s| {
+        let ready = s
+            .ready
+            .contains(&session)
+            .then(|| s.contexts.get(&session).cloned())
+            .flatten();
+        let started = s.preparing.contains(&session) || s.contexts.contains_key(&session);
+        let cache_path = cache_path_of(s, session);
+        let seed = crate::privacy::first_run_preferences(&crate::privacy::context_preferences(
+            &s.privacy, session,
+        ));
+        (ready, started, cache_path, seed)
+    });
+    if let Some(context) = ready {
+        return Ok(SessionContext::Ready(context));
+    }
+    if started {
+        return Ok(SessionContext::Preparing);
+    }
+    with_shell(|s| s.preparing.insert(session));
+    match cache_path {
+        // A new profile directory starts with the privacy preferences: some services
+        // read theirs once, when the profile is created, before `set_preference` can
+        // reach them (see `privacy::first_run_preferences`). Written off the UI thread.
+        Some(dir) => {
+            let spawned = std::thread::Builder::new()
+                .name("seed-profile".into())
+                .spawn(move || {
+                    if let Err(e) = crate::seed_preferences(&dir, &seed) {
+                        eprintln!(
+                            "warning: {e}; Chromium starts the profile with its own defaults"
+                        );
+                    }
+                    let mut task = CreateContextTask::new(session);
+                    if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                        eprintln!("error: cannot post the creation of a session's context");
+                    }
+                });
+            if let Err(e) = spawned {
+                context_failed(
+                    session,
+                    &format!("cannot start preparing its directory: {e}"),
+                );
+                return Err(format!("cannot open the session: {e}"));
+            }
+        }
+        None => create_context(session),
+    }
+    Ok(SessionContext::Preparing)
+}
+
+/// Creates the context of `session`; [`context_ready`] runs once CEF initialized it.
+fn create_context(session: Session) {
+    let Some(cache_path) = with_shell(|s| {
+        s.preparing
+            .contains(&session)
+            .then(|| cache_path_of(s, session))
+    }) else {
+        // The session ended (its tabs closed, the container was deleted) meanwhile.
+        return;
+    };
     // An empty `cache_path` makes CEF keep the context's cookies, storage and cache in
     // memory only (`cef_request_context_settings_t`, "incognito mode"); every context
-    // created this way is a separate one. A container's path is inside the profile root,
-    // as CEF requires, and CEF creates the directory.
+    // created this way is a separate one. A container's path is a direct child of the
+    // profile root, as CEF requires, and CEF creates the directory.
     let settings = RequestContextSettings {
         cache_path: cache_path
             .map(|p| CefString::from(p.to_string_lossy().as_ref()))
             .unwrap_or_default(),
         ..Default::default()
     };
-    let context = request_context_create_context(Some(&settings), None)
-        .ok_or_else(|| format!("cannot create the request context of {session:?}"))?;
-    // Before any browser uses it: GPC, cookies and the rest apply from the first request.
-    apply_privacy(&context, session, &with_shell(|s| s.privacy));
-    with_shell(|s| s.contexts.insert(session, context.clone()));
-    Ok(Some(context))
+    let mut handler = ContextHandler::new(session);
+    match request_context_create_context(Some(&settings), Some(&mut handler)) {
+        Some(context) => {
+            with_shell(|s| s.contexts.insert(session, context));
+            schedule(ContextDeadlineTask::new(session), CONTEXT_DEADLINE_MS);
+        }
+        None => context_failed(session, "CEF did not create its request context"),
+    }
+}
+
+/// The context of `session` is initialized: checks that CEF uses the directory it was
+/// given, applies the privacy preferences before any browser uses it, and creates the
+/// browsers of the tabs that waited.
+fn context_ready(session: Session) {
+    let (context, expected, choices) = with_shell(|s| {
+        (
+            s.contexts.get(&session).cloned(),
+            cache_path_of(s, session),
+            s.privacy,
+        )
+    });
+    // Released before it was ready.
+    let Some(context) = context else {
+        return;
+    };
+    let actual = CefString::from(&context.cache_path()).to_string();
+    if let Err(e) = session::cache_path_matches(expected.as_deref(), &actual) {
+        context_failed(session, &e);
+        return;
+    }
+    // GPC, cookies and the rest apply from the first request.
+    apply_privacy(&context, session, &choices);
+    let (waiting, shown) = with_shell(|s| {
+        s.preparing.remove(&session);
+        s.ready.insert(session);
+        let waiting: Vec<(TabId, String)> = s
+            .entries
+            .iter_mut()
+            .filter(|(_, e)| e.session == session)
+            .filter_map(|(&id, e)| e.awaiting.take().map(|url| (id, url)))
+            .collect();
+        let shown = s.tabs.active();
+        (waiting, shown)
+    });
+    let mut show = false;
+    for (id, url) in waiting {
+        if let Err(e) = create_view(id, &url) {
+            eprintln!("error: {e}");
+            remove_tab(id);
+            continue;
+        }
+        show |= Some(id) == shown || with_shell(|s| s.split == Some(id));
+    }
+    // Its view was created hidden: show it as the active tab (or split page) again.
+    if show && let Some(active) = shown {
+        activate(active, true);
+    }
+}
+
+/// The context of `session` cannot be used: its waiting tabs close and the user is told
+/// why. A tab of another session never falls back to the default context.
+fn context_failed(session: Session, why: &str) {
+    eprintln!("error: cannot open the storage of {session:?}: {why}");
+    let (context, waiting) = with_shell(|s| {
+        s.preparing.remove(&session);
+        s.ready.remove(&session);
+        let waiting: Vec<TabId> = s
+            .entries
+            .iter()
+            .filter(|(_, e)| e.session == session && e.awaiting.is_some())
+            .map(|(&id, _)| id)
+            .collect();
+        let name = match session {
+            Session::Container { id } => s
+                .containers
+                .get(id)
+                .map_or_else(|| "a container".to_string(), |c| format!("\"{}\"", c.name)),
+            _ => "a private tab".to_string(),
+        };
+        s.notice = Some(format!(
+            "Cannot open the tabs of {name}: its cookies and site data could not be opened ({why})."
+        ));
+        (s.contexts.remove(&session), waiting)
+    });
+    drop(context);
+    for id in waiting {
+        remove_tab(id);
+    }
+    push_state();
+}
+
+wrap_request_context_handler! {
+    struct ContextHandler {
+        session: Session,
+    }
+
+    impl RequestContextHandler {
+        // Called on the UI thread, possibly from inside `request_context_create_context`:
+        // the work is posted, so the context is in `Shell::contexts` by then.
+        fn on_request_context_initialized(&self, _request_context: Option<&mut RequestContext>) {
+            let mut task = ContextReadyTask::new(self.session);
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot post that a session's context is ready; its tabs stay blank");
+            }
+        }
+    }
+}
+
+wrap_task! {
+    struct ContextReadyTask {
+        session: Session,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            context_ready(self.session);
+        }
+    }
+}
+
+wrap_task! {
+    struct CreateContextTask {
+        session: Session,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            create_context(self.session);
+        }
+    }
+}
+
+wrap_task! {
+    struct ContextDeadlineTask {
+        session: Session,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let late = with_shell(|s| {
+                s.preparing.contains(&self.session) && s.contexts.contains_key(&self.session)
+            });
+            if late {
+                // The tabs keep waiting: CEF may still finish, and then they open.
+                eprintln!(
+                    "error: the request context of {:?} is not ready after {CONTEXT_DEADLINE_MS} ms",
+                    self.session
+                );
+                with_shell(|s| {
+                    s.notice = Some(
+                        "A container or private tab is still waiting for its cookies and site data to open."
+                            .into(),
+                    );
+                });
+                push_state();
+            }
+        }
+    }
 }
 
 /// Brings a tab back to life without activating it: recreates a discarded tab and
@@ -479,6 +736,8 @@ fn remove_tab(id: TabId) {
         let ends = session::ends_with(entry.session, s.entries.values().map(|e| e.session));
         let ended = ends.then(|| s.contexts.remove(&entry.session)).flatten();
         if ends {
+            s.ready.remove(&entry.session);
+            s.preparing.remove(&entry.session);
             // What the session's sites were allowed ends with it.
             s.permission_answers.retain(|a| a.session != entry.session);
         }

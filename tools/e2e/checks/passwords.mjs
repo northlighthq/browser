@@ -471,7 +471,7 @@ export const protectedContainerOpens = check("a protected container opens once i
   await command({ cmd: "new_container_tab", container: added.id });
   await waitFor("unlock prompt", async () => (await drawnPassword())?.text.includes(added.name));
   if ((await uiState()).tabs.length !== tabs) throw new Error("a tab opened before the keyring was unlocked");
-  if (existsSync(join(profile, "containers", String(added.id)))) throw new Error("the locked container got a directory");
+  if (existsSync(join(profile, `container-${added.id}`))) throw new Error("the locked container got a directory");
   // The Passwords keyring's password does not open it.
   await typeInPasswordCard(0, vaultPassword);
   await clickInPasswordCard("button", "Unlock");

@@ -113,16 +113,48 @@ pub fn ends_with(closed: Session, remaining: impl IntoIterator<Item = Session>) 
     matches!(closed, Session::Private { .. }) && !remaining.into_iter().any(|s| s == closed)
 }
 
-/// Directory of the profile root holding one directory per container.
-pub const CONTAINERS_DIR: &str = "containers";
+/// Start of the name of a container's directory in the profile root
+/// (`container-<id>`).
+pub const CONTAINER_DIR_PREFIX: &str = "container-";
+
+/// Directory of the profile root that held one directory per container before they
+/// moved to the root itself. CEF never created a profile there (see [`container_dir`]),
+/// so what is found in it is moved or removed at start ([`migrate_legacy`]).
+pub const LEGACY_CONTAINERS_DIR: &str = "containers";
 
 /// Most containers kept, so a hostile `settings.json` cannot make the UI unusable.
 pub const MAX_CONTAINERS: usize = 32;
 
-/// Where a container keeps its cookies, storage and cache: below the profile root, as
-/// CEF requires every context's `cache_path` to be inside `root_cache_path`.
+/// Where a container keeps its cookies, storage and cache: a direct child of the profile
+/// root. CEF 158 accepts a request context's `cache_path` only when it is
+/// `root_cache_path` itself or a direct child of it; for anything deeper it logs
+/// "Cannot create profile at path" and silently gives the context an in-memory profile
+/// (`chrome_browser_context.cc`), which [`cache_path_matches`] detects.
 pub fn container_dir(root: &Path, id: ContainerId) -> PathBuf {
-    root.join(CONTAINERS_DIR).join(id.to_string())
+    root.join(format!("{CONTAINER_DIR_PREFIX}{id}"))
+}
+
+/// Whether the request context CEF initialized uses the `cache_path` it was asked
+/// for: `expected` is `None` for a memory-only context, `actual` is what the context
+/// reports. CEF falls back to an in-memory profile without telling the caller when it
+/// refuses a path, so a container would silently lose its data at exit; a difference
+/// is an error.
+pub fn cache_path_matches(expected: Option<&Path>, actual: &str) -> Result<(), String> {
+    match expected {
+        None if actual.is_empty() => Ok(()),
+        None => Err(format!(
+            "a memory-only session got the profile directory {actual}"
+        )),
+        Some(path) if !actual.is_empty() && Path::new(actual) == path => Ok(()),
+        Some(path) if actual.is_empty() => Err(format!(
+            "CEF did not open the profile directory {} and kept the session in memory only",
+            path.display()
+        )),
+        Some(path) => Err(format!(
+            "CEF opened the profile directory {actual} instead of {}",
+            path.display()
+        )),
+    }
 }
 
 /// The id of the key vault keyring that protects a container: 32 lowercase hex digits,
@@ -365,7 +397,8 @@ impl std::fmt::Display for Closed {
 /// then left in place like any directory no container defines.
 pub const MAX_DELETED_CONTAINERS: usize = 256;
 
-/// What an entry of the containers directory is, at startup.
+/// What an entry of the profile root named like a container's directory is, at
+/// startup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Leftover {
     /// The directory of a defined container. A definition always wins, also over a
@@ -377,26 +410,124 @@ pub enum Leftover {
     /// `settings.json` could not be read or lost its containers: it is kept, with its
     /// id reserved, since only an explicit deletion may remove a container's data.
     Unknown(ContainerId),
-    /// Not a name the browser gives (left alone).
+    /// Starts like a container's name but is not one the browser gives
+    /// (`container-07`): left alone, with a warning.
     Foreign,
 }
 
-/// Classifies an entry of the containers directory by its name, given the ids of the
-/// containers defined and of those the user deleted (see [`Leftover`]).
-pub fn leftover(name: &str, defined: &[ContainerId], deleted: &[ContainerId]) -> Leftover {
-    let Ok(id) = name.parse::<ContainerId>() else {
-        return Leftover::Foreign;
+/// The container id a directory name spells, in the one canonical spelling the browser
+/// writes (`"07"`, `"+7"` and `"0"` were not made by the browser).
+fn canonical_id(digits: &str) -> Option<ContainerId> {
+    digits
+        .parse::<ContainerId>()
+        .ok()
+        .filter(|id| *id != 0 && id.to_string() == digits)
+}
+
+/// Classifies an entry of the profile root by its name, given the ids of the
+/// containers defined and of those the user deleted (see [`Leftover`]). `None`: the
+/// name is not a container's (the root is mostly Chromium's own).
+pub fn leftover(name: &str, defined: &[ContainerId], deleted: &[ContainerId]) -> Option<Leftover> {
+    let digits = name.strip_prefix(CONTAINER_DIR_PREFIX)?;
+    let Some(id) = canonical_id(digits) else {
+        return Some(Leftover::Foreign);
     };
-    // Only the canonical spelling: "07" or "+7" were not made by the browser.
-    if id == 0 || id.to_string() != name {
-        Leftover::Foreign
-    } else if defined.contains(&id) {
+    Some(if defined.contains(&id) {
         Leftover::InUse
     } else if deleted.contains(&id) {
         Leftover::Deleted(id)
     } else {
         Leftover::Unknown(id)
+    })
+}
+
+/// Empties the legacy containers directory (`<root>/containers/<id>`), in the browser
+/// process before CEF starts and before [`remove_leftovers`]. CEF never opened a
+/// profile there, so the directories are normally empty and are removed. One that holds
+/// something is moved to the container's current directory, unless the user deleted the
+/// container (it is removed), the container is protected (its plaintext is never put
+/// where a context could use it: kept with a warning), or the current directory exists
+/// already (kept with a warning). Links are removed, never followed; names the browser
+/// does not give are left alone. Returns warnings.
+pub fn migrate_legacy(
+    root: &Path,
+    protected: &[ContainerId],
+    deleted: &[ContainerId],
+) -> Vec<String> {
+    let dir = root.join(LEGACY_CONTAINERS_DIR);
+    let mut warnings = Vec::new();
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return warnings,
+        Err(e) => {
+            warnings.push(format!("cannot list {}: {e}", dir.display()));
+            return warnings;
+        }
+    };
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => {
+                warnings.push(format!("cannot list {}: {e}", dir.display()));
+                continue;
+            }
+        };
+        let path = entry.path();
+        let name = entry.file_name();
+        let Some(id) = name.to_str().and_then(canonical_id) else {
+            warnings.push(format!(
+                "leaving {}: not a container directory",
+                path.display()
+            ));
+            continue;
+        };
+        // `symlink_metadata` never follows a link at `path`.
+        let meta = match std::fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(e) => {
+                warnings.push(format!("cannot read {}: {e}", path.display()));
+                continue;
+            }
+        };
+        let result = if !meta.is_dir() {
+            std::fs::remove_file(&path)
+        } else if deleted.contains(&id) {
+            std::fs::remove_dir_all(&path)
+        } else if is_empty_dir(&path) {
+            std::fs::remove_dir(&path)
+        } else if protected.contains(&id) {
+            warnings.push(format!(
+                "keeping {}: it holds unencrypted data of a protected container; remove it by hand",
+                path.display()
+            ));
+            continue;
+        } else {
+            let target = container_dir(root, id);
+            if std::fs::symlink_metadata(&target).is_ok() {
+                warnings.push(format!(
+                    "keeping {}: {} exists already",
+                    path.display(),
+                    target.display()
+                ));
+                continue;
+            }
+            std::fs::rename(&path, &target)
+        };
+        if let Err(e) = result {
+            warnings.push(format!("cannot move or remove {}: {e}", path.display()));
+        }
     }
+    match std::fs::remove_dir(&dir) {
+        Ok(()) => {}
+        // Something was kept in it: the warnings above say what.
+        Err(_) if dir.exists() => {}
+        Err(e) => warnings.push(format!("cannot remove {}: {e}", dir.display())),
+    }
+    warnings
+}
+
+fn is_empty_dir(path: &Path) -> bool {
+    std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none())
 }
 
 /// What [`remove_leftovers`] did.
@@ -417,10 +548,12 @@ pub struct Cleanup {
 /// container defines is kept and its id reserved, so settings that could not be read
 /// (pass no ids then) or that lost their containers never cost a container's data.
 /// Links named like a deleted container are removed themselves, never their targets.
+/// Only `container-<id>` entries of the profile root are looked at; the rest of the
+/// root belongs to Chromium.
 pub fn remove_leftovers(root: &Path, defined: &[ContainerId], deleted: &[ContainerId]) -> Cleanup {
-    let dir = root.join(CONTAINERS_DIR);
+    let dir = root;
     let mut cleanup = Cleanup::default();
-    let entries = match std::fs::read_dir(&dir) {
+    let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return cleanup,
         Err(e) => {
@@ -447,15 +580,15 @@ pub fn remove_leftovers(root: &Path, defined: &[ContainerId], deleted: &[Contain
         let name = entry.file_name();
         let name = name.to_str().unwrap_or_default();
         let id = match leftover(name, defined, deleted) {
-            Leftover::InUse => continue,
-            Leftover::Foreign => {
+            None | Some(Leftover::InUse) => continue,
+            Some(Leftover::Foreign) => {
                 cleanup.warnings.push(format!(
                     "leaving {}: not a container directory",
                     path.display()
                 ));
                 continue;
             }
-            Leftover::Unknown(id) => {
+            Some(Leftover::Unknown(id)) => {
                 cleanup.warnings.push(format!(
                     "keeping {}: no container is defined for it and it was not deleted",
                     path.display()
@@ -463,7 +596,7 @@ pub fn remove_leftovers(root: &Path, defined: &[ContainerId], deleted: &[Contain
                 cleanup.reserved.push(id);
                 continue;
             }
-            Leftover::Deleted(id) => id,
+            Some(Leftover::Deleted(id)) => id,
         };
         // `symlink_metadata` and `remove_dir_all` never follow a link at `path`.
         let removed = match std::fs::symlink_metadata(&path) {
@@ -717,65 +850,98 @@ mod tests {
     }
 
     #[test]
-    fn container_data_lives_below_the_profile_root() {
+    fn container_data_lives_in_a_direct_child_of_the_profile_root() {
         let root = Path::new("/home/u/.local/share/northlight-browser");
         let dir = container_dir(root, 12);
-        assert!(dir.starts_with(root));
-        assert_eq!(dir, root.join("containers/12"));
+        // CEF 158 refuses anything deeper than a direct child (see `container_dir`).
+        assert_eq!(dir.parent(), Some(root));
+        assert_eq!(dir, root.join("container-12"));
+    }
+
+    #[test]
+    fn a_context_must_use_the_directory_it_was_asked_for() {
+        let dir = Path::new("/p/container-3");
+        assert!(cache_path_matches(Some(dir), "/p/container-3").is_ok());
+        assert!(cache_path_matches(None, "").is_ok());
+        // CEF's silent fallback to an in-memory profile.
+        let fallback = cache_path_matches(Some(dir), "").unwrap_err();
+        assert!(fallback.contains("memory only"), "{fallback}");
+        assert!(cache_path_matches(Some(dir), "/p/container-4").is_err());
+        assert!(cache_path_matches(Some(dir), "/p/containers/3").is_err());
+        assert!(cache_path_matches(None, "/p/container-3").is_err());
     }
 
     #[test]
     fn only_explicitly_deleted_containers_lose_their_data() {
         let (defined, deleted) = ([1, 2], [3, 2]);
-        assert_eq!(leftover("1", &defined, &deleted), Leftover::InUse);
+        let of = |name: &str, deleted: &[ContainerId]| leftover(name, &defined, deleted);
+        assert_eq!(of("container-1", &deleted), Some(Leftover::InUse));
         assert_eq!(
-            leftover("2", &defined, &deleted),
-            Leftover::InUse,
+            of("container-2", &deleted),
+            Some(Leftover::InUse),
             "a definition wins over a deletion"
         );
-        assert_eq!(leftover("3", &defined, &deleted), Leftover::Deleted(3));
+        assert_eq!(of("container-3", &deleted), Some(Leftover::Deleted(3)));
         assert_eq!(
-            leftover("4", &defined, &deleted),
-            Leftover::Unknown(4),
+            of("container-4", &deleted),
+            Some(Leftover::Unknown(4)),
             "neither defined nor deleted: kept"
         );
         // Settings that could not be read define and delete nothing: everything is kept.
-        assert_eq!(leftover("3", &[], &[]), Leftover::Unknown(3));
+        assert_eq!(
+            leftover("container-3", &[], &[]),
+            Some(Leftover::Unknown(3))
+        );
         for name in [
-            "0",
-            "03",
-            "+3",
-            "-3",
-            "3 ",
-            "..",
-            "a",
-            "",
-            "99999999999",
-            "3/..",
-            "\u{0663}",
+            "container-0",
+            "container-03",
+            "container-+3",
+            "container--3",
+            "container-3 ",
+            "container-..",
+            "container-a",
+            "container-",
+            "container-99999999999",
+            "container-3/..",
+            "container-\u{0663}",
         ] {
-            assert_eq!(
-                leftover(name, &defined, &[3]),
-                Leftover::Foreign,
-                "{name:?}"
-            );
+            assert_eq!(of(name, &[3]), Some(Leftover::Foreign), "{name:?}");
         }
+        // The rest of the root is Chromium's: not looked at.
+        for name in [
+            "Default",
+            "Local State",
+            "3",
+            "containers",
+            "Container-3",
+            "xcontainer-3",
+            "",
+        ] {
+            assert_eq!(of(name, &[3]), None, "{name:?}");
+        }
+    }
+
+    fn temporary_root(name: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("session-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        root
     }
 
     #[test]
     fn leftover_container_directories_are_removed_without_following_links() {
-        let root = std::env::temp_dir().join(format!("session-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let dir = root.join(CONTAINERS_DIR);
+        let root = temporary_root("leftovers");
+        let dir = |id: &str| root.join(format!("container-{id}"));
         let outside = root.join("outside");
-        std::fs::create_dir_all(dir.join("1")).unwrap();
-        std::fs::create_dir_all(dir.join("5/Cookies")).unwrap();
-        std::fs::create_dir_all(dir.join("8/Cookies")).unwrap();
-        std::fs::create_dir_all(dir.join("notes")).unwrap();
+        std::fs::create_dir_all(dir("1")).unwrap();
+        std::fs::create_dir_all(dir("5").join("Cookies")).unwrap();
+        std::fs::create_dir_all(dir("8").join("Cookies")).unwrap();
+        std::fs::create_dir_all(dir("07")).unwrap();
+        std::fs::create_dir_all(root.join("Default")).unwrap();
         std::fs::create_dir_all(&outside).unwrap();
         std::fs::write(outside.join("keep"), "x").unwrap();
         #[cfg(unix)]
-        std::os::unix::fs::symlink(&outside, dir.join("6")).unwrap();
+        std::os::unix::fs::symlink(&outside, dir("6")).unwrap();
 
         // Unreadable settings: nothing defined, nothing deleted, nothing removed.
         let mut cleanup = remove_leftovers(&root, &[], &[]);
@@ -790,7 +956,7 @@ mod tests {
             "every container directory is kept and reserved"
         );
         assert!(cleanup.pending.is_empty());
-        assert!(dir.join("5").exists() && dir.join("1").exists());
+        assert!(dir("5").exists() && dir("1").exists());
 
         // Deleted 5 and 6 (a link) and 9 (already gone); 8 is neither defined nor deleted.
         let mut cleanup = remove_leftovers(&root, &[1], &[5, 6, 9]);
@@ -801,21 +967,77 @@ mod tests {
             "only the unknown directory is reserved"
         );
         assert!(cleanup.pending.is_empty(), "all deletions are done");
-        assert!(dir.join("1").exists(), "defined");
-        assert!(!dir.join("5").exists(), "deleted container");
-        assert!(dir.join("8").exists(), "kept without an explicit deletion");
-        assert!(dir.join("notes").exists(), "not ours");
+        assert!(dir("1").exists(), "defined");
+        assert!(!dir("5").exists(), "deleted container");
+        assert!(dir("8").exists(), "kept without an explicit deletion");
+        assert!(dir("07").exists(), "not a name the browser gives");
+        assert!(root.join("Default").exists(), "Chromium's");
         assert!(outside.join("keep").exists(), "link target");
-        assert!(
-            std::fs::symlink_metadata(dir.join("6")).is_err(),
-            "link itself"
-        );
-        // A warning for "notes" and one for 8.
+        assert!(std::fs::symlink_metadata(dir("6")).is_err(), "link itself");
+        // A warning for "container-07" and one for 8; none for Chromium's entries.
         assert_eq!(cleanup.warnings.len(), 2, "{:?}", cleanup.warnings);
         assert_eq!(
             remove_leftovers(&root.join("none"), &[], &[3]),
             Cleanup::default()
         );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn legacy_container_directories_are_moved_or_removed() {
+        let root = temporary_root("legacy");
+        let legacy = |id: &str| root.join(LEGACY_CONTAINERS_DIR).join(id);
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("keep"), "x").unwrap();
+        // Empty, as CEF left every one of them.
+        std::fs::create_dir_all(legacy("1")).unwrap();
+        // Data of a plain container, of a deleted one, of a protected one, and of one
+        // whose current directory exists already.
+        for id in ["2", "3", "4", "5"] {
+            std::fs::create_dir_all(legacy(id)).unwrap();
+            std::fs::write(legacy(id).join("Cookies"), id).unwrap();
+        }
+        std::fs::create_dir_all(container_dir(&root, 5)).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, legacy("6")).unwrap();
+
+        let warnings = migrate_legacy(&root, &[4], &[3]);
+        assert!(!legacy("1").exists(), "empty: removed");
+        assert_eq!(
+            std::fs::read_to_string(container_dir(&root, 2).join("Cookies")).unwrap(),
+            "2",
+            "moved to the current place"
+        );
+        assert!(
+            !legacy("3").exists() && !container_dir(&root, 3).exists(),
+            "deleted"
+        );
+        assert!(
+            legacy("4").exists(),
+            "a protected container's plaintext is kept"
+        );
+        assert!(!container_dir(&root, 4).exists(), "and never put to use");
+        assert!(legacy("5").exists(), "the current directory wins");
+        assert!(
+            std::fs::symlink_metadata(legacy("6")).is_err(),
+            "link removed"
+        );
+        assert!(outside.join("keep").exists(), "link target");
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(
+            root.join(LEGACY_CONTAINERS_DIR).exists(),
+            "still holds 4 and 5"
+        );
+
+        std::fs::remove_dir_all(legacy("4")).unwrap();
+        std::fs::remove_dir_all(legacy("5")).unwrap();
+        assert!(migrate_legacy(&root, &[], &[]).is_empty());
+        assert!(
+            !root.join(LEGACY_CONTAINERS_DIR).exists(),
+            "removed once empty"
+        );
+        assert!(migrate_legacy(&root, &[], &[]).is_empty(), "nothing to do");
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

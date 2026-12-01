@@ -76,6 +76,11 @@ async function launch() {
     console.log("display: shared desktop (Xvfb is not installed or BROWSER_E2E_DISPLAY=shared); "
       + "the clipboard checks use the desktop's clipboard and restore only its text");
   }
+  spawnBrowser(`${origin}/one.html`);
+}
+
+/** Starts the browser on `profile` with the suite's switches, opening `url`. */
+function spawnBrowser(url) {
   const childEnv = { ...process.env, LD_LIBRARY_PATH: dirname(binary), XDG_DOWNLOAD_DIR: downloads, ...display?.env };
   for (const [k, v] of Object.entries(childEnv)) if (v === undefined) delete childEnv[k];
   child = spawn(
@@ -89,13 +94,35 @@ async function launch() {
       "--simulate-missing-tpm-access",
       ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []),
       ...(display?.args ?? []),
-      `${origin}/one.html`,
+      url,
     ],
     { env: childEnv, stdio: ["ignore", "ignore", "pipe"] },
   );
   child.stderr.on("data", (d) => { stderr += d; });
   exited = new Promise((r) => child.on("exit", (code, signal) => r({ code, signal })));
   launchedAt = Date.now();
+}
+
+/** Connects to the UI page and to the surface of the running browser. */
+async function connect() {
+  const uiTarget = await waitFor("UI target", async () => (await targets()).find((t) => t.title === "Browser UI"), 20000);
+  ui = new Session(uiTarget.webSocketDebuggerUrl);
+  // The surface menus are drawn on: opened once, when the UI page is ready.
+  const surfaceTarget = await waitFor("surface target", async () => (await targets()).find((t) => t.title === "Browser surface"));
+  surf = new Session(surfaceTarget.webSocketDebuggerUrl);
+}
+
+/**
+ * Starts the browser again on the same profile after it exited, as a user does after
+ * quitting, opening `url`, and connects to it. Its standard error is appended to
+ * `stderr`.
+ */
+export async function relaunch(url) {
+  if (child.exitCode === null && child.signalCode === null) throw new Error("the browser is still running");
+  ui?.close();
+  surf?.close();
+  spawnBrowser(url);
+  await connect();
 }
 
 export async function allTargets() {
@@ -276,11 +303,7 @@ export async function runSuite(plan) {
   await launch();
   const results = [];
   try {
-    const uiTarget = await waitFor("UI target", async () => (await targets()).find((t) => t.title === "Browser UI"));
-    ui = new Session(uiTarget.webSocketDebuggerUrl);
-    // The surface menus are drawn on: opened once, when the UI page is ready.
-    const surfaceTarget = await waitFor("surface target", async () => (await targets()).find((t) => t.title === "Browser surface"));
-    surf = new Session(surfaceTarget.webSocketDebuggerUrl);
+    await connect();
 
     for (const item of plan) {
       if (!selected(item)) continue;

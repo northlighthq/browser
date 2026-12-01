@@ -182,4 +182,6 @@ await runSuite([
   shutdown.noPrivateTraces,
   shutdown.noChromiumHistory,
   shutdown.noPlainPasswords,
+  shutdown.restart,
+  sessions.containerCookiesAfterRestart,
 ]);

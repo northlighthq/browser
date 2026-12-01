@@ -33,7 +33,7 @@ function ContainerSetting(props: { container: Container }) {
           </span>
           <span class="setting-note">
             {locked()
-              ? "Protected: its tabs open once its keyring is unlocked (Passwords & keys). Its cookies and site data are not encrypted on disk"
+              ? "Protected: its tabs open once its keyring is unlocked (Passwords & keys). Its cookies and site data are kept in memory only and are gone when the browser closes"
               : `Own cookies and site data${tabs() ? `, ${tabs()} open tab${tabs() === 1 ? "" : "s"}` : ""}`}
           </span>
         </span>

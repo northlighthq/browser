@@ -8,7 +8,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { origin, privateToken, lockedKeyring } from "../lib/fixtures.mjs";
+import { origin, privateToken, lockedKeyring, containerToken } from "../lib/fixtures.mjs";
 import { sleep, profile, targets, waitFor, Session, check, ui, uiState, command } from "../lib/harness.mjs";
 import { centerOf, rightClick } from "../lib/input.mjs";
 import { openMenu, chooseItem } from "../lib/surface.mjs";
@@ -175,14 +175,21 @@ export const linkMenusKeepSession = check("menus open links in the page's sessio
 });
 
 export const deletedContainerData = check("data of deleted containers is removed at start, other data is left", async () => {
-  if (existsSync(join(profile, "containers", "99"))) throw new Error("containers/99 is still there");
-  if (!existsSync(join(profile, "containers", "42", "Cookies"))) throw new Error("containers/42 was removed without a deletion");
-  if (!existsSync(join(profile, "containers", "notes"))) throw new Error("containers/notes was removed");
+  if (existsSync(join(profile, "container-99"))) throw new Error("container-99 is still there");
+  if (!existsSync(join(profile, "container-42", "Cookies"))) throw new Error("container-42 was removed without a deletion");
+  if (!existsSync(join(profile, "container-07"))) throw new Error("container-07 was removed");
+  // The old layout: emptied, its data moved, and gone.
+  if (readFileSync(join(profile, "container-41", "Cookies"), "utf8") !== "cookies of a container kept in the old place") {
+    throw new Error("the data of containers/41 did not move to container-41");
+  }
+  if (existsSync(join(profile, "containers"))) throw new Error("the old containers directory is still there");
   const bank = (await uiState()).containers.find((c) => c.id === 7);
   if (bank?.keyring !== lockedKeyring) throw new Error(`protected container ${JSON.stringify(bank)}`);
 });
 
 let work;
+// A plain container left with a lasting cookie, for the check after a restart.
+let kept;
 
 export const containerCookies = check("containers keep separate cookies, reopen in place and are kept in the profile", async () => {
   await command({ cmd: "new_container" });
@@ -209,6 +216,10 @@ export const containerCookies = check("containers keep separate cookies, reopen 
   await command({ cmd: "navigate", input: `${origin}/echo?workb` });
   const other = await echoed("echo?workb");
   if (other.trim() !== "echo workb:") throw new Error(`another container sees ${other}`);
+  // A lasting cookie (session cookies are never kept), read again after a restart.
+  await command({ cmd: "navigate", input: `${origin}/set-cookie?keep=${containerToken};Max-Age=86400` });
+  await waitFor("lasting container cookie", async () => (await activeTab())?.title?.startsWith(`set keep=${containerToken}`));
+  kept = b;
   await command({ cmd: "open_tab", url: `${origin}/echo?plain` });
   const plain = await echoed("echo?plain");
   if (plain.includes("work=1")) throw new Error(`the default session sees ${plain}`);
@@ -221,7 +232,7 @@ export const containerCookies = check("containers keep separate cookies, reopen 
   const names = saved.containers?.map((c) => `${c.id}:${c.name}:${c.keyring ?? ""}`).sort();
   const expected = [`${a.id}:Work:`, `${b.id}:${b.name}:`, `7:Bank:${lockedKeyring}`].sort();
   if (JSON.stringify(names) !== JSON.stringify(expected)) throw new Error(`settings.json containers ${JSON.stringify(saved.containers)}`);
-  if (!existsSync(join(profile, "containers", String(a.id)))) throw new Error("no data directory for the container");
+  if (!existsSync(join(profile, `container-${a.id}`))) throw new Error("no data directory for the container");
   for (const t of (await uiState()).tabs.filter((t) => /echo\?(worka|workb|plain)/.test(t.url))) await closeAndWait(t.id);
 });
 
@@ -251,7 +262,7 @@ export const protectedContainerRefused = check("a protected container is not ope
   if (!notice.includes("Bank") || !notice.includes("keyring")) throw new Error(`notice: ${notice}`);
   await waitFor("notice shown", () => ui.eval(`!!document.querySelector('.notice')`));
   if ((await uiState()).tabs.length !== before) throw new Error("a tab was opened");
-  if (existsSync(join(profile, "containers", "7"))) throw new Error("the locked container got a directory");
+  if (existsSync(join(profile, "container-7"))) throw new Error("the locked container got a directory");
   await command({ cmd: "dismiss_notice" });
   await waitFor("notice dismissed", async () => (await uiState()).notice === null);
 });
@@ -270,7 +281,7 @@ export const deleteContainer = check("deleting a container closes its tabs and f
     const saved = JSON.parse(readFileSync(join(profile, "settings.json"), "utf8"));
     return !saved.containers.some((c) => c.id === work.id) && saved.deleted_containers.includes(work.id);
   });
-  if (!existsSync(join(profile, "containers", String(work.id)))) throw new Error("its data went before the next start");
+  if (!existsSync(join(profile, `container-${work.id}`))) throw new Error("its data went before the next start");
 });
 
 export const shieldInSessions = check("ad blocking and cosmetic rules apply in private and container tabs", async () => {
@@ -292,4 +303,18 @@ export const shieldInSessions = check("ad blocking and cosmetic rules apply in p
   await probe("container");
   await command({ cmd: "delete_container", id: box.id });
   await waitFor("container deleted", async () => !(await uiState()).containers.some((c) => c.id === box.id));
+});
+
+// After shutdown.restart: the browser runs again on the same profile.
+export const containerCookiesAfterRestart = check("a plain container's lasting cookies are there again after a restart", async () => {
+  if (!kept) throw new Error("needs the container from \"containers keep separate cookies\"");
+  if (!(await uiState()).containers.some((c) => c.id === kept.id)) throw new Error("the container was not kept");
+  await command({ cmd: "new_container_tab", container: kept.id });
+  await waitFor("container tab", async () => (await activeTab())?.session.id === kept.id);
+  await command({ cmd: "navigate", input: `${origin}/echo?restarted` });
+  const seen = await echoed("echo?restarted");
+  if (!seen.includes(`keep=${containerToken}`)) throw new Error(`after a restart the container sees "${seen}"`);
+  await command({ cmd: "open_tab", url: `${origin}/echo?restarteddefault` });
+  const plain = await echoed("echo?restarteddefault");
+  if (plain.includes(containerToken)) throw new Error(`the default session sees ${plain}`);
 });
