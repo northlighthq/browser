@@ -30,7 +30,7 @@ wrap_render_process_handler! {
     impl RenderProcessHandler {
         fn on_web_kit_initialized(&self) {
             // Once per renderer, after its sandbox is up (see `heap`).
-            crate::heap::spawn_trimmer();
+            crate::heap::spawn_trimmer(crate::app::has_switch(crate::heap::TRIM_ONLY_AFTER_FREES));
         }
 
         fn on_browser_created(&self, browser: Option<&mut Browser>, extra_info: Option<&mut DictionaryValue>) {

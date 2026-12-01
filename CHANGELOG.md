@@ -10,6 +10,9 @@ All notable changes to this project are documented in this file. The format is b
 - `--compress-frozen-tabs` (experimental, Linux): compresses a background tab's memory
   into zram as soon as the tab is frozen, instead of only when the browser is over its
   memory budget.
+- `--trim-only-after-frees` (experimental, Linux): the browser and its renderers skip
+  their heap trim every 5 s while they free nothing, so a frozen tab's compressed
+  memory is no longer read back from zram for it.
 - Settings › Privacy: "Signals to sites" (Global Privacy Control, on; Do Not Track,
   off), "Cookies and tracking" (block third-party cookies, on; remove tracking parameters
   such as fbclid and gclid from links to other sites, on; also remove `utm_` campaign

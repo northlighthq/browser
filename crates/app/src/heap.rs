@@ -20,6 +20,10 @@
 //! stops importing `__libc_free` (`nm -D --undefined-only libcef.so`) silently ends it.
 //!
 //! The memory freed this way is also memory the governor no longer compresses into zram.
+//! The other way round, a trim reads every free chunk's header and so brings compressed
+//! pages of an idle renderer back from zram; `--trim-only-after-frees` (an experiment,
+//! off by default) skips trims while nothing was freed through libcef. Frees that bypass
+//! libcef (Rust code, system libraries) do not count.
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 use std::time::Duration;
@@ -73,6 +77,9 @@ mod free_hook {
     /// Set where a trimming thread runs or where blocking a freeing thread is not
     /// acceptable; `free` then only frees.
     pub static DISABLED: AtomicBool = AtomicBool::new(false);
+    /// Set whenever a thread has freed another `FREES_PER_CHECK` blocks through this
+    /// hook; cleared by `take_freed`.
+    static FREED: AtomicBool = AtomicBool::new(false);
     static GLIBC_FREE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
     static START: OnceLock<Instant> = OnceLock::new();
     /// Seconds after `START` of the last trim.
@@ -80,6 +87,12 @@ mod free_hook {
 
     thread_local! {
         static FREES: Cell<u32> = const { Cell::new(0) };
+    }
+
+    /// Whether some thread freed another `FREES_PER_CHECK` blocks through libcef since
+    /// the last call, and resets that.
+    pub fn take_freed() -> bool {
+        FREED.swap(false, Ordering::Relaxed)
     }
 
     /// glibc's `__libc_free`, looked up once. glibc never calls `__libc_free` through
@@ -110,9 +123,6 @@ mod free_hook {
     pub unsafe extern "C" fn __libc_free(p: *mut c_void) {
         // SAFETY: forwarded unchanged under the caller's guarantee.
         unsafe { glibc_free()(p) };
-        if DISABLED.load(Ordering::Relaxed) {
-            return;
-        }
         let check = FREES
             .try_with(|n| {
                 n.set(n.get().wrapping_add(1));
@@ -120,6 +130,10 @@ mod free_hook {
             })
             .unwrap_or(false);
         if !check {
+            return;
+        }
+        FREED.store(true, Ordering::Relaxed);
+        if DISABLED.load(Ordering::Relaxed) {
             return;
         }
         let now = START.get_or_init(Instant::now).elapsed().as_secs();
@@ -186,18 +200,30 @@ pub fn trim() {
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
 pub fn trim() {}
 
+/// Command-line switch (an experiment, off by default) that makes trimming threads skip
+/// a trim while nothing was freed (see `spawn_trimmer`). The browser process passes it
+/// on to renderers.
+pub const TRIM_ONLY_AFTER_FREES: &str = "trim-only-after-frees";
+
 /// Starts a thread that trims the heaps every few seconds. Must not run in a zygote,
 /// which has to stay single-threaded to fork renderers; renderers start it once their
 /// sandbox is up.
+///
+/// With `only_after_frees`, a trim is skipped unless some thread freed another
+/// `FREES_PER_CHECK` blocks through libcef since the last one. `malloc_trim` reads the
+/// header of every free chunk in every heap, so in a renderer whose page is frozen and
+/// compressed into zram, each trim reads those pages back although nothing changed.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-pub fn spawn_trimmer() {
+pub fn spawn_trimmer(only_after_frees: bool) {
     no_trim_in_free();
     let spawned = std::thread::Builder::new()
         .name("heap-trim".to_string())
-        .spawn(|| {
+        .spawn(move || {
             loop {
                 std::thread::sleep(TRIM_INTERVAL);
-                trim();
+                if !only_after_frees || free_hook::take_freed() {
+                    trim();
+                }
             }
         });
     if let Err(e) = spawned {
@@ -207,7 +233,7 @@ pub fn spawn_trimmer() {
 
 /// Only glibc's heap keeps freed memory this way; elsewhere there is nothing to trim.
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
-pub fn spawn_trimmer() {}
+pub fn spawn_trimmer(_only_after_frees: bool) {}
 
 #[cfg(all(test, target_os = "linux", target_env = "gnu"))]
 mod tests {
@@ -227,8 +253,35 @@ mod tests {
         assert!(!trim_due(u64::MAX - 1, u64::MAX));
     }
 
+    /// Serializes the tests that free through the hook: they share its flag.
+    static HOOK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn a_trim_is_due_only_after_enough_frees_through_libcef() {
+        let _serial = HOOK.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe extern "C" {
+            fn __libc_malloc(size: usize) -> *mut std::ffi::c_void;
+        }
+        // A new thread starts counting its frees from zero.
+        std::thread::spawn(|| {
+            // SAFETY: each block comes from glibc's malloc and is freed once.
+            let free_one = || unsafe { free_hook::__libc_free(__libc_malloc(64)) };
+            free_hook::take_freed();
+            for _ in 1..FREES_PER_CHECK {
+                free_one();
+            }
+            assert!(!free_hook::take_freed(), "marked before enough frees");
+            free_one();
+            assert!(free_hook::take_freed(), "not marked after enough frees");
+            assert!(!free_hook::take_freed(), "the mark survived being taken");
+        })
+        .join()
+        .unwrap();
+    }
+
     #[test]
     fn libcef_free_path_releases_glibc_blocks() {
+        let _serial = HOOK.lock().unwrap_or_else(|e| e.into_inner());
         /// glibc's `struct mallinfo2`: ten `size_t` fields; `uordblks` is in-use bytes.
         #[repr(C)]
         struct MallInfo2 {

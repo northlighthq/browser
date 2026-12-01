@@ -79,7 +79,7 @@ wrap_browser_process_handler! {
 
     impl BrowserProcessHandler {
         fn on_context_initialized(&self) {
-            crate::heap::spawn_trimmer();
+            crate::heap::spawn_trimmer(has_switch(crate::heap::TRIM_ONLY_AFTER_FREES));
             // CEF has started the zygotes, whose sandbox setup needs this process
             // dumpable; nothing secret has existed in it yet, and the key vault starts
             // only if this succeeds (see `shell::open`).
@@ -96,22 +96,30 @@ wrap_browser_process_handler! {
         }
 
         fn on_before_child_process_launch(&self, command_line: Option<&mut CommandLine>) {
+            let Some(command_line) = command_line else {
+                return;
+            };
+            let name = CefString::from("type");
+            if CefString::from(&command_line.switch_value(Some(&name))).to_string() != "renderer" {
+                return;
+            }
+            // Renderers start their own trimming thread (see `heap`); Chromium does not
+            // pass our switches on.
+            if has_switch(crate::heap::TRIM_ONLY_AFTER_FREES) {
+                command_line.append_switch(Some(&CefString::from(crate::heap::TRIM_ONLY_AFTER_FREES)));
+            }
             // Called on the UI thread for renderers; the placement thread then moves the
             // new process into a cgroup of its own (see `scope`).
             #[cfg(target_os = "linux")]
-            {
-                let name = CefString::from("type");
-                let is_renderer = command_line.is_some_and(|c| {
-                    CefString::from(&c.switch_value(Some(&name))).to_string() == "renderer"
-                });
-                if is_renderer {
-                    scope::renderer_launching();
-                }
-            }
-            #[cfg(not(target_os = "linux"))]
-            let _ = command_line;
+            scope::renderer_launching();
         }
     }
+}
+
+/// Whether this process's command line has the switch `name`. In a renderer forked
+/// from the zygote, only CEF's global command line holds the renderer's own switches.
+pub fn has_switch(name: &str) -> bool {
+    command_line_get_global().is_some_and(|c| c.has_switch(Some(&CefString::from(name))) == 1)
 }
 
 /// Adds `ours` to the feature list switch `name`, keeping what is already there.
