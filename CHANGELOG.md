@@ -375,6 +375,8 @@ All notable changes to this project are documented in this file. The format is b
   in the page's field afterwards.
 - A row chosen in that list that could not be acted on (a login deleted meanwhile, a
   keyring that could not be asked for) did nothing; the window now says why.
+- Settings › Containers said to open a container from the new tab row's right-click
+  menu; it is the box button next to "New tab" (Ctrl+Shift+E).
 - DevTools opened from Inspect sometimes kept Chromium's appearance instead of the
   browser's, mostly on a busy machine.
 - The memory budget stopped working, and no tab was discarded or compressed, when

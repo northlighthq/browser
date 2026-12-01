@@ -79,7 +79,7 @@ registerCategory({
   id: "containers",
   title: "Containers",
   description:
-    "Each container keeps its own cookies and site data in the profile, so sites see separate identities. Open one from the new tab row's right-click menu, or make it a workspace's default.",
+    "Each container keeps its own cookies and site data in the profile, so sites see separate identities. Open a tab in one with the box button next to New tab (Ctrl+Shift+E), or make it a workspace's default.",
   icon: BoxIcon,
   order: 45,
   sections: () => [
