@@ -193,4 +193,10 @@ await runSuite([
   shutdown.restart,
   passwords.sealedContainerAfterRestart,
   passwords.lockingClosesSealedTabs,
+  passwords.everythingSealsSiteData,
+  passwords.everythingSiteDataAtExit,
+  shutdown.windowCloseExits,
+  passwords.noSiteDataTraces,
+  shutdown.restart,
+  passwords.everythingSiteDataAfterRestart,
 ]);

@@ -22,6 +22,22 @@ export const containerToken = `kept${Math.random().toString(16).slice(2, 12)}`;
 export const sealedToken = `sealed${Math.random().toString(16).slice(2, 12)}`;
 export const sealedPage = `sealedpage${Math.random().toString(16).slice(2, 12)}`;
 export const sealedPassphrase = `Sealed-${Math.random().toString(16).slice(2, 12)}-box`;
+// Site data of a protected container at level "everything": two loopback hosts (random,
+// so the host names are markers too), a marker per host written into every storage type,
+// a later marker for the exit, and the container's passphrase. The profile is searched
+// for all of them while the container is locked and after exit.
+const siteDataId = Math.random().toString(16).slice(2, 12);
+export const siteDataHosts = [`sda${siteDataId}.localhost`, `sdb${siteDataId}.localhost`];
+export const siteDataMarkers = [`sdmarka${siteDataId}`, `sdmarkb${siteDataId}`];
+export const siteDataExitMarker = `sdmarkexit${siteDataId}`;
+export const siteDataPassphrase = `Sites-${Math.random().toString(16).slice(2, 12)}-box`;
+// What /sitedata.html pages found when they ran, in order, and every request for the
+// browser's internal documents (`/__nl_*`), which must never reach a server.
+export const siteDataReports = [];
+export const internalRequests = [];
+// Every connection to the HTTP server and how many requests it carried: a connection
+// that carries none was opened ahead of a request that never came (a preconnect).
+export const connections = [];
 // The value of the cookie the lock card must never show.
 export const secretCookieValue = `cardvalue${Math.random().toString(16).slice(2, 12)}`;
 // A saved login's password and the Passwords keyring's own password: unique, so a search
@@ -95,6 +111,81 @@ export const server = createServer((req, res) => {
   // Sessions: /set-cookie?k=v sets cookie k=v; /echo?tag shows the cookies it was sent
   // in its title, so each tab's cookie jar can be read from the UI state.
   const [path, query = ""] = req.url.split("?");
+  const connection = connections.find((c) => c.socket === req.socket);
+  if (connection) connection.requests++;
+  if (path.startsWith("/__nl_")) internalRequests.push(path);
+  // /sitedata.html?write=marker keeps the marker in local storage, IndexedDB, Cache
+  // Storage and the origin private file system; without `write` the page reports what it
+  // finds in each, the moment it runs, to /sitedata-report and in its title.
+  if (path === "/sitedata-report") {
+    const q = new URLSearchParams(query);
+    siteDataReports.push({ origin: q.get("origin"), found: q.get("found") });
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+  if (path === "/sitedata.html") {
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    res.end(`<!doctype html><title>site data</title><script>
+      (async () => {
+        const write = new URLSearchParams(location.search).get("write");
+        const open = () => new Promise((ok, fail) => {
+          const r = indexedDB.open("nl-e2e", 1);
+          r.onupgradeneeded = () => r.result.createObjectStore("kv");
+          r.onsuccess = () => ok(r.result);
+          r.onerror = () => fail(r.error);
+        });
+        const dir = await navigator.storage.getDirectory();
+        if (write) {
+          localStorage.setItem("marker", write);
+          const db = await open();
+          await new Promise((ok, fail) => {
+            const tx = db.transaction("kv", "readwrite");
+            tx.objectStore("kv").put({ marker: write, bytes: new TextEncoder().encode(write), when: new Date(5) }, "marker");
+            tx.oncomplete = ok;
+            tx.onerror = () => fail(tx.error);
+          });
+          db.close();
+          await (await caches.open("nl-e2e")).put("/sitedata-cached", new Response(write));
+          const w = await (await dir.getFileHandle("marker.txt", { create: true })).createWritable();
+          await w.write(write);
+          await w.close();
+          document.title = "written " + write;
+          return;
+        }
+        const ls = localStorage.getItem("marker") ?? "none";
+        const idb = await (async () => {
+          if (!(await indexedDB.databases()).some((d) => d.name === "nl-e2e")) return "none";
+          const db = await open();
+          const v = await new Promise((ok, fail) => {
+            const r = db.transaction("kv").objectStore("kv").get("marker");
+            r.onsuccess = () => ok(r.result);
+            r.onerror = () => fail(r.error);
+          });
+          db.close();
+          if (!v) return "none";
+          const intact = new TextDecoder().decode(v.bytes) === v.marker && v.when instanceof Date && v.when.getTime() === 5;
+          return intact ? v.marker : "damaged";
+        })();
+        const cached = await (async () => {
+          if (!(await caches.has("nl-e2e"))) return "none";
+          const r = await (await caches.open("nl-e2e")).match("/sitedata-cached");
+          return r ? await r.text() : "none";
+        })();
+        const file = await (async () => {
+          try {
+            return await (await (await dir.getFileHandle("marker.txt")).getFile()).text();
+          } catch {
+            return "none";
+          }
+        })();
+        const found = [ls, idb, cached, file].join(",");
+        await fetch("/sitedata-report?" + new URLSearchParams({ origin: location.origin, found }));
+        document.title = "read " + found;
+      })().catch((e) => { document.title = "site data failed: " + e; });
+    </script>`);
+    return;
+  }
   if (path === "/set-cookie") {
     res.writeHead(200, { "content-type": "text/html", "set-cookie": `${query}; Path=/` });
     res.end(`<!doctype html><title>set ${query}</title>`);
@@ -228,6 +319,7 @@ export let certProblem = "";
 
 /** Starts the fixture servers; the HTTPS one only if openssl can make its certificate. */
 export async function startFixtures() {
+  server.on("connection", (socket) => connections.push({ socket, at: Date.now(), requests: 0 }));
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   origin = `http://127.0.0.1:${server.address().port}`;
   cardOrigin = `http://localhost:${server.address().port}`;

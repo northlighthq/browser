@@ -10,8 +10,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
-import { origin, loginUrl, loginPassword, vaultPassword, loginUser, sealedToken, sealedPage, sealedPassphrase } from "../lib/fixtures.mjs";
-import { sleep, profile, windows, stderr, shownTarget, waitFor, check, ui, surf, uiState, command, atRest, activeTitle, display } from "../lib/harness.mjs";
+import { origin, loginUrl, loginPassword, vaultPassword, loginUser, sealedToken, sealedPage, sealedPassphrase, siteDataHosts, siteDataMarkers, siteDataExitMarker, siteDataPassphrase, siteDataReports, internalRequests, connections } from "../lib/fixtures.mjs";
+import { sleep, profile, windows, stderr, shownTarget, waitFor, check, ui, surf, uiState, command, atRest, activeTitle, display, child } from "../lib/harness.mjs";
 import { centerOf, leftClick, click } from "../lib/input.mjs";
 import { emptySpace } from "../lib/sidebar.mjs";
 import { keyReaches, nativeClickWindow, nativeKeyboard, nativePressAway } from "../lib/keyboard.mjs";
@@ -892,4 +892,141 @@ export const lockingClosesSealedTabs = check("locking a protected container save
   if (offer.container !== sealedBox.id || offer.tabs !== open) throw new Error(`offer ${JSON.stringify(offer)} for ${open} tabs`);
   await command({ cmd: "restore_container_tabs", container: sealedBox.id, restore: true });
   await waitFor("the tabs back", async () => (await inBox()).length === open);
+});
+
+// Sealed site data: a protected container at level "everything" also keeps its sites'
+// local storage, IndexedDB, Cache Storage and private files sealed. "...seals its sites'
+// storage" writes all four on two loopback origins, locks, searches the profile, and
+// unlocks; every page that runs afterwards reports what it found, so a page that loaded
+// before its site data was back fails it. "...at exit" changes one origin and leaves the
+// container open, so the exit seals it; "...after a restart" reads it back.
+let siteBox;
+
+const siteOrigins = () => siteDataHosts.map((h) => `http://${h}:${new URL(origin).port}`);
+
+/** Every file of the profile holding a marker of the site-data checks, ASCII or UTF-16. */
+const siteDataHits = () => {
+  const needles = [...siteDataMarkers, siteDataExitMarker, ...siteDataHosts].flatMap((t) => [Buffer.from(t), Buffer.from(t, "utf16le")]);
+  const hits = [];
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, e.name);
+      if (e.isDirectory()) walk(path);
+      else if (e.isFile() && needles.some((n) => readFileSync(path).includes(n))) hits.push(path.slice(profile.length + 1));
+    }
+  };
+  walk(profile);
+  return hits;
+};
+
+/** Waits for a report from `origin` after the first `from` reports, and returns it. */
+const reportFrom = (from, siteOrigin) =>
+  waitFor(`a report from ${siteOrigin}`, async () => siteDataReports.slice(from).find((r) => r.origin === siteOrigin), 20000);
+
+/** Unlocks the site-data container from the settings and brings its tabs back at once. */
+const unlockSiteBox = async () => {
+  await command({ cmd: "passwords", action: { do: "unlock", keyring: siteBox.keyring } });
+  await typeInPasswordCard(0, siteDataPassphrase);
+  await clickInPasswordCard("button", "Unlock");
+  await passwordCardGone();
+  // The offer comes before the site data is back; taking it at once is the race a gate
+  // must win.
+  const offer = await waitFor("tabs offered", async () => (await uiState()).restoreOffer);
+  if (offer.container !== siteBox.id) throw new Error(`offer ${JSON.stringify(offer)}`);
+  await command({ cmd: "restore_container_tabs", container: siteBox.id, restore: true });
+};
+
+export const everythingSealsSiteData = check("a protected container at level \"everything\" seals its sites' storage at a lock and puts it back before its pages load", async () => {
+  const [a, b] = siteOrigins();
+  const before = (await uiState()).containers.map((c) => c.id);
+  await command({ cmd: "passwords", action: { do: "new_protected_container", protection: "everything" } });
+  await waitFor("method choice", async () => (await drawnPassword())?.text.includes("New protected container"));
+  await clickInPasswordCard(".vault-method", "Password");
+  await typeInPasswordCard(0, siteDataPassphrase);
+  await typeInPasswordCard(1, siteDataPassphrase);
+  await clickInPasswordCard("button", "Continue");
+  await passwordCardGone();
+  siteBox = await waitFor("protected container", async () => (await uiState()).containers.find((c) => !before.includes(c.id) && c.keyring));
+  if (siteBox.protection !== "everything") throw new Error(`level ${siteBox.protection}`);
+  await command({ cmd: "new_container_tab", container: siteBox.id });
+  await waitFor("container tab", async () => (await activeSession())?.id === siteBox.id);
+  for (const [i, site] of [a, b].entries()) {
+    await command({ cmd: "navigate", input: `${site}/sitedata.html?write=${siteDataMarkers[i]}` });
+    await waitFor(`written on ${site}`, async () => (await activeTitle()) === `written ${siteDataMarkers[i]}`);
+  }
+  // The tab left open reads origin b, so the tab brought back reads it again at unlock.
+  await command({ cmd: "navigate", input: `${b}/sitedata.html` });
+  const all = (m) => [m, m, m, m].join(",");
+  await waitFor("read before locking", async () => (await activeTitle()) === `read ${all(siteDataMarkers[1])}`);
+  if (existsSync(join(profile, `container-${siteBox.id}`))) throw new Error("the protected container got a profile directory");
+
+  const connectionsBefore = connections.length;
+  await command({ cmd: "passwords", action: { do: "lock_keyring", keyring: siteBox.keyring } });
+  const inBox = async () => (await uiState()).tabs.filter((t) => t.session.kind === "container" && t.session.id === siteBox.id);
+  await waitFor("its tabs closed and its keyring locked", async () => {
+    const s = await uiState();
+    return !(await inBox()).length && s.passwords.keyrings.some((k) => k.id === siteBox.keyring && !k.unlocked);
+  }, 15000);
+  const notice = (await uiState()).notice;
+  if (notice?.includes("site data")) throw new Error(`the lock says: ${notice}`);
+  // The internal documents never left the browser, and nothing connected ahead.
+  if (internalRequests.length) throw new Error(`the server was asked for ${internalRequests.join(", ")}`);
+  const idle = connections.slice(connectionsBefore).filter((c) => c.requests === 0);
+  if (idle.length) throw new Error(`${idle.length} connections opened while locking carried no request`);
+  // Nothing of the sites on disk while locked, and the sealed file is there.
+  const hits = siteDataHits();
+  if (hits.length) throw new Error(`found in ${hits.join(", ")} while locked`);
+  const sealedFile = join(profile, "sealed", `${siteBox.keyring}.container-${siteBox.id}.sitedata`);
+  if (!existsSync(sealedFile)) throw new Error("no sealed site data was written, so the search proves nothing");
+
+  const from = siteDataReports.length;
+  await unlockSiteBox();
+  const fromB = await reportFrom(from, b);
+  await command({ cmd: "new_container_tab", container: siteBox.id });
+  await waitFor("container tab", async () => (await activeSession())?.id === siteBox.id);
+  await command({ cmd: "navigate", input: `${a}/sitedata.html` });
+  const fromA = await reportFrom(from, a);
+  // Every page that ran after the unlock found all four storage types as written.
+  for (const r of siteDataReports.slice(from)) {
+    const marker = r.origin === a ? siteDataMarkers[0] : siteDataMarkers[1];
+    if (r.found !== all(marker)) throw new Error(`a page of ${r.origin} found "${r.found}" (local storage, IndexedDB, cache, file)`);
+  }
+  if (!fromA || !fromB) throw new Error("a site did not report");
+});
+
+export const everythingSiteDataAtExit = check("a protected container at level \"everything\" open when the browser exits seals its latest site data", async () => {
+  if (!siteBox) throw new Error("needs the container from the check before");
+  const [a] = siteOrigins();
+  await command({ cmd: "new_container_tab", container: siteBox.id });
+  await waitFor("container tab", async () => (await activeSession())?.id === siteBox.id);
+  await command({ cmd: "navigate", input: `${a}/sitedata.html?write=${siteDataExitMarker}` });
+  await waitFor("written", async () => (await activeTitle()) === `written ${siteDataExitMarker}`);
+  // Left reading, so the tab brought back after the restart does not write again.
+  const m = siteDataExitMarker;
+  await command({ cmd: "navigate", input: `${a}/sitedata.html` });
+  await waitFor("read", async () => (await activeTitle()) === `read ${[m, m, m, m].join(",")}`);
+});
+
+export const noSiteDataTraces = check("a protected container's site data is only on disk sealed after exit", async () => {
+  if (child.exitCode === null) throw new Error("the browser is still running");
+  const hits = siteDataHits();
+  if (hits.length) throw new Error(`found in ${hits.join(", ")}`);
+  if (!existsSync(join(profile, "sealed", `${siteBox.keyring}.container-${siteBox.id}.sitedata`))) {
+    throw new Error("no sealed site data was written, so the search proves nothing");
+  }
+});
+
+export const everythingSiteDataAfterRestart = check("a protected container's site data sealed at exit comes back after a restart and an unlock", async () => {
+  if (!siteBox) throw new Error("needs the container from the checks before the restart");
+  const [a, b] = siteOrigins();
+  const from = siteDataReports.length;
+  // The tabs brought back read both origins as soon as they load.
+  await unlockSiteBox();
+  await reportFrom(from, a);
+  await reportFrom(from, b);
+  const all = (m) => [m, m, m, m].join(",");
+  for (const r of siteDataReports.slice(from)) {
+    const marker = r.origin === a ? siteDataExitMarker : siteDataMarkers[1];
+    if (r.found !== all(marker)) throw new Error(`a page of ${r.origin} found "${r.found}" after the restart`);
+  }
 });
