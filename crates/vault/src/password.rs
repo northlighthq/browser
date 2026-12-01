@@ -278,11 +278,23 @@ pub(crate) fn argon2id(
     salt: &[u8],
     params: &KdfParams,
 ) -> Result<Kek, MethodError> {
+    let mut out = Zeroizing::new([0u8; KEK_LEN]);
+    argon2id_into(passphrase, salt, params, out.as_mut())?;
+    Ok(Kek::from_bytes(out))
+}
+
+/// [`argon2id`] with an output of `out.len()` bytes.
+pub(crate) fn argon2id_into(
+    passphrase: &[u8],
+    salt: &[u8],
+    params: &KdfParams,
+    out: &mut [u8],
+) -> Result<(), MethodError> {
     let argon_params = Params::new(
         params.m_cost_kib,
         params.t_cost,
         params.p_cost,
-        Some(KEK_LEN),
+        Some(out.len()),
     )
     .map_err(|err| MethodError::MalformedParams(format!("argon2id rejected {params:?}: {err}")))?;
     let blocks_len = argon_params.block_count();
@@ -294,11 +306,9 @@ pub(crate) fn argon2id(
         ))
     })?;
     blocks.resize(blocks_len, Block::new());
-    let mut out = Zeroizing::new([0u8; KEK_LEN]);
     Argon2::new(Algorithm::Argon2id, Version::V0x13, argon_params)
-        .hash_password_into_with_memory(passphrase, salt, out.as_mut(), blocks.as_mut_slice())
-        .map_err(|err| MethodError::Failed(format!("argon2id failed: {err}")))?;
-    Ok(Kek::from_bytes(out))
+        .hash_password_into_with_memory(passphrase, salt, out, blocks.as_mut_slice())
+        .map_err(|err| MethodError::Failed(format!("argon2id failed: {err}")))
 }
 
 #[cfg(test)]
