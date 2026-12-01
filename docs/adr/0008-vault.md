@@ -593,10 +593,12 @@ dictionary-attack counters) to a fresh helper process:
 The gate `Containers::unlock` now opens a protected container while its keyring is
 unlocked and otherwise asks for it (a new tab in it opens once the keyring is
 unlocked). "New protected container" creates the keyring and the container together, so
-no data of the container exists before it is protected. This is a gate, not encryption
-at rest: CEF still writes the container's cookies and storage itself through Chromium's
-`OSCrypt`; locking the keyring keeps open tabs open and only stops new ones. Encrypting a
-container's files is still open (see `docs/adr/0007-session-isolation.md`).
+no data of the container exists before it is protected. This was a gate, not encryption
+at rest, and the data was not on disk at all: CEF refused every container's directory
+and kept the container in memory (ADR 0007's amendment of 2026-12-01), so a protected
+container lost its cookies at every exit. Locking the keyring kept open tabs open and only
+stopped new ones. What a protected container keeps, and in which form, is decided in
+`docs/adr/0025-protected-container-encryption-levels.md`.
 
 ## Amendment (2026-11-30): Windows
 
