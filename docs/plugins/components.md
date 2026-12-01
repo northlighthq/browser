@@ -2,7 +2,7 @@
 
 Status: the vocabulary's first nodes and the shield card's contribution point are
 implemented (`crates/app/src/components.rs`, `crates/app/src/sitecard.rs`,
-`ui/src/sitecard.tsx`); the rest is proposed design. Sections 1 to 5 keep the text of
+`ui/src/sitecard/`); the rest is proposed design. Sections 1 to 5 keep the text of
 the earlier design (`docs/plugins.md`, sections 10.2 to 10.6). Placements (the earlier
 "slots") are in [widgets](widgets.md).
 
@@ -71,7 +71,7 @@ animate insertions, removals and moves like the tab list does.
 
 - Plugins choose semantic tones (`neutral`, `accent`, `positive`, `warning`, `danger`)
   and sizes from fixed scales; the UI page maps them to its tokens (`--surface`,
-  `--text-2`, ... in `styles.css`), so plugin components follow the light and dark
+  `--text-2`, ... in `styles/tokens.css`), so plugin components follow the light and dark
   themes automatically.
 - Motion is the browser's: entrance, exit and reordering of plugin nodes use the same
   `--spring` and `--fast` values as the rest of the interface and respect

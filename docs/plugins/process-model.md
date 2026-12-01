@@ -175,8 +175,10 @@ runs in `results/` and replaces every value marked UNVERIFIED.
 
 ## 8. Crate and module boundaries for the refactor
 
-The refactor that precedes the platform should produce these boundaries, so plugin work
-packages add code in the right place instead of growing `shell.rs` (11,606 lines).
+The code-quality refactor that precedes the platform has split `shell.rs` into modules
+(section 8.2) and added a CodeQL baseline (`docs/code-quality.md`). What remains of it
+should produce the boundaries below, so plugin work packages add code in the right
+place.
 
 ### 8.1 New crates
 
@@ -194,27 +196,21 @@ packages add code in the right place instead of growing `shell.rs` (11,606 lines
 `actions.rs` and `keymap.rs` stay in `app` (they depend on `commands::Command`) and
 accept plugin contributions through types from `plugins`.
 
-### 8.2 `shell.rs` split
+### 8.2 Shell modules
 
-Proposed modules under `crates/app/src/shell/`, along the lines the file already has
-(state structs, `wrap_*!` handler groups, `run(Command)`):
+`shell.rs` is already split into modules under `crates/app/src/shell/` (`CLAUDE.md`,
+repository map): the state, the `Command` dispatch table with its handlers per domain,
+the window and layout, the UI page bridge and `UiState`, tab views and the CEF handler
+families, the overlay and surface, menus, site cards, passwords and the inspector. The
+platform adds two modules beside them:
 
-| Module | Takes from `shell.rs` |
+| Module | Holds |
 |---|---|
-| `mod.rs` | `Shell`, the thread-local state, `run(Command)` dispatch only |
-| `window.rs` | window and panel delegates, layout, corners, title bar |
-| `bridge.rs` | `UiQueryHandler`, `Bridge`, `UiState` and its parts |
-| `tabs.rs` | `TabEntry`, tab clients and their life span, load, request and resource handlers |
-| `surface.rs` | `SurfaceUse`, snapshots, adopting the surface |
-| `sitecards.rs` | `OpenCard`, cookie visits, SSL status |
-| `downloads.rs`, `find.rs`, `permissions.rs`, `suggest.rs`, `dock.rs` | their handlers and state |
-| `passwords.rs` | exists |
 | `plugins.rs` (new) | carrying out broker requests on the UI thread; emitting `contribution.*` events |
 | `automation.rs` (new) | DevTools sessions for automated tabs, element references, input |
 
-Rules for the split: one logical move per commit with no behaviour change; the
-end-to-end tests pass after each; handler state stays small; no `RefCell` borrow
-across a CEF call (CLAUDE.md, "Re-entrancy").
+They follow the rules of the existing modules: handler state stays small, and no
+`RefCell` borrow is held across a CEF call (CLAUDE.md, "Re-entrancy").
 
 ### 8.3 Cross-cutting cleanup that the platform relies on
 
@@ -223,6 +219,6 @@ across a CEF call (CLAUDE.md, "Re-entrancy").
   their own.
 - One DevTools-protocol client for browser-held sessions (`devtools.rs` today serves
   snapshots, freezing and site cards); automation uses it.
-- CodeQL baseline over the workspace, and fuzz targets (`cargo fuzz`, development only,
-  not shipped) for the `ipc` frame decoder, the manifest parser, the package reader and
-  the index parser.
+- Fuzz targets (`cargo fuzz`, development only, not shipped) for the `ipc` frame
+  decoder, the manifest parser, the package reader and the index parser. The CodeQL
+  baseline over the workspace exists (`docs/code-quality.md`).

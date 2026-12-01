@@ -1,11 +1,10 @@
 # Plugins: widgets and placements
 
 Status: proposed design. Decision record: `docs/adr/NNNN-widget-runtime-and-placements.md`.
-Layout of the window as defined by the decision record
-`top-bar-as-the-window-title-bar` (`docs/adr/*-top-bar-as-the-window-title-bar.md`, which
-the browser interface branch adds): a top bar across the whole window acting as its title bar (navigation at
-the left, the address field in the middle when the address bar is at the top, window
-buttons at the right on a frameless window), the sidebar below it (248 DIP wide, 52 DIP
+Layout of the window as defined by `docs/adr/0015-top-bar-as-the-window-title-bar.md`:
+a top bar across the whole window acting as its title bar (navigation at the left, the
+address field in the middle when the address bar is at the top, window buttons at the
+right on a frameless window), the sidebar below it (248 DIP wide, 52 DIP
 compact) with a footer (profile button, workspace switcher, downloads), and the pages.
 
 ## 1. Hybrid widgets

@@ -118,6 +118,7 @@ Made by the product owner; the design works within them.
 11. A code-quality refactor of the browser comes first (splitting `shell.rs`, new crates
     `ipc` and `plugins`, async and memory cleanup, a CodeQL baseline); this design names
     the boundaries it should produce ([process-model](process-model.md), section 8).
+    The split of `shell.rs` and the CodeQL baseline are done.
 
 Decision records added by this design (numbered at merge):
 

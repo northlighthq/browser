@@ -96,9 +96,10 @@ emit(kind, || payload)                    flush()
   receives costs one atomic load. Whether that keeps emission cost negligible on hot
   paths (tab updates while loading) is UNVERIFIED and checked in M1 by comparing the
   benchmark's idle CPU with and without a subscribed test plugin.
-- Emission sites are in `shell::run` after a command has taken effect, and in CEF
-  handlers that change tab state. Emission never calls into CEF and never borrows the
-  shell state across a CEF call; delivery happens in a separate posted task.
+- Emission sites are in the command handlers (`shell::dispatch`) after a command has
+  taken effect, and in CEF handlers that change tab state. Emission never calls into
+  CEF and never borrows the shell state across a CEF call; delivery happens in a
+  separate posted task.
 - `redact` is a pure function from an event and a grant set to an optional, possibly
   reduced event. Unit tests iterate over every event kind and every grade: nothing is
   delivered without the base capability, and no field of a higher grade survives
@@ -224,7 +225,7 @@ The contexts are `menus::Context`; their names are the contribution points:
   `run_context_menu` (CEF's own model is emptied in `on_before_context_menu`), for the
   interface when the UI page reports what was right-clicked. No I/O and no plugin call
   happens there.
-- Every choice, from either kind of menu, passes through `shell::choose_menu_item`;
+- Every choice, from either kind of menu, passes through `shell::menu::choose_menu_item`;
   that is where a plugin entry's `command` delivery will be sent (section 1.2).
 - Built-in entries are bound to actions by name from `actions.rs`, the closed list the
   keymap and the gestures use too (`Command::RunAction` runs one). A stored binding
@@ -283,7 +284,7 @@ bindings. Rules:
 Gestures are recognised by the UI page in the sidebar (where it receives pointer input)
 and sent to the browser as a command carrying the gesture kind and target, never raw
 pointer streams. Initial gestures: middle-click on empty sidebar space, double-click on
-empty sidebar space, middle-click on a tab (today it closes the tab, `ui/src/tablist.tsx`;
+empty sidebar space, middle-click on a tab (today it closes the tab, `ui/src/tablist/state.ts`;
 that becomes its default binding), wheel over the tab list with a modifier. The first
 two are implemented (`Command::Gesture`, `ui/src/gestures.ts`); the other two are not
 yet gestures.

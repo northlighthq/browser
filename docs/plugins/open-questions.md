@@ -16,7 +16,7 @@ earlier questions is kept in section 1.
 | 7 | Page overlays: allowed, and with which limits? | **Settled in principle**: one floating widget at a time, off by default, square corners, never over the browser's chrome ([widgets](widgets.md), section 3.6); ships only if the latency spike (S5) is a go |
 | 8 | Product name and plugin namespace | **Open** (section 2, question 2) |
 | 9 | Should admin policy configure the reserved hotkey set? | **Proposed answer**: yes, policy may add chords (`reserved_chords`), never remove the built-in ones. Needs confirmation |
-| 10 | Should the window gain a top bar plugins can contribute to? | **Settled**: the top bar is the window's title bar (decision record `top-bar-as-the-window-title-bar`); plugins contribute through the `titlebar.*` placements |
+| 10 | Should the window gain a top bar plugins can contribute to? | **Settled**: the top bar is the window's title bar (ADR 0015); plugins contribute through the `titlebar.*` placements |
 
 ## 2. Open questions
 

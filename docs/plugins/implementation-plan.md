@@ -18,14 +18,14 @@ the refactor creates them.
 
 Done by the code-quality refactor that precedes the platform
 ([process-model](process-model.md), section 8). Listed so the plugin packages can name
-them as dependencies.
+them as dependencies. R1 and the CodeQL half of R4 are done.
 
 | Id | Package | Acceptance |
 |---|---|---|
-| R1 | Split `shell.rs` into the modules of process-model section 8.2, one move per commit, no behaviour change | End-to-end tests pass after each commit; no module over about 2,000 lines |
+| R1 | Split `shell.rs` into modules, one move per commit, no behaviour change (done: `crates/app/src/shell/`, process-model section 8.2) | End-to-end tests pass after each commit; no module over about 2,000 lines |
 | R2 | Create the crates `ipc`, `package`, `plugins` (empty APIs), move `events.rs`, `bus.rs`, `components.rs` into `plugins`, merge the two `Capability` enums; the `ts-rs` output for plugin types moves from `sdk/src/bindings/` to `crates/ipc/bindings/` | `cargo test` passes; the bus and shield tests run unchanged in the new crate |
 | R3 | One UI-thread posting helper and one worker facility; one browser-held DevTools client used by snapshots, freezing, site cards and the dock | Existing users migrated; no new behaviour |
-| R4 | CodeQL baseline for the workspace; `cargo fuzz` scaffolding (development only) | Baseline stored; findings triaged by a maintainer |
+| R4 | CodeQL baseline for the workspace (done, `docs/code-quality.md`); `cargo fuzz` scaffolding (development only) | Baseline stored; findings triaged by a maintainer |
 
 ## Phase 1. Spikes and measurements
 
@@ -113,7 +113,7 @@ benchmark protocol requires.
 
 ## Critical path
 
-R1, R2, R3 → S1, S2 → P1 → H1 → H2 → H3 → H4 → D1 → D7 → A1 → A2 → A3 → A4. The
+R2, R3 → S1, S2 → P1 → H1 → H2 → H3 → H4 → D1 → D7 → A1 → A2 → A3 → A4. The
 pure packages (P2 to P5), the interface packages (U1 to U8) and the distribution
 packages can proceed beside it once their dependencies are met.
 

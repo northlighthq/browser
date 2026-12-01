@@ -21,10 +21,9 @@ Facts:
 - The earlier design (`docs/plugins.md` before this change, section 10.1) kept plugins
   out of the address bar and the downloads sheet to avoid spoofing; the product decision
   now asks for both.
-- The window's layout after the title-bar change (decision record
-  `top-bar-as-the-window-title-bar`): a top bar across the window acting as the title
-  bar, a 248 DIP sidebar (52 compact) with a footer, the pages. On a frameless window the
-  bar's empty space is the draggable region.
+- The window's layout after the title-bar change (ADR 0015): a top bar across the
+  window acting as the title bar, a 248 DIP sidebar (52 compact) with a footer, the
+  pages. On a frameless window the bar's empty space is the draggable region.
 - The new tab page is static HTML generated in Rust and runs no script.
 - Overlays are hit-tested on every pointer motion (CLAUDE.md); views are opaque.
 - Most useful widgets show data from one HTTPS endpoint (weather, a status page, a feed)
