@@ -1,6 +1,7 @@
 # Plugins: manifest, packages, signing, install, update and uninstall
 
-Status: proposed design. Decision records: `docs/adr/0019-plugin-signing-and-trust.md`,
+Status: section 1 (the manifest) is implemented as section 1.1 describes; the rest is
+proposed design. Decision records: `docs/adr/0019-plugin-signing-and-trust.md`,
 `docs/adr/0020-install-scheme-and-marketplaces.md`. Types and parsers: crate `package`.
 Sections 1 to 3 (manifest, package format, signing) are part of the protocol and
 manifest specification, licensed MIT or Apache-2.0 at the user's choice.
@@ -34,7 +35,7 @@ file. Signature domain strings are product-independent and never change with a r
     "commands": [{ "id": "refresh", "title": "Refresh weather" }],
     "widgets": [{ "id": "now", "file": "widgets/now.json" }],
     "data_sources": [{ "id": "current", "file": "sources/current.json" }],
-    "menus": [{ "context": "sidebar", "command": "refresh", "title": "Refresh weather", "when": "always" }],
+    "menus": [{ "context": "sidebar_empty", "command": "refresh", "title": "Refresh weather", "when": "always" }],
     "hotkeys": [{ "command": "refresh", "suggested": "Ctrl+Alt+W" }],
     "settings": { "schema": "settings.schema.json", "version": 1 }
   },
@@ -69,6 +70,89 @@ Parsing rules (security-relevant; hostile-input tests in section 11):
 - Contributions are validated with the same code that validates them at run time
   (components, menus' `when` predicates, settings schemas, data sources); a manifest the
   browser cannot validate is refused as a whole, with the first error named.
+
+### 1.1 Implementation
+
+`package::manifest::parse(bytes, vocabulary)` returns a `Manifest` or the first error,
+naming the field (`contributes.menus[2].when`) with untrusted text escaped to printable
+ASCII. Checks that need the browser's catalogs go through the `Vocabulary` the caller
+passes, since `package` cannot depend on `plugins` or `app` (process-model, section 8.1):
+capability names other than `net:<host>`, event kinds, menu contexts, `when` predicates
+and hotkeys. The browser's vocabulary (`app::manifests`) calls the run-time code for
+each: the capability catalog and event kinds of `plugins`, the contexts and predicate
+parser of `menus`, `keymap`'s chord parser and `plugin_may_bind`. Product-name strings are
+in `package::names`. A fuzz target for the parser is in `crates/package/fuzz/` (its own
+Cargo workspace; `cargo +nightly fuzz run manifest` there).
+
+Where the table above is silent or ambiguous, the stricter reading was taken:
+
+- **Presence**: `description` (1 to 280 characters) and `icon` are required; `homepage`,
+  `publisher.url`, `logic`, `capabilities`, `scopes`, `storage`, `events`, `contributes`
+  and `update` are optional. An explicit `null` is refused for every field.
+- **Plain text** (`name`, `description`, `publisher.name`, command and menu titles):
+  lengths in Unicode scalar values; refused, besides control, bidi and zero-width
+  characters: line and paragraph separators, the soft hyphen, Hangul fillers, tag
+  characters, private-use characters, noncharacters, leading or trailing white space,
+  and text not in Normalization Form C. This is a superset of the characters
+  `plugins::components` refuses in component text; the two sets should become one.
+- **`id`**: reserved are ids starting with `browser` (the reading of
+  [components](components.md), section 5, which also covers `browserx.*`) and ids with a
+  label starting with `names::PRODUCT_ID_LABEL` (`org.northlight.x`, `io.northlighthq.x`),
+  since no reverse-DNS prefix of the product is decided.
+- **`version`**: no build metadata (`+...`); pre-release identifiers as semver defines
+  them (none empty, numeric ones without leading zeros).
+- **`api`**: the supported range is `package::manifest::API_VERSIONS` (1 to 1) until the
+  protocol crate `ipc` defines it.
+- **URLs**: `https://` in lowercase, a host under the `net:` rules, port 443 or none, only
+  RFC 3986 URL characters (non-ASCII must be percent-encoded); `update.release_url` may
+  not have a fragment.
+- **`net:<host>`**: `:443` is accepted and is the same capability as no port (listing
+  both is a duplicate). At least two labels, no trailing dot, labels of at most 63 bytes,
+  a last label that is not all digits (no IPv4 in any spelling), `--` at the third and
+  fourth byte only in `xn--` labels, and no local-only name (`localhost`, `.localhost`,
+  `.local`, `.internal`, `.home.arpa`), as for install links. Punycode labels are checked
+  as ASCII; whether they decode is not checked.
+- **Capabilities**: `net:user` and every other name must be in the browser's catalog.
+  Today's catalog (`plugins::capabilities`) holds only the capabilities events and shield
+  sections use, so a manifest naming `notify`, `tabs.write`, `automation` or another
+  capability of [permissions](permissions.md) section 2 is refused until the catalog has
+  it (the example above uses `notify`).
+- **`scopes`**: only `automation`, present exactly when `automation` is listed (required
+  or optional); 1 to 64 sites; `"*"` only alone; `*.example.org` means hosts under
+  `example.org`.
+- **`storage`** ([storage-and-network](storage-and-network.md), section 1.2, not in the
+  table above): `{ "mode": "session" | "local" | "sealed", "quota_mib": 1..=16 }`, default
+  `session` and 1 MiB. `local` is refused with any capability the vocabulary says
+  reveals browsing data (the browser's: High grade and above; `omnibox.keyword` must be
+  added when the catalog gets it) or a menu entry that `receives` fields. Gestures, controls and
+  `page_snapshot` cannot be declared in a manifest yet, so they are not checked.
+- **`events`**: need `logic` (events are deliveries to the module); each kind once; at
+  most 128. The browser refuses kinds a plugin gets without subscribing
+  (`contribution.hotkey_pressed`, `plugin.events_dropped`). Whether the manifest lists
+  the capability an event needs is not checked; the bus delivers nothing without it.
+- **`contributes`**: at most 64 commands, 32 widgets, 8 data sources (the data-source
+  budget, [widgets](widgets.md) section 5), 64 menu entries and 64 hotkeys. Command,
+  widget and data source ids follow the widget id rule (`[a-z0-9_-]`, 1 to 32) and are
+  unique per list; titles are plain text of 1 to 64 characters. A JSON file is named by
+  one contribution only; `plugin.json` and `key-rotation.json` cannot be named.
+- **Menu entries**: `when` is required; contexts are those of `menus::Context` except
+  `developer`, `profile` and `container_picker`; `receives` lists fields of
+  `package::manifest::MENU_FIELDS`, each once; a command appears once per context. The
+  earlier example `link.scheme in [https, http]`
+  ([events-and-contributions](events-and-contributions.md), section 2.2) is refused:
+  `link.scheme` is not one of `menus::FACT_KEYS`.
+- **Hotkeys**: one per command, each chord once, written as the browser writes it
+  (`Ctrl+Alt+W`, not `ctrl+alt+w`), and a chord `keymap::plugin_may_bind` allows.
+
+Not implemented here:
+
+- Whether each named file exists in the package with that type is checked with the
+  container (work package P3). The contents of widget files, data source files and
+  settings schemas are checked by their own validators (U3, U6, U8), which installing a
+  package must call before it is accepted.
+- No field declares the `omnibox.keyword` keyword, gesture binding suggestions or shield
+  card sections yet; until one is specified, a manifest containing them is refused for an
+  unknown field.
 
 ## 2. Package format
 

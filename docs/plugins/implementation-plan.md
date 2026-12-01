@@ -46,7 +46,7 @@ benchmark protocol requires.
 | Id | Package | S | Depends | Acceptance and tests |
 |---|---|---|---|---|
 | P1 | `ipc`: message types, frame codec, limits, `PluginRequest::validate`, `ts-rs` export | S | R2 | Hostile-input tests of [ipc](ipc.md) section 9 (truncation at every byte, every limit, unknown and duplicate fields, wrong tag casing, integers past 2^53, attachment mismatches); round trip of every variant; fuzz target runs 10 minutes clean in CI |
-| P2 | `package`: manifest types and parser | S | R2 | Tests of [packages](packages.md) section 11 (manifest); every contribution validated with the run-time validators |
+| P2 | `package`: manifest types and parser (done: `package::manifest`, the browser's catalogs in `app::manifests`; choices and gaps in packages section 1.1: file contents wait for P3, U3, U6 and U8, no field yet for the address-bar keyword, gesture suggestions or shield sections, and today's capability catalog refuses capabilities it does not have yet) | S | R2 | Tests of [packages](packages.md) section 11 (manifest); every contribution validated with the run-time validators |
 | P3 | `package`: container reader and writer, Ed25519 signing and verification, rotation statements; `devkit key`, `pack`, `sign` | S | P2 | Container and signature tests of packages section 11; fuzz target for the reader |
 | P4 | `package`: install-link parser and marketplace index format and verification | S | P3 | Link tests (packages section 11) and index tests ([marketplaces](marketplaces.md) section 7) |
 | P5 | `plugins`: capability catalog, grades, grant options, install-card text, `required_capability` | | P1 | Card text lists every capability and sentence (iterating over the catalog); exhaustive `match` test over every request variant |
