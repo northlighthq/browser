@@ -10,15 +10,13 @@ import { sleep, waitFor, check, ui, uiState, command, atRest } from "../lib/harn
 import { mouse, nativeDrag, heldDrag } from "../lib/input.mjs";
 import { tabRows, highlightSettles } from "../lib/sidebar.mjs";
 
-// A press on a tab row activates it at once but must not move the keyboard focus to
-// the page until the button is released: moving it releases the press's mouse capture
-// and cancels a drag that starts with it. (DevTools input bypasses native capture, so
-// the drag check below passes either way; this check catches the focus change.)
-export const pressKeepsFocus = check("pressing a tab keeps the focus in the UI until release", async () => {
-  const s = await uiState();
-  const other = (await tabRows()).find((r) => r.id !== s.active);
-  // Focus changes requested by earlier checks are applied asynchronously; start from a
-  // UI focus that has held for a while.
+/**
+ * Gives the UI the keyboard focus and waits until it has kept it for 500 ms. Focus
+ * changes that earlier checks requested (`activate` with `focus`) are applied
+ * asynchronously; one landing after a press on a row would move the focus to the page,
+ * which releases the press's mouse capture and cancels the drag it starts.
+ */
+const settleUiFocus = async () => {
   let settled = false;
   for (let attempt = 0; attempt < 5 && !settled; attempt++) {
     await command({ cmd: "focus_address_bar" });
@@ -27,6 +25,16 @@ export const pressKeepsFocus = check("pressing a tab keeps the focus in the UI u
     settled = await ui.eval("document.hasFocus()");
   }
   if (!settled) throw new Error("the UI never kept the focus for 500 ms");
+};
+
+// A press on a tab row activates it at once but must not move the keyboard focus to
+// the page until the button is released: moving it releases the press's mouse capture
+// and cancels a drag that starts with it. (DevTools input bypasses native capture, so
+// the drag check below passes either way; this check catches the focus change.)
+export const pressKeepsFocus = check("pressing a tab keeps the focus in the UI until release", async () => {
+  const s = await uiState();
+  const other = (await tabRows()).find((r) => r.id !== s.active);
+  await settleUiFocus();
   await mouse("mousePressed", other.x, other.y);
   await waitFor("activated on press", async () => (await uiState()).active === other.id);
   await sleep(300);
@@ -60,6 +68,8 @@ export const rowsHoldStillForTab = check("rows hold still while a dragged tab re
   // The landing place comes from the layout, not from the element under the pointer,
   // so the row that makes room does not slide away and back (flicker) on every event.
   const startActive = (await uiState()).active;
+  // The previous check activated a tab with the focus; that must land before the press.
+  await settleUiFocus();
   // The previous check's rows are still gliding back to their places.
   await atRest(ui);
   const rows = await tabRows();
