@@ -166,11 +166,11 @@ true positive (a dead assignment in the UI); none is a vulnerability.
 
 ### UI page (`crates/app/ui`), recorded for later
 
-**True positive.** `js/useless-assignment-to-local`, `ui/src/menu.tsx:156`, function
-`targetOf`: the `.downloads` branch assigns `found` and returns `null` instead of it, so
-the assignment is dead. Proposed fix: `if (find(".downloads")) return [{ kind:
-"downloads" }, null];`. If the downloads button was meant to anchor the menu, return
-`found` instead; check which one the menu's placement expects.
+**True positive, fixed.** `js/useless-assignment-to-local`, `ui/src/menu.tsx:156` (now
+`ui/src/menu/state.ts`), function `targetOf`: the `.downloads` branch assigned `found` and
+returned `null` instead of it, so the assignment was dead. `.downloads` is the downloads
+sheet, a container like `.settings`, which is not outlined as the menu's target either,
+so the branch keeps returning `null` and no longer assigns.
 
 **False positive: SolidJS refs (49 results).** `js/property-access-on-non-object` (37)
 and `js/trivial-conditional` (12). CodeQL does not model Solid's `ref={x}` attribute,
