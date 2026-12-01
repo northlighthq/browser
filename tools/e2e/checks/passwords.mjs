@@ -18,6 +18,12 @@ import { centerOf, leftClick, click } from "../lib/input.mjs";
 import { emptySpace } from "../lib/sidebar.mjs";
 import { keyReaches, nativeClickWindow, nativeKeyboard, nativePressAway } from "../lib/keyboard.mjs";
 
+// A file the running browser deletes between listing and reading (Chromium rotates its
+// BrowserMetrics files) is gone from the disk, so a search reads it as empty.
+const readPresent = (path) => {
+  try { return readFileSync(path); } catch (e) { if (e.code === "ENOENT") return Buffer.alloc(0); throw e; }
+};
+
 /** The password card or dropdown as drawn on the surface, once shown. */
 export const drawnPassword = () => surf.eval(`(() => {
   const c = document.querySelector(".password-layer .password-card.placed:not(.closing)"), place = document.body.dataset.place;
@@ -620,7 +626,7 @@ const ownFilesWith = (text) => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, e.name);
       if (e.isDirectory()) walk(path);
-      else if (e.isFile() && needles.some((n) => readFileSync(path).includes(n))) hits.push(path.slice(profile.length + 1));
+      else if (e.isFile() && needles.some((n) => readPresent(path).includes(n))) hits.push(path.slice(profile.length + 1));
     }
   };
   walk(join(profile, "passwords"));
@@ -1014,7 +1020,7 @@ export const lockingClosesSealedTabs = check("locking a protected container save
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, e.name);
       if (e.isDirectory()) walk(path);
-      else if (e.isFile() && needles.some((n) => readFileSync(path).includes(n))) hits.push(path.slice(profile.length + 1));
+      else if (e.isFile() && needles.some((n) => readPresent(path).includes(n))) hits.push(path.slice(profile.length + 1));
     }
   };
   walk(profile);
@@ -1048,7 +1054,7 @@ const siteDataHits = () => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, e.name);
       if (e.isDirectory()) walk(path);
-      else if (e.isFile() && needles.some((n) => readFileSync(path).includes(n))) hits.push(path.slice(profile.length + 1));
+      else if (e.isFile() && needles.some((n) => readPresent(path).includes(n))) hits.push(path.slice(profile.length + 1));
     }
   };
   walk(profile);
