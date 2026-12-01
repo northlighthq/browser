@@ -1,0 +1,131 @@
+//! The CEF client of tab browsers and its handlers, one module per handler family.
+//!
+//! Handlers run on the threads CEF calls them on: most on the UI thread, resource requests
+//! on the IO thread (see `request`). They update plain state or post work as UI-thread
+//! tasks; none blocks, and none holds the shell state across a CEF call.
+
+use super::*;
+
+mod audio;
+mod context_menu;
+mod display;
+mod download;
+mod find;
+mod jsdialog;
+mod keyboard;
+mod life_span;
+mod load;
+mod permission;
+mod request;
+use audio::*;
+pub(super) use context_menu::*;
+use display::*;
+pub(super) use download::*;
+pub(super) use find::*;
+use jsdialog::*;
+pub(super) use keyboard::*;
+pub(super) use life_span::*;
+use load::*;
+use permission::*;
+use request::*;
+
+wrap_browser_view_delegate! {
+    pub(super) struct TabViewDelegate {
+        tab: TabId,
+    }
+
+    impl ViewDelegate {
+        // Next to no preferred width: the page area's box layout then shares nearly all of
+        // its width by the flex weights, which is how split view applies its ratio
+        // (`layout_pages`). Not 0x0: CEF reads an empty size as "use the default", and a
+        // web view's default is its current size, which leaves no width to share.
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            Size { width: 1, height: 1 }
+        }
+    }
+
+    impl BrowserViewDelegate {
+        fn on_browser_created(&self, _browser_view: Option<&mut BrowserView>, browser: Option<&mut Browser>) {
+            let bound = with_shell(|s| {
+                let entry = s.entries.get_mut(&self.tab)?;
+                entry.browser = browser.cloned();
+                Some(())
+            });
+            if bound.is_none() {
+                eprintln!("error: browser created for unknown tab {}", self.tab);
+            }
+        }
+
+        fn browser_runtime_style(&self) -> RuntimeStyle {
+            RuntimeStyle::ALLOY
+        }
+    }
+}
+
+wrap_client! {
+    pub struct TabClient;
+
+    impl Client {
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> {
+            Some(TabLifeSpanHandler::new())
+        }
+
+        fn display_handler(&self) -> Option<DisplayHandler> {
+            Some(TabDisplayHandler::new())
+        }
+
+        fn find_handler(&self) -> Option<FindHandler> {
+            Some(TabFindHandler::new())
+        }
+
+        fn load_handler(&self) -> Option<LoadHandler> {
+            Some(TabLoadHandler::new())
+        }
+
+        fn keyboard_handler(&self) -> Option<KeyboardHandler> {
+            Some(ShortcutHandler::new())
+        }
+
+        fn permission_handler(&self) -> Option<PermissionHandler> {
+            Some(PromptPermissionHandler::new())
+        }
+
+        fn jsdialog_handler(&self) -> Option<JsdialogHandler> {
+            Some(TabDialogHandler::new())
+        }
+
+        fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
+            Some(TabContextMenuHandler::new())
+        }
+
+        fn audio_handler(&self) -> Option<AudioHandler> {
+            Some(AudioActivityHandler::new())
+        }
+
+        fn download_handler(&self) -> Option<DownloadHandler> {
+            Some(SaveDownloadHandler::new())
+        }
+
+        fn request_handler(&self) -> Option<RequestHandler> {
+            Some(TabRequestHandler::new())
+        }
+
+        fn on_process_message_received(
+            &self,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            _source_process: ProcessId,
+            message: Option<&mut ProcessMessage>,
+        ) -> i32 {
+            // Tabs have no UI bridge; their renderers only ask for cosmetic rules and
+            // report login forms.
+            match (browser, frame, message) {
+                (Some(browser), Some(frame), Some(message)) => i32::from(
+                    passwords::on_tab_message(browser, frame, message)
+                        || inject::on_browser_message(browser, frame, message),
+                ),
+                _ => 0,
+            }
+        }
+    }
+}

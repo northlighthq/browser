@@ -1,0 +1,12 @@
+# CodeQL configuration shared by the GitHub workflow and local runs
+# (see docs/code-quality.md).
+name: browser code scanning
+
+paths-ignore:
+  # Build output, downloaded dependencies and the CEF distribution.
+  - target
+  - crates/app/ui/node_modules
+  - crates/app/ui/dist
+  # Recorded measurement runs are immutable once committed (results/README.md);
+  # their helper scripts are kept as they were run, not maintained.
+  - results

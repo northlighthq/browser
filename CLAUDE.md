@@ -33,7 +33,21 @@ rust-toolchain.toml   pinned toolchain (1.99.1) with rustfmt and clippy
 crates/app/           binary `browser` (package `app`)
   src/main.rs         entry point, browser-process preflight, CEF init and message loop
   src/app.rs          CEF App shared by all processes; hands off to `shell`
-  src/shell.rs        window, UI view, tab views, CEF handlers, UI <-> Rust bridge
+  src/shell.rs        the browser window: the module tree below and `open`; the
+                      submodules share one namespace (each starts with `use super::*`)
+  src/shell/          state.rs (thread-local `Shell`, `with_shell`), dispatch.rs (the
+                      `Command` routing table; dispatch/ handlers per domain), event_bus.rs;
+                      window.rs, layout.rs, split_view.rs, top_bar.rs, corner_masks.rs;
+                      ui_page.rs (bridge to the UI page; ui_page/browser.rs its browser),
+                      ui_state.rs (`UiState` pushed to the page), renderer.rs;
+                      tab_views.rs (create, activate, close tabs), handlers.rs (tab client;
+                      handlers/ one file per CEF handler family), workspaces.rs,
+                      tab_governor.rs (freeze, compress, discard); overlay.rs (the surface;
+                      overlay/ snapshots, veil, dropdown), menu.rs (+ menu/),
+                      site_cards.rs (+ site_cards/), prompt_queue.rs, passwords.rs
+                      (+ passwords/: cards, autofill, vault card, settings section);
+                      inspector.rs (DevTools; inspector/ dock, bridge, theme),
+                      suggestions.rs, shortcuts.rs, preferences.rs
   src/commands.rs     browser commands from the UI, and the events each one emits (pure, tested)
   src/actions.rs      bindable actions by stable name, for hotkeys, gestures and menus (pure, tested)
   src/keymap.rs       hotkeys in layers (defaults, plugin suggestions, user) and gestures (pure, tested)
@@ -70,11 +84,10 @@ crates/app/           binary `browser` (package `app`)
                       format), store.rs (files), capture.rs (renderer reports judged in
                       the browser), generate.rs (strong passwords), all tested;
                       inject.rs (the login script in tab renderers)
-  src/shell/passwords.rs  password cards, dropdown and settings glue of the shell
   src/shield.rs       ad and tracker blocking (Brave's `adblock`); src/shield/lists.rs filter
                       list catalog and updates, cosmetic.rs and inject.rs element hiding
   src/sitecard.rs     what the shield and lock cards show: site address, connection,
-                      certificate, storage use (pure, tested); gathered in shell.rs
+                      certificate, storage use (pure, tested); gathered in shell/site_cards/
   src/certificate.rs  certificate facts: DER subject alternative names, dates, status
                       words, SHA-256 fingerprint (pure, tested, hostile input)
   src/cookies.rs      cookie names and attributes for the lock card, never values (pure,
@@ -85,17 +98,29 @@ crates/app/           binary `browser` (package `app`)
   ui/                 the browser UI: SolidJS + TypeScript (TSX), built by Vite into
                       ui/dist/index.html, which is embedded at build time
   ui/src/bindings/    TypeScript types generated from the Rust types by `cargo test`
+  ui/src/main.tsx     entry: dispatches what the browser pushes, layout classes, mounting
+  ui/src/styles/      the page's CSS, one file per area; index.css imports them in
+                      cascade order (move a rule only where its order cannot matter)
+  ui/src/sidebar/     the sidebar and its footer; ui/src/omnibox/ address bar, its
+                      controls and suggestions (dropdown.tsx draws them on the surface)
+  ui/src/sheets/      sheets rising in the sidebar: downloads, workspaces, prompts
+  ui/src/tablist/     tab list: state (shown tabs, selection, drops), rows, pinned tiles,
+                      the new tab row, glides; ui/src/spaces.tsx workspaces
   ui/src/interact.ts  drag and drop: native drags, declared drop targets with dwell
-  ui/src/tablist.tsx  tab list, groups, selection; ui/src/spaces.tsx workspaces
-  ui/src/settings.tsx settings view shown over the whole window
-  ui/src/topbar.tsx   top bar: a popup of the UI page that the page draws into
+  ui/src/settings/    settings view shown over the whole window: registry, items, view,
+                      one file per built-in category
+  ui/src/topbar.tsx   top bar: a popup of the UI page that the page draws into; what it
+                      shows is ui/src/titlebar.tsx (ui/src/nav.tsx, the address bar)
+  ui/src/childdoc.ts  opens those popups (top bar, surface, dock) and prepares their documents
+  ui/src/surface.tsx  the surface over the window that menus, cards and suggestions use
   ui/src/dock.tsx     the dock's header and splitter, popups of the UI page like the top bar
   ui/devtools-theme.css  DevTools' appearance: overrides of their design tokens (ADR 0013)
   ui/src/engines.tsx  search engine list and editor in the settings
   ui/src/shortcuts.tsx  "Shortcuts" settings category; ui/src/gestures.ts sidebar gestures
-  ui/src/menu.tsx     context menus the UI page draws; reports right-clicks to the browser
-  ui/src/sitecard.tsx the shield and lock cards drawn on the surface over the window
-  ui/src/passwords.tsx vault prompts, save card and login dropdown on the surface;
+  ui/src/menu/        context menus the UI page draws (state, panels, layer); reports
+                      right-clicks to the browser; actions.ts runs the page's own actions
+  ui/src/sitecard/    the shield and lock cards drawn on the surface over the window
+  ui/src/passwords/   vault prompts, save card and login dropdown on the surface;
                       the "Passwords & keys" settings
 crates/vault/         keyrings with several unlock methods, sealed data (pure, injected
                       storage and randomness; used by `keys` in the browser): password and
@@ -107,7 +132,11 @@ crates/sealer/        TPM helper process, the only executable linking tpm2-tss (
                       one request on stdin, one response on stdout
   examples/           manual hardware check: tpm_check.rs
 sdk/src/bindings/     plugin SDK types (events) generated from the Rust types by `cargo test`
-tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools
+tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: the list of
+                      checks in run order
+  lib/                its harness (launch, DevTools sessions, check runner), fixtures
+                      (servers, test data, seeded profile) and input/menu/clipboard helpers
+  checks/             the checks, one module per feature area
 docs/adr/             architecture decision records, NNNN-title.md
 docs/security/        threat model and the register of public security claims
 results/              measurement runs: JSON plus a README per run
@@ -135,6 +164,8 @@ cargo clippy --all-targets -- -D warnings     # lints, warnings are errors
 cargo test -p app guard::                     # one crate, filtered by test path
 node tools/e2e/smoke.mjs                      # end-to-end test (Node >= 22; on Xvfb if installed, which also needs xdotool)
 BROWSER_E2E_DISPLAY=shared node tools/e2e/smoke.mjs   # the same on the desktop's display
+BROWSER_E2E_ONLY='<regex>' node tools/e2e/smoke.mjs   # only the checks whose name matches
+BROWSER_E2E_LIST=1 node tools/e2e/smoke.mjs   # the names of the checks, in run order
 node tools/e2e/governor.mjs                   # freeze/discard end-to-end test (~1 minute)
 node tools/bench/memory.mjs --tabset tools/bench/tabsets/mixed-20.txt --label <name> [-- <switches>]
 node tools/bench/run.mjs --suite speedometer --browser release,chromium --runs 5 --name <name>
@@ -165,7 +196,7 @@ descendant of the launched process. Do not compile or run heavy jobs while it me
 The end-to-end test launches `target/debug/browser` on a throwaway profile with a DevTools
 port, serves fixture pages locally, drives the UI page and the tabs, and checks tab
 handling, navigation, popups, the error page, bridge isolation and clean exit. Run it after
-any change to `shell.rs`, `ui/` or startup code.
+any change to `shell.rs` or `shell/`, `ui/` or startup code.
 
 On Linux it starts its own X server with `Xvfb :<n> -screen 0 1400x900x24 -nolisten tcp`
 and runs the browser there with `--ozone-platform=x11` (allowed on any profile), so the
@@ -175,6 +206,14 @@ desktop and restores only the text the clipboard held. A headless Weston
 (`weston --backend=headless`) is not a substitute: it has no input seat, so focus and
 drag checks fail there. Each DevTools call is limited to 15 s and each check to 90 s; a
 check over its limit fails with a message and the run continues.
+
+The checks run in the order `tools/e2e/smoke.mjs` lists them, against one browser, so a
+check sees what the checks before it left (open tabs, the active tab and workspace, a
+saved login). The header of each module in `tools/e2e/checks/` says what its checks rely
+on. Put a new check in the module of its feature and in the list where the state it needs
+exists; a check that changes shared state (layout, theme, search engine, workspaces) puts
+it back. `BROWSER_E2E_ONLY` runs a subset, which fails where a check relies on one that
+did not run; the full run is what counts.
 
 Run the browser on a throwaway profile (never on your real profile while developing):
 
@@ -603,9 +642,9 @@ let a human decide (for example a separate `style:` commit).
 - **UI page:** `cargo build` fails until `npm --prefix crates/app/ui run build` has run
   on the current sources: `build.rs` compares a fingerprint of `ui/` with the one Vite
   wrote into `ui/dist/inputs.hash`. The commands and the state the UI exchanges with the
-  browser are Rust types (`commands::Command`, `shell::UiState`); `cargo test` regenerates
-  their TypeScript in `ui/src/bindings/`, which is committed, so changing them makes the UI
-  fail to type-check until it is adapted. The page's scripts and styles are inlined and
+  browser are Rust types (`commands::Command`, `shell::ui_state::UiState`); `cargo test`
+  regenerates their TypeScript in `ui/src/bindings/`, which is committed, so changing them
+  makes the UI fail to type-check until it is adapted. The page's scripts and styles are inlined and
   allowed by hash in its Content-Security-Policy; never add `'unsafe-inline'`, inline
   `style` attributes or remote resources. npm packages never run install scripts
   (`ui/.npmrc`), versions are exact and locked, and runtime dependencies stay minimal.

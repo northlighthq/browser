@@ -1,0 +1,226 @@
+// The rows of the tab list: tabs, and each group shown as a header followed by its tabs.
+
+import { For, Show } from "solid-js";
+import { shownAddress } from "../address";
+import type { Group } from "../bindings/Group";
+import type { UiTab } from "../bindings/UiTab";
+import { send } from "../bridge";
+import { editInline } from "../editinline";
+import { ChevronDownIcon, CloseIcon, FolderIcon, FolderOpenIcon, IncognitoIcon, MutedIcon, SpeakerIcon } from "../icons";
+import { draggable, target } from "../interact";
+import { closeTab, closing, ui } from "../store";
+import {
+  acceptsRows,
+  dropInList,
+  groupById,
+  groupSource,
+  isGroup,
+  isLanding,
+  items,
+  landing,
+  membersOf,
+  selected,
+  setSlot,
+  shiftOf,
+  slotFromY,
+  tabPointer,
+  tabSource,
+} from "./state";
+import { containerOf, TabIcon } from "./tabicon";
+
+/** How long dragged tabs rest on a collapsed group before it opens, in ms. */
+const EXPAND_DWELL_MS = 550;
+
+function Tab(props: { tab: UiTab }) {
+  const active = () => props.tab.id === ui.active;
+  const host = () => shownAddress(props.tab.url, false);
+  const label = () => props.tab.title || host() || "New tab";
+  const group = () => groupById(props.tab.group);
+  // The last tab of its group closes the group's card.
+  const groupEnd = () => {
+    if (group() === undefined) return false;
+    const list = items();
+    const next = list[list.findIndex((item) => !isGroup(item) && item.id === props.tab.id) + 1];
+    return next === undefined || isGroup(next) || next.group !== props.tab.group;
+  };
+  const isPrivate = () => props.tab.session.kind === "private";
+  const pointer = tabPointer(props.tab.id);
+  const stop = (e: Event) => e.stopPropagation();
+  return (
+    <div
+      // Not a drop target itself: the list finds the place from the layout (slotFromY).
+      ref={(el) => draggable(el, tabSource(props.tab.id))}
+      draggable="true"
+      class="row tab"
+      classList={{
+        active: active(),
+        sleeping: props.tab.sleeping,
+        selected: selected().includes(props.tab.id),
+        "in-group": group() !== undefined,
+        "group-end": groupEnd(),
+        waiting: props.tab.waiting && !active(),
+        closing: closing().has(props.tab.id),
+        landing: isLanding(props.tab.id),
+        split: ui.split === props.tab.id,
+        private: isPrivate(),
+        "shift-up": shiftOf(props.tab) === "up",
+        "shift-down": shiftOf(props.tab) === "down",
+      }}
+      data-id={props.tab.id}
+      data-color={group()?.color}
+      data-container={containerOf(props.tab)?.color}
+      role="tab"
+      aria-selected={active()}
+      title={`${props.tab.title ? `${props.tab.title}\n${host()}` : host()}${isPrivate() ? "\nPrivate: nothing is kept once its session's last tab closes" : ""}${containerOf(props.tab) ? `\nIn container ${containerOf(props.tab)?.name}` : ""}\nShift+click to select, right-click for more`}
+      onPointerDown={pointer.onPointerDown}
+      onClick={pointer.onClick}
+      onMouseDown={pointer.onMouseDown}
+    >
+      <TabIcon tab={props.tab} />
+      <span class="title">{label()}</span>
+      <Show when={props.tab.audible || props.tab.muted}>
+        <button
+          class="icon small audio"
+          classList={{ muted: props.tab.muted }}
+          title={props.tab.muted ? "Unmute tab" : "Mute tab"}
+          aria-label={props.tab.muted ? "Unmute tab" : "Mute tab"}
+          aria-pressed={props.tab.muted}
+          draggable="false"
+          onPointerDown={stop}
+          onClick={(e) => {
+            stop(e);
+            send({ cmd: "set_muted", id: props.tab.id, muted: !props.tab.muted });
+          }}
+        >
+          <Show when={props.tab.muted} fallback={<SpeakerIcon />}>
+            <MutedIcon />
+          </Show>
+        </button>
+      </Show>
+      <button
+        class="icon small close"
+        classList={{ "private-close": isPrivate() }}
+        title={isPrivate() ? "Close private tab (Ctrl+W)" : "Close tab (Ctrl+W)"}
+        aria-label={isPrivate() ? "Close private tab" : "Close tab"}
+        draggable="false"
+        onPointerDown={stop}
+        onClick={(e) => {
+          stop(e);
+          closeTab(props.tab.id);
+        }}
+      >
+        {/* A private tab shows its glyph here; on hover it cross-fades into the cross. */}
+        <Show when={isPrivate()} fallback={<CloseIcon size={12} />}>
+          <span class="glyph incognito">
+            <IncognitoIcon size={14} />
+          </span>
+          <span class="glyph cross">
+            <CloseIcon size={12} />
+          </span>
+        </Show>
+      </button>
+      <Show when={isPrivate()}>
+        <span class="private-badge" aria-hidden="true">
+          <IncognitoIcon size={10} />
+        </span>
+      </Show>
+    </div>
+  );
+}
+
+/** Turns a group's name into a text field to rename it (double-click, or its menu). */
+export function renameGroup(id: number) {
+  const name = document.querySelector<HTMLElement>(`.group-header[data-group="${id}"] .title`);
+  const group = groupById(id);
+  if (name && group) editInline(name, group.name, "Group name", (value) => send({ cmd: "rename_group", id, name: value }));
+}
+
+function GroupHeader(props: { group: Group }) {
+  const count = () => membersOf(props.group.id).length;
+  // A collapsed group still shows its active tab below the header; the card then
+  // continues into that row instead of ending at the header.
+  const joined = () => {
+    const list = items();
+    const next = list[list.indexOf(props.group) + 1];
+    return next !== undefined && !isGroup(next) && next.group === props.group.id;
+  };
+  const toggle = () => send({ cmd: "set_group_collapsed", id: props.group.id, collapsed: !props.group.collapsed });
+  return (
+    <div
+      ref={(el) => {
+        draggable(el, groupSource(props.group.id));
+        target(el, {
+          accepts: acceptsRows,
+          over: (p, _x, y) => setSlot(slotFromY(y, p)),
+          // Only tabs open a collapsed group: a group never lands inside another.
+          dwell: {
+            ms: EXPAND_DWELL_MS,
+            run: (p) => p.kind === "tab" && props.group.collapsed && toggle(),
+          },
+          drop: (p, _x, y) => dropInList(p, y),
+        });
+      }}
+      draggable="true"
+      class="row group-header"
+      classList={{
+        collapsed: props.group.collapsed,
+        joined: joined(),
+        private: props.group.private !== null,
+        landing: landing()?.group === props.group.id,
+        "shift-up": shiftOf(props.group) === "up",
+        "shift-down": shiftOf(props.group) === "down",
+      }}
+      data-color={props.group.color}
+      data-group={props.group.id}
+      role="button"
+      aria-expanded={!props.group.collapsed}
+      title={`${props.group.name}: ${count()} tab${count() === 1 ? "" : "s"}${props.group.private !== null ? ", one private session" : ""}\nClick to ${props.group.collapsed ? "expand" : "collapse"}, double-click to rename, drag to move`}
+      onClick={toggle}
+      onDblClick={(e) => {
+        e.stopPropagation();
+        renameGroup(props.group.id);
+      }}
+    >
+      <span class="chevron">
+        <ChevronDownIcon />
+      </span>
+      <Show
+        when={props.group.private !== null}
+        fallback={
+          <span class="group-folder">
+            <Show when={props.group.collapsed} fallback={<FolderOpenIcon />}>
+              <FolderIcon />
+            </Show>
+          </span>
+        }
+      >
+        <span class="group-glyph" aria-label="Private group">
+          <IncognitoIcon />
+        </span>
+      </Show>
+      <span class="title">
+        {props.group.name}
+      </span>
+    </div>
+  );
+}
+
+/** The rows of the list; dropping on empty space below them puts tabs or a group at the end. */
+export function TabRows() {
+  return (
+    <div
+      ref={(el) =>
+        target(el, {
+          accepts: acceptsRows,
+          over: (p, _x, y) => setSlot(slotFromY(y, p)),
+          drop: (p, _x, y) => dropInList(p, y),
+        })
+      }
+      class="tabs"
+      role="tablist"
+      aria-label="Tabs"
+    >
+      <For each={items()}>{(item) => (isGroup(item) ? <GroupHeader group={item} /> : <Tab tab={item} />)}</For>
+    </div>
+  );
+}

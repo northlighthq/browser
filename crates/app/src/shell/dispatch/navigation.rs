@@ -1,0 +1,169 @@
+//! Commands on the active page: navigating, finding, zooming, and the address bar's
+//! suggestions.
+
+use super::*;
+
+/// Opens or searches what was typed in the address bar, in the active tab.
+pub(super) fn navigate(input: String) -> Result<(), String> {
+    with_shell(|s| {
+        let engine = default_engine(s);
+        let template = Template::parse(engine.search_url)
+            .map_err(|e| format!("cannot search with {}: the search URL {e}", engine.name))?;
+        omnibox::resolve(&input, template, &s.custom_engines).map_err(|refused| {
+            // Shown to the user: the input is neither opened nor searched. The input
+            // itself is not repeated, in the notice or in the log.
+            let message = refused.to_string();
+            s.notice = Some(format!("{}{}.", message[..1].to_uppercase(), &message[1..]));
+            format!("address bar input refused: {message}")
+        })
+    })
+    .inspect_err(|_| push_state())
+    .map(|resolved| {
+        if let Some(url) = resolved {
+            load_in_active_tab(&url);
+        }
+    })
+}
+
+/// Moves the keyboard focus to the UI page's find bar.
+pub(super) fn focus_find() -> Result<(), String> {
+    let (view, subscriber) = with_shell(|s| (s.ui_view.clone(), s.subscriber.clone()));
+    if let Some(view) = view {
+        View::from(&view).request_focus();
+    }
+    if let Some(subscriber) = subscriber {
+        send(&subscriber, r#"{"type":"focus-find"}"#);
+    }
+    Ok(())
+}
+
+/// Searches the active tab for `text`; empty text ends the search.
+pub(super) fn find(text: String, forward: bool, next: bool) -> Result<(), String> {
+    if text.is_empty() {
+        return stop_find();
+    }
+    with_active_browser(|b| {
+        if let Some(host) = b.host() {
+            let text = CefString::from(text.as_str());
+            host.find(Some(&text), i32::from(forward), 0, i32::from(next));
+        }
+    });
+    let started = with_shell(|s| {
+        let active = s.tabs.active()?;
+        (s.searching != Some(active)).then(|| {
+            s.searching = Some(active);
+            active
+        })
+    });
+    if let Some(tab) = started {
+        emit(EventKind::FindStarted, || Event::FindStarted { tab });
+    }
+    Ok(())
+}
+
+/// Ends the search in the active tab.
+pub(super) fn stop_find() -> Result<(), String> {
+    with_active_browser(|b| {
+        if let Some(host) = b.host() {
+            host.stop_finding(1);
+        }
+    });
+    with_shell(|s| s.find = None);
+    push_state();
+    end_search();
+    Ok(())
+}
+
+/// Zooms the active tab one step in (`Some(true)`) or out (`Some(false)`), or back to
+/// 100 % (`None`).
+pub(super) fn zoom_active_tab(step: Option<bool>) -> Result<(), String> {
+    let target = with_shell(|s| {
+        let entry = s.entries.get_mut(&s.tabs.active()?)?;
+        let level = match step {
+            Some(zoom_in) => zoom::step(entry.zoom, zoom_in)?,
+            None => 0.0,
+        };
+        entry.zoom = level;
+        Some((entry.browser.clone()?, level))
+    });
+    if let Some((browser, level)) = target {
+        if let Some(host) = browser.host() {
+            host.set_zoom_level(level);
+        }
+        push_state();
+        if let Some(tab) = tab_of(&browser) {
+            emit(EventKind::NavigationZoomChanged, || {
+                Event::NavigationZoomChanged {
+                    tab,
+                    // Bounded by the largest zoom step (500 %).
+                    percent: zoom::percent(level).round() as u32,
+                }
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Suggests open tabs and history for address-bar `input`, then asks the search engine.
+pub(super) fn update_suggestions(input: String) -> Result<(), String> {
+    with_shell(|s| {
+        let open: Vec<(TabId, &str, &str)> = s
+            .tabs
+            .ids()
+            .iter()
+            .filter_map(|id| {
+                // Private pages are never suggested, not even as open tabs.
+                s.entries
+                    .get(id)
+                    .filter(|e| e.session.records_history())
+                    .map(|e| (*id, e.url.as_str(), e.title.as_str()))
+            })
+            .collect();
+        let found = history::suggest(&s.history, &open, &input, MAX_SUGGESTIONS);
+        s.suggestions = found
+            .into_iter()
+            .map(|f| UiSuggestion {
+                kind: if f.tab.is_some() {
+                    SuggestionKind::Tab
+                } else {
+                    SuggestionKind::History
+                },
+                url: f.url,
+                title: f.title,
+                tab: f.tab,
+            })
+            .collect();
+    });
+    ask_for_suggestions(&input);
+    push_state();
+    Ok(())
+}
+
+/// Opens the default search engine's start page in the active tab.
+pub(super) fn go_home() -> Result<(), String> {
+    with_shell(|s| match s.search {
+        EngineId::Builtin(engine) => Ok(engine.home_url().to_string()),
+        EngineId::Custom(_) => {
+            let engine = default_engine(s);
+            Template::parse(engine.search_url)
+                .map(|t| format!("{}/", t.origin()))
+                .map_err(|e| {
+                    format!(
+                        "cannot open the start page of {}: the search URL {e}",
+                        engine.name
+                    )
+                })
+        }
+    })
+    .map(|home| load_in_active_tab(&home))
+}
+
+/// Loads `url` in the active tab and gives the page the keyboard focus.
+fn load_in_active_tab(url: &str) {
+    with_active_browser(|b| {
+        if let Some(frame) = b.main_frame() {
+            frame.load_url(Some(&CefString::from(url)));
+        }
+    });
+    focus_active_tab();
+}

@@ -1,4 +1,9 @@
 //! `DirStore` against the real filesystem, in temporary directories.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test helpers stop at the failing line like the tests that call them"
+)]
 
 use std::fs;
 use std::io::ErrorKind;

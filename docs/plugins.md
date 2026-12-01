@@ -42,7 +42,7 @@ Plugins can:
   context menus, popovers, status areas and, where it is safe, over the page area; and
   add widgets (cards with live information; the browser itself shows none);
 - register settings categories and typed configuration, shown by the existing settings
-  registry (`registerCategory` in `ui/src/settings.tsx`);
+  registry (`registerCategory` in `ui/src/settings/registry.ts`);
 - add entries to every context menu; a later feature, custom context menus on every
   surface, builds on the same contribution model;
 - receive events for practically every user action and browser event (tabs, navigation,
@@ -59,8 +59,8 @@ infostealers, and must not raise resident memory noticeably when idle.
 ## 2. Design principles
 
 - **Plugin code never runs in the UI page.** The UI page's main frame may send every
-  `Command` (`UiQueryHandler` in `shell.rs`). Plugin code runs in pages of its own, in
-  separate sandboxed renderers, behind a separate bridge.
+  `Command` (`UiQueryHandler` in `shell/ui_page.rs`). Plugin code runs in pages of its
+  own, in separate sandboxed renderers, behind a separate bridge.
 - **Data before code.** Whatever can be declared (a menu entry, a hotkey, a settings
   schema, a widget card) is declared and executed by the browser. Code runs only when
   needed and stops when idle.
@@ -97,7 +97,7 @@ infostealers, and must not raise resident memory noticeably when idle.
 ```
  browser process (Rust, CEF UI thread owns state)
  +------------------------------------------------------------------------------+
- |  shell::run(Command) / CEF handlers --emit()--> bus (subscriptions, grants,   |
+ |  dispatch::run(Command) / CEF handlers --emit()--> bus (subscriptions, grants,|
  |        ^                                         per-plugin queues, flush)   |
  |        |                                              |                      |
  |  keymap / gestures / menus (contribution registry)    | batched events       |
@@ -448,8 +448,8 @@ emit(kind, || payload)                    flush()
   receives costs one atomic load. Whether that keeps emission cost negligible on hot
   paths (tab updates while loading) is UNVERIFIED and checked in M1 by comparing the
   benchmark's idle CPU with and without a subscribed test plugin.
-- Emission sites are in `shell::run` after a command has taken effect, and in CEF
-  handlers that change tab state. Emission never calls into CEF and never borrows the
+- Emission sites are in the command handlers (`shell::dispatch`) after a command has
+  taken effect, and in CEF handlers that change tab state. Emission never calls into CEF and never borrows the
   shell state across a CEF call; delivery happens in a separate posted task.
 - `redact` is a pure function from an event and a grant set to an optional, possibly
   reduced event. Unit tests iterate over every event kind and every grade: nothing is
@@ -585,7 +585,7 @@ animate insertions, removals and moves like the tab list does.
 
 - Plugins choose semantic tones (`neutral`, `accent`, `positive`, `warning`, `danger`)
   and sizes from fixed scales; the UI page maps them to its tokens (`--surface`,
-  `--text-2`, ... in `styles.css`), so plugin components follow the light and dark
+  `--text-2`, ... in `styles/tokens.css`), so plugin components follow the light and dark
   themes automatically.
 - Motion is the browser's: entrance, exit and reordering of plugin nodes use the same
   `--spring` and `--fast` values as the rest of the interface and respect
@@ -762,7 +762,7 @@ The contexts are `menus::Context`; their names are the contribution points:
   `run_context_menu` (CEF's own model is emptied in `on_before_context_menu`), for the
   interface when the UI page reports what was right-clicked. No I/O and no plugin call
   happens there.
-- Every choice, from either kind of menu, passes through `shell::choose_menu_item`;
+- Every choice, from either kind of menu, passes through `shell::menu::choose_menu_item`;
   that is where `contribution.menu_invoked` will be emitted.
 - Built-in entries are bound to actions by name from `actions.rs`, the closed list the
   keymap and the gestures use too (`Command::RunAction` runs one). A stored binding
@@ -820,7 +820,7 @@ bindings. Rules:
 Gestures are recognised by the UI page in the sidebar (where it receives pointer input)
 and sent to the browser as a command carrying the gesture kind and target, never raw
 pointer streams. Initial gestures: middle-click on empty sidebar space, double-click on
-empty sidebar space, middle-click on a tab (today it closes the tab, `ui/src/tablist.tsx`;
+empty sidebar space, middle-click on a tab (today it closes the tab, `ui/src/tablist/state.ts`;
 that becomes its default binding), wheel over the tab list with a modifier. The first
 two are implemented (`Command::Gesture`, `ui/src/gestures.ts`); the other two are not
 yet gestures.
@@ -978,7 +978,7 @@ Candidates:
 | Middle-click on empty sidebar space | not implemented | gesture binding to `open_tab_from_clipboard` |
 | New-tab page search box and tiles | `error_page.rs` | `newtab.tiles` contribution |
 | Keyboard shortcuts | `commands::shortcut` | built-in keymap layer |
-| Appearance, search, downloads, privacy settings categories | `settings.tsx` | stay built-in; they use `custom` and `folder` items that third-party plugins cannot |
+| Appearance, search, downloads, privacy settings categories | `settings/` | stay built-in; they use `custom` and `folder` items that third-party plugins cannot |
 
 Not plugins: the tab governor, the startup guard, ad blocking (`shield`), permission
 prompts, downloads saving, the address bar, profile and settings storage. They are

@@ -1,0 +1,108 @@
+/* The top bar (topbar.tsx): a document of its own above the page. */
+
+/* The top bar: a document of its own above the page (see topbar.tsx), edge to edge
+   with the page below it. Its height is TOP_BAR_HEIGHT; its suggestions are drawn on
+   the surface over the page. */
+
+body.topbar {
+  display: block;
+  padding: 0;
+}
+
+/* The top bar is the window's title bar: its empty space moves the window, and
+   everything that takes clicks opts out. Its height is TOP_BAR_HEIGHT in shell.rs. */
+.topbar-row {
+  display: flex;
+  align-items: center;
+  position: relative;
+  gap: 8px;
+  height: 40px;
+  padding: 0 0 0 6px;
+  app-region: drag;
+  -webkit-app-region: drag;
+}
+
+.topbar-row button,
+.topbar-row .omnibox-wrap {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+}
+
+/* The address field is centred over the page, not the window: the middle spans the
+   page area (beside the sidebar, SIDEBAR_WIDTH and COMPACT_SIDEBAR_WIDTH in shell.rs)
+   with the same room kept free on both sides, wide enough for the navigation and the
+   window buttons, so neither is ever covered. The space around it moves the window. */
+.topbar-middle {
+  position: absolute;
+  top: 0;
+  right: 8px;
+  bottom: 0;
+  left: 248px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 140px;
+  pointer-events: none;
+}
+
+body.sidebar-compact .topbar-middle {
+  left: 52px;
+}
+
+body.right .topbar-middle {
+  right: 248px;
+  left: 8px;
+}
+
+body.right.sidebar-compact .topbar-middle {
+  right: 52px;
+}
+
+.topbar-middle .omnibox-wrap {
+  flex: 1;
+  max-width: 640px;
+  pointer-events: auto;
+}
+
+.topbar-row .omnibox {
+  height: 32px;
+  font-size: 13.5px;
+}
+
+.topbar-row .window-buttons {
+  margin-left: auto;
+}
+
+/* Minimize, maximize and close, as tall as the bar and flush with the window's corner,
+   where a window's own buttons are expected. */
+.window-buttons {
+  display: flex;
+  align-self: stretch;
+}
+
+.window-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  color: var(--text-2);
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease;
+}
+
+.window-button:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.window-button.close:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+
+.topbar-row .nav {
+  flex: none;
+  height: 28px;
+  padding-left: 0;
+}

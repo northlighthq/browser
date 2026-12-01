@@ -8,7 +8,7 @@
 //! use. It is kept in memory only while the card is open, never logged, and never
 //! includes a cookie value (see `cookies`), a full URL of a blocked request, or a page's
 //! query string. The assembly of what is shown is pure and tested here; reading it from
-//! CEF is in `shell.rs`.
+//! CEF is in `shell/site_cards/`.
 
 use crate::certificate::{self, AltNames, Validity};
 use crate::components::{
@@ -580,7 +580,7 @@ pub fn connection(scheme: &str, ssl: Option<SslFacts>) -> Connection {
     }
 }
 
-/// What CEF reports of a certificate, as read in `shell.rs`.
+/// What CEF reports of a certificate, as read in `shell/site_cards/lock.rs`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CertFacts {
     pub subject: String,

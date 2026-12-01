@@ -1,0 +1,84 @@
+/* Dragging tabs, groups and workspaces (interact.ts). */
+
+body.dragging,
+body.dragging * {
+  cursor: grabbing !important;
+}
+
+/* The drag image (interact.ts): a copy of the grabbed tab, drawn by the system over the
+   page and outside the window. It is laid out off screen for the snapshot. */
+.drag-image {
+  position: fixed;
+  top: -200px;
+  left: 0;
+  width: var(--w);
+  height: var(--h);
+  margin: 0;
+  background: var(--surface);
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px var(--hairline);
+  color: var(--text);
+}
+
+/* Several tabs: a second card peeks out behind the first. */
+.drag-image.stacked {
+  box-shadow:
+    4px 4px 0 -1px var(--surface),
+    4px 4px 0 0 var(--hairline),
+    0 8px 22px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px var(--hairline);
+}
+
+/* The active tab's image carries the selection highlight, opaque: the highlight's fill
+   over the sidebar's ground, as it looks in the list. */
+.drag-image.active {
+  background: linear-gradient(var(--fill-active), var(--fill-active)), var(--ground);
+}
+
+.drag-count {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: #4f7fd9;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+/* Tabs selected with Shift+click; dragging one of them takes them all. */
+.tab.selected,
+.tile.selected {
+  box-shadow: inset 0 0 0 1.5px var(--focus);
+}
+
+/* A dragged tab is lifted out of the list: its row folds away while the drag lasts, and
+   until the drop lands. */
+.tabs > .row.drag-source,
+.tabs > .row.landing {
+  height: 0;
+  margin-top: -2px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Other dragged elements (pinned tiles, workspaces) keep their place and fade. */
+.drag-source {
+  opacity: 0.3;
+}
+
+/* Rows slide apart to make room for the dragged tab; the distance is one row. */
+.tabs > .row {
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    transform 180ms var(--spring),
+    height 170ms var(--spring),
+    margin 170ms var(--spring),
+    opacity 160ms ease;
+}
+
+.tabs > .row.shift-down {
+  transform: translateY(34px);
+}

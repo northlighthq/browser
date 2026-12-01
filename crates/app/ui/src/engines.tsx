@@ -21,7 +21,7 @@ export const BUILT_IN: { value: SearchEngine; label: string; note: string }[] = 
   { value: "bing", label: "Bing", note: "Microsoft" },
 ];
 
-/** How long a removed engine's row takes to collapse, in ms; matches styles.css. */
+/** How long a removed engine's row takes to collapse, in ms; matches styles/engines.css. */
 const REMOVE_MS = 180;
 
 const isSelected = (id: EngineId) => {

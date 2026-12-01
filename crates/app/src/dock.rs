@@ -96,12 +96,12 @@ pub fn split(rest: i32, shown: f64) -> (i32, i32) {
 }
 
 /// Length of the dock's motion when it opens and when it closes, in ms: the short
-/// durations the interface uses for everything that moves (`ui/src/styles.css`).
+/// durations the interface uses for everything that moves (`ui/src/styles/`).
 pub const OPEN_MS: u64 = 220;
 pub const CLOSE_MS: u64 = 180;
 
 /// The browser's spring, `--spring: cubic-bezier(0.22, 1.18, 0.36, 1)` in
-/// `ui/src/styles.css`, at `time` (0 to 1) of the motion. Its slight overshoot is cut
+/// `ui/src/styles/tokens.css`, at `time` (0 to 1) of the motion. Its slight overshoot is cut
 /// off: the pages keep their size during the motion, so the dock has no room to
 /// overshoot into.
 pub fn spring(time: f64) -> f64 {

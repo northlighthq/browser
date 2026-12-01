@@ -13,7 +13,7 @@
    computed colour and the font in the frontend to catch it. Syntax highlighting,
    error, warning and the other meaningful colours are left as DevTools choose them.
 
-   The values come from the interface's own (`src/styles.css`): `--ground`,
+   The values come from the interface's own (`src/styles/tokens.css`): `--ground`,
    `--surface`, the text and hairline levels, and the accent #4f7fd9. */
 
 @font-face {

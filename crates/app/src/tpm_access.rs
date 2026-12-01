@@ -401,7 +401,7 @@ fn simulated_facts() -> Facts {
     #[cfg(target_os = "linux")]
     let user = linux::user();
     #[cfg(not(target_os = "linux"))]
-    let user = Err("no user database on this platform".to_string());
+    let user: Result<User, String> = Err("no user database on this platform".to_string());
     let name = user
         .as_ref()
         .ok()

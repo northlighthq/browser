@@ -102,6 +102,10 @@ node tools/e2e/smoke.mjs      # end-to-end test against the real browser (needs 
 node tools/e2e/governor.mjs   # end-to-end test of freezing, discarding and service workers (about a minute)
 ```
 
+CI runs formatting, the UI build, clippy and the unit tests, and CodeQL analyses the code;
+the end-to-end tests run locally only. See `docs/code-quality.md`, which also explains how
+to run CodeQL locally and lists the triaged findings.
+
 ## Benchmarks
 
 `tools/bench/memory.mjs` launches the browser in its own systemd user scope, opens a tab

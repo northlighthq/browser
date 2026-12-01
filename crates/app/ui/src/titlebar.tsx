@@ -1,0 +1,53 @@
+// What the top bar shows (topbar.tsx opens its window): the window's title bar across
+// its whole width.
+
+import { Show } from "solid-js";
+import { send } from "./bridge";
+import { bodyClass } from "./childdoc";
+import { CloseIcon, MaximizeIcon, MinimizeIcon } from "./icons";
+import { Nav } from "./nav";
+import { Omnibox } from "./omnibox/omnibox";
+import { ui } from "./store";
+import { topBarShown } from "./topbar";
+
+/** Minimize, maximize and close, where the window has no frame of its own. */
+function WindowButtons() {
+  return (
+    <div class="window-buttons">
+      <button class="window-button" title="Minimize" aria-label="Minimize" onClick={() => send({ cmd: "minimize_window" })}>
+        <MinimizeIcon />
+      </button>
+      <button class="window-button" title="Maximize or restore" aria-label="Maximize or restore" onClick={() => send({ cmd: "toggle_maximize_window" })}>
+        <MaximizeIcon />
+      </button>
+      <button class="window-button close" title="Close" aria-label="Close" onClick={() => send({ cmd: "close_window" })}>
+        <CloseIcon size={14} />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The top bar: the window's title bar across its whole width. The navigation buttons at
+ * the left, the address field in the middle when the settings put it there, and the
+ * window buttons at the right where the window has no frame of its own. Its empty space
+ * moves the window (`app-region: drag` in styles/topbar.css).
+ */
+export function TopBar(props: { doc: Document }) {
+  bodyClass(props.doc, "light", () => ui.light);
+  bodyClass(props.doc, "right", () => ui.settings.sidebarSide === "right");
+  bodyClass(props.doc, "sidebar-compact", () => ui.compact);
+  return (
+    <div class="topbar-row">
+      <Nav />
+      <div class="topbar-middle">
+        <Show when={topBarShown() && !ui.settingsOpen}>
+          <Omnibox bar />
+        </Show>
+      </div>
+      <Show when={ui.windowButtons}>
+        <WindowButtons />
+      </Show>
+    </div>
+  );
+}

@@ -7,9 +7,10 @@
 // While the dock slides in or out, the browser hides DevTools and the header fills the
 // whole dock: it then draws the dock's body and its four rounded corners itself.
 
-import { createEffect, type JSX } from "solid-js";
-import { DelegatedEvents, delegateEvents, render } from "solid-js/web";
+import type { JSX } from "solid-js";
+import { render } from "solid-js/web";
 import { send } from "./bridge";
+import { bodyClass, openChildDocument } from "./childdoc";
 import { CloseIcon, CodeIcon, PanelBottomIcon, PanelRightIcon } from "./icons";
 import { ui } from "./store";
 
@@ -27,17 +28,8 @@ const DOCK_SPLITTER_NAME = "browser-dock-splitter";
 
 /** Opens the window `name` with `content` drawn into it; false if it did not open. */
 function openPart(name: string, title: string, kind: string, content: (doc: Document) => JSX.Element): boolean {
-  const win = window.open("", name);
-  if (!win) return false;
-  const doc = win.document;
-  doc.documentElement.lang = document.documentElement.lang;
-  doc.title = title;
-  // The blank window inherits this page's Content-Security-Policy, which allows
-  // exactly these style elements by hash; copies of them carry the same styles.
-  for (const style of document.querySelectorAll("style")) doc.head.append(doc.importNode(style, true));
-  // Solid listens for most events once per document; this is another document.
-  delegateEvents([...DelegatedEvents], doc);
-  doc.body.classList.add(kind);
+  const doc = openChildDocument(name, title, kind);
+  if (!doc) return false;
   doc.addEventListener("contextmenu", (e) => e.preventDefault());
   render(() => content(doc), doc.body);
   return true;
@@ -56,7 +48,7 @@ export function mountDock() {
 }
 
 function DockHeader(props: { doc: Document }) {
-  createEffect(() => props.doc.body.classList.toggle("light", ui.light));
+  bodyClass(props.doc, "light", () => ui.light);
   const right = () => ui.settings.dockSide === "right";
   const moveLabel = () => (right() ? "Move developer tools below the page" : "Move developer tools beside the page");
   return (
@@ -101,7 +93,7 @@ function DockHeader(props: { doc: Document }) {
  * one across it). A double click puts it back where it starts.
  */
 function DockSplitter(props: { doc: Document }) {
-  createEffect(() => props.doc.body.classList.toggle("light", ui.light));
+  bodyClass(props.doc, "light", () => ui.light);
   const body = props.doc.body;
   let dragging = false;
   const end = () => {

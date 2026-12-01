@@ -1,0 +1,128 @@
+//! What a tab's page reports about itself: its title, address, status text and favicon.
+//! Favicons are downloaded and re-encoded by the browser process, so the UI
+//! page only ever sees PNG `data:` URLs.
+
+use super::*;
+
+/// Largest favicon edge requested from a page, in pixels (16 DIP at 2x scale).
+const FAVICON_SIZE: u32 = 32;
+
+wrap_display_handler! {
+    pub(super) struct TabDisplayHandler;
+
+    impl DisplayHandler {
+        fn on_title_change(&self, browser: Option<&mut Browser>, title: Option<&CefString>) {
+            let title = title.map(|t| t.to_string()).unwrap_or_default();
+            let mut url = String::new();
+            let mut recorded = false;
+            let active = update_tab(browser, |e| {
+                e.title = title.clone();
+                url = e.url.clone();
+                recorded = e.session.records_history();
+            });
+            if recorded {
+                with_shell(|s| history::retitle(&mut s.history, &url, &title));
+            }
+            if active == Some(true) {
+                set_window_title(&title);
+            }
+        }
+
+        fn on_address_change(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, url: Option<&CefString>) {
+            if frame.is_some_and(|f| f.is_main() == 1) {
+                let url = url.map(|u| u.to_string()).unwrap_or_default();
+                // Error pages are data: URLs; keep showing the address that failed.
+                if !url.starts_with("data:") {
+                    let mut recorded = false;
+                    let tab = browser.as_deref().and_then(tab_of);
+                    let committed = url.clone();
+                    update_tab(browser, |e| {
+                        e.url = url;
+                        recorded = e.session.records_history();
+                    });
+                    // Private pages never reach the address bar's suggestions.
+                    if recorded {
+                        with_shell(|s| history::record(&mut s.history, &committed, ""));
+                    }
+                    if let Some(tab) = tab {
+                        let private = is_private_tab(tab);
+                        emit(EventKind::NavigationCommitted, || Event::NavigationCommitted {
+                            tab,
+                            location: Location::of_tab(&committed, "", private),
+                        });
+                    }
+                }
+            }
+        }
+
+        // The link target under the pointer, shown at the bottom of the sidebar so the
+        // destination is visible before clicking. Only the active tab's counts.
+        fn on_status_message(&self, browser: Option<&mut Browser>, value: Option<&CefString>) {
+            let Some(browser_id) = browser.map(|b| b.identifier()) else { return };
+            let text = value.map(|v| v.to_string()).unwrap_or_default();
+            let changed = with_shell(|s| {
+                let active = s.tabs.active().and_then(|id| s.entries.get(&id))?;
+                if active.browser.as_ref()?.identifier() != browser_id || s.status == text {
+                    return None;
+                }
+                s.status = text;
+                Some(())
+            });
+            if changed.is_some() {
+                push_state();
+            }
+        }
+
+        // Fetches the page's first http(s) favicon through the browser process, which
+        // decodes it; the UI only ever receives a re-encoded PNG.
+        fn on_favicon_urlchange(&self, browser: Option<&mut Browser>, icon_urls: Option<&mut CefStringList>) {
+            let Some(browser) = browser else { return };
+            // A list built from the raw pointer borrows CEF's list and does not free it.
+            let url = icon_urls
+                .map(|list| {
+                    let raw: *mut cef::sys::_cef_string_list_t = list.into();
+                    CefStringList::from(raw).into_iter().collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+                .into_iter()
+                .find(|u| u.starts_with("https://") || u.starts_with("http://"));
+            let Some(url) = url else {
+                update_tab(Some(browser), |e| e.favicon = None);
+                return;
+            };
+            let Some(host) = browser.host() else { return };
+            let mut callback = FaviconCallback::new(browser.identifier());
+            host.download_image(Some(&CefString::from(url.as_str())), 1, FAVICON_SIZE, 0, Some(&mut callback));
+        }
+    }
+}
+
+wrap_download_image_callback! {
+    struct FaviconCallback {
+        browser_id: i32,
+    }
+
+    impl DownloadImageCallback {
+        fn on_download_image_finished(&self, _image_url: Option<&CefString>, _http_status_code: i32, image: Option<&mut Image>) {
+            let favicon = image.and_then(|image| {
+                // CEF returns nothing unless both size out-parameters are provided.
+                let (mut width, mut height) = (0, 0);
+                let png = image.as_png(1.0, 1, Some(&mut width), Some(&mut height))?;
+                let mut bytes = vec![0u8; png.size()];
+                png.data(Some(&mut bytes), 0);
+                let encoded = CefString::from(&base64_encode(Some(&bytes))).to_string();
+                Some(format!("data:image/png;base64,{encoded}"))
+            });
+            let changed = with_shell(|s| {
+                let entry = s.entries.values_mut().find(|e| {
+                    e.browser.as_ref().is_some_and(|b| b.identifier() == self.browser_id)
+                })?;
+                entry.favicon = favicon;
+                Some(())
+            });
+            if changed.is_some() {
+                push_state();
+            }
+        }
+    }
+}

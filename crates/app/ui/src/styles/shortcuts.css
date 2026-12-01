@@ -1,0 +1,136 @@
+/* Keyboard shortcuts in the settings (shortcuts.tsx). */
+
+/* Keyboard shortcuts (shortcuts.tsx): each action's chords as key caps. */
+.shortcut {
+  min-height: 40px;
+}
+
+.chords {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.chord {
+  position: relative;
+  display: inline-flex;
+  gap: 3px;
+  animation: badge-in 200ms var(--spring);
+}
+
+/* The remove button appears over the chord's corner while the row is hovered. */
+.chord-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text-3);
+  color: var(--ground);
+  cursor: pointer;
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity var(--fast) ease,
+    transform 180ms var(--spring);
+}
+
+.shortcut:hover .chord-remove,
+.chord-remove:focus-visible {
+  opacity: 1;
+  transform: none;
+}
+
+.chord-remove:hover {
+  background: #e2716c;
+}
+
+.chord-add,
+.chord-listening {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    transform 180ms var(--spring);
+}
+
+.chord-add {
+  width: 22px;
+  padding: 0;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  opacity: 0.6;
+}
+
+.shortcut:hover .chord-add {
+  opacity: 1;
+}
+
+.chord-add:hover {
+  background: var(--fill-active);
+  color: var(--text);
+}
+
+.chord-add:active,
+.chord-listening:active {
+  transform: scale(0.92);
+}
+
+/* Waiting for keys: a ring that breathes until the user presses a chord or Esc. */
+.chord-listening {
+  padding: 0 10px;
+  box-shadow: inset 0 0 0 1.5px #4f7fd9;
+  color: var(--text);
+  font-size: 11.5px;
+  animation:
+    badge-in 200ms var(--spring),
+    listen 1.4s 200ms ease-in-out infinite;
+}
+
+@keyframes listen {
+  50% {
+    box-shadow: inset 0 0 0 1.5px rgba(79, 127, 217, 0.35);
+  }
+}
+
+.shortcut.recording {
+  background: var(--fill-hover);
+}
+
+.shortcut-notice {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: 11.5px;
+  animation: row-in 200ms var(--spring);
+}
+
+.shortcut-notice > span {
+  flex: 1;
+}
+
+.shortcut-notice b {
+  color: var(--text);
+  font-weight: 600;
+}

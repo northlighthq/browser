@@ -8,7 +8,7 @@
 //!
 //! Unlike actions bound to hotkeys, most of these apply to what the menu was opened for
 //! (a tab, a link, a text field) and may take a parameter (a workspace, a colour). This
-//! module only names them; what one does is decided where it runs (`shell::perform`).
+//! module only names them; what one does is decided where it runs (`shell::menu::perform`).
 
 use crate::actions::Action;
 use crate::keymap::Keymap;
