@@ -29,6 +29,7 @@ mod manifests;
 mod memstat;
 mod menu_actions;
 mod menus;
+mod mountns;
 mod omnibox;
 mod privacy;
 mod profile;
@@ -226,6 +227,27 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         eprintln!("error: CEF treated a subprocess as the browser process");
         return FAILURE;
     };
+
+    // Experiment: still single-threaded here, and every process CEF starts later
+    // inherits the namespaces (see `mountns`).
+    if let Some(value) = switches
+        .iter()
+        .rev()
+        .find(|s| s.name == "spike-private-mount")
+        .and_then(|s| s.value.as_deref())
+    {
+        let id = match value.parse::<u32>() {
+            Ok(id) => id,
+            Err(e) => {
+                eprintln!("error: invalid --spike-private-mount {value:?}: {e}");
+                return FAILURE;
+            }
+        };
+        if let Err(e) = mountns::enter(&paths.root, id) {
+            eprintln!("error: {e}");
+            return FAILURE;
+        }
+    }
 
     // Before CEF starts its zygotes, so that every browser process stays in a cgroup
     // tree the browser owns (see `scope`).

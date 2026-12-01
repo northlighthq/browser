@@ -94,6 +94,8 @@ function spawnBrowser(url) {
       "--simulate-missing-tpm-access",
       ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []),
       ...(display?.args ?? []),
+      // Experiment: extra switches for the browser, separated by spaces.
+      ...(process.env.BROWSER_E2E_EXTRA_ARGS?.split(" ").filter(Boolean) ?? []),
       url,
     ],
     { env: childEnv, stdio: ["ignore", "ignore", "pipe"] },

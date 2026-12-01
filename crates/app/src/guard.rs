@@ -51,6 +51,9 @@ const DANGEROUS_SWITCHES: &[&str] = &[
     // replaces the administrator command that would fix it with one that runs nothing.
     // Harmless in itself, but a real profile must only ever show the system's state.
     "simulate-missing-tpm-access",
+    // Experiment: runs the browser in a user and mount namespace of its own with a tmpfs
+    // over one container's directory (`mountns`); not reviewed for the real profile.
+    "spike-private-mount",
 ];
 
 /// Switches that disable the sandbox. Refused on every profile, throwaway or not:

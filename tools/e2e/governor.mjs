@@ -115,7 +115,9 @@ async function waitFor(what, fn, timeout = 15000) {
 async function launch(extraArgs, startUrl) {
   const port = 9300 + Math.floor(Math.random() * 500);
   const profile = mkdtempSync(join(tmpdir(), "browser-e2e-"));
-  const child = spawn(binary, [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, ...extraArgs, startUrl],
+  const child = spawn(binary, [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, ...extraArgs,
+    // Experiment: extra switches for the browser, separated by spaces.
+    ...(process.env.BROWSER_E2E_EXTRA_ARGS?.split(" ").filter(Boolean) ?? []), startUrl],
     { env: { ...process.env, LD_LIBRARY_PATH: dirname(binary) }, stdio: ["ignore", "ignore", "pipe"] });
   let stderr = ""; child.stderr.on("data", (d) => { stderr += d; });
   const exited = new Promise((r) => child.on("exit", r));
