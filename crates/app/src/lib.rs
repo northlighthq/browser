@@ -3,50 +3,18 @@
 //! tells them apart. On Linux the `browser` executable calls [`run`]; on Windows CEF's
 //! bootstrap executable loads a DLL that does (see `docs/adr/0004-*`).
 
-mod actions;
 mod app;
-mod bookmarks;
-mod bus;
-mod certificate;
-mod commands;
-mod components;
-mod cookies;
-mod corners;
-mod devtools;
-mod dock;
-mod downloads;
-mod error_page;
-mod events;
-mod governor;
-mod guard;
-mod heap;
-mod history;
-mod icon;
-mod keymap;
-mod keys;
-mod logins;
-#[cfg(target_os = "linux")]
-mod memstat;
-mod menu_actions;
-mod menus;
-mod omnibox;
-mod profile;
-mod prompts;
-#[cfg(target_os = "linux")]
-mod scope;
-mod search;
-mod session;
+mod developer;
+mod input;
+mod memory;
+mod navigation;
+mod passwords;
+mod security;
 mod settings;
 mod shell;
-mod shield;
-mod sitecard;
-mod spaces;
-mod suggest;
-mod surface;
-mod tabs;
-mod tuning;
-mod workers;
-mod zoom;
+mod system;
+mod ui;
+mod workspace;
 
 use cef::{args::Args, *};
 
@@ -69,7 +37,7 @@ const SDK_BINDINGS: &str = "../../../sdk/src/bindings/";
 /// Tunes glibc malloc in every process type (see `heap`). Called first in `main`, before
 /// anything allocates much.
 pub fn configure_heap() {
-    heap::configure();
+    system::heap::configure();
 }
 
 /// Runs a CEF subprocess to completion, or the browser process until its last window
@@ -81,11 +49,11 @@ pub fn configure_heap() {
 /// is the Windows sandbox information from CEF's bootstrap, null on Linux. Returns the
 /// process exit status.
 pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mut u8) -> u8 {
-    let switches = guard::parse_switches(raw_args.iter().skip(1));
-    let is_browser_process = !guard::is_subprocess(&switches);
+    let switches = security::guard::parse_switches(raw_args.iter().skip(1));
+    let is_browser_process = !security::guard::is_subprocess(&switches);
     if is_browser_process {
-        heap::no_trim_in_free();
-        heap::check_free_hook();
+        system::heap::no_trim_in_free();
+        system::heap::check_free_hook();
     }
 
     // Resolve the profile and run startup checks before CEF touches anything.
@@ -105,8 +73,8 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     // sets up its user namespace in a child forked from this process, which cannot
     // write its own uid_map while it is non-dumpable, and Chromium then aborts instead
     // of running without its sandbox.
-    let deny_ptrace = is_browser_process && guard::denies_ptrace(&switches);
-    guard::plan_ptrace(deny_ptrace);
+    let deny_ptrace = is_browser_process && security::guard::denies_ptrace(&switches);
+    security::guard::plan_ptrace(deny_ptrace);
     if is_browser_process && !deny_ptrace {
         eprintln!(
             "warning: --allow-ptrace: other programs of this user can read the browser's \
@@ -157,8 +125,11 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     let reserved_containers = match &paths {
         Some(p) => {
             let defined: Vec<_> = settings.containers.iter().map(|c| c.id).collect();
-            let cleanup =
-                session::remove_leftovers(&p.root, &defined, &settings.deleted_containers);
+            let cleanup = workspace::session::remove_leftovers(
+                &p.root,
+                &defined,
+                &settings.deleted_containers,
+            );
             for w in &cleanup.warnings {
                 eprintln!("warning: {w}");
             }
@@ -175,7 +146,7 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     {
         policy.budget_bytes = mb * 1024 * 1024;
     }
-    // Refused on the real profile by `guard::check_switches`.
+    // Refused on the real profile by `security::guard::check_switches`.
     let log_events = switches.iter().any(|s| s.name == "log-events");
     let mut app = app::BrowserApp::new(
         start_url(&raw_args),
@@ -200,7 +171,7 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     // Before CEF starts its zygotes, so that every browser process stays in a cgroup
     // tree the browser owns (see `scope`).
     #[cfg(target_os = "linux")]
-    if let Err(e) = scope::enter() {
+    if let Err(e) = system::scope::enter() {
         eprintln!(
             "warning: {e}; memory compression only reaches cgroups that hold nothing but browser processes"
         );
@@ -233,22 +204,22 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
 /// Profile resolution and startup checks for the browser process.
 /// Returns the profile paths and whether the profile is a throwaway one.
 fn browser_process_preflight(
-    switches: &[guard::Switch],
-) -> Result<(profile::ProfilePaths, bool), String> {
+    switches: &[security::guard::Switch],
+) -> Result<(system::profile::ProfilePaths, bool), String> {
     let env = |k: &str| std::env::var(k).ok();
-    let real = profile::resolve(env).map_err(|e| format!("error: {e}"))?;
-    guard::check_switches(switches, &real.root).map_err(|e| format!("error: {e}"))?;
-    let throwaway = guard::is_throwaway(switches, &real.root);
+    let real = system::profile::resolve(env).map_err(|e| format!("error: {e}"))?;
+    security::guard::check_switches(switches, &real.root).map_err(|e| format!("error: {e}"))?;
+    let throwaway = security::guard::is_throwaway(switches, &real.root);
 
     // CEF takes its profile location from Settings, not from --user-data-dir, so a
     // throwaway directory must be applied explicitly; otherwise switches allowed for
     // the throwaway profile would run against the real one.
-    let paths = match guard::user_data_dir(switches) {
+    let paths = match security::guard::user_data_dir(switches) {
         Some(dir) => {
             // CEF requires absolute cache paths.
             let dir = std::path::absolute(&dir)
                 .map_err(|e| format!("error: invalid --user-data-dir {}: {e}", dir.display()))?;
-            profile::ProfilePaths {
+            system::profile::ProfilePaths {
                 cache: dir.join("profile"),
                 root: dir,
             }
@@ -256,7 +227,7 @@ fn browser_process_preflight(
         None => real,
     };
 
-    let injected = guard::injection_env_vars(env);
+    let injected = security::guard::injection_env_vars(env);
     if !injected.is_empty() {
         // No secrets store exists yet, so this is a loud warning rather than a reduced mode.
         eprintln!(
@@ -274,8 +245,8 @@ fn browser_process_preflight(
 }
 
 /// Tab governor policy, with the memory budget from `--memory-budget-mb=<MiB>`.
-fn memory_policy(switches: &[guard::Switch]) -> Result<governor::Policy, String> {
-    let mut policy = governor::Policy::default();
+fn memory_policy(switches: &[security::guard::Switch]) -> Result<memory::governor::Policy, String> {
+    let mut policy = memory::governor::Policy::default();
     if let Some(switch) = switches.iter().rev().find(|s| s.name == "memory-budget-mb") {
         let value = switch.value.as_deref().unwrap_or("");
         let mib: u64 = value.parse().ok().filter(|&m| m >= 128).ok_or_else(|| {
@@ -324,13 +295,18 @@ mod tests {
 
     #[test]
     fn memory_budget_switch() {
-        let p = memory_policy(&guard::parse_switches(["--memory-budget-mb=512"])).unwrap();
+        let p =
+            memory_policy(&security::guard::parse_switches(["--memory-budget-mb=512"])).unwrap();
         assert_eq!(p.budget_bytes, 512 * 1024 * 1024);
-        let p = memory_policy(&guard::parse_switches(["--x"])).unwrap();
-        assert_eq!(p, governor::Policy::default());
-        assert!(memory_policy(&guard::parse_switches(["--memory-budget-mb=abc"])).is_err());
-        assert!(memory_policy(&guard::parse_switches(["--memory-budget-mb=64"])).is_err());
-        assert!(memory_policy(&guard::parse_switches(["--memory-budget-mb"])).is_err());
+        let p = memory_policy(&security::guard::parse_switches(["--x"])).unwrap();
+        assert_eq!(p, memory::governor::Policy::default());
+        assert!(
+            memory_policy(&security::guard::parse_switches(["--memory-budget-mb=abc"])).is_err()
+        );
+        assert!(
+            memory_policy(&security::guard::parse_switches(["--memory-budget-mb=64"])).is_err()
+        );
+        assert!(memory_policy(&security::guard::parse_switches(["--memory-budget-mb"])).is_err());
     }
 
     #[test]

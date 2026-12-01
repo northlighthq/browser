@@ -1,0 +1,210 @@
+//! Actions: the browser operations a hotkey, a gesture or a menu entry can be bound to,
+//! by stable name.
+//!
+//! A binding is stored in the profile (`settings.json`), which other programs can
+//! write, so it names an action from this closed list, never a `Command` with
+//! arguments: a stored binding cannot navigate somewhere, change the download folder
+//! or carry any other value. Every binding surface (the keymap, sidebar gestures,
+//! menus built from data) refers to actions by these names.
+
+use crate::ui::commands::Command;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    NewTab,
+    /// Opens a tab in a new private session (see `session`).
+    NewPrivateTab,
+    CloseTab,
+    ReopenClosedTab,
+    NextTab,
+    PreviousTab,
+    Back,
+    Forward,
+    Reload,
+    Stop,
+    Home,
+    FocusAddressBar,
+    FocusFind,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
+    NewWorkspace,
+    #[serde(rename = "switch_workspace_1")]
+    SwitchWorkspace1,
+    #[serde(rename = "switch_workspace_2")]
+    SwitchWorkspace2,
+    #[serde(rename = "switch_workspace_3")]
+    SwitchWorkspace3,
+    #[serde(rename = "switch_workspace_4")]
+    SwitchWorkspace4,
+    #[serde(rename = "switch_workspace_5")]
+    SwitchWorkspace5,
+    #[serde(rename = "switch_workspace_6")]
+    SwitchWorkspace6,
+    #[serde(rename = "switch_workspace_7")]
+    SwitchWorkspace7,
+    #[serde(rename = "switch_workspace_8")]
+    SwitchWorkspace8,
+    #[serde(rename = "switch_workspace_9")]
+    SwitchWorkspace9,
+    CloseSplit,
+    ToggleCompact,
+    OpenSettings,
+    /// Opens the clipboard's text in a new tab if it is an `http` or `https` URL,
+    /// otherwise a blank tab (see `omnibox::clipboard_url`).
+    OpenTabFromClipboard,
+    /// Opens or closes the active tab's developer tools (throwaway profiles only).
+    ToggleDevTools,
+    /// Shows the containers to open a new tab in, beside the new tab row.
+    NewContainerTab,
+}
+
+impl Action {
+    /// Every action, in the order the settings list them.
+    pub const ALL: [Action; 32] = [
+        Action::NewTab,
+        Action::NewPrivateTab,
+        Action::CloseTab,
+        Action::ReopenClosedTab,
+        Action::NextTab,
+        Action::PreviousTab,
+        Action::Back,
+        Action::Forward,
+        Action::Reload,
+        Action::Stop,
+        Action::Home,
+        Action::FocusAddressBar,
+        Action::FocusFind,
+        Action::ZoomIn,
+        Action::ZoomOut,
+        Action::ZoomReset,
+        Action::NewWorkspace,
+        Action::SwitchWorkspace1,
+        Action::SwitchWorkspace2,
+        Action::SwitchWorkspace3,
+        Action::SwitchWorkspace4,
+        Action::SwitchWorkspace5,
+        Action::SwitchWorkspace6,
+        Action::SwitchWorkspace7,
+        Action::SwitchWorkspace8,
+        Action::SwitchWorkspace9,
+        Action::CloseSplit,
+        Action::ToggleCompact,
+        Action::OpenSettings,
+        Action::OpenTabFromClipboard,
+        Action::ToggleDevTools,
+        Action::NewContainerTab,
+    ];
+
+    /// The command that performs this action, when one command does it alone.
+    /// `None` for actions that depend on state (`ToggleCompact`), on data only a
+    /// gesture can supply (`OpenTabFromClipboard`) or on the UI page (`NewContainerTab`
+    /// shows a picker beside the new tab row); the browser performs those itself.
+    pub fn command(self) -> Option<Command> {
+        let workspace = |index| Some(Command::SwitchWorkspaceAt { index });
+        match self {
+            Action::NewTab => Some(Command::NewTab),
+            Action::NewPrivateTab => Some(Command::NewPrivateTab),
+            Action::CloseTab => Some(Command::CloseTab { id: None }),
+            Action::ReopenClosedTab => Some(Command::ReopenClosedTab),
+            Action::NextTab => Some(Command::NextTab),
+            Action::PreviousTab => Some(Command::PreviousTab),
+            Action::Back => Some(Command::Back),
+            Action::Forward => Some(Command::Forward),
+            Action::Reload => Some(Command::Reload),
+            Action::Stop => Some(Command::Stop),
+            Action::Home => Some(Command::Home),
+            Action::FocusAddressBar => Some(Command::FocusAddressBar),
+            Action::FocusFind => Some(Command::FocusFind),
+            Action::ZoomIn => Some(Command::ZoomIn),
+            Action::ZoomOut => Some(Command::ZoomOut),
+            Action::ZoomReset => Some(Command::ZoomReset),
+            Action::NewWorkspace => Some(Command::NewWorkspace),
+            Action::SwitchWorkspace1 => workspace(0),
+            Action::SwitchWorkspace2 => workspace(1),
+            Action::SwitchWorkspace3 => workspace(2),
+            Action::SwitchWorkspace4 => workspace(3),
+            Action::SwitchWorkspace5 => workspace(4),
+            Action::SwitchWorkspace6 => workspace(5),
+            Action::SwitchWorkspace7 => workspace(6),
+            Action::SwitchWorkspace8 => workspace(7),
+            Action::SwitchWorkspace9 => workspace(8),
+            Action::CloseSplit => Some(Command::CloseSplit),
+            Action::OpenSettings => Some(Command::SetSettingsOpen { open: true }),
+            Action::ToggleDevTools => Some(Command::ToggleDevTools),
+            Action::ToggleCompact | Action::OpenTabFromClipboard | Action::NewContainerTab => None,
+        }
+    }
+
+    /// Whether a hotkey can run this action. The clipboard can only be read by the UI
+    /// page while it handles the user's own input (Chromium refuses the read
+    /// otherwise), and a hotkey is handled in the browser process, before any page.
+    pub fn bindable_to_keys(self) -> bool {
+        self != Action::OpenTabFromClipboard
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_lists_every_action_once_with_a_distinct_name() {
+        let names: std::collections::BTreeSet<String> = Action::ALL
+            .iter()
+            .map(|a| serde_json::to_string(a).unwrap())
+            .collect();
+        assert_eq!(names.len(), Action::ALL.len());
+        for action in Action::ALL {
+            let name = serde_json::to_string(&action).unwrap();
+            let back: Action = serde_json::from_str(&name).unwrap();
+            assert_eq!(back, action);
+        }
+    }
+
+    #[test]
+    fn names_are_stable_snake_case() {
+        assert_eq!(
+            serde_json::to_string(&Action::OpenTabFromClipboard).unwrap(),
+            r#""open_tab_from_clipboard""#
+        );
+        assert_eq!(
+            serde_json::to_string(&Action::SwitchWorkspace3).unwrap(),
+            r#""switch_workspace_3""#
+        );
+        assert!(serde_json::from_str::<Action>(r#""Navigate""#).is_err());
+        assert!(serde_json::from_str::<Action>(r#""NEW_TAB""#).is_err());
+    }
+
+    #[test]
+    fn only_state_gesture_or_ui_dependent_actions_lack_a_command() {
+        for action in Action::ALL {
+            let expected = !matches!(
+                action,
+                Action::ToggleCompact | Action::OpenTabFromClipboard | Action::NewContainerTab
+            );
+            assert_eq!(action.command().is_some(), expected, "{action:?}");
+        }
+    }
+
+    #[test]
+    fn workspace_actions_switch_to_their_position() {
+        let switches = &Action::ALL[17..26];
+        for (index, action) in switches.iter().enumerate() {
+            assert_eq!(action.command(), Some(Command::SwitchWorkspaceAt { index }));
+        }
+    }
+
+    #[test]
+    fn the_clipboard_action_cannot_be_bound_to_keys() {
+        for action in Action::ALL {
+            assert_eq!(
+                action.bindable_to_keys(),
+                action != Action::OpenTabFromClipboard
+            );
+        }
+    }
+}

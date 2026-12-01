@@ -1,0 +1,821 @@
+//! Sessions: which cookie jar, storage and cache a tab uses.
+//!
+//! Every tab belongs to one session for its whole life; a session never changes under a
+//! loaded page, because cookies and storage cannot be moved between CEF request contexts
+//! and a silent move would mix what the user meant to keep apart. Each session other than
+//! the default one is a CEF request context of its own (created in `shell.rs`); this
+//! module holds the rules, free of CEF so they can be tested: which session a new tab
+//! gets, which groups a tab may join, when a session ends, and which containers exist.
+//! See `docs/adr/0007-session-isolation.md`.
+//!
+//! Container definitions come from `settings.json`, a profile file other programs can
+//! write, so they are validated like external input. A container's data lives in a
+//! directory named only after its numeric id, never after user text.
+
+use crate::workspace::spaces::{COLORS, Color};
+use crate::workspace::tabs;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+/// Identifies a private session for the life of the browser process; never reused.
+pub type PrivateId = u32;
+
+/// Identifies a container in the profile; never reused, since a deleted container's
+/// directory keeps its cookies until the next start removes it.
+pub type ContainerId = u32;
+
+/// The storage partition of a tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Session {
+    /// The profile's own session (CEF's global request context).
+    Default,
+    /// A temporary session kept in memory only. It ends, with its cookies, storage,
+    /// cache and permissions, when its last tab closes.
+    Private { id: PrivateId },
+    /// A named session kept in the profile (see `Container`).
+    Container { id: ContainerId },
+}
+
+impl Session {
+    /// Whether the session's pages may appear in the address bar's suggestions and the
+    /// reopen-closed-tab list. Private pages leave no trace in either.
+    pub fn records_history(self) -> bool {
+        !matches!(self, Session::Private { .. })
+    }
+
+    /// The private session a group created from a tab of this session shares, if any.
+    pub fn private_id(self) -> Option<PrivateId> {
+        match self {
+            Session::Private { id } => Some(id),
+            Session::Default | Session::Container { .. } => None,
+        }
+    }
+}
+
+/// How a new tab comes to be opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Open {
+    /// A new tab from the user: Ctrl+T, the new-tab row, the first tab of a workspace.
+    /// It opens in the workspace's container when the workspace has one.
+    Normal,
+    /// A link or popup opened from a page: it keeps that page's session, or a page could
+    /// carry its cookies out of a private tab just by opening a window.
+    FromOpener(Session),
+    /// A new private tab: a private session of its own.
+    Private,
+    /// A new tab in a group whose tabs share the private session `id`.
+    InPrivateGroup(PrivateId),
+    /// A new tab in a container chosen by the user.
+    InContainer(ContainerId),
+}
+
+/// The session of a new tab. `workspace_container` is the container the tab's workspace
+/// opens new tabs in, if any; `new_private` hands out a fresh private session id and is
+/// called only when the tab needs one.
+pub fn session_for(
+    open: Open,
+    workspace_container: Option<ContainerId>,
+    new_private: impl FnOnce() -> PrivateId,
+) -> Session {
+    match open {
+        Open::Normal => {
+            workspace_container.map_or(Session::Default, |id| Session::Container { id })
+        }
+        Open::InContainer(id) => Session::Container { id },
+        Open::FromOpener(session) => session,
+        Open::Private => Session::Private { id: new_private() },
+        Open::InPrivateGroup(id) => Session::Private { id },
+    }
+}
+
+/// Whether a tab of `session` may join a group whose tabs share the private session
+/// `group_private` (`None`: an ordinary group). A private group holds only tabs of its
+/// own session, and private tabs join no ordinary group, so a group header never hides
+/// which session its tabs are in; ordinary groups may mix default and container tabs.
+/// Every tab may stand outside any group.
+pub fn may_join(session: Session, group_private: Option<PrivateId>) -> Result<(), String> {
+    match (session, group_private) {
+        (Session::Private { id }, Some(group)) if id == group => Ok(()),
+        (_, Some(_)) => Err("only tabs of its private session can join a private group".into()),
+        (Session::Private { .. }, None) => {
+            Err("a private tab can only join a group of its own private session".into())
+        }
+        (Session::Default | Session::Container { .. }, None) => Ok(()),
+    }
+}
+
+/// Whether closing a tab of `closed` ends that session, given the sessions of the tabs
+/// left (discarded tabs included: their session must survive until they are reloaded).
+/// Only private sessions end; the default one lasts as long as the browser.
+pub fn ends_with(closed: Session, remaining: impl IntoIterator<Item = Session>) -> bool {
+    matches!(closed, Session::Private { .. }) && !remaining.into_iter().any(|s| s == closed)
+}
+
+/// Directory of the profile root holding one directory per container.
+pub const CONTAINERS_DIR: &str = "containers";
+
+/// Most containers kept, so a hostile `settings.json` cannot make the UI unusable.
+pub const MAX_CONTAINERS: usize = 32;
+
+/// Where a container keeps its cookies, storage and cache: below the profile root, as
+/// CEF requires every context's `cache_path` to be inside `root_cache_path`.
+pub fn container_dir(root: &Path, id: ContainerId) -> PathBuf {
+    root.join(CONTAINERS_DIR).join(id.to_string())
+}
+
+/// The id of the key vault keyring that protects a container: 32 lowercase hex digits,
+/// the one spelling the vault's `KeyringId` accepts. The id is not secret; the vault
+/// keeps no names, so which container a keyring belongs to is known only from here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub struct KeyringRef(String);
+
+impl Serialize for KeyringRef {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for KeyringRef {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::try_from(String::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+    }
+}
+
+impl TryFrom<String> for KeyringRef {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        let canonical = text.len() == 32
+            && text
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        if canonical {
+            Ok(Self(text))
+        } else {
+            Err(format!(
+                "{text:?} is not a keyring id (32 lowercase hex digits)"
+            ))
+        }
+    }
+}
+
+impl From<KeyringRef> for String {
+    fn from(keyring: KeyringRef) -> String {
+        keyring.0
+    }
+}
+
+/// A named, coloured, persistent session, as kept in `settings.json` and shown in the UI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(deny_unknown_fields)]
+pub struct Container {
+    pub id: ContainerId,
+    pub name: String,
+    pub color: Color,
+    /// The keyring whose key protects the container's data, unlocked by the container's
+    /// own passphrase; `None`: unprotected, like the main profile. Set when the container
+    /// is defined, never on an existing one, whose data would already be on disk in plain
+    /// form. A protected container cannot be opened until the key vault is wired in (see
+    /// `Containers::unlock`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keyring: Option<KeyringRef>,
+}
+
+/// The containers of the profile.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Containers {
+    list: Vec<Container>,
+    /// Highest id in use or reserved; new containers take the next one.
+    last_id: ContainerId,
+}
+
+impl Containers {
+    /// The containers kept in `settings.json`, validated: ids are positive and unique,
+    /// names are cleaned like workspace names and must not be empty, at most
+    /// `MAX_CONTAINERS` are kept. `reserved` are ids whose directories exist without a
+    /// definition (they could not be removed); new containers never take them. Returns a
+    /// warning for each entry dropped.
+    pub fn restore(saved: &[Container], reserved: &[ContainerId]) -> (Self, Vec<String>) {
+        let mut containers = Self::default();
+        let mut warnings = Vec::new();
+        for entry in saved {
+            let problem = if entry.id == 0 {
+                Some("its id is 0".to_string())
+            } else if containers.get(entry.id).is_some() {
+                Some(format!("id {} is used twice", entry.id))
+            } else if containers.list.len() >= MAX_CONTAINERS {
+                Some(format!("at most {MAX_CONTAINERS} containers are kept"))
+            } else {
+                None
+            };
+            let name = tabs::workspace_name(&entry.name);
+            match (problem, name) {
+                (Some(problem), _) => warnings.push(format!(
+                    "ignoring the container {:?}: {problem}",
+                    entry.name
+                )),
+                (None, None) => warnings.push(format!(
+                    "ignoring the container with id {}: its name is empty",
+                    entry.id
+                )),
+                (None, Some(name)) => containers.list.push(Container {
+                    name,
+                    ..entry.clone()
+                }),
+            }
+        }
+        containers.last_id = containers
+            .list
+            .iter()
+            .map(|c| c.id)
+            .chain(reserved.iter().copied())
+            .max()
+            .unwrap_or(0);
+        (containers, warnings)
+    }
+
+    /// The containers to keep in `settings.json`.
+    pub fn saved(&self) -> Vec<Container> {
+        self.list.clone()
+    }
+
+    pub fn list(&self) -> &[Container] {
+        &self.list
+    }
+
+    pub fn get(&self, id: ContainerId) -> Option<&Container> {
+        self.list.iter().find(|c| c.id == id)
+    }
+
+    fn get_mut(&mut self, id: ContainerId) -> Result<&mut Container, String> {
+        self.list
+            .iter_mut()
+            .find(|c| c.id == id)
+            .ok_or_else(|| format!("no container {id}"))
+    }
+
+    /// Adds an unprotected container named after its position, with the first colour no
+    /// other container uses, and returns its id.
+    pub fn add(&mut self) -> Result<ContainerId, String> {
+        if self.list.len() >= MAX_CONTAINERS {
+            return Err(format!("at most {MAX_CONTAINERS} containers"));
+        }
+        let id = self
+            .last_id
+            .checked_add(1)
+            .ok_or("no container id is left")?;
+        let n = self.list.len();
+        let color = COLORS
+            .into_iter()
+            .find(|c| !self.list.iter().any(|x| x.color == *c))
+            .unwrap_or(COLORS[n % COLORS.len()]);
+        self.list.push(Container {
+            id,
+            name: format!("Container {}", n + 1),
+            color,
+            keyring: None,
+        });
+        self.last_id = id;
+        Ok(id)
+    }
+
+    pub fn rename(&mut self, id: ContainerId, name: &str) -> Result<(), String> {
+        let name = tabs::workspace_name(name).ok_or("the name is empty")?;
+        self.get_mut(id)?.name = name;
+        Ok(())
+    }
+
+    pub fn recolor(&mut self, id: ContainerId, color: Color) -> Result<(), String> {
+        self.get_mut(id)?.color = color;
+        Ok(())
+    }
+
+    /// Forgets a container; its id stays used. The caller closes its tabs; its directory
+    /// is removed at the next start (see `remove_leftovers`).
+    pub fn remove(&mut self, id: ContainerId) -> Result<(), String> {
+        let before = self.list.len();
+        self.list.retain(|c| c.id != id);
+        if self.list.len() == before {
+            return Err(format!("no container {id}"));
+        }
+        Ok(())
+    }
+
+    /// The gate every container passes before its request context is created: a
+    /// protected container opens only while its keyring is unlocked. `unlocked` holds
+    /// the ids of the keyrings that are unlocked now.
+    pub fn unlock(&self, id: ContainerId, unlocked: &[String]) -> Result<(), Closed> {
+        let container = self.get(id).ok_or(Closed::Unknown(id))?;
+        match &container.keyring {
+            None => Ok(()),
+            Some(keyring) if unlocked.contains(&keyring.0) => Ok(()),
+            Some(keyring) => Err(Closed::Locked {
+                name: container.name.clone(),
+                keyring: keyring.clone(),
+            }),
+        }
+    }
+
+    /// Whether a workspace may open its new tabs in container `id`: it exists and opens
+    /// now, so the workspace never gets a default that cannot be opened.
+    pub fn bindable(&self, id: ContainerId, unlocked: &[String]) -> Result<(), String> {
+        self.unlock(id, unlocked).map_err(|e| e.to_string())
+    }
+
+    /// Adds a container protected by `keyring` (a keyring created for it just now, so
+    /// no data of the container exists unprotected), named after its position, and
+    /// returns its id.
+    pub fn add_protected(&mut self, keyring: &str) -> Result<ContainerId, String> {
+        let keyring = KeyringRef::try_from(keyring.to_string())?;
+        let id = self.add()?;
+        let container = self.get_mut(id)?;
+        container.keyring = Some(keyring);
+        container.name = format!("Protected {}", container.name);
+        Ok(id)
+    }
+}
+
+/// Why a container cannot be opened now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Closed {
+    /// No container has this id.
+    Unknown(ContainerId),
+    /// The container is protected and its keyring is locked.
+    Locked { name: String, keyring: KeyringRef },
+}
+
+impl std::fmt::Display for Closed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Closed::Unknown(id) => write!(f, "no container {id}"),
+            Closed::Locked { name, .. } => write!(
+                f,
+                "the container \"{name}\" is protected and its keyring is locked; unlock it first"
+            ),
+        }
+    }
+}
+
+/// Most deleted containers whose data is still waiting to be removed that
+/// `settings.json` keeps; more are dropped from the list, and their directories are
+/// then left in place like any directory no container defines.
+pub const MAX_DELETED_CONTAINERS: usize = 256;
+
+/// What an entry of the containers directory is, at startup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Leftover {
+    /// The directory of a defined container. A definition always wins, also over a
+    /// deletion recorded for the same id.
+    InUse,
+    /// The directory of a container the user deleted: it is removed.
+    Deleted(ContainerId),
+    /// A container directory nothing defines or deleted, for example because
+    /// `settings.json` could not be read or lost its containers: it is kept, with its
+    /// id reserved, since only an explicit deletion may remove a container's data.
+    Unknown(ContainerId),
+    /// Not a name the browser gives (left alone).
+    Foreign,
+}
+
+/// Classifies an entry of the containers directory by its name, given the ids of the
+/// containers defined and of those the user deleted (see [`Leftover`]).
+pub fn leftover(name: &str, defined: &[ContainerId], deleted: &[ContainerId]) -> Leftover {
+    let Ok(id) = name.parse::<ContainerId>() else {
+        return Leftover::Foreign;
+    };
+    // Only the canonical spelling: "07" or "+7" were not made by the browser.
+    if id == 0 || id.to_string() != name {
+        Leftover::Foreign
+    } else if defined.contains(&id) {
+        Leftover::InUse
+    } else if deleted.contains(&id) {
+        Leftover::Deleted(id)
+    } else {
+        Leftover::Unknown(id)
+    }
+}
+
+/// What [`remove_leftovers`] did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Cleanup {
+    /// Ids new containers must not take: directories kept without a definition (they
+    /// still hold cookies) and deletions whose data could not be removed yet.
+    pub reserved: Vec<ContainerId>,
+    /// Deletions to keep recording, because their data could not be removed; the others
+    /// are done and drop out of `settings.json` at its next save.
+    pub pending: Vec<ContainerId>,
+    pub warnings: Vec<String>,
+}
+
+/// Removes the data of containers the user deleted (`deleted`, as recorded in
+/// `settings.json`), in the browser process before CEF starts, when no request context
+/// can be using it. Only an explicit deletion removes anything: a directory no
+/// container defines is kept and its id reserved, so settings that could not be read
+/// (pass no ids then) or that lost their containers never cost a container's data.
+/// Links named like a deleted container are removed themselves, never their targets.
+pub fn remove_leftovers(root: &Path, defined: &[ContainerId], deleted: &[ContainerId]) -> Cleanup {
+    let dir = root.join(CONTAINERS_DIR);
+    let mut cleanup = Cleanup::default();
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return cleanup,
+        Err(e) => {
+            cleanup.warnings.push(format!(
+                "cannot list {}: {e}; data of deleted containers is not removed",
+                dir.display()
+            ));
+            cleanup.pending = deleted.to_vec();
+            cleanup.reserved = deleted.to_vec();
+            return cleanup;
+        }
+    };
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => {
+                cleanup
+                    .warnings
+                    .push(format!("cannot list {}: {e}", dir.display()));
+                continue;
+            }
+        };
+        let path = entry.path();
+        let name = entry.file_name();
+        let name = name.to_str().unwrap_or_default();
+        let id = match leftover(name, defined, deleted) {
+            Leftover::InUse => continue,
+            Leftover::Foreign => {
+                cleanup.warnings.push(format!(
+                    "leaving {}: not a container directory",
+                    path.display()
+                ));
+                continue;
+            }
+            Leftover::Unknown(id) => {
+                cleanup.warnings.push(format!(
+                    "keeping {}: no container is defined for it and it was not deleted",
+                    path.display()
+                ));
+                cleanup.reserved.push(id);
+                continue;
+            }
+            Leftover::Deleted(id) => id,
+        };
+        // `symlink_metadata` and `remove_dir_all` never follow a link at `path`.
+        let removed = match std::fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(&path),
+            Ok(_) => std::fs::remove_file(&path),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = removed {
+            cleanup.warnings.push(format!(
+                "cannot remove {} of a deleted container: {e}; trying again at the next start",
+                path.display()
+            ));
+            cleanup.reserved.push(id);
+            cleanup.pending.push(id);
+        }
+    }
+    cleanup
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const fn private(id: PrivateId) -> Session {
+        Session::Private { id }
+    }
+
+    #[test]
+    fn new_tabs_from_the_user_use_the_default_session() {
+        let session = session_for(Open::Normal, None, || panic!("no private session needed"));
+        assert_eq!(session, Session::Default);
+    }
+
+    #[test]
+    fn new_tabs_open_in_the_workspace_container_unless_another_is_asked_for() {
+        let not_needed = || panic!("no private session needed");
+        assert_eq!(
+            session_for(Open::Normal, Some(4), not_needed),
+            Session::Container { id: 4 }
+        );
+        assert_eq!(
+            session_for(Open::InContainer(2), Some(4), not_needed),
+            Session::Container { id: 2 }
+        );
+        let opener = Session::Default;
+        assert_eq!(
+            session_for(Open::FromOpener(opener), Some(4), not_needed),
+            opener,
+            "a link keeps its opener's session, not the workspace's"
+        );
+        assert_eq!(session_for(Open::Private, Some(4), || 9), private(9));
+    }
+
+    #[test]
+    fn opened_pages_keep_their_openers_session() {
+        for opener in [Session::Default, private(3), Session::Container { id: 2 }] {
+            let session = session_for(Open::FromOpener(opener), None, || panic!("not needed"));
+            assert_eq!(session, opener);
+        }
+    }
+
+    #[test]
+    fn each_private_tab_gets_a_new_session_and_group_tabs_share_theirs() {
+        let mut next = 0;
+        let mut fresh = || {
+            next += 1;
+            next
+        };
+        let a = session_for(Open::Private, None, &mut fresh);
+        let b = session_for(Open::Private, None, &mut fresh);
+        assert_ne!(a, b);
+        assert_eq!(a, private(1));
+        let grouped = session_for(Open::InPrivateGroup(1), Some(3), || {
+            panic!("shares the group's")
+        });
+        assert_eq!(grouped, a);
+    }
+
+    #[test]
+    fn private_groups_hold_only_their_own_session() {
+        assert!(may_join(private(1), Some(1)).is_ok());
+        assert!(may_join(private(2), Some(1)).is_err());
+        assert!(may_join(Session::Default, Some(1)).is_err());
+        assert!(may_join(private(1), None).is_err(), "ordinary group");
+        assert!(may_join(Session::Default, None).is_ok());
+        assert!(may_join(Session::Container { id: 1 }, None).is_ok());
+        assert!(may_join(Session::Container { id: 1 }, Some(1)).is_err());
+    }
+
+    #[test]
+    fn a_private_session_ends_with_its_last_tab_only() {
+        assert!(ends_with(private(1), []));
+        assert!(ends_with(private(1), [Session::Default, private(2)]));
+        assert!(!ends_with(private(1), [private(2), private(1)]));
+        assert!(!ends_with(Session::Default, []));
+        assert!(
+            !ends_with(Session::Container { id: 1 }, []),
+            "containers last"
+        );
+    }
+
+    #[test]
+    fn private_pages_leave_no_history() {
+        assert!(Session::Default.records_history());
+        assert!(!private(1).records_history());
+        assert_eq!(private(4).private_id(), Some(4));
+        assert_eq!(Session::Default.private_id(), None);
+        assert!(Session::Container { id: 1 }.records_history());
+    }
+
+    fn container(id: ContainerId, name: &str) -> Container {
+        Container {
+            id,
+            name: name.to_string(),
+            color: Color::Blue,
+            keyring: None,
+        }
+    }
+
+    #[test]
+    fn restored_containers_drop_hostile_entries_with_a_warning() {
+        let long = "x".repeat(200);
+        let saved = [
+            container(3, " Work\n\tmail "),
+            container(0, "zero"),
+            container(3, "again"),
+            container(4, " \u{7} "),
+            container(5, &long),
+        ];
+        let (containers, warnings) = Containers::restore(&saved, &[]);
+        let kept: Vec<(ContainerId, &str)> = containers
+            .list()
+            .iter()
+            .map(|c| (c.id, c.name.as_str()))
+            .collect();
+        assert_eq!(
+            kept,
+            vec![
+                (3, "Work mail"),
+                (5, &*"x".repeat(tabs::MAX_WORKSPACE_NAME))
+            ]
+        );
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
+        let many: Vec<Container> = (1..=100).map(|i| container(i, "c")).collect();
+        let (containers, warnings) = Containers::restore(&many, &[]);
+        assert_eq!(containers.list().len(), MAX_CONTAINERS);
+        assert_eq!(warnings.len(), 100 - MAX_CONTAINERS);
+    }
+
+    #[test]
+    fn container_definitions_reject_unknown_fields_and_bad_ids() {
+        let parse = |json: &str| serde_json::from_str::<Container>(json);
+        let ok = parse(r#"{"id":2,"name":"Work","color":"green"}"#).unwrap();
+        assert_eq!(ok.keyring, None);
+        let locked = parse(r#"{"id":2,"name":"Work","color":"green","keyring":"0123456789abcdef0123456789abcdef"}"#).unwrap();
+        assert_eq!(
+            locked.keyring.map(String::from).as_deref(),
+            Some("0123456789abcdef0123456789abcdef")
+        );
+        for bad in [
+            "",
+            "0123",
+            "0123456789ABCDEF0123456789ABCDEF",
+            "../../../../../../../etc/passwd!!",
+        ] {
+            let json = format!(r#"{{"id":2,"name":"Work","color":"green","keyring":"{bad}"}}"#);
+            assert!(parse(&json).is_err(), "{bad:?}");
+        }
+        assert!(parse(r#"{"id":2,"name":"Work","color":"green","keyring":7}"#).is_err());
+        assert!(parse(r#"{"id":2,"name":"Work","color":"green","path":"/tmp"}"#).is_err());
+        assert!(parse(r#"{"id":"../../x","name":"Work","color":"green"}"#).is_err());
+        assert!(parse(r#"{"id":-1,"name":"Work","color":"green"}"#).is_err());
+    }
+
+    #[test]
+    fn container_ids_are_never_reused() {
+        let (mut containers, _) = Containers::restore(&[container(2, "a")], &[7]);
+        let first = containers.add().unwrap();
+        assert_eq!(first, 8, "past the reserved directory");
+        containers.remove(first).unwrap();
+        assert_eq!(containers.add().unwrap(), 9);
+        assert!(containers.remove(first).is_err());
+    }
+
+    #[test]
+    fn new_containers_take_unused_colours_and_clean_names() {
+        let mut containers = Containers::default();
+        let a = containers.add().unwrap();
+        let b = containers.add().unwrap();
+        assert_eq!(containers.get(a).unwrap().color, COLORS[0]);
+        assert_eq!(containers.get(b).unwrap().color, COLORS[1]);
+        assert_eq!(containers.get(b).unwrap().name, "Container 2");
+        containers.rename(a, "  Bank\u{0}ing ").unwrap();
+        assert_eq!(containers.get(a).unwrap().name, "Bank ing");
+        assert!(containers.rename(a, "\t").is_err());
+        assert!(containers.rename(99, "x").is_err());
+        containers.recolor(a, Color::Red).unwrap();
+        assert_eq!(containers.get(a).unwrap().color, Color::Red);
+        while containers.list().len() < MAX_CONTAINERS {
+            containers.add().unwrap();
+        }
+        assert!(containers.add().is_err());
+    }
+
+    #[test]
+    fn protected_containers_stay_closed_and_cannot_be_a_workspace_default() {
+        let mut locked = container(2, "Bank");
+        locked.keyring =
+            Some(KeyringRef::try_from("0123456789abcdef0123456789abcdef".to_string()).unwrap());
+        let (containers, _) = Containers::restore(&[container(1, "Work"), locked], &[]);
+        assert!(containers.unlock(1, &[]).is_ok());
+        let refused = containers.unlock(2, &[]).unwrap_err();
+        let text = refused.to_string();
+        assert!(text.contains("Bank") && text.contains("locked"), "{text}");
+        assert!(matches!(refused, Closed::Locked { ref keyring, .. }
+            if String::from(keyring.clone()) == "0123456789abcdef0123456789abcdef"));
+        assert!(containers.unlock(3, &[]).is_err(), "unknown");
+        assert!(containers.bindable(1, &[]).is_ok());
+        assert!(containers.bindable(2, &[]).is_err());
+        // Another keyring being open changes nothing; its own keyring opens it.
+        let other = "ffffffffffffffffffffffffffffffff".to_string();
+        assert!(containers.unlock(2, std::slice::from_ref(&other)).is_err());
+        let own = "0123456789abcdef0123456789abcdef".to_string();
+        assert!(containers.unlock(2, std::slice::from_ref(&own)).is_ok());
+        assert!(containers.bindable(2, &[own]).is_ok());
+    }
+
+    #[test]
+    fn a_protected_container_is_added_with_its_keyring_and_a_bad_id_is_refused() {
+        let (mut containers, _) = Containers::restore(&[container(1, "Work")], &[]);
+        let id = containers
+            .add_protected("00112233445566778899aabbccddeeff")
+            .unwrap();
+        let added = containers.get(id).unwrap();
+        assert_eq!(
+            added.keyring.clone().map(String::from).as_deref(),
+            Some("00112233445566778899aabbccddeeff")
+        );
+        let before = containers.list().len();
+        assert!(containers.add_protected("../../etc").is_err());
+        assert!(
+            containers
+                .add_protected("00112233445566778899AABBCCDDEEFF")
+                .is_err()
+        );
+        assert_eq!(
+            containers.list().len(),
+            before,
+            "nothing added for a bad id"
+        );
+    }
+
+    #[test]
+    fn container_data_lives_below_the_profile_root() {
+        let root = Path::new("/home/u/.local/share/northlight-browser");
+        let dir = container_dir(root, 12);
+        assert!(dir.starts_with(root));
+        assert_eq!(dir, root.join("containers/12"));
+    }
+
+    #[test]
+    fn only_explicitly_deleted_containers_lose_their_data() {
+        let (defined, deleted) = ([1, 2], [3, 2]);
+        assert_eq!(leftover("1", &defined, &deleted), Leftover::InUse);
+        assert_eq!(
+            leftover("2", &defined, &deleted),
+            Leftover::InUse,
+            "a definition wins over a deletion"
+        );
+        assert_eq!(leftover("3", &defined, &deleted), Leftover::Deleted(3));
+        assert_eq!(
+            leftover("4", &defined, &deleted),
+            Leftover::Unknown(4),
+            "neither defined nor deleted: kept"
+        );
+        // Settings that could not be read define and delete nothing: everything is kept.
+        assert_eq!(leftover("3", &[], &[]), Leftover::Unknown(3));
+        for name in [
+            "0",
+            "03",
+            "+3",
+            "-3",
+            "3 ",
+            "..",
+            "a",
+            "",
+            "99999999999",
+            "3/..",
+            "\u{0663}",
+        ] {
+            assert_eq!(
+                leftover(name, &defined, &[3]),
+                Leftover::Foreign,
+                "{name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn leftover_container_directories_are_removed_without_following_links() {
+        let root = std::env::temp_dir().join(format!("session-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join(CONTAINERS_DIR);
+        let outside = root.join("outside");
+        std::fs::create_dir_all(dir.join("1")).unwrap();
+        std::fs::create_dir_all(dir.join("5/Cookies")).unwrap();
+        std::fs::create_dir_all(dir.join("8/Cookies")).unwrap();
+        std::fs::create_dir_all(dir.join("notes")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("keep"), "x").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, dir.join("6")).unwrap();
+
+        // Unreadable settings: nothing defined, nothing deleted, nothing removed.
+        let mut cleanup = remove_leftovers(&root, &[], &[]);
+        cleanup.reserved.sort_unstable();
+        let every = if cfg!(unix) {
+            vec![1, 5, 6, 8]
+        } else {
+            vec![1, 5, 8]
+        };
+        assert_eq!(
+            cleanup.reserved, every,
+            "every container directory is kept and reserved"
+        );
+        assert!(cleanup.pending.is_empty());
+        assert!(dir.join("5").exists() && dir.join("1").exists());
+
+        // Deleted 5 and 6 (a link) and 9 (already gone); 8 is neither defined nor deleted.
+        let mut cleanup = remove_leftovers(&root, &[1], &[5, 6, 9]);
+        cleanup.reserved.sort_unstable();
+        assert_eq!(
+            cleanup.reserved,
+            vec![8],
+            "only the unknown directory is reserved"
+        );
+        assert!(cleanup.pending.is_empty(), "all deletions are done");
+        assert!(dir.join("1").exists(), "defined");
+        assert!(!dir.join("5").exists(), "deleted container");
+        assert!(dir.join("8").exists(), "kept without an explicit deletion");
+        assert!(dir.join("notes").exists(), "not ours");
+        assert!(outside.join("keep").exists(), "link target");
+        assert!(
+            std::fs::symlink_metadata(dir.join("6")).is_err(),
+            "link itself"
+        );
+        // A warning for "notes" and one for 8.
+        assert_eq!(cleanup.warnings.len(), 2, "{:?}", cleanup.warnings);
+        assert_eq!(
+            remove_leftovers(&root.join("none"), &[], &[3]),
+            Cleanup::default()
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}

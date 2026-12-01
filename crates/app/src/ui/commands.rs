@@ -1,0 +1,1422 @@
+//! Browser commands, as sent by the UI page or produced by keyboard shortcuts.
+
+use crate::developer::dock::DockSide;
+use crate::input::actions::Action;
+use crate::input::keymap::Gesture;
+use crate::input::menus::MenuTarget;
+use crate::navigation::search::EngineId;
+use crate::security::shield::lists::FilterList;
+use crate::security::sitecard::{CardKind, StorageType};
+use crate::settings::{Accent, AddressBar, Corners, Density, SidebarSide};
+#[cfg(test)]
+use crate::ui::events::EventKind;
+use crate::workspace::session::ContainerId;
+use crate::workspace::spaces::{Color, GroupId, Icon, WorkspaceId};
+use crate::workspace::tabs::TabId;
+use serde::Deserialize;
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+pub enum Command {
+    /// Persistent query: the UI receives every state change through it.
+    Subscribe,
+    NewTab,
+    /// Opens a new tab in a private session of its own (see `session::Session`).
+    NewPrivateTab,
+    /// Opens a new private tab in a new group; tabs added to the group share its session.
+    NewPrivateGroup,
+    /// Opens a new tab at the end of a group, in the group's session when it is private.
+    NewTabInGroup {
+        group: GroupId,
+    },
+    /// Opens a new tab in a container. A protected container is refused (see
+    /// `session::Containers::unlock`) and the UI shows why.
+    NewContainerTab {
+        container: ContainerId,
+    },
+    /// Adds a container with a default name and colour.
+    NewContainer,
+    RenameContainer {
+        id: ContainerId,
+        name: String,
+    },
+    SetContainerColor {
+        id: ContainerId,
+        color: Color,
+    },
+    /// Forgets a container and closes its tabs; its data is removed at the next start.
+    DeleteContainer {
+        id: ContainerId,
+    },
+    /// Makes new tabs of a workspace open in `container` (`None`: the default session).
+    SetWorkspaceContainer {
+        id: WorkspaceId,
+        container: Option<ContainerId>,
+    },
+    /// Hides the message the UI shows (see `UiState::notice`).
+    DismissNotice,
+    /// Opens `url` (already a URL, not address-bar input) in a new tab.
+    OpenTab {
+        url: String,
+    },
+    CloseTab {
+        id: Option<TabId>,
+    },
+    /// Shows a tab. With `focus` false the keyboard focus stays where it is: a press on
+    /// a tab row activates it at once, and moving the focus to the page then would
+    /// release the mouse capture of the press and cancel a drag that starts with it.
+    Activate {
+        id: TabId,
+        focus: bool,
+    },
+    /// Places a tab just before `before` (`None`: at the end of the list), in
+    /// `workspace` (`None`: the one it is in) and in `group` (`None`: in no group). One
+    /// command covers reordering, grouping and moving tabs between workspaces.
+    MoveTab {
+        id: TabId,
+        before: Option<TabId>,
+        workspace: Option<WorkspaceId>,
+        group: Option<GroupId>,
+    },
+    /// Pins a tab (listed above the other tabs) or unpins it.
+    SetPinned {
+        id: TabId,
+        pinned: bool,
+    },
+    NextTab,
+    PreviousTab,
+    /// Creates a workspace with one new tab and shows it.
+    NewWorkspace,
+    /// Bookmarks the page of tab `id`, or removes its bookmark (see `bookmarks`).
+    ToggleBookmark {
+        id: TabId,
+    },
+    /// Adds a workspace named and coloured after `container`, whose new tabs open in
+    /// it, and switches to it.
+    NewContainerWorkspace {
+        container: ContainerId,
+    },
+    /// Shows a workspace. With `focus` false the keyboard focus stays in the UI, as when
+    /// a dragged tab rests on the workspace (see `Activate`).
+    SwitchWorkspace {
+        id: u32,
+        focus: bool,
+    },
+    /// Switches to the workspace at `index` (0-based, in creation order), if it exists.
+    SwitchWorkspaceAt {
+        index: usize,
+    },
+    RenameWorkspace {
+        id: u32,
+        name: String,
+    },
+    /// Removes a workspace and closes its tabs. The last workspace cannot be removed.
+    DeleteWorkspace {
+        id: WorkspaceId,
+    },
+    /// Moves a workspace just before `before`, or to the end when it is `None`.
+    MoveWorkspace {
+        id: WorkspaceId,
+        before: Option<WorkspaceId>,
+    },
+    StyleWorkspace {
+        id: WorkspaceId,
+        icon: Icon,
+        color: Color,
+    },
+    /// Puts a tab in a new group of its own.
+    NewGroup {
+        tab: TabId,
+    },
+    RenameGroup {
+        id: GroupId,
+        name: String,
+    },
+    SetGroupColor {
+        id: GroupId,
+        color: Color,
+    },
+    SetGroupCollapsed {
+        id: GroupId,
+        collapsed: bool,
+    },
+    /// Moves a group with all its tabs, in order, just before tab `before` (`None`: at
+    /// the end of the list), in `workspace` (`None`: the one it is in).
+    MoveGroup {
+        id: GroupId,
+        before: Option<TabId>,
+        workspace: Option<WorkspaceId>,
+    },
+    /// Dissolves a group; its tabs stay where they are.
+    Ungroup {
+        id: GroupId,
+    },
+    /// Closes every tab of a group.
+    CloseGroup {
+        id: GroupId,
+    },
+    /// Shows tab `id` next to the active tab.
+    SplitWith {
+        id: TabId,
+    },
+    CloseSplit,
+    /// Moves the split between the two pages to the pointer's screen position (`None`:
+    /// back to the middle). The only command the split view divider may send.
+    DragSplit {
+        screen_x: Option<i32>,
+    },
+    /// Opens the active tab's DevTools in the dock, or closes them when they are on
+    /// screen. Refused, with a notice, on the real profile (see `dock`).
+    ToggleDevTools,
+    /// Closes the DevTools on screen (the dock's close button).
+    CloseDevTools,
+    /// Moves the dock to the right of the pages or below them.
+    SetDockSide {
+        side: DockSide,
+    },
+    /// Moves the dock's splitter to the pointer's screen position (`None`: back to the
+    /// default size); only the coordinate across the splitter counts.
+    DragDock {
+        screen: Option<(i32, i32)>,
+    },
+    /// Raw address-bar input; resolved by `omnibox::resolve`.
+    Navigate {
+        input: String,
+    },
+    Back,
+    Forward,
+    Reload,
+    Stop,
+    /// Loads the search engine's start page (`omnibox::HOME_URL`) in the active tab.
+    Home,
+    FocusAddressBar,
+    /// Opens the find bar in the UI.
+    FocusFind,
+    /// Finds `text` in the active tab; `next` continues the current search instead of
+    /// starting a new one, `forward` picks the direction.
+    Find {
+        text: String,
+        forward: bool,
+        next: bool,
+    },
+    /// Ends the search in the active tab and clears its highlights.
+    StopFind,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
+    /// Reopens the most recently closed tab.
+    ReopenClosedTab,
+    /// Mutes or unmutes a tab's audio.
+    SetMuted {
+        id: TabId,
+        muted: bool,
+    },
+    /// Narrows the sidebar to icons, or widens it back.
+    SetCompact {
+        compact: bool,
+    },
+    /// Minimizes the window (the top bar's own window buttons, where the window has no
+    /// frame of its own).
+    MinimizeWindow,
+    /// Maximizes the window, or restores it when it is maximized.
+    ToggleMaximizeWindow,
+    /// Closes the window, as its frame's close button would.
+    CloseWindow,
+    /// Puts the address bar and the navigation buttons in the sidebar or above the pages.
+    SetAddressBar {
+        position: AddressBar,
+    },
+    /// Sets the interface's look: accent colour, density, corners and glass.
+    SetAppearance {
+        accent: Accent,
+        density: Density,
+        corners: Corners,
+        glass: bool,
+    },
+    /// Puts the sidebar on the left or the right of the window.
+    SetSidebarSide {
+        side: SidebarSide,
+    },
+    /// Asks for address-bar suggestions for what the user is typing (empty: none).
+    Suggest {
+        input: String,
+    },
+    /// Switches between the dark and the light theme.
+    SetTheme {
+        light: bool,
+    },
+    /// Follows the system's light or dark preference (the UI page reports it with
+    /// `SetTheme`), or keeps the chosen theme.
+    SetFollowSystemTheme {
+        follow: bool,
+    },
+    /// Opens the settings over the page area, or closes them.
+    SetSettingsOpen {
+        open: bool,
+    },
+    /// Makes `engine` the default search engine.
+    SetSearchEngine {
+        engine: EngineId,
+    },
+    /// Adds a search engine (`id` is `None`) or changes the custom engine `id`. The
+    /// browser validates it (`search::CustomEngine::check`) and answers the query with
+    /// the problem when it is refused.
+    SaveSearchEngine {
+        id: Option<u32>,
+        name: String,
+        search_url: String,
+        suggest_url: Option<String>,
+        keyword: Option<String>,
+    },
+    /// Removes a custom engine; if it was the default, the built-in default takes over.
+    RemoveSearchEngine {
+        id: u32,
+    },
+    /// Turns suggestions from the search engine on or off (see `suggest`).
+    SetRemoteSuggestions {
+        enabled: bool,
+    },
+    SetAdBlocking {
+        enabled: bool,
+    },
+    /// Uses a filter list from the catalog, or stops using it.
+    SetFilterList {
+        list: FilterList,
+        enabled: bool,
+    },
+    /// Downloads the enabled filter lists now.
+    UpdateFilterLists,
+    /// Allows ads on the active tab's site for this session (and reloads it), or blocks
+    /// them there again.
+    SetSiteAllowed {
+        allowed: bool,
+    },
+    /// Saves downloads in `path` (absolute), or in the system's folder when `None`.
+    SetDownloadDir {
+        path: Option<String>,
+    },
+    /// Memory budget of the tab governor in MiB (Linux), or the default when `None`.
+    SetMemoryBudget {
+        #[cfg_attr(test, ts(type = "number | null"))]
+        mib: Option<u64>,
+    },
+    CancelDownload {
+        id: u32,
+    },
+    /// Opens the download directory in the file manager.
+    ShowDownloads,
+    /// Opens a finished download in a new tab (never with another program: nothing
+    /// downloaded is executed).
+    OpenDownload {
+        id: u32,
+    },
+    /// Deletes a finished or canceled download's file and removes it from the list.
+    DeleteDownload {
+        id: u32,
+    },
+    /// Answers a page dialog or permission request; `text` is a `prompt()` reply.
+    AnswerPrompt {
+        id: u32,
+        accept: bool,
+        text: String,
+    },
+    /// Runs a bindable action, as a hotkey or a menu entry bound to it does. Actions
+    /// that need data only a gesture supplies (the clipboard) are refused.
+    RunAction {
+        action: Action,
+    },
+    /// A sidebar gesture the UI page recognised; the browser runs its binding.
+    /// `clipboard` is the clipboard's text, which the UI page reads while handling the
+    /// gesture, and only when the gesture is bound to an action that needs it. It is
+    /// never logged or passed on in events.
+    Gesture {
+        gesture: Gesture,
+        clipboard: Option<String>,
+    },
+    /// Takes the next key pressed in the UI as a new shortcut for `action` (Escape
+    /// cancels), or with `None` stops waiting for one. While waiting, keys pressed in
+    /// the UI run no shortcut.
+    RecordShortcut {
+        action: Option<Action>,
+    },
+    /// Adds `chord` (`Ctrl+Shift+T`) to `action`. A chord another action has is
+    /// refused unless `replace`, which takes it from that action.
+    BindShortcut {
+        action: Action,
+        chord: String,
+        replace: bool,
+    },
+    /// Removes `chord` from `action`.
+    UnbindShortcut {
+        action: Action,
+        chord: String,
+    },
+    /// Restores the default shortcuts of `action`, or of every action when `None`.
+    ResetShortcuts {
+        action: Option<Action>,
+    },
+    /// Binds a sidebar gesture to an action, or turns it off with `None`.
+    SetGesture {
+        gesture: Gesture,
+        action: Option<Action>,
+    },
+    /// Opens the context menu for `target`, at `x`, `y` in the UI page (DIP), or in the
+    /// top bar's document when `top_bar`.
+    OpenMenu {
+        target: MenuTarget,
+        x: i32,
+        y: i32,
+        #[serde(default)]
+        top_bar: bool,
+    },
+    /// Runs item `item` of menu `menu` (see `menus::Built`); the menu closes.
+    ChooseMenuItem {
+        menu: u32,
+        item: u32,
+    },
+    /// Menu `menu` was closed without a choice. With `refocus` (Escape, Tab) the
+    /// keyboard focus goes back to the view the menu was opened from.
+    CloseMenu {
+        menu: u32,
+        #[serde(default)]
+        refocus: bool,
+    },
+    /// The sizes of menu `menu`'s panels as the UI page drew them on the surface, in
+    /// DIP: the root, and every submenu (see `MenuMeasure`). The browser places them.
+    LayoutMenu {
+        menu: u32,
+        root: (i32, i32),
+        subs: Vec<MenuMeasure>,
+    },
+    /// The UI page has drawn surface use `token` (see `UiSurface`); it can be shown.
+    /// `veil` is the backdrop it drew, as a PNG `data:` URL, shown over the surface until
+    /// the surface has drawn at its size (`SurfaceDrawn`).
+    ShowSurface {
+        token: u32,
+        #[serde(default)]
+        veil: Option<String>,
+    },
+    /// The surface has drawn use `token` at its size on the window: the veil goes.
+    SurfaceDrawn {
+        token: u32,
+    },
+    /// Surface use `token` has finished its closing animation; the surface is put away.
+    ReleaseSurface {
+        token: u32,
+    },
+    /// Shows the address-bar suggestions below the top bar's address field, over the
+    /// page: `area` in the top bar's document (DIP), or `None` to hide them.
+    PlaceDropdown {
+        area: Option<(i32, i32, i32, i32)>,
+    },
+    /// Opens the shield or lock card of the active tab's page from the icon at
+    /// `anchor`, below the address field at `field` (x, y, width, height in the UI
+    /// page's document, or the top bar's when `top_bar`, in DIP). The card describes
+    /// whatever page the tab shows then.
+    OpenSiteCard {
+        card: CardKind,
+        anchor: (i32, i32, i32, i32),
+        field: (i32, i32, i32, i32),
+        #[serde(default)]
+        top_bar: bool,
+    },
+    /// Site card `card` was closed (Escape, a click outside it). With `refocus` the
+    /// keyboard focus goes back to the view the card was opened from.
+    CloseSiteCard {
+        card: u32,
+        #[serde(default)]
+        refocus: bool,
+    },
+    /// The size of site card `card` as the UI page drew it (DIP); the browser places it.
+    LayoutSiteCard {
+        card: u32,
+        size: (i32, i32),
+    },
+    /// Clears the cookies and storage of the site lock card `card` was opened for, in
+    /// its tab's session. The browser uses the site it recorded; the UI page cannot
+    /// name one.
+    ClearSiteData {
+        card: u32,
+    },
+    /// A switch or button `key` of section `section` of shield card `card` was used;
+    /// `on` is a switch's new state. Only keys the card last drew are accepted.
+    SiteCardAction {
+        card: u32,
+        section: String,
+        key: String,
+        on: Option<bool>,
+    },
+    /// Deletes cookie `index` of the list lock card `card` shows (from the tab's jar).
+    DeleteCookie {
+        card: u32,
+        index: u32,
+    },
+    /// Clears one storage type of the site of lock card `card`.
+    ClearSiteStorage {
+        card: u32,
+        storage: StorageType,
+    },
+    /// Copies certificate `index` of lock card `card`'s chain to the clipboard as PEM.
+    CopyCertificate {
+        card: u32,
+        index: u32,
+    },
+    /// The user acted on password card `token` (a vault prompt, the save card or the
+    /// login dropdown); see `CardAction`.
+    PasswordCard {
+        token: u32,
+        action: CardAction,
+    },
+    /// The size of password card `token` as the UI page drew it (DIP).
+    LayoutPasswordCard {
+        token: u32,
+        size: (i32, i32),
+    },
+    /// The settings' "Passwords & keys" section.
+    Passwords {
+        action: PasswordsAction,
+    },
+}
+
+/// A password, PIN or recovery code typed in the browser's own UI. Zeroed when dropped
+/// and never printed; `Clone` only because `Command` is.
+#[derive(Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS, type = "string"))]
+pub struct SecretText(vault::Zeroizing<String>);
+
+impl SecretText {
+    /// The text, for the vault's thread.
+    pub fn into_secret(self) -> crate::passwords::keys::Secret {
+        crate::passwords::keys::Secret(self.0)
+    }
+}
+
+impl std::fmt::Debug for SecretText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SecretText([redacted])")
+    }
+}
+
+impl<'de> Deserialize<'de> for SecretText {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = vault::Zeroizing::new(String::deserialize(deserializer)?);
+        // Bounded like the longest password a login may have.
+        if text.len() > crate::passwords::logins::record::MAX_NOTE_LEN {
+            return Err(serde::de::Error::custom("the text is too long"));
+        }
+        Ok(SecretText(text))
+    }
+}
+
+/// What the user did on a password card.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum CardAction {
+    /// Chose an unlock method.
+    Method {
+        method: crate::passwords::keys::Method,
+    },
+    /// Typed a password, PIN or recovery code (already compared with its repetition
+    /// where one is asked for).
+    Secret {
+        text: SecretText,
+    },
+    /// Saw the recovery code.
+    Continue,
+    /// Back to the choice of methods after a failure.
+    Back,
+    Cancel,
+    /// The save card's answers.
+    Save,
+    Never,
+    NotNow,
+    /// Chose a row of the login dropdown.
+    Fill {
+        row: u32,
+    },
+}
+
+/// The settings' "Passwords & keys" section. Keyring, slot and login ids are the hex
+/// strings the state lists.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum PasswordsAction {
+    /// Creates the Passwords keyring (asks for its first method).
+    Create,
+    Unlock {
+        keyring: String,
+    },
+    /// Locks every keyring now.
+    Lock,
+    AddMethod {
+        keyring: String,
+        method: crate::passwords::keys::Method,
+    },
+    RemoveMethod {
+        keyring: String,
+        slot: String,
+    },
+    ChangePassword {
+        keyring: String,
+        slot: String,
+    },
+    /// Rotates the keyring's master secret.
+    Rotate {
+        keyring: String,
+    },
+    SetAutoLock {
+        minutes: u32,
+    },
+    /// The settings show (or no longer show) the saved logins.
+    ShowLogins {
+        open: bool,
+    },
+    /// Shows a saved password, after a fresh unlock-method check.
+    Reveal {
+        id: String,
+    },
+    /// Copies a saved password, after a fresh unlock-method check.
+    Copy {
+        id: String,
+    },
+    Edit {
+        id: String,
+        username: String,
+        #[serde(default)]
+        password: Option<SecretText>,
+        #[serde(default)]
+        note: Option<SecretText>,
+    },
+    Delete {
+        id: String,
+    },
+    /// Adds a container protected by a keyring of its own (asks for its first method).
+    NewProtectedContainer,
+}
+
+/// A submenu's size, and the row it belongs to: `path` holds the index of the submenu
+/// row in each menu from the root down, and `row` the row's top and bottom in its
+/// panel (DIP from the panel's top).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub struct MenuMeasure {
+    pub path: Vec<u32>,
+    pub row: (i32, i32),
+    pub size: (i32, i32),
+}
+
+/// Parses a UI request. Unknown or malformed commands are errors, never ignored. The
+/// error never repeats the request, which can carry clipboard text or typed input.
+pub fn parse(request: &str) -> Result<Command, String> {
+    serde_json::from_str(request).map_err(|e| format!("invalid command: {e}"))
+}
+
+/// What a command reports on the event bus once it has taken effect.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Announced {
+    /// The events the command can emit (which one depends on the outcome).
+    Emits(&'static [EventKind]),
+    /// It emits nothing, for the stated reason.
+    Silent(&'static str),
+}
+
+/// The event decision for every command: a new command cannot be added without
+/// deciding which events it emits or why it emits none (the match has no catch-all).
+/// Compiled with the tests, which check it, so the decision is made before a change
+/// passes them.
+#[cfg(test)]
+pub fn announced(command: &Command) -> Announced {
+    use Announced::{Emits, Silent};
+    use EventKind as K;
+    match command {
+        Command::Subscribe => Silent("opens the UI page's own channel; changes nothing"),
+        // Tabs of private sessions report their events too, without a location
+        // (`events::Location::of_tab`).
+        Command::NewPrivateTab
+        | Command::NewTabInGroup { .. }
+        | Command::NewContainerTab { .. } => Emits(&[K::TabCreated, K::TabActivated]),
+        Command::NewPrivateGroup => Emits(&[K::TabCreated, K::TabActivated, K::GroupCreated]),
+        Command::NewContainer
+        | Command::RenameContainer { .. }
+        | Command::SetContainerColor { .. }
+        | Command::SetWorkspaceContainer { .. } => Silent(
+            "containers are not in the event catalog: which identities the user keeps apart is not passed on",
+        ),
+        Command::DeleteContainer { .. } => Emits(&[K::TabClosed]),
+        Command::DismissNotice => {
+            Silent("hides a message in the UI page; nothing in the browser changes")
+        }
+        Command::NewTab | Command::OpenTab { .. } | Command::ReopenClosedTab => {
+            Emits(&[K::TabCreated, K::TabActivated])
+        }
+        Command::CloseTab { .. } => Emits(&[K::TabClosed]),
+        Command::Activate { .. } | Command::NextTab | Command::PreviousTab => {
+            Emits(&[K::TabActivated, K::WorkspaceSwitched, K::SplitClosed])
+        }
+        Command::MoveTab { .. } => Emits(&[K::TabMoved]),
+        Command::SetPinned { .. } => Emits(&[K::TabPinned]),
+        Command::ToggleBookmark { .. } => {
+            Silent("bookmarks are not in the event catalog: an event would carry the address")
+        }
+        Command::NewWorkspace | Command::NewContainerWorkspace { .. } => {
+            Emits(&[K::WorkspaceCreated, K::WorkspaceSwitched])
+        }
+        Command::SwitchWorkspace { .. } | Command::SwitchWorkspaceAt { .. } => {
+            Emits(&[K::WorkspaceSwitched])
+        }
+        Command::RenameWorkspace { .. } => Emits(&[K::WorkspaceRenamed]),
+        Command::DeleteWorkspace { .. } => Emits(&[K::WorkspaceDeleted]),
+        Command::MoveWorkspace { .. } => Emits(&[K::WorkspaceMoved]),
+        Command::StyleWorkspace { .. } => Emits(&[K::WorkspaceStyled]),
+        Command::NewGroup { .. } => Emits(&[K::GroupCreated]),
+        Command::RenameGroup { .. } => Emits(&[K::GroupRenamed]),
+        Command::SetGroupColor { .. } => Emits(&[K::GroupRecoloured]),
+        Command::SetGroupCollapsed { .. } => Emits(&[K::GroupCollapsed]),
+        Command::Ungroup { .. } => Emits(&[K::GroupDissolved]),
+        Command::CloseGroup { .. } => Emits(&[K::GroupClosed]),
+        // Moving the active tab's group away shows another tab of the workspace on screen.
+        Command::MoveGroup { .. } => Emits(&[K::GroupMoved, K::TabActivated, K::SplitClosed]),
+        Command::SplitWith { .. } => Emits(&[K::SplitOpened]),
+        Command::CloseSplit => Emits(&[K::SplitClosed]),
+        Command::DragSplit { .. } => Emits(&[K::SplitResized]),
+        Command::ToggleDevTools
+        | Command::CloseDevTools
+        | Command::SetDockSide { .. }
+        | Command::DragDock { .. } => Silent(
+            "developer tools are not in the event catalog: they exist on throwaway profiles only, for the developer at the keyboard",
+        ),
+        Command::Navigate { .. }
+        | Command::Back
+        | Command::Forward
+        | Command::Reload
+        | Command::Home => Silent("the navigation reports itself (navigation.committed)"),
+        Command::Stop => Silent("the tab reports its loading state (tab.loaded)"),
+        Command::FocusAddressBar | Command::FocusFind => {
+            Silent("moves the keyboard focus; typed text never produces events")
+        }
+        Command::Find { .. } => Emits(&[K::FindStarted, K::FindEnded]),
+        Command::StopFind => Emits(&[K::FindEnded]),
+        Command::ZoomIn | Command::ZoomOut | Command::ZoomReset => {
+            Emits(&[K::NavigationZoomChanged])
+        }
+        Command::SetMuted { .. } => Emits(&[K::TabMuted]),
+        Command::SetCompact { .. } => Emits(&[K::WindowCompactChanged]),
+        Command::MinimizeWindow | Command::ToggleMaximizeWindow | Command::CloseWindow => {
+            Silent("the window's own buttons; a native frame's buttons produce no events either")
+        }
+        Command::Suggest { .. } => {
+            Silent("address-bar input is typed text, which never produces events")
+        }
+        Command::SetTheme { .. } => Emits(&[K::WindowThemeChanged]),
+        Command::SetFollowSystemTheme { .. }
+        | Command::SetSearchEngine { .. }
+        | Command::SaveSearchEngine { .. }
+        | Command::RemoveSearchEngine { .. }
+        | Command::SetRemoteSuggestions { .. }
+        | Command::SetAddressBar { .. }
+        | Command::SetSidebarSide { .. }
+        | Command::SetAppearance { .. }
+        | Command::SetAdBlocking { .. }
+        | Command::SetFilterList { .. }
+        | Command::SetDownloadDir { .. }
+        | Command::SetMemoryBudget { .. }
+        | Command::BindShortcut { .. }
+        | Command::UnbindShortcut { .. }
+        | Command::ResetShortcuts { .. }
+        | Command::SetGesture { .. } => Emits(&[K::SettingsChanged]),
+        Command::RecordShortcut { .. } => {
+            Silent("waits for a key; the binding it makes reports settings.changed")
+        }
+        Command::SetSettingsOpen { .. } => Emits(&[K::SettingsOpened, K::SettingsClosed]),
+        Command::UpdateFilterLists => {
+            Silent("starts a download of the filter lists; no list or setting changes yet")
+        }
+        Command::SetSiteAllowed { .. } => Silent(
+            "which sites the user allows ads on is not in the event catalog; the reload reports itself",
+        ),
+        Command::CancelDownload { .. } => Emits(&[K::DownloadCanceled]),
+        Command::ShowDownloads => Silent("opens the file manager; nothing in the browser changes"),
+        Command::OpenDownload { .. } => Silent("opens a tab, which reports itself (tab.created)"),
+        Command::DeleteDownload { .. } => {
+            Silent("deletes a file the user downloaded; events never carry file names or paths")
+        }
+        Command::AnswerPrompt { .. } => {
+            Silent("page dialogs and permission requests would reveal what sites ask for")
+        }
+        Command::RunAction { .. } => {
+            Silent("runs the action's own command, which reports its events")
+        }
+        Command::OpenMenu { .. }
+        | Command::CloseMenu { .. }
+        | Command::LayoutMenu { .. }
+        | Command::ShowSurface { .. }
+        | Command::SurfaceDrawn { .. }
+        | Command::ReleaseSurface { .. }
+        | Command::PlaceDropdown { .. } => {
+            Silent("shows or hides a menu or a dropdown; nothing in the browser changes")
+        }
+        // Built-in entries have no event of their own: plugin-owned
+        // `contribution.menu_invoked` is for plugin entries, which do not exist yet.
+        Command::ChooseMenuItem { .. } => {
+            Silent("runs the chosen entry's action, whose command reports its own events")
+        }
+        Command::OpenSiteCard { .. }
+        | Command::CloseSiteCard { .. }
+        | Command::LayoutSiteCard { .. } => Silent(
+            "shows or hides a card about the active page; what it shows (hosts, cookie names, storage) is browsing data and nothing in the browser changes",
+        ),
+        Command::SiteCardAction { .. } => Silent(
+            "runs the switch's own command (the per-site exceptions), which are not in the event catalog: which sites the user makes exceptions for is browsing data",
+        ),
+        Command::CopyCertificate { .. } => {
+            Silent("copies a certificate to the clipboard; nothing in the browser changes")
+        }
+        Command::ClearSiteData { .. }
+        | Command::DeleteCookie { .. }
+        | Command::ClearSiteStorage { .. } => Silent(
+            "which sites the user clears data of is browsing data, which is not in the event catalog; tabs and settings are unchanged",
+        ),
+        Command::PasswordCard { .. }
+        | Command::LayoutPasswordCard { .. }
+        | Command::Passwords { .. } => Silent(
+            "saved passwords, keyrings and which sites have logins are never passed on; typed secrets never produce events",
+        ),
+        Command::Gesture { gesture, .. } => Emits(match gesture {
+            Gesture::SidebarEmptyMiddleClick => &[K::GestureSidebarEmptyMiddleClick],
+            Gesture::SidebarEmptyDoubleClick => &[K::GestureSidebarEmptyDoubleClick],
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_dock_commands_and_refuses_malformed_ones() {
+        assert_eq!(
+            parse(r#"{"cmd":"toggle_dev_tools"}"#),
+            Ok(Command::ToggleDevTools)
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"set_dock_side","side":"bottom"}"#),
+            Ok(Command::SetDockSide {
+                side: DockSide::Bottom
+            })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"drag_dock","screen":[10,-20]}"#),
+            Ok(Command::DragDock {
+                screen: Some((10, -20))
+            })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"drag_dock","screen":null}"#),
+            Ok(Command::DragDock { screen: None })
+        );
+        for bad in [
+            r#"{"cmd":"set_dock_side","side":"left"}"#,
+            r#"{"cmd":"set_dock_side","side":"Bottom"}"#,
+            r#"{"cmd":"set_dock_side"}"#,
+            r#"{"cmd":"drag_dock","screen":[1]}"#,
+            r#"{"cmd":"drag_dock","screen":[1,2,3]}"#,
+            r#"{"cmd":"drag_dock","screen":[1.5,2]}"#,
+            r#"{"cmd":"drag_dock","screen":[4294967296,0]}"#,
+            r#"{"cmd":"drag_dock","screen":{"x":1,"y":2}}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn parses_ui_commands() {
+        assert_eq!(parse(r#"{"cmd":"subscribe"}"#), Ok(Command::Subscribe));
+        assert_eq!(
+            parse(r#"{"cmd":"activate","id":3,"focus":false}"#),
+            Ok(Command::Activate {
+                id: 3,
+                focus: false
+            })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"close_tab","id":null}"#),
+            Ok(Command::CloseTab { id: None })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"move_group","id":4,"before":null,"workspace":2}"#),
+            Ok(Command::MoveGroup {
+                id: 4,
+                before: None,
+                workspace: Some(2)
+            })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"navigate","input":"example.org"}"#),
+            Ok(Command::Navigate {
+                input: "example.org".into()
+            })
+        );
+    }
+
+    #[test]
+    fn filter_list_commands_name_catalog_lists_only() {
+        assert_eq!(
+            parse(r#"{"cmd":"set_filter_list","list":"ublock_filters","enabled":true}"#),
+            Ok(Command::SetFilterList {
+                list: FilterList::UblockFilters,
+                enabled: true
+            })
+        );
+        assert!(
+            parse(r#"{"cmd":"set_filter_list","list":"https://evil.test/l.txt","enabled":true}"#)
+                .is_err()
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"set_site_allowed","allowed":true}"#),
+            Ok(Command::SetSiteAllowed { allowed: true })
+        );
+    }
+
+    #[test]
+    fn parses_menu_commands() {
+        assert_eq!(
+            parse(r#"{"cmd":"open_menu","target":{"kind":"group","id":4},"x":10,"y":-2}"#),
+            Ok(Command::OpenMenu {
+                target: MenuTarget::Group { id: 4 },
+                x: 10,
+                y: -2,
+                top_bar: false,
+            })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"open_menu","target":{"kind":"sidebar"},"x":1,"y":2,"top_bar":true}"#),
+            Ok(Command::OpenMenu {
+                target: MenuTarget::Sidebar,
+                x: 1,
+                y: 2,
+                top_bar: true,
+            })
+        );
+        assert!(
+            parse(r#"{"cmd":"open_menu","target":{"kind":"sidebar"},"x":1,"y":2,"top_bar":1}"#)
+                .is_err()
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"choose_menu_item","menu":3,"item":0}"#),
+            Ok(Command::ChooseMenuItem { menu: 3, item: 0 })
+        );
+        assert!(parse(r#"{"cmd":"open_menu","target":{"kind":"page"},"x":0,"y":0}"#).is_err());
+        assert!(parse(r#"{"cmd":"choose_menu_item","menu":3,"item":-1}"#).is_err());
+        assert!(parse(r#"{"cmd":"open_menu","x":0,"y":0}"#).is_err());
+    }
+
+    #[test]
+    fn rejects_unknown_and_malformed_commands() {
+        assert!(parse(r#"{"cmd":"format_disk"}"#).is_err());
+        assert!(parse(r#"{"cmd":"activate"}"#).is_err());
+        assert!(parse("not json").is_err());
+    }
+
+    #[test]
+    fn search_engine_commands_take_built_in_names_or_custom_ids() {
+        use crate::navigation::omnibox::SearchEngine;
+        use crate::navigation::search::CustomRef;
+        assert_eq!(
+            parse(r#"{"cmd":"set_search_engine","engine":"brave"}"#),
+            Ok(Command::SetSearchEngine {
+                engine: EngineId::Builtin(SearchEngine::Brave)
+            })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"set_search_engine","engine":{"custom":2}}"#),
+            Ok(Command::SetSearchEngine {
+                engine: EngineId::Custom(CustomRef { custom: 2 })
+            })
+        );
+        assert!(parse(r#"{"cmd":"set_search_engine","engine":"https://evil.test/?q="}"#).is_err());
+        assert!(parse(r#"{"cmd":"save_search_engine","id":null,"name":"a"}"#).is_err());
+    }
+
+    #[test]
+    fn set_pinned_requires_a_boolean_flag() {
+        assert_eq!(
+            parse(r#"{"cmd":"set_pinned","id":2,"pinned":true}"#),
+            Ok(Command::SetPinned {
+                id: 2,
+                pinned: true
+            })
+        );
+        assert!(parse(r#"{"cmd":"set_pinned","id":2}"#).is_err());
+        assert!(parse(r#"{"cmd":"set_pinned","id":2,"pinned":"yes"}"#).is_err());
+        assert!(parse(r#"{"cmd":"set_pinned","id":2,"pinned":1}"#).is_err());
+    }
+
+    #[test]
+    fn a_tab_is_added_to_a_group_by_its_id() {
+        assert_eq!(
+            parse(r#"{"cmd":"new_tab_in_group","group":4}"#),
+            Ok(Command::NewTabInGroup { group: 4 })
+        );
+        assert!(parse(r#"{"cmd":"new_tab_in_group"}"#).is_err());
+        assert!(parse(r#"{"cmd":"new_tab_in_group","group":-1}"#).is_err());
+    }
+
+    #[test]
+    fn layout_commands_take_only_known_values() {
+        assert_eq!(
+            parse(r#"{"cmd":"set_address_bar","position":"top"}"#),
+            Ok(Command::SetAddressBar {
+                position: AddressBar::Top
+            })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"set_sidebar_side","side":"right"}"#),
+            Ok(Command::SetSidebarSide {
+                side: SidebarSide::Right
+            })
+        );
+        assert!(parse(r#"{"cmd":"set_address_bar","position":"bottom"}"#).is_err());
+        assert!(parse(r#"{"cmd":"set_address_bar","position":"Top"}"#).is_err());
+        assert!(parse(r#"{"cmd":"set_sidebar_side","side":null}"#).is_err());
+        assert!(parse(r#"{"cmd":"place_dropdown","area":[1,2,3]}"#).is_err());
+        assert!(parse(r#"{"cmd":"place_dropdown","area":[1,2,3,1e10]}"#).is_err());
+        assert!(parse(r#"{"cmd":"layout_menu","menu":1,"root":[1,2],"subs":[{"path":[-1],"row":[0,1],"size":[1,1]}]}"#).is_err());
+    }
+
+    #[test]
+    fn find_requires_text_and_both_flags() {
+        assert_eq!(
+            parse(r#"{"cmd":"find","text":"rust","forward":true,"next":false}"#),
+            Ok(Command::Find {
+                text: "rust".into(),
+                forward: true,
+                next: false
+            })
+        );
+        assert!(parse(r#"{"cmd":"find","text":"rust"}"#).is_err());
+        assert!(parse(r#"{"cmd":"find","forward":true,"next":false}"#).is_err());
+    }
+
+    #[test]
+    fn errors_never_repeat_the_request() {
+        let secret = "https://bank.test/reset?token=s3cr3t";
+        for request in [
+            format!(r#"{{"cmd":"navigat","input":"{secret}"}}"#),
+            format!(r#"{{"cmd":"navigate","input":"{secret}","extra":{{"#),
+            format!(r#"{{"cmd":"navigate","text":"{secret}"}}"#),
+        ] {
+            let error = parse(&request).unwrap_err();
+            assert!(!error.contains("s3cr3t"), "{error}");
+        }
+    }
+
+    #[test]
+    fn parses_gestures_and_shortcut_commands() {
+        assert_eq!(
+            parse(r#"{"cmd":"gesture","gesture":"sidebar_empty_middle_click","clipboard":null}"#),
+            Ok(Command::Gesture {
+                gesture: Gesture::SidebarEmptyMiddleClick,
+                clipboard: None
+            })
+        );
+        assert_eq!(
+            parse(
+                r#"{"cmd":"bind_shortcut","action":"reload","chord":"Ctrl+Alt+R","replace":false}"#
+            ),
+            Ok(Command::BindShortcut {
+                action: Action::Reload,
+                chord: "Ctrl+Alt+R".into(),
+                replace: false
+            })
+        );
+        assert!(parse(r#"{"cmd":"run_action","action":"navigate"}"#).is_err());
+        assert!(parse(r#"{"cmd":"gesture","gesture":"triple_click","clipboard":null}"#).is_err());
+        assert!(
+            parse(r#"{"cmd":"set_gesture","gesture":"sidebar_empty_double_click","action":5}"#)
+                .is_err()
+        );
+    }
+
+    /// One command of every variant. `announced` has no catch-all arm, so a new variant
+    /// does not compile without a decision; this list makes the test see it too.
+    fn one_of_each() -> Vec<Command> {
+        use crate::navigation::omnibox::SearchEngine;
+        use crate::workspace::spaces::{Color, Icon};
+        vec![
+            Command::Subscribe,
+            Command::NewTab,
+            Command::NewPrivateTab,
+            Command::NewPrivateGroup,
+            Command::NewTabInGroup { group: 1 },
+            Command::NewContainerTab { container: 1 },
+            Command::NewContainer,
+            Command::RenameContainer {
+                id: 1,
+                name: "a".into(),
+            },
+            Command::SetContainerColor {
+                id: 1,
+                color: Color::Red,
+            },
+            Command::DeleteContainer { id: 1 },
+            Command::SetWorkspaceContainer {
+                id: 1,
+                container: None,
+            },
+            Command::DismissNotice,
+            Command::SetAddressBar {
+                position: AddressBar::Top,
+            },
+            Command::SetSidebarSide {
+                side: SidebarSide::Right,
+            },
+            Command::SetAppearance {
+                accent: Accent::Green,
+                density: Density::Compact,
+                corners: Corners::Round,
+                glass: false,
+            },
+            Command::SaveSearchEngine {
+                id: None,
+                name: "a".into(),
+                search_url: "https://a.test/?q=%s".into(),
+                suggest_url: None,
+                keyword: None,
+            },
+            Command::RemoveSearchEngine { id: 1 },
+            Command::SetRemoteSuggestions { enabled: true },
+            Command::OpenTab {
+                url: "https://a.test/".into(),
+            },
+            Command::CloseTab { id: None },
+            Command::Activate { id: 1, focus: true },
+            Command::MoveTab {
+                id: 1,
+                before: None,
+                workspace: None,
+                group: None,
+            },
+            Command::SetPinned {
+                id: 1,
+                pinned: true,
+            },
+            Command::NextTab,
+            Command::PreviousTab,
+            Command::NewWorkspace,
+            Command::NewContainerWorkspace { container: 1 },
+            Command::ToggleBookmark { id: 1 },
+            Command::SwitchWorkspace { id: 1, focus: true },
+            Command::SwitchWorkspaceAt { index: 0 },
+            Command::RenameWorkspace {
+                id: 1,
+                name: "a".into(),
+            },
+            Command::DeleteWorkspace { id: 1 },
+            Command::MoveWorkspace {
+                id: 1,
+                before: None,
+            },
+            Command::StyleWorkspace {
+                id: 1,
+                icon: Icon::Home,
+                color: Color::Blue,
+            },
+            Command::NewGroup { tab: 1 },
+            Command::RenameGroup {
+                id: 1,
+                name: "a".into(),
+            },
+            Command::SetGroupColor {
+                id: 1,
+                color: Color::Red,
+            },
+            Command::SetGroupCollapsed {
+                id: 1,
+                collapsed: true,
+            },
+            Command::Ungroup { id: 1 },
+            Command::CloseGroup { id: 1 },
+            Command::SplitWith { id: 1 },
+            Command::CloseSplit,
+            Command::DragSplit { screen_x: None },
+            Command::ToggleDevTools,
+            Command::CloseDevTools,
+            Command::SetDockSide {
+                side: DockSide::Bottom,
+            },
+            Command::DragDock {
+                screen: Some((1, 2)),
+            },
+            Command::Navigate { input: "a".into() },
+            Command::Back,
+            Command::Forward,
+            Command::Reload,
+            Command::Stop,
+            Command::Home,
+            Command::FocusAddressBar,
+            Command::FocusFind,
+            Command::Find {
+                text: "a".into(),
+                forward: true,
+                next: false,
+            },
+            Command::StopFind,
+            Command::ZoomIn,
+            Command::ZoomOut,
+            Command::ZoomReset,
+            Command::ReopenClosedTab,
+            Command::SetMuted { id: 1, muted: true },
+            Command::SetCompact { compact: true },
+            Command::MinimizeWindow,
+            Command::ToggleMaximizeWindow,
+            Command::CloseWindow,
+            Command::Suggest { input: "a".into() },
+            Command::SetTheme { light: true },
+            Command::SetFollowSystemTheme { follow: true },
+            Command::SetSettingsOpen { open: true },
+            Command::SetSearchEngine {
+                engine: EngineId::Builtin(SearchEngine::Brave),
+            },
+            Command::SetAdBlocking { enabled: true },
+            Command::SetFilterList {
+                list: FilterList::EasyList,
+                enabled: false,
+            },
+            Command::UpdateFilterLists,
+            Command::SetSiteAllowed { allowed: true },
+            Command::SetDownloadDir { path: None },
+            Command::SetMemoryBudget { mib: None },
+            Command::CancelDownload { id: 1 },
+            Command::ShowDownloads,
+            Command::OpenDownload { id: 1 },
+            Command::DeleteDownload { id: 1 },
+            Command::AnswerPrompt {
+                id: 1,
+                accept: true,
+                text: String::new(),
+            },
+            Command::RunAction {
+                action: Action::Reload,
+            },
+            Command::Gesture {
+                gesture: Gesture::SidebarEmptyMiddleClick,
+                clipboard: None,
+            },
+            Command::Gesture {
+                gesture: Gesture::SidebarEmptyDoubleClick,
+                clipboard: None,
+            },
+            Command::RecordShortcut { action: None },
+            Command::BindShortcut {
+                action: Action::Reload,
+                chord: "F7".into(),
+                replace: false,
+            },
+            Command::UnbindShortcut {
+                action: Action::Reload,
+                chord: "F5".into(),
+            },
+            Command::ResetShortcuts { action: None },
+            Command::SetGesture {
+                gesture: Gesture::SidebarEmptyMiddleClick,
+                action: None,
+            },
+            Command::OpenMenu {
+                target: MenuTarget::Sidebar,
+                x: 0,
+                y: 0,
+                top_bar: false,
+            },
+            Command::ChooseMenuItem { menu: 1, item: 0 },
+            Command::CloseMenu {
+                menu: 1,
+                refocus: false,
+            },
+            Command::LayoutMenu {
+                menu: 1,
+                root: (200, 300),
+                subs: Vec::new(),
+            },
+            Command::ShowSurface {
+                token: 1,
+                veil: None,
+            },
+            Command::SurfaceDrawn { token: 1 },
+            Command::ReleaseSurface { token: 1 },
+            Command::PlaceDropdown { area: None },
+            Command::OpenSiteCard {
+                card: CardKind::Lock,
+                anchor: (0, 0, 16, 16),
+                field: (0, 0, 200, 34),
+                top_bar: false,
+            },
+            Command::CloseSiteCard {
+                card: 1,
+                refocus: false,
+            },
+            Command::LayoutSiteCard {
+                card: 1,
+                size: (344, 400),
+            },
+            Command::ClearSiteData { card: 1 },
+            Command::SiteCardAction {
+                card: 1,
+                section: "browser.site".into(),
+                key: "block".into(),
+                on: Some(false),
+            },
+            Command::DeleteCookie { card: 1, index: 0 },
+            Command::ClearSiteStorage {
+                card: 1,
+                storage: StorageType::Indexeddb,
+            },
+            Command::CopyCertificate { card: 1, index: 0 },
+            Command::PasswordCard {
+                token: 1,
+                action: CardAction::Cancel,
+            },
+            Command::LayoutPasswordCard {
+                token: 1,
+                size: (360, 200),
+            },
+            Command::Passwords {
+                action: PasswordsAction::Lock,
+            },
+        ]
+    }
+
+    #[test]
+    fn every_command_emits_events_or_says_why_not() {
+        for command in one_of_each() {
+            match announced(&command) {
+                Announced::Emits(kinds) => assert!(!kinds.is_empty(), "{command:?}"),
+                Announced::Silent(reason) => assert!(reason.len() > 10, "{command:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn commands_never_announce_internal_or_plugin_owned_events() {
+        use crate::ui::events::Requirement;
+        for command in one_of_each() {
+            if let Announced::Emits(kinds) = announced(&command) {
+                for kind in kinds {
+                    assert!(
+                        matches!(kind.requirement(), Requirement::Capability(_)),
+                        "{command:?} {kind:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn site_card_commands_name_a_card_never_a_site() {
+        assert_eq!(
+            parse(
+                r#"{"cmd":"open_site_card","card":"shield","anchor":[1,2,3,4],"field":[0,0,9,9]}"#
+            ),
+            Ok(Command::OpenSiteCard {
+                card: CardKind::Shield,
+                anchor: (1, 2, 3, 4),
+                field: (0, 0, 9, 9),
+                top_bar: false
+            })
+        );
+        // Unknown cards, a site where a card is expected and malformed anchors.
+        for hostile in [
+            r#"{"cmd":"open_site_card","card":"cookies","anchor":[1,2,3,4],"field":[0,0,9,9]}"#,
+            r#"{"cmd":"open_site_card","card":"lock","anchor":[1,2,3],"field":[0,0,9,9]}"#,
+            r#"{"cmd":"open_site_card","card":"lock","anchor":[1,2,3,4]}"#,
+            r#"{"cmd":"open_site_card","card":"lock","anchor":[1,2,3,99999999999],"field":[0,0,9,9]}"#,
+            r#"{"cmd":"clear_site_data","card":"https://bank.test"}"#,
+            r#"{"cmd":"clear_site_data","card":-1}"#,
+            r#"{"cmd":"layout_site_card","card":1,"size":[1.5,2]}"#,
+            r#"{"cmd":"clear_site_storage","card":1,"storage":"cookies; rm -rf"}"#,
+            r#"{"cmd":"clear_site_storage","card":1,"storage":"all"}"#,
+            r#"{"cmd":"delete_cookie","card":1,"index":-1}"#,
+            r#"{"cmd":"delete_cookie","card":1,"name":"sid"}"#,
+            r#"{"cmd":"copy_certificate","card":1,"index":"0"}"#,
+        ] {
+            assert!(parse(hostile).is_err(), "{hostile}");
+        }
+    }
+
+    #[test]
+    fn site_data_never_produces_events() {
+        for command in [
+            Command::OpenSiteCard {
+                card: CardKind::Lock,
+                anchor: (0, 0, 1, 1),
+                field: (0, 0, 1, 1),
+                top_bar: false,
+            },
+            Command::ClearSiteData { card: 1 },
+            Command::DeleteCookie { card: 1, index: 0 },
+            Command::ClearSiteStorage {
+                card: 1,
+                storage: StorageType::LocalStorage,
+            },
+        ] {
+            assert!(
+                matches!(announced(&command), Announced::Silent(_)),
+                "{command:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn typed_secrets_are_parsed_bounded_and_never_printed() {
+        let command =
+            parse(r#"{"cmd":"password_card","token":3,"action":{"do":"secret","text":"hunter2"}}"#)
+                .unwrap();
+        assert!(!format!("{command:?}").contains("hunter2"));
+        assert!(matches!(announced(&command), Announced::Silent(_)));
+        let edit = parse(
+            r#"{"cmd":"passwords","action":{"do":"edit","id":"ab","username":"u","password":"pw","note":null}}"#,
+        )
+        .unwrap();
+        assert!(!format!("{edit:?}").contains("\"pw\""));
+        let long = "x".repeat(crate::passwords::logins::record::MAX_NOTE_LEN + 1);
+        let request = format!(
+            r#"{{"cmd":"password_card","token":3,"action":{{"do":"secret","text":"{long}"}}}}"#
+        );
+        assert!(parse(&request).is_err());
+        // Unknown actions, methods and fields are refused.
+        for hostile in [
+            r#"{"cmd":"password_card","token":3,"action":{"do":"reveal_all"}}"#,
+            r#"{"cmd":"password_card","token":3,"action":{"do":"method","method":"fingerprint"}}"#,
+            r#"{"cmd":"passwords","action":{"do":"export"}}"#,
+            r#"{"cmd":"password_card","token":-1,"action":{"do":"cancel"}}"#,
+            r#"{"cmd":"password_card","token":3,"action":{"do":"secret","text":7}}"#,
+        ] {
+            assert!(parse(hostile).is_err(), "{hostile}");
+        }
+    }
+
+    #[test]
+    fn typed_text_never_produces_events() {
+        for command in [
+            Command::Navigate {
+                input: "secret".into(),
+            },
+            Command::Suggest {
+                input: "secret".into(),
+            },
+            Command::AnswerPrompt {
+                id: 1,
+                accept: true,
+                text: "secret".into(),
+            },
+        ] {
+            assert!(
+                matches!(announced(&command), Announced::Silent(_)),
+                "{command:?}"
+            );
+        }
+    }
+}

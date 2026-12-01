@@ -10,47 +10,49 @@
 //! are never made while the state is borrowed: handlers either update plain data or
 //! post a [`Command`] to run as a separate UI-thread task.
 
-use crate::actions;
-use crate::bookmarks;
-use crate::bus::{self, Bus, Subscription};
-use crate::certificate;
-use crate::commands::{self, Command};
-use crate::cookies::{self, CookieFields, CookieList};
-use crate::corners::{self, Corner};
-use crate::devtools;
-use crate::dock::{self, DockSide};
-use crate::downloads;
-use crate::error_page;
-use crate::events::{Capability, Event, EventKind, Location, Setting};
-use crate::governor::{self, Action, Policy, TabFacts};
-use crate::history::{self, Visit};
-use crate::icon;
-use crate::keymap::{self, BindError, Chord, Gesture, Gestures, Keymap, Target};
-#[cfg(target_os = "linux")]
-use crate::memstat::{self, Monitor};
-use crate::menu_actions::MenuAction;
-use crate::menus::{
+use crate::developer::devtools;
+use crate::developer::dock::{self, DockSide};
+use crate::input::actions;
+use crate::input::keymap::{self, BindError, Chord, Gesture, Gestures, Keymap, Target};
+use crate::input::menu_actions::MenuAction;
+use crate::input::menus::{
     self, Built, ContainerChoice, Context, Facts, MenuData, MenuItem, MenuTarget, Param,
     WorkspaceChoice,
 };
-use crate::omnibox::{self, SearchEngine};
-use crate::prompts;
+use crate::memory::governor::{self, Action, Policy, TabFacts};
 #[cfg(target_os = "linux")]
-use crate::scope;
-use crate::search::{self, CustomEngine, CustomRef, EngineId, Template};
-use crate::session::{self, Container, ContainerId, Containers, Open, PrivateId, Session};
-use crate::settings::{self, Accent, AddressBar, Corners, Density, Settings, SidebarSide};
-use crate::shield::{self, inject, lists::FilterList};
-use crate::sitecard::{
+use crate::memory::memstat::{self, Monitor};
+use crate::memory::workers::Workers;
+use crate::navigation::bookmarks;
+use crate::navigation::downloads;
+use crate::navigation::error_page;
+use crate::navigation::history::{self, Visit};
+use crate::navigation::omnibox::{self, SearchEngine};
+use crate::navigation::search::{self, CustomEngine, CustomRef, EngineId, Template};
+use crate::navigation::suggest;
+use crate::security::certificate;
+use crate::security::cookies::{self, CookieFields, CookieList};
+use crate::security::prompts;
+use crate::security::shield::{self, inject, lists::FilterList};
+use crate::security::sitecard::{
     self, CardKind, CardSession, CertFacts, LockCard, Pending, PermissionAnswer, ShieldCard,
     SiteAddress, SslFacts, StorageUse,
 };
-use crate::spaces::{self, Group, GroupId, Spaces, Workspace, WorkspaceId};
-use crate::suggest;
-use crate::surface;
-use crate::tabs::{self, TabId, TabList};
-use crate::workers::Workers;
-use crate::zoom;
+use crate::settings::{self, Accent, AddressBar, Corners, Density, Settings, SidebarSide};
+#[cfg(target_os = "linux")]
+use crate::system::scope;
+use crate::ui::bus::{self, Bus, Subscription};
+use crate::ui::commands::{self, Command};
+use crate::ui::corners::{self, Corner};
+use crate::ui::events::{Capability, Event, EventKind, Location, Setting};
+use crate::ui::icon;
+use crate::ui::surface;
+use crate::workspace::session::{
+    self, Container, ContainerId, Containers, Open, PrivateId, Session,
+};
+use crate::workspace::spaces::{self, Group, GroupId, Spaces, Workspace, WorkspaceId};
+use crate::workspace::tabs::{self, TabId, TabList};
+use crate::workspace::zoom;
 use cef::wrapper::message_router::{
     BrowserSideCallback, BrowserSideHandler, BrowserSideRouter, MessageRouterBrowserSide,
     MessageRouterBrowserSideHandlerCallbacks, MessageRouterConfig, MessageRouterRendererSide,
@@ -881,7 +883,7 @@ pub fn open(
     passwords::start(
         data_dir,
         prefs.auto_lock_minutes,
-        crate::guard::apply_ptrace_plan().clone(),
+        crate::security::guard::apply_ptrace_plan().clone(),
         throwaway,
     );
     shield::start(
@@ -8376,9 +8378,9 @@ wrap_window_delegate! {
             let Some(properties) = properties else {
                 return 0;
             };
-            properties.wayland_app_id = string_for_cef(crate::profile::APP_DIR_NAME);
-            properties.wm_class_class = string_for_cef(crate::profile::APP_DIR_NAME);
-            properties.wm_class_name = string_for_cef(crate::profile::APP_DIR_NAME);
+            properties.wayland_app_id = string_for_cef(crate::system::profile::APP_DIR_NAME);
+            properties.wm_class_class = string_for_cef(crate::system::profile::APP_DIR_NAME);
+            properties.wm_class_name = string_for_cef(crate::system::profile::APP_DIR_NAME);
             1
         }
     }
@@ -11886,7 +11888,7 @@ wrap_render_process_handler! {
     impl RenderProcessHandler {
         fn on_web_kit_initialized(&self) {
             // Once per renderer, after its sandbox is up (see `heap`).
-            crate::heap::spawn_trimmer();
+            crate::system::heap::spawn_trimmer();
         }
 
         fn on_browser_created(&self, browser: Option<&mut Browser>, extra_info: Option<&mut DictionaryValue>) {
@@ -11919,7 +11921,7 @@ wrap_render_process_handler! {
                 // Web content: the login script first, before any page script, then
                 // ask for the cosmetic rules of the new document.
                 if let Some(context) = context.as_deref() {
-                    crate::logins::inject::install(frame, context);
+                    crate::passwords::logins::inject::install(frame, context);
                 }
                 inject::request_rules(frame);
             }
@@ -11937,7 +11939,7 @@ wrap_render_process_handler! {
             } else if let Some(frame) = frame.as_deref()
                 && !browser.as_deref().is_some_and(renderer_is_ui)
             {
-                crate::logins::inject::forget(frame);
+                crate::passwords::logins::inject::forget(frame);
             }
         }
 
@@ -11951,7 +11953,7 @@ wrap_render_process_handler! {
             if let Some(message) = message.as_deref()
                 && !browser.as_deref().is_some_and(renderer_is_ui)
                 && (inject::on_renderer_message(frame.as_deref(), message)
-                    || crate::logins::inject::on_renderer_message(frame.as_deref(), message))
+                    || crate::passwords::logins::inject::on_renderer_message(frame.as_deref(), message))
             {
                 return 1;
             }

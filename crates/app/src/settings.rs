@@ -5,13 +5,13 @@
 //! disk until it can be kept in an encrypted store, since readable browsing data on
 //! disk is what infostealers collect.
 
-use crate::bookmarks::{self, Bookmark};
-use crate::dock::{self, DockSide};
-use crate::keymap::{Gestures, Keymap};
-use crate::search::{self, CustomEngine, CustomRef, EngineId};
-use crate::session::{Container, ContainerId, Containers, MAX_DELETED_CONTAINERS};
-use crate::shield::lists::FilterList;
-use crate::spaces::SavedWorkspace;
+use crate::developer::dock::{self, DockSide};
+use crate::input::keymap::{Gestures, Keymap};
+use crate::navigation::bookmarks::{self, Bookmark};
+use crate::navigation::search::{self, CustomEngine, CustomRef, EngineId};
+use crate::security::shield::lists::FilterList;
+use crate::workspace::session::{Container, ContainerId, Containers, MAX_DELETED_CONTAINERS};
+use crate::workspace::spaces::SavedWorkspace;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -171,7 +171,7 @@ impl Default for Settings {
             density: Density::default(),
             corners: Corners::default(),
             glass: true,
-            auto_lock_minutes: crate::keys::DEFAULT_AUTO_LOCK_MINUTES,
+            auto_lock_minutes: crate::passwords::keys::DEFAULT_AUTO_LOCK_MINUTES,
             dock_side: DockSide::default(),
             dock_width: dock::DEFAULT_SHARE_RIGHT,
             dock_height: dock::DEFAULT_SHARE_BOTTOM,
@@ -202,7 +202,7 @@ impl Settings {
             ));
             self.download_dir = None;
         }
-        let (minutes, warning) = crate::keys::auto_lock_minutes(self.auto_lock_minutes);
+        let (minutes, warning) = crate::passwords::keys::auto_lock_minutes(self.auto_lock_minutes);
         self.auto_lock_minutes = minutes;
         warnings.extend(warning);
         if let Some(mb) = self.memory_budget_mb
@@ -278,7 +278,7 @@ impl Settings {
         {
             warnings.push(format!(
                 "the default search engine (custom engine {custom}) is not available; searching with {} instead",
-                crate::omnibox::SearchEngine::default().name()
+                crate::navigation::omnibox::SearchEngine::default().name()
             ));
             self.search = EngineId::default();
         }
@@ -384,7 +384,7 @@ pub fn save(file: &Path, settings: &Settings) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::omnibox::SearchEngine;
+    use crate::navigation::omnibox::SearchEngine;
 
     #[test]
     fn missing_fields_take_defaults() {
@@ -620,14 +620,14 @@ mod tests {
             }],
             workspaces: vec![SavedWorkspace {
                 name: "Reading".to_string(),
-                icon: crate::spaces::Icon::Book,
-                color: crate::spaces::Color::Green,
+                icon: crate::workspace::spaces::Icon::Book,
+                color: crate::workspace::spaces::Color::Green,
                 container: Some(2),
             }],
             containers: vec![Container {
                 id: 2,
                 name: "Work".to_string(),
-                color: crate::spaces::Color::Blue,
+                color: crate::workspace::spaces::Color::Blue,
                 keyring: None,
             }],
             deleted_containers: vec![5],

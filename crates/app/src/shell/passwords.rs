@@ -19,16 +19,16 @@
 //!   page cannot move it under a click aimed elsewhere.
 
 use super::*;
-use crate::commands::{CardAction, PasswordsAction, SecretText};
-use crate::keys::{
+use crate::passwords::keys::{
     self, CheckOutcome, Entry, Event as KeyEvent, Failure, Job, KeyringView, LoginJob, Method,
     Purpose, Secret, StoreRef,
 };
-use crate::logins::capture::{self, FieldKind};
-use crate::logins::generate;
-use crate::logins::origin::Origin;
-use crate::logins::record::LoginId;
-use crate::logins::store::Scope;
+use crate::passwords::logins::capture::{self, FieldKind};
+use crate::passwords::logins::generate;
+use crate::passwords::logins::origin::Origin;
+use crate::passwords::logins::record::LoginId;
+use crate::passwords::logins::store::Scope;
+use crate::ui::commands::{CardAction, PasswordsAction, SecretText};
 use vault::{KeyringId, PinKind, PinRequest, SlotId, Status, Zeroizing};
 
 /// How long the dropdown must be on screen before a click on it fills, in ms. Against a

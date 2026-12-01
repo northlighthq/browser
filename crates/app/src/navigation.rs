@@ -1,0 +1,9 @@
+//! Address bar, search, history, bookmarks, browser pages and downloads.
+
+pub(crate) mod bookmarks;
+pub(crate) mod downloads;
+pub(crate) mod error_page;
+pub(crate) mod history;
+pub(crate) mod omnibox;
+pub(crate) mod search;
+pub(crate) mod suggest;

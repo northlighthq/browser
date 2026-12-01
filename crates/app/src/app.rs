@@ -1,11 +1,11 @@
 //! CEF application object, shared by the browser process and all subprocesses.
 
-use crate::governor::Policy;
-#[cfg(target_os = "linux")]
-use crate::scope;
+use crate::memory::governor::Policy;
 use crate::settings::Settings;
 use crate::shell;
-use crate::tuning;
+#[cfg(target_os = "linux")]
+use crate::system::scope;
+use crate::system::tuning;
 use cef::*;
 
 wrap_app! {
@@ -72,11 +72,11 @@ wrap_browser_process_handler! {
 
     impl BrowserProcessHandler {
         fn on_context_initialized(&self) {
-            crate::heap::spawn_trimmer();
+            crate::system::heap::spawn_trimmer();
             // CEF has started the zygotes, whose sandbox setup needs this process
             // dumpable; nothing secret has existed in it yet, and the key vault starts
             // only if this succeeds (see `shell::open`).
-            crate::guard::apply_ptrace_plan();
+            crate::security::guard::apply_ptrace_plan();
             shell::open(
                 &self.start_url,
                 self.policy,
