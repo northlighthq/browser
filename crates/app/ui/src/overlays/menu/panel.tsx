@@ -8,7 +8,7 @@ import type { UiMenu } from "../../bindings/UiMenu";
 import { send } from "../../app/bridge";
 import { moveHighlight } from "../../app/highlight";
 import { CheckIcon, ChevronRightIcon } from "../../components/icons";
-import { visible } from "../../layout/surface";
+import { layoutSize, visible } from "../../layout/surface";
 import { ICONS } from "./icons";
 import { choose, closing, dismiss, fieldTarget, openedAt, openSubs, panels, pathKey, placed, reportSubs } from "./state";
 
@@ -124,9 +124,9 @@ export function Measure(props: { menu: UiMenu }) {
       // One child per item, separators included.
       const row = parent?.children[path[path.length - 1] as number] as HTMLElement | undefined;
       if (!row) continue;
-      subs.push({ path, row: [row.offsetTop, row.offsetTop + row.offsetHeight], size: [el.offsetWidth, el.offsetHeight] });
+      subs.push({ path, row: [row.offsetTop, row.offsetTop + row.offsetHeight], size: layoutSize(el) });
     }
-    send({ cmd: "layout_menu", menu: props.menu.token, root: [root.offsetWidth, root.offsetHeight], subs });
+    send({ cmd: "layout_menu", menu: props.menu.token, root: layoutSize(root), subs });
   });
   return (
     <div ref={box} class="menu-measure" aria-hidden="true">

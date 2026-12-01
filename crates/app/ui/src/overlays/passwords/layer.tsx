@@ -15,7 +15,7 @@ import type { UiPanel } from "../../bindings/UiPanel";
 import type { UiSurface } from "../../bindings/UiSurface";
 import { send } from "../../app/bridge";
 import { topBarDoc } from "../../layout/topbar";
-import { current, visible } from "../../layout/surface";
+import { current, layoutSize, visible } from "../../layout/surface";
 import { act, card, type Card, closing } from "./state";
 import { VaultBody } from "./vault";
 import { SaveBody } from "./save";
@@ -86,7 +86,7 @@ export function PasswordLayer(props: { doc: Document }) {
   const layout = () => {
     const c = untrack(card);
     if (!el || !inner || !c || untrack(closing)) return;
-    target = [inner.offsetWidth, inner.offsetHeight];
+    target = layoutSize(inner);
     const p = untrack(placed);
     if (!drawn || !p) {
       setBox(target);

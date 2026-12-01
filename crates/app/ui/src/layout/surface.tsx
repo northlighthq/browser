@@ -235,13 +235,29 @@ export function placePanel(el: HTMLElement, use: UiSurface): UiPanel | null {
 }
 
 /**
+ * The size `el` is laid out at, in DIP rounded up to whole pixels. The surface is exactly
+ * as large as the panels it shows, with no margin around them, so a size rounded down (as
+ * `offsetWidth` and `offsetHeight` round) would cut a fraction of a pixel off an edge. The
+ * computed size ignores transforms, so an opening animation does not change it.
+ */
+export function layoutSize(el: HTMLElement): [number, number] {
+  const style = getComputedStyle(el);
+  const width = parseFloat(style.width);
+  const height = parseFloat(style.height);
+  return [
+    Number.isFinite(width) ? Math.ceil(width) : el.offsetWidth,
+    Number.isFinite(height) ? Math.ceil(height) : el.offsetHeight,
+  ];
+}
+
+/**
  * Returns a function that reports `el`'s size for the use `token` with `report`, only
  * when it changed: the browser places a card again whenever it gets a size.
  */
 export function sizeReporter(report: (token: number, size: [number, number]) => void) {
   let reported = "";
   return (el: HTMLElement, token: number) => {
-    const size: [number, number] = [el.offsetWidth, el.offsetHeight];
+    const size = layoutSize(el);
     const key = `${token}:${size.join("x")}`;
     if (key === reported) return;
     reported = key;
