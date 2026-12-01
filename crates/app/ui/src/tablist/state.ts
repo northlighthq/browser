@@ -7,7 +7,7 @@
 // adds it. A group is dragged by its header and moves with all its tabs. While tabs or a
 // group are dragged over the list, rows slide apart where they would land.
 
-import { createEffect, createMemo, createSignal } from "solid-js";
+import { createEffect, createMemo, createRoot, createSignal } from "solid-js";
 import type { Group } from "../bindings/Group";
 import type { UiTab } from "../bindings/UiTab";
 import { send } from "../bridge";
@@ -53,9 +53,11 @@ export const rowsMoving = () => {
   return (!!d && d.payload.kind !== "workspace") || !!landing();
 };
 
-createEffect(() => {
-  if (!drag() && !landing()) setPeek(null);
-});
+createRoot(() =>
+  createEffect(() => {
+    if (!drag() && !landing()) setPeek(null);
+  }),
+);
 
 /** The tabs `payload` carries: the dragged tabs, or every tab of the dragged group. */
 const carried = (payload: Payload) => {
@@ -87,10 +89,12 @@ export const membersOf = (group: number) => unpinnedTabs().filter((t) => t.group
 export const [selected, setSelected] = createSignal<number[]>([]);
 export const clearSelection = () => setSelected([]);
 // Tabs that closed or left the workspace on screen drop out of the selection.
-createEffect(() => {
-  const shown = new Set(shownTabs().map((t) => t.id));
-  if (selected().some((id) => !shown.has(id))) setSelected((s) => s.filter((id) => shown.has(id)));
-});
+createRoot(() =>
+  createEffect(() => {
+    const shown = new Set(shownTabs().map((t) => t.id));
+    if (selected().some((id) => !shown.has(id))) setSelected((s) => s.filter((id) => shown.has(id)));
+  }),
+);
 
 /** Shift+click: the first one also selects the active tab, so it starts the order. */
 function toggleSelected(id: number) {
@@ -152,17 +156,19 @@ const itemKey = (item: Item) => (isGroup(item) ? `g${item.id}` : `t${item.id}`);
  * the active one while the group is collapsed). Store objects keep their identity across
  * pushes, so `<For>` keeps the DOM nodes.
  */
-export const items = createMemo<Item[]>(() => {
-  const out: Item[] = [];
-  let previous: number | null = null;
-  for (const tab of unpinnedTabs()) {
-    const group = groupById(tab.group);
-    if (group && tab.group !== previous) out.push(group);
-    previous = tab.group;
-    if (!group?.collapsed || tab.id === ui.active) out.push(tab);
-  }
-  return out;
-});
+export const items = createRoot(() =>
+  createMemo<Item[]>(() => {
+    const out: Item[] = [];
+    let previous: number | null = null;
+    for (const tab of unpinnedTabs()) {
+      const group = groupById(tab.group);
+      if (group && tab.group !== previous) out.push(group);
+      previous = tab.group;
+      if (!group?.collapsed || tab.id === ui.active) out.push(tab);
+    }
+    return out;
+  }),
+);
 
 /** Where dragged tabs would land: before tab `before` (`null`: the end), in `group`;
  * `index` is the row they would take, used to make room. */
@@ -172,9 +178,11 @@ interface Slot {
   group: number | null;
 }
 export const [slot, setSlot] = createSignal<Slot | null>(null);
-createEffect(() => {
-  if (!drag()) setSlot(null);
-});
+createRoot(() =>
+  createEffect(() => {
+    if (!drag()) setSlot(null);
+  }),
+);
 
 /** The unpinned tab after `id` in list order (hidden ones in collapsed groups count). */
 function nextTab(id: number): number | null {
@@ -285,9 +293,11 @@ export function land(payload: Payload, top: number | null, sent: number) {
   setTimeout(() => landing() === l && captureRows(false)(), LANDING_MS);
 }
 // A drag that starts while a drop still lands takes over the list's layout.
-createEffect(() => {
-  if (drag()) setLanding(null);
-});
+createRoot(() =>
+  createEffect(() => {
+    if (drag()) setLanding(null);
+  }),
+);
 
 /** Whether tab `id` was dropped and waits for its landing (its row stays lifted). */
 export const isLanding = (id: number) => !!landing()?.tabs.includes(id);
