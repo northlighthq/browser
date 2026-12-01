@@ -1,7 +1,8 @@
 # Plugins: WASM host API
 
 Status: proposed design. Types: crate `ipc` (`PluginRequest`, `Response`, `Delivery`,
-`Start`); guest bindings: crate `sdk`. Capabilities: [permissions](permissions.md).
+`Start`); guest bindings: crate `sdk`. Capabilities: [permissions](permissions.md). This
+specification is licensed MIT or Apache-2.0 at the user's choice, like `ipc` and `sdk`.
 
 ## 1. ABI
 

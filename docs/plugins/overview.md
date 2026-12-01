@@ -93,8 +93,9 @@ Made by the product owner; the design works within them.
    validated IPC protocol (new crate `ipc`). Widgets are declarative by default with
    optional WASM logic.
 3. Publisher-signed manifests, key pinned on first install, updates signed by the same
-   key, no automatic updates unless the user enables them per plugin, every permission
-   listed on the install card.
+   key or by a successor key it signed a rotation statement for
+   ([packages](packages.md), section 3.2), no automatic updates unless the user enables
+   them per plugin, every permission listed on the install card.
 4. One-click install from any website through the browser's URL scheme
    (`northlight://install?...`, name provisional and kept in one constant), with an
    authorization dialog before anything is downloaded, designed against abuse.
@@ -114,7 +115,9 @@ Made by the product owner; the design works within them.
    declarative layouts, modals and menus, per-widget configuration, refresh and resource
    budgets.
 10. SDK licensed MIT or Apache-2.0 at the user's choice; Rust crates with typed bindings
-    generated from the same Rust types as the host protocol.
+    generated from the same Rust types as the host protocol. The crates `ipc` and
+    `package`, which the SDK depends on, and the protocol and manifest specification
+    use the same licence.
 11. A code-quality refactor of the browser comes first (splitting `shell.rs`, new crates
     `ipc` and `plugins`, async and memory cleanup, a CodeQL baseline); this design names
     the boundaries it should produce ([process-model](process-model.md), section 8).

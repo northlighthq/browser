@@ -1,6 +1,7 @@
 # Plugins: IPC protocol
 
-Status: proposed design. Types live in the crate `ipc` (pure, no I/O of its own).
+Status: proposed design. Types live in the crate `ipc` (pure, no I/O of its own). This
+specification and the crate are licensed MIT or Apache-2.0 at the user's choice.
 
 There are two boundaries, and one set of types serves both:
 

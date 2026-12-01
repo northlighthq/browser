@@ -206,14 +206,20 @@ capabilities are the defences. The registry says so on its homepage.
 On a merge to `main`, `publish.yml` builds `index.json` from the TOML files (serial =
 previous serial + 1, `expires` = now + 14 days, `review` from the labels), signs it with
 `devkit registry sign`, and deploys it with the signature to GitHub Pages. A scheduled
-run re-signs an unchanged index every 7 days so it never expires.
+run re-signs an unchanged index every 7 days.
 
 The signing key is a GitHub Actions secret in a protected environment that only the
-publish workflow on `main` can use, with a required maintainer approval per run. Holding
-it in CI is a risk: whoever controls the workflow can sign an index. Its reach is
+publish workflow on `main` can use, and every run, the scheduled re-signing included,
+waits for a maintainer's approval in that environment. Holding it in CI is a risk:
+whoever controls the workflow and gets a run approved can sign an index. Its reach is
 limited: it cannot sign packages, cannot change pinned publisher keys, and serials and
-expiry stop replay. Whether to sign offline or with a hardware key instead is open
-([open-questions](open-questions.md)).
+expiry stop replay.
+
+Because the re-signing waits for approval too, an index signed on day 0 expires on day
+14 unless a maintainer approves a run by then: the scheduled run on day 7 leaves a week
+to approve it. An index that expires anyway is shown as out of date and installs and
+updates from the registry are disabled until a fresh one arrives (section 4); installed
+plugins keep working.
 
 ### 6.5 Withdrawing
 

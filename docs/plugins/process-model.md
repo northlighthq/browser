@@ -191,6 +191,11 @@ place.
 | `sdk` | library for authors | Guest-side ABI glue, typed API, macros, test harness | `ipc` (guest feature) | everything browser-side |
 | `devkit` | executable (name provisional, from the product name) | Author and registry CLI: new, build, pack, sign, check, dev, port, registry | `package`, `ipc` | `cef` |
 
+`ipc`, `package`, `sdk` and `devkit` are licensed MIT or Apache-2.0 at the user's
+choice, so that authors and other tools can use them whatever the browser's licence.
+The licence of `plugins`, `host` and the rest of the browser is not decided yet
+(`README.md`).
+
 `components.rs` and `events.rs` each define a `Capability` enum today; the move into
 `plugins` merges them into one catalog ([permissions](permissions.md)). `menus.rs`,
 `actions.rs` and `keymap.rs` stay in `app` (they depend on `commands::Command`) and

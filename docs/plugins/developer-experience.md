@@ -1,8 +1,8 @@
 # Plugins: developer experience
 
 Status: proposed design. Crates: `sdk` (for authors), `devkit` (CLI), both licensed MIT
-or Apache-2.0 at the user's choice; published crate and binary names follow the product
-name (provisional).
+or Apache-2.0 at the user's choice, like the crates they depend on (`ipc`, `package`);
+published crate and binary names follow the product name (provisional).
 
 ## 1. SDK (`sdk`)
 

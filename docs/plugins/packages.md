@@ -2,6 +2,8 @@
 
 Status: proposed design. Decision records: `docs/adr/0019-plugin-signing-and-trust.md`,
 `docs/adr/0020-install-scheme-and-marketplaces.md`. Types and parsers: crate `package`.
+Sections 1 to 3 (manifest, package format, signing) are part of the protocol and
+manifest specification, licensed MIT or Apache-2.0 at the user's choice.
 
 Names in this document that contain the product's working name (`northlight://`, the
 package extension) come from constants in `package::names` (`URL_SCHEME`,
@@ -133,9 +135,8 @@ package
 
 ### 3.2 Key rotation
 
-This is a proposed refinement of the decision that updates are signed by the same key:
-without it, a publisher who must replace a key loses every user's pin. It needs the
-product owner's confirmation ([open-questions](open-questions.md)).
+Rotation refines the rule that updates are signed by the same key: without it, a
+publisher who must replace a key loses every user's pin.
 
 A package may contain `key-rotation.json`:
 `{ "id", "old_key", "new_key", "signature" }`, where `signature` is the old key's

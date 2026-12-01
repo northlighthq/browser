@@ -81,6 +81,9 @@ the plugin's grants.
   user, network, IPC and mount namespaces and an empty Landlock ruleset are added where
   the kernel allows, and their absence is shown. Other platforms: no plugin logic until
   a sandbox is designed for them; declarative contributions still work.
+- **Licence:** `ipc`, `package`, the SDK and the protocol and manifest specification
+  are MIT or Apache-2.0 at the user's choice, so plugins, SDKs in other languages and
+  other tools can implement the protocol whatever the browser's own licence.
 - **Broker:** the browser maps each request to the capability it needs with an
   exhaustive `match`, checks grant, scope, arguments and rate, and carries it out on the
   right thread. A malformed frame means a broken host, which is killed.

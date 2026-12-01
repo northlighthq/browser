@@ -82,7 +82,7 @@ benchmark protocol requires.
 | D2 | Install-link flow with abuse limits and the pre-download dialog | S | S3, P4, D1 | Packages section 11 e2e (gesture, frames, rate, nothing fetched before Continue) |
 | D3 | Install, update, rollback, uninstall, install records, verification at load, plugin-set seal | S | P3, D1 | Update decision tests; e2e: modified package disabled at start; copied package not loaded |
 | D4 | Marketplace client and view: add, fetch on open, cache, revocations | S | P4, U6 | Marketplaces section 7 e2e (one request on open, none otherwise, no cookie, referrer or `If-None-Match`) |
-| D5 | Official registry repository, `devkit registry check`, `build-index`, `sign`, workflows | S | P4 | One fixture pull request per failing check; signing workflow restricted to `main` with approval |
+| D5 | Official registry repository, `devkit registry check`, `build-index`, `sign`, workflows | S | P4 | One fixture pull request per failing check; signing workflow restricted to `main`, the key a secret of a protected environment, and every run (the scheduled re-signing included) waiting for a maintainer's approval |
 | D6 | Admin policy file | S | D1 | Policy refused unless root-owned; every key applied |
 | D7 | Plugin storage modes and sealed stores; sensitive-grant sealing | S | H4 | Storage tests; vault integration: another plugin's or key's context refused |
 

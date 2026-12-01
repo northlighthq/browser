@@ -58,7 +58,9 @@ the browser's own parsers) checks download, digest, size, container, publisher s
 manifest, version order, confusable names, module imports and the permission difference,
 and labels the pull request. One maintainer approves every entry; sensitive plugins need
 a source review, a reproducible build matching the package, and both maintainers. A
-workflow on `main` builds, signs and publishes the index, and re-signs it weekly.
+workflow on `main` builds, signs and publishes the index, and re-signs it weekly. The
+signing key is a GitHub Actions secret in a protected environment; every run, the
+weekly re-signing included, waits for a maintainer's approval.
 
 Details: `docs/plugins/packages.md` (sections 4 and 5), `docs/plugins/marketplaces.md`.
 
@@ -71,9 +73,10 @@ Details: `docs/plugins/packages.md` (sections 4 and 5), `docs/plugins/marketplac
   review it.
 - No traffic happens unless the user looks; revocations are therefore seen late by
   users who never open a marketplace and have no automatic updates (open question).
-- The registry's signing key in CI can sign a malicious index; it cannot sign packages
-  or override pinned keys, and serial and expiry stop replays. Offline or hardware
-  signing is an open question.
+- The registry's signing key in CI can sign a malicious index once a run is approved;
+  it cannot sign packages or override pinned keys, and serial and expiry stop replays.
+- A maintainer must approve a run at least every 14 days (the index's lifetime), or
+  installs from the registry stop until one does.
 - Hosts learn IP addresses and download counts; the browser adds no identifiers.
 - Registering the scheme with the desktop (a `.desktop` `MimeType` entry) is packaging
   work; how a running browser receives a link from another application is UNVERIFIED.
