@@ -7,9 +7,11 @@
 //! Browsing list updates and preconnections to the default search engine
 //! (`results/privacy-netlog-2026-12-01`). Each one is controlled here by a command-line
 //! switch, a disabled feature or a profile preference, chosen in one place so the list
-//! can be checked against a recorded audit. The choices that trade security for privacy
-//! (certificate revocation lists, Safe Browsing) are explicit inputs, never hidden
-//! defaults. See `docs/privacy.md`.
+//! can be checked against a recorded audit. The choice that trades security for privacy,
+//! the component updater that also brings the certificate revocation list, is an
+//! explicit input. Safe Browsing is always off: its list updates were refused (HTTP 400;
+//! the request carries a placeholder API key), so it protects nothing. See
+//! `docs/privacy.md`.
 //!
 //! Everything here is pure: the browser process turns the result into switches before
 //! CEF starts and into preferences of each request context, and calls
@@ -156,7 +158,8 @@ pub const BACKGROUND_SWITCHES: &[&str] = &[
     // Variations seed and translate list fetches, Safe Browsing list updates, the
     // intranet redirect detector's random-host probes, upgrade checks
     // (`chrome/common/chrome_switches.h` and its readers). The Safe Browsing update
-    // was observed, and refused by Google with HTTP 400: CEF has no API key.
+    // was observed and refused with HTTP 400; it carries the placeholder key
+    // `dummytoken`.
     "disable-background-networking",
     // Reliability beacons sent to Google about Google sites (domain reliability). Not
     // observed: it also needs metrics consent, which CEF never gives.
@@ -217,8 +220,8 @@ pub fn startup(choices: &Choices) -> Startup {
 
 /// Preferences that are the same for every choice and every session.
 pub const FIXED_PREFERENCES: &[(&str, Pref)] = &[
-    // Safe Browsing cannot work without an API key; its update is refused (HTTP 400)
-    // and only tells Google that the browser runs.
+    // Safe Browsing's list update was refused (HTTP 400, placeholder API key), so it
+    // protects nothing and only tells Google that the browser runs.
     ("safebrowsing.enabled", Pref::Bool(false)),
     // Observed: preconnections to the default search engine (`www.google.com`) at
     // start and after each navigation. 2 is "never predict".
