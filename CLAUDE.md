@@ -169,6 +169,7 @@ BROWSER_E2E_LIST=1 node tools/e2e/smoke.mjs   # the names of the checks, in run 
 node tools/e2e/governor.mjs                   # freeze/discard end-to-end test (~1 minute)
 node tools/bench/memory.mjs --tabset tools/bench/tabsets/mixed-20.txt --label <name> [-- <switches>]
 node tools/bench/run.mjs --suite speedometer --browser release,chromium --runs 5 --name <name>
+node tools/bench/ui-state.mjs --label <name> [--binary <path>]   # messages to the UI page
 cargo run -p vault --example fido2_check [-- --two-keys]   # manual: real security key(s)
 cargo run -p sealer --example tpm_check [-- --wrong-pin]   # manual: this machine's TPM
 cargo run -p sealer --example tpm_check -- --swtpm         # manual: two swtpm simulators
@@ -578,6 +579,8 @@ let a human decide (for example a separate `style:` commit).
   of giving it a length of 0.
 - **cef-rs `wrap_*!` macros:** the unit-struct form (`struct X;`) of delegate macros with
   more than one `impl` block drops the first block and fails to compile; use `struct X {}`.
+  Fields cannot carry `///` docs (`no rules expected #`; use `//`) and must be `Clone`
+  (wrap a value to take once in `Arc<Mutex<Option<_>>>`).
 - **Re-entrancy:** CEF calls can synchronously invoke our handlers. Never hold the
   `RefCell` state borrowed across a CEF call; post a task for structural changes.
 - **Chromium's own systemd scope:** on its first XDG portal request Chromium moves the
@@ -644,7 +647,13 @@ let a human decide (for example a separate `style:` commit).
   wrote into `ui/dist/inputs.hash`. The commands and the state the UI exchanges with the
   browser are Rust types (`commands::Command`, `shell::ui_state::UiState`); `cargo test`
   regenerates their TypeScript in `ui/src/bindings/`, which is committed, so changing them
-  makes the UI fail to type-check until it is adapted. The page's scripts and styles are inlined and
+  makes the UI fail to type-check until it is adapted. A new type the UI imports is a
+  loop (no bindings until `cargo test` runs, no build until the UI builds): stash the UI
+  sources, build the UI, run `cargo test`, restore them and build the UI again.
+  `push_state` only asks for a push, sent by one posted task; every other message goes
+  through `ui_page::send`, which sends a pending state first, so never call it while the
+  shell state is borrowed. Favicons and the link status travel in messages of their own.
+  The page's scripts and styles are inlined and
   allowed by hash in its Content-Security-Policy; never add `'unsafe-inline'`, inline
   `style` attributes or remote resources. npm packages never run install scripts
   (`ui/.npmrc`), versions are exact and locked, and runtime dependencies stay minimal.

@@ -260,6 +260,16 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- The browser sends much less to its own interface: tab icons only when one changes, the
+  link under the pointer on its own, and one update for changes made together. With 20
+  tabs, moving the pointer over links sent about 2.3 MB of data a second to the
+  interface and now sends about 4 KB (`results/uistate-*-2026-12-01`).
+- New tabs use much less memory: the new tab page's photo is served once by the browser
+  instead of being copied into every new tab's address. With ten new tabs the browser
+  held about 205 MiB less (`results/ntp-*-newtab10-2026-12-01`).
+- Downloads no longer touch the disk on the window's thread: finding the download folder,
+  creating it, choosing the file name and opening the folder in the file manager happen in
+  the background, so a slow or network disk no longer freezes the window.
 - A click on the shield in the address bar opens its card; allowing ads on the site is a
   switch in the card instead of the click itself.
 - The lock and the shield are easier to hit: the lock answers from the bar's start to the
@@ -332,6 +342,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Settings changed in quick succession could be saved out of order, leaving older
+  settings in `settings.json`, and a change made just before closing the window could be
+  lost. `settings.json` is now also flushed to disk before it replaces the old file.
+- Showing the downloads folder no longer leaves an exited `xdg-open` process behind.
 - Windows: typing a character with AltGr (`@`, `€`, brackets on many European layouts)
   no longer runs a Ctrl+Alt shortcut that happens to be bound to the same key
   (UNVERIFIED: not yet tried on Windows).
