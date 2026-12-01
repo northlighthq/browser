@@ -4,7 +4,7 @@ import { Match, Show, Switch } from "solid-js";
 import type { Container } from "../bindings/Container";
 import type { UiTab } from "../bindings/UiTab";
 import { GlobeIcon } from "../icons";
-import { FAVICON_PREFIX, ui } from "../store";
+import { faviconOf, ui } from "../store";
 
 /** The container a tab is in, if any. */
 export const containerOf = (tab: UiTab): Container | undefined => {
@@ -14,7 +14,7 @@ export const containerOf = (tab: UiTab): Container | undefined => {
 
 /** A tab's favicon; a tab in a container carries a dot in the container's colour. */
 export function TabIcon(props: { tab: UiTab }) {
-  const favicon = () => props.tab.favicon;
+  const favicon = () => faviconOf(props.tab.id);
   return (
     <span class="tab-icon">
       <Switch
@@ -27,7 +27,7 @@ export function TabIcon(props: { tab: UiTab }) {
         <Match when={props.tab.loading}>
           <span class="spinner" role="img" aria-label="Loading" />
         </Match>
-        <Match when={favicon()?.startsWith(FAVICON_PREFIX) && favicon()}>
+        <Match when={favicon()}>
           {(src) => <img class="favicon" alt="" src={src()} />}
         </Match>
       </Switch>

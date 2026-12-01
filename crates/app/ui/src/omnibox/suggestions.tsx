@@ -7,7 +7,7 @@ import { shownAddress } from "../address";
 import type { UiSuggestion } from "../bindings/UiSuggestion";
 import { defaultEngine } from "../engines";
 import { GlobeIcon, SearchIcon } from "../icons";
-import { FAVICON_PREFIX, ui } from "../store";
+import { faviconOf, ui } from "../store";
 
 /** A row of the address bar's list: what Enter does with the typed text, or a suggestion. */
 export type Row = UiSuggestion | { kind: "typed"; text: string };
@@ -25,8 +25,8 @@ function SuggestionIcon(props: { row: Row }) {
     const row = props.row;
     if (row.kind === "typed" || row.kind === "search") return undefined;
     const host = (url: string) => url.replace(/^[a-z]+:\/\/(www\.)?/i, "").split(/[/?#:]/)[0];
-    const tab = ui.tabs.find((t) => t.id === row.tab) ?? ui.tabs.find((t) => host(t.url) === host(row.url) && t.favicon);
-    return tab?.favicon?.startsWith(FAVICON_PREFIX) ? tab.favicon : undefined;
+    const tab = ui.tabs.find((t) => t.id === row.tab) ?? ui.tabs.find((t) => host(t.url) === host(row.url) && faviconOf(t.id));
+    return tab && faviconOf(tab.id);
   };
   const searches = () => props.row.kind === "search" || (props.row.kind === "typed" && !looksLikeAddress(props.row.text));
   return (

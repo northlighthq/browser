@@ -3,7 +3,7 @@
 // top bar, the surface and the dock in the windows this page opens.
 
 import { createEffect, createRoot, onCleanup, Show } from "solid-js";
-import { reconcile } from "solid-js/store";
+import { produce, reconcile } from "solid-js/store";
 import { render } from "solid-js/web";
 import type { UiState } from "./bindings/UiState";
 import { send, subscribe } from "./bridge";
@@ -25,7 +25,7 @@ import "./shortcuts";
 import { Sidebar } from "./sidebar/sidebar";
 import { CardLayer } from "./sitecard/layer";
 import { onSiteCard } from "./sitecard/state";
-import { closeTab, setUi, ui } from "./store";
+import { closeTab, setFavicons, setUi, ui } from "./store";
 import "./styles/index.css";
 import { mountSurface, onSurface, current, visible } from "./surface";
 import { captureRows } from "./tablist/glide";
@@ -47,6 +47,16 @@ subscribe((message) => {
     setUi(reconcile(message, { key: "id" }));
     // Solid updates the DOM synchronously; measure the new layout and animate from the old.
     glide();
+  } else if (message.type === "favicons") {
+    // Sent before the state that first lists a new tab; a closed tab's is null.
+    setFavicons(
+      produce((all) => {
+        for (const { tab, favicon } of message.favicons) {
+          if (favicon === null) delete all[tab];
+          else all[tab] = favicon;
+        }
+      }),
+    );
   } else if (message.type === "surface") {
     placeMenu(message);
     void onSurface(message);

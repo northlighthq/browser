@@ -59,6 +59,18 @@ export const [ui, setUi] = createStore<UiState>({
 /** Favicons arrive as PNGs re-encoded by the browser process; nothing else is shown. */
 export const FAVICON_PREFIX = "data:image/png;base64,";
 
+/**
+ * Tabs' favicons by tab id. They arrive apart from the state, and only when one changes
+ * (`main.tsx`), since they are most of its size.
+ */
+export const [favicons, setFavicons] = createStore<Record<number, string>>({});
+
+/** The favicon of tab `id`, if it has one the UI shows. */
+export const faviconOf = (id: number): string | undefined => {
+  const favicon = favicons[id];
+  return favicon?.startsWith(FAVICON_PREFIX) ? favicon : undefined;
+};
+
 /** How long a closing tab collapses before it is closed, in ms; matches styles/tabs.css. */
 const TAB_CLOSE_MS = 160;
 

@@ -5,6 +5,8 @@
 //! state for all changes made until it runs, and leaves out a state identical to the
 //! last one sent. Any other message to the page sends a pending state first, so the
 //! page never sees a message before the state it depends on (see `ui_page::send`).
+//! Favicons, most of a state's size, travel apart ([`UiFavicons`]): only those that
+//! changed, before the state.
 //!
 //! These types are the wire format; `cargo test` generates their TypeScript for the UI
 //! page (`ui/src/bindings/`).
@@ -122,7 +124,6 @@ struct UiTab<'a> {
     /// Frozen or discarded.
     sleeping: bool,
     pinned: bool,
-    favicon: Option<&'a str>,
     audible: bool,
     muted: bool,
     /// A question from this tab is waiting for the user.
@@ -134,15 +135,36 @@ struct UiTab<'a> {
     session: Session,
 }
 
+/// Tabs' favicons that changed since the last push, sent before the state: a tab's
+/// favicon is `None` when it has none any more or the tab is gone.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+struct UiFavicons<'a> {
+    #[serde(rename = "type")]
+    #[cfg_attr(test, ts(type = "\"favicons\""))]
+    kind: &'static str,
+    favicons: Vec<UiFavicon<'a>>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+struct UiFavicon<'a> {
+    tab: TabId,
+    /// A PNG `data:` URL re-encoded by the browser process.
+    favicon: Option<&'a str>,
+}
+
 /// Whether a push is waiting and what was sent last, kept so that changes made in one
-/// go cause one push and an unchanged state is not sent again. The last state is kept
-/// as a 64-bit SipHash value, not a copy.
+/// go cause one push and an unchanged state or favicon is not sent again. Sent content
+/// is kept as 64-bit SipHash values, not copies.
 #[derive(Default)]
 struct Pushes {
     /// A push was asked for and has not been sent yet.
     pending: bool,
     /// Hash of the last state sent; `None` until the current subscriber got one.
     last_state: Option<u64>,
+    /// Hash of each tab's favicon as last sent; tabs without one are absent.
+    favicons: HashMap<TabId, u64>,
 }
 
 impl Pushes {
@@ -162,9 +184,31 @@ impl Pushes {
         self.last_state.replace(hash) != Some(hash)
     }
 
-    /// A new subscriber has seen nothing yet: the next state goes out whatever it is.
+    /// The tabs whose favicon differs from the one last sent, given each current
+    /// favicon's hash (tabs without one are absent): new, changed and gone ones, in tab
+    /// id order. They count as sent.
+    fn favicon_changes(&mut self, current: HashMap<TabId, u64>) -> Vec<TabId> {
+        let mut changed: Vec<TabId> = current
+            .iter()
+            .filter(|(id, hash)| self.favicons.get(id) != Some(hash))
+            .map(|(id, _)| *id)
+            .chain(
+                self.favicons
+                    .keys()
+                    .filter(|id| !current.contains_key(id))
+                    .copied(),
+            )
+            .collect();
+        changed.sort_unstable();
+        self.favicons = current;
+        changed
+    }
+
+    /// A new subscriber has seen nothing yet: the next state and every favicon go out
+    /// whatever they are.
     fn restart(&mut self) {
         self.last_state = None;
+        self.favicons.clear();
     }
 }
 
@@ -224,7 +268,6 @@ pub(super) fn send_pending_state() {
                         loading: e.loading,
                         sleeping: e.frozen || e.discarded(),
                         pinned: e.pinned,
-                        favicon: e.favicon.as_deref(),
                         audible: e.audible,
                         muted: e.muted,
                         waiting: s.prompts.iter().any(|p| p.tab == *id),
@@ -340,17 +383,39 @@ pub(super) fn send_pending_state() {
                     default_text: &p.default_text,
                 }),
         };
-        match serde_json::to_string(&state) {
-            Ok(json) => Some((subscriber, json)),
-            Err(e) => {
+        let current = s
+            .entries
+            .iter()
+            .filter_map(|(id, e)| Some((*id, hash_of(e.favicon.as_deref()?))))
+            .collect();
+        let changed = PUSHES.with(|p| p.borrow_mut().favicon_changes(current));
+        let favicons = (!changed.is_empty()).then(|| {
+            let favicons = changed
+                .into_iter()
+                .map(|tab| UiFavicon {
+                    tab,
+                    favicon: s.entries.get(&tab).and_then(|e| e.favicon.as_deref()),
+                })
+                .collect();
+            serde_json::to_string(&UiFavicons {
+                kind: "favicons",
+                favicons,
+            })
+        });
+        match (serde_json::to_string(&state), favicons.transpose()) {
+            (Ok(json), Ok(favicons)) => Some((subscriber, json, favicons)),
+            (Err(e), _) | (_, Err(e)) => {
                 eprintln!("error: cannot serialize UI state: {e}");
                 None
             }
         }
     });
-    let Some((subscriber, json)) = message else {
+    let Some((subscriber, json, favicons)) = message else {
         return;
     };
+    if let Some(favicons) = favicons {
+        deliver(&subscriber, &favicons);
+    }
     if PUSHES.with(|p| p.borrow_mut().state_changed(hash_of(&json))) {
         deliver(&subscriber, &json);
     }
@@ -397,5 +462,25 @@ mod tests {
         pushes.restart();
         assert!(pushes.state_changed(1));
         assert!(!pushes.state_changed(1));
+    }
+
+    #[test]
+    fn only_new_changed_and_removed_favicons_are_sent() {
+        let mut pushes = Pushes::default();
+        let map = |pairs: &[(TabId, u64)]| pairs.iter().copied().collect::<HashMap<_, _>>();
+        assert_eq!(pushes.favicon_changes(map(&[(2, 20), (1, 10)])), [1, 2]);
+        assert_eq!(
+            pushes.favicon_changes(map(&[(1, 10), (2, 20)])),
+            [] as [TabId; 0]
+        );
+        // Tab 1 changed, tab 2 lost its favicon or closed, tab 3 got one.
+        assert_eq!(pushes.favicon_changes(map(&[(1, 11), (3, 30)])), [1, 2, 3]);
+        assert_eq!(
+            pushes.favicon_changes(map(&[(1, 11), (3, 30)])),
+            [] as [TabId; 0]
+        );
+        // A new subscriber gets every favicon again.
+        pushes.restart();
+        assert_eq!(pushes.favicon_changes(map(&[(1, 11), (3, 30)])), [1, 3]);
     }
 }
