@@ -40,7 +40,7 @@ after the user picks one in the browser's own dropdown, and never in private tab
   offered in another session); a protected container's keyring holds that container's
   store. Each store is one file, `<profile>/passwords/<keyring id>.<scope>.logins`,
   sealed whole with the vault's blob API under the context `saved logins v1|<scope>`.
-- The plaintext (format in `crates/app/src/logins/record.rs`, golden tests) holds every
+- The plaintext (format in `crates/app/src/passwords/logins/record.rs`, golden tests) holds every
   login (id, origin, user name, password, note, created and last-used times) and the
   sites the user chose "Never" for. The list of sites is inside the sealed plaintext; the
   plaintext is padded to 4 KiB buckets, so the file size gives only a coarse count.
@@ -121,7 +121,14 @@ sign-in service).
 - Cross-origin frames get nothing: their origin differs from the top-level origin. This
   also excludes legitimate embedded sign-in frames; that is accepted.
 
-### Chromium's form history (open)
+### Chromium's form history (resolved)
+
+Resolved by `docs/adr/0017-privacy-defaults.md`: the attempt below failed because the
+cef crate passes a null error buffer, which CEF rejects. Set with a non-empty buffer,
+`autofill.profile_enabled` = false keeps typed user names out of `Web Data` (end-to-end
+check "the profile holds no saved password, no keyring password and no typed user name
+in plain form"). Whether Chromium's popup still competes with the login dropdown was
+not checked again. The original finding:
 
 Chromium's own Autocomplete is on in CEF Alloy: it keeps what is typed into forms, user
 names included, in the profile's `Web Data` database in plain form (observed: a typed
@@ -184,6 +191,21 @@ secrets are never passed to plugins or logged.
 Not covered: a session compromised before the password was saved (it sees it typed),
 copies of the keyring files taken before a method was removed (see ADR 0008), and
 rollback to an older store file (undetected, as for keyring files).
+
+## Amendment (2026-12-01): saving while locked and user-name hints
+
+Status of this amendment: Proposed (security-sensitive; needs both maintainers). Decided
+in `docs/adr/0027-locked-saves-and-user-name-hints.md`.
+
+- With "Save new logins while locked" on (the default), Save on the save card of a
+  locked keyring no longer asks for an unlock: the login is sealed to the keyring's
+  inbox key and merged at the next unlock, never replacing a saved password, and listed
+  for review. "Never for this site" still unlocks first.
+- With "Show user-name hints while locked" on (off by default), the dropdown of a
+  locked keyring shows masked user names; choosing one unlocks and fills that login,
+  checked against the field's origin.
+- The threat model table above gains what these add; it now lives in
+  `docs/security/threat-model.md`.
 
 ## Consequences
 

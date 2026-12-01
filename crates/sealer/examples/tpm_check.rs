@@ -17,6 +17,10 @@
 //! TPM, and no TPM listening. It never touches a browser profile. Each step prints
 //! `[ok]` or `[FAIL]`; the exit code is non-zero if any step failed.
 
+// tpm2-tss exists only on Linux (see the helper's library documentation); elsewhere the
+// check only says so, and the rest of this file is unused there.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 // Shared with the vault's FIDO2 check: terminal prompts, the step report and the
 // throwaway directory.
 #[path = "../../vault/examples/common/mod.rs"]
@@ -32,6 +36,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use common::{Report, Scratch, Terminal};
+#[cfg(target_os = "linux")]
 use sealer::Esapi;
 use vault::{
     Error, Keyring, MethodError, OsRandom, PinRequest, Prompter, Random, Status, Tpm, Zeroizing,
@@ -40,6 +45,16 @@ use vault::{
 const CONTEXT: &[u8] = b"tpm check";
 const DATA: &[u8] = b"sealed under a TPM";
 
+#[cfg(not(target_os = "linux"))]
+fn main() -> ExitCode {
+    eprintln!(
+        "error: the TPM check needs tpm2-tss, which is not available on {}",
+        std::env::consts::OS
+    );
+    ExitCode::FAILURE
+}
+
+#[cfg(target_os = "linux")]
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let known = ["--swtpm", "--wrong-pin", "--keep"];
@@ -59,6 +74,7 @@ fn main() -> ExitCode {
 }
 
 /// The interactive check against this machine's TPM.
+#[cfg(target_os = "linux")]
 fn real(wrong_pin: bool, keep: bool) -> ExitCode {
     let mut report = Report::default();
     let Some((mut scratch, mut vault)) = report.step(
@@ -215,6 +231,7 @@ impl Prompter for Script {
 }
 
 /// The scripted check against swtpm.
+#[cfg(target_os = "linux")]
 fn simulated() -> ExitCode {
     let mut report = Report::default();
     let Some(first) = report.step("start a TPM simulator", Simulator::start()) else {

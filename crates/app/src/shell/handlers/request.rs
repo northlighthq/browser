@@ -1,0 +1,182 @@
+//! Tabs' network requests, checked against content blocking (see `shield`) on the IO
+//! thread, where CEF asks about each one. The new tab page's photo is answered here too,
+//! from the executable.
+//!
+//! The IO thread must never block or touch the shell state, so the UI is told about
+//! blocked requests through a delayed UI-thread task: a few times per page rather than
+//! once per request.
+
+use super::*;
+
+/// Delay before blocked-request counts are shown, so a page that triggers hundreds of
+/// blocks refreshes the UI a few times, not once per request.
+const BLOCKED_REFRESH_MS: i64 = 500;
+
+wrap_request_handler! {
+    pub(super) struct TabRequestHandler;
+
+    impl RequestHandler {
+        // Called on the IO thread for every request of a tab.
+        fn resource_request_handler(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _request: Option<&mut Request>,
+            _is_navigation: i32,
+            _is_download: i32,
+            request_initiator: Option<&CefString>,
+            _disable_default_handling: Option<&mut i32>,
+        ) -> Option<ResourceRequestHandler> {
+            let initiator = request_initiator.map(|i| i.to_string()).unwrap_or_default();
+            Some(BlockingResourceHandler::new(initiator))
+        }
+    }
+}
+
+wrap_resource_request_handler! {
+    struct BlockingResourceHandler {
+        initiator: String,
+    }
+
+    impl ResourceRequestHandler {
+        // Every path returns explicitly: the cef crate's default value means cancel.
+        fn on_before_resource_load(
+            &self,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+            _callback: Option<&mut Callback>,
+        ) -> ReturnValue {
+            let Some(request) = request else {
+                return ReturnValue::CONTINUE;
+            };
+            let browser_id = browser.as_deref().map(|b| b.identifier());
+            let Some(kind) = shield::request_type(request.resource_type()) else {
+                // A top-level navigation: the count starts again with the new page.
+                if let Some(id) = browser_id {
+                    shield::reset_blocked(id);
+                }
+                strip_navigation(request, &self.initiator);
+                return ReturnValue::CONTINUE;
+            };
+            let url = CefString::from(&request.url()).to_string();
+            let is_main = frame.as_deref().is_some_and(|f| f.is_main() == 1);
+            let source = if self.initiator.is_empty() {
+                frame.map(|f| CefString::from(&f.url()).to_string()).unwrap_or_default()
+            } else {
+                self.initiator.clone()
+            };
+            // Per-site exceptions follow the tab's top-level page. A main-frame request comes
+            // from that page (its initiator is current even while the browser's record of
+            // the frame still shows the previous page); a subframe's is asked of the browser.
+            let top = if is_main {
+                source.clone()
+            } else {
+                browser
+                    .as_deref()
+                    .and_then(|b| b.main_frame())
+                    .map(|f| CefString::from(&f.url()).to_string())
+                    .unwrap_or_default()
+            };
+            let method = CefString::from(&request.method()).to_string();
+            let Some(blocked) = shield::should_block(&url, &source, &top, kind, &method) else {
+                return ReturnValue::CONTINUE;
+            };
+            if let Some(id) = browser_id
+                && shield::record_blocked(id, &blocked)
+            {
+                let mut task = BlockedCountTask::new();
+                post_delayed_task(ThreadId::UI, Some(&mut task), BLOCKED_REFRESH_MS);
+            }
+            ReturnValue::CANCEL
+        }
+
+        // Serves the new tab page's photo to the browser's own pages: a main frame that
+        // shows a `data:` page, which web content cannot open (Chromium refuses top-level
+        // `data:` navigations started by pages). Any other request for the address goes
+        // to the network and fails like one for any unknown host, so a page cannot tell
+        // this browser apart by it.
+        fn resource_handler(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+        ) -> Option<ResourceHandler> {
+            if CefString::from(&request?.url()).to_string() != error_page::PHOTO_URL {
+                return None;
+            }
+            let frame = frame?;
+            let own_page = frame.is_main() == 1 && CefString::from(&frame.url()).to_string().starts_with("data:");
+            own_page.then(|| PhotoHandler::new(Arc::new(AtomicUsize::new(0))))
+        }
+    }
+}
+
+/// The new tab page's photo (`error_page::PHOTO_URL`), part of the executable.
+const PHOTO: &[u8] = include_bytes!("../../../assets/new-tab-braies.jpg");
+
+wrap_resource_handler! {
+    struct PhotoHandler {
+        // How many bytes of `PHOTO` were read so far.
+        sent: Arc<AtomicUsize>,
+    }
+
+    impl ResourceHandler {
+        fn open(&self, _request: Option<&mut Request>, handle_request: Option<&mut i32>, _callback: Option<&mut Callback>) -> i32 {
+            // The photo is in memory: answer at once.
+            if let Some(handle_request) = handle_request {
+                *handle_request = 1;
+            }
+            1
+        }
+
+        fn response_headers(&self, response: Option<&mut Response>, response_length: Option<&mut i64>, _redirect_url: Option<&mut CefString>) {
+            if let Some(response) = response {
+                response.set_status(200);
+                response.set_mime_type(Some(&CefString::from("image/jpeg")));
+            }
+            if let Some(length) = response_length {
+                *length = i64::try_from(PHOTO.len()).unwrap_or(-1);
+            }
+        }
+
+        // CEF's raw output buffer is only written inside the `unsafe` block below.
+        #[allow(clippy::not_unsafe_ptr_arg_deref)]
+        fn read(&self, data_out: *mut u8, bytes_to_read: i32, bytes_read: Option<&mut i32>, _callback: Option<&mut ResourceReadCallback>) -> i32 {
+            let Some(bytes_read) = bytes_read else { return 0 };
+            *bytes_read = 0;
+            let start = self.sent.load(Ordering::Relaxed);
+            let count = PHOTO
+                .len()
+                .saturating_sub(start)
+                .min(usize::try_from(bytes_to_read).unwrap_or(0));
+            if count == 0 || data_out.is_null() {
+                // All read: the response is complete.
+                return 0;
+            }
+            // SAFETY: CEF hands a buffer of `bytes_to_read` bytes at `data_out` (checked
+            // not null) and `count` is at most that; `start + count` is at most
+            // `PHOTO.len()`, so the source range is inside `PHOTO`. The two cannot overlap:
+            // `PHOTO` is read-only data of the executable.
+            unsafe { std::ptr::copy_nonoverlapping(PHOTO.as_ptr().add(start), data_out, count) };
+            self.sent.store(start + count, Ordering::Relaxed);
+            // `count` is at most `bytes_to_read`, an i32.
+            *bytes_read = i32::try_from(count).unwrap_or(0);
+            1
+        }
+    }
+}
+
+// Shows the latest blocked-request counts; posted at most once per `BLOCKED_REFRESH_MS`
+// (see `shield::record_blocked`).
+wrap_task! {
+    struct BlockedCountTask {}
+
+    impl Task {
+        fn execute(&self) {
+            shield::take_blocked_changes();
+            push_state();
+            refresh_shield_card();
+        }
+    }
+}

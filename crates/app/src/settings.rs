@@ -34,7 +34,7 @@ pub struct Settings {
     /// Search engines added by the user, validated when loaded (`sanitized`).
     pub custom_engines: Vec<CustomEngine>,
     /// Pages the user bookmarked, newest first, validated when loaded
-    /// (`bookmarks::sanitized`; ADR 0015).
+    /// (`bookmarks::sanitized`; ADR 0028).
     pub bookmarks: Vec<Bookmark>,
     /// Ask the search engine for suggestions while typing (see `suggest`). Off unless
     /// the user turns it on: it sends what is typed before Enter is pressed.
@@ -84,6 +84,9 @@ pub struct Settings {
     /// height), in permille, held to `dock::MIN_SHARE..=dock::MAX_SHARE` by `sanitized`.
     pub dock_width: u32,
     pub dock_height: u32,
+    /// Privacy signals, cookies, tracking parameters and the connections Chromium makes
+    /// on its own (see `privacy`).
+    pub privacy: crate::security::privacy::Choices,
     /// Choices `parse` dropped because the file held unknown values, as warnings for
     /// `sanitized` to report; never written back.
     #[serde(skip)]
@@ -175,6 +178,7 @@ impl Default for Settings {
             dock_side: DockSide::default(),
             dock_width: dock::DEFAULT_SHARE_RIGHT,
             dock_height: dock::DEFAULT_SHARE_BOTTOM,
+            privacy: crate::security::privacy::Choices::default(),
             rejected: Vec::new(),
             shortcuts: BTreeMap::new(),
             gestures: BTreeMap::new(),
@@ -332,6 +336,14 @@ pub fn parse(text: &str) -> Result<Settings, String> {
         drop_unknown::<Density>(fields, "density", "density", &mut rejected);
         drop_unknown::<Corners>(fields, "corners", "corners", &mut rejected);
         drop_unknown::<DockSide>(fields, "dock_side", "developer tools' side", &mut rejected);
+        if let Some(privacy) = fields.get_mut("privacy").and_then(|p| p.as_object_mut()) {
+            drop_unknown::<crate::security::privacy::WebRtc>(
+                privacy,
+                "webrtc",
+                "WebRTC network policy",
+                &mut rejected,
+            );
+        }
     }
     let mut settings: Settings = if rejected.is_empty() {
         // From the text, so errors keep their line and column.
@@ -371,14 +383,86 @@ pub fn load(file: &Path) -> Result<Settings, String> {
     }
 }
 
-/// Writes the preferences to `file` through a temporary file and a rename, so a crash
-/// never leaves a half-written file.
+/// Writes the preferences to `file` through a temporary file, flushed to the disk, and a
+/// rename, so neither a crash nor a power loss leaves a half-written file. Only one
+/// thread may save at a time (see [`Writer`]): they would share the temporary file.
 pub fn save(file: &Path, settings: &Settings) -> Result<(), String> {
+    use std::io::Write;
     let json = serde_json::to_string_pretty(settings)
         .map_err(|e| format!("cannot serialize settings: {e}"))?;
     let temp = file.with_extension("json.tmp");
-    std::fs::write(&temp, json).map_err(|e| format!("cannot write {}: {e}", temp.display()))?;
-    std::fs::rename(&temp, file).map_err(|e| format!("cannot replace {}: {e}", file.display()))
+    let written = std::fs::File::create(&temp).and_then(|mut f| {
+        f.write_all(json.as_bytes())?;
+        f.sync_all()
+    });
+    written.map_err(|e| format!("cannot write {}: {e}", temp.display()))?;
+    std::fs::rename(&temp, file).map_err(|e| format!("cannot replace {}: {e}", file.display()))?;
+    // The rename itself is durable once the directory is flushed too.
+    #[cfg(unix)]
+    if let Some(dir) = file.parent() {
+        std::fs::File::open(dir)
+            .and_then(|d| d.sync_all())
+            .map_err(|e| format!("cannot flush {}: {e}", dir.display()))?;
+    }
+    Ok(())
+}
+
+/// The thread that writes the preferences: the only writer of the file, so saves land in
+/// the order they were made, and one that falls behind writes only the newest snapshot.
+pub struct Writer {
+    snapshots: std::sync::mpsc::Sender<Settings>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+impl Writer {
+    /// Starts the thread that saves to `file`. Fails when the thread cannot start.
+    pub fn start(file: PathBuf) -> Result<Writer, String> {
+        let (snapshots, thread) = spawn_latest("settings", move |settings: Settings| {
+            if let Err(e) = save(&file, &settings) {
+                eprintln!("warning: {e}; interface settings are not kept");
+            }
+        })
+        .map_err(|e| format!("cannot start the settings thread: {e}"))?;
+        Ok(Writer { snapshots, thread })
+    }
+
+    /// Queues `settings` to be saved. Fails only when the thread has stopped.
+    pub fn save(&self, settings: Settings) -> Result<(), String> {
+        self.snapshots
+            .send(settings)
+            .map_err(|_| "the settings thread has stopped".to_string())
+    }
+
+    /// Waits until the last queued snapshot is on disk, then ends the thread.
+    pub fn finish(self) {
+        drop(self.snapshots);
+        if self.thread.join().is_err() {
+            eprintln!("warning: the settings thread panicked; the last change may be lost");
+        }
+    }
+}
+
+/// Starts a thread named `name` that hands what is sent to it to `write`, one value at a
+/// time and in order; values that queued up while `write` ran are skipped for the newest.
+/// The thread ends once every sender is dropped and the newest value is written.
+fn spawn_latest<T: Send + 'static>(
+    name: &str,
+    mut write: impl FnMut(T) + Send + 'static,
+) -> std::io::Result<(std::sync::mpsc::Sender<T>, std::thread::JoinHandle<()>)> {
+    let (sender, receiver) = std::sync::mpsc::channel::<T>();
+    let thread = std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            while let Ok(first) = receiver.recv() {
+                write(newest(first, receiver.try_iter()));
+            }
+        })?;
+    Ok((sender, thread))
+}
+
+/// The last of `first` and the values queued after it.
+fn newest<T>(first: T, queued: impl Iterator<Item = T>) -> T {
+    queued.last().unwrap_or(first)
 }
 
 #[cfg(test)]
@@ -453,9 +537,19 @@ mod tests {
         assert_eq!(clean.memory_budget_mb, None);
         assert_eq!(clean.search, EngineId::Builtin(SearchEngine::Bing));
         assert_eq!(warnings.len(), 2);
-        let fine = parse(r#"{"download_dir":"/home/u/dl","memory_budget_mb":128}"#).unwrap();
+        // Absolute as the platform understands it: `/home/u/dl` names no drive on Windows.
+        let absolute = if cfg!(windows) {
+            r"C:\Users\u\dl"
+        } else {
+            "/home/u/dl"
+        };
+        let fine = parse(&format!(
+            r#"{{"download_dir":{},"memory_budget_mb":128}}"#,
+            serde_json::to_string(absolute).unwrap()
+        ))
+        .unwrap();
         let (kept, warnings) = fine.sanitized();
-        assert_eq!(kept.download_dir, Some(PathBuf::from("/home/u/dl")));
+        assert_eq!(kept.download_dir, Some(PathBuf::from(absolute)));
         assert_eq!(kept.memory_budget_mb, Some(128));
         assert!(warnings.is_empty());
         // A URL is never an engine id; custom engines are listed and validated apart.
@@ -601,6 +695,39 @@ mod tests {
     }
 
     #[test]
+    fn privacy_choices_default_to_sharing_the_least() {
+        let p = parse("{}").unwrap().privacy;
+        assert_eq!(p, crate::security::privacy::Choices::default());
+        let p = parse(r#"{"privacy":{"do_not_track":true}}"#)
+            .unwrap()
+            .privacy;
+        assert!(p.do_not_track && p.gpc && p.block_third_party_cookies);
+    }
+
+    #[test]
+    fn an_unknown_webrtc_policy_is_dropped_with_a_warning() {
+        let s = parse(r#"{"privacy":{"webrtc":"leak_everything","gpc":false}}"#).unwrap();
+        assert_eq!(
+            s.privacy.webrtc,
+            crate::security::privacy::WebRtc::PublicInterfaceOnly
+        );
+        assert!(!s.privacy.gpc);
+        let (_, warnings) = s.sanitized();
+        assert!(
+            warnings.iter().any(|w| w.contains("WebRTC")),
+            "{warnings:?}"
+        );
+    }
+
+    #[test]
+    fn unknown_or_mistyped_privacy_fields_are_refused() {
+        assert!(parse(r#"{"privacy":{"gpc":true,"telemetry":true}}"#).is_err());
+        assert!(parse(r#"{"privacy":{"gpc":"yes"}}"#).is_err());
+        assert!(parse(r#"{"privacy":{"webrtc":7}}"#).is_err());
+        assert!(parse(r#"{"privacy":"on"}"#).is_err());
+    }
+
+    #[test]
     fn missing_file_means_defaults_and_saved_settings_load_back() {
         let dir = std::env::temp_dir().join(format!("settings-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -629,6 +756,7 @@ mod tests {
                 name: "Work".to_string(),
                 color: crate::workspace::spaces::Color::Blue,
                 keyring: None,
+                protection: None,
             }],
             deleted_containers: vec![5],
             search: EngineId::Custom(CustomRef { custom: 9 }),
@@ -651,6 +779,16 @@ mod tests {
             dock_side: DockSide::Bottom,
             dock_width: 612,
             dock_height: 250,
+            privacy: crate::security::privacy::Choices {
+                gpc: false,
+                do_not_track: true,
+                block_third_party_cookies: false,
+                webrtc: crate::security::privacy::WebRtc::ProxyOnly,
+                component_updates: true,
+                spellcheck: true,
+                strip_tracking: false,
+                strip_campaign: false,
+            },
             rejected: Vec::new(),
             shortcuts: [("reload".to_string(), vec!["Ctrl+R".to_string()])].into(),
             gestures: [("sidebar_empty_middle_click".to_string(), None)].into(),
@@ -784,6 +922,54 @@ mod tests {
         let file = path(&dir);
         std::fs::write(&file, "{").unwrap();
         assert!(load(&file).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn newest_is_the_last_queued_value() {
+        assert_eq!(newest(1, std::iter::empty()), 1);
+        assert_eq!(newest(1, [2, 3].into_iter()), 3);
+    }
+
+    #[test]
+    fn writer_writes_in_order_and_ends_with_the_newest_value() {
+        let written = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = written.clone();
+        let (sender, thread) = spawn_latest("test-writer", move |n: u32| {
+            // Slow writes, so later values queue up behind one in progress.
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            log.lock().unwrap().push(n);
+        })
+        .unwrap();
+        for n in 0..200 {
+            sender.send(n).unwrap();
+        }
+        drop(sender);
+        thread.join().unwrap();
+        let written = written.lock().unwrap();
+        assert_eq!(written.last(), Some(&199));
+        assert!(written.windows(2).all(|w| w[0] < w[1]), "{written:?}");
+        // Values that queued up behind a write were skipped.
+        assert!(written.len() < 200, "{}", written.len());
+    }
+
+    #[test]
+    fn writer_saves_the_last_settings_before_finishing() {
+        let dir = std::env::temp_dir().join(format!("settings-writer-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = path(&dir);
+        let writer = Writer::start(file.clone()).unwrap();
+        for compact in [true, false, true] {
+            writer
+                .save(Settings {
+                    compact,
+                    ..Settings::default()
+                })
+                .unwrap();
+        }
+        writer.save(Settings::default()).unwrap();
+        writer.finish();
+        assert_eq!(load(&file), Ok(Settings::default()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

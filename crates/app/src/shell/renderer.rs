@@ -1,12 +1,22 @@
-//! Renderer process: exposes the query function to the UI page only.
+//! The renderer process's side of the shell. The main frame of the UI page (and of the
+//! divider) gets the message router's renderer half, its bridge to the browser; web
+//! content gets the login script and asks for its cosmetic rules instead.
+//!
+//! Which browsers are interface pages is read from `extra_info`, which the browser
+//! process sets when it creates them; a page can never claim it.
 
 use super::*;
 
-// ---------------------------------------------------------------------------
-// Renderer process: expose the query function to the UI page only
-// ---------------------------------------------------------------------------
+static RENDERER_ROUTER: OnceLock<Arc<RendererSideRouter>> = OnceLock::new();
 
-pub(super) fn renderer_is_ui(browser: &Browser) -> bool {
+/// Renderer-process record of which browsers are the UI (set from `extra_info`).
+static UI_BROWSERS: Mutex<Option<HashSet<i32>>> = Mutex::new(None);
+
+fn renderer_router() -> &'static Arc<RendererSideRouter> {
+    RENDERER_ROUTER.get_or_init(|| RendererSideRouter::new(MessageRouterConfig::default()))
+}
+
+fn renderer_is_ui(browser: &Browser) -> bool {
     UI_BROWSERS
         .lock()
         .ok()
@@ -100,7 +110,7 @@ wrap_render_process_handler! {
 }
 
 wrap_load_handler! {
-    pub(super) struct RendererLoadHandler;
+    struct RendererLoadHandler;
 
     impl LoadHandler {
         // Called in the renderer when a frame has loaded: its classes and ids select the

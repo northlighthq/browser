@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Read-only token: no job here writes to the repository.
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older runs; runs on main always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # Incremental artifacts are not reused between CI runs; they only cost disk and time.
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  fmt:
+    name: Formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Installs the toolchain and components pinned in rust-toolchain.toml.
+      - run: rustup toolchain install
+      - run: cargo fmt --all -- --check
+
+  build:
+    name: UI build, clippy and tests
+    # Pinned rather than ubuntu-latest: the package names below are Ubuntu 24.04's.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # pkg-config and libtss2-dev build the TPM helper (`sealer`, through tss-esapi).
+      # The rest are the shared libraries libcef.so links against
+      # (`readelf -d libcef.so | grep NEEDED`), which the test binaries load.
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libtss2-dev \
+            libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 \
+            libcairo2 libcups2t64 libdbus-1-3 libexpat1 libgbm1 libglib2.0-0t64 \
+            libnspr4 libnss3 libpango-1.0-0 libudev1 libx11-6 libxcb1 \
+            libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2
+
+      - name: Install the Rust toolchain
+        run: rustup toolchain install
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # The minimum version the README requires.
+          node-version: "22.12"
+          cache: npm
+          cache-dependency-path: crates/app/ui/package-lock.json
+
+      # `cargo build` refuses a missing or stale UI page (crates/app/build.rs).
+      # Packages never run install scripts (crates/app/ui/.npmrc); the flag repeats it
+      # so the guarantee does not depend on npm finding that file.
+      - name: Build the UI page
+        working-directory: crates/app/ui
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+      # The cef-dll-sys build script downloads the CEF distribution (about 340 MB) unless
+      # CEF_PATH holds the version it needs. The cache key is that version, read from
+      # Cargo.lock ("158.0.0+158.0.6" -> "158.0.6"), so a CEF bump fetches it once.
+      - name: Find the CEF version
+        id: cef
+        run: |
+          version=$(awk '/^name = "cef-dll-sys"$/ { getline; gsub(/"/, "", $3); print $3 }' Cargo.lock)
+          version=${version#*+}
+          if [ -z "$version" ]; then
+            echo "error: cannot find the cef-dll-sys version in Cargo.lock" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "CEF_PATH=$HOME/.cache/cef" >> "$GITHUB_ENV"
+      - name: Cache CEF
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # Only the extracted distribution; the downloaded archive is not needed again.
+          path: ~/.cache/cef/${{ steps.cef.outputs.version }}/cef_linux_x86_64
+          key: cef-${{ runner.os }}-${{ runner.arch }}-${{ steps.cef.outputs.version }}
+
+      # Downloaded crates only. target/ is not cached: with the CEF runtime files copied
+      # into it, it would take a large share of the repository's cache space.
+      - name: Cache crates
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked
+
+      # `cargo test` regenerates the UI's TypeScript bindings from the Rust types; they
+      # are committed, so a changed or new file means a change forgot to commit them.
+      - name: Check the generated bindings are committed
+        run: |
+          changed=$(git status --porcelain -- crates/app/ui/src/bindings crates/ipc/bindings)
+          if [ -n "$changed" ]; then
+            echo "error: cargo test changed the generated bindings; commit them:" >&2
+            echo "$changed" >&2
+            exit 1
+          fi

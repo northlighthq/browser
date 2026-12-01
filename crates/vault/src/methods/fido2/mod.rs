@@ -195,6 +195,8 @@ pub(crate) struct Device {
 }
 
 /// How a device operation failed.
+// Only the libfido2 backend (Linux) and the tests report most of these.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DeviceError {
     /// The device does not hold the credential.
@@ -585,6 +587,12 @@ fn system_authenticators() -> Box<dyn Authenticators> {
 }
 
 /// Every operation fails: FIDO2 keys are not supported on this platform yet.
+///
+/// On Windows 10 1903 and later, programs that are not elevated cannot open FIDO
+/// devices directly, so libfido2 cannot reach them; Windows' WebAuthn API
+/// (`webauthn.dll`) can, but it shows its own dialogs for choosing the key, the PIN
+/// and the touch, and cannot ask a key silently whether it holds a credential, so it
+/// does not fit [`Authenticators`] (see `docs/adr/0008-vault.md`).
 #[cfg(not(target_os = "linux"))]
 struct Unsupported;
 
@@ -592,7 +600,8 @@ struct Unsupported;
 impl Unsupported {
     fn detail() -> String {
         format!(
-            "FIDO2 security keys are not supported on {} yet",
+            "FIDO2 security keys are not supported on {} yet; use a password or a \
+             recovery code",
             std::env::consts::OS
         )
     }

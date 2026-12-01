@@ -1,0 +1,237 @@
+/* Containers: tab stripes and marks, choices and their settings. */
+
+/* A container tab: a stripe in the container's colour along its leading edge. */
+.tab[data-container]::after {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 2px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--container);
+  content: "";
+}
+
+.tab[data-container="blue"] { --container: #4f7fd9; }
+
+.tab[data-container="green"] { --container: #4a9a72; }
+
+.tab[data-container="yellow"] { --container: #c4a13d; }
+
+.tab[data-container="orange"] { --container: #c4703d; }
+
+.tab[data-container="red"] { --container: #c9524d; }
+
+.tab[data-container="pink"] { --container: #c65377; }
+
+.tab[data-container="purple"] { --container: #8a63c9; }
+
+.tab[data-container="gray"] { --container: #7d838d; }
+
+.container-mark {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--ground);
+  border-radius: 50%;
+  background: var(--tint);
+  animation: badge-in 200ms var(--spring);
+}
+
+.menu-lock {
+  display: inline-flex;
+  margin-left: 6px;
+  color: var(--text-4);
+  vertical-align: -2px;
+}
+
+.space-containers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.space-containers-label {
+  flex-basis: 100%;
+  color: var(--text-4);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.container-choice {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--text-3);
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease;
+}
+
+.container-choice:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.container-choice.selected {
+  background: var(--fill-active);
+  color: var(--text);
+}
+
+.container-choice .menu-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--tint);
+}
+
+.container-setting .setting-row .setting-text {
+  flex: 1;
+}
+
+.container-setting .swatches {
+  padding-left: 22px;
+}
+
+.container-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--tint);
+}
+
+.container-lock {
+  display: flex;
+  color: var(--text-3);
+}
+
+/* What level "everything" does not keep, under its segment. */
+.level-limits {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--fill);
+  animation: row-in 220ms var(--spring);
+}
+
+.level-limits-title {
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 550;
+}
+
+.level-limits ul {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding-left: 16px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.level-limits .level-warn {
+  margin: 6px 0 0;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: rgba(255, 123, 114, 0.1);
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+body.light .level-limits .level-warn {
+  background: rgba(201, 54, 44, 0.07);
+}
+
+.container-setting .level-switch,
+.container-setting .level-limits,
+.container-setting .level-apply {
+  margin-left: 22px;
+}
+
+.container-setting .level-switch {
+  align-self: flex-start;
+}
+
+.level-switch .segment:disabled {
+  color: var(--text-off);
+  cursor: default;
+}
+
+.level-switch .segment:disabled:active {
+  transform: none;
+}
+
+.level-apply {
+  justify-content: space-between;
+  animation: row-in 220ms var(--spring);
+}
+
+.container-add {
+  justify-content: flex-start;
+  width: 100%;
+  color: var(--text-3);
+  text-align: left;
+}
+
+.container-add:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+/* The container a workspace opens its tabs in, on its row in the workspace sheet. */
+.space-container {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  max-width: 96px;
+  padding: 2px 7px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.space-container.none {
+  color: var(--text-4);
+}
+
+.space-container:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.space-delete.confirm {
+  width: auto;
+  padding: 0 8px;
+  background: #c9524d;
+  color: #fff;
+}
+
+.confirm-label {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* The container choices of a workspace, opened from its row's container label. */
+.space-row > .space-containers {
+  flex-basis: 100%;
+  padding: 4px 0 8px 34px;
+  animation: tab-in 180ms var(--spring);
+}

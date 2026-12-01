@@ -60,11 +60,14 @@ pub enum Action {
     ToggleDevTools,
     /// Shows the containers to open a new tab in, beside the new tab row.
     NewContainerTab,
+    /// Locks every keyring; protected containers' tabs are saved sealed and closed. No
+    /// chord by default.
+    LockEverything,
 }
 
 impl Action {
     /// Every action, in the order the settings list them.
-    pub const ALL: [Action; 32] = [
+    pub const ALL: [Action; 33] = [
         Action::NewTab,
         Action::NewPrivateTab,
         Action::CloseTab,
@@ -97,6 +100,7 @@ impl Action {
         Action::OpenTabFromClipboard,
         Action::ToggleDevTools,
         Action::NewContainerTab,
+        Action::LockEverything,
     ];
 
     /// The command that performs this action, when one command does it alone.
@@ -135,6 +139,10 @@ impl Action {
             Action::CloseSplit => Some(Command::CloseSplit),
             Action::OpenSettings => Some(Command::SetSettingsOpen { open: true }),
             Action::ToggleDevTools => Some(Command::ToggleDevTools),
+            Action::LockEverything => Some(Command::Passwords {
+                action: crate::ui::commands::PasswordsAction::Lock,
+                anchor: None,
+            }),
             Action::ToggleCompact | Action::OpenTabFromClipboard | Action::NewContainerTab => None,
         }
     }

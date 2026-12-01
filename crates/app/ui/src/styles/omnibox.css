@@ -1,0 +1,381 @@
+/* The address bar: field, loading line, zoom, shield, site buttons and suggestions. The
+   settings' search field (`.settings-search`) shares the field's look. */
+
+.omnibox,
+.settings-search {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text-3);
+  transition:
+    background-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.omnibox:hover,
+.settings-search:hover {
+  background: rgba(255, 255, 255, 0.075);
+}
+
+.omnibox:has(input:focus),
+.settings-search:has(input:focus) {
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 0 0 1px var(--focus),
+    0 0 0 3px rgba(255, 255, 255, 0.04);
+}
+
+/* Indeterminate loading line along the bottom edge. */
+.omnibox.loading::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  height: 2px;
+  border-radius: 1px;
+  background: linear-gradient(90deg, transparent, var(--text-2), transparent);
+  animation: sweep 1.1s var(--ease) infinite;
+}
+
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+.omnibox input,
+.settings-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-overflow: ellipsis;
+  user-select: text;
+}
+
+.omnibox input::placeholder,
+.settings-search input::placeholder {
+  color: var(--text-4);
+}
+
+.omnibox:has(input:focus),
+.settings-search:has(input:focus) {
+  animation: focus-pop 220ms var(--spring);
+}
+
+@keyframes focus-pop {
+  50% {
+    transform: scale(1.015);
+  }
+}
+
+/* Zoom badge in the address bar */
+
+.zoom {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  animation: badge-in 220ms var(--spring);
+}
+
+.zoom:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--text);
+}
+
+/* Blocking in the active tab: requests blocked, and the per-site exception */
+
+/* The control reaches from the icon to the bar's end (the bar's padding included), so a
+   press just past the icon still opens the card; only its face highlights. */
+.shield {
+  display: flex;
+  flex: none;
+  align-self: stretch;
+  align-items: center;
+  margin-right: -10px;
+  padding-right: 10px;
+  color: var(--text-4);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.shield .icon-face {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px;
+  border-radius: 5px;
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    transform 180ms var(--spring);
+}
+
+.shield:hover .icon-face {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-2);
+}
+
+/* Allowed on this site: the shield is struck through. */
+.shield.allowed svg {
+  opacity: 0.5;
+}
+
+.shield.allowed .icon-face::after {
+  content: "";
+  width: 12px;
+  height: 1.5px;
+  margin-left: -15px;
+  background: currentColor;
+  transform: rotate(-45deg);
+}
+
+.shield-count {
+  animation: badge-in 220ms var(--spring);
+}
+
+body.light .shield:hover .icon-face {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+body.light .omnibox:hover,
+body.light .omnibox:has(input:focus),
+body.light .settings-search:hover,
+body.light .settings-search:has(input:focus) {
+  background: rgba(0, 0, 0, 0.07);
+}
+
+body.light .omnibox:has(input:focus),
+body.light .settings-search:has(input:focus) {
+  box-shadow:
+    inset 0 0 0 1px var(--focus),
+    0 0 0 3px rgba(0, 0, 0, 0.04);
+}
+
+/* Address-bar suggestions */
+
+.omnibox-wrap {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* The suggestion list floats on frosted glass: a lighter, translucent surface that
+   blurs what is behind it, so it reads as a layer above the tabs or the page. */
+.suggestions {
+  overflow: hidden;
+  border-radius: 10px;
+  background: rgba(58, 58, 64, 0.72);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 12px 32px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(18px) saturate(1.6);
+  animation: suggestions-in 160ms ease-out;
+}
+
+body.light .suggestions {
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 12px 32px rgba(0, 0, 0, 0.16);
+}
+
+@keyframes suggestions-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.suggestions ul {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+}
+
+/* In the sidebar the list floats over the tab list below the address bar instead of
+   pushing it down. */
+body:not(.topbar) .omnibox-wrap {
+  position: relative;
+  z-index: 20;
+}
+
+body:not(.topbar) .suggestions {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+}
+
+.suggestion {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+/* A heading over each kind of row: open tabs, history, the engine's suggestions. */
+.suggestion-group {
+  padding: 8px 10px 3px;
+  color: var(--text-4);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.suggestion.selected {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+body.light .suggestion.selected {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.suggestion-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  color: var(--text-3);
+}
+
+.suggestion-icon .favicon {
+  width: 16px;
+  height: 16px;
+}
+
+.suggestion-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.suggestion-title,
+.suggestion-url {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.suggestion-title {
+  color: var(--text);
+}
+
+.suggestion-url {
+  color: var(--text-4);
+  font-size: 11px;
+}
+
+.suggestion-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-3);
+  font-size: 10.5px;
+}
+
+body.light .suggestion-badge {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+body.compact .omnibox-wrap {
+  display: none;
+}
+
+/* Suggestions from the search engine arrive after the local ones and slide in below. */
+.suggestion.search {
+  animation: row-in 200ms var(--spring) backwards;
+}
+
+.suggestion-query {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.suggestion-query svg {
+  color: var(--text-4);
+}
+
+/* Address-bar icons that open the site cards (sitecard/). The lock's control reaches
+   from the bar's start (over its padding) to the field's text (over the gap), so it is
+   easy to hit and never overlaps the field; only its face highlights. */
+
+.site-button {
+  display: flex;
+  flex: none;
+  align-self: stretch;
+  align-items: center;
+  margin: 0 -8px 0 -10px;
+  padding: 0 3px 0 5px;
+  color: var(--text-3);
+}
+
+.site-button .icon-face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    transform 180ms var(--spring);
+}
+
+.site-button.insecure {
+  color: var(--bad);
+}
+
+.site-button:hover .icon-face,
+.site-button.open .icon-face,
+.shield.open .icon-face {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+
+.site-button:active .icon-face,
+.shield:active .icon-face {
+  transform: scale(0.9);
+  transition-duration: 80ms;
+}
+
+body.light .site-button:hover .icon-face,
+body.light .site-button.open .icon-face,
+body.light .shield.open .icon-face {
+  background: rgba(0, 0, 0, 0.06);
+}

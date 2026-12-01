@@ -41,12 +41,12 @@ request context, after strict local checks, and treats the answer as untrusted.
 Oblivious HTTP is not implemented: the project owns no relay and no engine offers a
 gateway. The design below is what it would take.
 
-Shipped behaviour (`suggest.rs`, `shell.rs`):
+Shipped behaviour (`suggest.rs`, `shell/`):
 
 - Opt-in, with a note in the settings saying what is sent and to whom. Local
   suggestions (open tabs, this session's history) work either way.
 - Input is sent only if it passes `suggest::check`: not in a private session (the
-  active tab's session, `active_tab_is_private` in `shell.rs`; without an active tab
+  active tab's session, `active_tab_is_private` in `shell/`; without an active tab
   nothing is sent), at most 80 characters, no control or invisible formatting characters, not
   something the address bar would open as an address, and no word that is a URL, a
   host with a path, an IP address or `localhost`, an e-mail address or `user:password@`,

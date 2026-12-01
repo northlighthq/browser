@@ -30,9 +30,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
-#[cfg(target_os = "linux")]
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 #[cfg(target_os = "linux")]
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -60,6 +58,8 @@ pub struct Scope {
     pid: u32,
     /// Placed renderers: pid → renderer client id (`None` if the title had none).
     renderers: Mutex<HashMap<u32, Option<u32>>>,
+    /// Set once the browser process was found outside the scope (see `still_inside`).
+    left: AtomicBool,
 }
 
 static SCOPE: OnceLock<Scope> = OnceLock::new();
@@ -67,9 +67,12 @@ static LAUNCHES: OnceLock<Sender<()>> = OnceLock::new();
 /// Whether a renderer title without client id was reported (once is enough).
 static TITLE_WARNED: AtomicBool = AtomicBool::new(false);
 
-/// The scope the browser runs in, once `enter` succeeded.
+/// The scope the browser runs in, once `enter` succeeded and until the browser process
+/// was found outside it (see `Scope::still_inside`).
 pub fn current() -> Option<&'static Scope> {
-    SCOPE.get()
+    SCOPE
+        .get()
+        .filter(|scope| !scope.left.load(Ordering::Relaxed))
 }
 
 /// Name of the scope unit Chromium would create for process `pid`, so that creating it
@@ -130,6 +133,38 @@ impl Scope {
     pub fn knows_client_ids(&self) -> bool {
         let renderers = self.renderers.lock().unwrap_or_else(|e| e.into_inner());
         renderers.values().any(Option::is_some)
+    }
+
+    /// Whether the browser process is still inside the scope. Another program can move
+    /// the browser's processes into a cgroup of its own (a process manager that groups
+    /// processes by executable name does, through systemd); the scope then no longer
+    /// holds them, and systemd removes it once it is empty. The first time the browser
+    /// is found outside, the scope is given up for good: `current` returns `None`, so
+    /// renderers are no longer placed and memory is measured over the browser's process
+    /// tree, and a warning says so. Reads `/proc`: never call it on a CEF thread.
+    #[cfg(target_os = "linux")]
+    pub fn still_inside(&self) -> bool {
+        if self.left.load(Ordering::Relaxed) {
+            return false;
+        }
+        let cgroup = std::fs::read_to_string(format!("/proc/{}/cgroup", self.pid));
+        if cgroup.as_deref().is_ok_and(|c| inside(c, &self.root)) {
+            return true;
+        }
+        if !self.left.swap(true, Ordering::Relaxed) {
+            let now = match &cgroup {
+                Ok(c) => parse_cgroup_path(c).unwrap_or_else(|| "an unknown cgroup".to_string()),
+                Err(e) => format!(
+                    "an unknown cgroup (cannot read /proc/{}/cgroup: {e})",
+                    self.pid
+                ),
+            };
+            eprintln!(
+                "warning: the browser process left {} for {now}; renderers are no longer placed in their own cgroups and memory is measured over the browser's process tree",
+                self.root.display()
+            );
+        }
+        false
     }
 
     /// Cgroups of the placed renderers whose client id is in `client_ids`.
@@ -217,6 +252,7 @@ pub fn enter() -> Result<(), String> {
             root,
             pid,
             renderers: Mutex::new(HashMap::new()),
+            left: AtomicBool::new(false),
         })
         .map_err(|_| "the browser scope was entered twice".to_string())
 }
@@ -240,6 +276,12 @@ fn place_renderers(scope: &Scope, launches: &Receiver<()>) {
     let mut others = HashSet::new();
     loop {
         match launches.recv_timeout(SWEEP_INTERVAL) {
+            // Moved out by another program: the scope's cgroups may be gone already.
+            Ok(()) | Err(RecvTimeoutError::Timeout) if !scope.still_inside() => {
+                // Keep receiving so that launch announcements do not fail.
+                for () in launches {}
+                return;
+            }
             Ok(()) => {
                 // Poll until as many renderers were placed as launches were announced.
                 let (mut announced, mut placed) = (1, 0);
@@ -251,15 +293,6 @@ fn place_renderers(scope: &Scope, launches: &Receiver<()>) {
                 }
             }
             Err(RecvTimeoutError::Timeout) => {
-                if !still_inside(scope) {
-                    eprintln!(
-                        "warning: the browser process left {}; renderers are no longer placed in their own cgroups",
-                        scope.root.display()
-                    );
-                    // Keep receiving so that launch announcements do not fail.
-                    for () in launches {}
-                    return;
-                }
                 sweep(scope, &mut others);
                 remove_exited(scope);
             }
@@ -353,13 +386,12 @@ fn remove_exited(scope: &Scope) {
     });
 }
 
-/// Whether the browser process is still in its scope (Chromium did not move it).
+/// Whether a process with this `/proc/<pid>/cgroup` content is in the cgroup tree
+/// below `root` (whole path components: a sibling whose name starts like `root` is
+/// outside).
 #[cfg(target_os = "linux")]
-fn still_inside(scope: &Scope) -> bool {
-    std::fs::read_to_string(format!("/proc/{}/cgroup", scope.pid))
-        .ok()
-        .and_then(|c| parse_cgroup_path(&c))
-        .is_some_and(|p| cgroup_dir(&p).starts_with(&scope.root))
+fn inside(cgroup: &str, root: &Path) -> bool {
+    parse_cgroup_path(cgroup).is_some_and(|p| cgroup_dir(&p).starts_with(root))
 }
 
 /// The cgroupfs directory of a cgroup v2 path.
@@ -413,6 +445,32 @@ mod tests {
             "app-org.chromium.Chromium-7.scope"
         );
         assert_eq!(unit_name(7, Some("")), "app-org.chromium.Chromium-7.scope");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_is_inside_only_below_the_scope_root() {
+        let root = Path::new(
+            "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-42.scope",
+        );
+        let scope = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-42.scope";
+        assert!(inside(&format!("{scope}/browser\n"), root));
+        assert!(inside(&format!("{scope}/renderers/77\n"), root));
+        assert!(inside(&format!("{scope}\n"), root));
+        // Moved by a process manager that groups processes by executable name.
+        assert!(!inside(
+            "0::/user.slice/user-1000.slice/procmgr-browser.scope\n",
+            root
+        ));
+        // A sibling whose name starts with the scope's name.
+        assert!(!inside(&format!("{scope}0/browser\n"), root));
+        assert!(!inside(
+            "0::/user.slice/user-1000.slice/user@1000.service/app.slice\n",
+            root
+        ));
+        // cgroup v1 lines only, or nothing readable.
+        assert!(!inside("1:name=systemd:/x\n", root));
+        assert!(!inside("", root));
     }
 
     #[test]

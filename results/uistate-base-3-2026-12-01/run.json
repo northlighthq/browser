@@ -1,0 +1,114 @@
+{
+  "label": "uistate-base-3",
+  "date": "2026-12-01T00:37:10.439Z",
+  "binary": "target/debug/browser-7da00d3",
+  "tabs": 20,
+  "phaseSec": 10,
+  "movesPerSec": 60,
+  "display": "Xvfb :190",
+  "extraSwitches": [],
+  "loadAvgBefore": [
+    8.47,
+    10.16,
+    13.89
+  ],
+  "phases": {
+    "idle": {
+      "seconds": 10.007,
+      "pushes": 0,
+      "pushesPerSec": 0,
+      "messages": 0,
+      "charsTotal": 0,
+      "charsPerSec": 0,
+      "byType": {},
+      "charsMedian": 0,
+      "charsMax": 0,
+      "faviconCharsMedian": 0,
+      "cpuSeconds": 0.1
+    },
+    "hover": {
+      "seconds": 10.01,
+      "pushes": 557,
+      "pushesPerSec": 55.64435564435565,
+      "messages": 557,
+      "charsTotal": 23584391,
+      "charsPerSec": 2356083.016983017,
+      "byType": {
+        "state": {
+          "count": 557,
+          "chars": 23584391
+        }
+      },
+      "charsMedian": 42341,
+      "charsMax": 42343,
+      "faviconCharsMedian": 33296,
+      "cpuSeconds": 3.85
+    },
+    "download": {
+      "seconds": 10.3,
+      "pushes": 28,
+      "pushesPerSec": 2.7184466019417473,
+      "messages": 28,
+      "charsTotal": 1187514,
+      "charsPerSec": 115292.6213592233,
+      "byType": {
+        "state": {
+          "count": 28,
+          "chars": 1187514
+        }
+      },
+      "charsMedian": 42420,
+      "charsMax": 42421,
+      "faviconCharsMedian": 33296,
+      "cpuSeconds": 0.92
+    }
+  },
+  "finalCharsWithoutFavicons": 9162,
+  "finalChars": 42418,
+  "finalCharsByField": {
+    "tabs": 38208,
+    "shortcuts": 2107,
+    "settings": 1089,
+    "gestures": 175,
+    "passwords": 98,
+    "downloads": 81,
+    "workspaces": 70,
+    "shield": 44,
+    "status": 39,
+    "url": 31,
+    "type": 7,
+    "loading": 5,
+    "canGoBack": 5,
+    "canGoForward": 5,
+    "compact": 5,
+    "light": 5,
+    "settingsOpen": 5,
+    "dockOpen": 5,
+    "windowButtons": 5,
+    "find": 4,
+    "prompt": 4,
+    "split": 4,
+    "notice": 4,
+    "recording": 4,
+    "shortcutNotice": 4,
+    "menu": 4,
+    "card": 4,
+    "zoom": 3,
+    "suggestions": 2,
+    "groups": 2,
+    "containers": 2,
+    "active": 1,
+    "activeWorkspace": 1
+  },
+  "loadAvgAfter": [
+    7.16,
+    9.65,
+    13.58
+  ],
+  "environment": {
+    "kernel": "7.1.9-arch1-2",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M",
+    "commit": "0dc2ef6"
+  },
+  "stderrErrors": []
+}

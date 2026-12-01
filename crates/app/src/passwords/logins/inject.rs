@@ -50,7 +50,7 @@ const INSTALL_SCRIPT: &str = r#"(function (native) {
   const qsa = Element.prototype.querySelectorAll, dqsa = Document.prototype.querySelectorAll;
   const closest = Element.prototype.closest, rectOf = Element.prototype.getBoundingClientRect;
   const listen = EventTarget.prototype.addEventListener, dispatch = EventTarget.prototype.dispatchEvent;
-  const active = desc(Document.prototype, "activeElement").get;
+  const active = desc(Document.prototype, "activeElement").get, hasFocus = Document.prototype.hasFocus;
   const length = desc(NodeList.prototype, "length").get, item = NodeList.prototype.item;
   const position = Node.prototype.compareDocumentPosition;
   const targetOf = desc(Event.prototype, "target").get;
@@ -140,7 +140,12 @@ const INSTALL_SCRIPT: &str = r#"(function (native) {
     return [x * dpr, y * dpr, call(width, r) * dpr, call(height, r) * dpr, dpr];
   };
   let shown = false;
-  const hide = () => { if (shown) { shown = false; native("blur", origin()); } };
+  // `left`: the document itself lost the focus (to the browser's own dropdown, another
+  // view or window), rather than the field to another element of the page. The browser
+  // may keep the dropdown then (a press on it, for its click); `kept` remembers that the
+  // next press in the document must close it.
+  let kept = false;
+  const hide = (left) => { if (shown) { shown = false; kept = left; native("blur", origin(), left ? 1 : 0); } };
   call(listen, W, "submit", (e) => {
     if (!trusted(e)) return;
     const form = call(targetOf, e);
@@ -164,20 +169,37 @@ const INSTALL_SCRIPT: &str = r#"(function (native) {
       report(scopeOf(button));
     }
   }, true);
+  // The field that had the focus when the document lost it (to a card or menu of the
+  // browser, another window, a frame): when the document gets the focus back, that field
+  // gets a focusin without the user choosing it, which opens no dropdown. A press in the
+  // document is the user choosing again.
+  let away = null;
+  call(listen, W, "pointerdown", (e) => {
+    if (!trusted(e)) return;
+    away = null;
+    if (kept) { kept = false; native("blur", origin(), 0); }
+  }, true);
   call(listen, W, "focusin", (e) => {
     if (!trusted(e)) return;
     const el = call(targetOf, e);
-    if (!isInput(el)) return;
+    const returning = el === away;
+    away = null;
+    if (returning || !isInput(el)) return;
     const kind = kindOf(el);
-    if (kind === 0) { hide(); return; }
+    if (kind === 0) { hide(false); return; }
     const b = box(el);
     if (!b) return;
     shown = true;
+    kept = false;
     native("focus", origin(), kind, b[0], b[1], b[2], b[3], b[4], actionOf(scopeOf(el)));
   }, true);
-  call(listen, W, "focusout", hide, true);
-  call(listen, W, "scroll", hide, true);
-  call(listen, W, "pagehide", hide, true);
+  call(listen, W, "focusout", (e) => {
+    const left = trusted(e) && !call(hasFocus, D);
+    if (left) away = call(targetOf, e);
+    hide(left);
+  }, true);
+  call(listen, W, "scroll", () => hide(false), true);
+  call(listen, W, "pagehide", () => hide(false), true);
   return function (username, password, passwordOnly) {
     const el = call(active, D);
     if (!isInput(el)) return 0;
@@ -329,9 +351,13 @@ wrap_v8_handler! {
                         list.set_string(7, Some(&CefString::from(action.as_str())));
                     });
                 }
-                "blur" => send(&frame, MSG_BLUR, |list| {
-                    list.set_string(0, Some(&CefString::from(origin.as_str())));
-                }),
+                "blur" => {
+                    let left = number_arg(args, 2) == Some(1.0);
+                    send(&frame, MSG_BLUR, |list| {
+                        list.set_string(0, Some(&CefString::from(origin.as_str())));
+                        list.set_bool(1, i32::from(left));
+                    });
+                }
                 _ => {}
             }
             1

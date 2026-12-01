@@ -6,7 +6,8 @@
 //! a new motherboard. So every keyring keeps at least one method that is not hardware:
 //! a password or a recovery code. A keyring created with a hardware method gets a
 //! recovery code at once, and the last password-like method cannot be removed while
-//! only hardware would be left.
+//! only hardware would be left. The keyring of saved passwords gets one at once
+//! whatever it starts with: a forgotten password would lose every saved login.
 
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -74,9 +75,10 @@ pub fn may_remove(slots: &[(SlotId, Option<Method>)], slot: SlotId) -> Result<()
     Ok(())
 }
 
-/// Whether a keyring created with `first` needs a recovery code at once.
-pub fn needs_recovery_code(first: Method) -> bool {
-    first.is_hardware()
+/// Whether a keyring created with `first` needs a recovery code at once;
+/// `saved_passwords`: it is the keyring of saved passwords.
+pub fn needs_recovery_code(first: Method, saved_passwords: bool) -> bool {
+    first.is_hardware() || saved_passwords
 }
 
 /// Which password slots of a keyring hold recovery codes, kept beside the keyring file
@@ -215,12 +217,22 @@ mod tests {
             Method::Tpm,
         ] {
             assert_eq!(
-                needs_recovery_code(method),
+                needs_recovery_code(method, false),
                 method.is_hardware(),
                 "{method:?}"
             );
         }
-        assert!(needs_recovery_code(Method::Tpm) && needs_recovery_code(Method::SecurityKey));
+        assert!(
+            needs_recovery_code(Method::Tpm, false)
+                && needs_recovery_code(Method::SecurityKey, false)
+        );
+    }
+
+    #[test]
+    fn the_saved_passwords_keyring_gets_a_recovery_code_whatever_it_starts_with() {
+        for method in [Method::Password, Method::SecurityKey, Method::Tpm] {
+            assert!(needs_recovery_code(method, true), "{method:?}");
+        }
     }
 
     #[test]

@@ -10,7 +10,7 @@ import type { Action } from "../bindings/Action";
 import type { Gesture } from "../bindings/Gesture";
 import { send } from "../app/bridge";
 import { CloseIcon, KeyboardIcon, PlusIcon } from "../components/icons";
-import { registerCategory, type SettingItem, type SettingsSection } from "./settings";
+import { registerCategory, type SettingItem, type SettingsSection } from "./registry";
 import { ui } from "../app/store";
 
 /** What each action does, in the words the settings use. */
@@ -47,6 +47,7 @@ export const ACTION_LABELS: Record<Action, string> = {
   open_tab_from_clipboard: "Open the copied address",
   toggle_dev_tools: "Developer tools on or off",
   new_container_tab: "New tab in a container",
+  lock_everything: "Lock everything",
 };
 
 const GROUPS: { title: string; actions: Action[] }[] = [
@@ -68,7 +69,7 @@ const GROUPS: { title: string; actions: Action[] }[] = [
       "switch_workspace_9",
     ],
   },
-  { title: "Interface", actions: ["toggle_compact", "open_settings", "toggle_dev_tools"] },
+  { title: "Interface", actions: ["toggle_compact", "open_settings", "toggle_dev_tools", "lock_everything"] },
 ];
 
 const GESTURES: { gesture: Gesture; label: string }[] = [

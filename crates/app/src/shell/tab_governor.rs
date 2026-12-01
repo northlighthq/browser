@@ -1,0 +1,328 @@
+//! The governor's glue: every few seconds, collect facts about the tabs, ask the policy
+//! (see `governor`) what to do, and freeze, compress or discard background tabs.
+//!
+//! Freezing goes through DevTools' Page Lifecycle states. Compressing asks the memory
+//! thread to reclaim the renderers' cgroups (Linux only, see `memstat`); its effect is
+//! judged from the next measurements, and if it freed too little the governor discards
+//! instead for a while.
+
+use super::*;
+
+/// How often the governor re-evaluates background tabs.
+const GOVERNOR_INTERVAL_MS: i64 = 2000;
+
+/// How often the memory thread measures the browser's processes.
+#[cfg(target_os = "linux")]
+const MEMORY_SAMPLE_INTERVAL: Duration = Duration::from_secs(2);
+
+/// Time for a compression request to show up in the measurement before judging it.
+const COMPRESS_COOLDOWN: Duration = Duration::from_secs(6);
+
+/// After a compression frees too little, discarding is used for this long instead.
+const COMPRESS_BACKOFF: Duration = Duration::from_secs(60);
+
+/// Starts renderer placement and memory measurement, which the memory budget needs.
+/// Without a monitor the governor still freezes background tabs but never compresses
+/// or discards them.
+#[cfg(target_os = "linux")]
+pub(super) fn memory_monitor() -> Option<Monitor> {
+    if let Some(scope) = scope::current()
+        && let Err(e) = scope::spawn_placement(scope)
+    {
+        eprintln!("warning: {e}; renderers stay in the browser's cgroup");
+    }
+    match memstat::spawn(MEMORY_SAMPLE_INTERVAL) {
+        Ok(monitor) => Some(monitor),
+        Err(e) => {
+            eprintln!("warning: {e}; the memory budget is disabled");
+            None
+        }
+    }
+}
+
+/// The memory budget relies on cgroups, `memory.reclaim` and zram, which only Linux
+/// has; elsewhere the feature does not exist rather than being reported as missing.
+#[cfg(not(target_os = "linux"))]
+pub(super) fn memory_monitor() -> Option<Monitor> {
+    None
+}
+
+/// Stands in for `memstat::Monitor` where there is no memory budget. It has no values,
+/// so the compiler knows the code that uses a monitor never runs there.
+#[cfg(not(target_os = "linux"))]
+pub(super) enum Monitor {}
+
+#[cfg(not(target_os = "linux"))]
+impl Monitor {
+    fn request_reclaim(&self, _bytes: u64, _renderers: HashSet<u32>) {
+        match *self {}
+    }
+
+    fn governed(&self) -> Option<u64> {
+        match *self {}
+    }
+
+    fn reclaim_available(&self) -> bool {
+        match *self {}
+    }
+}
+
+/// Moves a page to a Page Lifecycle state ("frozen" or "active") through DevTools.
+pub(super) fn set_lifecycle_state(browser: &Browser, state: &str) {
+    devtools(browser, "Page.setWebLifecycleState", &[("state", state)]);
+}
+
+/// Sends a DevTools command to a page without waiting for its result.
+pub(super) fn devtools(browser: &Browser, method: &str, params: &[(&str, &str)]) {
+    let Some(host) = browser.host() else {
+        return;
+    };
+    let Some(mut dict) = dictionary_value_create() else {
+        eprintln!("error: cannot create DevTools parameters for {method}");
+        return;
+    };
+    for (key, value) in params {
+        dict.set_string(Some(&CefString::from(*key)), Some(&CefString::from(*value)));
+    }
+    if host.execute_dev_tools_method(0, Some(&CefString::from(method)), Some(&mut dict)) == 0 {
+        eprintln!("error: DevTools command {method} failed");
+    }
+}
+
+/// Whether compressing memory may be tried now: zram is available, some tab may be
+/// compressed (see `governor::compressible`; frozen tabs are coldest, but throttled
+/// background tabs of a multi-tab site qualify too), the previous request had time to
+/// take effect, and it actually freed memory. Requests target the renderers of those
+/// tabs, so none is made while only tabs just left are in the background.
+fn can_compress(s: &mut Shell, facts: &[TabFacts], used: Option<u64>, now: Instant) -> bool {
+    if !s.memory.as_ref().is_some_and(Monitor::reclaim_available)
+        || !facts.iter().any(|f| governor::compressible(&s.policy, f))
+    {
+        return false;
+    }
+    if s.compress_backoff_until.is_some_and(|until| now < until) {
+        return false;
+    }
+    if let Some((at, before, requested)) = s.last_compress {
+        if now.duration_since(at) < COMPRESS_COOLDOWN {
+            return false;
+        }
+        // Freed less than a quarter of the request: the kernel has no more cold
+        // memory to give, so fall back to discarding for a while.
+        let freed = before.saturating_sub(used.unwrap_or(before));
+        s.last_compress = None;
+        if freed < requested / 4 {
+            s.compress_backoff_until = Some(now + COMPRESS_BACKOFF);
+            return false;
+        }
+    }
+    true
+}
+
+/// Renderer client ids of every frame of a browser (see `governor::frame_client_id`).
+fn frame_renderers(browser: &Browser) -> Vec<u32> {
+    let mut ids = CefStringList::new();
+    browser.frame_identifiers(Some(&mut ids));
+    ids.into_iter()
+        .filter_map(|id| governor::frame_client_id(&id))
+        .collect()
+}
+
+pub(super) fn schedule_governor() {
+    let mut task = GovernorTask::new();
+    if post_delayed_task(ThreadId::UI, Some(&mut task), GOVERNOR_INTERVAL_MS) != 1 {
+        eprintln!("error: cannot schedule the tab governor");
+    }
+}
+
+/// Collects tab facts, asks the policy what to do and applies it.
+fn govern() {
+    let now = Instant::now();
+    let decided = with_shell(|s| {
+        if s.closing {
+            return None;
+        }
+        // Pages share locks and storage only within one session.
+        let mut origins: HashMap<(Session, &str), usize> = HashMap::new();
+        for entry in s.entries.values() {
+            if let Some(origin) = governor::origin(&entry.url) {
+                *origins.entry((entry.session, origin)).or_default() += 1;
+            }
+        }
+        let active = s.tabs.active();
+        let facts: Vec<TabFacts> = s
+            .entries
+            .iter()
+            .map(|(&id, e)| TabFacts {
+                id,
+                // The tab shown in split view is on screen too.
+                active: active == Some(id) || s.split == Some(id),
+                frozen: e.frozen,
+                discarded: e.discarded() || e.discarding,
+                audible: e.played_audio,
+                loading: e.loading || e.browser.is_none(),
+                user_input: e.user_input,
+                same_origin_tabs: governor::origin(&e.url)
+                    .and_then(|o| origins.get(&(e.session, o)).copied())
+                    .unwrap_or(1),
+                background_for: e
+                    .background_since
+                    .map_or(Duration::ZERO, |since| now.duration_since(since)),
+            })
+            .collect();
+        let used = s.memory.as_ref().and_then(Monitor::governed);
+        let since_last_discard = s.last_discard.map(|at| now.duration_since(at));
+        let can_compress = can_compress(s, &facts, used, now);
+        let actions = governor::decide(&s.policy, &facts, used, since_last_discard, can_compress);
+        let mut work = Vec::new();
+        // Workers are stopped only once their discarded page is gone: a page that is
+        // still closing can send one more request and restart its worker.
+        let mut stop_workers = Vec::new();
+        let mut waiting = Vec::new();
+        for id in std::mem::take(&mut s.worker_stops) {
+            match s.entries.get(&id) {
+                Some(e) if e.discarding => waiting.push(id),
+                Some(e) if e.discarded() => {
+                    let live: Vec<&str> = s
+                        .entries
+                        .values()
+                        .filter(|other| {
+                            other.browser.is_some()
+                                && !other.discarding
+                                && other.session == Session::Default
+                        })
+                        .map(|other| other.url.as_str())
+                        .collect();
+                    stop_workers.extend(s.workers.to_stop_on_discard(&e.url, &live));
+                }
+                // Closed, or reopened by the user in the meantime.
+                _ => {}
+            }
+        }
+        s.worker_stops = waiting;
+        let mut compress = None;
+        for action in actions {
+            let id = match action {
+                Action::Freeze(id) | Action::Discard(id) => id,
+                Action::Compress(bytes) => {
+                    if s.memory.is_some() {
+                        // Their frames are asked for once the state is no longer borrowed.
+                        let mut tabs: Vec<(bool, Browser)> = facts
+                            .iter()
+                            .filter_map(|f| {
+                                let browser = s.entries.get(&f.id)?.browser.clone()?;
+                                Some((governor::compressible(&s.policy, f), browser))
+                            })
+                            .collect();
+                        if let Some(ui) = &s.ui_browser {
+                            tabs.push((false, ui.clone()));
+                        }
+                        compress = Some((bytes, tabs));
+                        s.last_compress = Some((now, used.unwrap_or(0), bytes));
+                    }
+                    continue;
+                }
+            };
+            let Some(entry) = s.entries.get_mut(&id) else {
+                continue;
+            };
+            let Some(browser) = entry.browser.clone() else {
+                continue;
+            };
+            match action {
+                Action::Freeze(_) => entry.frozen = true,
+                Action::Discard(_) => {
+                    entry.discarding = true;
+                    s.last_discard = Some(now);
+                    // The DevTools session on the UI browser sees the workers of the
+                    // default session only; stopping by origin there would hit that
+                    // session's worker, not this tab's. Other sessions' workers are
+                    // left to Chromium's idle timeout.
+                    if entry.session == Session::Default {
+                        s.worker_stops.push(id);
+                    }
+                }
+                Action::Compress(_) => {}
+            }
+            work.push((action, browser));
+        }
+        Some((work, stop_workers, s.ui_browser.clone(), compress))
+    });
+
+    if let Some((work, stop_workers, ui_browser, compress)) = decided {
+        if let Some((bytes, tabs)) = compress {
+            let tabs: Vec<(bool, Vec<u32>)> = tabs
+                .iter()
+                .map(|(compressible, browser)| (*compressible, frame_renderers(browser)))
+                .collect();
+            let renderers = governor::compressible_renderers(&tabs);
+            with_shell(|s| {
+                if let Some(monitor) = &s.memory {
+                    monitor.request_reclaim(bytes, renderers);
+                }
+            });
+        }
+        let changed = !work.is_empty();
+        for (action, browser) in work {
+            match action {
+                Action::Freeze(tab) => {
+                    set_lifecycle_state(&browser, "frozen");
+                    emit(EventKind::TabSlept, || Event::TabSlept { tab });
+                }
+                // Forced close: skips beforeunload, which would block an unattended discard.
+                // Tabs with typed input are never discarded (see the governor policy).
+                Action::Discard(tab) => {
+                    if let Some(host) = browser.host() {
+                        host.close_browser(1);
+                    }
+                    emit(EventKind::TabDiscarded, || Event::TabDiscarded { tab });
+                }
+                Action::Compress(_) => {}
+            }
+        }
+        if let Some(ui) = &ui_browser {
+            for version in &stop_workers {
+                devtools(ui, "ServiceWorker.stopWorker", &[("versionId", version)]);
+            }
+        }
+        if changed {
+            push_state();
+        }
+        schedule_governor();
+    }
+}
+
+/// Sets the memory budget from the settings and applies it at the next governor tick.
+#[cfg(target_os = "linux")]
+pub(super) fn set_memory_budget(mib: Option<u64>) -> Result<(), String> {
+    if mib.is_some_and(|m| m < settings::MIN_MEMORY_BUDGET_MB) {
+        return Err(format!(
+            "cannot set a memory budget below {} MiB",
+            settings::MIN_MEMORY_BUDGET_MB
+        ));
+    }
+    with_shell(|s| {
+        s.memory_budget_mb = mib;
+        s.policy.budget_bytes = mib.map_or(Policy::default().budget_bytes, |m| m * 1024 * 1024);
+    });
+    settings_changed(Setting::MemoryBudget)
+}
+
+/// The memory budget exists only on Linux (see `memory_monitor`).
+#[cfg(not(target_os = "linux"))]
+pub(super) fn set_memory_budget(_mib: Option<u64>) -> Result<(), String> {
+    Err(format!(
+        "there is no memory budget on {}",
+        std::env::consts::OS
+    ))
+}
+
+wrap_task! {
+    struct GovernorTask {}
+
+    impl Task {
+        fn execute(&self) {
+            govern();
+        }
+    }
+}

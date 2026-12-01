@@ -28,7 +28,16 @@ benchmarks, see below). Runs are never edited; a bad run is replaced by a new on
 | `systemDelta` | `MemTotal - MemAvailable` at measurement minus the same value before launch. Noisy: it includes every other program on the machine. |
 | `byKind` | PSS and process count per process type. Renderers forked from the zygote keep the zygote's command line and are classified by their parent. |
 | `idleCpuPercent` | CPU time used by all browser processes during the idle window, as a percentage of one core. |
-| `environment` | Kernel, CPU, RAM, swap devices before (`swapsBefore`, from the `os-*` runs on) and after the run, zswap and MGLRU state, commit. |
+| `environment` | Kernel, CPU, RAM, swap devices before (`swapsBefore`, from the `os-*` runs on) and after the run, zswap and MGLRU state, commit; from the `ram-breakdown` runs on also the load average after the run and the display protocol. |
+| `conditionsBefore` | Load average and processes using at least 20 % of a core over 2 s (names only) before launch. From the `ram-breakdown` runs on, like every field below. |
+| `byKind.*.governed` / `pssShmem` / `pssFile` / `swapPss` | The same split as the totals, per process type. `byKind` keeps its old classification: the sandboxed zygote's second process counts as a renderer and non-Chromium children (GTK's `bwrap`/`glycin` image loaders) as `browser`. |
+| `byRole` | Like `byKind`, with each process's role: `browser` (the launched process only), `renderer:ui` (the renderer of the UI page, which also hosts the windows it opens: surface, top bar, dock), `renderer:web`, `renderer:no frames` (spare or exiting renderers), `gpu-process`, `utility:<service>`, `zygote`, `zygote(unsandboxed)`, `other:<name>`. |
+| `processes[].frames` | Frames each renderer hosts, from a short trace on every page target (`TracingStartedInBrowser` lists the frames with the browser-side PID of their renderer): page (URL without query, or the title of our own pages), frame (`main` or the subframe's URL) and, for tabs, whether the tab is active or sleeping. |
+| `processes[].smaps` | Mappings grouped by kind (`[heap]`, 64 MiB-aligned glibc arenas, `[anon:*]` names set by Chromium, bss of each binary, thread stacks, memfd shared memory, file mappings by binary and access). `governed` per group is an estimate (all of Pss for anonymous and shared memory, the copy-on-write share for file mappings); `smapsGovernedResidual` is its difference from `Pss_Anon + Pss_Shmem`. `topAnon` lists the largest anonymous mappings of the browser process and the UI renderer. |
+| `processes[].memoryInfra` | Chromium memory-infra dump (`Tracing.requestMemoryDump`, detailed, no forced GC) taken after the samples: top-level allocator sizes. For glibc, `malloc.allocated_objects_size` is `mallinfo2().uordblks`, bytes in use in the heaps, and `malloc.virtual_size` is `arena + hblkhd`, bytes the heaps hold plus chunks served by `mmap` (Chromium's `malloc_dump_provider_mallinfo.cc`; read from the current source, not from the 158 branch). |
+| `gpuDrm` | DRM `fdinfo` of the GPU process per DRM client: GPU buffers (VRAM and GTT; on an integrated GPU both are system RAM), outside the governed figure. |
+| `switchProbe` | With `--switch-probe N`, after the detail pass: for up to N frozen tabs (live, in tab order), the time in ms from the activate command until the page ran two animation frames, and the anonymous pages its renderers' cgroups read back from swap meanwhile (`refaultPages`). Includes the DevTools round trips (a few ms). |
+| `detailError` | Why the detail pass (`byRole` and the fields above) failed; the headline figures are unaffected, because the pass runs after them. |
 
 ## Notes
 
@@ -36,6 +45,21 @@ benchmarks, see below). Runs are never edited; a bad run is replaced by a new on
   made close together.
 - Results depend on the machine's memory pressure: when the system swaps, `swapCurrent`
   grows and resident figures shrink. Check `cgroup.swapCurrent` before comparing runs.
+
+## UI state traffic (ui-state.mjs)
+
+`tools/bench/ui-state.mjs` measures what the browser sends to its UI page: it opens
+`--tabs` local pages (default 20) with a favicon each, wraps `JSON.parse` in the UI page
+over DevTools (the page parses every message it receives with it), and records each
+message's type and length in characters during three phases of `--phase` seconds
+(default 10): idle, 60 pointer moves a second over a grid of links (each move onto
+another link), and a download streamed over the phase. It also records the CPU time of
+all browser processes in each phase. Nothing in the browser is changed for the
+measurement, so builds can be compared; `--binary` picks one. The browser runs on a
+private Xvfb display when Xvfb is installed (`BROWSER_BENCH_DISPLAY=shared` uses the
+current one). `run.json` holds `phases` (states, all messages by type, characters, CPU
+seconds), `finalChars` and `finalCharsByField` (the size of the last state and of each of
+its fields), and the load average before and after.
 
 ## Browser benchmarks (run.mjs)
 
@@ -141,6 +165,33 @@ Caveats:
   refresh rate and GPU differ. Compare runs made in the same mode.
 - On a shared or busy machine the numbers only prove that the harness works. Use runs
   with warnings for development, not for published comparisons.
+
+## Network audit (tools/privacy)
+
+`tools/privacy/netaudit.mjs` records what the browser sends without being asked:
+
+1. The browser starts on a fresh throwaway profile on a private Xvfb display with a
+   DevTools port and `--log-net-log` (default capture mode: no cookies, credentials or
+   bodies). `--prefs` seeds `Default/Preferences` first; switches after `--` are added.
+2. It waits `--idle-before` seconds (default 120), navigates the tab to `--page`
+   (default `https://example.org/`) through DevTools, waits `--idle-after` seconds
+   (default 300) and closes the browser with `Browser.close`.
+3. The socket table of every browser process is sampled twice a second. With
+   `--strace`, the browser runs under `strace -f -e trace=connect,sendto,sendmmsg`
+   (with `--allow-ptrace`) to see host names resolved and connections made outside
+   Chromium's network stack, such as the filter-list downloads.
+
+`tools/privacy/summarize.mjs <dir>` writes the `run.json`: each URL request with its
+time, phase (`idle-start`, `page` for 30 s after the navigation, `idle-after`), traffic
+annotation id (hashes resolved against Chromium's `annotations.xml` at the build's tag),
+method, HTTP status and the scheme, host and path of every hop; preconnections; host
+names resolved; and, from `strace`, the names resolved through systemd-resolved. Query
+strings, IP addresses, the profile path and Google cache node names are left out: the
+raw files hold the machine's addresses and stay out of the repository.
+
+`tools/privacy/probe.mjs` serves a fixture page on `127.0.0.1` with a frame, a worker
+and subresources on `localhost` (another site) and records the privacy headers they
+receive (cookie names only) and what the page reports about itself.
 
 ## Summary (2026-11-29)
 

@@ -36,10 +36,21 @@ const DANGEROUS_SWITCHES: &[&str] = &[
     // Activity reporting: prints tab, workspace and window events to stderr, which a
     // program that launches the browser could read.
     "log-events",
+    // Network logging (Chromium's NetLog) to a file of the caller's choice. With
+    // `--net-log-capture-mode=Everything` it records cookies, credentials and request
+    // bodies, so a program that can start the browser could take the user's sessions;
+    // even the default mode records every URL. The other two only tune the log.
+    "log-net-log",
+    "net-log-capture-mode",
+    "net-log-max-size-mb",
     // Memory access: keeps the browser process dumpable, so other programs of the user
     // can attach a debugger or profiler, or read its memory (unlocked keyrings, saved
     // passwords being filled) through ptrace or /proc/<pid>/mem. See `deny_ptrace`.
     "allow-ptrace",
+    // Test double: makes the browser report that the user cannot open the TPM and
+    // replaces the administrator command that would fix it with one that runs nothing.
+    // Harmless in itself, but a real profile must only ever show the system's state.
+    "simulate-missing-tpm-access",
 ];
 
 /// Switches that disable the sandbox. Refused on every profile, throwaway or not:
@@ -240,7 +251,8 @@ pub fn apply_ptrace_plan() -> &'static Result<(), String> {
 /// [`apply_ptrace_plan`]).
 ///
 /// # Errors
-/// The kernel refused, or the platform is not Linux.
+/// The kernel refused. Windows has its own version below; other platforms report that it
+/// is not done.
 #[cfg(target_os = "linux")]
 pub fn deny_ptrace() -> Result<(), String> {
     use std::os::raw::{c_int, c_ulong};
@@ -265,8 +277,127 @@ pub fn deny_ptrace() -> Result<(), String> {
     Ok(())
 }
 
+/// Replaces the access control list of the calling process so that other processes of
+/// the user can no longer open it to read or write its memory, inject a thread or
+/// duplicate its handles: the Windows counterpart of the Linux version.
+///
+/// By default a process grants its user full access, so any program the user runs can
+/// call `ReadProcessMemory` on the browser and read unlocked keyrings. The new, protected
+/// list grants the process's owner (the user, through the `OWNER RIGHTS` entry) only
+/// `PROCESS_QUERY_LIMITED_INFORMATION`, `SYNCHRONIZE`, `PROCESS_TERMINATE` and
+/// `READ_CONTROL`, so Task Manager still lists and ends the browser. `OWNER RIGHTS`
+/// also takes away the owner's implicit right to rewrite the list (`WRITE_DAC`), which
+/// would otherwise undo it. SYSTEM keeps full access. `PROCESS_DUP_HANDLE` is withheld
+/// as well: with it, a program could duplicate a full-access handle to the process.
+///
+/// What it does not stop: a program holding a handle opened before (the program that
+/// started the browser keeps the full-access handle `CreateProcess` returned),
+/// administrators and `SeDebugPrivilege`, DLL injection through window hooks
+/// (`SetWindowsHookEx`), UI Automation, synthetic input and keyloggers, and a replaced
+/// `browser.dll` where the browser is installed in a directory the user can write.
+/// Chromium's sandbox does not protect the browser process, which is its broker. The
+/// processes Chromium starts get the default access control list of the user's token,
+/// so renderers, the GPU process and utilities are not affected.
+///
+/// # Errors
+/// The security descriptor cannot be built or applied.
+#[cfg(windows)]
+pub fn deny_ptrace() -> Result<(), String> {
+    use std::ffi::c_void;
+    use std::ptr;
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            text: *const u16,
+            revision: u32,
+            descriptor: *mut *mut c_void,
+            length: *mut u32,
+        ) -> i32;
+        fn GetSecurityDescriptorDacl(
+            descriptor: *mut c_void,
+            present: *mut i32,
+            dacl: *mut *mut c_void,
+            defaulted: *mut i32,
+        ) -> i32;
+        fn SetSecurityInfo(
+            handle: *mut c_void,
+            object: i32,
+            info: u32,
+            owner: *mut c_void,
+            group: *mut c_void,
+            dacl: *mut c_void,
+            sacl: *mut c_void,
+        ) -> u32;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut c_void;
+        fn LocalFree(memory: *mut c_void) -> *mut c_void;
+    }
+    // Values from the Windows SDK (sddl.h, accctrl.h, winnt.h).
+    const SDDL_REVISION_1: u32 = 1;
+    const SE_KERNEL_OBJECT: i32 = 6;
+    const DACL_SECURITY_INFORMATION: u32 = 0x4;
+    const PROTECTED_DACL_SECURITY_INFORMATION: u32 = 0x8000_0000;
+    // Owner (OW = OWNER RIGHTS): READ_CONTROL | SYNCHRONIZE |
+    // PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE. SYSTEM (SY): all access.
+    const DACL: &str = "D:P(A;;0x121001;;;OW)(A;;0x1fffff;;;SY)";
+
+    let failed = |what: &str, err: std::io::Error| {
+        format!("cannot keep other programs out of the browser's memory ({what}): {err}")
+    };
+    let text: Vec<u16> = DACL.encode_utf16().chain(Some(0)).collect();
+    let mut descriptor: *mut c_void = ptr::null_mut();
+    // SAFETY: `text` is a NUL-terminated SDDL string; on success `descriptor` is
+    // allocated for us and freed with LocalFree below.
+    if unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            text.as_ptr(),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            ptr::null_mut(),
+        )
+    } == 0
+    {
+        return Err(failed(
+            "security descriptor",
+            std::io::Error::last_os_error(),
+        ));
+    }
+    let (mut present, mut dacl, mut defaulted) = (0, ptr::null_mut(), 0);
+    // SAFETY: `descriptor` is valid until freed below; the out pointers are valid, and
+    // `dacl` points into `descriptor`.
+    let status = unsafe {
+        if GetSecurityDescriptorDacl(descriptor, &mut present, &mut dacl, &mut defaulted) == 0
+            || present == 0
+            || dacl.is_null()
+        {
+            Err(std::io::Error::last_os_error())
+        } else {
+            // The pseudo handle of the current process has every access right,
+            // WRITE_DAC included.
+            match SetSecurityInfo(
+                GetCurrentProcess(),
+                SE_KERNEL_OBJECT,
+                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                dacl,
+                ptr::null_mut(),
+            ) {
+                0 => Ok(()),
+                code => Err(std::io::Error::from_raw_os_error(code as i32)),
+            }
+        }
+    };
+    // SAFETY: allocated by ConvertStringSecurityDescriptorToSecurityDescriptorW and
+    // freed exactly once; `dacl` is not used after this.
+    unsafe { LocalFree(descriptor) };
+    status.map_err(|err| failed("process access control list", err))
+}
+
 /// See the Linux version: other platforms say it is not done.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn deny_ptrace() -> Result<(), String> {
     Err(format!(
         "keeping other programs out of the browser's memory is not supported on {}",
@@ -395,6 +526,36 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn refuses_network_logging_on_the_real_profile_however_it_is_written() {
+        for args in [
+            vec!["--log-net-log=/tmp/n.json"],
+            vec!["--log-net-log"],
+            vec!["-log-net-log=/tmp/n.json"],
+            vec!["--LOG-NET-LOG=/tmp/n.json"],
+            vec!["--log-net-log=", "--log-net-log=/tmp/n.json"],
+            vec!["--net-log-capture-mode=Everything"],
+            vec!["--net-log-max-size-mb=1"],
+            vec!["--user-data-dir=", "--log-net-log=/tmp/n.json"],
+        ] {
+            let switches = parse_switches(&args);
+            assert!(
+                check_switches(&switches, &real_root()).is_err(),
+                "{args:?} must be refused"
+            );
+        }
+        // After `--` it is a positional argument (a URL), as in Chromium.
+        let switches = parse_switches(["--", "--log-net-log=/tmp/n.json"]);
+        assert_eq!(check_switches(&switches, &real_root()), Ok(()));
+        // A throwaway profile may record its own traffic (the privacy audit does).
+        let switches = parse_switches([
+            "--user-data-dir=/tmp/throwaway",
+            "--log-net-log=/tmp/n.json",
+            "--net-log-capture-mode=Everything",
+        ]);
+        assert_eq!(check_switches(&switches, &real_root()), Ok(()));
     }
 
     #[test]
@@ -609,7 +770,11 @@ mod tests {
         use std::process::{Command, Stdio};
         let spawn = |mode: &str| {
             let mut child = Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "guard::tests::child_that_waits", "--nocapture"])
+                .args([
+                    "--exact",
+                    "security::guard::tests::child_that_waits",
+                    "--nocapture",
+                ])
                 .env("GUARD_TEST_CHILD", mode)
                 .stdout(Stdio::piped())
                 .spawn()
@@ -642,6 +807,93 @@ mod tests {
         assert!(open_result.is_ok(), "control child: {open_result:?}");
         let err = closed_result.unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied, "{err}");
+    }
+
+    /// Run as a child by the test below: optionally closes its memory to other
+    /// processes, says so on stdout and waits to be killed.
+    #[cfg(windows)]
+    #[test]
+    fn child_that_waits_closed() {
+        let Ok(mode) = std::env::var("GUARD_TEST_CHILD") else {
+            return;
+        };
+        if mode == "deny" {
+            deny_ptrace().unwrap();
+        }
+        println!("ready");
+        use std::io::Write;
+        std::io::stdout().flush().unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(30));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_closed_process_keeps_same_user_processes_out_of_its_memory() {
+        use std::ffi::c_void;
+        use std::io::{BufRead, BufReader};
+        use std::process::{Command, Stdio};
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+            fn CloseHandle(handle: *mut c_void) -> i32;
+        }
+        const PROCESS_VM_READ: u32 = 0x0010;
+        const PROCESS_DUP_HANDLE: u32 = 0x0040;
+        const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+        const WRITE_DAC: u32 = 0x0004_0000;
+        let spawn = |mode: &str| {
+            let mut child = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "security::guard::tests::child_that_waits_closed",
+                    "--nocapture",
+                ])
+                .env("GUARD_TEST_CHILD", mode)
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut line = String::new();
+            let mut out = BufReader::new(child.stdout.take().unwrap());
+            while !line.contains("ready") {
+                line.clear();
+                assert!(
+                    out.read_line(&mut line).unwrap() > 0,
+                    "the child exited early"
+                );
+            }
+            child
+        };
+        // Opens by process id, as another program would; the handles `spawn` holds
+        // from CreateProcess are not used.
+        let opens = |pid: u32, access: u32| {
+            // SAFETY: OpenProcess takes plain values and returns a new handle or null.
+            let handle = unsafe { OpenProcess(access, 0, pid) };
+            if handle.is_null() {
+                return false;
+            }
+            // SAFETY: `handle` was just opened and is closed exactly once.
+            unsafe { CloseHandle(handle) };
+            true
+        };
+        let mut open = spawn("allow");
+        let mut closed = spawn("deny");
+        let results = [
+            opens(open.id(), PROCESS_VM_READ),
+            opens(closed.id(), PROCESS_VM_READ),
+            opens(closed.id(), PROCESS_DUP_HANDLE),
+            opens(closed.id(), WRITE_DAC),
+            opens(closed.id(), PROCESS_QUERY_LIMITED_INFORMATION),
+        ];
+        let _ = open.kill();
+        let _ = closed.kill();
+        let _ = open.wait();
+        let _ = closed.wait();
+        assert_eq!(
+            results,
+            [true, false, false, false, true],
+            "control child readable; closed child: no memory, no handles, no new access \
+             list, but still listed"
+        );
     }
 
     #[test]

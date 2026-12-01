@@ -1,0 +1,285 @@
+# Plugins: process model, budgets and code layout
+
+Status: proposed design. Decision record: `docs/adr/0018-wasm-plugin-host.md`.
+
+## 1. Processes
+
+| Process | Runs | Plugin role |
+|---|---|---|
+| Browser process | Rust, CEF UI and IO threads, worker threads | Owns every decision: manifests, grants, registry, broker, audit, network for plugins, automation sessions, handle tables. Never runs plugin code. |
+| UI page renderer | The browser's SolidJS page, the top bar and the surface | Draws widgets, modals, menus, the install card and the hold-to-confirm sheet from data the browser sends. Never runs plugin code. |
+| Web renderers | Tabs | Unchanged. Plugins reach page content only through the automation API, carried out by the browser. |
+| Plugin hosts (`plugin-host`) | WASM runtime: the shared host with one instance per loaded ordinary plugin, a dedicated host with exactly one instance (section 1.1) | Runs plugin logic. No network, no files, no CEF, no display. Started on demand, exits when idle. |
+
+A plugin host is not a CEF subprocess: it is a separate executable built from the crate
+`host`, like `sealer` (ADR 0008, amendment "TPM helper process"), so that the WASM
+runtime is never linked into `browser` and no host maps `libcef.so`.
+
+### 1.1 Shared and dedicated hosts
+
+Every host is the same executable with the same sandbox. They differ in what they run:
+
+- The **shared host**, at most one per browser process, runs the instances of every
+  loaded plugin whose manifest lists no sensitive capability.
+- A **dedicated host** runs the instance of one plugin whose manifest lists a sensitive
+  capability ([permissions](permissions.md), section 2: `automation`,
+  `credentials.fill`, and any capability graded sensitive later), as required or
+  optional. It runs that plugin and nothing else: never another plugin, sensitive or
+  not. Each such plugin that is loaded has its own.
+
+The reason is the shared host's weak point: isolation between its instances rests on the
+WASM runtime, and an escape from one instance gives the union of the co-resident
+plugins' grants ([threat-model](threat-model.md), section 4). Keeping every plugin with
+a sensitive capability out of the shared host keeps agent sessions, element references
+of agent tabs and login handles out of that union.
+
+Placement follows the manifest, not the grants held at the moment: an optional
+sensitive capability can be granted while the plugin is loaded, and sensitive grants
+are honoured only while their keyring is unlocked (permissions, section 4.4). Deciding
+from grants would mean moving a running instance between processes whenever either
+changes; deciding from the manifest never does. A plugin that lists a sensitive
+capability it was never granted therefore still runs alone. The decision is one pure
+function, `plugins::placement::host_for(&Manifest) -> HostKind`, which asks the
+capability catalog for each capability's grade instead of naming capabilities, so a
+capability graded sensitive later is covered without changing it.
+
+The number of plugin host processes is at most one plus the number of loaded plugins
+with a sensitive capability, and zero while no plugin with logic is loaded. There is no
+further cap; each host exits when its instances are unloaded (section 5.2).
+
+## 2. Starting a host
+
+The browser starts a host from a worker thread (never the UI or IO thread) when an
+instance must be loaded and the host it belongs in (section 1.1) does not run: the
+shared host for an ordinary plugin, a new dedicated host for a plugin with a sensitive
+capability. Every host is started the same way:
+
+1. The executable is found next to the browser's (`current_exe()`), never through
+   `PATH`. A missing or unreadable executable is an error shown on the plugins page.
+2. The browser creates a Unix stream socket pair (`SOCK_CLOEXEC` on its end) and starts
+   the host with an empty environment, stdin and stdout on `/dev/null`, stderr on a pipe
+   the browser reads (bounded, see [developer-experience](developer-experience.md)),
+   the socket as fd 3, and the arguments `--ipc-fd=3 --protocol=<n>`.
+3. The child is placed into its host's cgroup under `<scope>/plugins` (section 7) before it
+   executes the host (`clone3` with `CLONE_INTO_CGROUP` where the kernel has it,
+   otherwise the child writes its own PID to `cgroup.procs` through a descriptor the
+   parent opened before forking), so that every page the host allocates is charged
+   there (CLAUDE.md, "cgroup charging").
+4. The host sets up its sandbox (section 3) before it reads a byte from the socket, then
+   waits for `Init` ([ipc](ipc.md), section 4). A host that does not answer `Init` within
+   5 s is killed and reaped; the failure is shown.
+
+Every host is always reaped. Its PID is never trusted for anything but signalling and
+cgroup bookkeeping.
+
+Placement rules, enforced by the supervisor in the browser:
+
+- The browser sends `load` to the shared host only for plugins `host_for` places there,
+  and to a dedicated host only once, for the plugin it was started for. A dedicated
+  host whose plugin is unloaded is not reused for another plugin; it exits (section
+  5.2).
+- The host enforces its side too: `init` tells a dedicated host `max_instances: 1`, and
+  a second `load` is a protocol violation that makes it exit with a non-zero code.
+- Instance ids are unique across hosts ([ipc](ipc.md), section 3), and the browser
+  accepts a message about an instance only from the host that runs it (ipc, section 6).
+
+## 3. Sandbox (Linux)
+
+Chromium's sandbox does not cover a process it did not launch, so every host, shared or
+dedicated, builds its own from kernel facilities, in this order, before reading any
+input:
+
+| Step | Mechanism | Required | If unavailable |
+|---|---|---|---|
+| Non-dumpable | `prctl(PR_SET_DUMPABLE, 0)` | yes | host exits; logic disabled with the reason |
+| No new privileges | `prctl(PR_SET_NO_NEW_PRIVS, 1)` | yes | host exits |
+| Close inherited descriptors | everything but 0, 1, 2, 3 | yes | host exits |
+| Resource limits | `RLIMIT_CORE` 0, `RLIMIT_NOFILE` 16, `RLIMIT_FSIZE` 0 | yes | host exits |
+| Namespaces | `unshare(CLONE_NEWUSER \| CLONE_NEWNET \| CLONE_NEWIPC \| CLONE_NEWNS)` then an empty mount view | no (defence in depth) | runs; the plugins page says "plugin isolation is reduced: {reason}" |
+| Filesystem | Landlock ruleset handling every access right with no rule (no path reachable) | no (defence in depth) | runs; same notice |
+| System calls | seccomp-bpf allowlist, `SECCOMP_RET_KILL_PROCESS` otherwise | yes | host exits; logic disabled |
+
+The seccomp allowlist is what the runtime and the Rust standard library need for an
+already-started process: `read`, `write`, `recvmsg`, `sendmsg` (only fd 3 and the stderr
+pipe), `mmap`, `munmap`, `mremap`, `madvise`, `brk`, `mprotect` (all three without
+`PROT_EXEC`), `futex`, `clock_gettime`, `clock_nanosleep`, `getrandom`, `sched_yield`,
+`rt_sigreturn`, `rt_sigprocmask`, `sigaltstack`, `exit`, `exit_group`, `clone` with
+thread flags only, `set_robust_list`, `rseq`. `clone3` takes its flags through a pointer,
+which seccomp cannot inspect, so it is answered with `ENOSYS` and the C library falls
+back to `clone`. The worker threads are created before the filter is installed, so even
+`clone` may be droppable if the start order allows (UNVERIFIED). No `socket`, `connect`, `open`, `openat`, `execve`, `ptrace`, `process_vm_*`,
+`bpf`, `io_uring_*`, `userfaultfd`, `perf_event_open`. The exact list is produced by the
+sandbox work package from `strace -f` of the host under the test plugins and kept as a
+constant with a comment per entry; a test runs the host with each removed call and
+expects the kill.
+
+Because the runtime is an interpreter (`docs/adr/0018-wasm-plugin-host.md`), the host
+never needs writable-and-executable or newly executable memory, and the filter refuses
+`PROT_EXEC` outright.
+
+Dependencies: `seccompiler` (Apache-2.0, from Firecracker) or a hand-written BPF
+program, and the `landlock` crate (MIT or Apache-2.0). Each is a dependency decision
+under the dependency policy, made in the sandbox work package.
+
+Other platforms: no plugin host until a sandbox is designed for them. Declarative
+contributions work; plugins with logic show "plugin logic is not supported on {os}" and
+stay disabled. Never a silent no-op.
+
+## 4. Inside the host
+
+- **Runtime**: wasmi (ADR 0018), one `Engine`, one `Store` per instance with `StoreLimits`
+  (linear memory, tables, one instance per store, trap on failed growth) and fuel
+  metering.
+- **Threads**: one thread reads and writes the socket; a fixed pool of worker threads
+  runs instances, two in the shared host and one in a dedicated host (`init` sets it).
+  An instance runs on one worker at a time; each invocation runs to completion (no
+  blocking host functions, see [host-api](host-api.md), section 2).
+- **Per instance**: a bounded inbox (64 messages); a message that does not fit is
+  refused back to the browser as `Busy`, which the browser counts and, for events, turns
+  into the bus's dropped-events notice.
+- **Modules** arrive as bytes over IPC from the browser, which read them from the
+  verified package and checked their hashes. The host never opens a file. A module is
+  validated and translated once per load; lazy translation (translate functions on
+  first call) is used if it lowers memory (UNVERIFIED, measured in the spike).
+- **No WASI.** The host offers only the functions in [host-api](host-api.md). A module
+  importing anything else fails to link and the plugin is shown as failed with the
+  missing import's name.
+
+## 5. Lifecycle
+
+### 5.1 Plugin states
+
+| State | Entered when | Cost |
+|---|---|---|
+| Installed, disabled | User disabled it, or it failed three times | Manifest and install record in memory |
+| Enabled, unloaded | Enabled; no instance | Contributions in the registry; widgets shown from their last tree; declarative data sources refresh in the browser |
+| Loading | A wake-up: a subscribed event with `wake: true`, a command, a component action, a timer, a data result for a logic widget, an agent session start | Module sent, instance created |
+| Loaded | `start` returned | The instance's linear memory and runtime structures |
+| Unloading | 30 s without an invocation, pending request, open modal, timer due within 30 s or active automation session; or the governor asks | Instance dropped; its memory is freed in the host |
+| Failed | Trap, fuel exhausted three times in a row, memory limit, invalid request flood, validation error, missing import | Instance dropped; reason shown |
+
+- Events with `wake: false` are dropped while the plugin is unloaded; events with
+  `wake: true` load it and are queued until `start` returned. Wake-ups are rate-limited
+  per plugin (initially 6 per minute); beyond that, events are dropped and counted.
+- State that must survive unloading goes to plugin storage
+  ([storage-and-network](storage-and-network.md)); plugins are written for frequent
+  unloading, as service workers are.
+- Three failures within 10 minutes disable the plugin until the user re-enables it.
+
+### 5.2 Host states
+
+Each host has these rules on its own; nothing that happens to one host stops another.
+
+- A host starts with its first instance and exits 10 s after its last instance was
+  unloaded (initial value). A dedicated host therefore lives as long as its plugin's
+  instance, plus those 10 s. A plugin set that wakes rarely costs no process most of
+  the time.
+- The browser sends `Ping` every 5 s to each running host; no `Pong` within 5 s, or a
+  worker busy in one invocation for more than 2 s of wall time (fuel normally ends it
+  long before), and that host is killed. The heartbeat names the instance each worker
+  is running, so the browser can blame the right plugin.
+- A host crash ends every instance in that host. In the shared host, the plugin that
+  was running gets a failure and the others are reloaded on their next wake-up; three
+  crashes of the shared host within 10 minutes disable the shared host's plugins for
+  the session with a notice, since the cause may not be a plugin. A dedicated host runs
+  one plugin, so its crash counts as that plugin's failure (three failures disable it,
+  section 5.1); the other hosts keep running.
+- The governor never freezes a host; it asks the hosts to unload idle instances, least
+  recently used first across all hosts, before it discards background tabs. An
+  instance with a visible modal or an active automation session is unloaded only when
+  the user stops it.
+
+## 6. Budgets (targets, not measurements)
+
+These are design targets. None is measured yet; the measurement work package stores
+runs in `results/` and replaces every value marked UNVERIFIED.
+
+| Item | Target |
+|---|---|
+| Plugins installed, no logic loaded | No extra process. No measurable change in governed memory or idle CPU against no plugins (`tools/bench/memory.mjs`, mixed tab sets). |
+| Declarative widget (component tree held by the browser, rendered by the UI page) | Bounded by the tree limits ([components](components.md)); browser-side cost per widget UNVERIFIED. |
+| Declarative data source | One HTTPS request per refresh on the browser's network worker; no process. |
+| Host process with no instance | Not running. |
+| Host baseline while running (runtime, threads, buffers), per host | UNVERIFIED; measured in the spike, budget set from it. |
+| Dedicated hosts | One more process, with its own baseline, per loaded plugin with a sensitive capability; none while such plugins are unloaded. Cost UNVERIFIED; measured with one agent plugin loaded. |
+| Instance linear memory | Default limit 16 MiB; a manifest may declare up to 64 MiB (`limits.memory_mib`); above 16 MiB the install card says so. |
+| Instance runtime overhead (translated code, tables) | UNVERIFIED; module size capped at 8 MiB. |
+| Fuel per invocation | Sized so an invocation ends within 50 ms on the reference machine; the fuel value is set from measurement (UNVERIFIED). Exhaustion traps the invocation; three in a row fail the plugin. |
+| Sustained CPU per plugin | At most 1 s of fuel-equivalent time per minute outside agent sessions; beyond that the plugin's timers and data refreshes are deferred and the plugins page says so. |
+| All hosts together | `cpu.max` on `<scope>/plugins`, 50 % of one core outside agent sessions, 100 % during one (initial values; effect on responsiveness UNVERIFIED). Dedicated hosts share this budget; they do not add to it. |
+| Idle wake-ups | Zero when no timer or refresh is due; minimum timer interval 60 s, minimum data refresh 5 min, except during agent sessions. |
+| Menus, hotkeys, gestures, placements | No plugin round trip on the UI thread, by construction. |
+
+## 7. Memory accounting (Linux)
+
+- The hosts live in child cgroups of `<scope>/plugins`, itself a child of the
+  browser's own scope (ADR 0001): `shared` for the shared host and `dedicated-<n>` for
+  each dedicated host, with a number the browser assigns (never the plugin id, which
+  comes from a package). Processes live only in these leaves, as cgroup v2 requires
+  once `<scope>/plugins` enables controllers for its children.
+- Each leaf's `memory.high` is the sum of its loaded instances' limits plus the host
+  baseline, its `memory.max` that plus 25 %. A host killed at `memory.max` is reported
+  as "plugin logic stopped: memory limit", and the instance that was growing (from the
+  host's last report; in a dedicated host, its only instance) gets the failure.
+- Per-plugin memory shown on the plugins page is the instance's linear memory size and
+  runtime structures as the host reports them. The host is the only source of that
+  number; a compromised host could misreport it, which only misleads the display, not
+  the cgroup limit.
+- The governor counts `<scope>/plugins`, all hosts together, inside the browser's
+  budget (governed total as in CLAUDE.md, "Measurements").
+- Other platforms: no plugin logic (section 3), so nothing to account.
+
+## 8. Crate and module boundaries for the refactor
+
+The code-quality refactor that precedes the platform has split `shell.rs` into modules
+(section 8.2) and added a CodeQL baseline (`docs/code-quality.md`). What remains of it
+should produce the boundaries below, so plugin work packages add code in the right
+place.
+
+### 8.1 New crates
+
+| Crate | Kind | Holds | Depends on | Must not depend on |
+|---|---|---|---|---|
+| `ipc` | library, pure | Message types for browser to host and host to guest, the event kinds and payloads, frame codec (incremental, and over `Read`/`Write`), protocol limits, validation, schema export for non-Rust SDKs (not yet) | `serde`, `serde_json`, `ring` (attachment digests) | `cef`, `app`, anything with I/O of its own |
+| `package` | library, pure | Manifest types and parser, package container reader and writer, Ed25519 signing and verification, marketplace index format, install URL parser, product-name constants (`URL_SCHEME`, `PACKAGE_EXTENSION`, signature domains) | `ipc`, `serde`, `serde_json`, `unicode-normalization`, `ring`; the browser's catalogs are passed in (`manifest::Vocabulary`) | `cef`, `app`, `plugins` |
+| `plugins` | library | Browser-side plugin logic without CEF: contribution registry, grant store and consent text, broker table (`required_capability`), rate limits, audit log, lifecycle state machine, host placement (`host_for`), host supervisor for the shared and dedicated hosts (spawning through an injected launcher), handle tables, placement validation, data-source scheduler; moves in `events.rs`, `bus.rs` and `components.rs` from `app` | `ipc`, `package` | `cef` (CEF work is done by `app` through traits) |
+| `host` | executable `plugin-host` | Sandbox setup, wasmi runtime, scheduler, ABI glue | `ipc`, `wasmi`, sandbox crates | `cef`, `package` (it never sees packages, only module bytes) |
+| `sdk` | library for authors | Guest-side ABI glue, typed API, macros, test harness | `ipc` (guest feature) | everything browser-side |
+| `devkit` | executable (name provisional, from the product name) | Author and registry CLI: new, build, pack, sign, check, dev, port, registry | `package`, `ipc` | `cef` |
+
+`ipc`, `package`, `sdk` and `devkit` are licensed MIT or Apache-2.0 at the user's
+choice, so that authors and other tools can use them whatever the browser's licence.
+The licence of `plugins`, `host` and the rest of the browser is not decided yet
+(`README.md`).
+
+`plugins` holds one capability catalog (`capabilities.rs`), shared by events and
+components ([permissions](permissions.md)). `menus.rs`,
+`actions.rs` and `keymap.rs` stay in `app` (they depend on `commands::Command`) and
+accept plugin contributions through types from `plugins`.
+
+### 8.2 Shell modules
+
+`shell.rs` is already split into modules under `crates/app/src/shell/` (`CLAUDE.md`,
+repository map): the state, the `Command` dispatch table with its handlers per domain,
+the window and layout, the UI page bridge and `UiState`, tab views and the CEF handler
+families, the overlay and surface, menus, site cards, passwords and the inspector. The
+platform adds two modules beside them:
+
+| Module | Holds |
+|---|---|
+| `plugins.rs` (new) | carrying out broker requests on the UI thread; emitting `contribution.*` events |
+| `automation.rs` (new) | DevTools sessions for automated tabs, element references, input |
+
+They follow the rules of the existing modules: handler state stays small, and no
+`RefCell` borrow is held across a CEF call (CLAUDE.md, "Re-entrancy").
+
+### 8.3 Cross-cutting cleanup that the platform relies on
+
+- One way to post work to the UI thread and one worker facility for blocking jobs, so
+  the plugin IO thread, the network worker and the automation code do not each invent
+  their own.
+- One DevTools-protocol client for browser-held sessions (`devtools.rs` today serves
+  snapshots, freezing and site cards); automation uses it.
+- Fuzz targets (`cargo fuzz`, development only, not shipped) for the `ipc` frame
+  decoder, the manifest parser, the package reader and the index parser. The CodeQL
+  baseline over the workspace exists (`docs/code-quality.md`).

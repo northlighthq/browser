@@ -1,0 +1,375 @@
+//! The shell's state: one `Shell` value per process, owned by the CEF UI thread.
+//!
+//! Every part of the shell reads and changes it through `with_shell`, which borrows it for
+//! the length of one closure. CEF calls can re-enter our handlers synchronously, so no CEF
+//! call that may do so is ever made inside `with_shell`: take what the call needs out of
+//! the state, release it, then call CEF. Only views the shell rearranges are kept here,
+//! never decorations such as the corner masks' buttons: a view whose last reference goes
+//! after CEF shut down (with the thread-local state) is destroyed then, and Chromium's
+//! accessibility code aborts.
+
+use super::*;
+
+/// Live browsers (UI + tabs). The message loop quits when the count reaches zero.
+pub(super) static OPEN_BROWSERS: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    static SHELL: RefCell<Shell> = RefCell::new(Shell::default());
+}
+
+#[derive(Default)]
+pub(super) struct Shell {
+    pub(super) window: Option<Window>,
+    /// The page column next to the sidebar: the top bar (when shown) above the stage.
+    pub(super) column: Option<Panel>,
+    /// The pages (`content`) and, on throwaway profiles, the dock after them (see
+    /// `create_dock`).
+    pub(super) stage: Option<Panel>,
+    pub(super) stage_layout: Option<BoxLayout>,
+    pub(super) content: Option<Panel>,
+    pub(super) content_layout: Option<BoxLayout>,
+    /// The row below the top bar: the sidebar and the page column.
+    pub(super) row: Option<Panel>,
+    /// The top bar: a window the UI page opens and draws into (see `adopt_top_bar`).
+    /// Created the first time the address bar moves to the top; hidden, not closed,
+    /// when it moves back.
+    pub(super) top_bar: Option<BrowserView>,
+    pub(super) top_bar_browser: Option<Browser>,
+    /// DevTools message asking the UI page to open the top bar, until it answers.
+    pub(super) top_bar_request: Option<i32>,
+    /// The surface over the window that menus and dropdowns are drawn on (see
+    /// `adopt_surface`): only its overlay controller is kept, the view tree owns the view.
+    pub(super) surface: Option<OverlayController>,
+    pub(super) surface_browser: Option<Browser>,
+    pub(super) surface_request: Option<i32>,
+    /// The windows the UI page is opening, in order, from `on_before_popup` until their
+    /// views exist: at startup it may open the top bar and the surface back to back.
+    pub(super) opening: std::collections::VecDeque<Popup>,
+    /// What the surface shows now (see `SurfaceUse`).
+    pub(super) surface_use: Option<SurfaceUse>,
+    /// The overlay that covers the surface while it gets its size (see `add_veil`), and
+    /// the use it covers.
+    pub(super) veil: Option<OverlayController>,
+    pub(super) veil_token: Option<u32>,
+    pub(super) address_bar: AddressBar,
+    pub(super) sidebar_side: SidebarSide,
+    /// The interface's look (see `settings::Accent` and the others).
+    pub(super) accent: Accent,
+    pub(super) density: Density,
+    pub(super) corners: Corners,
+    pub(super) glass: bool,
+    /// Corner masks, one set per page (two in split view).
+    pub(super) corner_masks: Vec<CornerMask>,
+    /// Share of the page area the left page takes in split view; `None`: half.
+    pub(super) split_ratio: Option<f64>,
+    /// The divider between split pages while split view is on, and its browser.
+    pub(super) divider: Option<(BrowserView, OverlayController)>,
+    pub(super) divider_browser: Option<Browser>,
+    /// The panel of developer tools beside or below the pages (see `dock`).
+    pub(super) dock: Dock,
+    /// DevTools frontends being given the browser's appearance, by browser id (see
+    /// `style_devtools`).
+    pub(super) devtools_styles: HashMap<i32, StyleRun>,
+    pub(super) ui_view: Option<BrowserView>,
+    pub(super) ui_browser: Option<Browser>,
+    pub(super) ui_url: String,
+    pub(super) subscriber: Option<Arc<Mutex<dyn BrowserSideCallback>>>,
+    pub(super) tabs: TabList,
+    pub(super) entries: HashMap<TabId, TabEntry>,
+    pub(super) next_id: TabId,
+    pub(super) closing: bool,
+    pub(super) policy: Policy,
+    pub(super) memory: Option<Monitor>,
+    pub(super) last_discard: Option<Instant>,
+    /// Last compression: when, the governed memory before it, and the bytes requested.
+    pub(super) last_compress: Option<(Instant, u64, u64)>,
+    pub(super) compress_backoff_until: Option<Instant>,
+    pub(super) download_dir: Option<std::path::PathBuf>,
+    /// Downloads of this session, oldest first.
+    pub(super) downloads: Vec<DownloadEntry>,
+    /// Downloads waiting for the downloads thread to choose their file, by download id.
+    pub(super) naming: HashMap<u32, BeforeDownloadCallback>,
+    /// The sidebar shows icons only.
+    pub(super) compact: bool,
+    /// URLs of closed tabs and their sessions, most recent last, for Ctrl+Shift+T.
+    pub(super) closed: Vec<(String, Session)>,
+    /// Result of the search in the active tab while the find bar is open.
+    pub(super) find: Option<UiFind>,
+    /// The tab being searched since the search started (`find.started`), so that each
+    /// typed letter does not report a new search.
+    pub(super) searching: Option<TabId>,
+    /// Target of the link under the pointer in the active tab (empty: none).
+    pub(super) status: String,
+    /// Questions waiting for the user, oldest first.
+    pub(super) prompts: Vec<Prompt>,
+    pub(super) next_prompt: u32,
+    /// Where interface preferences are saved; `None` until `open`.
+    pub(super) settings_file: Option<std::path::PathBuf>,
+    /// Pages visited in this session (memory only, see `history`).
+    pub(super) history: Vec<Visit>,
+    /// Address-bar suggestions for the input the UI last asked about.
+    pub(super) suggestions: Vec<UiSuggestion>,
+    /// Counts address-bar inputs, so an answer for older input is recognised and dropped.
+    pub(super) suggest_generation: u64,
+    /// The remote suggestion request for the current input, waiting or running.
+    pub(super) suggest_pending: Option<PendingSuggest>,
+    /// Settings the UI shows and changes (see `settings::Settings`).
+    pub(super) search: EngineId,
+    pub(super) custom_engines: Vec<CustomEngine>,
+    /// The user's bookmarks, newest first (see `bookmarks`).
+    pub(super) bookmarks: Vec<bookmarks::Bookmark>,
+    pub(super) remote_suggestions: bool,
+    pub(super) follow_system: bool,
+    pub(super) ad_blocking: bool,
+    /// Privacy signals, cookies and tracking parameters (see `privacy`).
+    pub(super) privacy: crate::security::privacy::Choices,
+    pub(super) filter_lists: Vec<FilterList>,
+    /// What the filter-lists worker last reported.
+    pub(super) filters: shield::FilterStatus,
+    /// The download folder chosen in the settings, if any (`download_dir` is the one used).
+    pub(super) custom_download_dir: Option<std::path::PathBuf>,
+    pub(super) memory_budget_mb: Option<u64>,
+    /// The settings cover the page area.
+    pub(super) settings_open: bool,
+    /// Workspaces and tab groups (see `spaces`), and the workspace on screen.
+    pub(super) spaces: Spaces,
+    pub(super) active_workspace: WorkspaceId,
+    /// Tab shown next to the active one in split view.
+    pub(super) split: Option<TabId>,
+    /// Service worker versions, followed through DevTools on the UI browser.
+    pub(super) workers: Workers,
+    pub(super) worker_observer: Option<Registration>,
+    /// Tabs being discarded whose service workers are stopped once the tab is closed.
+    pub(super) worker_stops: Vec<TabId>,
+    /// The open context menu, or the last one (see `OpenMenu`).
+    pub(super) menu: Option<OpenMenu>,
+    pub(super) next_menu: u32,
+    /// The open site card, or the last one (see `OpenCard`).
+    pub(super) card: Option<OpenCard>,
+    /// Answers to permission requests while the browser runs, for the lock card.
+    pub(super) permission_answers: Vec<prompts::Answer>,
+    /// The profile is a throwaway one (`guard::is_throwaway`): developer entries show.
+    pub(super) throwaway: bool,
+    /// Hotkeys and sidebar gestures (see `keymap`).
+    pub(super) keymap: Keymap,
+    pub(super) gestures: Gestures,
+    /// The action whose new shortcut the next key pressed in the UI becomes.
+    pub(super) recording: Option<actions::Action>,
+    /// Why the last shortcut the user recorded was not bound, until the next attempt.
+    pub(super) shortcut_notice: Option<UiShortcutNotice>,
+    /// Request contexts of the sessions other than the default one, kept while any tab
+    /// (discarded ones included) belongs to the session. Dropping a private session's
+    /// context, once its browsers are gone, is what discards its data.
+    pub(super) contexts: HashMap<Session, RequestContext>,
+    /// Sessions whose context CEF has initialized and that use the profile directory
+    /// they were given: only their contexts take browsers (see `tab_views::session_context`).
+    pub(super) ready: HashSet<Session>,
+    /// Sessions whose context is being prepared (its directory seeded, or CEF still
+    /// initializing it); their tabs wait (`TabEntry::awaiting`).
+    pub(super) preparing: HashSet<Session>,
+    /// Last private session id handed out; ids are never reused.
+    pub(super) last_private: PrivateId,
+    /// The profile's containers (see `session::Containers`).
+    pub(super) containers: Containers,
+    /// Containers deleted whose data directories are removed at the next start; kept in
+    /// `settings.json` until then (see `session::remove_leftovers`).
+    pub(super) deleted_containers: Vec<ContainerId>,
+    /// Root of the profile, where containers keep their data.
+    pub(super) data_dir: std::path::PathBuf,
+    /// A message for the user that the UI shows until it is dismissed.
+    pub(super) notice: Option<String>,
+    /// Saved passwords and keyrings (see `passwords`).
+    pub(super) passwords: passwords::Passwords,
+}
+
+/// The windows the UI page may open.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Popup {
+    TopBar,
+    Surface,
+    DockHeader,
+    DockSplitter,
+}
+
+pub(super) struct TabEntry {
+    /// `None` while the tab is discarded.
+    pub(super) view: Option<BrowserView>,
+    pub(super) browser: Option<Browser>,
+    pub(super) title: String,
+    pub(super) url: String,
+    pub(super) loading: bool,
+    pub(super) can_go_back: bool,
+    pub(super) can_go_forward: bool,
+    pub(super) frozen: bool,
+    /// The user pinned this tab; the UI lists pinned tabs above the others.
+    pub(super) pinned: bool,
+    /// The page's favicon as a PNG `data:` URL, re-encoded by the browser process.
+    pub(super) favicon: Option<String>,
+    /// The browser is being closed to discard the tab; keep the tab entry.
+    pub(super) discarding: bool,
+    /// The page started an audio stream since it last navigated.
+    pub(super) played_audio: bool,
+    /// Audio streams are playing now (`played_audio` remembers any since navigation).
+    pub(super) audible: bool,
+    pub(super) muted: bool,
+    /// Zoom level requested for this tab (see `zoom`).
+    pub(super) zoom: f64,
+    /// Workspace the tab belongs to.
+    pub(super) workspace: WorkspaceId,
+    /// Group the tab belongs to, always one of its workspace.
+    pub(super) group: Option<GroupId>,
+    /// The user typed into an editable field since the page last navigated.
+    pub(super) user_input: bool,
+    pub(super) background_since: Option<Instant>,
+    /// Cookie jar and storage of the tab, fixed for its life (see `session`).
+    pub(super) session: Session,
+    /// DevTools for this tab, shown in the dock while the tab is active (throwaway
+    /// profiles only), their browser, and the connection between them and the page.
+    pub(super) devtools: Option<BrowserView>,
+    pub(super) devtools_browser: Option<Browser>,
+    pub(super) bridge: Option<Bridge>,
+    /// The address to load once the tab's session can take browsers: CEF initializes a
+    /// request context asynchronously, and a browser created before fails.
+    pub(super) awaiting: Option<String>,
+}
+
+impl TabEntry {
+    pub(super) fn new(url: &str, session: Session) -> Self {
+        Self {
+            session,
+            view: None,
+            browser: None,
+            title: String::new(),
+            url: url.to_string(),
+            loading: true,
+            can_go_back: false,
+            can_go_forward: false,
+            frozen: false,
+            pinned: false,
+            favicon: None,
+            discarding: false,
+            played_audio: false,
+            audible: false,
+            muted: false,
+            zoom: 0.0,
+            workspace: 0,
+            group: None,
+            user_input: false,
+            background_since: None,
+            devtools: None,
+            devtools_browser: None,
+            bridge: None,
+            awaiting: None,
+        }
+    }
+
+    /// The tab has no browser because it was discarded (not because its session is
+    /// still opening).
+    pub(super) fn discarded(&self) -> bool {
+        self.view.is_none() && self.awaiting.is_none()
+    }
+}
+
+pub(super) fn with_shell<R>(f: impl FnOnce(&mut Shell) -> R) -> R {
+    SHELL.with(|s| f(&mut s.borrow_mut()))
+}
+
+/// Whether tab `id` is on screen (the active tab or the other split page).
+pub(super) fn is_shown_tab(id: TabId) -> bool {
+    with_shell(|s| s.tabs.active() == Some(id) || s.split == Some(id))
+}
+
+pub(super) fn with_active_browser(f: impl FnOnce(&Browser)) {
+    let browser = with_shell(|s| {
+        let id = s.tabs.active()?;
+        s.entries.get(&id).and_then(|e| e.browser.clone())
+    });
+    if let Some(browser) = browser {
+        f(&browser);
+    }
+}
+
+/// Applies `f` to the tab entry owning `browser`, then refreshes the UI.
+/// Returns whether that tab is the active one, or `None` if no tab owns `browser`.
+pub(super) fn update_tab(
+    browser: Option<&mut Browser>,
+    f: impl FnOnce(&mut TabEntry),
+) -> Option<bool> {
+    let browser_id = browser.map(|b| b.identifier())?;
+    let is_active = with_shell(|s| {
+        let (&id, entry) = s.entries.iter_mut().find(|(_, e)| {
+            e.browser
+                .as_ref()
+                .is_some_and(|b| b.identifier() == browser_id)
+        })?;
+        f(entry);
+        Some(s.tabs.active() == Some(id))
+    })?;
+    push_state();
+    Some(is_active)
+}
+
+/// Updates a tab's entry without refreshing the UI.
+pub(super) fn mark_tab(browser: Option<&mut Browser>, f: impl FnOnce(&mut TabEntry)) {
+    let Some(browser_id) = browser.map(|b| b.identifier()) else {
+        return;
+    };
+    with_shell(|s| {
+        if let Some(entry) = s.entries.values_mut().find(|e| {
+            e.browser
+                .as_ref()
+                .is_some_and(|b| b.identifier() == browser_id)
+        }) {
+            f(entry);
+        }
+    });
+}
+
+/// Whether pages of `session` may appear in the address bar's suggestions and the
+/// reopen-closed-tab list: not private ones, and not a protected container's, whose
+/// pages must not be knowable while it is locked.
+pub(super) fn records_history(s: &Shell, session: Session) -> bool {
+    let protected = match session {
+        Session::Container { id } => s.containers.get(id).is_some_and(|c| c.keyring.is_some()),
+        Session::Default | Session::Private { .. } => false,
+    };
+    session.records_history() && !protected
+}
+
+/// Whether tab `id` belongs to a private session, whose pages events never describe.
+pub(super) fn is_private_tab(id: TabId) -> bool {
+    with_shell(|s| {
+        s.entries
+            .get(&id)
+            .is_some_and(|e| e.session.private_id().is_some())
+    })
+}
+
+/// The tab that owns `browser`.
+pub(super) fn tab_of(browser: &Browser) -> Option<TabId> {
+    let browser_id = browser.identifier();
+    with_shell(|s| {
+        s.entries
+            .iter()
+            .find(|(_, e)| {
+                e.browser
+                    .as_ref()
+                    .is_some_and(|b| b.identifier() == browser_id)
+            })
+            .map(|(&id, _)| id)
+    })
+}
+
+pub(super) fn browser_closed() {
+    if OPEN_BROWSERS.fetch_sub(1, Ordering::SeqCst) == 1 {
+        // Request contexts are CEF objects: released after CEF shut down (with the
+        // thread-local shell), they would crash.
+        let contexts = with_shell(|s| {
+            s.ready.clear();
+            s.preparing.clear();
+            std::mem::take(&mut s.contexts)
+        });
+        drop(contexts);
+        quit_message_loop();
+    }
+}

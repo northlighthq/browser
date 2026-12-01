@@ -1,3 +1,6 @@
+/* The surface over the window (surface.tsx), which menus, cards and suggestions are
+   drawn on. */
+
 /* The surface over the window (surface.tsx): a document of its own that the browser
    moves onto the window while a menu or the top bar's suggestions are shown. The
    canvas holds snapshots of what it covers; what it shows is drawn over them. */
@@ -13,7 +16,7 @@ body.surface {
   left: 0;
 }
 
-/* Every panel of a menu, drawn out of sight to be measured (menu.tsx). */
+/* Every panel of a menu, drawn out of sight to be measured (menu/panel.tsx). */
 .menu-measure {
   position: fixed;
   top: 0;

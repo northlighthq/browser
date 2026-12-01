@@ -1,0 +1,198 @@
+// The address field and its suggestions, in the sidebar or in the top bar. In the top
+// bar (`bar`) the suggestions are drawn on the surface over the page, below the field,
+// and the page never moves.
+
+import { createEffect, createSignal, on, Show } from "solid-js";
+import { addressKind, shownAddress } from "../app/address";
+import { send } from "../app/bridge";
+import { focusAddress } from "../app/focus";
+import { SearchIcon } from "../components/icons";
+import { onPerform } from "../overlays/menu/actions";
+import { fieldMenuOpen } from "../overlays/menu/state";
+import { ui } from "../app/store";
+import { surfaceDoc } from "../layout/surface";
+import { ShieldButton, SiteButton, ZoomButton } from "./controls";
+import { Dropdown } from "./dropdown";
+import { type Row, SuggestionList } from "./suggestions";
+
+/** How long the address field may lose the focus to the suggestions on the surface
+ * before it counts as lost, in ms: a click there moves the focus to the surface. */
+const BLUR_GRACE_MS = 60;
+
+export function Omnibox(props: { bar?: boolean }) {
+  let address!: HTMLInputElement;
+  let wrap!: HTMLDivElement;
+  // The focus went to the surface (a click on a suggestion); the field's state stays.
+  let away = false;
+  // True while the user types: pushed state must not overwrite their input.
+  const [editing, setEditing] = createSignal(false);
+  const [focused, setFocused] = createSignal(false);
+  // Highlighted suggestion, -1 for none (Enter then uses the typed text).
+  const [selected, setSelected] = createSignal(-1);
+  const [typed, setTyped] = createSignal("");
+  // The first row always says what Enter does with the typed text; history, open tabs
+  // and the engine's suggestions follow.
+  const suggestions = (): Row[] =>
+    editing() && focused() && typed().trim() !== "" ? [{ kind: "typed", text: typed().trim() }, ...ui.suggestions] : [];
+
+  const clearSuggestions = () => {
+    setSelected(-1);
+    send({ cmd: "suggest", input: "" });
+  };
+  const choose = (s: Row) => {
+    if (s.kind === "typed") send({ cmd: "navigate", input: s.text });
+    else if (s.tab !== null) send({ cmd: "activate", id: s.tab, focus: true });
+    else send({ cmd: "navigate", input: s.url });
+    setEditing(false);
+    if (away) setFocused(false);
+    away = false;
+    clearSuggestions();
+  };
+  const blurred = () => {
+    away = false;
+    setEditing(false);
+    setFocused(false);
+    clearSuggestions();
+    // The view lost the focus (to the page) while the field had it. Chromium gives the
+    // focus back to the field with the next press anywhere in this view, even on the
+    // shield or the lock, which would start an edit nobody asked for.
+    const doc = address.ownerDocument;
+    setTimeout(() => {
+      if (doc.activeElement === address && !doc.hasFocus()) address.blur();
+    }, 0);
+  };
+
+  createEffect(() => {
+    const url = ui.url;
+    if (!editing()) address.value = shownAddress(url, focused());
+  });
+
+  // Only requests made while this field exists: a field mounted later (the address bar
+  // moved between the sidebar and the top bar) must not take an old request as its own.
+  createEffect(
+    on(
+      focusAddress,
+      () => {
+        setEditing(false);
+        // Hidden in the compact sidebar, which widens first: the field takes the focus
+        // once it is shown (a hidden field refuses it silently).
+        if (address.checkVisibility()) address.focus();
+        else focusWhenShown = true;
+      },
+      { defer: true },
+    ),
+  );
+  let focusWhenShown = false;
+  createEffect(
+    on(
+      () => ui.compact,
+      (compact) => {
+        if (compact || !focusWhenShown) return;
+        focusWhenShown = false;
+        requestAnimationFrame(() => address.focus());
+      },
+      { defer: true },
+    ),
+  );
+
+  const List = (listProps: { listRef?: (el: HTMLElement) => void }) => (
+    <SuggestionList rows={suggestions()} selected={selected()} onChoose={choose} onSelect={setSelected} listRef={listProps.listRef} />
+  );
+
+  // The browser has just pasted into the field (its menu's "Paste and go").
+  onPerform("address.paste_and_go", () => {
+    send({ cmd: "navigate", input: address.value });
+    setEditing(false);
+    clearSuggestions();
+  });
+
+  return (
+    <div ref={wrap} class="omnibox-wrap">
+      {/* Not a label: a label gives the field the focus on a click on any icon in it, or
+          next to one. Only the field itself starts editing; a press on the bar's own
+          background (its padding, the gaps between icons) leaves the focus where it is. */}
+      <div
+        class="omnibox"
+        classList={{ loading: ui.loading, suggesting: suggestions().length > 0 }}
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget) e.preventDefault();
+        }}
+      >
+        <Show when={addressKind(ui.url, focused()) !== "search"} fallback={<SearchIcon />}>
+          <SiteButton bar={!!props.bar} />
+        </Show>
+        <input
+          ref={address}
+          type="text"
+          spellcheck={false}
+          autocomplete="off"
+          placeholder="Search or type a URL"
+          aria-label="Address and search bar"
+          aria-autocomplete="list"
+          aria-expanded={suggestions().length > 0}
+          onFocus={() => {
+            // Back from the suggestions or a menu on the surface: as it was left.
+            if (away || fieldMenuOpen()) {
+              away = false;
+              return;
+            }
+            setFocused(true);
+            address.value = shownAddress(ui.url, true);
+            address.select();
+          }}
+          onInput={() => {
+            setEditing(true);
+            setTyped(address.value);
+            setSelected(-1);
+            send({ cmd: "suggest", input: address.value });
+          }}
+          onBlur={() => {
+            // The focus going to the surface (a click on a suggestion, or on the field's
+            // menu) keeps the field as it is until it is clear where the focus went.
+            const doc = surfaceDoc();
+            if (doc && (fieldMenuOpen() || (props.bar && suggestions().length > 0))) {
+              away = true;
+              setTimeout(() => {
+                if (away && !doc.hasFocus() && !fieldMenuOpen()) blurred();
+              }, BLUR_GRACE_MS);
+              return;
+            }
+            blurred();
+          }}
+          onKeyDown={(e) => {
+            const list = suggestions();
+            if (e.key === "ArrowDown" && list.length > 0) {
+              e.preventDefault();
+              setSelected((i) => (i + 1) % list.length);
+            } else if (e.key === "ArrowUp" && list.length > 0) {
+              e.preventDefault();
+              setSelected((i) => (i <= 0 ? list.length - 1 : i - 1));
+            } else if (e.key === "Enter") {
+              const pick = list[selected()];
+              if (pick) return choose(pick);
+              // Read the input before `setEditing` lets the effect show the current URL.
+              send({ cmd: "navigate", input: address.value });
+              setEditing(false);
+              clearSuggestions();
+            } else if (e.key === "Escape") {
+              setEditing(false);
+              clearSuggestions();
+              address.select();
+            }
+          }}
+        />
+        <Show when={ui.zoom !== 100}>
+          <ZoomButton />
+        </Show>
+        <Show when={ui.settings.adBlocking && ui.shield.applies && !focused()}>
+          <ShieldButton bar={!!props.bar} />
+        </Show>
+      </div>
+      <Show when={suggestions().length > 0}>
+        <Show when={props.bar} fallback={<List />}>
+          <Dropdown wrap={wrap} items={suggestions} list={(ref) => <List listRef={ref} />} />
+        </Show>
+      </Show>
+    </div>
+  );
+}

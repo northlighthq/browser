@@ -1,0 +1,152 @@
+//! The settings: shown over the page area, and saved to `settings.json` on a worker thread
+//! after each change, so the UI thread never writes files.
+
+use super::*;
+
+/// Pushes and saves the state after a settings change, and reports it.
+pub(super) fn settings_changed(setting: Setting) -> Result<(), String> {
+    push_state();
+    save_settings();
+    emit(EventKind::SettingsChanged, || Event::SettingsChanged {
+        setting,
+    });
+    Ok(())
+}
+
+/// Shows the settings over the page area, or the pages again: the UI view takes the
+/// whole window while the page column (top bar and pages) and the corner masks are
+/// hidden.
+pub(super) fn show_settings(open: bool) {
+    dismiss_menu();
+    let (view, column, window, masks, divider, changed) = with_shell(|s| {
+        let changed = s.settings_open != open;
+        s.settings_open = open;
+        (
+            s.ui_view.clone(),
+            s.column.clone(),
+            s.window.clone(),
+            s.corner_masks.clone(),
+            s.divider.as_ref().map(|(_, o)| o.clone()),
+            changed,
+        )
+    });
+    if let Some(column) = column {
+        View::from(&column).set_visible(i32::from(!open));
+    }
+    for mask in &masks {
+        mask.overlay.set_visible(i32::from(!open));
+    }
+    if let Some(divider) = divider {
+        divider.set_visible(i32::from(!open));
+    }
+    if let Some(view) = &view {
+        View::from(view).invalidate_layout();
+    }
+    if let Some(window) = window {
+        window.layout();
+    }
+    sync_dock(false);
+    if !open {
+        layout_pages();
+    }
+    // The keyboard focus follows what is shown: a page that had it is hidden with the
+    // page column, which would leave it on no view until a click.
+    match (changed, open, view) {
+        (true, true, Some(view)) => View::from(&view).request_focus(),
+        (true, false, _) => focus_active_tab(),
+        _ => {}
+    }
+    push_state();
+    match (changed, open) {
+        (false, _) => {}
+        (true, true) => emit(EventKind::SettingsOpened, || Event::SettingsOpened {}),
+        (true, false) => emit(EventKind::SettingsClosed, || Event::SettingsClosed {}),
+    }
+}
+
+/// The thread that writes `settings.json`, started by the first save.
+static SETTINGS_WRITER: Mutex<Option<settings::Writer>> = Mutex::new(None);
+
+/// Saves the interface preferences on the settings thread: the UI thread never touches
+/// the disk, and saves reach the file in the order they were made.
+pub(super) fn save_settings() {
+    let (file, prefs) = with_shell(|s| {
+        (
+            s.settings_file.clone(),
+            Settings {
+                light: LIGHT_THEME.load(Ordering::Relaxed),
+                follow_system: s.follow_system,
+                compact: s.compact,
+                search: s.search,
+                custom_engines: s.custom_engines.clone(),
+                bookmarks: s.bookmarks.clone(),
+                remote_suggestions: s.remote_suggestions,
+                ad_blocking: s.ad_blocking,
+                privacy: s.privacy,
+                filter_lists: s.filter_lists.clone(),
+                download_dir: s.custom_download_dir.clone(),
+                memory_budget_mb: s.memory_budget_mb,
+                workspaces: s.spaces.saved(),
+                containers: s.containers.saved(),
+                deleted_containers: s.deleted_containers.clone(),
+                address_bar: s.address_bar,
+                sidebar_side: s.sidebar_side,
+                accent: s.accent,
+                density: s.density,
+                corners: s.corners,
+                glass: s.glass,
+                dock_side: s.dock.side,
+                dock_width: s.dock.share_right,
+                dock_height: s.dock.share_bottom,
+                rejected: Vec::new(),
+                shortcuts: s.keymap.saved(),
+                gestures: s.gestures.saved(),
+                auto_lock_minutes: s.passwords.auto_lock_minutes(),
+            },
+        )
+    });
+    let Some(file) = file else { return };
+    let Ok(mut writer) = SETTINGS_WRITER.lock() else {
+        return eprintln!(
+            "error: the settings thread's lock is poisoned; interface settings are not kept"
+        );
+    };
+    if writer.is_none() {
+        match settings::Writer::start(file) {
+            Ok(started) => *writer = Some(started),
+            Err(e) => return eprintln!("warning: {e}; interface settings are not kept"),
+        }
+    }
+    if let Some(Err(e)) = writer.as_ref().map(|w| w.save(prefs)) {
+        eprintln!("warning: {e}; interface settings are not kept");
+    }
+}
+
+/// Waits for the settings thread to write the last change. Called once the message loop
+/// has ended, so the last change is not lost when the process exits.
+pub fn finish_settings() {
+    let writer = match SETTINGS_WRITER.lock() {
+        Ok(mut writer) => writer.take(),
+        Err(_) => {
+            return eprintln!(
+                "error: the settings thread's lock is poisoned; the last change may be lost"
+            );
+        }
+    };
+    if let Some(writer) = writer {
+        writer.finish();
+    }
+}
+
+wrap_task! {
+    pub(super) struct FilterStatusTask {
+        status: shield::FilterStatus,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            with_shell(|s| s.filters = self.status.clone());
+            push_state();
+        }
+    }
+}

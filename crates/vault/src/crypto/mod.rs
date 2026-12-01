@@ -1,14 +1,17 @@
-//! XChaCha20-Poly1305, the only cipher the vault uses.
+//! XChaCha20-Poly1305, the cipher the vault uses for everything it seals itself, and
+//! ChaCha20-Poly1305 for HPKE (`hpke`), whose suite names that variant.
 //!
 //! Kept in one place so every caller encrypts in place in buffers it controls (and can
 //! zero), and so nonce and tag sizes are defined once. XChaCha20's 192-bit nonce makes
 //! random nonces safe, so no counter has to be stored.
 
+pub(crate) mod hpke;
+pub(crate) mod lookup;
 pub(crate) mod random;
 pub(crate) mod secret;
 
 use chacha20poly1305::aead::{AeadInOut, KeyInit};
-use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+use chacha20poly1305::{ChaCha20Poly1305, Nonce, XChaCha20Poly1305, XNonce};
 
 /// Length of an XChaCha20-Poly1305 nonce.
 pub(crate) const NONCE_LEN: usize = 24;
@@ -45,6 +48,34 @@ pub(crate) fn open(
     let cipher = XChaCha20Poly1305::new(key.into());
     cipher
         .decrypt_in_place(&XNonce::from(*nonce), aad, buffer)
+        .map_err(|_| AeadError)
+}
+
+/// Encrypts `buffer` in place with ChaCha20-Poly1305 (RFC 8439, 96-bit nonce) and
+/// appends the tag. Only for HPKE (`hpke`), whose nonces come from its key schedule and
+/// are never reused under one key; everything else uses [`seal`].
+pub(crate) fn seal_ietf(
+    key: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    buffer: &mut Vec<u8>,
+) -> Result<(), AeadError> {
+    let cipher = ChaCha20Poly1305::new(key.into());
+    cipher
+        .encrypt_in_place(&Nonce::from(*nonce), aad, buffer)
+        .map_err(|_| AeadError)
+}
+
+/// Verifies and decrypts what [`seal_ietf`] produced, in place.
+pub(crate) fn open_ietf(
+    key: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    buffer: &mut Vec<u8>,
+) -> Result<(), AeadError> {
+    let cipher = ChaCha20Poly1305::new(key.into());
+    cipher
+        .decrypt_in_place(&Nonce::from(*nonce), aad, buffer)
         .map_err(|_| AeadError)
 }
 

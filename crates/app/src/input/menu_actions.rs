@@ -8,7 +8,7 @@
 //!
 //! Unlike actions bound to hotkeys, most of these apply to what the menu was opened for
 //! (a tab, a link, a text field) and may take a parameter (a workspace, a colour). This
-//! module only names them; what one does is decided where it runs (`shell::perform`).
+//! module only names them; what one does is decided where it runs (`shell::menu::perform`).
 
 use crate::input::actions::Action;
 use crate::input::keymap::Keymap;
@@ -83,6 +83,8 @@ actions! {
     ThemeLight = "theme.light",
     ThemeDark = "theme.dark",
     SettingsOpen = "settings.open",
+    /// Locks every keyring; protected containers' tabs are saved sealed and closed.
+    KeyringsLockAll = "keyrings.lock_all",
     SettingsClose = "settings.close",
     SettingToggle = "setting.toggle",
     /// Takes the option's value as parameter.
@@ -209,6 +211,7 @@ impl MenuAction {
             MenuAction::SplitClose => Action::CloseSplit,
             MenuAction::SidebarToggleCompact => Action::ToggleCompact,
             MenuAction::SettingsOpen => Action::OpenSettings,
+            MenuAction::KeyringsLockAll => Action::LockEverything,
             _ => return None,
         })
     }

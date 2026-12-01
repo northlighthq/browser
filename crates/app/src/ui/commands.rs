@@ -8,14 +8,14 @@ use crate::navigation::search::EngineId;
 use crate::security::shield::lists::FilterList;
 use crate::security::sitecard::{CardKind, StorageType};
 use crate::settings::{Accent, AddressBar, Corners, Density, SidebarSide};
-#[cfg(test)]
-use crate::ui::events::EventKind;
 use crate::workspace::session::ContainerId;
 use crate::workspace::spaces::{Color, GroupId, Icon, WorkspaceId};
 use crate::workspace::tabs::TabId;
+#[cfg(test)]
+use plugins::events::EventKind;
 use serde::Deserialize;
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum Command {
@@ -45,6 +45,12 @@ pub enum Command {
         id: ContainerId,
         color: Color,
     },
+    /// Changes what a protected container keeps sealed (only "cookies" to
+    /// "everything"); it applies from the container's next lock.
+    SetContainerProtection {
+        id: ContainerId,
+        protection: crate::workspace::session::Protection,
+    },
     /// Forgets a container and closes its tabs; its data is removed at the next start.
     DeleteContainer {
         id: ContainerId,
@@ -56,6 +62,13 @@ pub enum Command {
     },
     /// Hides the message the UI shows (see `UiState::notice`).
     DismissNotice,
+    /// Answers the offer to bring back the tabs a protected container had open when it
+    /// was last locked or the browser closed: `restore` opens them; otherwise they stay
+    /// sealed and are offered again at the next unlock.
+    RestoreContainerTabs {
+        container: ContainerId,
+        restore: bool,
+    },
     /// Opens `url` (already a URL, not address-bar input) in a new tab.
     OpenTab {
         url: String,
@@ -280,6 +293,11 @@ pub enum Command {
     SetAdBlocking {
         enabled: bool,
     },
+    /// Replaces the privacy choices (Settings, Privacy). Component updates take effect at
+    /// the next start; the rest at once, in every session.
+    SetPrivacy {
+        privacy: crate::security::privacy::Choices,
+    },
     /// Uses a filter list from the catalog, or stops using it.
     SetFilterList {
         list: FilterList,
@@ -396,7 +414,7 @@ pub enum Command {
         open: Vec<Vec<u32>>,
     },
     /// The UI page has drawn surface use `token` (see `UiSurface`); it can be shown.
-    /// `veil` is the backdrop it drew, as a PNG `data:` URL, shown over the surface until
+    /// `veil` is the backdrop it drew, as a JPEG `data:` URL, shown over the surface until
     /// the surface has drawn at its size (`SurfaceDrawn`).
     ShowSurface {
         token: u32,
@@ -474,20 +492,29 @@ pub enum Command {
         token: u32,
         action: CardAction,
     },
-    /// The size of password card `token` as the UI page drew it (DIP).
+    /// The size of password card `token` as the UI page drew it (DIP). A save card hangs
+    /// from the address field `field`, in the UI page's document or the top bar's.
     LayoutPasswordCard {
         token: u32,
         size: (i32, i32),
+        #[serde(default)]
+        field: Option<(i32, i32, i32, i32)>,
+        #[serde(default)]
+        top_bar: bool,
     },
-    /// The settings' "Passwords & keys" section.
+    /// The settings' "Passwords & keys" section. A card the action opens hangs from
+    /// `anchor`, the row it came from in the UI page's document.
     Passwords {
         action: PasswordsAction,
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        anchor: Option<(i32, i32, i32, i32)>,
     },
 }
 
-/// A password, PIN or recovery code typed in the browser's own UI. Zeroed when dropped
-/// and never printed; `Clone` only because `Command` is.
-#[derive(Clone, PartialEq, Eq)]
+/// A password, PIN or recovery code typed in the browser's own UI. Zeroed when dropped,
+/// never printed and never copied.
+#[derive(PartialEq, Eq)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS, type = "string"))]
 pub struct SecretText(vault::Zeroizing<String>);
 
@@ -516,7 +543,7 @@ impl<'de> Deserialize<'de> for SecretText {
 }
 
 /// What the user did on a password card.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum CardAction {
@@ -531,11 +558,24 @@ pub enum CardAction {
     },
     /// Saw the recovery code.
     Continue,
-    /// Back to the choice of methods after a failure.
+    /// Copies the recovery code the card shows (the browser holds it).
+    CopyCode,
+    /// Back to the choice of methods after a failure, or from a new keyring's password.
     Back,
     Cancel,
-    /// The save card's answers.
-    Save,
+    /// Asks the system for access to the TPM device, the best way first (`tpm_access`).
+    GrantAccess,
+    /// Asks for access to the TPM device through `sudo` in a terminal window.
+    OpenTerminal,
+    /// Skips the way the TPM access card would ask next, for the one after it.
+    OtherWay,
+    /// Copies the command that gives access to the TPM device, to run by hand.
+    CopyCommand,
+    /// The save card's answers; `username` when the user corrected it.
+    Save {
+        #[serde(default)]
+        username: Option<String>,
+    },
     Never,
     NotNow,
     /// Chose a row of the login dropdown.
@@ -546,7 +586,7 @@ pub enum CardAction {
 
 /// The settings' "Passwords & keys" section. Keyring, slot and login ids are the hex
 /// strings the state lists.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum PasswordsAction {
@@ -555,8 +595,13 @@ pub enum PasswordsAction {
     Unlock {
         keyring: String,
     },
-    /// Locks every keyring now.
+    /// Locks every keyring now; protected containers' tabs are saved sealed and closed.
     Lock,
+    /// Locks one keyring now (a protected container's: its tabs are saved sealed and
+    /// closed).
+    LockKeyring {
+        keyring: String,
+    },
     AddMethod {
         keyring: String,
         method: crate::passwords::keys::Method,
@@ -599,8 +644,37 @@ pub enum PasswordsAction {
     Delete {
         id: String,
     },
-    /// Adds a container protected by a keyring of its own (asks for its first method).
-    NewProtectedContainer,
+    /// Sets the saved passwords' options; their keyring must be unlocked.
+    SetOptions {
+        save_while_locked: bool,
+        hints: bool,
+    },
+    /// Keeps a login saved while locked (review entry `id`), with the user's
+    /// corrections.
+    ReviewKeep {
+        id: String,
+        #[serde(default)]
+        username: Option<String>,
+        #[serde(default)]
+        password: Option<SecretText>,
+    },
+    /// Discards a login saved while locked (review entry `id`).
+    ReviewDiscard {
+        id: String,
+    },
+    /// Keeps every login saved while locked that was added, and clears them from the
+    /// review list.
+    ReviewKeepAdded,
+    /// Hides the notice that logins saved while locked were added.
+    DismissLockedSaves,
+    /// Adds a container protected by a keyring of its own (asks for its first method),
+    /// keeping sealed what `protection` says.
+    NewProtectedContainer {
+        /// Absent: `Cookies`.
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        protection: Option<crate::workspace::session::Protection>,
+    },
 }
 
 /// A submenu's size, and the row it belongs to: `path` holds the index of the submenu
@@ -649,6 +723,7 @@ pub fn announced(command: &Command) -> Announced {
         Command::NewContainer
         | Command::RenameContainer { .. }
         | Command::SetContainerColor { .. }
+        | Command::SetContainerProtection { .. }
         | Command::SetWorkspaceContainer { .. } => Silent(
             "containers are not in the event catalog: which identities the user keeps apart is not passed on",
         ),
@@ -656,6 +731,7 @@ pub fn announced(command: &Command) -> Announced {
         Command::DismissNotice => {
             Silent("hides a message in the UI page; nothing in the browser changes")
         }
+        Command::RestoreContainerTabs { .. } => Emits(&[K::TabCreated, K::TabActivated]),
         Command::NewTab | Command::OpenTab { .. } | Command::ReopenClosedTab => {
             Emits(&[K::TabCreated, K::TabActivated])
         }
@@ -727,6 +803,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetSidebarSide { .. }
         | Command::SetAppearance { .. }
         | Command::SetAdBlocking { .. }
+        | Command::SetPrivacy { .. }
         | Command::SetFilterList { .. }
         | Command::SetDownloadDir { .. }
         | Command::SetMemoryBudget { .. }
@@ -786,6 +863,12 @@ pub fn announced(command: &Command) -> Announced {
         | Command::DeleteCookie { .. }
         | Command::ClearSiteStorage { .. } => Silent(
             "which sites the user clears data of is browsing data, which is not in the event catalog; tabs and settings are unchanged",
+        ),
+        Command::PasswordCard {
+            action: CardAction::GrantAccess | CardAction::OpenTerminal | CardAction::OtherWay,
+            ..
+        } => Silent(
+            "asking the system for access to the TPM is never passed on: plugins must not learn when the user authenticated as an administrator or which groups they belong to",
         ),
         Command::PasswordCard { .. }
         | Command::LayoutPasswordCard { .. }
@@ -1069,12 +1152,20 @@ mod tests {
                 id: 1,
                 color: Color::Red,
             },
+            Command::SetContainerProtection {
+                id: 1,
+                protection: crate::workspace::session::Protection::Everything,
+            },
             Command::DeleteContainer { id: 1 },
             Command::SetWorkspaceContainer {
                 id: 1,
                 container: None,
             },
             Command::DismissNotice,
+            Command::RestoreContainerTabs {
+                container: 1,
+                restore: true,
+            },
             Command::SetAddressBar {
                 position: AddressBar::Top,
             },
@@ -1293,9 +1384,12 @@ mod tests {
             Command::LayoutPasswordCard {
                 token: 1,
                 size: (360, 200),
+                field: None,
+                top_bar: false,
             },
             Command::Passwords {
                 action: PasswordsAction::Lock,
+                anchor: None,
             },
         ]
     }
@@ -1312,7 +1406,7 @@ mod tests {
 
     #[test]
     fn commands_never_announce_internal_or_plugin_owned_events() {
-        use crate::ui::events::Requirement;
+        use plugins::events::{KindRules, Requirement};
         for command in one_of_each() {
             if let Announced::Emits(kinds) = announced(&command) {
                 for kind in kinds {
@@ -1406,6 +1500,22 @@ mod tests {
             r#"{"cmd":"password_card","token":3,"action":{"do":"secret","text":7}}"#,
         ] {
             assert!(parse(hostile).is_err(), "{hostile}");
+        }
+    }
+
+    #[test]
+    fn asking_for_tpm_access_never_produces_events() {
+        for action in [
+            CardAction::GrantAccess,
+            CardAction::OpenTerminal,
+            CardAction::OtherWay,
+            CardAction::CopyCommand,
+        ] {
+            let command = Command::PasswordCard { token: 1, action };
+            assert!(
+                matches!(announced(&command), Announced::Silent(_)),
+                "{command:?}"
+            );
         }
     }
 

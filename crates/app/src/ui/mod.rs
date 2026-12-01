@@ -1,9 +1,11 @@
-//! The browser UI's protocol: commands, events, components and overlays.
+//! The browser UI's protocol and placement: commands, menu and card placement on the
+//! surface, page corners, the window icon, and the catalogs plugin manifests are
+//! checked against.
 
-pub(crate) mod bus;
 pub(crate) mod commands;
-pub(crate) mod components;
 pub(crate) mod corners;
-pub(crate) mod events;
 pub(crate) mod icon;
+// Only tests check manifests until plugin packages can be installed.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod manifests;
 pub(crate) mod surface;

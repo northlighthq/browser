@@ -1,0 +1,9 @@
+// The built-in settings categories. Each registers itself when loaded; the registry
+// orders them by their `order`.
+
+import "./appearance";
+import "./search";
+import "./downloads";
+import "./privacy";
+import "./containers";
+import "./memory";

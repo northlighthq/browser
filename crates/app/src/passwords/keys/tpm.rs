@@ -7,6 +7,9 @@
 //! and tpm2-tss's own logging off. Its answer is parsed as hostile input. A helper that
 //! does not answer within [`ANSWER_TIMEOUT`] is killed and the operation fails.
 
+// Off Linux no helper is started (see `backend`); the helper code still compiles there.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -208,9 +211,21 @@ impl Tpm2 for Missing {
 }
 
 /// The TPM backend to use: the helper, or why there is none.
+#[cfg(target_os = "linux")]
 pub fn backend() -> Box<dyn Tpm2> {
     match Helper::locate() {
         Ok(helper) => Box::new(helper),
         Err(err) => Box::new(Missing(err)),
     }
+}
+
+/// The helper reaches the TPM through tpm2-tss and the kernel's resource manager, which
+/// only Linux has; Windows would need TBS or the Platform Crypto Provider instead. No
+/// helper is started there, and every TPM operation says so.
+#[cfg(not(target_os = "linux"))]
+pub fn backend() -> Box<dyn Tpm2> {
+    Box::new(Missing(TpmError::Unavailable(format!(
+        "the TPM unlock method is not supported on {} yet; use a password or a recovery code",
+        std::env::consts::OS
+    ))))
 }

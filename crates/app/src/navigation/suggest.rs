@@ -284,8 +284,11 @@ pub fn fetch(url: &str, generation: u64, done: fn(u64, Outcome)) -> Result<Urlre
     let flags = sys::cef_urlrequest_flags_t::UR_FLAG_DISABLE_CACHE
         | sys::cef_urlrequest_flags_t::UR_FLAG_STOP_ON_REDIRECT
         | sys::cef_urlrequest_flags_t::UR_FLAG_NO_RETRY_ON_5XX;
-    // The flags fit in 8 bits.
-    request.set_flags(flags.0 as i32);
+    // The flags fit in 8 bits. Their type is u32 on Linux and i32 on Windows, where C
+    // enums are `int`, so the cast does nothing there.
+    #[allow(clippy::unnecessary_cast)]
+    let flags = flags.0 as i32;
+    request.set_flags(flags);
     request.set_header_by_name(
         Some(&CefString::from("Accept")),
         Some(&CefString::from(

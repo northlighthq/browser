@@ -1,13 +1,30 @@
 [workspace]
 resolver = "3"
-members = ["crates/app", "crates/sealer", "crates/vault", "crates/winmain"]
+members = ["crates/app", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/vault", "crates/winmain"]
 # The Windows DLL is built explicitly (`cargo xwin build -p winmain --target
 # x86_64-pc-windows-msvc`); everywhere else it would be an empty library.
-default-members = ["crates/app", "crates/sealer", "crates/vault"]
+default-members = ["crates/app", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/vault"]
 
 [workspace.package]
 edition = "2024"
 publish = false
+
+[workspace.lints.clippy]
+# Lints that enforce the project's error and `unsafe` rules. They are warnings, which the
+# `-D warnings` used locally and in CI turns into errors. Member crates opt in with
+# `[lints] workspace = true`.
+#
+# Production code returns errors instead of panicking. Tests may unwrap: clippy.toml
+# allows it inside `#[test]` functions and `#[cfg(test)]` modules. A documented
+# invariant that cannot fail states why with
+# `#[expect(clippy::expect_used, reason = "...")]`.
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+# Every `unsafe` block states the invariants that make it sound in a `// SAFETY:` comment.
+undocumented_unsafe_blocks = "warn"
+# Debugging output must not reach a commit; logging uses `eprintln!` with a prefix.
+dbg_macro = "warn"
 
 [workspace.dependencies]
 # Pinned exactly: every CEF bump is a deliberate, tested change. Versions that
@@ -33,6 +50,11 @@ argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "ze
 chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "zeroize"] }
 zeroize = "1.9.2"
 getrandom = "0.4.3"
+# X25519 for sealing saved logins to a keyring while it is locked (`vault::inbox`, RFC 9180
+# HPKE). `ring` cannot hold a static X25519 private key (its agreement API only offers
+# single-use ephemeral keys), so the dalek implementation is used, without its features
+# that draw randomness: keys come from the vault's injected `Random`.
+x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }
 # Unicode Normalization Form C for vault passphrases (RFC 8265 OpaqueString practice), so
 # the same passphrase typed on keyboards or input methods that produce composed or
 # decomposed characters unlocks the same slot.

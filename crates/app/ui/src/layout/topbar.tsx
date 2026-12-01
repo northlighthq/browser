@@ -5,18 +5,20 @@
 // regions run one script with one state.
 
 import { createSignal, type JSX } from "solid-js";
-import { DelegatedEvents, delegateEvents, render } from "solid-js/web";
-import { onContextMenu } from "../overlays/menu";
+import { render } from "solid-js/web";
+import { openChildDocument } from "../app/childdoc";
+import { onContextMenu } from "../overlays/menu/state";
 import { ui } from "../app/store";
 
 declare global {
-  // Called by the browser process (`ensure_top_bar` in shell.rs) as a user gesture:
-  // Chromium lets a page open a window only during one, and the bar must also open at
-  // startup, when the user did nothing. Web content never reaches this page.
+  // Called by the browser process (`ensure_top_bar` in shell/top_bar.rs) as a user
+  // gesture: Chromium lets a page open a window only during one, and the bar must also
+  // open at startup, when the user did nothing. Web content never reaches this page.
   var openTopBar: () => boolean;
 }
 
-/** The window name the browser accepts for the top bar; `TOP_BAR_NAME` in shell.rs. */
+/** The window name the browser accepts for the top bar; `TOP_BAR_NAME` in
+ * shell/top_bar.rs. */
 const TOP_BAR_NAME = "browser-top-bar";
 
 /** The top bar's document, once it is open. */
@@ -34,18 +36,9 @@ export function mountTopBar(content: (doc: Document) => JSX.Element) {
   let opened = false;
   globalThis.openTopBar = () => {
     if (opened) return true;
-    const bar = window.open("", TOP_BAR_NAME);
-    if (!bar) return false;
+    const doc = openChildDocument(TOP_BAR_NAME, "Browser top bar", "topbar");
+    if (!doc) return false;
     opened = true;
-    const doc = bar.document;
-    doc.documentElement.lang = document.documentElement.lang;
-    doc.title = "Browser top bar";
-    // The blank window inherits this page's Content-Security-Policy, which allows
-    // exactly these style elements by hash; copies of them carry the same styles.
-    for (const style of document.querySelectorAll("style")) doc.head.append(doc.importNode(style, true));
-    // Solid listens for most events once per document; this is a second document.
-    delegateEvents([...DelegatedEvents], doc);
-    doc.body.classList.add("topbar");
     doc.addEventListener("contextmenu", (e) => onContextMenu(e, true));
     render(() => content(doc), doc.body);
     setTopBarDoc(doc);

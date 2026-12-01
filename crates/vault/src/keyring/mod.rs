@@ -8,6 +8,7 @@
 //! without the master secret is detected even if it is not the slot used.
 
 pub(crate) mod format;
+pub(crate) mod inbox;
 pub(crate) mod locked;
 
 use std::fmt;
@@ -22,6 +23,7 @@ use crate::id::{KeyringId, SlotId};
 use crate::keyring::format::{
     KeyringFile, MAX_PARAMS_LEN, MAX_SLOTS, SealedBlob, Slot, WRAPPED_LEN,
 };
+use crate::keyring::inbox::InboxKey;
 use crate::methods::recovery::RecoveryCode;
 use crate::methods::{MethodError, MethodKind, SlotContext, UnlockMethod};
 
@@ -236,6 +238,22 @@ impl UnlockedKeyring {
         crypto::open(self.master.data_key(), &blob.nonce, &aad, &mut buffer)
             .map_err(|_| Error::OpenFailed)?;
         Ok(buffer)
+    }
+
+    /// The public key that seals data to this keyring while it is locked (see
+    /// [`crate::keyring::inbox`]). Derived from the master secret, so it changes only with a
+    /// rekey; callers compare it with the copy they keep beside the keyring.
+    pub fn inbox_key(&self) -> InboxKey {
+        inbox::public_key(&self.master, &self.file.id)
+    }
+
+    /// Opens data sealed to [`UnlockedKeyring::inbox_key`] with the same `context`.
+    ///
+    /// # Errors
+    /// [`Error::Malformed`] when it is too short to be sealed data, [`Error::OpenFailed`]
+    /// when it was sealed to another key, with another context, or modified.
+    pub fn open_inbox(&self, context: &[u8], sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
+        inbox::open(&self.master, &self.file.id, context, sealed)
     }
 
     /// Adds a slot for `method`. Existing slots and sealed data are untouched.
@@ -495,6 +513,12 @@ impl PendingRekey {
     /// The new file's slots.
     pub fn slots(&self) -> Vec<SlotInfo> {
         slot_infos(&self.file)
+    }
+
+    /// The inbox public key under the new master secret, for callers to store beside
+    /// the old one before the commit.
+    pub fn inbox_key(&self) -> InboxKey {
+        inbox::public_key(&self.master, &self.file.id)
     }
 
     /// The new keyring file.

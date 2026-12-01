@@ -1,0 +1,125 @@
+# Plugins: implementation plan
+
+Status: proposed. Work packages are small enough for one agent each, under a
+maintainer's review. Every package ends with the "Before every commit" checklist of
+`CLAUDE.md` passing, its tests written first where it fixes or pins behaviour, docs and
+`CHANGELOG.md` updated for user-visible changes, and anything skipped stated.
+
+**Review**: packages marked **S** are security-sensitive (they touch `guard`, the vault,
+process flags or the process model, a sandbox, a parser of external input, cookie or
+credential handling, or what pages and plugins can do) and need review by both
+maintainers before merge, with the pull request saying so. Others need one maintainer.
+
+**Parallelism**: packages in the same phase with no dependency between them can run in
+parallel. Pure crates (`ipc`, `package`) have no CEF dependency and can start as soon as
+the refactor creates them.
+
+## Phase 0. Refactor prerequisites
+
+Done by the code-quality refactor that precedes the platform
+([process-model](process-model.md), section 8). Listed so the plugin packages can name
+them as dependencies. R1 and the CodeQL half of R4 are done.
+
+| Id | Package | Acceptance |
+|---|---|---|
+| R1 | Split `shell.rs` into modules, one move per commit, no behaviour change (done: `crates/app/src/shell/`, process-model section 8.2) | End-to-end tests pass after each commit; no module over about 2,000 lines |
+| R2 | Create the crates `ipc`, `package`, `plugins` (empty APIs), move `events.rs`, `bus.rs`, `components.rs` into `plugins`, merge the two `Capability` enums; the `ts-rs` output for plugin types moves from `sdk/src/bindings/` to `crates/ipc/bindings/` (done; `plugins` does not depend on `ipc` or `package` yet, nothing uses them) | `cargo test` passes; the bus and shield tests run unchanged in the new crate |
+| R3 | One UI-thread posting helper and one worker facility; one browser-held DevTools client used by snapshots, freezing, site cards and the dock | Existing users migrated; no new behaviour |
+| R4 | CodeQL baseline for the workspace (done, `docs/code-quality.md`); `cargo fuzz` scaffolding (development only) | Baseline stored; findings triaged by a maintainer |
+
+## Phase 1. Spikes and measurements
+
+On throwaway branches; each ends with written answers in these documents (replacing
+UNVERIFIED marks) and, for measurements, a run in `results/` with the README the
+benchmark protocol requires.
+
+| Id | Question | Depends | Acceptance |
+|---|---|---|---|
+| S1 | wasmi against wasmtime: executable size, host baseline memory, memory per instance for the three templates, module translation time, time per JSON delivery, a compute benchmark | R2 | Run stored; ADR 0018 confirmed or revisited with the numbers |
+| S2 | Sandbox: the minimal seccomp allowlist (from `strace -f` under the templates), whether user namespaces and Landlock are available on the maintainers' distributions, ordering of `unshare` before worker threads, `CLONE_INTO_CGROUP` placement | R2 | Allowlist written as a constant with reasons; host baseline under the sandbox measured |
+| S3 | Which CEF callback sees an unknown scheme in Alloy style, whether it carries the user-gesture flag, for links, forms, `location`, `window.open` and frames | R1 | Written answer with a fixture page per way |
+| S4 | `Accessibility.getFullAXTree`, `DOMSnapshot.captureSnapshot`, `DOM.getNodeForLocation` through a flattened child session in CEF 158; snapshot time and size on fixture pages and three heavy sites | R3 | Written answer; observation table (not a benchmark claim unless stored in `results/`) |
+| S5 | Pointer latency with one persistent overlay holding a UI-page popup (floating widget) and with the agent ring image, with ADR 0006's method | R1 | Latency observations; go or no-go for `page.floating` |
+
+## Phase 2. Protocol and packages (pure crates)
+
+| Id | Package | S | Depends | Acceptance and tests |
+|---|---|---|---|---|
+| P1 | `ipc`: message types, frame codec, limits, `PluginRequest::validate`, `ts-rs` export (done: `crates/ipc`, fuzz target in `crates/ipc/fuzz`; the event wire types moved there from `plugins`; choices in [ipc](ipc.md) section 10: limits checked while decoding, attachments only on module loads and fetch bodies, requests of the sensitive capabilities left to A1 and C1, answers only where documented; not done: the JSON Schema export, and running the fuzz target in CI) | S | R2 | Hostile-input tests of [ipc](ipc.md) section 9 (truncation at every byte, every limit, unknown and duplicate fields, wrong tag casing, integers past 2^53, attachment mismatches); round trip of every variant; fuzz target runs 10 minutes clean in CI |
+| P2 | `package`: manifest types and parser (done: `package::manifest`, the browser's catalogs in `app::manifests`; choices and gaps in packages section 1.1: file contents wait for P3, U3, U6 and U8, no field yet for the address-bar keyword, gesture suggestions or shield sections, and today's capability catalog refuses capabilities it does not have yet) | S | R2 | Tests of [packages](packages.md) section 11 (manifest); every contribution validated with the run-time validators |
+| P3 | `package`: container reader and writer, Ed25519 signing and verification, rotation statements; `devkit key`, `pack`, `sign` | S | P2 | Container and signature tests of packages section 11; fuzz target for the reader |
+| P4 | `package`: install-link parser and marketplace index format and verification | S | P3 | Link tests (packages section 11) and index tests ([marketplaces](marketplaces.md) section 7) |
+| P5 | `plugins`: capability catalog, grades, grant options, install-card text, `required_capability` | | P1 | Card text lists every capability and sentence (iterating over the catalog); exhaustive `match` test over every request variant |
+
+## Phase 3. Plugin host
+
+| Id | Package | S | Depends | Acceptance and tests |
+|---|---|---|---|---|
+| H1 | `host` executable: sandbox setup in the specified order, refusal without seccomp, `ready` reporting the layers | S | S2, P1 | Integration: each forbidden system call kills the host; no file or socket can be opened; the host is non-dumpable; malformed frames make it exit non-zero |
+| H2 | `host`: wasmi engine, stores with limits, fuel, ABI exports and imports, scheduler with two workers, inboxes | S | H1, S1 | Integration with test modules: out-of-bounds pointers trap; unknown import fails with its name; fuel and memory traps reported with the delivery kind; 33rd outstanding call refused |
+| H3 | Browser supervisor: the shared host and one dedicated host per loaded plugin with a sensitive capability (`host_for`, process-model section 1.1), spawn from a worker thread, per-host cgroup placement before exec, `plugin-io` thread for every host's socket, heartbeat, kill and restart rules per host, broker skeleton | S | H2, R3, P2, P5 | Unit: state machine per host with injected clock (hang, crash, three strikes; a dedicated host's crash counts against its plugin only); `host_for` over every capability in the catalog: a manifest listing any sensitive capability, required or optional, gets a dedicated host, any other the shared host; load sequences in every order (two sensitive plugins, sensitive and ordinary, unload and reload) never put a sensitive plugin in a host with another plugin and never reuse a dedicated host; a message naming another host's instance kills only the sender. Integration: two ordinary fixture plugins and one with `automation` loaded together run in two host processes, the shared host never receives a `load` for the sensitive one, and a second one with `credentials.fill` gets a third; a dedicated host exits non-zero on a second `load`; a host that stops reading is killed; protocol violation kills that host only and marks its plugins |
+| H4 | `--load-plugin` in `guard` (throwaway only) and loading unpacked plugins; lifecycle and wake-ups; bus delivery as `events` deliveries with `ack` | S | H3, P2 | `guard` tests in every switch spelling; e2e: fixture plugin receives `tab.created` only after the grant and only with its grade's fields; `wake: false` events dropped while unloaded; instance unloaded after 30 s idle and reloaded on a wake event |
+
+## Phase 4. Contributions and interface
+
+| Id | Package | S | Depends | Acceptance and tests |
+|---|---|---|---|---|
+| U1 | Contribution registry: menus, hotkey suggestions, gestures and commands from manifests | | P2, H4 | Unit: per-plugin menu limit and submenu overflow; suggestions inactive until confirmed; e2e: a plugin menu entry runs its command with only the declared fields |
+| U2 | Component vocabulary additions, data bindings, rendering in the UI page, attribution frames | | P1 | [components](components.md) section 7 |
+| U3 | Placements in the sidebar, footer, compact rail, title bar and status; layout mode, widget library, resizing, placement storage | | U2 | [widgets](widgets.md) section 9 (limits, title bar draggable space, persistence across restart) |
+| U4 | Address-bar placements and keyword mode | S | U3 | Icons hidden while editing and on warnings; e2e: no delivery without the keyword, only text after it with it |
+| U5 | Tab, group and switcher accessories, downloads sheet, menu header, settings section, shield sections for plugins, new tab snapshots | | U3 | New tab renderer escaping tests; per-tab content never on private tabs |
+| U6 | Plugin network client and declarative data sources | S | P1, H3 | [storage-and-network](storage-and-network.md) section 3 network tests; widgets section 9 data-source tests |
+| U7 | Modals and plugin menus on the surface | | U2 | components section 7 modal tests |
+| U8 | Settings schemas, per-widget configuration, migrations, `net:user` host prompts | | U2 | Golden migration tests; values validated in Rust on change and load |
+| U9 | Floating widget | | S5, U3 | Only if S5 is a go; latency observation repeated with the real widget |
+
+## Phase 5. Permissions and distribution
+
+| Id | Package | S | Depends | Acceptance and tests |
+|---|---|---|---|---|
+| D1 | Install card, hold-to-confirm sheet, optional capability prompts, event switches, revocation, audit counts | S | P5, U2 | [permissions](permissions.md) section 9 |
+| D2 | Install-link flow with abuse limits and the pre-download dialog | S | S3, P4, D1 | Packages section 11 e2e (gesture, frames, rate, nothing fetched before Continue) |
+| D3 | Install, update, rollback, uninstall, install records, verification at load, plugin-set seal | S | P3, D1 | Update decision tests; e2e: modified package disabled at start; copied package not loaded |
+| D4 | Marketplace client and view: add, fetch on open, cache, revocations | S | P4, U6 | Marketplaces section 7 e2e (one request on open, none otherwise, no cookie, referrer or `If-None-Match`) |
+| D5 | Official registry repository, `devkit registry check`, `build-index`, `sign`, workflows | S | P4 | One fixture pull request per failing check; signing workflow restricted to `main`, the key a secret of a protected environment, and every run (the scheduled re-signing included) waiting for a maintainer's approval |
+| D6 | Admin policy file | S | D1 | Policy refused unless root-owned; every key applied |
+| D7 | Plugin storage modes and sealed stores; sensitive-grant sealing | S | H4 | Storage tests; vault integration: another plugin's or key's context refused |
+
+## Phase 6. Sensitive capabilities
+
+| Id | Package | S | Depends | Acceptance and tests |
+|---|---|---|---|---|
+| A1 | Automation core: sessions, agent tabs, scope and parking, flattened child sessions, refs, snapshot, method allowlist | S | S4, D1, D7 | [automation](automation.md) section 12 (plan allowlist, scope, refs, snapshot fixtures, values hidden) |
+| A2 | Automation input with the obscured check, keys, screenshots, downloads, file chooser and dialog policies | S | A1 | Automation section 12 e2e (obscured, password typing refused, file chooser never reveals paths) |
+| A3 | Agent indicator, Stop and reserved chord, takeover, agent ring, audit log view, rate limits | S | A1, S5 | Stop detaches every session; takeover pauses; an agent cannot press the hold-to-confirm control |
+| C1 | Credential handles, provider trait, built-in provider, pick and fill cards, "Plugins with access" settings | S | D7, A1 | [passwords](passwords.md) section 7 (no password or user name in any delivery, log or audit entry) |
+| A4 | Reference agent plugin | | A3, X1 (C1 optional) | Automation section 10 acceptance with the fixture shop and fixture model server |
+
+## Phase 7. Developer experience
+
+| Id | Package | S | Depends | Acceptance and tests |
+|---|---|---|---|---|
+| X1 | `sdk`: exports macro, executor, typed requests, component builders, `sdk::testing`; templates | | P1, H2 | [developer-experience](developer-experience.md) section 8 template tests |
+| X2 | `devkit dev`, hot reload, logs, plugin inspector panel in the dock | | X1, H4 | Hot reload e2e; inspector shows traffic after redaction |
+| X3 | `devkit port` analyse and scaffold | S (parses hostile archives) | P2 | [porting-chrome-extensions](porting-chrome-extensions.md) section 5 |
+
+## Phase 8. Measurement and claims
+
+| Id | Package | Depends | Acceptance |
+|---|---|---|---|
+| B1 | Governed memory and idle CPU with 0, 3 and 10 installed plugins, idle and loaded, with one plugin with a sensitive capability loaded (a dedicated host), and with 0, 10 and 30 placed declarative widgets | H4, U3 | Runs in `results/`; the budgets in process-model section 6 and widgets section 7 replaced by measured values or revised |
+| B2 | Security claims for what is verified, each with its test, in `docs/security/claims.md` | each S package | No claim without a test; UNVERIFIED where a test is missing |
+
+## Critical path
+
+R2, R3 → S1, S2 → P1 → H1 → H2 → H3 → H4 → D1 → D7 → A1 → A2 → A3 → A4. The
+pure packages (P2 to P5), the interface packages (U1 to U8) and the distribution
+packages can proceed beside it once their dependencies are met.
+
+## Gates
+
+- No plugin logic on the real profile before H1 to H4, D1, D3 and D7 are merged and the
+  plugin-host claims are verified, the dedicated-host tests of H3 included.
+- No sensitive capability before the hold-to-confirm sheet (D1) and sealed grants (D7).
+- No marketplace or install link on the real profile before D2, D3 and D4.

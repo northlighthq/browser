@@ -1,0 +1,421 @@
+// Fixtures of the end-to-end suite: the test data the checks look for, the local HTTP
+// and HTTPS servers the pages come from, and what the profile holds before launch.
+// Nothing listens and nothing is written until `startFixtures` and `seedProfile` run, so
+// listing the checks starts nothing.
+
+import { execFileSync } from "node:child_process";
+import { createHash, createPublicKey, X509Certificate } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { createServer as createSecureServer } from "node:https";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+// Marks what only private tabs see; the profile is searched for it after exit.
+export const privateToken = `private${Math.random().toString(16).slice(2, 12)}`;
+// The value of a lasting cookie set in a plain container, which must be there again
+// after a restart.
+export const containerToken = `kept${Math.random().toString(16).slice(2, 12)}`;
+// A cookie value and an address part seen only in a protected container whose cookies and
+// tabs are sealed: the profile is searched for both after exit, and they must come back
+// after a restart and an unlock. Its passphrase is unique too.
+export const sealedToken = `sealed${Math.random().toString(16).slice(2, 12)}`;
+export const sealedPage = `sealedpage${Math.random().toString(16).slice(2, 12)}`;
+export const sealedPassphrase = `Sealed-${Math.random().toString(16).slice(2, 12)}-box`;
+// Site data of a protected container at level "everything": two loopback hosts (random,
+// so the host names are markers too), a marker per host written into every storage type,
+// a later marker for the exit, and the container's passphrase. The profile is searched
+// for all of them while the container is locked and after exit.
+const siteDataId = Math.random().toString(16).slice(2, 12);
+export const siteDataHosts = [`sda${siteDataId}.localhost`, `sdb${siteDataId}.localhost`];
+export const siteDataMarkers = [`sdmarka${siteDataId}`, `sdmarkb${siteDataId}`];
+export const siteDataExitMarker = `sdmarkexit${siteDataId}`;
+// Fills a Blob of more than the 64 MiB a container's site data may take.
+export const siteDataBigMarker = `sdmarkbig${siteDataId}`;
+export const siteDataPassphrase = `Sites-${Math.random().toString(16).slice(2, 12)}-box`;
+// What /sitedata.html pages found when they ran, in order, and every request for the
+// browser's internal documents (`/__nl_*`), which must never reach a server.
+export const siteDataReports = [];
+export const internalRequests = [];
+// Every connection to the HTTP server and how many requests it carried: a connection
+// that carries none was opened ahead of a request that never came (a preconnect).
+export const connections = [];
+// The value of the cookie the lock card must never show.
+export const secretCookieValue = `cardvalue${Math.random().toString(16).slice(2, 12)}`;
+// A saved login's password and the Passwords keyring's own password: unique, so a search
+// of the profile for them finds nothing else.
+export const loginPassword = `Login-${Math.random().toString(16).slice(2, 14)}-pw!`;
+export const vaultPassword = `Vault-${Math.random().toString(16).slice(2, 14)}-key`;
+// The saved login's user name, unique like the passwords.
+export const loginUser = `alice.${Math.random().toString(16).slice(2, 12)}`;
+// A login saved while the saved passwords are locked: an email address, so its user-name
+// hint shows a domain, and a password, both unique.
+export const lockedUser = `bob${Math.random().toString(16).slice(2, 10)}@mail${Math.random().toString(16).slice(2, 8)}.test`;
+export const lockedPassword = `Locked-${Math.random().toString(16).slice(2, 14)}-pw!`;
+// The protected container of the seeded profile (see `seedProfile`), which must stay
+// locked.
+export const lockedKeyring = "0123456789abcdef0123456789abcdef";
+
+// ---------------------------------------------------------------- fixtures
+const pages = {
+  "/one.html": "<!doctype html><title>Fixture One</title><p>one</p>",
+  "/two.html": "<!doctype html><title>Fixture Two</title><p>two</p>",
+  "/form.html": "<!doctype html><title>Fixture Form</title><input id=f>",
+  "/find.html": "<!doctype html><title>Fixture Find</title><p>needle hay needle hay needle</p>",
+  // Reports in its title whether the seeded list's ping was blocked and which cosmetic
+  // fixture elements are shown, for tabs whose pages DevTools may not list.
+  "/probe.html": `<!doctype html><title>probe</title>${cosmeticElements()}<script>
+    let ad = "pending";
+    fetch("/e2e-ad-ping?probe=1", { method: "POST" }).then(() => { ad = "loaded"; }, () => { ad = "blocked"; });
+    const shown = () => ["generic", "attribute", "site"].filter((id) => getComputedStyle(document.getElementById(id)).display !== "none");
+    setInterval(() => { document.title = "probe ad=" + ad + " shown=" + (shown().join(",") || "none"); }, 100);</script>`,
+  "/menu.html": `<!doctype html><title>Fixture Menu</title><style>body{margin:0;font:16px sans-serif}
+    a,textarea,p{display:block;margin:12px}</style><a id=l href="/two.html">a link</a>
+    <textarea id=t rows=2></textarea><p id=p>plain words</p>`,
+  // A ping the seeded list blocks, served locally so that nothing reaches the network
+  // with blocking off. A blocked request rejects at once; an allowed one resolves. A
+  // second ping goes to another site (localhost), for the shield card's third-party hosts.
+  "/ads.html": `<!doctype html><title>Fixture Ads</title><script>window.adState = "pending";
+    fetch("/e2e-ad-ping?e=1", { method: "POST" })
+      .then(() => { window.adState = "loaded"; }, () => { window.adState = "blocked"; });
+    fetch("http://localhost:" + location.port + "/e2e-ad-ping?third=1", { method: "POST", mode: "no-cors" }).catch(() => {});</script>`,
+  // Elements for the cosmetic rules of the seeded list (see `filterList`). No script: the
+  // rules must apply to pages that run none.
+  "/cosmetic.html": `<!doctype html><title>Fixture Cosmetic</title>${cosmeticElements()}`,
+  "/csp.html": `<!doctype html><title>Fixture CSP</title>${cosmeticElements()}`,
+  "/frame.html": `<!doctype html><title>Fixture Frame</title><iframe src="/cosmetic.html"></iframe>`,
+  // Pages that change their address without loading a new document, early and after load.
+  "/history.html": `<!doctype html><title>Fixture History</title>${cosmeticElements()}
+    <script>history.replaceState(null, "", "?x=1")</script>`,
+  "/history-late.html": `<!doctype html><title>Fixture History Late</title>${cosmeticElements()}
+    <script>addEventListener("load", () => history.replaceState(null, "", "?y=1"))</script>`,
+};
+function cosmeticElements() {
+  return `<div id="generic" class="e2e-generic-ad">generic</div><div id="attribute" data-e2e-ad>attribute</div>
+    <div id="site" class="e2e-site-ad">site</div><div id="content" class="content">content</div>`;
+}
+// Served as the stored EasyList of the profile before launch, so blocking is tested with
+// known rules and no download. Expected outcomes are in the cosmetic checks below.
+function filterList() {
+  const rules = [
+    "[Adblock Plus 2.0]",
+    "! Title: end-to-end test list",
+    "/e2e-ad-ping^",
+    "! Generic class rule (applied through the classes a loaded page has)",
+    "##.e2e-generic-ad",
+    "! Generic rule that is not keyed by a class or id (applied at document start)",
+    "##div[data-e2e-ad]",
+    "! Site-specific rule, and a site exception for the generic class rule",
+    "127.0.0.1##.e2e-site-ad",
+    "localhost#@#.e2e-generic-ad",
+  ];
+  // A stored list needs at least 100 rules (see `shield::lists::MIN_RULES`).
+  for (let i = 0; i < 120; i++) rules.push(`||e2e-padding-${i}.invalid^`);
+  return rules.join("\n") + "\n";
+}
+export const server = createServer((req, res) => {
+  // Sessions: /set-cookie?k=v sets cookie k=v; /echo?tag shows the cookies it was sent
+  // in its title, so each tab's cookie jar can be read from the UI state.
+  const [path, query = ""] = req.url.split("?");
+  const connection = connections.find((c) => c.socket === req.socket);
+  if (connection) connection.requests++;
+  if (path.startsWith("/__nl_")) internalRequests.push(path);
+  // /sitedata.html?write=marker keeps the marker in local storage, IndexedDB, Cache
+  // Storage and the origin private file system; without `write` the page reports what it
+  // finds in each, the moment it runs, to /sitedata-report and in its title.
+  if (path === "/sitedata-report") {
+    const q = new URLSearchParams(query);
+    siteDataReports.push({ origin: q.get("origin"), found: q.get("found") });
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+  if (path === "/sitedata.html") {
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    res.end(`<!doctype html><title>site data</title><script>
+      (async () => {
+        const write = new URLSearchParams(location.search).get("write");
+        const open = () => new Promise((ok, fail) => {
+          const r = indexedDB.open("nl-e2e", 1);
+          r.onupgradeneeded = () => r.result.createObjectStore("kv");
+          r.onsuccess = () => ok(r.result);
+          r.onerror = () => fail(r.error);
+        });
+        const dir = await navigator.storage.getDirectory();
+        const big = new URLSearchParams(location.search).get("big");
+        if (big) {
+          const blob = new Blob([big.repeat(Math.ceil((65 * 1024 * 1024) / big.length))]);
+          const db = await new Promise((ok, fail) => {
+            const r = indexedDB.open("nl-e2e-big", 1);
+            r.onupgradeneeded = () => r.result.createObjectStore("kv");
+            r.onsuccess = () => ok(r.result);
+            r.onerror = () => fail(r.error);
+          });
+          await new Promise((ok, fail) => {
+            const tx = db.transaction("kv", "readwrite");
+            tx.objectStore("kv").put(blob, "big");
+            tx.oncomplete = ok;
+            tx.onerror = () => fail(tx.error);
+          });
+          db.close();
+          document.title = "big written";
+          return;
+        }
+        if (write) {
+          localStorage.setItem("marker", write);
+          const db = await open();
+          await new Promise((ok, fail) => {
+            const tx = db.transaction("kv", "readwrite");
+            tx.objectStore("kv").put({ marker: write, bytes: new TextEncoder().encode(write), when: new Date(5) }, "marker");
+            tx.oncomplete = ok;
+            tx.onerror = () => fail(tx.error);
+          });
+          db.close();
+          await (await caches.open("nl-e2e")).put("/sitedata-cached", new Response(write));
+          const w = await (await dir.getFileHandle("marker.txt", { create: true })).createWritable();
+          await w.write(write);
+          await w.close();
+          document.title = "written " + write;
+          return;
+        }
+        const ls = localStorage.getItem("marker") ?? "none";
+        const idb = await (async () => {
+          if (!(await indexedDB.databases()).some((d) => d.name === "nl-e2e")) return "none";
+          const db = await open();
+          const v = await new Promise((ok, fail) => {
+            const r = db.transaction("kv").objectStore("kv").get("marker");
+            r.onsuccess = () => ok(r.result);
+            r.onerror = () => fail(r.error);
+          });
+          db.close();
+          if (!v) return "none";
+          const intact = new TextDecoder().decode(v.bytes) === v.marker && v.when instanceof Date && v.when.getTime() === 5;
+          return intact ? v.marker : "damaged";
+        })();
+        const cached = await (async () => {
+          if (!(await caches.has("nl-e2e"))) return "none";
+          const r = await (await caches.open("nl-e2e")).match("/sitedata-cached");
+          return r ? await r.text() : "none";
+        })();
+        const file = await (async () => {
+          try {
+            return await (await (await dir.getFileHandle("marker.txt")).getFile()).text();
+          } catch {
+            return "none";
+          }
+        })();
+        const found = [ls, idb, cached, file].join(",");
+        await fetch("/sitedata-report?" + new URLSearchParams({ origin: location.origin, found }));
+        document.title = "read " + found;
+      })().catch((e) => { document.title = "site data failed: " + e; });
+    </script>`);
+    return;
+  }
+  if (path === "/set-cookie") {
+    res.writeHead(200, { "content-type": "text/html", "set-cookie": `${query}; Path=/` });
+    res.end(`<!doctype html><title>set ${query}</title>`);
+    return;
+  }
+  // A cookie whose value appears nowhere else (not in the URL or the title), for the
+  // check that the lock card never shows a cookie's value.
+  if (path === "/secret-cookie") {
+    res.writeHead(200, { "content-type": "text/html", "set-cookie": `cardcookie=${secretCookieValue}; Path=/; HttpOnly; SameSite=Lax` });
+    res.end("<!doctype html><title>secret cookie set</title>");
+    return;
+  }
+  if (path === "/echo") {
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    res.end(`<!doctype html><title>echo ${query}: ${req.headers.cookie ?? ""}</title>`);
+    return;
+  }
+  // /store.html?token keeps the token in every kind of site storage, in a cacheable
+  // response, and titles itself once all writes are done.
+  if (path === "/store.html") {
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "max-age=3600" });
+    res.end(`<!doctype html><title>storing</title><p>${query}</p><script>
+      (async () => {
+        const token = ${JSON.stringify(query)};
+        localStorage.setItem("token", token);
+        sessionStorage.setItem("token", token);
+        await new Promise((resolve, reject) => {
+          const open = indexedDB.open("store", 1);
+          open.onupgradeneeded = () => open.result.createObjectStore("tokens");
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const tx = open.result.transaction("tokens", "readwrite");
+            tx.objectStore("tokens").put(token, "token");
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error);
+          };
+        });
+        const cache = await caches.open("store");
+        await cache.put("/cached-" + token, new Response(token));
+        document.title = "stored " + token;
+      })().catch((e) => { document.title = "store failed: " + e; });
+    </script>`);
+    return;
+  }
+  // Login forms: a sign-in form posting to /welcome, a sign-up form, and a page on this
+  // origin framing the sign-in form from another origin (localhost).
+  if (path === "/login.html") {
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    res.end(`<!doctype html><title>Login</title><form method="post" action="/welcome">
+      <input id="user" name="user" autocomplete="username">
+      <input id="pass" name="pass" type="password" autocomplete="current-password">
+      <button id="go">Sign in</button></form>`);
+    return;
+  }
+  if (path === "/signup.html") {
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    res.end(`<!doctype html><title>Sign up</title><form method="post" action="/welcome">
+      <input id="user" name="user" autocomplete="username">
+      <input id="new1" type="password" autocomplete="new-password">
+      <input id="new2" type="password" autocomplete="new-password">
+      <button id="go">Create account</button></form>`);
+    return;
+  }
+  if (path === "/frame-login.html") {
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    res.end(`<!doctype html><title>Framed login</title>
+      <iframe id="frame" style="width:600px;height:200px" src="http://localhost:${server.address().port}/login.html"></iframe>`);
+    return;
+  }
+  if (path === "/welcome") {
+    req.resume();
+    req.on("end", () => {
+      res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+      res.end("<!doctype html><title>Welcome</title><p>Signed in");
+    });
+    return;
+  }
+  if (req.url === "/csp.html") {
+    // The strictest policy: no script, no style, nothing loads.
+    res.writeHead(200, { "content-type": "text/html", "content-security-policy": "default-src 'none'" });
+    res.end(pages[req.url]);
+    return;
+  }
+  if (req.url.startsWith("/e2e-ad-ping")) {
+    res.writeHead(200, { "content-type": "text/plain" });
+    res.end("ping");
+    return;
+  }
+  if (req.url === "/xframe.html") {
+    // A frame from another site (localhost), which site isolation puts in another renderer.
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(`<!doctype html><title>Fixture Cross-site Frame</title>
+      <iframe src="http://localhost:${server.address().port}/cosmetic.html"></iframe>`);
+    return;
+  }
+  if (req.url === "/report.txt") {
+    res.writeHead(200, { "content-type": "text/plain", "content-disposition": 'attachment; filename="../report.txt"' });
+    res.end("downloaded content");
+    return;
+  }
+  if (req.url === "/doc.pdf") {
+    res.writeHead(200, { "content-type": "application/pdf" });
+    res.end("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
+      "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n");
+    return;
+  }
+  const body = pages[req.url];
+  res.writeHead(body ? 200 : 404, { "content-type": "text/html" });
+  res.end(body ?? "not found");
+});
+/** The fixture server's address (127.0.0.1), set by `startFixtures`. */
+export let origin = null;
+// Cookies for the cards are set on localhost, so that no other check sees them in
+// 127.0.0.1's jar.
+export let cardOrigin = null;
+/** The login form, on `origin`. */
+export let loginUrl = null;
+
+// An HTTPS search engine for custom engines and remote suggestions, which accept https
+// only. Its certificate is made for this run with openssl; the browser trusts it
+// through --ignore-certificate-errors-spki-list, which the startup guard allows only on
+// a throwaway profile.
+export const suggestLog = [];
+const escapeHtml = (t) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+let certDir = null;
+export let secure = null;
+let secureServer = null;
+export let spki = null;
+export let certFingerprint = null;
+export let certProblem = "";
+
+/** Starts the fixture servers; the HTTPS one only if openssl can make its certificate. */
+export async function startFixtures() {
+  server.on("connection", (socket) => connections.push({ socket, at: Date.now(), requests: 0 }));
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  origin = `http://127.0.0.1:${server.address().port}`;
+  cardOrigin = `http://localhost:${server.address().port}`;
+  loginUrl = `${origin}/login.html`;
+  certDir = mkdtempSync(join(tmpdir(), "browser-e2e-cert-"));
+  try {
+    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+      "-keyout", join(certDir, "key.pem"), "-out", join(certDir, "cert.pem"), "-days", "1",
+      "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"], { stdio: "ignore" });
+    const cert = readFileSync(join(certDir, "cert.pem"));
+    spki = createHash("sha256").update(createPublicKey(cert).export({ type: "spki", format: "der" })).digest("base64");
+    certFingerprint = new X509Certificate(cert).fingerprint256;
+    secureServer = createSecureServer({ key: readFileSync(join(certDir, "key.pem")), cert }, (req, res) => {
+      const url = new URL(req.url, "https://127.0.0.1");
+      const q = url.searchParams.get("q") ?? "";
+      if (url.pathname === "/search") {
+        res.writeHead(200, { "content-type": "text/html" });
+        res.end(`<!doctype html><title>Results: ${escapeHtml(q)}</title><p>results</p>`);
+        return;
+      }
+      if (url.pathname !== "/suggest") {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      suggestLog.push({ q, headers: req.headers });
+      // A cookie the browser must neither store nor send back.
+      const head = { "content-type": "application/x-suggestions+json", "set-cookie": "tracker=1; Path=/; Secure; SameSite=None; Max-Age=3600" };
+      const answers = {
+        huge: JSON.stringify([q, ["x".repeat(100 * 1024)]]),
+        broken: `)]}'\n${JSON.stringify([q, ["a"]])}`,
+        hostile: JSON.stringify([q, ["\u202eevil", "<img src=x onerror=alert(1)>", "fine one", "evil"]]),
+      };
+      res.writeHead(200, head);
+      res.end(answers[q] ?? JSON.stringify([q, [`${q} one`, `${q} two`]]));
+    });
+    await new Promise((r) => secureServer.listen(0, "127.0.0.1", r));
+    secure = `https://127.0.0.1:${secureServer.address().port}`;
+  } catch (e) {
+    certProblem = `cannot create the HTTPS fixture (openssl is needed): ${e.message}`;
+  }
+}
+
+/** Stops the fixture servers and removes the certificate. */
+export function stopFixtures() {
+  server.close();
+  secureServer?.close();
+  if (certDir) rmSync(certDir, { recursive: true, force: true });
+}
+
+// A protected container, which must stay locked; the data of a deleted container (id 99),
+// which the browser must remove at start; the data of container 42, which nothing
+// defines or deleted (as after settings that could not be read), which must stay;
+// "container-07", which is not a name the browser gives; and the old layout.
+export function seedProfile(profile) {
+  writeFileSync(join(profile, "settings.json"), JSON.stringify({
+    containers: [{ id: 7, name: "Bank", color: "green", keyring: lockedKeyring }],
+    deleted_containers: [99],
+  }));
+  mkdirSync(join(profile, "container-99"));
+  writeFileSync(join(profile, "container-99", "Cookies"), "cookies of a deleted container");
+  mkdirSync(join(profile, "container-42"));
+  writeFileSync(join(profile, "container-42", "Cookies"), "cookies of an undefined container");
+  mkdirSync(join(profile, "container-07"));
+  // The layout before containers moved to the root: an empty directory, as CEF left
+  // them, which goes, and one with data, which moves to container-41.
+  mkdirSync(join(profile, "containers", "8"), { recursive: true });
+  mkdirSync(join(profile, "containers", "41"));
+  writeFileSync(join(profile, "containers", "41", "Cookies"), "cookies of a container kept in the old place");
+  // The default lists, stored and fresh: the browser compiles them and downloads nothing.
+  mkdirSync(join(profile, "filter-lists"));
+  writeFileSync(join(profile, "filter-lists", "easylist.txt"), filterList());
+  writeFileSync(join(profile, "filter-lists", "easyprivacy.txt"), filterList().replace("end-to-end test list", "second list"));
+}

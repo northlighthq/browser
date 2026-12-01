@@ -1,0 +1,1044 @@
+{
+  "label": "ntp-after-2-newtab10",
+  "date": "2026-12-01T00:46:51.757Z",
+  "tabset": "tools/bench/tabsets/newtab-10.txt",
+  "tabs": 10,
+  "extraSwitches": [
+    "--ozone-platform=x11",
+    "--memory-budget-mb=100000"
+  ],
+  "settleSec": 45,
+  "idleSec": 30,
+  "activeTab": "first",
+  "binary": "target/debug/browser-pushes",
+  "loadSeconds": 14.309,
+  "cgroups": [
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1654181.scope/browser",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1654181.scope/renderers/1654320",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1654181.scope/renderers/1654332",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1654181.scope/renderers/1654367",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1654181.scope/renderers/1654448",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1654181.scope/renderers/1654506",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1654181.scope/renderers/1654613",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1654181.scope/renderers/1654639",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1654181.scope/renderers/1654737",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1654181.scope/renderers/1656085",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1654181.scope/renderers/1656183",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1654181.scope/renderers/1656224"
+  ],
+  "cgroup": {
+    "memoryCurrent": 666025984,
+    "anon": 312385536,
+    "file": 323280896,
+    "kernel": 30343168,
+    "swapCurrent": 0,
+    "zswap": 0,
+    "refaultAnon": 0,
+    "pswpin": 0
+  },
+  "systemDelta": 1177317376,
+  "processCount": 18,
+  "pssTotal": 712683520,
+  "governedTotal": 473396224,
+  "swapPssTotal": 0,
+  "zramRatio": 2.9391806666889035,
+  "byKind": {
+    "browser": {
+      "count": 1,
+      "pss": 227849216,
+      "pssAnon": 139911168
+    },
+    "zygote(unsandboxed)": {
+      "count": 1,
+      "pss": 18686976,
+      "pssAnon": 8607744
+    },
+    "zygote": {
+      "count": 1,
+      "pss": 11339776,
+      "pssAnon": 1506304
+    },
+    "renderer": {
+      "count": 12,
+      "pss": 338010112,
+      "pssAnon": 126755840
+    },
+    "gpu-process": {
+      "count": 1,
+      "pss": 73838592,
+      "pssAnon": 29853696
+    },
+    "utility:network.mojom.NetworkService": {
+      "count": 1,
+      "pss": 37972992,
+      "pssAnon": 19283968
+    },
+    "utility:storage.mojom.StorageService": {
+      "count": 1,
+      "pss": 4985856,
+      "pssAnon": 2425856
+    }
+  },
+  "processes": [
+    {
+      "pid": 1654181,
+      "kind": "browser",
+      "threads": [
+        "browser-pushes",
+        "sandbox_ipc_thr",
+        "HangWatcher",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio"
+      ],
+      "pss": 227849216,
+      "pssAnon": 139911168,
+      "pssFile": 80060416,
+      "pssShmem": 7876608,
+      "rss": 352747520,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1654196,
+      "kind": "zygote(unsandboxed)",
+      "threads": [
+        "browser-pushes"
+      ],
+      "pss": 18686976,
+      "pssAnon": 8607744,
+      "pssFile": 10079232,
+      "pssShmem": 0,
+      "rss": 83267584,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1654197,
+      "kind": "zygote",
+      "threads": [
+        "browser-pushes"
+      ],
+      "pss": 11339776,
+      "pssAnon": 1506304,
+      "pssFile": 9832448,
+      "pssShmem": 0,
+      "rss": 82538496,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1654199,
+      "kind": "renderer",
+      "threads": [
+        "browser-pushes"
+      ],
+      "pss": 1872896,
+      "pssAnon": 1605632,
+      "pssFile": 266240,
+      "pssShmem": 0,
+      "rss": 21749760,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1654225,
+      "kind": "gpu-process",
+      "threads": [
+        "browser-pushes",
+        "llvmpipe-0",
+        "llvmpipe-1",
+        "llvmpipe-2",
+        "llvmpipe-3",
+        "llvmpipe-4",
+        "llvmpipe-5",
+        "llvmpipe-6"
+      ],
+      "pss": 73838592,
+      "pssAnon": 29853696,
+      "pssFile": 16041984,
+      "pssShmem": 27942912,
+      "rss": 184832000,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1654227,
+      "kind": "utility:network.mojom.NetworkService",
+      "threads": [
+        "browser-pushes",
+        "HangWatcher",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT"
+      ],
+      "pss": 37972992,
+      "pssAnon": 19283968,
+      "pssFile": 18347008,
+      "pssShmem": 342016,
+      "rss": 117755904,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1654246,
+      "kind": "utility:storage.mojom.StorageService",
+      "threads": [
+        "browser-pushes",
+        "PerfettoTrace",
+        "HangWatcher",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT"
+      ],
+      "pss": 4985856,
+      "pssAnon": 2425856,
+      "pssFile": 2399232,
+      "pssShmem": 159744,
+      "rss": 47763456,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1654320,
+      "kind": "renderer",
+      "threads": [
+        "browser-pushes",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 48806912,
+      "pssAnon": 26850304,
+      "pssFile": 20869120,
+      "pssShmem": 1087488,
+      "rss": 163139584,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1654332,
+      "kind": "renderer",
+      "threads": [
+        "browser-pushes",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 28826624,
+      "pssAnon": 10317824,
+      "pssFile": 8185856,
+      "pssShmem": 10321920,
+      "rss": 144269312,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1654367,
+      "kind": "renderer",
+      "threads": [
+        "browser-pushes",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 32065536,
+      "pssAnon": 9822208,
+      "pssFile": 8170496,
+      "pssShmem": 14071808,
+      "rss": 145801216,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1654448,
+      "kind": "renderer",
+      "threads": [
+        "browser-pushes",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 25114624,
+      "pssAnon": 9736192,
+      "pssFile": 8128512,
+      "pssShmem": 7249920,
+      "rss": 138678272,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1654506,
+      "kind": "renderer",
+      "threads": [
+        "browser-pushes",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 25112576,
+      "pssAnon": 9744384,
+      "pssFile": 8128512,
+      "pssShmem": 7239680,
+      "rss": 138690560,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1654613,
+      "kind": "renderer",
+      "threads": [
+        "browser-pushes",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 28206080,
+      "pssAnon": 9789440,
+      "pssFile": 8119296,
+      "pssShmem": 10297344,
+      "rss": 144793600,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1654639,
+      "kind": "renderer",
+      "threads": [
+        "browser-pushes",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 28216320,
+      "pssAnon": 9781248,
+      "pssFile": 8119296,
+      "pssShmem": 10315776,
+      "rss": 144785408,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1654737,
+      "kind": "renderer",
+      "threads": [
+        "browser-pushes",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 28208128,
+      "pssAnon": 9760768,
+      "pssFile": 8119296,
+      "pssShmem": 10328064,
+      "rss": 144769024,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1656085,
+      "kind": "renderer",
+      "threads": [
+        "browser-pushes",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 28253184,
+      "pssAnon": 9773056,
+      "pssFile": 8119296,
+      "pssShmem": 10360832,
+      "rss": 144809984,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1656183,
+      "kind": "renderer",
+      "threads": [
+        "browser-pushes",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 35117056,
+      "pssAnon": 9789440,
+      "pssFile": 8174592,
+      "pssShmem": 17152000,
+      "rss": 151896064,
+      "swap": 0,
+      "swapPss": 0
+    },
+    {
+      "pid": 1656224,
+      "kind": "renderer",
+      "threads": [
+        "browser-pushes",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 28210176,
+      "pssAnon": 9785344,
+      "pssFile": 8119296,
+      "pssShmem": 10305536,
+      "rss": 144797696,
+      "swap": 0,
+      "swapPss": 0
+    }
+  ],
+  "idleCpuPercent": 2.833333333333333,
+  "finalState": {
+    "type": "state",
+    "tabs": [
+      {
+        "id": 1,
+        "title": "New tab",
+        "url": "about:blank",
+        "loading": false,
+        "sleeping": false,
+        "pinned": false,
+        "audible": false,
+        "muted": false,
+        "waiting": false,
+        "devtools": false,
+        "workspace": 1,
+        "group": null,
+        "session": {
+          "kind": "default"
+        }
+      },
+      {
+        "id": 2,
+        "title": "New tab",
+        "url": "about:blank",
+        "loading": false,
+        "sleeping": true,
+        "pinned": false,
+        "audible": false,
+        "muted": false,
+        "waiting": false,
+        "devtools": false,
+        "workspace": 1,
+        "group": null,
+        "session": {
+          "kind": "default"
+        }
+      },
+      {
+        "id": 3,
+        "title": "New tab",
+        "url": "about:blank",
+        "loading": false,
+        "sleeping": true,
+        "pinned": false,
+        "audible": false,
+        "muted": false,
+        "waiting": false,
+        "devtools": false,
+        "workspace": 1,
+        "group": null,
+        "session": {
+          "kind": "default"
+        }
+      },
+      {
+        "id": 4,
+        "title": "New tab",
+        "url": "about:blank",
+        "loading": false,
+        "sleeping": true,
+        "pinned": false,
+        "audible": false,
+        "muted": false,
+        "waiting": false,
+        "devtools": false,
+        "workspace": 1,
+        "group": null,
+        "session": {
+          "kind": "default"
+        }
+      },
+      {
+        "id": 5,
+        "title": "New tab",
+        "url": "about:blank",
+        "loading": false,
+        "sleeping": true,
+        "pinned": false,
+        "audible": false,
+        "muted": false,
+        "waiting": false,
+        "devtools": false,
+        "workspace": 1,
+        "group": null,
+        "session": {
+          "kind": "default"
+        }
+      },
+      {
+        "id": 6,
+        "title": "New tab",
+        "url": "about:blank",
+        "loading": false,
+        "sleeping": true,
+        "pinned": false,
+        "audible": false,
+        "muted": false,
+        "waiting": false,
+        "devtools": false,
+        "workspace": 1,
+        "group": null,
+        "session": {
+          "kind": "default"
+        }
+      },
+      {
+        "id": 7,
+        "title": "New tab",
+        "url": "about:blank",
+        "loading": false,
+        "sleeping": true,
+        "pinned": false,
+        "audible": false,
+        "muted": false,
+        "waiting": false,
+        "devtools": false,
+        "workspace": 1,
+        "group": null,
+        "session": {
+          "kind": "default"
+        }
+      },
+      {
+        "id": 8,
+        "title": "New tab",
+        "url": "about:blank",
+        "loading": false,
+        "sleeping": true,
+        "pinned": false,
+        "audible": false,
+        "muted": false,
+        "waiting": false,
+        "devtools": false,
+        "workspace": 1,
+        "group": null,
+        "session": {
+          "kind": "default"
+        }
+      },
+      {
+        "id": 9,
+        "title": "New tab",
+        "url": "about:blank",
+        "loading": false,
+        "sleeping": true,
+        "pinned": false,
+        "audible": false,
+        "muted": false,
+        "waiting": false,
+        "devtools": false,
+        "workspace": 1,
+        "group": null,
+        "session": {
+          "kind": "default"
+        }
+      },
+      {
+        "id": 10,
+        "title": "New tab",
+        "url": "about:blank",
+        "loading": false,
+        "sleeping": true,
+        "pinned": false,
+        "audible": false,
+        "muted": false,
+        "waiting": false,
+        "devtools": false,
+        "workspace": 1,
+        "group": null,
+        "session": {
+          "kind": "default"
+        }
+      }
+    ],
+    "active": 1,
+    "url": "about:blank",
+    "loading": false,
+    "canGoBack": false,
+    "canGoForward": false,
+    "downloads": [],
+    "find": null,
+    "zoom": 100,
+    "compact": false,
+    "prompt": null,
+    "light": false,
+    "suggestions": [],
+    "workspaces": [
+      {
+        "id": 1,
+        "name": "Main",
+        "icon": "home",
+        "color": "blue",
+        "container": null
+      }
+    ],
+    "groups": [],
+    "settings": {
+      "search": "duck_duck_go",
+      "customEngines": [],
+      "remoteSuggestions": false,
+      "followSystem": false,
+      "adBlocking": true,
+      "filters": {
+        "lists": [
+          {
+            "list": "easy_list",
+            "name": "EasyList (ads)",
+            "enabled": true,
+            "updated": 1796086012,
+            "error": null
+          },
+          {
+            "list": "easy_privacy",
+            "name": "EasyPrivacy (trackers)",
+            "enabled": true,
+            "updated": 1796086012,
+            "error": null
+          },
+          {
+            "list": "ublock_filters",
+            "name": "uBlock filters",
+            "enabled": false,
+            "updated": null,
+            "error": null
+          },
+          {
+            "list": "easy_list_germany",
+            "name": "EasyList Germany",
+            "enabled": false,
+            "updated": null,
+            "error": null
+          },
+          {
+            "list": "liste_fr",
+            "name": "Liste FR",
+            "enabled": false,
+            "updated": null,
+            "error": null
+          },
+          {
+            "list": "easy_list_spanish",
+            "name": "EasyList Spanish",
+            "enabled": false,
+            "updated": null,
+            "error": null
+          },
+          {
+            "list": "easy_list_italian",
+            "name": "EasyList Italy",
+            "enabled": false,
+            "updated": null,
+            "error": null
+          },
+          {
+            "list": "easy_list_dutch",
+            "name": "EasyList Dutch",
+            "enabled": false,
+            "updated": null,
+            "error": null
+          }
+        ],
+        "updating": false,
+        "error": null
+      },
+      "downloadDir": "/home/redactado/Downloads",
+      "customDownloadDir": false,
+      "memoryBudgetMb": 100000,
+      "addressBar": "sidebar",
+      "sidebarSide": "left",
+      "dockSide": "right"
+    },
+    "settingsOpen": false,
+    "dockOpen": false,
+    "activeWorkspace": 1,
+    "split": null,
+    "containers": [],
+    "notice": null,
+    "shortcuts": [
+      {
+        "action": "new_tab",
+        "chords": [
+          "Ctrl+T"
+        ],
+        "customized": false
+      },
+      {
+        "action": "new_private_tab",
+        "chords": [
+          "Ctrl+Shift+N"
+        ],
+        "customized": false
+      },
+      {
+        "action": "close_tab",
+        "chords": [
+          "Ctrl+W"
+        ],
+        "customized": false
+      },
+      {
+        "action": "reopen_closed_tab",
+        "chords": [
+          "Ctrl+Shift+T"
+        ],
+        "customized": false
+      },
+      {
+        "action": "next_tab",
+        "chords": [
+          "Ctrl+Tab"
+        ],
+        "customized": false
+      },
+      {
+        "action": "previous_tab",
+        "chords": [
+          "Ctrl+Shift+Tab"
+        ],
+        "customized": false
+      },
+      {
+        "action": "back",
+        "chords": [
+          "Alt+Left"
+        ],
+        "customized": false
+      },
+      {
+        "action": "forward",
+        "chords": [
+          "Alt+Right"
+        ],
+        "customized": false
+      },
+      {
+        "action": "reload",
+        "chords": [
+          "Ctrl+R",
+          "F5"
+        ],
+        "customized": false
+      },
+      {
+        "action": "stop",
+        "chords": [],
+        "customized": false
+      },
+      {
+        "action": "home",
+        "chords": [],
+        "customized": false
+      },
+      {
+        "action": "focus_address_bar",
+        "chords": [
+          "Ctrl+L"
+        ],
+        "customized": false
+      },
+      {
+        "action": "focus_find",
+        "chords": [
+          "Ctrl+F"
+        ],
+        "customized": false
+      },
+      {
+        "action": "zoom_in",
+        "chords": [
+          "Ctrl+Plus",
+          "Ctrl+NumpadAdd",
+          "Ctrl+Shift+Plus"
+        ],
+        "customized": false
+      },
+      {
+        "action": "zoom_out",
+        "chords": [
+          "Ctrl+Minus",
+          "Ctrl+NumpadSubtract"
+        ],
+        "customized": false
+      },
+      {
+        "action": "zoom_reset",
+        "chords": [
+          "Ctrl+0",
+          "Ctrl+Numpad0"
+        ],
+        "customized": false
+      },
+      {
+        "action": "new_workspace",
+        "chords": [],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_1",
+        "chords": [
+          "Alt+1"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_2",
+        "chords": [
+          "Alt+2"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_3",
+        "chords": [
+          "Alt+3"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_4",
+        "chords": [
+          "Alt+4"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_5",
+        "chords": [
+          "Alt+5"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_6",
+        "chords": [
+          "Alt+6"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_7",
+        "chords": [
+          "Alt+7"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_8",
+        "chords": [
+          "Alt+8"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_9",
+        "chords": [
+          "Alt+9"
+        ],
+        "customized": false
+      },
+      {
+        "action": "close_split",
+        "chords": [],
+        "customized": false
+      },
+      {
+        "action": "toggle_compact",
+        "chords": [],
+        "customized": false
+      },
+      {
+        "action": "open_settings",
+        "chords": [],
+        "customized": false
+      },
+      {
+        "action": "toggle_dev_tools",
+        "chords": [
+          "F12",
+          "Ctrl+Shift+I"
+        ],
+        "customized": false
+      },
+      {
+        "action": "new_container_tab",
+        "chords": [
+          "Ctrl+Shift+E"
+        ],
+        "customized": false
+      }
+    ],
+    "gestures": [
+      {
+        "gesture": "sidebar_empty_middle_click",
+        "action": "open_tab_from_clipboard",
+        "customized": false
+      },
+      {
+        "gesture": "sidebar_empty_double_click",
+        "action": "new_tab",
+        "customized": false
+      }
+    ],
+    "recording": null,
+    "shortcutNotice": null,
+    "shield": {
+      "blocked": 0,
+      "applies": false,
+      "allowed": false
+    },
+    "menu": null,
+    "card": null,
+    "passwords": {
+      "available": true,
+      "created": false,
+      "keyrings": [],
+      "autoLockMinutes": 15,
+      "logins": null,
+      "message": null
+    },
+    "windowButtons": false
+  },
+  "honestTotal": 473396224,
+  "targets": [
+    {
+      "type": "page",
+      "url": "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+PGh0bWwgbGFuZz0iZW4iPjxoZWFkPjxtZXRhIGNoYXJzZXQ9InV0Zi04Ij48bWV0"
+    },
+    {
+      "type": "page",
+      "url": "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+PGh0bWwgbGFuZz0iZW4iPjxoZWFkPjxtZXRhIGNoYXJzZXQ9InV0Zi04Ij48bWV0"
+    },
+    {
+      "type": "page",
+      "url": "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+PGh0bWwgbGFuZz0iZW4iPjxoZWFkPjxtZXRhIGNoYXJzZXQ9InV0Zi04Ij48bWV0"
+    },
+    {
+      "type": "page",
+      "url": "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+PGh0bWwgbGFuZz0iZW4iPjxoZWFkPjxtZXRhIGNoYXJzZXQ9InV0Zi04Ij48bWV0"
+    },
+    {
+      "type": "page",
+      "url": "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+PGh0bWwgbGFuZz0iZW4iPjxoZWFkPjxtZXRhIGNoYXJzZXQ9InV0Zi04Ij48bWV0"
+    },
+    {
+      "type": "page",
+      "url": "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+PGh0bWwgbGFuZz0iZW4iPjxoZWFkPjxtZXRhIGNoYXJzZXQ9InV0Zi04Ij48bWV0"
+    },
+    {
+      "type": "page",
+      "url": "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+PGh0bWwgbGFuZz0iZW4iPjxoZWFkPjxtZXRhIGNoYXJzZXQ9InV0Zi04Ij48bWV0"
+    },
+    {
+      "type": "page",
+      "url": "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+PGh0bWwgbGFuZz0iZW4iPjxoZWFkPjxtZXRhIGNoYXJzZXQ9InV0Zi04Ij48bWV0"
+    },
+    {
+      "type": "page",
+      "url": "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+PGh0bWwgbGFuZz0iZW4iPjxoZWFkPjxtZXRhIGNoYXJzZXQ9InV0Zi04Ij48bWV0"
+    },
+    {
+      "type": "page",
+      "url": "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+PGh0bWwgbGFuZz0iZW4iPjxoZWFkPjxtZXRhIGNoYXJzZXQ9InV0Zi04Ij48bWV0"
+    },
+    {
+      "type": "page",
+      "url": "about:blank"
+    },
+    {
+      "type": "page",
+      "url": "about:blank"
+    },
+    {
+      "type": "page",
+      "url": "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+CjxodG1sIGxhbmc9ImVuIj4KPGhlYWQ+PG1ldGEgaHR0cC1lcXVpdj0iQ29udGVu"
+    }
+  ],
+  "tabStates": {
+    "live": 12,
+    "discarded": -2,
+    "frozen": 11
+  },
+  "environment": {
+    "kernel": "7.1.9-arch1-2",
+    "memTotal": 32602783744,
+    "swapsBefore": [
+      "/dev/zram0                              partition\t15919100\t9968740\t\t100"
+    ],
+    "swaps": [
+      "/dev/zram0                              partition\t15919100\t10047364\t100"
+    ],
+    "zswapEnabled": "N",
+    "mglru": "0x0007",
+    "commit": "f2ca45d",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M"
+  },
+  "stderrErrors": [
+    "warning: --allow-ptrace: other programs of this user can read the browser's memory, including unlocked keyrings; use it only for debugging",
+    "warning: the key vault runs although other programs can read the browser's memory: --allow-ptrace was given",
+    "[1654181:1654181:1201/014652.127062:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.systemd1.Manager.StartTransientUnit: object_path= /org/freedesktop/systemd1: org.freedesktop.systemd1.UnitExists: Unit app-org.chromium.Chromium-1654181.scope was already loaded or has a fragment file.",
+    "[1654320:9:1201/014652.134164:ERROR:gpu/ipc/client/command_buffer_proxy_impl.cc:277] ContextResult::kTransientFailure: Failed to send GpuControl.CreateCommandBuffer.",
+    "[1654332:9:1201/014652.134675:ERROR:gpu/ipc/client/command_buffer_proxy_impl.cc:277] ContextResult::kTransientFailure: Failed to send GpuControl.CreateCommandBuffer."
+  ]
+}

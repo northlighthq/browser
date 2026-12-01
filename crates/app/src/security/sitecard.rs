@@ -8,11 +8,11 @@
 //! use. It is kept in memory only while the card is open, never logged, and never
 //! includes a cookie value (see `cookies`), a full URL of a blocked request, or a page's
 //! query string. The assembly of what is shown is pure and tested here; reading it from
-//! CEF is in `shell`.
+//! CEF is in `shell/site_cards/`.
 
 use crate::security::certificate::{self, AltNames, Validity};
 use crate::security::cookies::CookieList;
-use crate::ui::components::{
+use plugins::components::{
     ComponentError, Direction, Gap, ListItem, Node, Owner, Section, Sections, SiteFacts, SiteField,
     TextSize, Tone, facts_for, validate,
 };
@@ -185,6 +185,8 @@ pub const SECTION_FILTERS: &str = "browser.filters";
 /// Keys of the site section's switches.
 pub const KEY_BLOCK: &str = "block";
 pub const KEY_HIDE: &str = "hide";
+/// Remove tracking parameters from links to the site (see `privacy`).
+pub const KEY_PARAMETERS: &str = "parameters";
 
 /// The shield card's sections: the browser's own, registered as a plugin's are.
 pub fn shield_sections() -> Sections {
@@ -248,6 +250,10 @@ pub struct ShieldState<'a> {
     pub allowed: bool,
     pub hiding_off: bool,
     pub lists: Vec<String>,
+    /// Tracking parameters are removed from links (a setting).
+    pub strip_tracking: bool,
+    /// This site keeps its tracking parameters for this session.
+    pub parameters_kept: bool,
 }
 
 fn text(t: impl Into<String>, tone: Tone, size: TextSize) -> Node {
@@ -296,6 +302,22 @@ fn own_section(id: &str, state: &ShieldState, facts: &SiteFacts) -> Option<Node>
                     note: "Turn off if the page looks broken. Requests stay blocked.".into(),
                     on: state.enabled && !state.allowed && !state.hiding_off,
                     enabled: state.enabled && !state.allowed,
+                },
+                Node::Toggle {
+                    key: KEY_PARAMETERS.into(),
+                    label: "Remove tracking parameters".into(),
+                    note: if !state.strip_tracking {
+                        "Turned off in the settings.".into()
+                    } else if state.parameters_kept {
+                        format!(
+                            "Links to {} keep them until the browser closes.",
+                            facts.host
+                        )
+                    } else {
+                        "From links to this site from other sites. Turn off if such a link stops working.".into()
+                    },
+                    on: state.strip_tracking && !state.parameters_kept,
+                    enabled: state.strip_tracking,
                 },
             ],
         ),
@@ -458,7 +480,7 @@ pub fn shield_card(state: &ShieldState, host: &str, sections: &Sections) -> Shie
 /// only actions the UI page can ask for.
 pub fn card_action_allowed(card: &ShieldCard, id: &str, key: &str) -> Result<(), ComponentError> {
     let section = card.sections.iter().find(|s| s.id == id).ok_or_else(|| {
-        ComponentError::BadId(id.chars().take(crate::ui::components::MAX_KEY).collect())
+        ComponentError::BadId(id.chars().take(plugins::components::MAX_KEY).collect())
     })?;
     if section.plugin.is_some() {
         return Err(ComponentError::NoPluginRuntime);
@@ -468,7 +490,7 @@ pub fn card_action_allowed(card: &ShieldCard, id: &str, key: &str) -> Result<(),
         Ok(())
     } else {
         Err(ComponentError::NotInteractive(
-            key.chars().take(crate::ui::components::MAX_KEY).collect(),
+            key.chars().take(plugins::components::MAX_KEY).collect(),
         ))
     }
 }
@@ -580,7 +602,7 @@ pub fn connection(scheme: &str, ssl: Option<SslFacts>) -> Connection {
     }
 }
 
-/// What CEF reports of a certificate, as read in `shell`.
+/// What CEF reports of a certificate, as read in `shell/site_cards/lock.rs`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CertFacts {
     pub subject: String,
@@ -1073,6 +1095,8 @@ mod tests {
             allowed: false,
             hiding_off: false,
             lists: vec!["EasyList".into()],
+            strip_tracking: true,
+            parameters_kept: false,
         }
     }
 
@@ -1117,6 +1141,7 @@ mod tests {
         let card = shield_card(&state(&r), "site.test", &shield_sections());
         assert!(card_action_allowed(&card, SECTION_SITE, KEY_BLOCK).is_ok());
         assert!(card_action_allowed(&card, SECTION_SITE, KEY_HIDE).is_ok());
+        assert!(card_action_allowed(&card, SECTION_SITE, KEY_PARAMETERS).is_ok());
         assert!(card_action_allowed(&card, SECTION_SITE, "host-0").is_err());
         assert!(card_action_allowed(&card, SECTION_HOSTS, KEY_BLOCK).is_err());
         assert!(card_action_allowed(&card, "evil.section", KEY_BLOCK).is_err());

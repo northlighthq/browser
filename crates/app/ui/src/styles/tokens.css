@@ -1,0 +1,77 @@
+/* Design tokens: colours, radii, motion, and their light-theme values. */
+
+:root {
+  --ground: #1c1c1e; /* window background; matches WINDOW_BACKGROUND in shell/window.rs */
+  --surface: #27272a;
+  --fill: rgba(255, 255, 255, 0.06);
+  --fill-hover: rgba(255, 255, 255, 0.06);
+  --fill-active: rgba(255, 255, 255, 0.11);
+  --hairline: rgba(255, 255, 255, 0.07);
+  --text: rgba(255, 255, 255, 0.92);
+  --text-2: rgba(255, 255, 255, 0.72);
+  --text-3: rgba(255, 255, 255, 0.6);
+  --text-4: rgba(255, 255, 255, 0.5);
+  --text-off: rgba(255, 255, 255, 0.32);
+  --focus: rgba(255, 255, 255, 0.3);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --fast: 120ms;
+  /* The browser's spring: a quick settle with a slight overshoot. Every moving part
+     uses it with a short duration, so the interface keeps up with what changes at once
+     (the page, the window) instead of arriving late. */
+  --spring: cubic-bezier(0.22, 1.18, 0.36, 1);
+}
+
+/* Light theme: the same structure on warm off-white. `--ground` matches
+   LIGHT_BACKGROUND in shell/window.rs. */
+
+body.light {
+  --ground: #f2f0ec;
+  --surface: #ffffff;
+  --fill: rgba(0, 0, 0, 0.05);
+  --fill-hover: rgba(0, 0, 0, 0.05);
+  --fill-active: #ffffff;
+  --hairline: rgba(0, 0, 0, 0.08);
+  --text: rgba(0, 0, 0, 0.88);
+  --text-2: rgba(0, 0, 0, 0.66);
+  --text-3: rgba(0, 0, 0, 0.6);
+  --text-4: rgba(0, 0, 0, 0.55);
+  --text-off: rgba(0, 0, 0, 0.3);
+  --focus: rgba(0, 0, 0, 0.3);
+}
+
+/* Colours of workspaces and groups (spaces::Color), set through data-color. */
+[data-color="blue"] { --tint: #4f7fd9; }
+
+[data-color="green"] { --tint: #4a9a72; }
+
+[data-color="yellow"] { --tint: #c4a13d; }
+
+[data-color="orange"] { --tint: #c4703d; }
+
+[data-color="red"] { --tint: #c9524d; }
+
+[data-color="pink"] { --tint: #c65377; }
+
+[data-color="purple"] { --tint: #8a63c9; }
+
+[data-color="gray"] { --tint: #7d838d; }
+
+/* Site cards: drawn on the surface like the menus, placed below their icon by the
+   browser, and springing open from it. A verdict at the top in the card's accent (green
+   when all is well, amber for partial, red for danger), a row of figures that count up,
+   and sections that fold. Lists scroll inside the card, which is never taller than the
+   room below the address field. */
+
+:root {
+  --bad: #ff7b72;
+  --good: #6cc597;
+  --warn: #e6b450;
+  --bar: #6f9bf0;
+}
+
+body.light {
+  --bad: #c9362c;
+  --good: #2f8a5b;
+  --warn: #a8700a;
+  --bar: #3f73d9;
+}

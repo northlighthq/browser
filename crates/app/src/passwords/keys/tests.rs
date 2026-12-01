@@ -204,6 +204,13 @@ fn the_passwords_keyring_is_created_recorded_and_unlocked_with_its_password() {
     let id = create_with_password(&mut h, "correct horse");
     let recorded = std::fs::read_to_string(h.paths.logins.join("keyring")).unwrap();
     assert_eq!(recorded, id.to_string());
+    // A recovery code was made with it and shown once, and it opens the keyring too.
+    let methods: Vec<_> = h.methods(id).into_iter().map(|(_, m)| m).collect();
+    assert_eq!(
+        methods,
+        [Some(Method::Password), Some(Method::RecoveryCode)]
+    );
+    let code = h.recovery_code();
     // A second Passwords keyring is refused.
     assert!(
         h.run(Job::Create {
@@ -228,6 +235,15 @@ fn the_passwords_keyring_is_created_recorded_and_unlocked_with_its_password() {
         keyring: id,
         method: Method::Password,
         secret: secret("correct horse"),
+    })
+    .unwrap();
+    assert!(h.keys.unlocked.contains_key(&id));
+    h.run(Job::Lock { keyring: None }).unwrap();
+    h.run(Job::Unlock {
+        op: 4,
+        keyring: id,
+        method: Method::RecoveryCode,
+        secret: secret(&code),
     })
     .unwrap();
     assert!(h.keys.unlocked.contains_key(&id));
@@ -386,6 +402,15 @@ fn the_tpm_pin_comes_from_the_ui_and_a_cancel_stops_the_request() {
 fn the_last_portable_method_stays_and_hardware_methods_can_go() {
     let mut h = Harness::new("remove");
     let id = create_with_password(&mut h, "pw");
+    // Without the recovery code it got at creation, the password is its only portable
+    // method; with it, the password alone may go.
+    let code = h.methods(id)[1].0;
+    h.run(Job::RemoveMethod {
+        op: 7,
+        keyring: id,
+        slot: code,
+    })
+    .unwrap();
     h.run(Job::AddMethod {
         op: 2,
         keyring: id,
@@ -498,6 +523,7 @@ fn password_of(h: &mut Harness, id: KeyringId, login: LoginId) -> String {
         job: LoginJob::Password {
             id: login,
             filled: Some(2000),
+            origin: None,
         },
     })
     .unwrap();
@@ -781,4 +807,864 @@ fn secrets_are_not_printed() {
         }
     );
     assert!(!printed.contains("hunter2"), "{printed}");
+}
+
+fn container_keyring(h: &mut Harness, password: &str) -> KeyringId {
+    h.take();
+    h.run(Job::Create {
+        op: 40,
+        purpose: Purpose::Container,
+        method: Method::Password,
+        secret: secret(password),
+    })
+    .unwrap();
+    h.take()
+        .into_iter()
+        .find_map(|e| match e {
+            Event::Created { keyring, .. } => Some(keyring),
+            _ => None,
+        })
+        .unwrap()
+}
+
+fn sealed_sample() -> State {
+    State {
+        cookies: vec![container_state::SavedCookie {
+            name: "sid".into(),
+            value: Zeroizing::new("cookie-in-the-bank".into()),
+            domain: "bank.test".into(),
+            path: "/".into(),
+            secure: true,
+            http_only: true,
+            same_site: 2,
+            priority: 1,
+            creation: 1,
+            last_access: 2,
+            expires: None,
+        }],
+        groups: vec![],
+        tabs: vec![container_state::SavedTab {
+            url: "https://bank.test/statements".into(),
+            title: "Statements".into(),
+            pinned: false,
+            group: None,
+        }],
+        active: Some(0),
+    }
+}
+
+fn seal(h: &mut Harness, keyring: KeyringId, container: ContainerId) -> Result<(), Failure> {
+    h.run(Job::SealContainer {
+        op: 41,
+        keyring,
+        container,
+        plain: Plain(sealed_sample().encode().unwrap()),
+    })
+}
+
+fn open_state(
+    h: &mut Harness,
+    keyring: KeyringId,
+    container: ContainerId,
+) -> Result<Option<State>, Failure> {
+    h.take();
+    h.run(Job::OpenContainer {
+        op: 42,
+        keyring,
+        container,
+    })?;
+    Ok(h.take()
+        .into_iter()
+        .find_map(|e| match e {
+            Event::ContainerState { state, .. } => Some(state),
+            _ => None,
+        })
+        .expect("the state was reported"))
+}
+
+#[test]
+fn a_containers_state_is_sealed_and_opens_only_for_it() {
+    let mut h = Harness::new("state");
+    let bank = container_keyring(&mut h, "bank");
+    assert_eq!(open_state(&mut h, bank, 3).unwrap(), None, "none yet");
+    seal(&mut h, bank, 3).unwrap();
+    assert_eq!(open_state(&mut h, bank, 3).unwrap(), Some(sealed_sample()));
+    let file = container_state::path(&h.paths.root, bank, 3);
+    let bytes = std::fs::read(&file).unwrap();
+    for needle in ["cookie-in-the-bank", "bank.test", "Statements"] {
+        assert!(
+            !bytes.windows(needle.len()).any(|w| w == needle.as_bytes()),
+            "{needle} in plain form"
+        );
+    }
+    // Another container's file under this container's name is refused, and left alone.
+    seal(&mut h, bank, 4).unwrap();
+    std::fs::copy(container_state::path(&h.paths.root, bank, 4), &file).unwrap();
+    assert!(
+        open_state(&mut h, bank, 3).is_err(),
+        "another container's state"
+    );
+    assert!(file.exists(), "a file that does not open is kept");
+    // Another keyring's file is refused.
+    let other = container_keyring(&mut h, "other");
+    seal(&mut h, other, 3).unwrap();
+    std::fs::copy(container_state::path(&h.paths.root, other, 3), &file).unwrap();
+    assert!(
+        open_state(&mut h, bank, 3).is_err(),
+        "another keyring's state"
+    );
+    // Any changed byte is refused.
+    seal(&mut h, bank, 3).unwrap();
+    let good = std::fs::read(&file).unwrap();
+    for at in [0, good.len() / 2, good.len() - 1] {
+        let mut bad = good.clone();
+        bad[at] ^= 1;
+        store::write_private(&file, &bad).unwrap();
+        assert!(open_state(&mut h, bank, 3).is_err(), "byte {at} changed");
+    }
+    store::write_private(&file, &good).unwrap();
+    // Locked: nothing is sealed or opened.
+    h.run(Job::Lock {
+        keyring: Some(bank),
+    })
+    .unwrap();
+    assert_eq!(seal(&mut h, bank, 3), Err(Failure::Locked));
+    assert!(matches!(open_state(&mut h, bank, 3), Err(Failure::Locked)));
+}
+
+#[test]
+fn rotating_a_container_keyring_keeps_its_state() {
+    let mut h = Harness::new("state-rotate");
+    let bank = container_keyring(&mut h, "bank");
+    seal(&mut h, bank, 3).unwrap();
+    let file = container_state::path(&h.paths.root, bank, 3);
+    let before = std::fs::read(&file).unwrap();
+    h.run(Job::Rotate {
+        op: 43,
+        keyring: bank,
+        password: secret("new bank"),
+    })
+    .unwrap();
+    assert_ne!(std::fs::read(&file).unwrap(), before, "re-sealed");
+    h.run(Job::Lock { keyring: None }).unwrap();
+    h.run(Job::Unlock {
+        op: 44,
+        keyring: bank,
+        method: Method::Password,
+        secret: secret("new bank"),
+    })
+    .unwrap();
+    assert_eq!(open_state(&mut h, bank, 3).unwrap(), Some(sealed_sample()));
+}
+
+fn site_data_sample() -> SiteData {
+    let mut data = SiteData::default();
+    let json = br#"{"localStorage":[["token","site-data-in-the-bank"]],"indexedDB":[],"caches":[],"opfs":[]}"#;
+    data.insert(
+        Origin::parse_canonical("https://bank.test").unwrap(),
+        Zeroizing::new(json.to_vec()),
+    )
+    .unwrap();
+    data
+}
+
+fn seal_site_data(
+    h: &mut Harness,
+    keyring: KeyringId,
+    container: ContainerId,
+) -> Result<(), Failure> {
+    h.run(Job::SealSiteData {
+        op: 45,
+        keyring,
+        container,
+        plain: Plain(site_data_sample().encode().unwrap()),
+    })
+}
+
+fn open_site_data(
+    h: &mut Harness,
+    keyring: KeyringId,
+    container: ContainerId,
+) -> Result<Option<SiteData>, Failure> {
+    h.take();
+    h.run(Job::OpenSiteData {
+        op: 46,
+        keyring,
+        container,
+    })?;
+    Ok(h.take()
+        .into_iter()
+        .find_map(|e| match e {
+            Event::SiteData { data, .. } => Some(data),
+            _ => None,
+        })
+        .expect("the site data was reported"))
+}
+
+#[test]
+fn a_containers_site_data_is_sealed_apart_and_opens_only_for_it() {
+    let mut h = Harness::new("site-data");
+    let bank = container_keyring(&mut h, "bank");
+    assert_eq!(open_site_data(&mut h, bank, 3).unwrap(), None, "none yet");
+    seal_site_data(&mut h, bank, 3).unwrap();
+    assert_eq!(
+        open_site_data(&mut h, bank, 3).unwrap(),
+        Some(site_data_sample())
+    );
+    let file = container_site_data::path(&h.paths.root, bank, 3);
+    let bytes = std::fs::read(&file).unwrap();
+    for needle in ["site-data-in-the-bank", "bank.test", "token"] {
+        assert!(
+            !bytes.windows(needle.len()).any(|w| w == needle.as_bytes()),
+            "{needle} in plain form"
+        );
+    }
+    // The container's state file is another file, and neither opens as the other.
+    seal(&mut h, bank, 3).unwrap();
+    let state = container_state::path(&h.paths.root, bank, 3);
+    let site = std::fs::read(&file).unwrap();
+    std::fs::copy(&state, &file).unwrap();
+    assert!(
+        open_site_data(&mut h, bank, 3).is_err(),
+        "a state file as site data"
+    );
+    store::write_private(&state, &site).unwrap();
+    assert!(
+        open_state(&mut h, bank, 3).is_err(),
+        "site data as a state file"
+    );
+    seal(&mut h, bank, 3).unwrap();
+    // Another container's or keyring's file is refused, and left alone.
+    seal_site_data(&mut h, bank, 4).unwrap();
+    std::fs::copy(container_site_data::path(&h.paths.root, bank, 4), &file).unwrap();
+    assert!(
+        open_site_data(&mut h, bank, 3).is_err(),
+        "another container's"
+    );
+    assert!(file.exists(), "a file that does not open is kept");
+    let other = container_keyring(&mut h, "other");
+    seal_site_data(&mut h, other, 3).unwrap();
+    std::fs::copy(container_site_data::path(&h.paths.root, other, 3), &file).unwrap();
+    assert!(
+        open_site_data(&mut h, bank, 3).is_err(),
+        "another keyring's"
+    );
+    // Locked: nothing is sealed or opened.
+    seal_site_data(&mut h, bank, 3).unwrap();
+    h.run(Job::Lock {
+        keyring: Some(bank),
+    })
+    .unwrap();
+    assert_eq!(seal_site_data(&mut h, bank, 3), Err(Failure::Locked));
+    assert!(matches!(
+        open_site_data(&mut h, bank, 3),
+        Err(Failure::Locked)
+    ));
+}
+
+#[test]
+fn rotating_a_container_keyring_keeps_its_site_data() {
+    let mut h = Harness::new("site-data-rotate");
+    let bank = container_keyring(&mut h, "bank");
+    seal(&mut h, bank, 3).unwrap();
+    seal_site_data(&mut h, bank, 3).unwrap();
+    let file = container_site_data::path(&h.paths.root, bank, 3);
+    let before = std::fs::read(&file).unwrap();
+    h.run(Job::Rotate {
+        op: 47,
+        keyring: bank,
+        password: secret("new bank"),
+    })
+    .unwrap();
+    assert_ne!(std::fs::read(&file).unwrap(), before, "re-sealed");
+    h.run(Job::Lock { keyring: None }).unwrap();
+    h.run(Job::Unlock {
+        op: 48,
+        keyring: bank,
+        method: Method::Password,
+        secret: secret("new bank"),
+    })
+    .unwrap();
+    assert_eq!(
+        open_site_data(&mut h, bank, 3).unwrap(),
+        Some(site_data_sample())
+    );
+    assert_eq!(open_state(&mut h, bank, 3).unwrap(), Some(sealed_sample()));
+}
+
+#[test]
+fn flushing_answers_once_the_jobs_before_it_ran() {
+    let mut h = Harness::new("flush");
+    let (done, finished) = mpsc::channel();
+    h.run(Job::Flush { done }).unwrap();
+    assert!(finished.try_recv().is_ok());
+}
+
+// ---------------------------------------------------------------------------------
+// Saving while locked, the review list, the options and user-name hints
+// ---------------------------------------------------------------------------------
+
+/// A browser started again on the same profile: nothing kept in memory.
+fn restart(h: &mut Harness) {
+    h.keys = Keys::new(
+        Vault::new(DirStore::open(&h.paths.vault).unwrap(), OsRandom),
+        h.paths.clone(),
+        Box::new(FakeHardware { device: 7 }),
+    );
+}
+
+fn unlock(h: &mut Harness, id: KeyringId, password: &str) {
+    h.run(Job::Unlock {
+        op: 40,
+        keyring: id,
+        method: Method::Password,
+        secret: secret(password),
+    })
+    .unwrap();
+}
+
+fn save_locked(
+    h: &mut Harness,
+    id: KeyringId,
+    site: &str,
+    user: &str,
+    password: &str,
+) -> Result<(), Failure> {
+    h.run(Job::SaveLocked {
+        op: 41,
+        store: store(id),
+        origin: origin(site),
+        username: user.into(),
+        password: Secret::new(password.into()),
+        now: 5000,
+    })
+}
+
+fn queue_files(h: &Harness, id: KeyringId) -> queue::Listing {
+    queue::list(&queue::queue_dir(&h.paths.logins, id)).unwrap()
+}
+
+/// The last review list reported, with the entries the unlock added.
+fn last_review(events: &[Event]) -> Option<(Vec<ReviewView>, Vec<ItemId>)> {
+    events.iter().rev().find_map(|e| match e {
+        Event::Review { entries, fresh, .. } => Some((entries.clone(), fresh.clone())),
+        _ => None,
+    })
+}
+
+fn warnings(events: &[Event]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Warning(text) | Event::Alert(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn contains(bytes: &[u8], needle: &str) -> bool {
+    bytes.windows(needle.len()).any(|w| w == needle.as_bytes())
+}
+
+#[test]
+fn a_login_saved_while_locked_is_added_at_the_next_unlock_and_listed() {
+    let mut h = Harness::new("locked-save");
+    let id = create_with_password(&mut h, "pw");
+    // The inbox key is written when the keyring is created (saving while locked is on).
+    assert!(queue::key_path(&h.paths.logins, id).is_file());
+    h.run(Job::Lock { keyring: None }).unwrap();
+    restart(&mut h);
+    h.take();
+    let site = "https://bank.example.test/login";
+    save_locked(&mut h, id, site, "alice@example.test", "s3cret-locked").unwrap();
+    assert!(
+        h.take()
+            .iter()
+            .any(|e| matches!(e, Event::Queued { op: 41 }))
+    );
+    assert_eq!(queue_files(&h, id).items.len(), 1);
+    // Nothing of it is readable on disk while it waits.
+    let bytes = profile_bytes(&h.paths.root);
+    for needle in ["s3cret-locked", "alice@example.test", "bank.example.test"] {
+        assert!(!contains(&bytes, needle), "{needle}");
+    }
+    // Saving the same login again while locked: one more item, merged once.
+    save_locked(&mut h, id, site, "alice@example.test", "s3cret-locked").unwrap();
+
+    unlock(&mut h, id, "pw");
+    let events = h.take();
+    let (entries, fresh) = last_review(&events).expect("a review list");
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].kind, Kind::Added);
+    assert_eq!(entries[0].username, "alice@example.test");
+    assert_eq!(fresh, vec![entries[0].id]);
+    assert!(warnings(&events).is_empty(), "{:?}", warnings(&events));
+    let found = usernames(&mut h, id, "https://bank.example.test/");
+    assert_eq!(found.len(), 1);
+    assert_eq!(password_of(&mut h, id, found[0].0), "s3cret-locked");
+    assert_eq!(queue_files(&h, id), queue::Listing::default());
+
+    // Kept as it is: the list is empty, and the next unlock reports nothing.
+    h.run(Job::Review {
+        op: 42,
+        keyring: id,
+        action: ReviewAction::KeepAdded,
+    })
+    .unwrap();
+    let (entries, _) = last_review(&h.take()).unwrap();
+    assert!(entries.is_empty());
+    h.run(Job::Lock { keyring: None }).unwrap();
+    unlock(&mut h, id, "pw");
+    assert!(last_review(&h.take()).is_none());
+}
+
+#[test]
+fn a_queued_login_never_replaces_a_saved_password_until_the_user_keeps_it() {
+    let mut h = Harness::new("locked-conflict");
+    let id = create_with_password(&mut h, "pw");
+    let site = "https://a.test/";
+    save(&mut h, id, site, "ann", "old-password");
+    h.run(Job::Lock { keyring: None }).unwrap();
+    save_locked(&mut h, id, site, "ann", "new-password").unwrap();
+    unlock(&mut h, id, "pw");
+    let (entries, _) = last_review(&h.take()).unwrap();
+    assert_eq!(entries[0].kind, Kind::Conflict);
+    let login = usernames(&mut h, id, site)[0].0;
+    assert_eq!(password_of(&mut h, id, login), "old-password");
+
+    h.run(Job::Review {
+        op: 43,
+        keyring: id,
+        action: ReviewAction::Keep {
+            id: entries[0].id,
+            username: None,
+            password: None,
+        },
+    })
+    .unwrap();
+    assert!(last_review(&h.take()).unwrap().0.is_empty());
+    assert_eq!(password_of(&mut h, id, login), "new-password");
+    assert_eq!(usernames(&mut h, id, site).len(), 1);
+}
+
+#[test]
+fn discarding_an_added_login_deletes_it_again() {
+    let mut h = Harness::new("locked-discard");
+    let id = create_with_password(&mut h, "pw");
+    h.run(Job::Lock { keyring: None }).unwrap();
+    save_locked(&mut h, id, "https://a.test/", "ann", "pw-1").unwrap();
+    unlock(&mut h, id, "pw");
+    let (entries, _) = last_review(&h.take()).unwrap();
+    h.run(Job::Review {
+        op: 44,
+        keyring: id,
+        action: ReviewAction::Discard { id: entries[0].id },
+    })
+    .unwrap();
+    assert!(usernames(&mut h, id, "https://a.test/").is_empty());
+}
+
+#[test]
+fn a_replaced_inbox_key_rejects_the_queue_loudly_and_is_written_again() {
+    let mut h = Harness::new("locked-swap");
+    let id = create_with_password(&mut h, "pw");
+    let key_file = queue::key_path(&h.paths.logins, id);
+    let authentic = std::fs::read(&key_file).unwrap();
+    // Another keyring's key, whose holder could read what is sealed to it.
+    let other = container_keyring(&mut h, "attacker");
+    let attacker = h.keys.unlocked[&other].inbox_key();
+    h.run(Job::Lock { keyring: None }).unwrap();
+    // One login sealed to the real key, then the key file is replaced.
+    save_locked(&mut h, id, "https://a.test/", "ann", "before-swap").unwrap();
+    let swapped = vault::InboxKey::from_bytes(id, *attacker.as_bytes());
+    store::write_private(&key_file, &queue::encode_key(&swapped)).unwrap();
+    // In this session the browser already used the real key: it refuses the new one.
+    assert!(save_locked(&mut h, id, "https://b.test/", "bob", "after-swap").is_err());
+    // After a restart it cannot tell, and seals to the replaced key.
+    restart(&mut h);
+    save_locked(&mut h, id, "https://b.test/", "bob", "after-swap").unwrap();
+    assert_eq!(queue_files(&h, id).items.len(), 2);
+
+    h.take();
+    unlock(&mut h, id, "pw");
+    let events = h.take();
+    // Said in the window, not only in the settings.
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Alert(text) if text.contains("replaced"))),
+        "{:?}",
+        warnings(&events)
+    );
+    assert!(
+        warnings(&events).iter().any(|w| w.contains("replaced")),
+        "{:?}",
+        warnings(&events)
+    );
+    let (entries, fresh) = last_review(&events).unwrap();
+    assert_eq!(fresh.len(), 2);
+    let mut kinds: Vec<String> = entries.iter().map(|e| format!("{:?}", e.kind)).collect();
+    kinds.sort();
+    // The login sealed to the real key opens but is not added; the other cannot open.
+    assert_eq!(kinds, vec!["Rejected", "Unreadable"]);
+    assert!(usernames(&mut h, id, "https://a.test/").is_empty());
+    assert!(usernames(&mut h, id, "https://b.test/").is_empty());
+    // Nothing was dropped: the unreadable item is kept until the user discards it.
+    let listing = queue_files(&h, id);
+    assert!(listing.items.is_empty());
+    assert_eq!(listing.unreadable.len(), 1);
+    // The real key is back on disk.
+    assert_eq!(std::fs::read(&key_file).unwrap(), authentic);
+
+    let unreadable = entries
+        .iter()
+        .find(|e| e.kind == Kind::Unreadable)
+        .unwrap()
+        .id;
+    assert!(
+        h.run(Job::Review {
+            op: 45,
+            keyring: id,
+            action: ReviewAction::Keep {
+                id: unreadable,
+                username: None,
+                password: None,
+            },
+        })
+        .is_err()
+    );
+    h.run(Job::Review {
+        op: 46,
+        keyring: id,
+        action: ReviewAction::Discard { id: unreadable },
+    })
+    .unwrap();
+    assert!(queue_files(&h, id).unreadable.is_empty());
+    // A rejected login can still be kept by the user.
+    let rejected = entries
+        .iter()
+        .find(|e| e.kind == Kind::Rejected)
+        .unwrap()
+        .id;
+    h.run(Job::Review {
+        op: 47,
+        keyring: id,
+        action: ReviewAction::Keep {
+            id: rejected,
+            username: None,
+            password: None,
+        },
+    })
+    .unwrap();
+    assert_eq!(usernames(&mut h, id, "https://a.test/").len(), 1);
+}
+
+#[test]
+fn damaged_or_foreign_queue_files_are_kept_and_never_merged() {
+    let mut h = Harness::new("locked-hostile");
+    let id = create_with_password(&mut h, "pw");
+    h.run(Job::Lock { keyring: None }).unwrap();
+    let dir = queue::queue_dir(&h.paths.logins, id);
+    save_locked(&mut h, id, "https://a.test/", "ann", "pw-1").unwrap();
+    let good = queue_files(&h, id).items[0];
+    let bytes = std::fs::read(queue::item_path(&dir, good)).unwrap();
+    // Truncated, oversized, renamed (another id), and a file that is not an item.
+    let write = |name: String, data: &[u8]| store::write_private(&dir.join(name), data).unwrap();
+    write(format!("{:032x}.item", 1), &bytes[..bytes.len() - 1]);
+    let mut long = bytes.clone();
+    long.push(0);
+    write(format!("{:032x}.item", 2), &long);
+    write(format!("{:032x}.item", 3), &bytes);
+    write("notes.txt".into(), b"left alone");
+    h.take();
+    unlock(&mut h, id, "pw");
+    let events = h.take();
+    let (entries, _) = last_review(&events).unwrap();
+    let unreadable = entries
+        .iter()
+        .filter(|e| e.kind == Kind::Unreadable)
+        .count();
+    let added = entries.iter().filter(|e| e.kind == Kind::Added).count();
+    assert_eq!((unreadable, added), (3, 1));
+    assert!(
+        warnings(&events)
+            .iter()
+            .any(|w| w.contains("unexpected files"))
+    );
+    assert!(dir.join("notes.txt").is_file());
+    assert_eq!(queue_files(&h, id).unreadable.len(), 3);
+}
+
+#[test]
+fn turning_saving_while_locked_off_removes_the_key_and_refuses_locked_saves() {
+    let mut h = Harness::new("locked-off");
+    let id = create_with_password(&mut h, "pw");
+    h.run(Job::SetOptions {
+        op: 48,
+        keyring: id,
+        options: Options {
+            save_while_locked: false,
+            hints: false,
+        },
+    })
+    .unwrap();
+    assert!(!queue::key_path(&h.paths.logins, id).exists());
+    h.run(Job::Lock { keyring: None }).unwrap();
+    restart(&mut h);
+    assert!(save_locked(&mut h, id, "https://a.test/", "ann", "pw").is_err());
+    // The options are sealed under the keyring and come back at the next unlock.
+    h.take();
+    unlock(&mut h, id, "pw");
+    let view = h
+        .take()
+        .into_iter()
+        .rev()
+        .find_map(|e| match e {
+            Event::Keyrings { keyrings, .. } => keyrings.into_iter().find(|k| k.id == id),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        view.options,
+        Some(Options {
+            save_while_locked: false,
+            hints: false
+        })
+    );
+    assert!(!view.locked_saves);
+    assert!(!queue::key_path(&h.paths.logins, id).exists());
+    let options = std::fs::read(h.paths.logins.join(format!("{id}.options"))).unwrap();
+    assert!(!contains(&options, "NLKROPT"));
+}
+
+#[test]
+fn rotating_the_keys_rotates_the_inbox_key_and_keeps_the_review_list() {
+    let mut h = Harness::new("locked-rotate");
+    let id = create_with_password(&mut h, "pw");
+    save(&mut h, id, "https://a.test/", "ann", "one");
+    h.run(Job::Lock { keyring: None }).unwrap();
+    save_locked(&mut h, id, "https://a.test/", "ann", "two").unwrap();
+    unlock(&mut h, id, "pw");
+    let key_file = queue::key_path(&h.paths.logins, id);
+    let before = std::fs::read(&key_file).unwrap();
+    h.run(Job::Rotate {
+        op: 49,
+        keyring: id,
+        password: secret("pw2"),
+    })
+    .unwrap();
+    let after = std::fs::read(&key_file).unwrap();
+    assert_ne!(before, after);
+    h.run(Job::Lock { keyring: None }).unwrap();
+    restart(&mut h);
+    save_locked(&mut h, id, "https://b.test/", "bob", "three").unwrap();
+    h.take();
+    unlock(&mut h, id, "pw2");
+    let events = h.take();
+    assert!(warnings(&events).is_empty(), "{:?}", warnings(&events));
+    let (entries, _) = last_review(&events).unwrap();
+    // The conflict from before the rotation is still listed; the new login was added.
+    let kinds: Vec<Kind> = entries.iter().map(|e| e.kind).collect();
+    assert_eq!(kinds, vec![Kind::Conflict, Kind::Added]);
+
+    // An interrupted rename of the new key is finished, not taken for a replacement.
+    std::fs::rename(&key_file, queue::next_key_path(&h.paths.logins, id)).unwrap();
+    store::write_private(&key_file, &before).unwrap();
+    h.run(Job::Lock { keyring: None }).unwrap();
+    restart(&mut h);
+    // A half-finished rotation stops saving while locked until an unlock.
+    assert!(save_locked(&mut h, id, "https://c.test/", "cy", "four").is_err());
+    h.take();
+    unlock(&mut h, id, "pw2");
+    assert!(warnings(&h.take()).is_empty());
+    assert_eq!(std::fs::read(&key_file).unwrap(), after);
+    assert!(!queue::next_key_path(&h.paths.logins, id).exists());
+}
+
+#[test]
+fn filling_refuses_a_login_of_another_site() {
+    let mut h = Harness::new("fill-site");
+    let id = create_with_password(&mut h, "pw");
+    save(&mut h, id, "https://bank.test/", "ann", "bank-pw");
+    let login = usernames(&mut h, id, "https://bank.test/")[0].0;
+    let fill = |h: &mut Harness, site: &str| {
+        h.run(Job::Logins {
+            op: 50,
+            store: store(id),
+            job: LoginJob::Password {
+                id: login,
+                filled: Some(1),
+                origin: Some(origin(site)),
+            },
+        })
+    };
+    assert!(fill(&mut h, "https://evil.test/").is_err());
+    assert!(fill(&mut h, "https://bank.test/").is_ok());
+}
+
+/// Runs the hint jobs the vault's thread sent, as the hints' thread would.
+fn pump(worker: &mut hints::Hints, rx: &Receiver<HintJob>) -> Vec<Event> {
+    let events = RefCell::new(Vec::new());
+    let out = |e: Event| events.borrow_mut().push(e);
+    while let Ok(job) = rx.try_recv() {
+        worker.run(job, &out);
+    }
+    events.into_inner()
+}
+
+fn lookup(worker: &mut hints::Hints, id: KeyringId, site: &str) -> Vec<(LoginId, String)> {
+    let events = RefCell::new(Vec::new());
+    let out = |e: Event| events.borrow_mut().push(e);
+    worker.run(
+        HintJob::Lookup {
+            op: 1,
+            keyring: id,
+            input: hint_format::input(Scope::Main, &origin(site)),
+        },
+        &out,
+    );
+    events
+        .into_inner()
+        .into_iter()
+        .find_map(|e| match e {
+            Event::Hints { hints, .. } => Some(hints),
+            _ => None,
+        })
+        .unwrap()
+}
+
+fn set_hints(h: &mut Harness, id: KeyringId, on: bool) {
+    h.run(Job::SetOptions {
+        op: 51,
+        keyring: id,
+        options: Options {
+            save_while_locked: true,
+            hints: on,
+        },
+    })
+    .unwrap();
+}
+
+#[test]
+fn hints_follow_the_logins_and_vanish_when_turned_off() {
+    let mut h = Harness::new("hints");
+    let (tx, rx) = mpsc::channel();
+    h.keys.hints = Some(tx);
+    let mut worker = hints::Hints::new(h.paths.logins.clone());
+    let id = create_with_password(&mut h, "pw");
+    save(
+        &mut h,
+        id,
+        "https://mail.test/",
+        "john.doe@gmail.com",
+        "pw-1",
+    );
+    pump(&mut worker, &rx);
+    // Off by default: nothing written.
+    assert!(!hints::present(&h.paths.logins, id));
+    set_hints(&mut h, id, true);
+    assert!(pump(&mut worker, &rx).is_empty());
+    assert!(hints::present(&h.paths.logins, id));
+    save(&mut h, id, "https://other.test/", "bob", "pw-2");
+    pump(&mut worker, &rx);
+    let shown = lookup(&mut worker, id, "https://mail.test/");
+    assert_eq!(shown.len(), 1);
+    assert!(shown[0].1.starts_with("joh•"), "{}", shown[0].1);
+    assert!(shown[0].1.ends_with("•@gmail.com"), "{}", shown[0].1);
+    // Three characters or fewer: only the mask.
+    let bob = lookup(&mut worker, id, "https://other.test/");
+    assert!(bob[0].1.chars().all(|c| c == '•'), "{}", bob[0].1);
+    assert!(lookup(&mut worker, id, "https://unknown.test/").is_empty());
+    // Hint files hold neither the sites nor the user names.
+    let bytes = profile_bytes(&hints::dir_of(&h.paths.logins, id));
+    for needle in ["mail.test", "john.doe", "gmail", "other.test"] {
+        assert!(!contains(&bytes, needle), "{needle}");
+    }
+    // Deleting the login removes its hint.
+    let login = usernames(&mut h, id, "https://mail.test/")[0].0;
+    h.run(Job::Logins {
+        op: 52,
+        store: store(id),
+        job: LoginJob::Delete { id: login },
+    })
+    .unwrap();
+    pump(&mut worker, &rx);
+    assert!(lookup(&mut worker, id, "https://mail.test/").is_empty());
+    // Off: every hint file goes, salt included.
+    set_hints(&mut h, id, false);
+    pump(&mut worker, &rx);
+    assert!(!hints::dir_of(&h.paths.logins, id).exists());
+}
+
+#[test]
+fn only_the_sites_whose_logins_changed_get_new_hints() {
+    let entry = |id: u8, site: &str, user: &str| Entry {
+        id: LoginId([id; 16]),
+        origin: origin(site),
+        username: user.into(),
+        created: 0,
+        used: 0,
+        has_note: false,
+    };
+    let before = Index {
+        entries: vec![
+            entry(1, "https://a.test/", "ann"),
+            entry(2, "https://b.test/", "bob"),
+            entry(3, "https://c.test/", "cy"),
+        ],
+    };
+    let after = Index {
+        entries: vec![
+            entry(1, "https://a.test/", "ann"),
+            entry(2, "https://b.test/", "bobby"),
+            entry(4, "https://d.test/", "dee"),
+        ],
+    };
+    let sites: Vec<(String, usize)> = changed_sites(Some(&before), &after)
+        .iter()
+        .map(|(o, logins)| (o.host().to_string(), logins.len()))
+        .collect();
+    assert_eq!(
+        sites,
+        vec![
+            ("c.test".to_string(), 0),
+            ("b.test".to_string(), 1),
+            ("d.test".to_string(), 1)
+        ]
+    );
+    // Without a previous state every site is new.
+    assert_eq!(changed_sites(None, &after).len(), 3);
+}
+
+#[test]
+fn hint_files_found_with_hints_off_are_deleted_at_the_unlock() {
+    let mut h = Harness::new("hints-planted");
+    let (tx, rx) = mpsc::channel();
+    h.keys.hints = Some(tx);
+    let id = create_with_password(&mut h, "pw");
+    h.run(Job::Lock { keyring: None }).unwrap();
+    // Planted while locked (anyone who can write the profile can), or left by a
+    // deletion that did not finish.
+    let dir = hints::dir_of(&h.paths.logins, id);
+    let salt = hint_format::Salt::new(&mut OsRandom).unwrap();
+    store::write_private(&dir.join("salt"), &salt.encode()).unwrap();
+    assert!(hints::present(&h.paths.logins, id));
+    h.take();
+    unlock(&mut h, id, "pw");
+    assert!(
+        h.take()
+            .iter()
+            .any(|e| matches!(e, Event::Alert(text) if text.contains("hints")))
+    );
+    let mut worker = hints::Hints::new(h.paths.logins.clone());
+    let sent: Vec<HintJob> = rx.try_iter().collect();
+    assert!(
+        sent.iter()
+            .any(|j| matches!(j, HintJob::Clear { keyring } if *keyring == id)),
+        "{sent:?}"
+    );
+    for job in sent {
+        worker.run(job, &|_| {});
+    }
+    assert!(!dir.exists());
 }

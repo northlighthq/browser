@@ -1,287 +1,293 @@
-//! Address-bar suggestions, bound actions and the state pushed to the UI page.
+//! The state pushed to the UI page: one JSON message describing everything the page shows,
+//! built from the shell state and sent on the page's subscription after every change.
+//!
+//! A change only asks for a push ([`push_state`]); one posted task builds and sends the
+//! state for all changes made until it runs, and leaves out a state identical to the
+//! last one sent. Any other message to the page sends a pending state first, so the
+//! page never sees a message before the state it depends on (see `ui_page::send`).
+//! Favicons, most of a state's size, travel apart ([`UiFavicons`]): only those that
+//! changed, before the state. So does the link target under the pointer ([`UiStatus`]),
+//! which changes with every link the pointer crosses.
+//!
+//! These types are the wire format; `cargo test` generates their TypeScript for the UI
+//! page (`ui/src/bindings/`).
 
 use super::*;
 
-/// The default search engine. Settings are sanitized when loaded and removing the
-/// default engine resets it, so the lookup fails only on a bug; that is reported and
-/// the built-in default is used.
-pub(super) fn default_engine(s: &Shell) -> search::Engine<'_> {
-    search::engine(s.search, &s.custom_engines).unwrap_or_else(|| {
-        eprintln!(
-            "error: the default search engine {:?} is missing; searching with {}",
-            s.search,
-            SearchEngine::default().name()
-        );
-        search::builtin(SearchEngine::default())
-    })
+/// State pushed to the UI page as JSON.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiState<'a> {
+    #[serde(rename = "type")]
+    #[cfg_attr(test, ts(type = "\"state\""))]
+    kind: &'static str,
+    tabs: Vec<UiTab<'a>>,
+    active: Option<TabId>,
+    url: &'a str,
+    loading: bool,
+    can_go_back: bool,
+    can_go_forward: bool,
+    downloads: &'a [DownloadEntry],
+    find: Option<UiFind>,
+    /// Zoom of the active tab in percent.
+    zoom: u32,
+    compact: bool,
+    /// The oldest question waiting in the active tab.
+    prompt: Option<UiPrompt<'a>>,
+    light: bool,
+    suggestions: &'a [UiSuggestion],
+    workspaces: &'a [Workspace],
+    groups: &'a [Group],
+    settings: UiSettings<'a>,
+    settings_open: bool,
+    /// The dock shows the active tab's DevTools (see `dock`).
+    dock_open: bool,
+    active_workspace: WorkspaceId,
+    split: Option<TabId>,
+    containers: &'a [Container],
+    /// A message for the user, such as why a container cannot be opened; shown until
+    /// the UI dismisses it.
+    notice: Option<&'a str>,
+    /// Every action a hotkey can run, with its chords.
+    shortcuts: Vec<UiShortcut>,
+    gestures: Vec<UiGesture>,
+    /// The action waiting for a new shortcut (`Command::RecordShortcut`).
+    recording: Option<actions::Action>,
+    shortcut_notice: Option<UiShortcutNotice>,
+    /// Blocking in the active tab.
+    shield: UiShield,
+    /// The context menu on screen.
+    menu: Option<UiMenu<'a>>,
+    /// The site card on screen (its contents come in `UiSiteCard`).
+    card: Option<UiCardRef>,
+    /// The "Passwords & keys" settings.
+    passwords: passwords::UiPasswords,
+    /// Tabs of a protected container the user may bring back, once it was unlocked.
+    restore_offer: Option<passwords::UiRestoreOffer>,
+    /// Logins saved while the saved passwords were locked were merged at an unlock.
+    locked_saves: Option<passwords::UiLockedSaves>,
+    /// The window has no frame of its own: the top bar draws minimize, maximize and
+    /// close (see `FRAMELESS`).
+    window_buttons: bool,
 }
 
-/// Whether the active tab belongs to a private session, where nothing typed is ever
-/// sent for remote suggestions. Checked before every remote suggestion request (see
-/// `ask_for_suggestions`); with no active tab, input is treated as private.
-pub(super) fn active_tab_is_private(s: &Shell) -> bool {
-    s.tabs
-        .active()
-        .and_then(|id| s.entries.get(&id))
-        .is_none_or(|e| e.session.private_id().is_some())
+/// Blocking in the active tab, as the address bar shows it.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiShield {
+    /// Requests blocked since the page started loading.
+    blocked: u32,
+    /// The page is a web page, so blocking can be allowed on its site.
+    applies: bool,
+    /// Blocking is allowed on the page's site for this session.
+    allowed: bool,
 }
 
-/// Supersedes any remote suggestion request and, when remote suggestions are on and
-/// `input` may be sent (`suggest::request`), schedules a request for it after the
-/// debounce delay.
-pub(super) fn ask_for_suggestions(input: &str) {
-    let (superseded, scheduled) = with_shell(|s| {
-        s.suggest_generation += 1;
-        let superseded = s.suggest_pending.take().and_then(|p| p.request);
-        if !s.remote_suggestions {
-            return (superseded, None);
-        }
-        let private = active_tab_is_private(s);
-        let Some(ask) = suggest::request(input, private, default_engine(s), &s.custom_engines)
-        else {
-            return (superseded, None);
-        };
-        let pending = PendingSuggest {
-            generation: s.suggest_generation,
-            url: ask.url,
-            query: ask.query.to_string(),
-            search_url: ask.search_url.to_string(),
-            request: None,
-        };
-        s.suggest_pending = Some(pending);
-        (superseded, Some(s.suggest_generation))
+/// The settings as the UI shows them.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiSettings<'a> {
+    search: EngineId,
+    custom_engines: &'a [CustomEngine],
+    remote_suggestions: bool,
+    follow_system: bool,
+    ad_blocking: bool,
+    privacy: crate::security::privacy::Choices,
+    /// The filter lists and their state.
+    filters: &'a shield::FilterStatus,
+    /// The folder downloads go to, and whether it was chosen in the settings.
+    download_dir: &'a str,
+    custom_download_dir: bool,
+    /// The memory budget in MiB; `None` where the platform has no memory budget.
+    #[cfg_attr(test, ts(type = "number | null"))]
+    memory_budget_mb: Option<u64>,
+    address_bar: AddressBar,
+    sidebar_side: SidebarSide,
+    dock_side: DockSide,
+    accent: Accent,
+    density: Density,
+    corners: Corners,
+    glass: bool,
+}
+
+/// Matches of the current search in the active tab.
+#[derive(Serialize, Clone, Copy)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub(super) struct UiFind {
+    /// 1-based index of the highlighted match, 0 when there is none.
+    pub(super) current: i32,
+    pub(super) count: i32,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+struct UiTab<'a> {
+    id: TabId,
+    title: &'a str,
+    url: &'a str,
+    loading: bool,
+    /// Frozen or discarded.
+    sleeping: bool,
+    pinned: bool,
+    audible: bool,
+    muted: bool,
+    /// A question from this tab is waiting for the user.
+    waiting: bool,
+    /// Its DevTools are open (shown in the dock while the tab is active).
+    devtools: bool,
+    workspace: WorkspaceId,
+    group: Option<GroupId>,
+    session: Session,
+    /// Its page is bookmarked.
+    bookmarked: bool,
+}
+
+/// Tabs' favicons that changed since the last push, sent before the state: a tab's
+/// favicon is `None` when it has none any more or the tab is gone.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+struct UiFavicons<'a> {
+    #[serde(rename = "type")]
+    #[cfg_attr(test, ts(type = "\"favicons\""))]
+    kind: &'static str,
+    favicons: Vec<UiFavicon<'a>>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+struct UiFavicon<'a> {
+    tab: TabId,
+    /// A PNG `data:` URL re-encoded by the browser process.
+    favicon: Option<&'a str>,
+}
+
+/// The target of the link under the pointer in the active tab (empty: none).
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+struct UiStatus<'a> {
+    #[serde(rename = "type")]
+    #[cfg_attr(test, ts(type = "\"status\""))]
+    kind: &'static str,
+    text: &'a str,
+}
+
+/// Sends the link target under the pointer (`Shell::status`) to the UI page, if it
+/// listens.
+pub(super) fn send_status() {
+    let message = with_shell(|s| {
+        let subscriber = s.subscriber.clone()?;
+        let json = serde_json::to_string(&UiStatus {
+            kind: "status",
+            text: &s.status,
+        });
+        Some((subscriber, json))
     });
-    // Cancelled outside the borrow: cancelling completes the request at once.
-    if let Some(request) = superseded {
-        request.cancel();
+    match message {
+        Some((subscriber, Ok(json))) => send(&subscriber, &json),
+        Some((_, Err(e))) => eprintln!("error: cannot serialize the link status: {e}"),
+        None => {}
     }
-    if let Some(generation) = scheduled {
-        let mut task = SuggestTask::new(generation, false);
-        if post_delayed_task(ThreadId::UI, Some(&mut task), suggest::DEBOUNCE_MS) != 1 {
-            eprintln!("error: cannot schedule a search suggestion request");
+}
+
+/// Whether a push is waiting and what was sent last, kept so that changes made in one
+/// go cause one push and an unchanged state or favicon is not sent again. Sent content
+/// is kept as 64-bit SipHash values, not copies.
+#[derive(Default)]
+struct Pushes {
+    /// A push was asked for and has not been sent yet.
+    pending: bool,
+    /// Hash of the last state sent; `None` until the current subscriber got one.
+    last_state: Option<u64>,
+    /// Hash of each tab's favicon as last sent; tabs without one are absent.
+    favicons: HashMap<TabId, u64>,
+}
+
+impl Pushes {
+    /// Records that the state changed. True when no push was pending yet, so a task
+    /// must be posted to send it.
+    fn request(&mut self) -> bool {
+        !std::mem::replace(&mut self.pending, true)
+    }
+
+    /// Takes the pending push: true when one was asked for since the last take.
+    fn take(&mut self) -> bool {
+        std::mem::take(&mut self.pending)
+    }
+
+    /// Whether the state with `hash` differs from the last one sent; it counts as sent.
+    fn state_changed(&mut self, hash: u64) -> bool {
+        self.last_state.replace(hash) != Some(hash)
+    }
+
+    /// The tabs whose favicon differs from the one last sent, given each current
+    /// favicon's hash (tabs without one are absent): new, changed and gone ones, in tab
+    /// id order. They count as sent.
+    fn favicon_changes(&mut self, current: HashMap<TabId, u64>) -> Vec<TabId> {
+        let mut changed: Vec<TabId> = current
+            .iter()
+            .filter(|(id, hash)| self.favicons.get(id) != Some(hash))
+            .map(|(id, _)| *id)
+            .chain(
+                self.favicons
+                    .keys()
+                    .filter(|id| !current.contains_key(id))
+                    .copied(),
+            )
+            .collect();
+        changed.sort_unstable();
+        self.favicons = current;
+        changed
+    }
+
+    /// A new subscriber has seen nothing yet: the next state and every favicon go out
+    /// whatever they are.
+    fn restart(&mut self) {
+        self.last_state = None;
+        self.favicons.clear();
+    }
+}
+
+thread_local! {
+    // UI thread only, like the shell state.
+    static PUSHES: RefCell<Pushes> = RefCell::default();
+}
+
+/// Asks for the state to be sent to the UI page. The push runs as a UI-thread task
+/// once the current work is done, so many changes in a row cause one push.
+pub(super) fn push_state() {
+    if PUSHES.with(|p| p.borrow_mut().request()) {
+        let mut task = PushStateTask::new();
+        if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+            eprintln!("error: cannot post the UI state to the UI thread");
+            send_pending_state();
         }
     }
 }
 
-/// Sends the request for `generation` once the debounce delay is over, unless newer
-/// input superseded it.
-pub(super) fn send_suggestion_request(generation: u64) {
-    let url = with_shell(|s| {
-        s.suggest_pending
-            .as_ref()
-            .filter(|p| p.generation == generation && p.request.is_none())
-            .map(|p| p.url.clone())
-    });
-    let Some(url) = url else { return };
-    match suggest::fetch(&url, generation, suggestions_arrived) {
-        Ok(request) => {
-            let finished = with_shell(|s| match s.suggest_pending.as_mut() {
-                Some(p) if p.generation == generation => {
-                    p.request = Some(request);
-                    None
-                }
-                _ => Some(request),
-            });
-            // Already answered or superseded while starting.
-            if let Some(request) = finished {
-                request.cancel();
-                return;
-            }
-            let mut task = SuggestTask::new(generation, true);
-            if post_delayed_task(ThreadId::UI, Some(&mut task), suggest::TIMEOUT_MS) != 1 {
-                eprintln!("error: cannot schedule the search suggestion timeout");
-            }
-        }
-        Err(e) => {
-            with_shell(|s| s.suggest_pending = None);
-            eprintln!("warning: no search suggestions: {e}");
-        }
-    }
-}
-
-/// Gives up the request for `generation` if it is still running.
-pub(super) fn suggestion_timeout(generation: u64) {
-    let request = with_shell(|s| {
-        if s.suggest_pending
-            .as_ref()
-            .is_some_and(|p| p.generation == generation)
-        {
-            s.suggest_pending.take().and_then(|p| p.request)
-        } else {
-            None
-        }
-    });
-    if let Some(request) = request {
-        eprintln!(
-            "warning: the search engine did not suggest anything within {} ms",
-            suggest::TIMEOUT_MS
-        );
-        request.cancel();
-    }
-}
-
-/// Shows the engine's suggestions after the local ones, if they answer the current input.
-pub(super) fn suggestions_arrived(generation: u64, outcome: suggest::Outcome) {
-    let pending = with_shell(|s| {
-        if s.suggest_pending
-            .as_ref()
-            .is_some_and(|p| p.generation == generation)
-        {
-            s.suggest_pending.take()
-        } else {
-            None
-        }
-    });
-    // Superseded, timed out or turned off: nobody waits for this answer.
-    let Some(pending) = pending else { return };
-    let found = outcome.and_then(|body| suggest::parse(&body, &pending.query));
-    let template = Template::parse(&pending.search_url).map_err(|e| format!("the search URL {e}"));
-    match found.and_then(|found| template.map(|t| (found, t))) {
-        Ok((found, template)) => {
-            with_shell(|s| {
-                let room = MAX_ALL_SUGGESTIONS.saturating_sub(s.suggestions.len());
-                s.suggestions
-                    .extend(found.into_iter().take(room).map(|text| UiSuggestion {
-                        kind: SuggestionKind::Search,
-                        url: template.expand(&text),
-                        title: text,
-                        tab: None,
-                    }));
-            });
-            push_state();
-        }
-        Err(e) => eprintln!("warning: no search suggestions: {e}"),
-    }
+/// The UI page subscribed (again): it gets the whole state at the next push, even if
+/// it equals the last one sent.
+pub(super) fn restart_pushes() {
+    PUSHES.with(|p| p.borrow_mut().restart());
 }
 
 wrap_task! {
-    pub(super) struct SuggestTask {
-        generation: u64,
-        timeout: bool,
-    }
+    struct PushStateTask {}
 
     impl Task {
         fn execute(&self) {
-            if self.timeout {
-                suggestion_timeout(self.generation);
-            } else {
-                send_suggestion_request(self.generation);
-            }
+            send_pending_state();
         }
     }
 }
 
-/// Runs a bindable action. The clipboard action needs the text a gesture supplies
-/// (`Command::Gesture`) and is refused here.
-pub(super) fn run_action(action: actions::Action) -> Result<(), String> {
-    match (action, action.command()) {
-        (_, Some(command)) => {
-            run(command);
-            Ok(())
-        }
-        (actions::Action::ToggleCompact, None) => {
-            let compact = with_shell(|s| !s.compact);
-            run(Command::SetCompact { compact });
-            Ok(())
-        }
-        (actions::Action::NewContainerTab, None) => {
-            perform_in_ui(MenuAction::ContainerPicker, None, None);
-            Ok(())
-        }
-        (other, None) => Err(format!(
-            "cannot run {other:?} without a gesture: it needs the clipboard"
-        )),
+/// Sends the state if a push is pending and it changed since the last one sent.
+pub(super) fn send_pending_state() {
+    if !PUSHES.with(|p| p.borrow_mut().take()) {
+        return;
     }
-}
-
-/// Opens the clipboard's text in a new tab if it is a web address (see
-/// `omnibox::clipboard_url`), otherwise a blank tab with the address bar focused. The
-/// text is never logged, not even in errors.
-pub(super) fn open_tab_from_clipboard(clipboard: Option<&str>) -> Result<(), String> {
-    match clipboard.and_then(omnibox::clipboard_url) {
-        Some(url) => new_tab(&url, Open::Normal, None)
-            .map_err(|_| "cannot open the clipboard's address in a new tab".to_string()),
-        None => new_tab(NEW_TAB_URL, Open::Normal, None).map(|()| focus_address_bar()),
-    }
-}
-
-/// Binds a recorded or chosen chord, or keeps the reason it was not bound for the
-/// settings to show (which is not an error: the user is told there).
-pub(super) fn bind_shortcut(
-    action: actions::Action,
-    chord: Chord,
-    replace: bool,
-) -> Result<(), String> {
-    let bound = with_shell(|s| {
-        s.recording = None;
-        let result = s.keymap.bind(action, chord, replace);
-        s.shortcut_notice = match &result {
-            Ok(()) => None,
-            Err(BindError::Conflict(other)) => Some(UiShortcutNotice {
-                action,
-                chord: chord.to_string(),
-                conflict: Some(*other),
-                reason: None,
-            }),
-            Err(BindError::Refused(why)) => Some(UiShortcutNotice {
-                action,
-                chord: chord.to_string(),
-                conflict: None,
-                reason: Some(why.clone()),
-            }),
-        };
-        result.is_ok()
-    });
-    if bound {
-        settings_changed(Setting::Shortcuts)
-    } else {
-        push_state();
-        Ok(())
-    }
-}
-
-pub(super) fn focus_active_tab() {
-    let view = with_shell(|s| {
-        let id = s.tabs.active()?;
-        s.entries.get(&id).and_then(|e| e.view.clone())
-    });
-    if let Some(view) = view {
-        View::from(&view).request_focus();
-    }
-}
-
-pub(super) fn focus_address_bar() {
-    let (view, subscriber) = with_shell(|s| {
-        let top_bar = s
-            .top_bar
-            .clone()
-            .filter(|_| s.address_bar == AddressBar::Top);
-        (top_bar.or_else(|| s.ui_view.clone()), s.subscriber.clone())
-    });
-    if let Some(view) = view {
-        View::from(&view).request_focus();
-    }
-    if let Some(subscriber) = subscriber {
-        send(&subscriber, r#"{"type":"focus-address-bar"}"#);
-    }
-}
-
-/// Posts a command to run as its own UI-thread task.
-pub(super) fn post(command: Command) {
-    let mut task = CommandTask::new(command);
-    if post_task(ThreadId::UI, Some(&mut task)) != 1 {
-        eprintln!("error: cannot post a browser command to the UI thread");
-    }
-}
-
-pub(super) fn send(subscriber: &Arc<Mutex<dyn BrowserSideCallback>>, json: &str) {
-    match subscriber.lock() {
-        Ok(callback) => callback.success_str(json),
-        Err(_) => eprintln!("error: UI subscription lock is poisoned"),
-    }
-}
-
-pub(super) fn push_state() {
     let message = with_shell(|s| {
         let subscriber = s.subscriber.clone()?;
         let active = s.tabs.active();
@@ -300,7 +306,6 @@ pub(super) fn push_state() {
                         loading: e.loading,
                         sleeping: e.frozen || e.discarded(),
                         pinned: e.pinned,
-                        favicon: e.favicon.as_deref(),
                         audible: e.audible,
                         muted: e.muted,
                         waiting: s.prompts.iter().any(|p| p.tab == *id),
@@ -321,7 +326,6 @@ pub(super) fn push_state() {
             find: s.find,
             // Bounded by the largest zoom step (500 %).
             zoom: current.map_or(100, |e| zoom::percent(e.zoom).round() as u32),
-            status: &s.status,
             compact: s.compact,
             light: LIGHT_THEME.load(Ordering::Relaxed),
             suggestions: &s.suggestions,
@@ -333,6 +337,7 @@ pub(super) fn push_state() {
                 remote_suggestions: s.remote_suggestions,
                 follow_system: s.follow_system,
                 ad_blocking: s.ad_blocking,
+                privacy: s.privacy,
                 filters: &s.filters,
                 download_dir: s
                     .download_dir
@@ -405,6 +410,8 @@ pub(super) fn push_state() {
                 context: m.context,
             }),
             passwords: passwords::ui_state(s),
+            restore_offer: passwords::ui_offer(s),
+            locked_saves: passwords::ui_locked_saves(s),
             card: s.card.as_ref().filter(|c| c.open).map(|c| UiCardRef {
                 token: c.token,
                 card: c.kind,
@@ -421,43 +428,104 @@ pub(super) fn push_state() {
                     default_text: &p.default_text,
                 }),
         };
-        match serde_json::to_string(&state) {
-            Ok(json) => Some((subscriber, json)),
-            Err(e) => {
+        let current = s
+            .entries
+            .iter()
+            .filter_map(|(id, e)| Some((*id, hash_of(e.favicon.as_deref()?))))
+            .collect();
+        let changed = PUSHES.with(|p| p.borrow_mut().favicon_changes(current));
+        let favicons = (!changed.is_empty()).then(|| {
+            let favicons = changed
+                .into_iter()
+                .map(|tab| UiFavicon {
+                    tab,
+                    favicon: s.entries.get(&tab).and_then(|e| e.favicon.as_deref()),
+                })
+                .collect();
+            serde_json::to_string(&UiFavicons {
+                kind: "favicons",
+                favicons,
+            })
+        });
+        match (serde_json::to_string(&state), favicons.transpose()) {
+            (Ok(json), Ok(favicons)) => Some((subscriber, json, favicons)),
+            (Err(e), _) | (_, Err(e)) => {
                 eprintln!("error: cannot serialize UI state: {e}");
                 None
             }
         }
     });
-    if let Some((subscriber, json)) = message {
-        send(&subscriber, &json);
+    let Some((subscriber, json, favicons)) = message else {
+        return;
+    };
+    if let Some(favicons) = favicons {
+        deliver(&subscriber, &favicons);
+    }
+    if PUSHES.with(|p| p.borrow_mut().state_changed(hash_of(&json))) {
+        deliver(&subscriber, &json);
     }
 }
 
-/// Applies `f` to the tab entry owning `browser`, then refreshes the UI.
-/// Returns whether that tab is the active one, or `None` if no tab owns `browser`.
-pub(super) fn update_tab(
-    browser: Option<&mut Browser>,
-    f: impl FnOnce(&mut TabEntry),
-) -> Option<bool> {
-    let browser_id = browser.map(|b| b.identifier())?;
-    let is_active = with_shell(|s| {
-        let (&id, entry) = s.entries.iter_mut().find(|(_, e)| {
-            e.browser
-                .as_ref()
-                .is_some_and(|b| b.identifier() == browser_id)
-        })?;
-        f(entry);
-        Some(s.tabs.active() == Some(id))
-    })?;
-    push_state();
-    Some(is_active)
+/// SipHash of `text`: equal texts give equal hashes; different ones collide with a
+/// chance of about 2^-64.
+fn hash_of(text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
 }
 
-pub(super) fn is_ui_browser(browser: &Browser) -> bool {
-    with_shell(|s| {
-        s.ui_browser
-            .as_ref()
-            .is_some_and(|b| b.identifier() == browser.identifier())
-    })
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changes_in_a_row_post_one_push() {
+        let mut pushes = Pushes::default();
+        assert!(pushes.request());
+        assert!(!pushes.request());
+        assert!(!pushes.request());
+        assert!(pushes.take());
+        // Already sent: a second task for the same push sends nothing.
+        assert!(!pushes.take());
+        assert!(pushes.request());
+    }
+
+    #[test]
+    fn an_unchanged_state_is_not_sent_again() {
+        let mut pushes = Pushes::default();
+        assert!(pushes.state_changed(1));
+        assert!(!pushes.state_changed(1));
+        assert!(pushes.state_changed(2));
+        assert!(pushes.state_changed(1));
+    }
+
+    #[test]
+    fn a_new_subscriber_gets_the_state_even_if_unchanged() {
+        let mut pushes = Pushes::default();
+        assert!(pushes.state_changed(1));
+        pushes.restart();
+        assert!(pushes.state_changed(1));
+        assert!(!pushes.state_changed(1));
+    }
+
+    #[test]
+    fn only_new_changed_and_removed_favicons_are_sent() {
+        let mut pushes = Pushes::default();
+        let map = |pairs: &[(TabId, u64)]| pairs.iter().copied().collect::<HashMap<_, _>>();
+        assert_eq!(pushes.favicon_changes(map(&[(2, 20), (1, 10)])), [1, 2]);
+        assert_eq!(
+            pushes.favicon_changes(map(&[(1, 10), (2, 20)])),
+            [] as [TabId; 0]
+        );
+        // Tab 1 changed, tab 2 lost its favicon or closed, tab 3 got one.
+        assert_eq!(pushes.favicon_changes(map(&[(1, 11), (3, 30)])), [1, 2, 3]);
+        assert_eq!(
+            pushes.favicon_changes(map(&[(1, 11), (3, 30)])),
+            [] as [TabId; 0]
+        );
+        // A new subscriber gets every favicon again.
+        pushes.restart();
+        assert_eq!(pushes.favicon_changes(map(&[(1, 11), (3, 30)])), [1, 3]);
+    }
 }

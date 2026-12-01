@@ -1,4 +1,4 @@
-//! Bookmarks: pages the user keeps, kept in `settings.json` (ADR 0015).
+//! Bookmarks: pages the user keeps, kept in `settings.json` (ADR 0028).
 //!
 //! Unlike the session history (`history`), bookmarks persist, so they are readable on
 //! disk like the rest of the settings until an encrypted store holds them. They are

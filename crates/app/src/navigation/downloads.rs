@@ -21,8 +21,10 @@ pub fn directory(
     let configured = lookup("XDG_DOWNLOAD_DIR")
         .or_else(|| user_dirs.and_then(parse_user_dirs))
         .map(|dir| dir.replace("$HOME", &home))
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute());
+        // Absolute in the Unix sense, checked on the string so that the rule is the same,
+        // and tested, on every platform.
+        .filter(|dir| dir.starts_with('/'))
+        .map(PathBuf::from);
     Some(configured.unwrap_or_else(|| PathBuf::from(home).join("Downloads")))
 }
 
@@ -222,6 +224,7 @@ pub fn file_url(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     #[test]
     fn file_urls_encode_every_unsafe_byte() {
@@ -248,7 +251,6 @@ mod tests {
             Some("file:///C:/a%3Ab")
         );
     }
-    use std::collections::HashSet;
 
     fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let map: Vec<(String, String)> = pairs

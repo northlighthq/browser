@@ -35,36 +35,50 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       process titles name each process
   src/lib.rs          browser-process preflight, CEF init and message loop
   src/settings.rs     preferences in settings.json, validated on load (tested)
-  src/shell/          window, UI view, tab views, CEF handlers, UI <-> Rust bridge;
-                      mod.rs holds the `Shell` state and the shared types, the rest is
-                      one file per area: window.rs (layout, top bar, veil, corners),
-                      overlay.rs (the surface: menus, dropdowns, snapshots),
-                      site_cards.rs, dock_view.rs, inspector.rs (DevTools' bridge),
-                      tab_views.rs, lifecycle.rs (freeze, discard), dispatch.rs (UI
-                      commands), ui_state.rs, ui_bridge.rs, views.rs (view delegates),
-                      handlers.rs and page_handlers.rs (CEF clients and handlers),
-                      settings_view.rs, permission_prompts.rs, context_menu.rs,
-                      renderer.rs (renderer process), passwords.rs (vault glue)
+  src/shell/          the browser window: mod.rs holds the module tree and `open`; the
+                      submodules share one namespace (each starts with `use super::*`).
+                      state.rs (thread-local `Shell`, `with_shell`), dispatch/ (the
+                      `Command` routing table in mod.rs, one file of handlers per domain),
+                      event_bus.rs; window.rs, layout.rs, split_view.rs, top_bar.rs,
+                      corner_masks.rs; ui_page/ (bridge to the UI page; browser.rs its
+                      browser), ui_state.rs (`UiState` pushed to the page), renderer.rs;
+                      tab_views.rs (create, activate, close tabs), handlers/ (tab client
+                      in mod.rs, one file per CEF handler family), workspaces.rs,
+                      tab_governor.rs (freeze, compress, discard); overlay/ (the surface;
+                      snapshots, veil, dropdown), menu/, site_cards/, prompt_queue.rs,
+                      passwords/ (cards, autofill, vault card, settings section, sealed
+                      containers); inspector/ (DevTools; dock, bridge, theme),
+                      suggestions.rs, shortcuts.rs, preferences.rs, privacy.rs
   src/system/         process setup: app.rs (CEF App shared by all processes; hands off
                       to `shell`), profile.rs (XDG profile location, pure, tested),
                       scope.rs (own systemd scope, one cgroup per renderer, Linux),
                       heap.rs (glibc malloc tuning), tuning.rs (Chromium switches)
   src/security/       guard.rs (startup hardening: switch and environment checks),
-                      shield/ (ad and tracker blocking with Brave's `adblock`; lists.rs
-                      filter list catalog and updates, cosmetic.rs and inject.rs element
-                      hiding), sitecard.rs (what the shield and lock cards show),
-                      certificate.rs (DER facts, fingerprint; hostile input),
-                      cookies.rs (names and attributes, never values), prompts.rs
-                      (words for permission requests; unknown ones are denied); all
-                      pure and tested except the shield's I/O
+                      privacy.rs (privacy defaults: switches, features and per-context
+                      Chromium preferences; tracking-parameter removal; applied by
+                      system/app.rs and shell/privacy.rs, docs/privacy.md), shield/ (ad and
+                      tracker blocking with Brave's `adblock`; lists.rs filter list catalog
+                      and updates, cosmetic.rs and inject.rs element hiding), sitecard.rs
+                      (what the shield and lock cards show; gathered in shell/site_cards/),
+                      certificate.rs (DER facts, fingerprint; hostile input), cookies.rs
+                      (names and attributes, never values), prompts.rs (words for
+                      permission requests; unknown ones are denied); all pure and tested
+                      except the shield's I/O
   src/passwords/      keys/ (the vault's worker thread: keyrings, unlock methods,
-                      saved-login jobs; policy.rs, throttle.rs, tpm.rs client of the TPM
-                      helper), logins/ (origin.rs exact-origin rules, record.rs sealed
-                      format, store.rs files, capture.rs renderer reports judged in the
-                      browser, generate.rs strong passwords, inject.rs the login script)
+                      saved-login jobs; policy.rs method rules, throttle.rs, hints.rs,
+                      tpm.rs client of the TPM helper), logins/ (origin.rs exact-origin
+                      rules, record.rs sealed format, store.rs files, capture.rs renderer
+                      reports judged in the browser, generate.rs strong passwords,
+                      queue.rs and review.rs logins saved while locked, hints.rs user-name
+                      hints, options.rs per-keyring options, inject.rs the login script),
+                      tpm_access.rs (TPM device access and the guided fix through polkit,
+                      kdesu, askpass or a terminal)
   src/workspace/      tabs.rs (order and selection), spaces.rs (workspaces and groups),
-                      session.rs (private tabs and containers: one request context each),
-                      zoom.rs (zoom steps); pure, tested
+                      session.rs (private tabs and containers: one request context each,
+                      container definitions, leftover container data), container_state.rs
+                      and container_site_data/ (protected containers' sealed cookies, tabs
+                      and site data; codec.js exports and imports site data), zoom.rs
+                      (zoom steps); pure, tested
   src/memory/         governor.rs (which background tabs to freeze or discard),
                       memstat.rs (Linux), workers.rs (service workers of discarded tabs)
   src/navigation/     omnibox.rs (input to URL), search.rs (custom engines, templates,
@@ -75,49 +89,82 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       layers, gestures), menus.rs (context menus of every surface,
                       `when` predicates), menu_actions.rs (menu actions by stable id)
   src/ui/             commands.rs (browser commands from the UI and the events each
-                      emits), events.rs (event catalog, capabilities, redaction), bus.rs
-                      (subscriptions, queues, batching), components.rs (declarative
-                      component model), surface.rs (menu placement), corners.rs
-                      (rounded page corners), icon.rs (window icon); pure, tested
+                      emits), surface.rs (menu and card placement), corners.rs (rounded
+                      page corners), icon.rs (window icon), manifests.rs (the catalogs
+                      plugin manifests are checked against); pure, tested
   src/developer/      devtools.rs (DevTools' connection rules), dock.rs (dock size,
                       splitter and motion math); pure, tested
   build.rs            refuses a missing or stale UI build
   ui/                 the browser UI: SolidJS + TypeScript (TSX), built by Vite into
                       ui/dist/index.html, which is embedded at build time
   ui/devtools-theme.css  DevTools' appearance: overrides of their design tokens (ADR 0013)
-  ui/src/main.tsx     the sidebar page and the entry point
+  ui/src/main.tsx     entry: dispatches what the browser pushes, layout classes, mounting
   ui/src/bindings/    TypeScript types generated from the Rust types by `cargo test`
-  ui/src/app/         bridge.ts (messages to the browser), store.ts (UI state),
-                      interact.ts (drag and drop, drop targets with dwell), gestures.ts
-                      (sidebar gestures), address.ts
-  ui/src/components/  icons.tsx, enginelogos.tsx
-  ui/src/sidebar/     tablist.tsx (tab list, groups, selection), spaces.tsx (workspaces)
-  ui/src/layout/      topbar.tsx and dock.tsx (popups of the UI page that it draws
-                      into), surface.tsx (the surface over the window)
-  ui/src/overlays/    menu.tsx (context menus; reports right-clicks to the browser),
-                      sitecard.tsx (shield and lock cards), passwords.tsx (vault
+  ui/src/app/         bridge.ts (messages to the browser), store.ts (UI state, the look
+                      `applyLook` sets), interact.ts (drag and drop, drop targets with
+                      dwell), gestures.ts (sidebar gestures), address.ts, childdoc.ts
+                      (opens the top bar, surface and dock popups), clipboard.ts,
+                      editinline.ts, focus.ts, highlight.ts
+  ui/src/components/  icons.tsx, enginelogos.tsx (the engines' favicons in assets/)
+  ui/src/sidebar/     sidebar.tsx and footer.tsx, findbar.tsx, spaces.tsx (workspaces),
+                      tablist/ (state: shown tabs, selection, drops; rows, pinned tiles,
+                      the new tab row, glides)
+  ui/src/omnibox/     address bar, its controls and suggestions (dropdown.tsx draws them
+                      on the surface)
+  ui/src/sheets/      sheets rising in the sidebar: downloads, workspaces, prompts
+  ui/src/layout/      topbar.tsx and dock.tsx (popups of the UI page that it draws into;
+                      what the top bar shows is titlebar.tsx and nav.tsx), surface.tsx
+                      (the surface over the window that menus, cards and suggestions use)
+  ui/src/overlays/    drawn on the surface: menu/ (context menus: state, panels, layer;
+                      reports right-clicks to the browser; actions.ts runs the page's own
+                      actions), sitecard/ (shield and lock cards), passwords/ (vault
                       prompts, save card, login dropdown, "Passwords & keys" settings)
-  ui/src/settings/    settings.tsx (settings view over the whole window), engines.tsx
-                      (search engines), shortcuts.tsx ("Shortcuts" category)
-  ui/src/styles/      index.css imports the parts in cascade order; appearance.css
-                      holds accent, density and corner variables
+  ui/src/settings/    settings view shown over the whole window: registry, items, view,
+                      one file per built-in category, engines.tsx (search engines),
+                      shortcuts.tsx ("Shortcuts" category)
+  ui/src/styles/      the page's CSS, one file per area; index.css imports them in
+                      cascade order (move a rule only where its order cannot matter);
+                      appearance.css holds the accent, density and corner variables
 crates/vault/         keyrings with several unlock methods, sealed data (pure, injected
                       storage and randomness; used by `keys` in the browser): password and
                       recovery codes, FIDO2 hmac-secret (libfido2 loaded with dlopen),
-                      TPM 2.0 with a PIN (backend injected; `methods/tpm/wire.rs` is the helper's
-                      message format)
-  src/                lib.rs, vault.rs, store.rs, prompt.rs; crypto/ (primitives, secret,
-                      random), keyring/ (keyring, file format, locked keyring),
-                      methods/ (the UnlockMethod trait: password, recovery, fido2/, tpm/)
+                      TPM 2.0 with a PIN (backend injected; `methods/tpm/wire.rs` is the
+                      helper's message format)
+  src/                lib.rs, vault.rs, store.rs, prompt.rs, id.rs, acl.rs (Windows);
+                      crypto/ (primitives, secret, random, hpke, lookup keys), keyring/
+                      (keyring, file format, locked keyring, inbox for saving while
+                      locked), methods/ (the UnlockMethod trait: password, recovery,
+                      fido2/, tpm/)
   examples/           manual hardware check: fido2_check.rs
 crates/sealer/        TPM helper process, the only executable linking tpm2-tss (tss-esapi);
                       one request on stdin, one response on stdout
   examples/           manual hardware check: tpm_check.rs
-sdk/src/bindings/     plugin SDK types (events) generated from the Rust types by `cargo test`
-tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools
+crates/ipc/           plugin protocol between browser, plugin host and plugins: frame
+                      codec, messages, requests with `validate`, event wire types, limits
+                      (`docs/plugins/ipc.md`); pure: no I/O of its own, no CEF; MIT OR
+                      Apache-2.0
+  bindings/           plugin SDK types generated from the Rust types by `cargo test`
+  fuzz/               `cargo +nightly fuzz` target for the decoders (own workspace)
+crates/package/       plugin packages: manifest and package checks (no types yet); pure:
+                      no I/O of its own, no CEF; MIT OR Apache-2.0
+crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF work):
+  src/capabilities.rs one capability catalog for events and contributions, grades (pure,
+                      tested)
+  src/events.rs       capability each event kind needs, redaction (kinds and payloads
+                      are `ipc::events`) (pure, tested)
+  src/bus.rs          event subscriptions, per-receiver queues and batching (pure, tested)
+  src/components.rs   declarative component model and the shield card's contribution
+                      point (`shield.sections`): validation, required capabilities (pure,
+                      tested)
+tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: the list of
+                      checks in run order
+  lib/                its harness (launch, DevTools sessions, check runner), fixtures
+                      (servers, test data, seeded profile) and input/menu/clipboard helpers
+  checks/             the checks, one module per feature area
 docs/adr/             architecture decision records, NNNN-title.md
 docs/security/        threat model and the register of public security claims
 results/              measurement runs: JSON plus a README per run
+tools/privacy/        network audit (NetLog, strace), idle check, privacy probe
 tools/                benchmark harness, usage-logger WebExtension (TypeScript),
                       replay simulator, Python model exploration
 ```
@@ -125,7 +172,7 @@ tools/                benchmark harness, usage-logger WebExtension (TypeScript),
 Planned crates, created only when a task needs them: `helper` (CEF subprocess logic),
 `memmgr` (cgroups, freeze, reclaim), `policy` and `predict` (pure logic, no I/O), `shield`
 (Brave `adblock` crate, currently a module in `app`), `guard` (startup hardening, currently a
-module in `app`), `ipc` (shared message types). Directories listed above that do
+module in `app`). Directories listed above that do
 not exist yet are created by the first change that needs them.
 
 ## Setup and commands
@@ -142,9 +189,13 @@ cargo clippy --all-targets -- -D warnings     # lints, warnings are errors
 cargo test -p app guard::                     # one crate, filtered by test path
 node tools/e2e/smoke.mjs                      # end-to-end test (Node >= 22; on Xvfb if installed, which also needs xdotool)
 BROWSER_E2E_DISPLAY=shared node tools/e2e/smoke.mjs   # the same on the desktop's display
+BROWSER_E2E_ONLY='<regex>' node tools/e2e/smoke.mjs   # only the checks whose name matches
+BROWSER_E2E_LIST=1 node tools/e2e/smoke.mjs   # the names of the checks, in run order
 node tools/e2e/governor.mjs                   # freeze/discard end-to-end test (~1 minute)
+node tools/privacy/idle-check.mjs             # no request the user did not cause (~3 min; strace)
 node tools/bench/memory.mjs --tabset tools/bench/tabsets/mixed-20.txt --label <name> [-- <switches>]
 node tools/bench/run.mjs --suite speedometer --browser release,chromium --runs 5 --name <name>
+node tools/bench/ui-state.mjs --label <name> [--binary <path>]   # messages to the UI page
 cargo run -p vault --example fido2_check [-- --two-keys]   # manual: real security key(s)
 cargo run -p sealer --example tpm_check [-- --wrong-pin]   # manual: this machine's TPM
 cargo run -p sealer --example tpm_check -- --swtpm         # manual: two swtpm simulators
@@ -182,6 +233,14 @@ desktop and restores only the text the clipboard held. A headless Weston
 (`weston --backend=headless`) is not a substitute: it has no input seat, so focus and
 drag checks fail there. Each DevTools call is limited to 15 s and each check to 90 s; a
 check over its limit fails with a message and the run continues.
+
+The checks run in the order `tools/e2e/smoke.mjs` lists them, against one browser, so a
+check sees what the checks before it left (open tabs, the active tab and workspace, a
+saved login). The header of each module in `tools/e2e/checks/` says what its checks rely
+on. Put a new check in the module of its feature and in the list where the state it needs
+exists; a check that changes shared state (layout, theme, search engine, workspaces) puts
+it back. `BROWSER_E2E_ONLY` runs a subset, which fails where a check relies on one that
+did not run; the full run is what counts.
 
 Run the browser on a throwaway profile (never on your real profile while developing):
 
@@ -546,8 +605,12 @@ let a human decide (for example a separate `style:` commit).
   of giving it a length of 0.
 - **cef-rs `wrap_*!` macros:** the unit-struct form (`struct X;`) of delegate macros with
   more than one `impl` block drops the first block and fails to compile; use `struct X {}`.
+  Fields cannot carry `///` docs (`no rules expected #`; use `//`) and must be `Clone`
+  (wrap a value to take once in `Arc<Mutex<Option<_>>>`).
 - **Re-entrancy:** CEF calls can synchronously invoke our handlers. Never hold the
   `RefCell` state borrowed across a CEF call; post a task for structural changes.
+  `send_dev_tools_message` can deliver the answer to the observer before it returns:
+  record a message id as pending before sending it, never after.
 - **Chromium's own systemd scope:** on its first XDG portal request Chromium moves the
   browser process, and only that process, into `app-org.chromium.Chromium-<pid>.scope`
   (`components/dbus/xdg/systemd.cc`; no switch disables it, it is skipped only under
@@ -557,7 +620,12 @@ let a human decide (for example a separate `style:` commit).
   `ERROR` line, expected) and everything stays in the browser's own scope. If the unit
   name Chromium computes changes, this silently stops working: keep `scope::unit_name`
   in step with `version_info::nix::GetAppName`. Without the scope, `memory.reclaim` is
-  only written to cgroups that contain browser processes exclusively.
+  only written to cgroups that contain browser processes exclusively. Other programs can
+  move the browser out of its scope too (a process manager that groups processes by
+  executable name, e.g. every `browser`); systemd then removes the empty scope. The
+  browser warns once, gives the scope up and measures its process tree through `/proc`
+  (`Scope::still_inside`). To test the in-scope path on such a machine, run a copy of
+  the binary under another name in `target/debug/`.
 - **cgroup charging:** memory stays charged to the cgroup that allocated it; moving a
   process to another cgroup does not move its memory. Renderers are therefore moved
   into their own cgroup within milliseconds of the fork (when CEF announces the
@@ -598,6 +666,13 @@ let a human decide (for example a separate `style:` commit).
   `--disable-extensions` alone does not stop component extensions with a background
   service worker: CEF 158 still starts Chrome's "Gemini in Chrome" extension until
   `--disable-component-extensions-with-background-pages` is added too.
+  `GLIBC_TUNABLES=glibc.malloc.arena_max=2` saved nothing measurable: the memory the
+  browser process keeps is in its main heap (`results/arena2-mixed20-2026-12-01`).
+  Compressing a tab's renderers as soon as it is frozen kept one more tab alive at the
+  same honest total but read about six times as many pages back from zram
+  (`results/compress-frozen-mixed20-2026-12-01`). CEF 158 lacks
+  `AutomaticLazyFrameLoadingToEmbeds` and `AutomaticLazyFrameLoadingToAds`
+  (`results/lazy-frames-check-2026-12-01`).
 - **Allocator:** `libcef.so` does not route `malloc` to PartitionAlloc as Chrome does,
   so every process uses glibc malloc, which keeps freed memory. `heap.rs` sets a fixed
   `mmap` threshold in `main` and trims the heaps on a timer. Never start a thread
@@ -610,9 +685,15 @@ let a human decide (for example a separate `style:` commit).
 - **UI page:** `cargo build` fails until `npm --prefix crates/app/ui run build` has run
   on the current sources: `build.rs` compares a fingerprint of `ui/` with the one Vite
   wrote into `ui/dist/inputs.hash`. The commands and the state the UI exchanges with the
-  browser are Rust types (`commands::Command`, `shell::UiState`); `cargo test` regenerates
-  their TypeScript in `ui/src/bindings/`, which is committed, so changing them makes the UI
-  fail to type-check until it is adapted. The page's scripts and styles are inlined and
+  browser are Rust types (`commands::Command`, `shell::ui_state::UiState`); `cargo test`
+  regenerates their TypeScript in `ui/src/bindings/`, which is committed, so changing them
+  makes the UI fail to type-check until it is adapted. A new type the UI imports is a
+  loop (no bindings until `cargo test` runs, no build until the UI builds): stash the UI
+  sources, build the UI, run `cargo test`, restore them and build the UI again.
+  `push_state` only asks for a push, sent by one posted task; every other message goes
+  through `ui_page::send`, which sends a pending state first, so never call it while the
+  shell state is borrowed. Favicons and the link status travel in messages of their own.
+  The page's scripts and styles are inlined and
   allowed by hash in its Content-Security-Policy; never add `'unsafe-inline'`, inline
   `style` attributes or remote resources. npm packages never run install scripts
   (`ui/.npmrc`), versions are exact and locked, and runtime dependencies stay minimal.
@@ -621,6 +702,11 @@ let a human decide (for example a separate `style:` commit).
   list (`readelf -d target/debug/browser | grep NEEDED`). The `#[link(name = "cef")]`
   block in `main.rs` guarantees it; without it, any dependency on the `libc` crate makes
   the browser abort at startup with "close symbol missing".
+- **`set_preference` needs a non-empty error buffer:** the cef crate (158.0.0) passes a
+  null pointer for an empty `CefString` or `None` as `error`, CEF's C API then refuses
+  the call and returns 0, and nothing is set. Use `shell::privacy::set_preference`,
+  which always passes a non-empty buffer. The error text does not come back through the
+  crate. Preferences reach Alloy-style views (renderer preferences included).
 - **cef-rs defaults are not CEF's defaults:** trait methods return `Default::default()`.
   `can_download` then cancels every download and `on_before_resource_load` returns
   `ReturnValue` 0, which is `CANCEL`. Return explicit values.

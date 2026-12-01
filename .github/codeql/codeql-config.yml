@@ -1,0 +1,24 @@
+# CodeQL configuration shared by the GitHub workflow and local runs
+# (see docs/code-quality.md).
+name: browser code scanning
+
+paths-ignore:
+  # Build output, downloaded dependencies and the CEF distribution.
+  - target
+  - crates/app/ui/node_modules
+  - crates/app/ui/dist
+  # Recorded measurement runs are immutable once committed (results/README.md);
+  # their helper scripts are kept as they were run, not maintained.
+  - results
+
+query-filters:
+  # SolidJS refs: CodeQL does not model Solid's `ref={x}` attribute, which the Solid
+  # compiler turns into an assignment to `x` when the element is created, so it takes
+  # every ref (`let x!: HTMLElement;`) for a variable that is never assigned and flags
+  # each read of it. On the UI page every result of these two queries was such a ref
+  # (docs/code-quality.md, "SolidJS refs"). Query filters cannot be limited to a path:
+  # these two queries are therefore off for tools/ and crates/ipc/bindings/ as well.
+  - exclude:
+      id: js/property-access-on-non-object
+  - exclude:
+      id: js/trivial-conditional

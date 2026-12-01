@@ -46,7 +46,7 @@ Session::Private { id }          context with an empty cache_path (memory only)
 Session::Container { id }        context with cache_path <root>/containers/<id>
 ```
 
-The rules are pure functions in `crates/app/src/session.rs`, unit-tested; `shell.rs`
+The rules are pure functions in `crates/app/src/workspace/session.rs`, unit-tested; `shell/`
 keeps a map from session to `RequestContext` and passes the tab's context to every
 `browser_view_create`, including when a discarded tab is recreated. A tab of another
 session never falls back to the global context: if its context cannot be created, the
@@ -193,3 +193,69 @@ implemented here; the definition carries the decision and opening is gated:
 - Revisit if CEF gains a way to move a browser between contexts (sessions could then be
   changed in place), if the disk check finds per-page data written for in-memory
   contexts in a future CEF, or when the vault lands and replaces the protection gate.
+
+## Amendment (2026-12-01): container directories and asynchronous contexts
+
+This amendment changes the profile layout and how containers' cookies are kept, so it is
+security-sensitive and needs review by both maintainers.
+
+### What went wrong
+
+`<root>/containers/<id>` never held a container's data. CEF 158's Chrome-runtime
+browser context accepts a request context's `cache_path` only when it is
+`root_cache_path` itself or a direct child of it. For anything deeper it logs
+`Cannot create profile at path …` (`chrome_browser_context.cc:116`) and gives the
+context an off-the-record profile instead, without telling the caller. Every
+container therefore ran in memory only: its cookies and storage worked while the
+browser ran and were gone after a restart, and its directory stayed empty. The
+end-to-end check only tested that the directory existed, so it passed.
+
+A context at a direct child of the root works, but CEF creates its profile
+asynchronously. A browser created right after `request_context_create_context` fails
+("cannot create a tab"), and preferences cannot be set yet ("not modifiable").
+
+### Decision
+
+- A plain container's data lives in `<root>/container-<id>`, a direct child of the
+  profile root. The name is still built only from the numeric id.
+- Every context other than the global one is created with a
+  `CefRequestContextHandler`. Tabs of a session wait (`TabEntry::awaiting`, the address
+  to load) until `on_request_context_initialized` has run. The browser then checks
+  that the context reports the `cache_path` it was given
+  (`session::cache_path_matches`). A difference means CEF fell back to memory: the
+  waiting tabs close and the window says why, so a container can never again lose its
+  data silently. Only then are the privacy preferences applied and the waiting tabs'
+  browsers created. A navigation typed while a tab waits replaces the address it
+  will load. If a context is not ready after 10 s, the window says so; the tabs keep
+  waiting. Private tabs go through the same path with an empty `cache_path`.
+- A new container directory gets the privacy preferences as its first `Preferences`
+  file before the context is created, as the default profile does at start (some
+  services read their preference only when the profile is created). The file is
+  written on a short-lived thread, never on the UI thread.
+- Protected containers get a memory-only context (empty `cache_path`), deliberately.
+  This is what they had by accident until now. Their cookies and storage must not
+  reach the disk unencrypted; how they are kept encrypted is decided separately.
+  Update: `docs/adr/0025-protected-container-encryption-levels.md` gives protected
+  containers levels; only level `cookies` is memory-only, level `passwords` uses its
+  `container-<id>` directory like a plain container.
+- Start-up cleanup (`session::remove_leftovers`) now looks at the profile root, which
+  Chromium mostly owns. Only canonical `container-<digits>` names are containers;
+  other names are not looked at. A name that starts like one but is not canonical
+  (`container-07`) is left with a warning. The rules for deletion are unchanged: only
+  a recorded deletion removes data, and links are removed, never followed.
+- The old layout is emptied first (`session::migrate_legacy`), before the cleanup:
+  - empty `containers/<id>` directories (what CEF left) are removed;
+  - deleted containers' directories are removed;
+  - a directory with data is moved to `container-<id>`, unless the container is
+    protected (kept in place with a warning: plaintext is never put where a context
+    could use it) or `container-<id>` already exists (kept with a warning);
+  - `containers/` goes once it is empty.
+
+### Verified
+
+The end-to-end test sets a cookie with `Max-Age` in a plain container, quits the
+browser, starts it again on the same profile and reads the cookie back in that
+container and not in the default session ("a plain container's lasting cookies are
+there again after a restart"). Before this change the check failed with an empty
+cookie header. The seeded profile covers the new names, a non-canonical one and the
+old layout.

@@ -1,0 +1,320 @@
+// Sessions: private tabs and groups, containers, and blocking in both.
+//
+// Order: "containers keep separate cookies" expects no container but the seeded "Bank"
+// (7) and the two it makes, so "menus open links in the page's session" must delete
+// the one it made. Its first container is kept in `work` for "a workspace can open its
+// new tabs in a container" and "deleting a container". The private token these checks
+// load is what shutdown.mjs searches the profile for after exit.
+
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { origin, privateToken, lockedKeyring, containerToken } from "../lib/fixtures.mjs";
+import { sleep, profile, targets, waitFor, Session, check, ui, uiState, command } from "../lib/harness.mjs";
+import { centerOf, rightClick } from "../lib/input.mjs";
+import { openMenu, chooseItem } from "../lib/surface.mjs";
+
+// Sessions. Cookie jars are read through /echo titles in the UI state, which works
+// whatever DevTools lists for other request contexts.
+const tabWith = (st, part) => st.tabs.find((t) => t.url.includes(part));
+
+const echoed = (part) => waitFor(`echo ${part}`, async () => {
+  const title = tabWith(await uiState(), part)?.title;
+  return title?.startsWith("echo ") && title;
+});
+
+const activeTab = async () => { const s = await uiState(); return s.tabs.find((t) => t.id === s.active); };
+
+const closeAndWait = async (id) => {
+  await command({ cmd: "close_tab", id });
+  await waitFor(`tab ${id} closed`, async () => !(await uiState()).tabs.some((t) => t.id === id));
+};
+
+export const privateTabCookies = check("a private tab keeps its cookies from other tabs, and they end with its session", async () => {
+  await command({ cmd: "open_tab", url: `${origin}/set-cookie?normal=1` });
+  await waitFor("normal cookie", async () => tabWith(await uiState(), "set-cookie?normal=1")?.title === "set normal=1");
+  await command({ cmd: "new_private_tab" });
+  const priv = await waitFor("private tab active", async () => { const t = await activeTab(); return t?.session.kind === "private" && t; });
+  await command({ cmd: "navigate", input: `${origin}/set-cookie?secret=${privateToken}` });
+  await waitFor("private cookie", async () => (await activeTab())?.title === `set secret=${privateToken}`);
+  await command({ cmd: "navigate", input: `${origin}/echo?private` });
+  const inside = await echoed("echo?private");
+  if (inside !== `echo private: secret=${privateToken}`) throw new Error(`the private tab sees ${inside}`);
+  // Web storage, IndexedDB, the Cache API and the HTTP cache, searched for after exit.
+  await command({ cmd: "navigate", input: `${origin}/store.html?${privateToken}` });
+  await waitFor("private storage written", async () => {
+    const title = (await activeTab())?.title ?? "";
+    if (title.startsWith("store failed")) throw new Error(title);
+    return title === `stored ${privateToken}`;
+  });
+  await waitFor("private glyph where the close button is", () =>
+    ui.eval(`!!document.querySelector('.tab[data-id="${priv.id}"] .private-close .incognito')`));
+  await command({ cmd: "open_tab", url: `${origin}/echo?normal` });
+  const outside = await echoed("echo?normal");
+  if (outside !== "echo normal: normal=1") throw new Error(`a normal tab sees ${outside}`);
+  if (await ui.eval(`!!document.querySelector('.tab[data-id="${(await activeTab()).id}"] .private-close')`)) {
+    throw new Error("a normal tab shows the private glyph");
+  }
+  // Private pages leave no suggestions, and closing the tab leaves nothing to reopen.
+  await command({ cmd: "suggest", input: privateToken });
+  await sleep(300);
+  if ((await uiState()).suggestions.length) throw new Error("a private page is suggested");
+  await command({ cmd: "suggest", input: "" });
+  await closeAndWait(priv.id);
+  const before = new Set((await uiState()).tabs.map((t) => t.id));
+  await command({ cmd: "reopen_closed_tab" });
+  await sleep(500);
+  for (const t of (await uiState()).tabs.filter((t) => !before.has(t.id))) {
+    if (t.url.includes("echo?private") || t.session.kind !== "default") throw new Error(`reopened ${t.url}`);
+    await closeAndWait(t.id);
+  }
+  // A new private session starts empty: the closed one's cookie is gone.
+  await command({ cmd: "new_private_tab" });
+  await waitFor("second private tab", async () => (await activeTab())?.session.kind === "private");
+  await command({ cmd: "navigate", input: `${origin}/echo?fresh` });
+  const fresh = await echoed("echo?fresh");
+  if (fresh.trim() !== "echo fresh:") throw new Error(`a new private session sees ${fresh}`);
+  await closeAndWait((await activeTab()).id);
+});
+
+export const privateGroup = check("a private group shares one session that other tabs do not see", async () => {
+  await command({ cmd: "new_private_group" });
+  const first = await waitFor("private group tab", async () => {
+    const t = await activeTab();
+    return t?.session.kind === "private" && t.group !== null && t;
+  });
+  const group = (await uiState()).groups.find((g) => g.id === first.group);
+  if (group?.private !== first.session.id) throw new Error(`group ${JSON.stringify(group)} for ${JSON.stringify(first.session)}`);
+  await waitFor("glyph in the group header", () =>
+    ui.eval(`!!document.querySelector('.group-header[data-group="${group.id}"] .group-glyph')`));
+  await command({ cmd: "navigate", input: `${origin}/set-cookie?grp=1` });
+  await waitFor("group cookie", async () => (await activeTab())?.title === "set grp=1");
+  await command({ cmd: "new_tab_in_group", group: group.id });
+  const second = await waitFor("second group tab", async () => { const t = await activeTab(); return t?.id !== first.id && t; });
+  if (second.group !== group.id || second.session.id !== first.session.id) throw new Error(`joined as ${JSON.stringify(second)}`);
+  await command({ cmd: "navigate", input: `${origin}/echo?group` });
+  const shared = await echoed("echo?group");
+  if (shared !== "echo group: grp=1") throw new Error(`the group's second tab sees ${shared}`);
+  // A page opened from the group stays in its session and group.
+  const page = await waitFor("group tab target", async () => (await targets()).find((t) => t.url.includes("/echo?group")));
+  const s = new Session(page.webSocketDebuggerUrl);
+  await s.eval(`window.open("${origin}/echo?popup"); true`, true);
+  s.close();
+  const popupTitle = await echoed("echo?popup");
+  const popup = tabWith(await uiState(), "echo?popup");
+  if (popupTitle !== "echo popup: grp=1" || popup.session.id !== first.session.id || popup.group !== group.id) {
+    throw new Error(`popup ${JSON.stringify(popup)}`);
+  }
+  // A tab of another session cannot join the group.
+  const normal = (await uiState()).tabs.find((t) => t.session.kind === "default" && !t.pinned);
+  await command({ cmd: "move_tab", id: normal.id, before: null, workspace: null, group: group.id });
+  await sleep(300);
+  if ((await uiState()).tabs.find((t) => t.id === normal.id)?.group === group.id) {
+    throw new Error("a normal tab joined a private group");
+  }
+  // A standalone private tab is a session of its own.
+  await command({ cmd: "new_private_tab" });
+  await waitFor("standalone private tab", async () => { const t = await activeTab(); return t?.session.kind === "private" && t.group === null; });
+  await command({ cmd: "navigate", input: `${origin}/echo?alone` });
+  const alone = await echoed("echo?alone");
+  if (alone.trim() !== "echo alone:") throw new Error(`a standalone private tab sees ${alone}`);
+  await closeAndWait((await activeTab()).id);
+  await command({ cmd: "close_group", id: group.id });
+  await waitFor("group closed", async () => !(await uiState()).groups.some((g) => g.id === group.id));
+});
+
+export const linkMenusKeepSession = check("menus open links in the page's session, a private tab or a container", async () => {
+  // Each page has its own fragment, so its DevTools target is told apart from others.
+  const privateUrl = `${origin}/menu.html#private`;
+  const boxUrl = `${origin}/menu.html#container`;
+  const linkTabs = async () => (await uiState()).tabs.filter((t) => t.url === `${origin}/two.html`);
+  // Right-clicks the link of the menu page at `url` and chooses `label` in its menu.
+  const openLinkWith = async (url, label) => {
+    const target = await waitFor(`target of ${url}`, async () => (await targets()).find((x) => x.url === url));
+    const page = new Session(target.webSocketDebuggerUrl);
+    try {
+      await waitFor("loaded", () => page.eval("document.readyState === 'complete'"));
+      const before = new Set((await linkTabs()).map((t) => t.id));
+      await rightClick(page, await centerOf(page, "#l"));
+      await chooseItem(await openMenu("link"), label);
+      return await waitFor(`link opened with "${label}"`, async () => (await linkTabs()).find((t) => !before.has(t.id)));
+    } finally {
+      page.close();
+    }
+  };
+  await command({ cmd: "new_private_tab" });
+  const priv = await waitFor("private tab", async () => { const t = await activeTab(); return t?.session.kind === "private" && t; });
+  await command({ cmd: "navigate", input: privateUrl });
+  await waitFor("menu page in the private tab", async () => (await activeTab())?.url === privateUrl);
+  const inside = await openLinkWith(privateUrl, "Open link in new tab");
+  if (inside.session.kind !== "private" || inside.session.id !== priv.session.id) {
+    throw new Error(`a link from a private tab opened in ${JSON.stringify(inside.session)}`);
+  }
+  await closeAndWait(inside.id);
+  await command({ cmd: "activate", id: priv.id, focus: true });
+  await waitFor("back on the private tab", async () => (await uiState()).active === priv.id);
+  const fresh = await openLinkWith(privateUrl, "Open link in private tab");
+  if (fresh.session.kind !== "private" || fresh.session.id === priv.session.id) {
+    throw new Error(`"Open link in private tab" opened in ${JSON.stringify(fresh.session)}`);
+  }
+  await closeAndWait(fresh.id);
+  await closeAndWait(priv.id);
+  // From a normal page into a container, through the container submenu.
+  const known = new Set((await uiState()).containers.map((c) => c.id));
+  await command({ cmd: "new_container" });
+  const box = await waitFor("a new container", async () => (await uiState()).containers.find((c) => !known.has(c.id)));
+  await command({ cmd: "open_tab", url: boxUrl });
+  await waitFor("menu page", async () => (await activeTab())?.url === boxUrl);
+  const boxed = await openLinkWith(boxUrl, box.name);
+  if (boxed.session.kind !== "container" || boxed.session.id !== box.id) {
+    throw new Error(`the container entry opened in ${JSON.stringify(boxed.session)}`);
+  }
+  await closeAndWait(boxed.id);
+  await closeAndWait(tabWith(await uiState(), boxUrl).id);
+  await command({ cmd: "delete_container", id: box.id });
+  await waitFor("container deleted", async () => !(await uiState()).containers.some((c) => c.id === box.id));
+});
+
+export const deletedContainerData = check("data of deleted containers is removed at start, other data is left", async () => {
+  if (existsSync(join(profile, "container-99"))) throw new Error("container-99 is still there");
+  if (!existsSync(join(profile, "container-42", "Cookies"))) throw new Error("container-42 was removed without a deletion");
+  if (!existsSync(join(profile, "container-07"))) throw new Error("container-07 was removed");
+  // The old layout: emptied, its data moved, and gone.
+  if (readFileSync(join(profile, "container-41", "Cookies"), "utf8") !== "cookies of a container kept in the old place") {
+    throw new Error("the data of containers/41 did not move to container-41");
+  }
+  if (existsSync(join(profile, "containers"))) throw new Error("the old containers directory is still there");
+  const bank = (await uiState()).containers.find((c) => c.id === 7);
+  if (bank?.keyring !== lockedKeyring) throw new Error(`protected container ${JSON.stringify(bank)}`);
+});
+
+let work;
+// A plain container left with a lasting cookie, for the check after a restart.
+let kept;
+
+export const containerCookies = check("containers keep separate cookies, reopen in place and are kept in the profile", async () => {
+  await command({ cmd: "new_container" });
+  await command({ cmd: "new_container" });
+  const [a, b] = await waitFor("two containers", async () => {
+    const c = (await uiState()).containers.filter((c) => c.id !== 7);
+    return c.length === 2 && c;
+  });
+  if (a.id <= 7 || b.id <= a.id) throw new Error(`ids ${a.id}, ${b.id} reuse an earlier one`);
+  work = a;
+  await command({ cmd: "rename_container", id: a.id, name: "  Work\n" });
+  await waitFor("renamed", async () => (await uiState()).containers.find((c) => c.id === a.id)?.name === "Work");
+  await command({ cmd: "new_container_tab", container: a.id });
+  const tab = await waitFor("container tab", async () => { const t = await activeTab(); return t?.session.kind === "container" && t.session.id === a.id && t; });
+  await command({ cmd: "navigate", input: `${origin}/set-cookie?work=1` });
+  await waitFor("container cookie", async () => (await activeTab())?.title === "set work=1");
+  await command({ cmd: "navigate", input: `${origin}/echo?worka` });
+  const inside = await echoed("echo?worka");
+  if (inside !== "echo worka: work=1") throw new Error(`the container tab sees ${inside}`);
+  await waitFor("container colour on the tab", () =>
+    ui.eval(`!!document.querySelector('.tab[data-id="${tab.id}"] .container-mark[data-color="${a.color}"]')`));
+  await command({ cmd: "new_container_tab", container: b.id });
+  await waitFor("second container tab", async () => (await activeTab())?.session.id === b.id);
+  await command({ cmd: "navigate", input: `${origin}/echo?workb` });
+  const other = await echoed("echo?workb");
+  if (other.trim() !== "echo workb:") throw new Error(`another container sees ${other}`);
+  // A lasting cookie (session cookies are never kept), read again after a restart.
+  await command({ cmd: "navigate", input: `${origin}/set-cookie?keep=${containerToken};Max-Age=86400` });
+  await waitFor("lasting container cookie", async () => (await activeTab())?.title?.startsWith(`set keep=${containerToken}`));
+  kept = b;
+  await command({ cmd: "open_tab", url: `${origin}/echo?plain` });
+  const plain = await echoed("echo?plain");
+  if (plain.includes("work=1")) throw new Error(`the default session sees ${plain}`);
+  // A closed container tab reopens in its container.
+  await closeAndWait(tab.id);
+  await command({ cmd: "reopen_closed_tab" });
+  const back = await waitFor("reopened", async () => tabWith(await uiState(), "echo?worka"));
+  if (back.session.kind !== "container" || back.session.id !== a.id) throw new Error(`reopened in ${JSON.stringify(back.session)}`);
+  const saved = JSON.parse(readFileSync(join(profile, "settings.json"), "utf8"));
+  const names = saved.containers?.map((c) => `${c.id}:${c.name}:${c.keyring ?? ""}`).sort();
+  const expected = [`${a.id}:Work:`, `${b.id}:${b.name}:`, `7:Bank:${lockedKeyring}`].sort();
+  if (JSON.stringify(names) !== JSON.stringify(expected)) throw new Error(`settings.json containers ${JSON.stringify(saved.containers)}`);
+  if (!existsSync(join(profile, `container-${a.id}`))) throw new Error("no data directory for the container");
+  for (const t of (await uiState()).tabs.filter((t) => /echo\?(worka|workb|plain)/.test(t.url))) await closeAndWait(t.id);
+});
+
+export const workspaceContainer = check("a workspace can open its new tabs in a container, never a locked one", async () => {
+  if (!work) throw new Error("needs the container from the previous check");
+  const ws = (await uiState()).activeWorkspace;
+  const bound = async () => (await uiState()).workspaces.find((w) => w.id === ws).container;
+  await command({ cmd: "set_workspace_container", id: ws, container: work.id });
+  await waitFor("bound", async () => (await bound()) === work.id);
+  await command({ cmd: "new_tab" });
+  const t = await waitFor("new tab in the container", async () => { const t = await activeTab(); return t?.session.kind === "container" && t; });
+  if (t.session.id !== work.id) throw new Error(`opened in ${JSON.stringify(t.session)}`);
+  await closeAndWait(t.id);
+  await command({ cmd: "set_workspace_container", id: ws, container: 7 });
+  await sleep(300);
+  if ((await bound()) !== work.id) throw new Error("bound to a locked container");
+  await command({ cmd: "set_workspace_container", id: ws, container: null });
+  await waitFor("unbound", async () => (await bound()) === null);
+});
+
+export const protectedContainerRefused = check("a protected container is not opened, and the UI says why", async () => {
+  const before = (await uiState()).tabs.length;
+  await command({ cmd: "new_container_tab", container: 7 });
+  // Its keyring is not in the profile (the fixture names a made-up id), so nothing can
+  // open it.
+  const notice = await waitFor("notice", async () => (await uiState()).notice);
+  if (!notice.includes("Bank") || !notice.includes("keyring")) throw new Error(`notice: ${notice}`);
+  await waitFor("notice shown", () => ui.eval(`!!document.querySelector('.notice')`));
+  if ((await uiState()).tabs.length !== before) throw new Error("a tab was opened");
+  if (existsSync(join(profile, "container-7"))) throw new Error("the locked container got a directory");
+  await command({ cmd: "dismiss_notice" });
+  await waitFor("notice dismissed", async () => (await uiState()).notice === null);
+});
+
+export const deleteContainer = check("deleting a container closes its tabs and forgets it", async () => {
+  if (!work) throw new Error("needs the container from the earlier check");
+  await command({ cmd: "new_container_tab", container: work.id });
+  await waitFor("container tab", async () => (await activeTab())?.session.id === work.id);
+  await command({ cmd: "delete_container", id: work.id });
+  await waitFor("gone with its tabs", async () => {
+    const s = await uiState();
+    return !s.containers.some((c) => c.id === work.id) && !s.tabs.some((t) => t.session.kind === "container" && t.session.id === work.id);
+  });
+  // Forgotten, and recorded as deleted: its data goes at the next start.
+  await waitFor("forgotten on disk", () => {
+    const saved = JSON.parse(readFileSync(join(profile, "settings.json"), "utf8"));
+    return !saved.containers.some((c) => c.id === work.id) && saved.deleted_containers.includes(work.id);
+  });
+  if (!existsSync(join(profile, `container-${work.id}`))) throw new Error("its data went before the next start");
+});
+
+export const shieldInSessions = check("ad blocking and cosmetic rules apply in private and container tabs", async () => {
+  const probe = async (label) => {
+    await command({ cmd: "navigate", input: `${origin}/probe.html` });
+    let last;
+    await waitFor(`${label} tab blocks`, async () => (last = (await activeTab())?.title) === "probe ad=blocked shown=none", 10000)
+      .catch((e) => { throw new Error(`${e.message}; the ${label} tab shows ${last}`); });
+  };
+  await command({ cmd: "new_private_tab" });
+  const priv = await waitFor("private tab", async () => { const t = await activeTab(); return t?.session.kind === "private" && t; });
+  await probe("private");
+  await closeAndWait(priv.id);
+  const known = new Set((await uiState()).containers.map((c) => c.id));
+  await command({ cmd: "new_container" });
+  const box = await waitFor("a new container", async () => (await uiState()).containers.find((c) => !known.has(c.id)));
+  await command({ cmd: "new_container_tab", container: box.id });
+  await waitFor("container tab", async () => (await activeTab())?.session.id === box.id);
+  await probe("container");
+  await command({ cmd: "delete_container", id: box.id });
+  await waitFor("container deleted", async () => !(await uiState()).containers.some((c) => c.id === box.id));
+});
+
+// After shutdown.restart: the browser runs again on the same profile.
+export const containerCookiesAfterRestart = check("a plain container's lasting cookies are there again after a restart", async () => {
+  if (!kept) throw new Error("needs the container from \"containers keep separate cookies\"");
+  if (!(await uiState()).containers.some((c) => c.id === kept.id)) throw new Error("the container was not kept");
+  await command({ cmd: "new_container_tab", container: kept.id });
+  await waitFor("container tab", async () => (await activeTab())?.session.id === kept.id);
+  await command({ cmd: "navigate", input: `${origin}/echo?restarted` });
+  const seen = await echoed("echo?restarted");
+  if (!seen.includes(`keep=${containerToken}`)) throw new Error(`after a restart the container sees "${seen}"`);
+  await command({ cmd: "open_tab", url: `${origin}/echo?restarteddefault` });
+  const plain = await echoed("echo?restarteddefault");
+  if (plain.includes(containerToken)) throw new Error(`the default session sees ${plain}`);
+});

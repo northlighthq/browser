@@ -1,0 +1,272 @@
+# Plugins: widgets and placements
+
+Status: proposed design. Decision record: `docs/adr/0022-widget-runtime-and-placements.md`.
+Layout of the window as defined by `docs/adr/0015-top-bar-as-the-window-title-bar.md`:
+a top bar across the whole window acting as its title bar (navigation at the left, the
+address field in the middle when the address bar is at the top, window buttons at the
+right on a frameless window), the sidebar below it (248 DIP wide, 52 DIP
+compact) with a footer (profile button, workspace switcher, downloads), and the pages.
+
+## 1. Hybrid widgets
+
+A widget is a contribution with:
+
+- one declarative layout per size it supports (component trees, [components](components.md));
+- optionally a declarative **data source**: an HTTPS endpoint the browser fetches and
+  binds into the layout (section 5), with no code;
+- optionally **logic**: the plugin's WASM instance renders and updates the trees itself
+  (`widget_render`, `widget_patch`) and handles its controls.
+
+| Kind | Runs | Cost while shown | Example |
+|---|---|---|---|
+| Static | Nothing | The tree in the browser | A link grid |
+| Data-bound | The browser's network worker on the refresh schedule | The tree and the last response (at most 256 KiB) | Weather, a feed's latest items, a status page |
+| Logic | The plugin's instance while it works; unloaded when idle, the last tree stays | Plus the instance while loaded | A timer with controls, a todo list, an agent's status |
+
+The browser always renders a widget from the last tree it holds, so a widget never
+keeps its plugin loaded to stay visible.
+
+### 1.1 Widget file
+
+Referenced from the manifest's `contributes.widgets`:
+
+```json
+{
+  "id": "now",
+  "title": "Weather now",
+  "placements": {
+    "sidebar.top":       { "sizes": ["s", "m"] },
+    "titlebar.trailing": { "sizes": ["chip"] },
+    "newtab.grid":       { "sizes": ["1x1", "2x1"] }
+  },
+  "default_placement": { "placement": "sidebar.top", "size": "s" },
+  "layouts": { "s": { "...": "tree" }, "m": {}, "chip": {}, "1x1": {}, "2x1": {} },
+  "data": "current",
+  "config": "widgets/now.schema.json",
+  "logic": false,
+  "multiple": true,
+  "pause_when_hidden": true
+}
+```
+
+| Field | Rules |
+|---|---|
+| `id` | `[a-z0-9_-]`, 1 to 32 characters, unique in the plugin |
+| `title` | Plain text, 1 to 48 characters; shown in the frame and the widget library |
+| `placements` | Keys from the catalog (section 3); `sizes` from that placement's contract |
+| `default_placement` | Optional; offered (pre-checked, can be unchecked) on the install card. Without it the widget is only added by the user |
+| `layouts` | One tree per declared size, each validated against the placement's node allowance |
+| `data` | Optional id of a data source of the plugin |
+| `config` | Optional path to a schema (the settings schema types) for per-copy configuration |
+| `logic` | `true` if the plugin's instance renders it; needs `logic` in the manifest |
+| `multiple` | Whether the user may place several copies (each with its own configuration) |
+| `pause_when_hidden` | Data refreshes and `widget` deliveries (`shown`, `hidden`) follow visibility |
+
+## 2. Size classes
+
+All sizes in DIP. Content is laid out by the browser inside the size; trees never set
+pixel sizes.
+
+| Class | Size | Used by |
+|---|---|---|
+| `icon` | 28 x 28 hit area, 16 or 20 px glyph, badge of at most 3 characters | Title bar, footer, compact sidebar, address bar, tab rows, group headers, switcher |
+| `chip` | 28 high, 48 to 200 wide (content decides within the range) | Title bar, address bar trailing |
+| `row` | full width x 32 | Sidebar between sections, downloads sheet, menu header, status |
+| `s` | full width x 56 | Sidebar placements, settings section |
+| `m` | full width x 112 | Sidebar placements, settings section |
+| `l` | full width x 224 | Sidebar top and bottom, settings section |
+| `panel` | the sidebar's area below the top bar and above the footer | Sidebar panel |
+| `1x1`, `2x1`, `2x2` | grid cells of 160 x 120 with 12 gaps | New tab page |
+| `float-s`, `float-m` | 240 x 120, 320 x 240 | Floating over the page |
+
+"Full width" is the sidebar's 248 less its padding (232 at the time of writing) or the
+settings view's content width.
+
+## 3. Placement catalog
+
+Each placement lists what it accepts, its limits, what the plugin needs and the rules
+that keep it from imitating the browser. "Per plugin" and "total" limits count placed
+copies; beyond the total, items go into an overflow menu the browser draws.
+
+### 3.1 Top bar (title bar)
+
+| Placement | Where | Sizes | Limits | Rules |
+|---|---|---|---|---|
+| `titlebar.leading` | After home, back, forward and reload | `icon`, `chip` | 1 per plugin, 3 total | |
+| `titlebar.center` | Beside the address field when it is in the top bar, otherwise the middle of the bar | `chip`, or one item up to 480 x 28 | 1 visible | Never overlaps the address field; hidden while the field is being edited |
+| `titlebar.trailing` | Before the window buttons | `icon`, `chip` | 2 per plugin, 6 total | |
+
+Rules for the whole bar: plugin items are not part of the draggable region, so they
+together take at most 40 % of the bar's free width and leave at least 120 DIP of empty,
+draggable space (overflow goes to a "more" button); window buttons and navigation
+buttons never move for a plugin.
+
+### 3.2 Sidebar and footer
+
+| Placement | Where | Sizes | Limits | Rules |
+|---|---|---|---|---|
+| `sidebar.top` | Below the sidebar's header (and the address field when it is in the sidebar), above pinned tabs | `s`, `m`, `l` | 3 per plugin, 8 total | Collapsible by the user to its frame header |
+| `sidebar.between` | Between pinned tabs and the tab list | `row`, `s` | 1 per plugin, 3 total | |
+| `sidebar.bottom` | Above the footer | `row`, `s`, `m`, `l` | 3 per plugin, 8 total | |
+| `sidebar.panel` | Replaces the tab list while selected; opened from the plugin's `icon` in the footer, title bar or compact sidebar | `panel` | 1 per plugin; one panel open | Header with the plugin's name and a close button |
+| `sidebar.compact` | The compact sidebar's rail | `icon` | 2 per plugin, 6 total | A click opens the widget's `sidebar.panel` or a modal, or runs its command |
+| `footer` | The footer row, after the browser's buttons | `icon` | 2 per plugin, 4 total | The profile, workspace and downloads buttons keep their places |
+| `status` | The status line above the footer | `row` (icon and up to 64 characters) | 1 per plugin, shown one at a time, rotating every 8 s | Never while the browser shows link status or a download notice |
+
+### 3.3 Tabs, groups and workspaces
+
+| Placement | Where | Sizes | Limits | Needs | Rules |
+|---|---|---|---|---|---|
+| `tab.accessory` | At the end of each tab row | `icon` | 1 per plugin, 2 per row | `tabs.read` | Content per tab (`instance_key` = tab id); hidden while the row shows its close button or is being dragged; never on private tabs |
+| `group.header` | In each group header | `icon` | 1 per plugin, 2 per header | `workspaces.read` | Per group |
+| `workspace.switcher` | Per workspace in the switcher, and one item after the last workspace | `icon` | 1 per plugin, 2 per workspace | `workspaces.read` | |
+
+### 3.4 Address bar
+
+| Placement | Where | Sizes | Limits | Needs | Rules |
+|---|---|---|---|---|---|
+| `omnibox.leading` | Between the site button (lock) and the text | `icon`, no badge text | 1 in total, chosen by the user | - | Hidden while the field is focused and while the site button shows a warning; reserved icons refused; tooltip "From <plugin>" |
+| `omnibox.trailing` | Before the browser's zoom and shield icons, which keep their positions | `icon`, `chip` | 2 in total | - | Same rules as leading |
+| `omnibox.suggestions` | Rows in the suggestion list, below the browser's own rows | rows: icon, title (80 characters), detail (120) | 6 rows | `omnibox.keyword` | Only in keyword mode: the user typed the plugin's keyword and a space; the field then shows the plugin's name as a chip, and only text after it goes to the plugin (`omnibox.input`). Outside keyword mode no input reaches any plugin. Choosing a row runs the plugin's command with the row's key, or opens the row's `https` URL |
+
+The lock card and the shield card's verdict and figures are never contribution points;
+the shield card's sections are ([components](components.md), section 5).
+
+### 3.5 Pages, menus and sheets
+
+| Placement | Where | Sizes | Limits | Needs | Rules |
+|---|---|---|---|---|---|
+| `newtab.grid` | The new tab page's grid, after bookmarks and pinned tabs | `1x1`, `2x1`, `2x2` | 4 per plugin, 12 total | - | The new tab page is static HTML without script (`error_page::new_tab`): the browser renders the widget's last tree into it when it generates the page, from a subset of nodes (text, number, time, icon, image, meter, progress, sparkline as inline SVG, and `link`). No controls; no live updates while the page is shown. Never in private tabs or containers |
+| `shield.sections` | The shield card | component trees | 2 per plugin | per field ([components](components.md), section 5) | Implemented contribution point |
+| `settings.section` | Top of the plugin's own settings category | `s`, `m`, `l` | 2 per plugin | - | Only in its own category |
+| `menu.header` | Above the entries of the context menus the widget declares (`page`, `link`, `tab`, `sidebar`, `profile`, ...) | `row` | 1 per menu, chosen by the user | - | Rendered from the last tree; opening a menu never waits for a plugin |
+| `downloads.sheet` | A section at the bottom of the downloads sheet, and an accessory per download row | `row`, `icon` per row | 1 section per plugin, 1 accessory per row | `downloads.read` for per-row content | |
+| `page.floating` | Over the page area, anchored to a corner or edge the user picks | `float-s`, `float-m` | 1 visible in total; off until the user turns it on per widget | - | See section 3.6 |
+| `dock.panel` | A tab in the developer dock (ADR 0013) | `panel` | 1 per plugin | - | Throwaway profiles only, like the dock |
+
+### 3.6 Floating widgets
+
+A floating widget needs a view over the pages that stays on screen. The surface is
+used transiently for menus and cards, so a floating widget gets an overlay of its own
+holding a second popup of the UI page (like the top bar, ADR 0009: no new process).
+Two costs are known: overlays are hit-tested on every pointer motion (CLAUDE.md,
+"Overlay views are hit-tested on every pointer motion"), and a view is opaque, so its
+rounded corners need snapshots of the page under it, which change as the page scrolls.
+Both are UNVERIFIED for a persistent overlay; the widget work package measures pointer
+latency with one floating widget shown, with the method ADR 0006 used. Rules:
+
+- at most one floating widget visible, off by default, turned on per widget by the user;
+- square corners and the plugin's frame, so no page snapshot is needed;
+- hidden while a page is fullscreen, while any browser sheet or card is shown, and
+  while the pointer drags a tab;
+- never over the top bar, the sidebar or the address field;
+- pointer input inside it goes to the widget; elsewhere to the page as usual.
+
+### 3.7 Never available
+
+The lock card, the permission prompt sheet, the hold-to-confirm sheet, the password
+dropdown and save card, the agent indicator, the find bar, error pages, the window
+buttons, the navigation buttons and the address text itself.
+
+## 4. Placing, moving, resizing and removing
+
+- **Install**: the install card lists each widget's `default_placement` as a checked
+  line ("Add Weather now to the sidebar"), which the user can uncheck.
+- **Layout mode**: "Edit layout" in the profile menu, or "Edit layout" on any widget's
+  context menu, outlines every placement in the window and opens the widget library
+  (a sheet listing every installed widget with the placements it accepts). The user
+  drags widgets from the library into placements, between placements and within one,
+  using the interface's drag framework (`ui/src/app/interact.ts`, declared drop targets
+  with dwell). Placements that do not accept the dragged widget are dimmed. Escape or
+  Done leaves the mode.
+- **Resizing**: a handle on a selected widget snaps between the sizes the widget
+  declares for that placement; a size it does not declare is never offered.
+- **Keyboard and menus**: every widget's context menu (context `widget`) has Move to
+  (placements that accept it), Size, Configure, Remove and About <plugin>, so layout
+  changes never need a drag.
+- **Storage**: placements are a preference: `placements` in the plugin's install
+  record (widget id, a random `instance_key` per copy, placement, order, size,
+  configuration values that are `persist: "plain"`, [storage-and-network](storage-and-network.md)).
+  Parsed strictly on load; entries for unknown widgets or placements are dropped with a
+  warning.
+- **Limits**: a placement that is full refuses the drop with the reason shown.
+
+## 5. Data sources
+
+A data source lets a widget show live data without code.
+
+```json
+{
+  "id": "current",
+  "url": "https://api.example.org/v1/weather?city={config.city}&units={config.units}",
+  "every_min": 15,
+  "when": "visible",
+  "accept": "json",
+  "max_bytes": 65536
+}
+```
+
+| Field | Rules |
+|---|---|
+| `url` | `https`; the host must be one of the plugin's `net:` capabilities. Placeholders only `{config.<key>}` of the copy's configuration, percent-encoded; never browsing data, never a header or body |
+| `every_min` | 5 to 1,440 |
+| `when` | `visible` (default): refresh only while a copy is visible, and once when it becomes visible if the data is older than `every_min`; `always`: on schedule (counts double against the budget) |
+| `accept` | `json` or `text` |
+| `max_bytes` | At most 256 KiB |
+
+- Fetched on the browser's network worker under the networking rules
+  ([storage-and-network](storage-and-network.md), section 2), with jitter of up to 10 %.
+  JSON is parsed on the worker with a depth limit of 32; the result is kept in memory
+  (last value per source and configuration) and bound into the layout.
+- Errors back off exponentially up to 1 hour and show a small "out of date" mark with
+  the time of the last success.
+- Logic widgets may use a data source too; each refresh then arrives as a `data`
+  delivery, which can wake the plugin (counted as a wake-up).
+- Budget per plugin: at most 8 sources and 60 requests per hour over all of them;
+  beyond that refreshes are deferred and the plugins page says so.
+
+## 6. Per-widget configuration
+
+- A widget's `config` schema uses the settings schema types
+  ([events-and-contributions](events-and-contributions.md), section 4), with the same
+  validation in Rust and the same rule for plain persistence.
+- "Configure" on the widget's menu opens a card drawn by the browser from the schema,
+  titled with the widget's title and the plugin's frame. Values are per placed copy.
+- A change refreshes the copy's data source at once and reaches a logic widget as a
+  `component_action` with the key `config`.
+
+## 7. Budgets (targets, labelled as such)
+
+| Item | Target |
+|---|---|
+| Tree size | 500 nodes, depth 12, 2,000 characters per text (enforced) |
+| Updates | 50 per second per plugin, coalesced per animation frame (enforced) |
+| Images | 256 KiB before decoding, 512 px, re-encoded (enforced) |
+| Data | 256 KiB per source response, last value only (enforced) |
+| Browser-side memory per declarative widget | Small against a tab; UNVERIFIED, measured with 0, 10 and 30 placed widgets |
+| Refresh wake-ups | None while no copy is visible for `when: visible` sources |
+| Logic | As in [process-model](process-model.md), section 6 |
+
+## 8. Installable from websites
+
+A widget is a plugin package, with or without logic, and installs through the same link,
+dialog and card ([packages](packages.md), section 4). A package with widgets and no
+`logic` never starts the plugin host.
+
+## 9. Tests
+
+- unit: widget files with unknown placements, sizes a placement does not allow, layouts
+  missing for a declared size, nodes a placement does not allow (controls in
+  `newtab.grid`), duplicate ids;
+- unit: placement limits per plugin and total, overflow order, the title bar's width
+  cap and minimum draggable space;
+- unit: data-source URL templates: placeholders other than `config.*`, encoding of
+  `/`, `?`, `#`, `%` and non-ASCII values, hosts not granted, `every_min` bounds,
+  budget accounting with an injected clock, back-off;
+- unit: the new tab renderer escapes every text and builds inline SVG only from
+  numbers;
+- e2e: a data-bound widget shows the fixture server's value, refreshes only while
+  visible, and makes no request when hidden; dragging a widget between placements and
+  resizing it persists across a restart; keyword mode sends only the text after the
+  keyword, and typing without the keyword sends nothing (fixture plugin records every
+  delivery); a plugin item in the title bar leaves the draggable space.

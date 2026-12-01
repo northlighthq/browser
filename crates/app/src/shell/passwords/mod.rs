@@ -1,0 +1,749 @@
+//! Saved passwords and keyrings in the window: the cards and the dropdown drawn on the
+//! surface, the settings' "Passwords & keys" section, and the messages of the login
+//! script in tab renderers.
+//!
+//! Every vault operation runs on the vault's thread (`keys`); this module sends it jobs
+//! and turns its events into what the UI page draws. Secrets cross the UI page as
+//! little as possible:
+//! - A password, PIN or recovery code typed into a card goes from the UI page to the
+//!   browser once, in one command, and is zeroed after use here (`SecretText`). The UI
+//!   page is a renderer: while the user types, the text is in its memory, which this
+//!   process cannot zero; the page clears the field as soon as it sends it and keeps no
+//!   copy.
+//! - A saved password goes from this process straight to the tab's renderer when it is
+//!   filled, never through the UI page. Only "Reveal" and "Copy" in the settings put
+//!   one in the UI page, after a fresh unlock-method check; a copied one is cleared
+//!   from the clipboard after 30 s.
+//! - Filling needs a click (or Enter) in the browser's own dropdown, which a page cannot
+//!   synthesize, and only after the dropdown has been on screen for [`ARMING_MS`], so a
+//!   page cannot move it under a click aimed elsewhere.
+
+use super::*;
+use crate::passwords::keys::{
+    self, CheckOutcome, Entry, Event as KeyEvent, Failure, Job, KeyringView, LoginJob, Method,
+    Purpose, ReviewAction, ReviewView, Secret, StoreRef,
+};
+use crate::passwords::logins::capture::{self, FieldKind};
+use crate::passwords::logins::generate;
+use crate::passwords::logins::options::Options;
+use crate::passwords::logins::origin::Origin;
+use crate::passwords::logins::queue::ItemId;
+use crate::passwords::logins::record::LoginId;
+use crate::passwords::logins::review::Kind as ReviewKind;
+use crate::passwords::logins::store::Scope;
+use crate::passwords::tpm_access::{self, Outcome as GrantOutcome, Report as AccessReport};
+use crate::ui::commands::{CardAction, PasswordsAction, SecretText};
+use vault::{KeyringId, PinKind, PinRequest, SlotId, Status, Zeroizing};
+
+mod autofill;
+mod cards;
+mod clipboard;
+mod manage;
+mod save_offer;
+mod sealed;
+mod site_sealing;
+mod tpm_grant;
+mod vault_card;
+
+pub(super) use cards::*;
+pub(super) use manage::*;
+use tpm_grant::*;
+pub(super) use vault_card::*;
+// Named apart from the glob imports: the site cards' functions of the same names come
+// in through `super::*`.
+pub(super) use autofill::*;
+pub(super) use cards::card_action;
+use cards::send_card;
+use clipboard::*;
+use save_offer::*;
+pub(super) use sealed::*;
+pub(super) use site_sealing::tab_browser_closed;
+
+/// How long the dropdown must be on screen before a click on it fills, in ms. Against a
+/// page that opens it (by focusing a field) just before a click it lured the user into.
+pub(super) const ARMING_MS: u64 = 350;
+/// How often unlocked keyrings are checked for the auto-lock time, in ms.
+const AUTO_LOCK_CHECK_MS: i64 = 30_000;
+
+/// Saved-password state of the window.
+#[derive(Default)]
+pub(super) struct Passwords {
+    running: bool,
+    /// The keyring of saved logins, once created.
+    passwords: Option<KeyringId>,
+    keyrings: Vec<KeyringView>,
+    next_op: u32,
+    afters: HashMap<u32, After>,
+    card: Option<Card>,
+    offer: Option<Offer>,
+    field: Option<Field>,
+    auto_lock_minutes: u32,
+    last_use: Option<Instant>,
+    /// The settings show the saved logins.
+    logins_open: bool,
+    logins: Vec<(StoreRef, Entry)>,
+    /// The last thing the settings section should say (an error, a result).
+    message: Option<String>,
+    clipboard: Option<Clip>,
+    /// The level of the protected container being created (its keyring first).
+    new_protection: session::Protection,
+    /// Protected containers whose cookies and tabs are sealed (see `sealed`).
+    sealed: HashMap<ContainerId, sealed::Sealed>,
+    /// Snapshots of sealed containers waiting for CEF's cookie visit.
+    snapshots: HashMap<u32, sealed::Snapshot>,
+    next_snapshot: u32,
+    /// Tabs of protected containers the user is offered to bring back, oldest first.
+    offers: Vec<sealed::RestoreOffer>,
+    /// The window waits for these containers' snapshots before it closes; `Some(0)`:
+    /// done, it may close.
+    exit_snapshots: Option<usize>,
+    /// Locks waiting for their containers' snapshots, by id.
+    locks: HashMap<u32, sealed::PendingLock>,
+    next_lock: u32,
+    /// Exports and restores of protected containers' site data, by container.
+    site_jobs: HashMap<ContainerId, site_sealing::SiteJob>,
+    next_site_job: u32,
+    /// Views of hidden browsers that are closing, by container and job: removed from the
+    /// window when CEF asks to close them.
+    closed_hidden: Vec<(ContainerId, u32, BrowserView)>,
+    /// Logins saved while the saved passwords were locked that the user has not
+    /// reviewed yet (known while their keyring is unlocked).
+    review: Vec<ReviewView>,
+    /// The notice of logins just merged at an unlock, until it is dismissed.
+    review_notice: Option<UiLockedSaves>,
+}
+
+/// The notice that logins saved while locked were merged at an unlock.
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+pub(in crate::shell) struct UiLockedSaves {
+    /// Added to the saved logins.
+    added: u32,
+    /// Waiting for the user: they clash with a saved login, were rejected or cannot be
+    /// opened.
+    to_decide: u32,
+}
+
+/// The notice for the review list `entries` after an unlock merged `fresh`.
+fn locked_saves_notice(entries: &[ReviewView], fresh: &[ItemId]) -> Option<UiLockedSaves> {
+    let fresh: Vec<&ReviewView> = entries.iter().filter(|e| fresh.contains(&e.id)).collect();
+    if fresh.is_empty() {
+        return None;
+    }
+    let added = fresh.iter().filter(|e| e.kind == ReviewKind::Added).count();
+    Some(UiLockedSaves {
+        added: u32::try_from(added).unwrap_or(u32::MAX),
+        to_decide: u32::try_from(fresh.len() - added).unwrap_or(u32::MAX),
+    })
+}
+
+pub(in crate::shell) fn ui_locked_saves(s: &Shell) -> Option<UiLockedSaves> {
+    s.passwords.review_notice
+}
+
+/// What to do when an operation of the vault's thread ends.
+enum After {
+    /// A card's own operation.
+    Card,
+    /// The user names for the focused field.
+    Dropdown,
+    /// What saving the offered login would do.
+    Offer,
+    /// Saving the offered login, which card `0` confirms.
+    Saved(u32),
+    /// Saving the offered login while locked, which card `0` confirms; turns into
+    /// `Queued` when the login was sealed until the next unlock.
+    SavedLocked(u32),
+    Queued(u32),
+    /// The user-name hints for the focused field while its keyring is locked.
+    Hints(Field),
+    /// Fill the focused field with the password that arrives.
+    Fill(Field),
+    Reveal(LoginId),
+    Copy,
+    List,
+    /// Only refresh the list and say if it failed.
+    Quiet,
+    /// A protected container's sealed state was asked for.
+    OpenState(ContainerId),
+    /// A protected container's state was sealed.
+    SealState(ContainerId),
+    /// A protected container's sealed site data was asked for.
+    OpenSiteData(ContainerId),
+    /// A protected container's site data was sealed.
+    SealSiteData(ContainerId),
+}
+
+/// What a card on the surface shows.
+struct Card {
+    token: u32,
+    open: bool,
+    kind: CardKind,
+    anchor: CardAnchor,
+}
+
+enum CardKind {
+    Vault(VaultCard),
+    Save,
+    Dropdown(Dropdown),
+    /// The save the user asked for, on the site (host) it is for.
+    Saved(String, Saved),
+}
+
+// ---------------------------------------------------------------------------
+// What the UI page draws
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Start, events from the vault's thread
+// ---------------------------------------------------------------------------
+
+impl Passwords {
+    /// The auto-lock time, for the settings file.
+    pub(super) fn auto_lock_minutes(&self) -> u32 {
+        self.auto_lock_minutes
+    }
+}
+
+/// Starts the vault's thread for the profile at `root`. `memory_guard` says whether
+/// other programs of the user were shut out of this process's memory
+/// (`guard::deny_ptrace`: non-dumpable on Linux, a restricted process access list on
+/// Windows): the vault runs only then, or on a throwaway profile with `--allow-ptrace`
+/// for debugging.
+pub(super) fn start(
+    root: &std::path::Path,
+    auto_lock_minutes: u32,
+    memory_guard: Result<(), String>,
+    throwaway: bool,
+) {
+    let (minutes, warning) = keys::auto_lock_minutes(auto_lock_minutes);
+    if let Some(warning) = warning {
+        eprintln!("warning: {warning}");
+    }
+    if let Err(e) = &memory_guard {
+        if !throwaway {
+            with_shell(|s| {
+                s.passwords.auto_lock_minutes = minutes;
+                s.passwords.message = Some(format!(
+                    "Saved passwords are off: other programs could read them from the browser's memory ({e})."
+                ));
+            });
+            eprintln!("error: saved passwords are off: {e}");
+            return;
+        }
+        eprintln!(
+            "warning: the key vault runs although other programs can read the browser's memory: {e}"
+        );
+    }
+    let notify = Box::new(|| {
+        let mut task = KeyEventsTask::new();
+        if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+            eprintln!("error: cannot post the key vault's events to the UI thread");
+        }
+    });
+    let started = keys::start(keys::Paths::of_profile(root), notify);
+    with_shell(|s| {
+        s.passwords.auto_lock_minutes = minutes;
+        match &started {
+            Ok(()) => s.passwords.running = true,
+            Err(e) => s.passwords.message = Some(format!("Saved passwords are unavailable: {e}")),
+        }
+    });
+    match started {
+        Ok(()) => {
+            schedule(AutoLockTask::new(), AUTO_LOCK_CHECK_MS);
+            start_snapshots();
+        }
+        Err(e) => eprintln!("warning: saved passwords are unavailable: {e}"),
+    }
+}
+
+wrap_task! {
+    struct KeyEventsTask {}
+
+    impl Task {
+        fn execute(&self) {
+            for event in keys::take_events() {
+                on_key_event(event);
+            }
+        }
+    }
+}
+
+wrap_task! {
+    struct AutoLockTask {}
+
+    impl Task {
+        fn execute(&self) {
+            auto_lock();
+            schedule(AutoLockTask::new(), AUTO_LOCK_CHECK_MS);
+        }
+    }
+}
+
+fn auto_lock() {
+    let due = with_shell(|s| {
+        let p = &s.passwords;
+        let any_unlocked = p.keyrings.iter().any(|k| k.unlocked);
+        let limit = Duration::from_secs(u64::from(p.auto_lock_minutes) * 60);
+        any_unlocked && p.last_use.is_some_and(|t| t.elapsed() >= limit) && p.card.is_none()
+    });
+    if due {
+        let closes_tabs = with_shell(|s| {
+            s.entries.values().any(|e| match e.session {
+                Session::Container { id } => {
+                    s.containers.get(id).is_some_and(|c| c.keyring.is_some())
+                }
+                _ => false,
+            })
+        });
+        with_shell(|s| {
+            let text = if closes_tabs {
+                "Keyrings were locked after a while without use; the tabs of protected containers were saved encrypted and closed. Unlock a container to open them again."
+            } else {
+                "Keyrings were locked after a while without use."
+            };
+            s.passwords.message = Some(text.into());
+            // Tabs that vanish from the window need a reason the user sees there.
+            if closes_tabs {
+                s.notice = Some(text.into());
+            }
+        });
+        lock_keyrings(None);
+    }
+}
+
+fn submit(job: Job) {
+    if let Err(e) = keys::submit(job) {
+        eprintln!("error: {e}");
+        with_shell(|s| s.passwords.message = Some(format!("The key vault is not available: {e}")));
+        push_state();
+    }
+}
+
+fn next_op(after: After) -> u32 {
+    with_shell(|s| {
+        s.passwords.next_op = s.passwords.next_op.wrapping_add(1).max(1);
+        let op = s.passwords.next_op;
+        s.passwords.afters.insert(op, after);
+        op
+    })
+}
+
+pub(in crate::shell) fn used() {
+    with_shell(|s| s.passwords.last_use = Some(Instant::now()));
+}
+
+fn on_key_event(event: KeyEvent) {
+    match event {
+        KeyEvent::Keyrings {
+            passwords,
+            keyrings,
+        } => {
+            let opened: Vec<KeyringId> = with_shell(|s| {
+                keyrings
+                    .iter()
+                    .filter(|k| k.unlocked && !is_unlocked(s, k.id))
+                    .map(|k| k.id)
+                    .collect()
+            });
+            with_shell(|s| {
+                s.passwords.passwords = passwords;
+                s.passwords.keyrings = keyrings;
+                if !s.passwords.keyrings.iter().any(|k| k.unlocked) {
+                    s.passwords.logins.clear();
+                }
+                // The review list is sealed: it is known only while its keyring is open.
+                if !s.passwords.passwords.is_some_and(|id| is_unlocked(s, id)) {
+                    s.passwords.review.clear();
+                    s.passwords.review_notice = None;
+                }
+            });
+            refresh_list();
+            push_state();
+            // A card over the settings covers the keyrings' rows, which change now.
+            if with_shell(|s| s.settings_open) {
+                refresh_card();
+            }
+            if !opened.is_empty() {
+                keyrings_unlocked(&opened);
+            }
+        }
+        KeyEvent::ContainerState {
+            op,
+            container,
+            state,
+        } => {
+            if with_shell(
+                |s| matches!(s.passwords.afters.get(&op), Some(After::OpenState(c)) if *c == container),
+            ) {
+                state_arrived(container, state);
+            }
+        }
+        KeyEvent::SiteData {
+            op,
+            container,
+            data,
+        } => {
+            if with_shell(
+                |s| matches!(s.passwords.afters.get(&op), Some(After::OpenSiteData(c)) if *c == container),
+            ) {
+                site_data_arrived(container, data);
+            }
+        }
+        KeyEvent::Warning(text) => {
+            eprintln!("warning: {text}");
+            with_shell(|s| s.passwords.message = Some(text));
+            push_state();
+        }
+        // Shown in the window as well: the user may not open the settings.
+        KeyEvent::Alert(text) => {
+            eprintln!("warning: {text}");
+            with_shell(|s| {
+                s.passwords.message = Some(text.clone());
+                s.notice = Some(capitalized(text.trim_end_matches('.')));
+            });
+            push_state();
+        }
+        KeyEvent::Status { op, status } => update_card(op, |card| {
+            match status {
+                Status::ConnectKey => card.step = Step::Connect,
+                Status::TouchKey => card.step = Step::Touch,
+                Status::EnrollingWithoutPin => card.no_pin = true,
+            }
+            card.error = None;
+        }),
+        KeyEvent::Pin { op, request } => update_card(op, |card| {
+            card.step = Step::Pin(request);
+            card.error = request.retry.then(|| "Wrong PIN. Try again.".to_string());
+        }),
+        KeyEvent::RecoveryCode { op, code } => update_card(op, |card| card.code = Some(code)),
+        KeyEvent::Created {
+            purpose, keyring, ..
+        } => {
+            if purpose == Purpose::Container {
+                add_protected_container(keyring);
+            }
+        }
+        KeyEvent::Done { op, result } => {
+            let after = with_shell(|s| s.passwords.afters.remove(&op));
+            done(op, after, result);
+        }
+        KeyEvent::Usernames { op, logins } => {
+            if matches!(
+                with_shell(|s| s.passwords.afters.get(&op).map(|_| ())),
+                Some(())
+            ) {
+                show_dropdown_rows(logins);
+            }
+        }
+        KeyEvent::Check { op, outcome } => {
+            if with_shell(|s| matches!(s.passwords.afters.get(&op), Some(After::Offer))) {
+                offer_checked(outcome);
+            }
+        }
+        KeyEvent::Password {
+            op,
+            username,
+            password,
+        } => {
+            let after = with_shell(|s| s.passwords.afters.remove(&op));
+            // Put back so `Done` finds the operation ended normally.
+            with_shell(|s| s.passwords.afters.insert(op, After::Quiet));
+            match after {
+                Some(After::Fill(field)) => fill(&field, &username, &password, false),
+                Some(After::Reveal(id)) => send_to_ui(&UiRevealed {
+                    kind: "password_revealed",
+                    id: &id.to_string(),
+                    password: password.as_str(),
+                    hide_after_ms: REVEAL_MS,
+                }),
+                Some(After::Copy) => copy_password(password),
+                _ => {}
+            }
+        }
+        KeyEvent::Queued { op } => with_shell(|s| {
+            if let Some(After::SavedLocked(token)) = s.passwords.afters.get(&op) {
+                let token = *token;
+                s.passwords.afters.insert(op, After::Queued(token));
+            }
+        }),
+        KeyEvent::Review {
+            keyring,
+            entries,
+            fresh,
+        } => {
+            with_shell(|s| {
+                if s.passwords.passwords != Some(keyring) {
+                    return;
+                }
+                if let Some(notice) = locked_saves_notice(&entries, &fresh) {
+                    s.passwords.review_notice = Some(notice);
+                }
+                s.passwords.review = entries;
+            });
+            refresh_list();
+            push_state();
+        }
+        KeyEvent::Hints { op, hints } => {
+            let after = with_shell(|s| s.passwords.afters.remove(&op));
+            if let Some(After::Hints(field)) = after {
+                show_hint_rows(field, hints);
+            }
+        }
+        KeyEvent::List { store, entries, .. } => {
+            with_shell(|s| {
+                let list = &mut s.passwords.logins;
+                list.retain(|(st, _)| *st != store);
+                list.extend(entries.into_iter().map(|e| (store, e)));
+            });
+            push_state();
+        }
+    }
+}
+
+fn done(op: u32, after: Option<After>, result: Result<(), Failure>) {
+    match after {
+        Some(After::Card) => card_done(op, result),
+        Some(After::OpenState(container)) => {
+            if let Err(e) = result {
+                state_failed(container, &e.to_string());
+            }
+        }
+        Some(After::SealState(container)) => {
+            if let Err(e) = result {
+                seal_failed(container, &e.to_string());
+            }
+        }
+        Some(After::OpenSiteData(container)) => {
+            if let Err(e) = result {
+                site_data_failed(container, &e.to_string());
+            }
+        }
+        Some(After::SealSiteData(container)) => {
+            if let Err(e) = result {
+                site_seal_failed(container, &e.to_string());
+            }
+        }
+        Some(After::Quiet) | Some(After::List) | None => {
+            if let Err(e) = result {
+                if e == Failure::Locked {
+                    with_shell(|s| s.passwords.logins.clear());
+                } else {
+                    with_shell(|s| s.passwords.message = Some(e.to_string()));
+                }
+                push_state();
+            } else if matches!(after, Some(After::Quiet)) {
+                refresh_list();
+            }
+        }
+        Some(After::Saved(token) | After::SavedLocked(token) | After::Queued(token))
+            if result.is_err() =>
+        {
+            if let Err(e) = result {
+                eprintln!("warning: saved passwords: {e}");
+                show_saved(
+                    token,
+                    Saved::Failed(capitalized(&format!("the password was not saved: {e}"))),
+                );
+            }
+        }
+        Some(After::Queued(token)) => show_saved(token, Saved::Queued),
+        Some(After::Hints(_)) => {}
+        Some(After::Saved(token) | After::SavedLocked(token)) => match result {
+            Ok(()) => show_saved(token, Saved::Done),
+            Err(e) => {
+                eprintln!("warning: saved passwords: {e}");
+                show_saved(
+                    token,
+                    Saved::Failed(capitalized(&format!("the password was not saved: {e}"))),
+                );
+            }
+        },
+        // The user chose a row of the dropdown, which is gone: the window says it failed.
+        Some(After::Fill(_)) => {
+            if let Err(e) = result {
+                eprintln!("warning: saved passwords: {e}");
+                dropdown_failed(format!("the login could not be filled: {e}"));
+            }
+        }
+        Some(After::Dropdown) | Some(After::Offer) | Some(After::Reveal(_)) | Some(After::Copy) => {
+            if let Err(e) = result {
+                // An unlock card waiting to turn back into the dropdown says why it cannot.
+                if matches!(after, Some(After::Dropdown)) && close_waiting_card() {
+                    dropdown_failed(format!("the saved logins could not be listed: {e}"));
+                }
+                with_shell(|s| s.passwords.message = Some(e.to_string()));
+                eprintln!("warning: saved passwords: {e}");
+                push_state();
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Stores and keyrings
+// ---------------------------------------------------------------------------
+
+fn view_of(s: &Shell, id: KeyringId) -> Option<&KeyringView> {
+    s.passwords.keyrings.iter().find(|k| k.id == id)
+}
+
+fn is_unlocked(s: &Shell, id: KeyringId) -> bool {
+    view_of(s, id).is_some_and(|k| k.unlocked)
+}
+
+/// The keyring ids of the containers that are unlocked, for the container gate.
+pub(super) fn unlocked_keyrings(s: &Shell) -> Vec<String> {
+    s.passwords
+        .keyrings
+        .iter()
+        .filter(|k| k.unlocked)
+        .map(|k| k.id.to_string())
+        .collect()
+}
+
+/// The store a tab's logins go to: the Passwords keyring for default tabs and
+/// unprotected containers (a scope per container), a protected container's own keyring
+/// otherwise. `Err` for private tabs; `Ok(None)` when the Passwords keyring does not
+/// exist yet.
+fn store_of(s: &Shell, session: Session) -> Result<Option<StoreRef>, String> {
+    match session {
+        Session::Private { .. } => {
+            Err("passwords are never saved or filled in private tabs".into())
+        }
+        Session::Default => Ok(s.passwords.passwords.map(|keyring| StoreRef {
+            keyring,
+            scope: Scope::Main,
+        })),
+        Session::Container { id } => {
+            let container = s
+                .containers
+                .get(id)
+                .ok_or("the container no longer exists")?;
+            match &container.keyring {
+                Some(keyring) => {
+                    let keyring = KeyringId::from_hex(&String::from(keyring.clone()))
+                        .ok_or("the container's keyring id is not valid")?;
+                    Ok(Some(StoreRef {
+                        keyring,
+                        scope: Scope::Container(id),
+                    }))
+                }
+                None => Ok(s.passwords.passwords.map(|keyring| StoreRef {
+                    keyring,
+                    scope: Scope::Container(id),
+                })),
+            }
+        }
+    }
+}
+
+fn keyring_name(s: &Shell, id: KeyringId) -> String {
+    if s.passwords.passwords == Some(id) {
+        return "Passwords".into();
+    }
+    let text = id.to_string();
+    s.containers
+        .list()
+        .iter()
+        .find(|c| {
+            c.keyring
+                .as_ref()
+                .is_some_and(|k| String::from(k.clone()) == text)
+        })
+        .map_or_else(|| "Keyring".into(), |c| format!("Container “{}”", c.name))
+}
+
+/// The methods a keyring offers for unlocking, in a stable order.
+fn methods_of(s: &Shell, id: KeyringId) -> Vec<Method> {
+    let mut methods: Vec<Method> = view_of(s, id)
+        .map(|k| k.methods.iter().filter_map(|(_, m)| *m).collect())
+        .unwrap_or_default();
+    // A slot whose label was lost still opens with a recovery code (both are passwords).
+    if methods.contains(&Method::Password) && !methods.contains(&Method::RecoveryCode) {
+        methods.push(Method::RecoveryCode);
+    }
+    let order = [
+        Method::SecurityKey,
+        Method::Tpm,
+        Method::Password,
+        Method::RecoveryCode,
+    ];
+    order.into_iter().filter(|m| methods.contains(m)).collect()
+}
+
+// ---------------------------------------------------------------------------
+// The state for the settings
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Commands from the UI page
+// ---------------------------------------------------------------------------
+
+fn keyring_arg(text: &str) -> Result<KeyringId, String> {
+    KeyringId::from_hex(text).ok_or_else(|| "not a keyring id".to_string())
+}
+
+fn login_store(id: LoginId) -> Result<StoreRef, String> {
+    with_shell(|s| {
+        s.passwords
+            .logins
+            .iter()
+            .find(|(_, e)| e.id == id)
+            .map(|(store, _)| *store)
+    })
+    .ok_or_else(|| "that login is no longer listed".to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Vault cards
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Access to the TPM device
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// The surface
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Messages of the login script
+// ---------------------------------------------------------------------------
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+// ---------------------------------------------------------------------------
+// Saving
+// ---------------------------------------------------------------------------
+
+/// A tab closed: its save offer and dropdown go.
+pub(super) fn tab_closed(tab: TabId) {
+    let token = with_shell(|s| {
+        if s.passwords.offer.as_ref().is_some_and(|o| o.tab == tab) {
+            s.passwords.offer = None;
+            if let Some(Card {
+                token,
+                kind: CardKind::Save,
+                ..
+            }) = &s.passwords.card
+            {
+                return Some(*token);
+            }
+        }
+        None
+    });
+    if let Some(token) = token {
+        close_card(token);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The clipboard
+// ---------------------------------------------------------------------------

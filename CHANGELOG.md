@@ -7,6 +7,29 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Saved passwords: "Save new logins while locked" (on by default). A login saved while
+  the saved passwords are locked is encrypted without unlocking them and added at the
+  next unlock; it can be filled only after that. A notice says how many were added,
+  and "Saved while locked" in Passwords & keys lists them to keep, edit or discard. A
+  login that clashes with a saved one never replaces it without the user.
+- Saved passwords: "Show user-name hints while locked" (off by default). The login list
+  of a locked page shows the start of each saved user name (`joh•••••@gmail.com`);
+  choosing one unlocks and fills that login. Hints are stored under a slow hash of the
+  site, which slows but does not stop someone with a copy of the profile from testing
+  popular sites.
+
+- Settings › Privacy: "Signals to sites" (Global Privacy Control, on; Do Not Track,
+  off), "Cookies and tracking" (block third-party cookies, on; remove tracking parameters
+  such as fbclid and gclid from links to other sites, on; also remove `utm_` campaign
+  parameters, on), "WebRTC" (default route only, all networks, or only through a proxy)
+  and "Connections the browser makes" (components from Google, off; spell checking,
+  off). Private tabs always send Global Privacy Control and block third-party cookies.
+- The shield card has "Remove tracking parameters" for the site: turned off, links to
+  it keep their parameters until the browser closes.
+- `tools/privacy/`: a network audit (`netaudit.mjs`, `summarize.mjs`), an idle check
+  that fails on any request the user did not cause (`idle-check.mjs`), and a probe of
+  what pages see (`probe.mjs`).
+
 - Saved passwords. After a login form is submitted the browser offers to save the
   password (Save, Never for this site, Not now); when a login field of the same site
   gets the focus, a dropdown lists the saved user names, and choosing one fills the user
@@ -26,6 +49,41 @@ All notable changes to this project are documented in this file. The format is b
 - Protected containers: "New protected container" creates a container with a keyring of
   its own; its tabs open once the keyring is unlocked, and its passwords are saved in
   it.
+- Protected containers have a level, chosen in Settings › Containers when one is made:
+  "Passwords" encrypts only its saved passwords and keeps its cookies and site data on
+  disk like a plain container; "Cookies" (also the level of protected containers made
+  before) keeps its cookies and the tabs it had open encrypted under its keyring, and
+  other site data in memory only.
+- Protected containers at level "Everything": besides its cookies and tabs, the local
+  storage, IndexedDB, Cache Storage and private files of the sites it used are saved
+  encrypted when it locks or the browser closes, up to 64 MiB, and are back before any
+  of its pages loads once it is unlocked. Nothing of it is written to disk unencrypted.
+  Settings › Containers lists what the level does not keep (storage of embedded
+  third-party frames, keys a site made unexportable, service workers, session storage)
+  and that memory can reach disk through swap, hibernation or crash reports. A
+  container at level "Cookies" can move to "Everything"; it applies from its next lock.
+  When its site data cannot be saved in time or is too large, its cookies and tabs are
+  still saved and the window says so; the site data saved before stays.
+- A protected container at level "Cookies" is saved encrypted when the browser closes
+  and every 2 minutes while it is unlocked; once it is unlocked again, its cookies are
+  back before any of its pages loads, and the window offers to open its tabs again.
+- Locking a protected container (its Lock button in Settings › Containers, "Lock
+  everything" in the profile menu, Lock now, or auto-lock) saves its open tabs
+  encrypted and closes them; unlocking it offers them again. "Lock everything" is also
+  a shortcut action, unbound by default.
+- When this computer's TPM is chosen as an unlock method but the user may not open it
+  (not in group `tss`), a card explains why and offers "Grant access": a password window
+  of the system asks for an administrator's password and adds the user to the group,
+  which takes effect after logging out and back in. The browser never sees the password.
+  The card names the way it uses, best first: the desktop's polkit dialog; KDE's `kdesu`
+  window; sudo with a graphical password helper (`ksshaskpass` and the like); an
+  installed polkit agent started for this one request and closed afterwards; or a
+  terminal window running `sudo`, which the card also offers next to the command. When a
+  way cannot show a window at all, the card says why and offers the next one; it never
+  moves on after the user canceled or typed a wrong password, but the user can choose
+  the next way themselves (for example when kdesu asks for root's password and root has
+  none). The command to run by hand
+  is always shown, with a copy button. Linux only.
 - `--allow-ptrace` (throwaway profiles only) keeps the browser process open to
   debuggers and profilers.
 
@@ -156,7 +214,7 @@ All notable changes to this project are documented in this file. The format is b
   turn into the close button on hover; a private group shows them in its header.
 - A group's context menu opens a new tab in the group.
 - Containers: named, coloured sessions with their own cookies, storage and cache, kept
-  in the profile under `containers/<id>/` (Settings, Containers). A tab opens in one from
+  in the profile under `container-<id>/` (Settings, Containers). A tab opens in one from
   the new-tab row's right-click menu, shows the container's colour as a dot on its
   favicon, and its links and popups stay in it. A workspace can open all its new tabs
   in a container (workspace sheet, icon and colour). Deleting a container closes its
@@ -247,12 +305,18 @@ All notable changes to this project are documented in this file. The format is b
   the bookmark, unfolding forward when the page is saved (an outline on hover and on the
   active tab until then); the new tab page lists them first. They
   are kept in `settings.json` until an encrypted store exists
-  (`docs/adr/0015-bookmarks-in-the-settings-file.md`); private tabs cannot be
+  (`docs/adr/0028-bookmarks-in-the-settings-file.md`); private tabs cannot be
   bookmarked.
 - Downloads: each finished download opens in a new tab (never with another program,
   so nothing downloaded is executed) and can be deleted from the disk, after a second
   click; canceled ones can be removed from the list. Running downloads show their
   percentage, and the downloads button a ring of their progress.
+- Appearance settings: an accent colour for selections, switches and highlights, the
+  density (text size and row heights), how round corners are, and whether floating
+  surfaces use frosted glass.
+- The new tab page shows the time and date, how many ads and trackers were blocked on
+  the open tabs and how many tabs are asleep; the address bar's suggestions are grouped
+  under headings (open tabs, history, search suggestions).
 - Containers: a cube button beside "New tab" (and Ctrl+Shift+E, which can be rebound)
   shows the containers to open a tab in, a workspace for each, and "New container". A
   container tab has a stripe in its colour along its leading edge, and a workspace that
@@ -263,6 +327,29 @@ All notable changes to this project are documented in this file. The format is b
   on a blurred photo of the lake and show the local profile at the bottom.
 
 ### Changed
+
+- Locking keyrings, by hand or after a while without use, now closes the open tabs of
+  protected containers (saved encrypted first) instead of leaving them usable. Browsing
+  in a protected container counts as use for the automatic lock.
+- Pages of protected containers are no longer suggested in the address bar or offered
+  by "Reopen closed tab", so nothing shows what a locked container had open.
+- The browser sends much less to its own interface: tab icons only when one changes, the
+  link under the pointer on its own, and one update for changes made together. With 20
+  tabs, moving the pointer over links sent about 2.3 MB of data a second to the
+  interface and now sends about 4 KB (`results/uistate-*-2026-12-01`).
+- New tabs use much less memory: the new tab page's photo is served once by the browser
+  instead of being copied into every new tab's address. With ten new tabs the browser
+  held about 205 MiB less (`results/ntp-*-newtab10-2026-12-01`).
+- Downloads no longer touch the disk on the window's thread: finding the download folder,
+  creating it, choosing the file name and opening the folder in the file manager happen in
+  the background, so a slow or network disk no longer freezes the window.
+- The browser no longer contacts Google on its own: no component updates (certificate
+  revocation lists included, see the setting), network time, spelling dictionaries, "AI
+  mode" eligibility checks, Safe Browsing list updates (refused by Google in this build)
+  or preconnections to Google as search engine. Hyperlink auditing (`<a ping>`),
+  translate, network prediction (preconnect and prefetch on pages too), and the
+  remaining Privacy Sandbox APIs (Topics, Attribution Reporting, Fenced Frames,
+  Protected Audience) are off. The filter-list downloads remain.
 
 - A click on the shield in the address bar opens its card; allowing ads on the site is a
   switch in the card instead of the click itself.
@@ -322,7 +409,7 @@ All notable changes to this project are documented in this file. The format is b
   pages, as the window's title bar: home, back, forward and reload at the left, the address field centred over the page when it is set to the top, and on Windows
   minimize, maximize and close at the right. On Windows the window has no system frame;
   the bar's empty space moves the window, snaps it and maximizes it on a double-click
-  (see `docs/adr/0014-top-bar-as-the-window-title-bar.md`).
+  (see `docs/adr/0015-top-bar-as-the-window-title-bar.md`).
 - Sidebar: the widgets are gone; the workspaces sit in the footer between the profile
   menu and downloads, without the add button, and clicking the current one opens the
   workspace list; the link under the pointer floats above the footer. Icons are
@@ -333,6 +420,33 @@ All notable changes to this project are documented in this file. The format is b
   their cards drop the coloured badge, put each section in a block of its own and fold
   the certificate's details.
 - Compact sidebar: the workspaces are a column of icons.
+- Saving a password: the save card hangs from the address field, names the site in its
+  title and lets the user name be corrected; "Never for this site" moved behind the
+  card's "more" button. With no saved passwords yet, the same card asks for a password
+  to protect them ("Use a security key or this computer instead" for the other ways),
+  then shows the new recovery code, and ends with a short "Saved for <site>".
+- The saved passwords' keyring always gets a recovery code when it is created, also
+  when it starts with a password. The card shows it once, with a Copy button (the
+  clipboard is cleared after 30 seconds); "I wrote it down" can be pressed after a copy
+  or after three seconds.
+- The login dropdown lists the user names without repeating the site under each, links
+  to "Manage passwords…", and draws its rows dimmed until it takes a choice. Its
+  "Unlock saved passwords" row opens into the unlock card in the dropdown's place
+  ("Unlock saved passwords / to fill <site>"), which turns back into the user names once
+  unlocked. Without room below its field it opens above it and grows upwards.
+- Unlocking: a wrong password shakes the card and stays selected to be typed over
+  ("Wrong password. Try again."); after too many, the card counts down to the next try
+  and holds the Unlock button until then. A new password typed twice that does not match
+  clears only the second field ("Does not match the first one"), and a strength hint
+  shows under the first.
+- Password cards open and close with the menus' motion and change size smoothly from
+  one step to the next instead of jumping; a card opened from the settings hangs below
+  the row it came from instead of covering the page's title.
+- Settings › Passwords & keys: the saved passwords come first with their state and Lock
+  (which locks only them) or Unlock, the ways to unlock folded under "Ways to unlock…",
+  the saved logins next, and "Rotate keys" under Advanced. Protected containers'
+  keyrings list only their ways to unlock; they are locked, unlocked and created in
+  Containers. When a button's action fails, the reason shows at the top of the section.
 
 ### Fixed
 
@@ -340,6 +454,63 @@ All notable changes to this project are documented in this file. The format is b
   frame as the click, instead of after a pause with a plain box around them. They no
   longer cast a shadow past their edges; a thin border sets them apart, and menus have
   smaller corners.
+- Containers kept nothing: their cookies and site data were held in memory only and
+  were gone after a restart, without a warning. A container now keeps them in its own
+  directory of the profile (`container-<id>`); data in the old place
+  (`containers/<id>`) is moved there at start. Protected containers stay in memory only
+  until their data can be kept encrypted. If a container's data cannot be opened, its
+  tabs do not open and the window says why.
+- Clicking a row of the saved-logins list under a login field ("Unlock saved
+  passwords", a saved user name, "Use a strong password") with the mouse did nothing:
+  the list closed as the button went down. It now acts on the click, and typing goes on
+  in the page's field afterwards.
+- A row chosen in that list that could not be acted on (a login deleted meanwhile, a
+  keyring that could not be asked for) did nothing; the window now says why.
+- Settings › Containers said to open a container from the new tab row's right-click
+  menu; it is the box button next to "New tab" (Ctrl+Shift+E).
+- DevTools opened from Inspect sometimes kept Chromium's appearance instead of the
+  browser's, mostly on a busy machine.
+- The memory budget stopped working, and no tab was discarded or compressed, when
+  another program (such as a process manager that groups processes by name) moved the
+  browser's processes out of the systemd scope the browser creates for itself. The
+  browser now says so in a warning and measures its processes wherever they are.
+- Settings changed in quick succession could be saved out of order, leaving older
+  settings in `settings.json`, and a change made just before closing the window could be
+  lost. `settings.json` is now also flushed to disk before it replaces the old file.
+- Showing the downloads folder no longer leaves an exited `xdg-open` process behind.
+- Opening the settings while a page had the keyboard focus left the focus on no part of
+  the window until a click; the settings now take it, and give it back to the page when
+  they close.
+- The icons of saved passwords (the "Passwords & keys" settings entry, the unlock
+  methods, reveal) were drawn as a speck and looked missing.
+- When a password card (save, unlock, TPM access), a site card or a menu closes, the
+  keyboard focus goes back to the page or the browser UI that had it; before, keys
+  could reach nothing until something was clicked. After unlocking saved passwords from
+  a login field's dropdown, the dropdown that opens again works with the arrow keys and
+  Enter.
+- A login field that gets the keyboard focus back (after a card or menu closes, or when
+  the window is raised again) no longer opens its dropdown again; clicking the field
+  still does.
+- Buttons reached with the keyboard show a focus ring in the interface's own style;
+  buttons such as a page dialog's showed Chromium's default ring instead.
+- Find in page highlights the first match as soon as something is typed and counts from
+  it ("1/3"); it used to show "0/3", with no match highlighted, until Enter was pressed.
+- Chromium no longer keeps visited addresses in its own history database
+  (`Default/History`), and no longer keeps what is typed into forms, user names
+  included, in `Default/Web Data`. Both were written to the profile in plain form. The
+  history database, where Chromium still records downloads, is removed at start and
+  after the browser closes.
+
+- Windows: typing a character with AltGr (`@`, `€`, brackets on many European layouts)
+  no longer runs a Ctrl+Alt shortcut that happens to be bound to the same key
+  (UNVERIFIED: not yet tried on Windows).
+- Windows: the TPM and FIDO2 unlock methods say that they are not supported on Windows
+  yet, instead of failing with a missing helper or a generic error.
+- The shield's card sometimes opened where the lock's belongs, in the sidebar: a card
+  now always hangs from its own icon.
+- Using a site card could play the address bar's "focused" bounce: the icon that opened
+  the card kept the focus and gave the bar its focused look whenever the sidebar or top
+  bar got the focus back.
 - A workspace's icon did not change in the sidebar after choosing another one.
 - Submenus of menus opened near the bottom of a maximized window on Windows were cut
   off: menus now fit the part of the window the screen shows.
@@ -352,11 +523,6 @@ All notable changes to this project are documented in this file. The format is b
 - The settings showed the compact sidebar's icon-only layout when the sidebar was
   compact.
 - A collapsed group whose active tab stays visible is drawn as one card with that tab.
-- The shield's card sometimes opened where the lock's belongs, in the sidebar: a card
-  now always hangs from its own icon.
-- Using a site card could play the address bar's "focused" bounce: the icon that opened
-  the card kept the focus and gave the bar its focused look whenever the sidebar or top
-  bar got the focus back.
 - A context menu opening for the first time, or in a new place, flicked for a frame:
   a plain or stretched rectangle showed before the menu. Menus now appear at their
   size, with only their opening animation.
@@ -398,12 +564,25 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- `--log-net-log`, `--net-log-capture-mode` and `--net-log-max-size-mb` are refused on
+  the real profile: they let a program that starts the browser record its network
+  traffic, cookies and credentials included, to a file.
+
 - The browser process can no longer be read by other programs of the user (it is
   non-dumpable): an infostealer cannot read unlocked keyrings out of its memory through
   `ptrace` or `/proc`. It also leaves no core dump the user can read.
 - Keyring keys are kept on locked memory pages, out of swap and core dumps.
 - The TPM is used through a small helper program next to the browser; the browser itself
   loads no TPM or OpenSSL library.
+- Windows: other programs of the user can no longer open the browser process to read its
+  memory or take over its handles, and saved passwords stay off, with a message, if that
+  protection cannot be set up. Programs that inject through window hooks or drive the
+  window are not stopped (UNVERIFIED: not yet run on Windows).
+- Windows: keyring keys are kept on locked memory pages, out of the page file
+  (UNVERIFIED: not yet run on Windows).
+- Windows: keyrings and saved logins are kept in folders only the user (and the system)
+  can open, also in a profile outside the user's own folder; a folder or file other
+  accounts can open is refused (UNVERIFIED: not yet run on Windows).
 
 - The UI page's Content-Security-Policy allows only its own inlined script and styles,
   by hash, instead of any inline code.

@@ -8,7 +8,7 @@
 //                and memory with that one page open
 //   memory       tools/bench/memory.mjs (our browser only: it drives our UI)
 // Targets: debug, release (target/<profile>/browser), chromium (stock, /usr/bin/chromium),
-//   chromium-tuned (stock Chromium with the switches from crates/app/src/tuning.rs).
+//   chromium-tuned (stock Chromium with the switches from crates/app/src/system/tuning.rs).
 //
 // Every launch uses a fresh throwaway profile. Rounds are interleaved and the target order
 // rotates each round to spread drift; warm-up launches are recorded but not summarized.
@@ -61,7 +61,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const CLK_TCK = Number(execFileSync("getconf", ["CLK_TCK"]).toString().trim());
 // Range (max - min) over median above which a summary is flagged as noisy.
 const HIGH_VARIANCE = 0.05;
-// Chromium window size. Our window is fixed at 1280x800 (crates/app/src/shell.rs) with a
+// Chromium window size. Our window is fixed at 1280x800 (crates/app/src/shell/) with a
 // 40 px UI bar; Chromium's taller toolbar needs 850 px for a similar viewport, and
 // Speedometer needs at least 850x650 around its 800x600 frame.
 const WINDOW_SIZE = "1280,850";
@@ -87,10 +87,10 @@ const SOURCES = {
 // The switches our browser adds unconditionally, read from the source so that
 // chromium-tuned follows changes to tuning.rs.
 function tuningSwitches() {
-  const src = readFileSync("crates/app/src/tuning.rs", "utf8");
+  const src = readFileSync("crates/app/src/system/tuning.rs", "utf8");
   const list = (constName) => {
     const body = new RegExp(`pub const ${constName}: &\\[&str\\] = &\\[([\\s\\S]*?)\\];`).exec(src)?.[1];
-    if (body === undefined) fail(`cannot find ${constName} in crates/app/src/tuning.rs`);
+    if (body === undefined) fail(`cannot find ${constName} in crates/app/src/system/tuning.rs`);
     return [...body.matchAll(/^\s*"([^"]+)",/gm)].map((m) => m[1]);
   };
   return [...list("SWITCHES").map((s) => `--${s}`), `--disable-features=${list("DISABLED_FEATURES").join(",")}`];

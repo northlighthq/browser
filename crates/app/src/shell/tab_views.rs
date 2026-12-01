@@ -1,6 +1,23 @@
-//! Tab views: creating, activating, moving and closing tabs, workspaces and groups.
+//! Tabs' browser views: creating them (new tabs, and discarded tabs brought back), showing
+//! the active one, and closing them.
+//!
+//! CEF creates a tab's browser when its view joins the window, so a tab is registered
+//! before its view is attached and bound to its browser in `on_browser_created`. Closing
+//! goes through the page's `beforeunload` first; the view is detached in a posted task,
+//! because detaching it inside CEF's callback would close the whole window.
 
 use super::*;
+
+/// Recent sites shown on the new tab page: two rows at common window widths.
+const NEW_TAB_SITES: usize = 8;
+
+pub(super) const NEW_TAB_URL: &str = "about:blank";
+
+/// Opens a blank tab (in the session `open` calls for, and in `group` if given) and
+/// focuses the address bar, so the user can type where to go.
+pub(super) fn new_blank_tab(open: Open, group: Option<GroupId>) -> Result<(), String> {
+    new_tab(NEW_TAB_URL, open, group).map(|()| focus_address_bar())
+}
 
 /// Opens a tab and activates it, in the session `open` calls for (see
 /// `session::session_for`). In `group` it goes to the end of that group, in the group's
@@ -94,26 +111,8 @@ pub(super) fn new_tab(url: &str, open: Open, group: Option<GroupId>) -> Result<(
     Ok(())
 }
 
-/// The new tab page's background photo (`assets/new-tab-braies.jpg`, CC0) as a `data:`
-/// URL, encoded once. `None`, with a warning, if CEF cannot encode it: the page then
-/// keeps its plain colour.
-pub(super) fn new_tab_photo() -> Option<&'static str> {
-    static PHOTO: OnceLock<Option<String>> = OnceLock::new();
-    PHOTO
-        .get_or_init(|| {
-            let bytes = include_bytes!("../../assets/new-tab-braies.jpg");
-            let encoded = CefString::from(&base64_encode(Some(bytes))).to_string();
-            if encoded.is_empty() {
-                eprintln!("warning: cannot encode the new tab page's photo; it shows without one");
-                return None;
-            }
-            Some(format!("data:image/jpeg;base64,{encoded}"))
-        })
-        .as_deref()
-}
-
 /// Creates the browser view for a tab (new or discarded) and attaches it, hidden.
-pub(super) fn create_view(id: TabId, url: &str) -> Result<(), String> {
+fn create_view(id: TabId, url: &str) -> Result<(), String> {
     let (content, layout, session) = with_shell(|s| {
         (
             s.content.clone(),
@@ -126,7 +125,20 @@ pub(super) fn create_view(id: TabId, url: &str) -> Result<(), String> {
     };
     let session = session.ok_or_else(|| format!("no tab {id}"))?;
     // A tab of another session must never fall back to the default context.
-    let mut context = request_context(session)?;
+    let mut context = match session_context(session)? {
+        SessionContext::Global => None,
+        SessionContext::Ready(context) => Some(context),
+        SessionContext::Preparing => {
+            // Created by `context_ready`.
+            with_shell(|s| {
+                if let Some(entry) = s.entries.get_mut(&id) {
+                    entry.awaiting = Some(url.to_string());
+                    entry.loading = true;
+                }
+            });
+            return Ok(());
+        }
+    };
     let mut client = TabClient::new();
     let mut delegate = TabViewDelegate::new(id);
     // A blank tab shows the new tab page. It is a data: URL, which `on_address_change`
@@ -208,7 +220,6 @@ pub(super) fn create_view(id: TabId, url: &str) -> Result<(), String> {
                         .count(),
                     tabs: s.entries.len(),
                 },
-                new_tab_photo(),
                 LIGHT_THEME.load(Ordering::Relaxed),
             ))
         })?;
@@ -241,27 +252,62 @@ pub(super) fn create_view(id: TabId, url: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The request context of `session`: `None` for the default session (CEF's global
-/// context), else the session's own, created on first use and kept in `Shell::contexts`
-/// while the session has tabs.
+/// The request context of `session` for a browser that is about to be created: `None`
+/// for the default session (CEF's global context), else the session's own, once it is
+/// ready. Fails while the session's context is still being prepared (see
+/// [`session_context`]).
 pub(super) fn request_context(session: Session) -> Result<Option<RequestContext>, String> {
-    if session == Session::Default {
-        return Ok(None);
+    match session_context(session)? {
+        SessionContext::Global => Ok(None),
+        SessionContext::Ready(context) => Ok(Some(context)),
+        SessionContext::Preparing => Err("the tab's session is still being opened".into()),
     }
-    let (existing, cache_path) = with_shell(|s| {
-        let cache_path = match session {
-            Session::Container { id } => s
-                .containers
-                .unlock(id, &passwords::unlocked_keyrings(s))
-                .map(|()| Some(session::container_dir(&s.data_dir, id))),
-            _ => Ok(None),
-        };
-        (s.contexts.get(&session).cloned(), cache_path)
+}
+
+/// What [`session_context`] found.
+pub(super) enum SessionContext {
+    /// The default session: CEF's global context.
+    Global,
+    Ready(RequestContext),
+    /// The context is being prepared; tabs of the session wait for [`context_ready`].
+    Preparing,
+}
+
+/// How long a session's context may take to be ready before the user is told, in ms.
+const CONTEXT_DEADLINE_MS: i64 = 10_000;
+
+/// Where the context of `session` keeps its data: the directory of a plain container or
+/// of a protected one at level `Passwords` (which keeps only its logins sealed), or
+/// `None` (memory only) for private sessions and protected containers at levels
+/// `Cookies` and `Everything`, whose cookies and storage must not reach the disk
+/// unencrypted (what they keep is sealed apart, see `passwords::sealed`).
+fn cache_path_of(s: &Shell, session: Session) -> Option<std::path::PathBuf> {
+    match session {
+        Session::Container { id } => s
+            .containers
+            .get(id)
+            .filter(|c| !c.protection().is_some_and(session::Protection::memory_only))
+            .map(|_| session::container_dir(&s.data_dir, id)),
+        Session::Default | Session::Private { .. } => None,
+    }
+}
+
+/// The context of `session`, created on first use and kept in `Shell::contexts` while
+/// the session has tabs. CEF initializes a context asynchronously (a browser created
+/// before fails), so a new one is [`SessionContext::Preparing`] until
+/// [`context_ready`] has checked it and applied the privacy preferences.
+pub(super) fn session_context(session: Session) -> Result<SessionContext, String> {
+    if session == Session::Default {
+        return Ok(SessionContext::Global);
+    }
+    let gate = with_shell(|s| match session {
+        Session::Container { id } => s.containers.unlock(id, &passwords::unlocked_keyrings(s)),
+        _ => Ok(()),
     });
     // The gate applies to every browser of a container, also when a tab is recreated:
     // a locked keyring is asked for, and the tab is opened again by the user.
-    let cache_path = match cache_path {
-        Ok(path) => path,
+    match gate {
+        Ok(()) => {}
         Err(session::Closed::Locked { keyring, name }) => {
             if let Err(e) = passwords::unlock_then(&keyring, Box::new(|| {})) {
                 eprintln!("error: {e}");
@@ -271,254 +317,260 @@ pub(super) fn request_context(session: Session) -> Result<Option<RequestContext>
             ));
         }
         Err(e) => return Err(e.to_string()),
-    };
-    if let Some(context) = existing {
-        return Ok(Some(context));
     }
+    let (ready, started, cache_path, seed) = with_shell(|s| {
+        let ready = s
+            .ready
+            .contains(&session)
+            .then(|| s.contexts.get(&session).cloned())
+            .flatten();
+        let started = s.preparing.contains(&session) || s.contexts.contains_key(&session);
+        let cache_path = cache_path_of(s, session);
+        let seed = crate::security::privacy::first_run_preferences(
+            &crate::security::privacy::context_preferences(&s.privacy, session),
+        );
+        (ready, started, cache_path, seed)
+    });
+    if let Some(context) = ready {
+        return Ok(SessionContext::Ready(context));
+    }
+    if started {
+        return Ok(SessionContext::Preparing);
+    }
+    with_shell(|s| s.preparing.insert(session));
+    // A sealed container's cookies are read from its sealed state while CEF prepares
+    // the context; its tabs wait for both (see `passwords::sealed`).
+    if let Session::Container { id } = session
+        && with_shell(|s| passwords::is_sealed(s, id))
+        && let Err(e) = passwords::begin_restore(id)
+    {
+        context_failed(session, &format!("its saved state cannot be read: {e}"));
+        return Err(format!("cannot open the container: {e}"));
+    }
+    match cache_path {
+        // A new profile directory starts with the privacy preferences: some services
+        // read theirs once, when the profile is created, before `set_preference` can
+        // reach them (see `privacy::first_run_preferences`). Written off the UI thread.
+        Some(dir) => {
+            let spawned = std::thread::Builder::new()
+                .name("seed-profile".into())
+                .spawn(move || {
+                    if let Err(e) = crate::seed_preferences(&dir, &seed) {
+                        eprintln!(
+                            "warning: {e}; Chromium starts the profile with its own defaults"
+                        );
+                    }
+                    let mut task = CreateContextTask::new(session);
+                    if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                        eprintln!("error: cannot post the creation of a session's context");
+                    }
+                });
+            if let Err(e) = spawned {
+                context_failed(
+                    session,
+                    &format!("cannot start preparing its directory: {e}"),
+                );
+                return Err(format!("cannot open the session: {e}"));
+            }
+        }
+        None => create_context(session),
+    }
+    Ok(SessionContext::Preparing)
+}
+
+/// Creates the context of `session`; [`context_ready`] runs once CEF initialized it.
+fn create_context(session: Session) {
+    let Some(cache_path) = with_shell(|s| {
+        s.preparing
+            .contains(&session)
+            .then(|| cache_path_of(s, session))
+    }) else {
+        // The session ended (its tabs closed, the container was deleted) meanwhile.
+        return;
+    };
     // An empty `cache_path` makes CEF keep the context's cookies, storage and cache in
     // memory only (`cef_request_context_settings_t`, "incognito mode"); every context
-    // created this way is a separate one. A container's path is inside the profile root,
-    // as CEF requires, and CEF creates the directory.
+    // created this way is a separate one. A container's path is a direct child of the
+    // profile root, as CEF requires, and CEF creates the directory.
     let settings = RequestContextSettings {
         cache_path: cache_path
             .map(|p| CefString::from(p.to_string_lossy().as_ref()))
             .unwrap_or_default(),
         ..Default::default()
     };
-    let context = request_context_create_context(Some(&settings), None)
-        .ok_or_else(|| format!("cannot create the request context of {session:?}"))?;
-    with_shell(|s| s.contexts.insert(session, context.clone()));
-    Ok(Some(context))
-}
-
-/// Pushes the state after a change to workspaces or groups, and saves the workspaces
-/// when `save` (groups are not kept between sessions).
-pub(super) fn spaces_changed(result: Result<(), String>, save: bool) -> Result<(), String> {
-    if result.is_ok() && save {
-        save_settings();
-    }
-    push_state();
-    result
-}
-
-/// Pushes the state after a change to the containers and saves them.
-pub(super) fn containers_changed(result: Result<(), String>) -> Result<(), String> {
-    if result.is_ok() {
-        save_settings();
-    }
-    push_state();
-    result
-}
-
-/// Forgets a container and closes its tabs. Its data stays on disk until the next start
-/// removes it (see `session::remove_leftovers`): CEF may still be writing to it.
-pub(super) fn delete_container(id: ContainerId) -> Result<(), String> {
-    let session = Session::Container { id };
-    let removed = with_shell(|s| {
-        s.containers.remove(id)?;
-        // Recorded before the settings are saved, so the data goes at the next start
-        // and only because the user deleted the container.
-        if !s.deleted_containers.contains(&id) {
-            s.deleted_containers.push(id);
+    let mut handler = ContextHandler::new(session);
+    match request_context_create_context(Some(&settings), Some(&mut handler)) {
+        Some(context) => {
+            with_shell(|s| s.contexts.insert(session, context));
+            schedule(ContextDeadlineTask::new(session), CONTEXT_DEADLINE_MS);
         }
-        s.spaces.forget_container(id);
-        let tabs: Vec<TabId> = s
-            .tabs
-            .ids()
-            .iter()
-            .copied()
-            .filter(|t| s.entries.get(t).is_some_and(|e| e.session == session))
-            .collect();
-        Ok::<_, String>((tabs, s.contexts.remove(&session)))
-    });
-    match removed {
-        Ok((tabs, context)) => {
-            drop(context);
-            for tab in tabs {
-                close_tab(Some(tab));
-            }
-            containers_changed(Ok(()))
-        }
-        Err(e) => Err(format!("cannot delete container {id}: {e}")),
+        None => context_failed(session, "CEF did not create its request context"),
     }
 }
 
-/// Shows the first tab of `workspace`, or a new tab when it has none, so the window
-/// never shows nothing. `focus` gives the page the keyboard focus (see `Command::Activate`).
-pub(super) fn show_workspace(workspace: WorkspaceId, focus: bool) -> Result<(), String> {
-    match with_shell(|s| workspace_tabs(s, workspace).first().copied()) {
-        Some(tab) => {
-            activate(tab, focus);
-            Ok(())
-        }
-        None => new_tab(NEW_TAB_URL, Open::Normal, None),
-    }
-}
-
-/// Places tab `id` (see `Command::MoveTab`). Returns whether the active tab left the
-/// workspace on screen. On error nothing changes.
-pub(super) fn move_tab(
-    s: &mut Shell,
-    id: TabId,
-    before: Option<TabId>,
-    workspace: Option<WorkspaceId>,
-    group: Option<GroupId>,
-) -> Result<bool, String> {
-    let entry = s.entries.get(&id).ok_or("no such tab")?;
-    let (from, old_group, pinned) = (entry.workspace, entry.group, entry.pinned);
-    let to = workspace.unwrap_or(from);
-    s.spaces.check_placement(to, group, pinned, entry.session)?;
-    if before.is_some_and(|b| s.entries.get(&b).is_none_or(|e| e.workspace != to)) {
-        return Err(format!("tab {before:?} is not in workspace {to}"));
-    }
-    let previous = s.tabs.clone();
-    if !s.tabs.move_before(id, before) {
-        return Err(format!("cannot place it before {before:?}"));
-    }
-    if let Some(entry) = s.entries.get_mut(&id) {
-        entry.workspace = to;
-        entry.group = group;
-    }
-    let pinned_ok = tabs::pinned_first(
-        &s.tabs
-            .ids()
-            .iter()
-            .map(|t| s.entries.get(t).is_some_and(|e| e.pinned))
-            .collect::<Vec<_>>(),
-    );
-    let blocks_ok = [from, to].iter().all(|&w| {
-        spaces::groups_contiguous(
-            &workspace_tabs(s, w)
-                .iter()
-                .map(|t| s.entries.get(t).and_then(|e| e.group))
-                .collect::<Vec<_>>(),
+/// The context of `session` is initialized: checks that CEF uses the directory it was
+/// given, applies the privacy preferences before any browser uses it, and creates the
+/// browsers of the tabs that waited.
+fn context_ready(session: Session) {
+    let (context, expected, choices) = with_shell(|s| {
+        (
+            s.contexts.get(&session).cloned(),
+            cache_path_of(s, session),
+            s.privacy,
         )
     });
-    if !pinned_ok || !blocks_ok {
-        s.tabs = previous;
-        if let Some(entry) = s.entries.get_mut(&id) {
-            entry.workspace = from;
-            entry.group = old_group;
-        }
-        return Err(if pinned_ok {
-            "a group's tabs stay together".to_string()
-        } else {
-            "pinned tabs stay first".to_string()
-        });
+    // Released before it was ready.
+    let Some(context) = context else {
+        return;
+    };
+    let actual = CefString::from(&context.cache_path()).to_string();
+    if let Err(e) = session::cache_path_matches(expected.as_deref(), &actual) {
+        context_failed(session, &e);
+        return;
     }
-    let entries = &s.entries;
-    s.spaces
-        .prune_groups(|g| entries.values().any(|e| e.group == Some(g)));
-    if to != from && s.split == Some(id) {
-        s.split = None;
+    // GPC, cookies and the rest apply from the first request.
+    apply_privacy(&context, session, &choices);
+    // A sealed container's tabs wait until its cookies are set again.
+    if let Session::Container { id } = session
+        && with_shell(|s| passwords::is_sealed(s, id))
+    {
+        passwords::restore_context_ready(id);
+        return;
     }
-    Ok(to != s.active_workspace && s.tabs.active() == Some(id))
+    open_waiting(session);
 }
 
-/// Moves group `id` with its tabs (see `Command::MoveGroup` and `spaces::move_group`).
-/// Returns whether the active tab left the workspace on screen. On error nothing changes.
-pub(super) fn move_group(
-    s: &mut Shell,
-    id: GroupId,
-    before: Option<TabId>,
-    workspace: Option<WorkspaceId>,
-) -> Result<bool, String> {
-    let placed = s
-        .tabs
-        .ids()
-        .iter()
-        .map(|&tab| {
-            let e = s
-                .entries
-                .get(&tab)
-                .ok_or(format!("no entry for tab {tab}"))?;
-            Ok(spaces::Placement {
-                tab,
-                workspace: e.workspace,
-                group: e.group,
-                pinned: e.pinned,
-            })
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    let from = s.spaces.group(id).map(|g| g.workspace);
-    // Applied to a copy first: `reorder` can still refuse, and then nothing changes.
-    let mut spaces = s.spaces.clone();
-    let moved = spaces.move_group(id, before, workspace, &placed)?;
-    if !s.tabs.reorder(moved.iter().map(|p| p.tab).collect()) {
-        return Err("the tab list changed during the move".to_string());
-    }
-    let to = spaces.group(id).map(|g| g.workspace);
-    s.spaces = spaces;
-    for p in &moved {
-        if let Some(entry) = s.entries.get_mut(&p.tab) {
-            entry.workspace = p.workspace;
-        }
-    }
-    let in_group = |s: &Shell, tab: TabId| s.entries.get(&tab).is_some_and(|e| e.group == Some(id));
-    if to != from && s.split.is_some_and(|t| in_group(s, t)) {
-        s.split = None;
-    }
-    Ok(to != Some(s.active_workspace) && s.tabs.active().is_some_and(|t| in_group(s, t)))
-}
-
-/// Puts `tab` in a new group of its own. A tab taken from the middle of another group is
-/// first moved after that group, so both groups stay in one block.
-pub(super) fn new_group(s: &mut Shell, tab: TabId) -> Result<(), String> {
-    let entry = s.entries.get(&tab).ok_or("no such tab")?;
-    if entry.pinned {
-        return Err("pinned tabs cannot be in a group".to_string());
-    }
-    let (workspace, old_group) = (entry.workspace, entry.group);
-    // A group made from a private tab is a private group of that tab's session.
-    let group = s.spaces.add_group(workspace, entry.session.private_id())?;
-    if let Some(old) = old_group {
-        let members: Vec<TabId> = s
-            .tabs
-            .ids()
-            .iter()
-            .copied()
-            .filter(|t| *t != tab && s.entries.get(t).is_some_and(|e| e.group == Some(old)))
+/// The context of `session` can take browsers: the tabs that waited for it get theirs.
+pub(super) fn open_waiting(session: Session) {
+    let (waiting, shown) = with_shell(|s| {
+        s.preparing.remove(&session);
+        s.ready.insert(session);
+        let waiting: Vec<(TabId, String)> = s
+            .entries
+            .iter_mut()
+            .filter(|(_, e)| e.session == session)
+            .filter_map(|(&id, e)| e.awaiting.take().map(|url| (id, url)))
             .collect();
-        let before = spaces::group_end(s.tabs.ids(), &members);
-        if before != Some(tab) {
-            s.tabs.move_before(tab, before);
+        let shown = s.tabs.active();
+        (waiting, shown)
+    });
+    let mut show = false;
+    for (id, url) in waiting {
+        if let Err(e) = create_view(id, &url) {
+            eprintln!("error: {e}");
+            remove_tab(id);
+            continue;
+        }
+        show |= Some(id) == shown || with_shell(|s| s.split == Some(id));
+    }
+    // Its view was created hidden: show it as the active tab (or split page) again.
+    if show && let Some(active) = shown {
+        activate(active, true);
+    }
+}
+
+/// The context of `session` cannot be used: its waiting tabs close and the user is told
+/// why. A tab of another session never falls back to the default context.
+pub(super) fn context_failed(session: Session, why: &str) {
+    eprintln!("error: cannot open the storage of {session:?}: {why}");
+    if let Session::Container { id } = session {
+        passwords::forget_sealed(id);
+    }
+    let (context, waiting) = with_shell(|s| {
+        s.preparing.remove(&session);
+        s.ready.remove(&session);
+        let waiting: Vec<TabId> = s
+            .entries
+            .iter()
+            .filter(|(_, e)| e.session == session && e.awaiting.is_some())
+            .map(|(&id, _)| id)
+            .collect();
+        let name = match session {
+            Session::Container { id } => s
+                .containers
+                .get(id)
+                .map_or_else(|| "a container".to_string(), |c| format!("\"{}\"", c.name)),
+            _ => "a private tab".to_string(),
+        };
+        s.notice = Some(format!(
+            "Cannot open the tabs of {name}: its cookies and site data could not be opened ({why})."
+        ));
+        (s.contexts.remove(&session), waiting)
+    });
+    drop(context);
+    for id in waiting {
+        remove_tab(id);
+    }
+    push_state();
+}
+
+wrap_request_context_handler! {
+    struct ContextHandler {
+        session: Session,
+    }
+
+    impl RequestContextHandler {
+        // Called on the UI thread, possibly from inside `request_context_create_context`:
+        // the work is posted, so the context is in `Shell::contexts` by then.
+        fn on_request_context_initialized(&self, _request_context: Option<&mut RequestContext>) {
+            let mut task = ContextReadyTask::new(self.session);
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot post that a session's context is ready; its tabs stay blank");
+            }
         }
     }
-    if let Some(entry) = s.entries.get_mut(&tab) {
-        entry.group = Some(group);
+}
+
+wrap_task! {
+    struct ContextReadyTask {
+        session: Session,
     }
-    let entries = &s.entries;
-    s.spaces
-        .prune_groups(|g| entries.values().any(|e| e.group == Some(g)));
-    Ok(())
-}
 
-pub(super) fn workspace_name(s: &Shell, id: WorkspaceId) -> Option<String> {
-    let workspace = s.spaces.workspaces().iter().find(|w| w.id == id)?;
-    Some(workspace.name.clone())
-}
-
-pub(super) fn group_name(s: &Shell, id: GroupId) -> Option<String> {
-    let group = s.spaces.groups().iter().find(|g| g.id == id)?;
-    Some(group.name.clone())
-}
-
-/// The name a unit enum (an icon, a colour) has on the wire: `home`, `blue`.
-pub(super) fn wire_name(value: impl Serialize) -> String {
-    match serde_json::to_value(value) {
-        Ok(serde_json::Value::String(name)) => name,
-        other => format!("{other:?}"),
+    impl Task {
+        fn execute(&self) {
+            context_ready(self.session);
+        }
     }
 }
 
-/// Tabs of `workspace` in list order.
-pub(super) fn workspace_tabs(s: &Shell, workspace: u32) -> Vec<TabId> {
-    s.tabs
-        .ids()
-        .iter()
-        .copied()
-        .filter(|id| s.entries.get(id).is_some_and(|e| e.workspace == workspace))
-        .collect()
+wrap_task! {
+    struct CreateContextTask {
+        session: Session,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            create_context(self.session);
+        }
+    }
+}
+
+wrap_task! {
+    struct ContextDeadlineTask {
+        session: Session,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let late = with_shell(|s| {
+                s.preparing.contains(&self.session) && s.contexts.contains_key(&self.session)
+            });
+            if late {
+                // The tabs keep waiting: CEF may still finish, and then they open.
+                eprintln!(
+                    "error: the request context of {:?} is not ready after {CONTEXT_DEADLINE_MS} ms",
+                    self.session
+                );
+                with_shell(|s| {
+                    s.notice = Some(
+                        "A container or private tab is still waiting for its cookies and site data to open."
+                            .into(),
+                    );
+                });
+                push_state();
+            }
+        }
+    }
 }
 
 /// Brings a tab back to life without activating it: recreates a discarded tab and
@@ -539,7 +591,7 @@ pub(super) fn wake(id: TabId) {
 
 /// Recreates a discarded tab's view from `recreate` (its address) or resumes a frozen
 /// tab's `resume` browser, and reports that the tab woke.
-pub(super) fn revive(id: TabId, recreate: Option<String>, resume: Option<Browser>) {
+fn revive(id: TabId, recreate: Option<String>, resume: Option<Browser>) {
     let woke = recreate.is_some() || resume.is_some();
     if let Some(url) = recreate
         && let Err(e) = create_view(id, &url)
@@ -561,6 +613,7 @@ pub(super) fn activate(id: TabId, focus: bool) {
     let now = Instant::now();
     let mut changes = (None, None, false);
     let mut searched = None;
+    let mut status_cleared = false;
     let found = with_shell(|s| {
         let previous = s.tabs.active();
         let (previous_workspace, previous_split) = (s.active_workspace, s.split);
@@ -570,6 +623,7 @@ pub(super) fn activate(id: TabId, focus: bool) {
         // Search results and the hovered link belonged to the previous tab.
         if previous != Some(id) {
             s.find = None;
+            status_cleared = !s.status.is_empty();
             s.status.clear();
             searched = s.searching.take();
         }
@@ -650,19 +704,8 @@ pub(super) fn activate(id: TabId, focus: bool) {
         set_window_title(&title);
     }
     push_state();
-}
-
-pub(super) fn window_title(page_title: &str) -> String {
-    if page_title.is_empty() {
-        "Browser".to_string()
-    } else {
-        page_title.to_string()
-    }
-}
-
-pub(super) fn set_window_title(page_title: &str) {
-    if let Some(window) = with_shell(|s| s.window.clone()) {
-        window.set_title(Some(&CefString::from(window_title(page_title).as_str())));
+    if status_cleared {
+        send_status();
     }
 }
 
@@ -693,7 +736,7 @@ pub(super) fn close_tab(id: Option<TabId>) {
 /// Detaches a closing tab's view, which destroys its browser. In CEF Views, detaching
 /// the view is what closes a browser without closing the whole window. A discarded tab
 /// keeps its entry; a closed tab is removed.
-pub(super) fn detach_tab(browser_id: i32) {
+fn detach_tab(browser_id: i32) {
     let found = with_shell(|s| {
         let (&id, entry) = s.entries.iter_mut().find(|(_, e)| {
             e.browser
@@ -730,12 +773,12 @@ pub(super) fn detach_tab(browser_id: i32) {
 }
 
 /// Removes a tab entry and selects the next tab; closes the window after the last tab.
-pub(super) fn remove_tab(id: TabId) {
+fn remove_tab(id: TabId) {
     // Questions from the closing tab are declined.
     drop_prompts(|p| p.tab == id);
     let removed = with_shell(|s| {
         let entry = s.entries.remove(&id)?;
-        if !s.closing && entry.session.records_history() {
+        if !s.closing && records_history(s, entry.session) {
             tabs::remember_closed(&mut s.closed, &entry.url, entry.session);
         }
         // The last tab of a private session: release its context, which discards the
@@ -743,6 +786,8 @@ pub(super) fn remove_tab(id: TabId) {
         let ends = session::ends_with(entry.session, s.entries.values().map(|e| e.session));
         let ended = ends.then(|| s.contexts.remove(&entry.session)).flatten();
         if ends {
+            s.ready.remove(&entry.session);
+            s.preparing.remove(&entry.session);
             // What the session's sites were allowed ends with it.
             s.permission_answers.retain(|a| a.session != entry.session);
         }
@@ -816,5 +861,27 @@ pub(super) fn remove_tab(id: TabId) {
         activate(next, true);
     } else {
         push_state();
+    }
+}
+
+pub(super) fn focus_active_tab() {
+    let view = with_shell(|s| {
+        let id = s.tabs.active()?;
+        s.entries.get(&id).and_then(|e| e.view.clone())
+    });
+    if let Some(view) = view {
+        View::from(&view).request_focus();
+    }
+}
+
+wrap_task! {
+    pub(super) struct DetachTabTask {
+        browser_id: i32,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            detach_tab(self.browser_id);
+        }
     }
 }

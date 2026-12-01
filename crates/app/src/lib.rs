@@ -27,12 +27,6 @@ pub const FAILURE: u8 = 1;
 #[cfg(test)]
 const UI_BINDINGS: &str = "../ui/src/bindings/";
 
-/// Where `cargo test` writes the plugin SDK's TypeScript types (events and their
-/// parts), relative to `bindings/` in this crate. Separate from the UI page's types, so
-/// the plugin API and the UI can change on their own schedules.
-#[cfg(test)]
-const SDK_BINDINGS: &str = "../../../sdk/src/bindings/";
-
 /// Tunes glibc malloc in every process type (see `heap`). Called first in `main`, before
 /// anything allocates much.
 pub fn configure_heap() {
@@ -81,6 +75,15 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         );
     }
 
+    // Refused on the real profile by `security::guard::check_switches`.
+    if is_browser_process
+        && switches
+            .iter()
+            .any(|s| s.name == "simulate-missing-tpm-access")
+    {
+        passwords::tpm_access::simulate();
+    }
+
     // `args` stays alive as the fallback's storage.
     let args = Args::new();
     let main_args = main_args.unwrap_or_else(|| {
@@ -124,6 +127,19 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     let reserved_containers = match &paths {
         Some(p) => {
             let defined: Vec<_> = settings.containers.iter().map(|c| c.id).collect();
+            let protected: Vec<_> = settings
+                .containers
+                .iter()
+                .filter(|c| c.keyring.is_some())
+                .map(|c| c.id)
+                .collect();
+            for w in workspace::session::migrate_legacy(
+                &p.root,
+                &protected,
+                &settings.deleted_containers,
+            ) {
+                eprintln!("warning: {w}");
+            }
             let cleanup = workspace::session::remove_leftovers(
                 &p.root,
                 &defined,
@@ -138,6 +154,23 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         }
         None => Vec::new(),
     };
+    if let Some(p) = &paths {
+        remove_chromium_history(&p.root, &settings.containers);
+    }
+    // A new default profile (`<root>/Default`, where CEF keeps the global context's
+    // profile) starts with the privacy preferences, before CEF creates it (see
+    // `security::privacy::first_run_preferences`). Containers are not seeded: a protected one must
+    // get no directory before it is unlocked.
+    if let Some(p) = &paths {
+        let prefs = security::privacy::context_preferences(
+            &settings.privacy,
+            workspace::session::Session::Default,
+        );
+        let dir = p.root.join("Default");
+        if let Err(e) = seed_preferences(&dir, &security::privacy::first_run_preferences(&prefs)) {
+            eprintln!("warning: {e}; Chromium starts the profile with its own defaults");
+        }
+    }
     // The switch wins over the setting, so a test or a user can override it per launch.
     let mut policy = policy;
     if !switches.iter().any(|s| s.name == "memory-budget-mb")
@@ -147,6 +180,8 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     }
     // Refused on the real profile by `security::guard::check_switches`.
     let log_events = switches.iter().any(|s| s.name == "log-events");
+    // For removing Chromium's history again after shutdown.
+    let containers = settings.containers.clone();
     let mut app = system::app::BrowserApp::new(
         start_url(&raw_args),
         policy,
@@ -196,8 +231,59 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         return FAILURE;
     }
     run_message_loop();
+    // Protected containers' states sealed as the window closed still reach the disk.
+    if let Err(e) = passwords::keys::flush(std::time::Duration::from_secs(10)) {
+        eprintln!("error: {e}");
+    }
+    // A change saved just before the window closed still reaches the disk.
+    shell::finish_settings();
     shutdown();
+    remove_chromium_history(&paths.root, &containers);
     0
+}
+
+/// Removes Chromium's history database (`security::privacy::CHROMIUM_HISTORY_FILES`) from the
+/// default profile and from the containers' directories that exist; reports what it
+/// cannot remove.
+fn remove_chromium_history(root: &std::path::Path, containers: &[workspace::session::Container]) {
+    let mut dirs = vec![root.join("Default")];
+    dirs.extend(
+        containers
+            .iter()
+            .map(|c| workspace::session::container_dir(root, c.id))
+            .filter(|d| d.is_dir()),
+    );
+    for dir in dirs {
+        for name in security::privacy::CHROMIUM_HISTORY_FILES {
+            let file = dir.join(name);
+            match std::fs::remove_file(&file) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => eprintln!(
+                    "warning: cannot remove {}: {e}; Chromium's download records stay there",
+                    file.display()
+                ),
+            }
+        }
+    }
+}
+
+/// Writes `prefs` as Chromium's `Preferences` file in `dir`, unless the profile already
+/// has one: Chromium owns the file once it exists, and the browser then sets its
+/// preferences through `set_preference`.
+pub(crate) fn seed_preferences(
+    dir: &std::path::Path,
+    prefs: &serde_json::Value,
+) -> Result<(), String> {
+    let file = dir.join("Preferences");
+    if file.exists() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(dir)
+        .map_err(|e| format!("cannot create profile directory {}: {e}", dir.display()))?;
+    let text = serde_json::to_string(prefs)
+        .map_err(|e| format!("cannot serialize the first preferences: {e}"))?;
+    std::fs::write(&file, text).map_err(|e| format!("cannot write {}: {e}", file.display()))
 }
 
 /// Profile resolution and startup checks for the browser process.

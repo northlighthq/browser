@@ -1,4 +1,4 @@
-/* Pinned tabs: favicon tiles above the tab list */
+/* Pinned tabs: favicon tiles above the tab list, and the pin zone. */
 
 .pinned-grid {
   display: grid;
@@ -102,4 +102,10 @@
   border-radius: 50%;
   background: var(--text);
   animation: pulse 1.4s ease-in-out infinite;
+}
+
+body.compact .pinned-grid {
+  grid-template-columns: 1fr;
+  width: 100%;
+  padding: 0 8px;
 }

@@ -152,7 +152,7 @@ pub fn check_login(username: &str, password: &str, note: &str) -> Result<(), Str
     Ok(())
 }
 
-fn put_text(out: &mut Vec<u8>, text: &str) {
+pub(super) fn put_text(out: &mut Vec<u8>, text: &str) {
     // Every text is checked against a bound below 65536 before it is stored.
     out.extend_from_slice(&(text.len() as u16).to_le_bytes());
     out.extend_from_slice(text.as_bytes());
@@ -240,7 +240,10 @@ impl Logins {
         if !bytes.len().is_multiple_of(BUCKET) {
             return Err(format!("the saved logins are not padded to {BUCKET} bytes"));
         }
-        let mut r = Reader { rest: bytes };
+        let mut r = Reader {
+            rest: bytes,
+            what: "the saved logins",
+        };
         if r.take(8, "magic")? != MAGIC {
             return Err("the saved logins do not start with their magic".into());
         }
@@ -302,31 +305,34 @@ impl Logins {
     }
 }
 
-struct Reader<'a> {
-    rest: &'a [u8],
+/// Reads the little-endian fields of the logins' binary formats, strictly.
+pub(super) struct Reader<'a> {
+    pub(super) rest: &'a [u8],
+    /// What is read, for errors: "the saved logins".
+    pub(super) what: &'static str,
 }
 
 impl<'a> Reader<'a> {
-    fn take(&mut self, len: usize, field: &str) -> Result<&'a [u8], String> {
+    pub(super) fn take(&mut self, len: usize, field: &str) -> Result<&'a [u8], String> {
         if self.rest.len() < len {
-            return Err(format!("the saved logins are truncated at {field}"));
+            return Err(format!("{} are truncated at {field}", self.what));
         }
         let (head, tail) = self.rest.split_at(len);
         self.rest = tail;
         Ok(head)
     }
 
-    fn u16(&mut self, field: &str) -> Result<u16, String> {
+    pub(super) fn u16(&mut self, field: &str) -> Result<u16, String> {
         let b = self.take(2, field)?;
         Ok(u16::from_le_bytes([b[0], b[1]]))
     }
 
-    fn u32(&mut self, field: &str) -> Result<u32, String> {
+    pub(super) fn u32(&mut self, field: &str) -> Result<u32, String> {
         let b = self.take(4, field)?;
         Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
 
-    fn i64(&mut self, field: &str) -> Result<i64, String> {
+    pub(super) fn i64(&mut self, field: &str) -> Result<i64, String> {
         let mut b = [0u8; 8];
         b.copy_from_slice(self.take(8, field)?);
         Ok(i64::from_le_bytes(b))
@@ -334,7 +340,7 @@ impl<'a> Reader<'a> {
 
     /// A length-prefixed UTF-8 text of at most `max` bytes. Its bytes are copied into the
     /// returned string; the caller wraps secrets in `Zeroizing`.
-    fn text(&mut self, max: usize, field: &str) -> Result<String, String> {
+    pub(super) fn text(&mut self, max: usize, field: &str) -> Result<String, String> {
         let len = usize::from(self.u16(field)?);
         if len > max {
             return Err(format!("{field} of {len} bytes is longer than {max}"));

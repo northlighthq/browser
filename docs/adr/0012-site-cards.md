@@ -118,7 +118,7 @@ the settings, a menu opening).
   press, so it does not depend on whether the focus leaving the card or the click comes
   first.
 - The certificate status bits are read past the cef crate's enum type; a CEF bump that
-  changes `cef_sslstatus_t` needs this checked (`ssl_flags` in `shell.rs`).
+  changes `cef_sslstatus_t` needs this checked (`ssl_flags` in `shell/`).
 - Changes cookie handling and what the UI page receives, so it is security-sensitive and
   needs review by both maintainers.
 - Revisit if CEF exposes the subject alternative names or flag sets as plain integers, or

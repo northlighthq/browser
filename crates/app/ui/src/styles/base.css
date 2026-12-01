@@ -1,46 +1,4 @@
-/* Inter (SIL Open Font License 1.1, licenses/Inter-OFL-1.1.txt), Latin subsets only.
-   Vite inlines the files as data: URLs, which the page's CSP allows for fonts. */
-@font-face {
-  font-family: "Inter Variable";
-  font-style: normal;
-  font-display: block;
-  font-weight: 100 900;
-  src: url("../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2-variations");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
-    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-
-@font-face {
-  font-family: "Inter Variable";
-  font-style: normal;
-  font-display: block;
-  font-weight: 100 900;
-  src: url("../../node_modules/@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2") format("woff2-variations");
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
-    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-
-:root {
-  --ground: #1c1c1e; /* window background; matches WINDOW_BACKGROUND in shell.rs */
-  --surface: #27272a;
-  --fill: rgba(255, 255, 255, 0.06);
-  --fill-hover: rgba(255, 255, 255, 0.06);
-  --fill-active: rgba(255, 255, 255, 0.11);
-  --hairline: rgba(255, 255, 255, 0.07);
-  --text: rgba(255, 255, 255, 0.92);
-  --text-2: rgba(255, 255, 255, 0.72);
-  --text-3: rgba(255, 255, 255, 0.6);
-  --text-4: rgba(255, 255, 255, 0.5);
-  --text-off: rgba(255, 255, 255, 0.32);
-  --focus: rgba(255, 255, 255, 0.3);
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --fast: 120ms;
-  /* The springy curve the downloads sheet uses, shared by every moving part. */
-  /* The browser's spring: a quick settle with a slight overshoot. Every moving part
-     uses it with a short duration, so the interface keeps up with what changes at once
-     (the page, the window) instead of arriving late. */
-  --spring: cubic-bezier(0.22, 1.18, 0.36, 1);
-}
+/* Document defaults and the plain icon button. */
 
 * {
   box-sizing: border-box;
@@ -116,10 +74,12 @@ svg {
   border-radius: 6px;
 }
 
-.nav {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 28px;
-  padding-left: 2px;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
 }

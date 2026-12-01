@@ -39,7 +39,7 @@ Cosmetic rules are requested by the renderer and applied as a constructed styles
 filter lists are a fixed catalog the user enables in the settings, stored in the profile
 and updated on a worker thread.
 
-Cosmetic filtering (`crates/app/src/shield/cosmetic.rs`, `shield/inject.rs`):
+Cosmetic filtering (`crates/app/src/security/shield/cosmetic.rs`, `shield/inject.rs`):
 
 - On `OnContextCreated` for an http(s) frame of a tab, the renderer sends the frame's URL
   to the browser (`shield.cosmetic`). The browser answers on the UI thread with rule texts
@@ -80,7 +80,7 @@ Cosmetic filtering (`crates/app/src/shield/cosmetic.rs`, `shield/inject.rs`):
   cosmetic rules on that site. They are kept in memory for the session only: a list of
   sites is browsing data, which ADR 0003 keeps off the disk.
 
-Filter lists (`crates/app/src/shield/lists.rs`, `shield.rs`):
+Filter lists (`crates/app/src/security/shield/lists.rs`, `shield/mod.rs`):
 
 - The catalog is fixed in the code with HTTPS addresses: EasyList and EasyPrivacy (on by
   default), uBlock filters, and EasyList Germany, Liste FR, EasyList Spanish, EasyList

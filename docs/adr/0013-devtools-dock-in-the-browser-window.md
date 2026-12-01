@@ -75,7 +75,7 @@ stays Alloy style.
   dock on the right and in a column for one at the bottom. The dock holds a splitter in
   the gap that faces the pages, then a column with a header above DevTools. The header
   and the splitter are popups of the UI page, opened like the top bar (ADR 0009), so
-  they share its renderer and state; the UI page draws them (`ui/src/dock.tsx`). The
+  they share its renderer and state; the UI page draws them (`ui/src/layout/dock.tsx`). The
   dock is built on throwaway profiles only.
 - **Motion.** Opening moves room from the spacer to the dock while their sum stays the
   same, so the pages are laid out once at the start of an opening and once at the end

@@ -1,0 +1,364 @@
+/* The tab list: rows, the sliding highlight, favicons, tab states and private tabs. */
+
+.list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  margin-top: 4px;
+  position: relative;
+  overflow-y: auto;
+}
+
+.list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.list::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.tabs {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 24px;
+}
+
+.divider {
+  flex: none;
+  height: 1px;
+  margin: 6px 10px;
+  background: var(--hairline);
+}
+
+.row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 5px 0 10px;
+  border-radius: 8px;
+  color: var(--text-2);
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    box-shadow var(--fast) ease;
+}
+
+.row:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.row.active {
+  background: transparent;
+  color: var(--text);
+}
+
+.row.sleeping:not(.active) {
+  color: var(--text-4);
+}
+
+.tab {
+  position: relative;
+  animation: tab-in 230ms var(--spring);
+}
+
+@keyframes tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+}
+
+/* The active tab's background: one shape that springs from row to row. */
+.highlight {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: var(--h, 32px);
+  border-radius: 8px;
+  background: var(--fill-active);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 1px 2px rgba(0, 0, 0, 0.25);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(var(--y, 0));
+  transition:
+    transform 240ms var(--spring),
+    height 240ms var(--spring),
+    opacity 160ms ease;
+}
+
+.highlight.visible {
+  opacity: 1;
+}
+
+/* While rows move under a drag (and until the drop lands), the highlight belongs to the
+   active tab, not to its slot: the active row paints it, so it makes room or is lifted
+   away with the row, and the shape is hidden at once. Neither fades, so it never shows
+   twice or not at all. */
+.list.moving > .highlight {
+  opacity: 0;
+  transition: none;
+}
+
+.list.moving .tabs > .row.active {
+  background: var(--fill-active);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 1px 2px rgba(0, 0, 0, 0.25);
+  transition:
+    color var(--fast) ease,
+    transform 180ms var(--spring),
+    height 170ms var(--spring),
+    margin 170ms var(--spring),
+    opacity 160ms ease;
+}
+
+body.light .list.moving .tabs > .row.active {
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+/* A drop lands: the drag's layout is let go at once and rows glide from where they were
+   seen (captureRows in tablist/glide.ts). */
+.list.settling > .highlight,
+.list.settling .tabs > .row,
+.list.settling .tabs > .row.active {
+  transition: none;
+}
+
+.new-tab {
+  width: 100%;
+  color: var(--text-3);
+  text-align: left;
+}
+
+.new-tab:active {
+  transform: scale(0.985);
+}
+
+.favicon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  object-fit: contain;
+  transition:
+    opacity 200ms ease,
+    filter 200ms ease;
+}
+
+/* No favicon: an empty tile. */
+/* Pages without a favicon show a globe instead of an empty square. */
+.favicon.blank {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+}
+
+.favicon.blank svg {
+  width: 15px;
+  height: 15px;
+}
+
+.spinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 1px;
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  border-top-color: var(--text-2);
+  border-radius: 50%;
+  animation: spin 700ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sleeping:not(.active) .favicon {
+  opacity: 0.6;
+  filter: grayscale(1);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tab .icon {
+  opacity: 0;
+  transition:
+    opacity var(--fast) ease,
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    transform var(--fast) var(--ease);
+}
+
+.tab:hover .icon,
+.tab.active .icon,
+.tab.pinned .pin {
+  opacity: 1;
+}
+
+/* Tab audio and waiting indicators */
+
+.tab .audio {
+  opacity: 1;
+}
+
+.tab .audio.muted {
+  color: var(--text-4);
+}
+
+.tab.waiting::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 4px;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 50%;
+  background: var(--text);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+body.light .highlight {
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+body.light .zoom,
+body.light .download progress,
+body.light .download progress::-webkit-progress-bar {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+body.light .spinner {
+  border-color: rgba(0, 0, 0, 0.12);
+  border-top-color: var(--text-2);
+}
+
+/* Duration matches TAB_CLOSE_MS in store.ts. */
+.tab.closing {
+  overflow: hidden;
+  pointer-events: none;
+  animation: tab-out 160ms ease-in forwards;
+}
+
+@keyframes tab-out {
+  to {
+    height: 0;
+    opacity: 0;
+    transform: translateX(-8px) scale(0.96);
+  }
+}
+
+.tab.split:not(.active) {
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text);
+}
+
+/* Private tabs and groups. A private tab's glyph sits where the close button is and
+   cross-fades into the cross while the tab is hovered, with the browser's spring. */
+
+.tab .icon.private-close {
+  display: grid;
+  place-items: center;
+  opacity: 1;
+}
+
+.private-close .glyph {
+  display: flex;
+  grid-area: 1 / 1;
+  transition:
+    opacity var(--fast) ease,
+    transform 180ms var(--spring);
+}
+
+.private-close .cross {
+  opacity: 0;
+  transform: scale(0.6) rotate(-45deg);
+}
+
+.tab:hover .private-close .incognito,
+.private-close:focus-visible .incognito {
+  opacity: 0;
+  transform: scale(0.6);
+}
+
+.tab:hover .private-close .cross,
+.private-close:focus-visible .cross {
+  opacity: 1;
+  transform: none;
+}
+
+/* The compact sidebar hides the close button: the glyph marks the favicon instead. */
+.private-badge {
+  display: none;
+}
+
+body.compact .tab.private .private-badge {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  display: flex;
+  padding: 1px;
+  border-radius: 4px;
+  background: var(--ground);
+  color: var(--text-2);
+}
+
+.new-tab-row {
+  position: relative;
+  flex: none;
+}
+
+.new-tab-row .new-private,
+.new-tab-row .new-container {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  color: var(--text-4);
+}
+
+.new-tab-row .new-container {
+  right: 31px;
+}
+
+.new-tab-row:hover .new-private,
+.new-tab-row:hover .new-container {
+  color: var(--text-2);
+}
+
+body.compact .new-tab-row .new-private,
+body.compact .new-tab-row .new-container {
+  display: none;
+}
+
+/* Containers. A tab in a container carries a small dot in the container's colour on its
+   favicon; its own data-color keeps the row's group colour untouched. */
+
+.tab-icon {
+  position: relative;
+  display: flex;
+  flex: none;
+}

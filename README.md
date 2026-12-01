@@ -70,8 +70,8 @@ history UI or settings; Linux only.
 - Node.js 22.12 or newer, to build the UI and run the end-to-end tests.
 - tpm2-tss, to build (the TPM helper process links it for the TPM unlock method of saved
   passwords). The helper, `sealer`, must sit next to the `browser` executable; using the
-  TPM needs access to `/dev/tpmrm0` (on Arch: `sudo usermod -aG tss $USER`, then log in
-  again). libfido2 is optional at run time; FIDO2 security keys are used through it when
+  TPM needs access to `/dev/tpmrm0` (on Arch: group `tss`, which the browser offers to
+  add the user to through polkit, or `sudo gpasswd -a $USER tss`; then log in again). libfido2 is optional at run time; FIDO2 security keys are used through it when
   it is installed.
 
 ## Build and run
@@ -101,6 +101,10 @@ cargo test                    # unit tests
 node tools/e2e/smoke.mjs      # end-to-end test against the real browser (needs a display)
 node tools/e2e/governor.mjs   # end-to-end test of freezing, discarding and service workers (about a minute)
 ```
+
+CI runs formatting, the UI build, clippy and the unit tests, and CodeQL analyses the code;
+the end-to-end tests run locally only. See `docs/code-quality.md`, which also explains how
+to run CodeQL locally and lists the triaged findings.
 
 ## Benchmarks
 

@@ -12,7 +12,8 @@ import { send } from "../app/bridge";
 import { BookIcon, BriefcaseIcon, CaretUpDownIcon, CloseIcon, CodeIcon, HeartIcon, HomeIcon, PlusIcon, StarIcon } from "../components/icons";
 import { drag, draggable, type Payload, target } from "../app/interact";
 import { ui } from "../app/store";
-import { editInline, land, moveGroup, moveTabs, peekWorkspace, viewedWorkspace } from "./tablist";
+import { editInline } from "../app/editinline";
+import { land, moveGroup, moveTabs, peekWorkspace, viewedWorkspace } from "./tablist/state";
 
 /** How long a dragged tab rests on a workspace before it is shown, in ms. */
 const SWITCH_DWELL_MS = 600;

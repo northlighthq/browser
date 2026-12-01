@@ -8,15 +8,16 @@
 //! another scope's or another keyring's.
 //!
 //! Files are written to a temporary file, synced and renamed, with mode 0600 in a
-//! directory with mode 0700. Rotating a keyring's master secret writes the re-sealed
+//! directory with mode 0700 (on Windows, in a directory whose access control list,
+//! inherited by the files, admits the user and SYSTEM only). Rotating a keyring's master secret writes the re-sealed
 //! file beside the old one (`.next`) before the keyring changes and renames it after
 //! (the vault's two-phase rekey); [`load`] finishes or discards an interrupted rotation.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use vault::{Error, KeyringId, OsRandom, UnlockedKeyring, Vault};
+use vault::{Error, KeyringId, OsRandom, UnlockedKeyring, Vault, Zeroizing};
 
 use super::record::{Logins, MAX_PLAINTEXT_LEN};
 
@@ -96,7 +97,13 @@ fn next_path(file: &Path) -> PathBuf {
 
 /// Reads a file that is private to the user, refusing anything larger than a sealed
 /// maximal plaintext.
-fn read_private(file: &Path) -> io::Result<Vec<u8>> {
+pub fn read_private(file: &Path) -> io::Result<Vec<u8>> {
+    read_private_up_to(file, MAX_PLAINTEXT_LEN)
+}
+
+/// Reads a file that is private to the user, refusing anything larger than a sealed
+/// plaintext of `max_plaintext` bytes.
+pub fn read_private_up_to(file: &Path, max_plaintext: usize) -> io::Result<Vec<u8>> {
     let handle = File::open(file)?;
     let meta = handle.metadata()?;
     if !meta.is_file() {
@@ -119,19 +126,25 @@ fn read_private(file: &Path) -> io::Result<Vec<u8>> {
             ));
         }
     }
-    let limit = (MAX_PLAINTEXT_LEN + 1024) as u64;
+    #[cfg(windows)]
+    vault::acl::check_file(&handle, file)?;
+    let limit = (max_plaintext + 1024) as u64;
     let mut bytes = Vec::new();
     handle.take(limit + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            format!("{} is larger than any saved-logins file", file.display()),
+            format!(
+                "{} is larger than any sealed file of its kind",
+                file.display()
+            ),
         ));
     }
     Ok(bytes)
 }
 
-/// Creates `dir` with mode 0700 if it is missing, and refuses one others can access.
+/// Creates `dir` with mode 0700 (on Windows: an access control list for the user and
+/// SYSTEM only) if it is missing, and refuses one others can access.
 pub fn private_dir(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -157,8 +170,21 @@ pub fn private_dir(dir: &Path) -> io::Result<()> {
         }
         Ok(())
     }
-    #[cfg(not(unix))]
-    fs::create_dir_all(dir)
+    // The directory gets an access control list of its own that the files inherit.
+    #[cfg(windows)]
+    {
+        vault::acl::create_private_dir(dir)?;
+        vault::acl::check_dir(dir)
+    }
+    #[cfg(not(any(unix, windows)))]
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        format!(
+            "cannot create {} private to the user on {}",
+            dir.display(),
+            std::env::consts::OS
+        ),
+    ))
 }
 
 /// Writes `bytes` to `file` atomically: a temporary file with mode 0600, synced, then
@@ -176,14 +202,19 @@ pub fn write_private(file: &Path, bytes: &[u8]) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e),
     }
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut handle = options.open(&temporary)?;
+    #[cfg(windows)]
+    let mut handle = vault::acl::create_private_file(&temporary)?;
+    #[cfg(not(windows))]
+    let mut handle = {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options.open(&temporary)?
+    };
     handle.write_all(bytes)?;
     handle.sync_all()?;
     drop(handle);
@@ -221,13 +252,25 @@ impl std::fmt::Display for StoreError {
 /// # Errors
 /// See [`StoreError`]. A file that fails to open is never replaced by an empty store.
 pub fn load(file: &Path, keyring: &UnlockedKeyring, scope: Scope) -> Result<Logins, StoreError> {
+    match open_sealed(file, keyring, &scope.context())? {
+        Some(plain) => Logins::decode(&plain).map_err(StoreError::Format),
+        None => Ok(Logins::default()),
+    }
+}
+
+/// Opens the file `file` sealed under `keyring` with `context`; `None` when there is
+/// none. Finishes or discards an interrupted rotation as [`load`] does, so every file a
+/// rotation re-seals can be read with it.
+///
+/// # Errors
+/// See [`StoreError`].
+pub fn open_sealed(
+    file: &Path,
+    keyring: &UnlockedKeyring,
+    context: &[u8],
+) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError> {
     let next = next_path(file);
-    let open = |bytes: &[u8]| -> Result<Logins, StoreError> {
-        let plain = keyring
-            .open(&scope.context(), bytes)
-            .map_err(StoreError::Vault)?;
-        Logins::decode(&plain).map_err(StoreError::Format)
-    };
+    let open = |bytes: &[u8]| keyring.open(context, bytes).map_err(StoreError::Vault);
     let current = match read_private(file) {
         Ok(bytes) => Some(bytes),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
@@ -239,22 +282,39 @@ pub fn load(file: &Path, keyring: &UnlockedKeyring, scope: Scope) -> Result<Logi
         Err(e) => return Err(StoreError::Io(e)),
     };
     match (current, pending) {
-        (None, None) => Ok(Logins::default()),
-        (Some(bytes), None) => open(&bytes),
+        (None, None) => Ok(None),
+        (Some(bytes), None) => open(&bytes).map(Some),
         (current, Some(next_bytes)) => {
             // The rotation was interrupted. Before its commit, the current file still
             // opens and the next one is stale; after it, only the next one opens.
             if let Some(bytes) = &current
-                && let Ok(logins) = open(bytes)
+                && let Ok(plain) = open(bytes)
             {
                 fs::remove_file(&next).map_err(StoreError::Io)?;
-                return Ok(logins);
+                return Ok(Some(plain));
             }
-            let logins = open(&next_bytes)?;
+            let plain = open(&next_bytes)?;
             fs::rename(&next, file).map_err(StoreError::Io)?;
-            Ok(logins)
+            Ok(Some(plain))
         }
     }
+}
+
+/// Seals `plain` under `keyring` with `context` and writes it to `file`.
+///
+/// # Errors
+/// See [`StoreError`].
+pub fn save_sealed(
+    file: &Path,
+    vault: &mut Vault<vault::DirStore, OsRandom>,
+    keyring: &UnlockedKeyring,
+    context: &[u8],
+    plain: &[u8],
+) -> Result<(), StoreError> {
+    let sealed = vault
+        .seal(keyring, context, plain)
+        .map_err(StoreError::Vault)?;
+    write_private(file, &sealed).map_err(StoreError::Io)
 }
 
 /// Seals `logins` under `keyring` for `scope` and writes them to `file`.

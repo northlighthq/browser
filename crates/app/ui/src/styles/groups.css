@@ -1,0 +1,111 @@
+/* Tab groups: one card per group, header and members. */
+
+/* A group is drawn as one card: its header and its tabs share a neutral background a
+   step lighter than the sidebar, rounded at the ends. The group's colour is on its
+   folder icon only. */
+.group-header,
+.tab.in-group {
+  --card: rgba(255, 255, 255, 0.07);
+  background: var(--card);
+}
+
+body.light .group-header,
+body.light .tab.in-group {
+  --card: rgba(255, 255, 255, 0.75);
+}
+
+.group-header {
+  gap: 8px;
+  height: 30px;
+  margin-top: 4px;
+  padding-left: 8px;
+  border-radius: 8px 8px 0 0;
+  color: var(--text-2);
+  font-weight: 600;
+  cursor: default;
+}
+
+.group-header .chevron {
+  display: flex;
+  color: var(--text-3);
+  transition: transform 180ms var(--spring);
+}
+
+.group-header.collapsed:not(.joined) {
+  margin-bottom: 4px;
+  border-radius: 8px;
+}
+
+.group-header.collapsed .chevron {
+  transform: rotate(-90deg);
+}
+
+.group-folder {
+  display: flex;
+  flex: none;
+  color: var(--text-2);
+}
+
+.group-header .title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.group-count {
+  min-width: 18px;
+  padding: 1px 6px;
+  border-radius: 9px;
+  background: var(--fill-active);
+  color: var(--text-3);
+  font-size: 11px;
+  text-align: center;
+  animation: badge-in 180ms var(--spring);
+}
+
+/* Tabs dropped on a header join its group; a dragged group only passes it. */
+body[data-drag="tab"] .group-header.drag-over {
+  background: var(--fill-active);
+}
+
+/* A dragged group's image counts its tabs in the drag badge instead. */
+.drag-image .group-count {
+  display: none;
+}
+
+/* Grouped tabs sit inside the card; the shadow fills the gap between rows. */
+.tab.in-group {
+  padding-left: 26px;
+  border-radius: 0;
+  box-shadow: 0 -2px 0 var(--card);
+}
+
+.tab.in-group:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+body.light .tab.in-group:hover {
+  background: #fff;
+}
+
+.tab.in-group.group-end {
+  margin-bottom: 4px;
+  border-radius: 0 0 8px 8px;
+}
+
+body.compact .tab.in-group {
+  padding: 0;
+}
+
+body.compact .group-header .title,
+body.compact .group-header .chevron {
+  display: none;
+}
+
+.group-glyph {
+  display: flex;
+  flex: none;
+  color: var(--text-2);
+}

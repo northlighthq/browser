@@ -1,19 +1,31 @@
-/* The UI page's styles, in cascade order: later parts override earlier ones. */
+/* The UI page's styles. Order matters: later files override earlier ones where
+   rules have the same specificity, so a file is added in the cascade position it needs. */
+
+@import "./fonts.css";
+@import "./tokens.css";
 @import "./base.css";
+@import "./controls.css";
 @import "./sidebar.css";
-@import "./prompts.css";
+@import "./omnibox.css";
+@import "./tabs.css";
+@import "./drag.css";
+@import "./pinned.css";
+@import "./groups.css";
+@import "./sheets.css";
+@import "./downloads.css";
+@import "./find.css";
 @import "./topbar.css";
 @import "./surface.css";
-@import "./modes.css";
-@import "./suggestions.css";
-@import "./pinned.css";
-@import "./menus.css";
+@import "./menu.css";
 @import "./workspaces.css";
 @import "./settings.css";
-@import "./tab-kinds.css";
-@import "./site-cards.css";
+@import "./layout-preview.css";
+@import "./shortcuts.css";
+@import "./row-ghost.css";
+@import "./engines.css";
+@import "./containers.css";
+@import "./sitecard.css";
 @import "./dock.css";
-@import "./bookmarks.css";
 @import "./passwords.css";
-@import "./downloads.css";
+@import "./bookmarks.css";
 @import "./appearance.css";

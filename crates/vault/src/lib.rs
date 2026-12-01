@@ -38,6 +38,8 @@
 
 #![deny(unsafe_code)]
 
+#[cfg(windows)]
+pub mod acl;
 mod crypto;
 mod error;
 mod id;
@@ -47,11 +49,15 @@ mod prompt;
 mod store;
 mod vault;
 
+pub use crypto::lookup::{
+    LOOKUP_NAME_LEN, LOOKUP_OVERHEAD, LOOKUP_PARAMS, LOOKUP_SALT_LEN, LookupKey,
+};
 pub use crypto::random::{OsRandom, Random, RandomError};
 pub use crypto::secret::{KEK_LEN, Kek};
 pub use error::Error;
 pub use id::{KeyringId, SlotId};
 pub use keyring::format::{MAX_FILE_LEN, MAX_PARAMS_LEN, MAX_SLOTS};
+pub use keyring::inbox::{INBOX_KEY_LEN, INBOX_OVERHEAD, InboxKey};
 pub use keyring::{Keyring, PendingRekey, SlotInfo, UnlockedKeyring};
 pub use methods::fido2::{Fido2, RP_ID as FIDO2_RP_ID};
 pub use methods::password::{DEFAULT_PARAMS, KdfParams, MAX_PARAMS, MIN_PARAMS, Password};

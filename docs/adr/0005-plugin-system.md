@@ -1,6 +1,6 @@
 # 0005. Plugin system: isolated plugin hosts, declared capabilities, typed event bus
 
-Status: Proposed
+Status: Superseded by 0018 (`docs/adr/0018-wasm-plugin-host.md`)
 Date: 2026-11-29
 
 ## Context
@@ -14,7 +14,7 @@ reach it.
 
 Facts that constrain the choice:
 
-- The UI page holds the privileged bridge. `UiQueryHandler` (`shell.rs`) accepts every
+- The UI page holds the privileged bridge. `UiQueryHandler` (`shell/`) accepts every
   `Command` from the main frame of the UI browser, including closing tabs, navigating
   and changing settings. Any code running in that page can do the same. The header of
   `ui/src/widgets.tsx` already states that user widgets must never run there.
@@ -46,7 +46,7 @@ Facts that constrain the choice:
   settings are read only from admin-owned locations, never from the user-writable
   profile.
 - Browser state lives on the CEF UI thread and CEF calls can re-enter handlers, so
-  state changes are posted as tasks (`shell.rs` module docs). Nothing may block the UI
+  state changes are posted as tasks (`shell/mod.rs` module docs). Nothing may block the UI
   or IO thread.
 - Extension systems are a known channel for persistence and data theft, which is
   what the browser's security strategy targets.

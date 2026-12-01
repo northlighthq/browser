@@ -1,0 +1,55 @@
+# Threat model
+
+Status: partial. This document covers the key vault, saved passwords and what they keep
+on disk. The rest of the browser (sandbox, startup guard, UI bridge, plugins) is not
+modelled here yet; ADRs state their own assumptions until it is. Every claim below that
+the project makes in public is in `docs/security/claims.md` with the test behind it.
+
+Sources: `docs/adr/0008-vault.md` (vault, unlock methods, memory hardening),
+`docs/adr/0014-saved-passwords.md` (saved logins), `docs/adr/0025-protected-container-encryption-levels.md`
+and `docs/adr/0026-sealed-site-data-of-protected-containers.md` (protected containers;
+what an infostealer gets of their sealed cookies, tabs and site data is stated there),
+`docs/adr/0027-locked-saves-and-user-name-hints.md` (saving while locked, user-name
+hints).
+
+## Assets
+
+- Saved logins: sites, user names, passwords, notes, and the never-save sites.
+- Keyring master secrets, and what they release: the stores, protected containers'
+  state and site data, the review list of logins saved while locked, the saved passwords' options.
+- The fact that the user has an account on a site.
+- Logins submitted while the saved passwords are locked, until the next unlock.
+
+## Adversaries
+
+| Adversary | In scope | Notes |
+|---|---|---|
+| Infostealer running once as the user, copying the profile and leaving | Yes, main target | Has the files, unlimited offline time, no user interaction. |
+| Infostealer resident as the user, keyring locked | Partly | Can read and write the profile, watch the screen and keystrokes (X11), wait. Theft should need a user action it cannot fake. |
+| Infostealer resident as the user, keyring unlocked | Partly | As above; cannot read the browser process's memory (non-dumpable on Linux, a restricted access list on Windows) unless it runs as root or an administrator. |
+| Someone with a copy of the disk or a backup | Yes | As the first row, without the OS keyring. |
+| A compromised or hostile web page | Yes | Chromium's sandbox and site isolation; the vault is never exposed to renderers. |
+| Malware running as root or administrator | No | Reads any process's memory and every key store. |
+| Physical attacker with the unlocked, running machine | No | |
+
+## What each adversary gets
+
+| Adversary | Gets | Does not get |
+|---|---|---|
+| Copies the profile and leaves | Keyring files (which methods each keyring has), sealed stores (size in 4 KiB buckets), the Passwords keyring id, recovery-code labels; the inbox public key; the number and times of logins waiting in the queue (each a fixed 6 202 bytes); with hints on, the hints' salt and one file per site with logins (their number). | Any site, user name or password without breaking an unlock method (Argon2id at 64 MiB, t = 3 per password guess; a 140-bit recovery code; the security key and a touch; this machine's TPM, its PIN and its lockout). With hints on, a site's hints need its origin and one Argon2id run (32 MiB, t = 6) per guess: a dictionary attack over popular sites is slowed, not stopped. |
+| Resident, keyring locked | As above, plus keystrokes and the screen (X11): a typed password or TPM PIN. It can write the profile: replace the inbox public key (then it can read logins saved while locked until the next unlock, which detects the replacement and says so), queue logins of its own for the next unlock (merged without replacing a saved password and listed for review), plant hint files for origins it guesses (choosing one fills nothing unless the store has that login for that site). | Anything from the browser without the user's method: no command or page opens a keyring. A security key needs a touch it cannot make. It cannot turn hints on (the option is sealed). |
+| Resident, keyring unlocked | It can drive the browser's UI like a user (synthetic X11 input), read what is filled into a page whose renderer it controls, and read a revealed or copied password from the UI page or the clipboard. Revealing and copying need a fresh method check; auto-lock bounds the time a keyring stays open. | The master secret (locked pages, left out of core dumps; the process is non-dumpable). |
+| Hostile web page | Logins saved for its own origin, only after the user picks one in the browser's dropdown on that page. | Other origins' logins, which sites have logins, a fill on load, a fill in a cross-origin frame. A user-name hint's login is filled only if the store has it for the field's origin. |
+| Root or administrator | Everything. | Out of scope. |
+
+## Not covered
+
+- A session compromised before a password was saved (it sees it typed).
+- Copies of keyring files taken before a method was removed (ADR 0008), and rollback of
+  keyring or store files to older authentic versions (undetected).
+- A replaced inbox public key is detected only at the next unlock, not before logins are
+  sealed to it in a new session.
+- Senders of logins saved while locked are not authenticated; the review list is the
+  defence.
+- Chromium's own files hold the sites visited (cache, cookies); hiding the origin in
+  the queue and the hints protects only what the password features add.

@@ -5,7 +5,7 @@ export type UiTab = { id: number, title: string, url: string, loading: boolean,
 /**
  * Frozen or discarded.
  */
-sleeping: boolean, pinned: boolean, favicon: string | null, audible: boolean, muted: boolean, 
+sleeping: boolean, pinned: boolean, audible: boolean, muted: boolean, 
 /**
  * A question from this tab is waiting for the user.
  */

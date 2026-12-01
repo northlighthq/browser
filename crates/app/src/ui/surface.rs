@@ -1,7 +1,7 @@
 //! Placement of menus and dropdowns on the surface over the window.
 //!
 //! The UI page draws menus on a popup of its own that the browser keeps in an overlay
-//! over the window (see `adopt_surface` in `shell`). A browser view cannot be
+//! over the window (see `adopt_surface` in `shell/overlay/`). A browser view cannot be
 //! transparent, so the overlay covers only the menu's panels and their shadow, and what
 //! it hides is painted under them from snapshots of the views below. Everything here is
 //! in window coordinates (DIP); the UI page measures the panels and the browser places
@@ -52,7 +52,7 @@ impl Area {
     }
 }
 
-/// Margin kept between a menu and the window's edges, in DIP; `EDGE` in `ui/src/menu.tsx`.
+/// Margin kept between a menu (or card) and the window's edges, in DIP.
 pub const EDGE: i32 = 6;
 
 /// Extra room on each side of an area.
@@ -220,6 +220,53 @@ pub fn place_card(
     }
 }
 
+/// Gap between a login field and the dropdown or card that hangs from it, in DIP.
+pub const FIELD_GAP: i32 = 4;
+
+/// Places a panel of `width` x `height` that hangs from `anchor` (a page's login field,
+/// the address field, a row of the settings), `gap` DIP away from it: below it when it
+/// fits there, else above it when it fits there (growing upwards, `from_bottom`), else
+/// on the side with more room, kept inside the window. With `end` it lines up with the
+/// anchor's right edge (and grows from it, `from_right`), else with its left edge; either
+/// way it moves sideways only as far as the window's edges require.
+pub fn place_from(
+    anchor: Area,
+    (width, height): (i32, i32),
+    window: (i32, i32),
+    gap: i32,
+    end: bool,
+) -> Placed {
+    let (window_width, window_height) = window;
+    let wanted = if end {
+        anchor.right() - width
+    } else {
+        anchor.x
+    };
+    let x = EDGE.max(wanted.min(window_width - EDGE - width));
+    let below = anchor.bottom() + gap;
+    let room_below = window_height - EDGE - below;
+    let room_above = anchor.y - gap - EDGE;
+    let (y, from_bottom) = if height <= room_below {
+        (below, false)
+    } else if height <= room_above {
+        (anchor.y - gap - height, true)
+    } else if room_above > room_below {
+        (EDGE, true)
+    } else {
+        (EDGE.max(below.min(window_height - EDGE - height)), false)
+    };
+    Placed {
+        area: Area {
+            x,
+            y,
+            width,
+            height,
+        },
+        from_right: end,
+        from_bottom,
+    }
+}
+
 /// The tallest a card opened below the address field at `field` may be: down to the
 /// window's bottom margin, but never less than a usable minimum.
 pub fn card_max_height(field: Area, window: (i32, i32)) -> i32 {
@@ -315,6 +362,57 @@ mod tests {
     }
 
     const WINDOW: (i32, i32) = (1000, 700);
+
+    #[test]
+    fn a_panel_hangs_below_its_anchor_when_it_fits() {
+        let field = area(200, 100, 180, 24);
+        let placed = place_from(field, (240, 120), WINDOW, FIELD_GAP, false);
+        // Left edges line up, 4 DIP below the field's bottom (124).
+        assert_eq!(placed.area, area(200, 128, 240, 120));
+        assert!(!placed.from_right && !placed.from_bottom);
+    }
+
+    #[test]
+    fn a_panel_without_room_below_goes_above_its_anchor_and_grows_upwards() {
+        // The field ends at 660: 700 - 6 - 664 leaves 30 DIP below it.
+        let field = area(200, 636, 180, 24);
+        let placed = place_from(field, (240, 120), WINDOW, FIELD_GAP, false);
+        // 636 - 4 - 120
+        assert_eq!(placed.area, area(200, 512, 240, 120));
+        assert!(placed.from_bottom);
+    }
+
+    #[test]
+    fn a_panel_too_tall_for_either_side_takes_the_roomier_one() {
+        // 290 DIP above the anchor, 360 below: neither holds 500, so below, moved up.
+        let below = place_from(area(10, 300, 100, 30), (200, 500), WINDOW, 4, false);
+        // 700 - 6 - 500
+        assert_eq!(below.area, area(10, 194, 200, 500));
+        assert!(!below.from_bottom);
+        // 500 above, 150 below: above, from the window's top margin.
+        let above = place_from(area(10, 510, 100, 30), (200, 520), WINDOW, 4, false);
+        assert_eq!(above.area.y, EDGE);
+        assert!(above.from_bottom);
+    }
+
+    #[test]
+    fn a_panel_lined_up_with_the_anchors_right_edge_grows_from_it() {
+        let row = area(500, 200, 400, 40);
+        let placed = place_from(row, (336, 200), WINDOW, 6, true);
+        // 900 - 336, 240 + 6
+        assert_eq!(placed.area, area(564, 246, 336, 200));
+        assert!(placed.from_right);
+    }
+
+    #[test]
+    fn a_panel_moves_sideways_only_as_far_as_the_window_edges_require() {
+        // Lined up with a field near the right edge: 1000 - 6 - 300.
+        let near_right = place_from(area(900, 100, 80, 24), (300, 100), WINDOW, 4, false);
+        assert_eq!(near_right.area.x, 694);
+        // Lined up with the right edge of an anchor near the left edge.
+        let near_left = place_from(area(0, 100, 100, 24), (300, 100), WINDOW, 4, true);
+        assert_eq!(near_left.area.x, EDGE);
+    }
 
     fn area(x: i32, y: i32, width: i32, height: i32) -> Area {
         Area {

@@ -1,0 +1,148 @@
+//! What the lock card can tell at once, from the page's navigation entry: the connection's
+//! security and the certificate chain.
+
+use super::*;
+
+/// What the lock card can tell at once: the connection, the certificate and the
+/// permission answers. Cookies and storage are asked for separately.
+pub(super) fn lock_card_now(browser: &Browser, session: Session, token: u32) -> LockCard {
+    let (scheme, origin) = with_shell(|s| {
+        s.card
+            .as_ref()
+            .filter(|c| c.token == token)
+            .map(|c| (c.address.scheme.clone(), c.address.origin.clone()))
+    })
+    .unwrap_or_default();
+    let (ssl, cert, pems) = ssl_facts(browser);
+    with_shell(|s| {
+        if let Some(card) = s.card.as_mut().filter(|c| c.token == token) {
+            card.pems = pems;
+        }
+    });
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+    let permissions = origin
+        .as_deref()
+        .map(|origin| {
+            with_shell(|s| {
+                prompts::answers_for(&s.permission_answers, session, origin)
+                    .map(|a| PermissionAnswer {
+                        what: a.what.clone(),
+                        allowed: a.allowed,
+                        automatic: a.automatic,
+                    })
+                    .collect()
+            })
+        })
+        .unwrap_or_default();
+    let web = origin.is_some();
+    LockCard {
+        connection: sitecard::connection(&scheme, ssl),
+        certificate: cert.map(|c| sitecard::certificate(&c, now)),
+        cookies: if web { Pending::Loading } else { Pending::None },
+        storage: if web { Pending::Loading } else { Pending::None },
+        permissions,
+        can_clear: web,
+        cleared: false,
+        clear_error: None,
+    }
+}
+
+/// The connection and certificate of the page `browser` shows, from its navigation
+/// entry; `None` for pages without an SSL status (plain http, browser pages).
+/// Also the chain in PEM, the site's certificate first.
+fn ssl_facts(browser: &Browser) -> (Option<SslFacts>, Option<CertFacts>, Vec<String>) {
+    let Some(ssl) = browser
+        .host()
+        .and_then(|h| h.visible_navigation_entry())
+        .and_then(|e| e.sslstatus())
+    else {
+        return (None, None, Vec::new());
+    };
+    let (cert_status, version, content_status) = ssl_flags(&ssl);
+    let facts = SslFacts {
+        secure_connection: ssl.is_secure_connection() == 1,
+        cert_status,
+        version,
+        content_status,
+    };
+    let cert = ssl.x509_certificate().map(|c| {
+        let principal = |p: Option<X509CertPrincipal>| {
+            p.map(|p| {
+                let mut orgs = CefStringList::new();
+                p.organization_names(Some(&mut orgs));
+                let name = CefString::from(&p.display_name()).to_string();
+                (name, orgs.into_iter().take(8).collect::<Vec<String>>())
+            })
+            .unwrap_or_default()
+        };
+        let (subject, subject_org) = principal(c.subject());
+        let (issuer, issuer_org) = principal(c.issuer());
+        let bytes = |b: Option<BinaryValue>| {
+            b.map(|b| {
+                let mut bytes = vec![0; b.size()];
+                b.data(Some(&mut bytes), 0);
+                bytes
+            })
+            .unwrap_or_default()
+        };
+        let der = bytes(c.derencoded());
+        let mut chain = Vec::new();
+        c.derencoded_issuer_chain(Some(&mut chain));
+        let issuers: Vec<Vec<u8>> = chain.into_iter().map(bytes).collect();
+        let mut pem_chain = Vec::new();
+        c.pemencoded_issuer_chain(Some(&mut pem_chain));
+        let text = |b: Vec<u8>| String::from_utf8(b).unwrap_or_default();
+        let pems: Vec<String> = std::iter::once(text(bytes(c.pemencoded())))
+            .chain(pem_chain.into_iter().map(|b| text(bytes(b))))
+            .collect();
+        (
+            CertFacts {
+                subject,
+                subject_org,
+                issuer,
+                issuer_org,
+                valid_from: certificate::basetime_to_unix(c.valid_start().val),
+                valid_until: certificate::basetime_to_unix(c.valid_expiry().val),
+                der,
+                issuers,
+            },
+            pems,
+        )
+    });
+    match cert {
+        Some((cert, pems)) => (Some(facts), Some(cert), pems),
+        None => (Some(facts), None, Vec::new()),
+    }
+}
+
+/// `SslStatus::cert_status`, `sslversion` and `content_status` as the integers CEF
+/// returns. The cef crate types them as Rust enums, but CEF returns combinations of the
+/// status flags (an untrusted authority with an unchecked revocation, EV with revocation
+/// checking on), which are not values of those enums, and a newer Chromium may report a
+/// version the enum does not list: reading one as the enum would be undefined
+/// behaviour, so the raw getters are called as returning `u32`.
+fn ssl_flags(ssl: &Sslstatus) -> (u32, u32, u32) {
+    let raw = ssl.get_raw();
+    // SAFETY: `raw` points to the `cef_sslstatus_t` that `ssl` holds a reference to,
+    // alive for this call; CEF does not release `self` in these getters. Each getter
+    // returns a `#[repr(u32)]` enum, so calling it through a pointer typed to return
+    // `u32` has the same ABI, and the result is never turned into the enum type.
+    unsafe {
+        let status = &*raw;
+        let cert = status.get_cert_status.map_or(0, |f| {
+            let f: unsafe extern "C" fn(*mut sys::_cef_sslstatus_t) -> u32 = std::mem::transmute(f);
+            f(raw)
+        });
+        let version = status.get_sslversion.map_or(0, |f| {
+            let f: unsafe extern "C" fn(*mut sys::_cef_sslstatus_t) -> u32 = std::mem::transmute(f);
+            f(raw)
+        });
+        let content = status.get_content_status.map_or(0, |f| {
+            let f: unsafe extern "C" fn(*mut sys::_cef_sslstatus_t) -> u32 = std::mem::transmute(f);
+            f(raw)
+        });
+        (cert, version, content)
+    }
+}
