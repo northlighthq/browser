@@ -312,14 +312,28 @@ pub fn load(file: &Path) -> Result<Settings, String> {
     }
 }
 
-/// Writes the preferences to `file` through a temporary file and a rename, so a crash
-/// never leaves a half-written file.
+/// Writes the preferences to `file` through a temporary file, flushed to the disk, and a
+/// rename, so neither a crash nor a power loss leaves a half-written file. Only one
+/// thread may save at a time (see [`Writer`]): they would share the temporary file.
 pub fn save(file: &Path, settings: &Settings) -> Result<(), String> {
+    use std::io::Write;
     let json = serde_json::to_string_pretty(settings)
         .map_err(|e| format!("cannot serialize settings: {e}"))?;
     let temp = file.with_extension("json.tmp");
-    std::fs::write(&temp, json).map_err(|e| format!("cannot write {}: {e}", temp.display()))?;
-    std::fs::rename(&temp, file).map_err(|e| format!("cannot replace {}: {e}", file.display()))
+    let written = std::fs::File::create(&temp).and_then(|mut f| {
+        f.write_all(json.as_bytes())?;
+        f.sync_all()
+    });
+    written.map_err(|e| format!("cannot write {}: {e}", temp.display()))?;
+    std::fs::rename(&temp, file).map_err(|e| format!("cannot replace {}: {e}", file.display()))?;
+    // The rename itself is durable once the directory is flushed too.
+    #[cfg(unix)]
+    if let Some(dir) = file.parent() {
+        std::fs::File::open(dir)
+            .and_then(|d| d.sync_all())
+            .map_err(|e| format!("cannot flush {}: {e}", dir.display()))?;
+    }
+    Ok(())
 }
 
 /// The thread that writes the preferences: the only writer of the file, so saves land in
