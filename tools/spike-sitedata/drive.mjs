@@ -28,6 +28,8 @@ import {
 const args = process.argv.slice(2);
 const mode = args[0];
 const flag = (name, dflt) => { const i = args.indexOf(`--${name}`); return i >= 0 ? Number(args[i + 1]) : dflt; };
+// Appended to the result file's name, so repeated runs do not overwrite each other.
+const label = args.includes("--label") ? `-${args[args.indexOf("--label") + 1]}` : "";
 const siteSource = readFileSync(join(here, "site.js"), "utf8");
 const codecSource = readFileSync(join(here, "codec.js"), "utf8");
 const report = { mode, started: new Date().toISOString() };
@@ -82,6 +84,9 @@ async function disk() {
   const t0 = Date.now();
   report.write = await callMain(s, "(m, o) => nlWrite(m, o)", m, sizes);
   report.writeMs = Date.now() - t0;
+  // Read back: the large Blob's size and digest prove it was stored, not just accepted.
+  const back = await callMain(s, "() => nlFingerprint()");
+  report.readBack = { bigBlobBytes: Number(String(back.bigBlob).split(" ")[0]), blob: back.blob.split(" ")[0], opfs: back.opfs.startsWith("missing") ? back.opfs : "present", caches: back.caches, serviceWorkers: back.serviceWorkers };
   report.tab = (await b.uiState()).tabs.find((t) => t.url.startsWith(o.origins[0]))?.session;
   report.usage = await s.send("Storage.getUsageAndQuota", { origin: o.origins[0] }).catch((e) => `error ${e.message}`);
   report.usage = typeof report.usage === "string" ? report.usage : { usage: report.usage.usage, breakdown: report.usage.usageBreakdown.filter((x) => x.usage > 0) };
@@ -105,7 +110,7 @@ async function disk() {
     for (const [where, x] of Object.entries(r)) say(`${when} ${where}: ${x.files} files, hits: ${x.hits.map((h) => `${h.marker}@${h.path}`).join(" ") || "none"}`);
   }
   if (report.strace) say("strace written paths:", JSON.stringify(report.strace, null, 1));
-  writeFileSync(join(outDir, `disk-${kind}.json`), JSON.stringify(report, null, 1));
+  writeFileSync(join(outDir, `disk-${kind}${strace ? "-strace" : ""}${label}.json`), JSON.stringify(report, null, 1));
   xvfb.kill();
   o.server.close();
   say("profile", profile, "exit", JSON.stringify(report.exit));
@@ -406,7 +411,7 @@ async function roundtrip() {
   report.exit = await closeAll(b);
   report.profileHits = scanTree(profile, markers).hits;
   say("profile hits after exit", JSON.stringify(report.profileHits), "exit", JSON.stringify(report.exit));
-  writeFileSync(join(outDir, `roundtrip-${n}x${sizes.bulk + sizes.blob + sizes.ab + sizes.bigBlob}.json`), JSON.stringify(report, null, 1));
+  writeFileSync(join(outDir, `roundtrip-${n}x${sizes.bulk + sizes.blob + sizes.ab + sizes.bigBlob}${label}.json`), JSON.stringify(report, null, 1));
   xvfb.kill();
   o.server.close();
 }

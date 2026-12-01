@@ -63,7 +63,7 @@ Reproduce (from the repository root, after `cargo build`):
 ```sh
 node tools/spike-sitedata/drive.mjs disk memory <out dir> [--strace]
 node tools/spike-sitedata/drive.mjs disk default <out dir>          # positive control
-node tools/spike-sitedata/drive.mjs roundtrip <out dir>             # 5 origins x ~600 KB
+node tools/spike-sitedata/drive.mjs roundtrip <out dir> --label run1 # 5 origins x ~600 KB
 node tools/spike-sitedata/drive.mjs roundtrip <out dir> --bulk 4000000 --blob 3000000 --ab 3000000 --big 5000000
 ```
 
@@ -76,9 +76,11 @@ were not taken with the memory benchmark protocol of `results/README.md`.
 A page in the memory-only context wrote: localStorage, sessionStorage, IndexedDB
 (records, Blobs, a 64 MiB Blob), Cache Storage (three entries, one opaque), an OPFS
 file, a service worker registration, and a script with `Cache-Control: max-age=86400`
-(HTTP cache). All writes succeeded. `navigator.storage` reported 9.2 MB of usage
-(IndexedDB 5.8 MB, Cache Storage 3.4 MB, mostly the padding Chromium adds to opaque
-responses, OPFS 334 B, service workers 1.2 KB).
+(HTTP cache). All writes succeeded, and reading back found every item, the 64 MiB Blob
+with its full 67,108,882 bytes (`readBack` in `disk-memory.json`).
+`Storage.getUsageAndQuota` reported 6.0 MB (IndexedDB 5.8 MB, which does not count
+the large Blob; Cache Storage 0.18 MB, varying between runs with the random padding
+Chromium adds to opaque responses; OPFS 334 B; service workers 1.2 KB).
 
 **Positive control** (same fixture in the on-disk default context, `disk-default.json`):
 every marker was found on disk 15 s after the writes and after exit:
@@ -94,7 +96,8 @@ every marker was found on disk 15 s after the writes and after exit:
 | HTTP cache body | `Default/Cache/Cache_Data/4618e11110dd1333_0` |
 | host name | the above plus `Service Worker/Database`, `Service Worker/ScriptCache`, `Preferences`, `WebStorage/QuotaManager` |
 
-**Memory-only context** (`disk-memory.json`, two runs, the second under `strace -f`):
+**Memory-only context** (`disk-memory.json`, and `disk-memory-strace.json` for a
+second run under `strace -f`):
 
 - Searched: the whole profile (158 files live, 154 after exit), every file under
   `/tmp` changed since launch, `$XDG_RUNTIME_DIR`, `/dev/shm` and `~/.cache`. **No
@@ -105,8 +108,8 @@ every marker was found on disk 15 s after the writes and after exit:
   `WebStorage`. `Default/Local Storage/leveldb/{LOCK,LOG}` belong to the default
   context's own database (the UI page and the default tab). Chromium created
   `/tmp/org.chromium.Chromium.<random>` (mode 0700) at start and opened nothing in it.
-  The 64 MiB Blob created no file: blob paging to disk did not happen at that size
-  (whether it can happen under memory pressure is UNVERIFIED).
+  The 64 MiB Blob was stored (read back) and created no file: blob paging to disk did
+  not happen at that size (whether it can happen under memory pressure is UNVERIFIED).
 - 151 `memfd_create("shared-memory-region")` calls: shared memory is anonymous RAM,
   which can be swapped like any other memory (see section 5).
 
@@ -115,7 +118,7 @@ every marker was found on disk 15 s after the writes and after exit:
 ### Through the DevTools storage domains
 
 From a page target showing origin 5, asking about origin 1 (no frame of it in the page),
-then about origin 5 (`roundtrip-5x600000.json`, `cdp`):
+then about origin 5 (`roundtrip-5x600000-run1.json`, `cdp`):
 
 | Method | Other origin, no frame | The page's own origin |
 |---|---|---|
@@ -192,7 +195,7 @@ fresh nonce in a `<meta>`. The browser creates an isolated world, checks the non
 it, and only then passes the origin's data, as a `Runtime.evaluate` argument into that
 world. Navigation to the internal document took 20-40 ms per origin.
 
-**Findings** (`swInterception` and `reach` in `roundtrip-5x600000.json`):
+**Findings** (`swInterception` and `reach` in each `roundtrip-*.json`):
 
 - **The site's service worker wins without the bypass.** With a worker of origin 1
   answering `/__nl_*` itself, the navigation got the worker's document; the Fetch
@@ -249,7 +252,7 @@ world. Navigation to the internal document took 20-40 ms per origin.
 
 | Data set | Plaintext (JSON) | Export, all origins | Restore, all origins |
 |---|---|---|---|
-| 5 origins x ~600 KB (300 KB strings, 150 KB Blob, 150 KB ArrayBuffers, small records) | 3.55 MB (3,553,126 B; 3,555,328 B padded to 4 KiB) | 282-396 ms over four runs; 55-105 ms per origin | 352-397 ms over three runs; 67-83 ms per origin |
+| 5 origins x ~600 KB (300 KB strings, 150 KB Blob, 150 KB ArrayBuffers, small records) | 3.55 MB (3,553,126 B; 3,555,328 B padded to 4 KiB) | 279-396 ms over three runs; 54-105 ms per origin | 334-352 ms; 63-76 ms per origin |
 | 5 origins x ~15 MB (4 MB strings, 3 MB Blob, 3 MB ArrayBuffers, 5 MB Blob) | 93.5 MB | 3,731 ms; 688-795 ms per origin | 2,599 ms; 465-581 ms per origin |
 
 Binary data travels as base64 (+33 %). Sealing time is UNVERIFIED (the vault seals the
@@ -263,8 +266,10 @@ How it fits the lock path (`lock_keyrings` in `shell/passwords/sealed.rs`):
   releases the context when the cookie visit returned; a `LockDeadlineTask` locks the
   keyrings after 5 s regardless, releases the contexts and shows "The keyrings were
   locked, but the latest tabs and cookies of a protected container could not be saved
-  first." A snapshot that finishes after the keyring locked cannot be sealed, so the
-  previous sealed file stays: a partial or late export never replaces it.
+  first." From reading the code (`LockDeadlineTask`, `forget_sealed`, the order of the
+  vault's jobs), not exercised in this spike: a snapshot that finishes after the
+  keyring locked cannot be sealed, so the previous sealed file stays and a partial or
+  late export never replaces it (UNVERIFIED).
 - Site data needs the context alive after the tabs closed: snapshot cookies and tabs,
   close the tabs, export each tracked origin through the hidden internal document,
   then release the context. The 3.5 MB set takes well under a second; the 93.5 MB set
@@ -285,9 +290,10 @@ How it fits the lock path (`lock_keyrings` in `shell/passwords/sealed.rs`):
 ## 5. Residue after the context is gone
 
 Memory of every browser process was searched for all 31 markers
-(`memory` in both roundtrip files): with both contexts live, 3 s and 43 s after their
-last tabs closed (so CEF released both contexts), the browser still running with one
-default tab.
+(`memory` in every roundtrip file, same result in all four runs): with both contexts
+live, then 3 s and 43 s after their last tabs closed, when the browser had dropped its
+references to both contexts (whether Chromium destroyed their storage partitions was
+not observed), the browser still running with one default tab.
 
 | Process | Live | 3 s and 43 s after close |
 |---|---|---|
