@@ -453,21 +453,31 @@ async function switchProbe(count, command) {
     const state = result.finalState;
     const frozen = state.tabs.filter((tab) => tab.sleeping && targets.some((t) => t.url === tab.url));
     for (const tab of frozen.slice(0, count)) {
-      const target = targets.find((t) => t.url === tab.url);
       const page = safeUrl(tab.url);
+      // Showing a tab adds memory, and the governor may discard another tab meanwhile;
+      // a tab discarded before its turn is recorded as such.
+      const now = (await browser.send("Target.getTargets")).targetInfos;
+      const target = now.find((t) => t.type === "page" && t.url === tab.url);
+      if (!target) {
+        out.push({ page, skipped: "discarded before it was shown" });
+        continue;
+      }
       const pids = (result.processes ?? []).filter((p) => p.frames?.some((f) => f.page === page)).map((p) => p.pid);
-      const { sessionId } = await browser.send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
+      let sessionId;
       try {
+        ({ sessionId } = await browser.send("Target.attachToTarget", { targetId: target.targetId, flatten: true }));
         const before = refaults(pids);
         const t0 = performance.now();
         await withTimeout(command({ cmd: "activate", id: tab.id, focus: true }), "activating a tab");
         const r = await withTimeout(browser.send("Runtime.evaluate", {
           expression: "new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))",
           awaitPromise: true, returnByValue: true }, sessionId), "two animation frames");
-        if (r.exceptionDetails) throw new Error(`the probe failed in ${page}: ${r.exceptionDetails.text}`);
+        if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
         out.push({ page, ms: Math.round(performance.now() - t0), refaultPages: refaults(pids) - before, renderers: pids.length });
+      } catch (e) {
+        out.push({ page, error: e.message });
       } finally {
-        await browser.send("Target.detachFromTarget", { sessionId });
+        if (sessionId) await browser.send("Target.detachFromTarget", { sessionId }).catch(() => {});
       }
       await sleep(3000);
     }
