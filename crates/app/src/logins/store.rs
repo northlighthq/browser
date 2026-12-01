@@ -98,6 +98,12 @@ fn next_path(file: &Path) -> PathBuf {
 /// Reads a file that is private to the user, refusing anything larger than a sealed
 /// maximal plaintext.
 pub fn read_private(file: &Path) -> io::Result<Vec<u8>> {
+    read_private_up_to(file, MAX_PLAINTEXT_LEN)
+}
+
+/// Reads a file that is private to the user, refusing anything larger than a sealed
+/// plaintext of `max_plaintext` bytes.
+pub fn read_private_up_to(file: &Path, max_plaintext: usize) -> io::Result<Vec<u8>> {
     let handle = File::open(file)?;
     let meta = handle.metadata()?;
     if !meta.is_file() {
@@ -122,13 +128,16 @@ pub fn read_private(file: &Path) -> io::Result<Vec<u8>> {
     }
     #[cfg(windows)]
     vault::acl::check_file(&handle, file)?;
-    let limit = (MAX_PLAINTEXT_LEN + 1024) as u64;
+    let limit = (max_plaintext + 1024) as u64;
     let mut bytes = Vec::new();
     handle.take(limit + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            format!("{} is larger than any saved-logins file", file.display()),
+            format!(
+                "{} is larger than any sealed file of its kind",
+                file.display()
+            ),
         ));
     }
     Ok(bytes)

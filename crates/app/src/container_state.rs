@@ -510,16 +510,32 @@ pub fn load(
     keyring: &UnlockedKeyring,
     container: ContainerId,
 ) -> Result<Option<State>, StateError> {
-    let open = |bytes: &[u8]| -> Result<State, StateError> {
+    load_rotated(file, read_private, StateError::Io, |bytes: &[u8]| {
         let plain = keyring
             .open(&context(container), bytes)
             .map_err(StateError::Vault)?;
         State::decode(&plain).map_err(StateError::Format)
-    };
-    let read = |file: &Path| match read_private(file) {
+    })
+}
+
+/// Reads a sealed file of a container with `read` and opens it with `open`; `None`
+/// when there is none. If a rotation of the keyring was interrupted (a `.next` file
+/// beside it), the file that opens under the keyring now is kept and the other
+/// removed.
+///
+/// # Errors
+/// What `read` and `open` fail with; I/O errors are turned into `E` with `io_error`.
+/// A file that fails to open is never replaced or removed.
+pub(crate) fn load_rotated<T, E>(
+    file: &Path,
+    read: impl Fn(&Path) -> io::Result<Vec<u8>>,
+    io_error: impl Fn(io::Error) -> E,
+    open: impl Fn(&[u8]) -> Result<T, E>,
+) -> Result<Option<T>, E> {
+    let read = |file: &Path| match read(file) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(StateError::Io(e)),
+        Err(e) => Err(io_error(e)),
     };
     let next = next_path(file);
     match (read(file)?, read(&next)?) {
@@ -531,11 +547,11 @@ pub fn load(
             if let Some(bytes) = &current
                 && let Ok(state) = open(bytes)
             {
-                fs::remove_file(&next).map_err(StateError::Io)?;
+                fs::remove_file(&next).map_err(&io_error)?;
                 return Ok(Some(state));
             }
             let state = open(&next_bytes)?;
-            fs::rename(&next, file).map_err(StateError::Io)?;
+            fs::rename(&next, file).map_err(&io_error)?;
             Ok(Some(state))
         }
     }
@@ -568,6 +584,20 @@ pub fn sealed_states(
     root: &Path,
     keyring: KeyringId,
 ) -> io::Result<Vec<(ContainerId, PathBuf, Vec<u8>)>> {
+    sealed_files(root, keyring, ".state", read_private)
+}
+
+/// Every file of `keyring` in `root`'s sealed directory named
+/// `<keyring>.container-<id><suffix>`, as (container, file, bytes read with `read`).
+///
+/// # Errors
+/// The directory or a file cannot be read.
+pub(crate) fn sealed_files(
+    root: &Path,
+    keyring: KeyringId,
+    suffix: &str,
+    read: impl Fn(&Path) -> io::Result<Vec<u8>>,
+) -> io::Result<Vec<(ContainerId, PathBuf, Vec<u8>)>> {
     let dir = root.join(SEALED_DIR);
     let entries = match fs::read_dir(&dir) {
         Ok(entries) => entries,
@@ -581,7 +611,7 @@ pub fn sealed_states(
         let Some(id) = name
             .to_str()
             .and_then(|n| n.strip_prefix(&prefix))
-            .and_then(|n| n.strip_suffix(".state"))
+            .and_then(|n| n.strip_suffix(suffix))
             .and_then(|digits| {
                 digits
                     .parse::<ContainerId>()
@@ -591,8 +621,8 @@ pub fn sealed_states(
         else {
             continue;
         };
-        let file = path(root, keyring, id);
-        let bytes = read_private(&file)?;
+        let file = dir.join(format!("{prefix}{id}{suffix}"));
+        let bytes = read(&file)?;
         out.push((id, file, bytes));
     }
     out.sort_by_key(|(id, _, _)| *id);
