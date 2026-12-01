@@ -37,6 +37,21 @@ benchmarks, see below). Runs are never edited; a bad run is replaced by a new on
 - Results depend on the machine's memory pressure: when the system swaps, `swapCurrent`
   grows and resident figures shrink. Check `cgroup.swapCurrent` before comparing runs.
 
+## UI state traffic (ui-state.mjs)
+
+`tools/bench/ui-state.mjs` measures what the browser sends to its UI page: it opens
+`--tabs` local pages (default 20) with a favicon each, wraps `JSON.parse` in the UI page
+over DevTools (the page parses every message it receives with it), and records each
+message's type and length in characters during three phases of `--phase` seconds
+(default 10): idle, 60 pointer moves a second over a grid of links (each move onto
+another link), and a download streamed over the phase. It also records the CPU time of
+all browser processes in each phase. Nothing in the browser is changed for the
+measurement, so builds can be compared; `--binary` picks one. The browser runs on a
+private Xvfb display when Xvfb is installed (`BROWSER_BENCH_DISPLAY=shared` uses the
+current one). `run.json` holds `phases` (states, all messages by type, characters, CPU
+seconds), `finalChars` and `finalCharsByField` (the size of the last state and of each of
+its fields), and the load average before and after.
+
 ## Browser benchmarks (run.mjs)
 
 `tools/bench/run.mjs` compares builds of our browser with each other and with stock
