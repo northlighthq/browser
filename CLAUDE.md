@@ -94,6 +94,9 @@ crates/app/           binary `browser` (package `app`)
                       tested)
   src/components.rs   declarative component model and the shield card's contribution
                       point (`shield.sections`): validation, capabilities (pure, tested)
+  src/privacy.rs      privacy defaults: switches, features and per-context Chromium
+                      preferences; tracking-parameter removal (pure, tested); applied by
+                      app.rs and shell/privacy.rs (docs/privacy.md)
   build.rs            refuses a missing or stale UI build
   ui/                 the browser UI: SolidJS + TypeScript (TSX), built by Vite into
                       ui/dist/index.html, which is embedded at build time
@@ -140,6 +143,7 @@ tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: th
 docs/adr/             architecture decision records, NNNN-title.md
 docs/security/        threat model and the register of public security claims
 results/              measurement runs: JSON plus a README per run
+tools/privacy/        network audit (NetLog, strace), idle check, privacy probe
 tools/                benchmark harness, usage-logger WebExtension (TypeScript),
                       replay simulator, Python model exploration
 ```
@@ -167,6 +171,7 @@ BROWSER_E2E_DISPLAY=shared node tools/e2e/smoke.mjs   # the same on the desktop'
 BROWSER_E2E_ONLY='<regex>' node tools/e2e/smoke.mjs   # only the checks whose name matches
 BROWSER_E2E_LIST=1 node tools/e2e/smoke.mjs   # the names of the checks, in run order
 node tools/e2e/governor.mjs                   # freeze/discard end-to-end test (~1 minute)
+node tools/privacy/idle-check.mjs             # no request the user did not cause (~3 min; strace)
 node tools/bench/memory.mjs --tabset tools/bench/tabsets/mixed-20.txt --label <name> [-- <switches>]
 node tools/bench/run.mjs --suite speedometer --browser release,chromium --runs 5 --name <name>
 node tools/bench/ui-state.mjs --label <name> [--binary <path>]   # messages to the UI page
@@ -662,6 +667,11 @@ let a human decide (for example a separate `style:` commit).
   list (`readelf -d target/debug/browser | grep NEEDED`). The `#[link(name = "cef")]`
   block in `main.rs` guarantees it; without it, any dependency on the `libc` crate makes
   the browser abort at startup with "close symbol missing".
+- **`set_preference` needs a non-empty error buffer:** the cef crate (158.0.0) passes a
+  null pointer for an empty `CefString` or `None` as `error`, CEF's C API then refuses
+  the call and returns 0, and nothing is set. Use `shell::privacy::set_preference`,
+  which always passes a non-empty buffer. The error text does not come back through the
+  crate. Preferences reach Alloy-style views (renderer preferences included).
 - **cef-rs defaults are not CEF's defaults:** trait methods return `Default::default()`.
   `can_download` then cancels every download and `on_before_resource_load` returns
   `ReturnValue` 0, which is `CANCEL`. Return explicit values.

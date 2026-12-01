@@ -15,14 +15,15 @@ import { CloseIcon, CodeIcon, PanelBottomIcon, PanelRightIcon } from "./icons";
 import { ui } from "./store";
 
 declare global {
-  // Called by the browser process (`ensure_dock_parts` in shell.rs) as user gestures,
-  // the first time developer tools open: Chromium lets a page open a window only
-  // during one. Web content never reaches this page.
+  // Called by the browser process (`ensure_dock_parts` in shell/inspector/dock_parts.rs)
+  // as user gestures, the first time developer tools open: Chromium lets a page open a
+  // window only during one. Web content never reaches this page.
   var openDockHeader: () => boolean;
   var openDockSplitter: () => boolean;
 }
 
-/** Window names the browser accepts for the dock's parts; `DOCK_*_NAME` in shell.rs. */
+/** Window names the browser accepts for the dock's parts; `DOCK_*_NAME` in
+ * shell/inspector/dock_parts.rs. */
 const DOCK_HEADER_NAME = "browser-dock-header";
 const DOCK_SPLITTER_NAME = "browser-dock-splitter";
 

@@ -36,6 +36,13 @@ const DANGEROUS_SWITCHES: &[&str] = &[
     // Activity reporting: prints tab, workspace and window events to stderr, which a
     // program that launches the browser could read.
     "log-events",
+    // Network logging (Chromium's NetLog) to a file of the caller's choice. With
+    // `--net-log-capture-mode=Everything` it records cookies, credentials and request
+    // bodies, so a program that can start the browser could take the user's sessions;
+    // even the default mode records every URL. The other two only tune the log.
+    "log-net-log",
+    "net-log-capture-mode",
+    "net-log-max-size-mb",
     // Memory access: keeps the browser process dumpable, so other programs of the user
     // can attach a debugger or profiler, or read its memory (unlocked keyrings, saved
     // passwords being filled) through ptrace or /proc/<pid>/mem. See `deny_ptrace`.
@@ -519,6 +526,36 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn refuses_network_logging_on_the_real_profile_however_it_is_written() {
+        for args in [
+            vec!["--log-net-log=/tmp/n.json"],
+            vec!["--log-net-log"],
+            vec!["-log-net-log=/tmp/n.json"],
+            vec!["--LOG-NET-LOG=/tmp/n.json"],
+            vec!["--log-net-log=", "--log-net-log=/tmp/n.json"],
+            vec!["--net-log-capture-mode=Everything"],
+            vec!["--net-log-max-size-mb=1"],
+            vec!["--user-data-dir=", "--log-net-log=/tmp/n.json"],
+        ] {
+            let switches = parse_switches(&args);
+            assert!(
+                check_switches(&switches, &real_root()).is_err(),
+                "{args:?} must be refused"
+            );
+        }
+        // After `--` it is a positional argument (a URL), as in Chromium.
+        let switches = parse_switches(["--", "--log-net-log=/tmp/n.json"]);
+        assert_eq!(check_switches(&switches, &real_root()), Ok(()));
+        // A throwaway profile may record its own traffic (the privacy audit does).
+        let switches = parse_switches([
+            "--user-data-dir=/tmp/throwaway",
+            "--log-net-log=/tmp/n.json",
+            "--net-log-capture-mode=Everything",
+        ]);
+        assert_eq!(check_switches(&switches, &real_root()), Ok(()));
     }
 
     #[test]

@@ -20,6 +20,14 @@
   transition-duration: 80ms;
 }
 
+/* The keyboard focus, in the focus colour and outside the button so that it shows on
+   the light primary button too. :focus-visible leaves it off after a click; Chromium's
+   own ring looked different and showed only sometimes on buttons focused by the page. */
+.button:focus-visible {
+  outline: 1.5px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .button.primary {
   background: rgba(255, 255, 255, 0.9);
   color: #1c1c1e;

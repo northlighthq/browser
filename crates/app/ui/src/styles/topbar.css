@@ -10,7 +10,8 @@ body.topbar {
 }
 
 /* The top bar is the window's title bar: its empty space moves the window, and
-   everything that takes clicks opts out. Its height is TOP_BAR_HEIGHT in shell.rs. */
+   everything that takes clicks opts out. Its height is TOP_BAR_HEIGHT in
+   shell/top_bar.rs. */
 .topbar-row {
   display: flex;
   align-items: center;
@@ -29,9 +30,10 @@ body.topbar {
 }
 
 /* The address field is centred over the page, not the window: the middle spans the
-   page area (beside the sidebar, SIDEBAR_WIDTH and COMPACT_SIDEBAR_WIDTH in shell.rs)
-   with the same room kept free on both sides, wide enough for the navigation and the
-   window buttons, so neither is ever covered. The space around it moves the window. */
+   page area (beside the sidebar, SIDEBAR_WIDTH and COMPACT_SIDEBAR_WIDTH in
+   shell/window.rs) with the same room kept free on both sides, wide enough for the
+   navigation and the window buttons, so neither is ever covered. The space around it
+   moves the window. */
 .topbar-middle {
   position: absolute;
   top: 0;

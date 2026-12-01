@@ -51,7 +51,7 @@ export const keyboardMenus = check("menus are driven from the keyboard, with sub
   // No pointer position: opened as with the menu key, the first row highlighted.
   await ui.eval(`document.querySelector(".footer").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); true`);
   await openMenu("sidebar_empty");
-  const activeLabel = (panel) => surf.eval(`document.querySelector(".menu-layer > " + ${JSON.stringify(panel)} + " .menu-item.active .menu-text")?.textContent ?? null`);
+  const activeLabel = (panel) => surf.call((panel) => document.querySelector(`.menu-layer > ${panel} .menu-item.active .menu-text`)?.textContent ?? null, panel);
   if ((await waitFor("first row", () => activeLabel(".menu"))) !== "New tab") throw new Error("first row not highlighted");
   await waitFor("focus in the menu", () => surf.eval("document.hasFocus() && document.activeElement.matches('.menu')"));
   await press(surf, "t");

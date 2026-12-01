@@ -1,6 +1,8 @@
-/* The address bar: field, loading line, zoom, shield, site buttons and suggestions. */
+/* The address bar: field, loading line, zoom, shield, site buttons and suggestions. The
+   settings' search field (`.settings-search`) shares the field's look. */
 
-.omnibox {
+.omnibox,
+.settings-search {
   position: relative;
   display: flex;
   flex: none;
@@ -18,11 +20,13 @@
     box-shadow 160ms ease;
 }
 
-.omnibox:hover {
+.omnibox:hover,
+.settings-search:hover {
   background: rgba(255, 255, 255, 0.075);
 }
 
-.omnibox:has(input:focus) {
+.omnibox:has(input:focus),
+.settings-search:has(input:focus) {
   background: rgba(255, 255, 255, 0.09);
   box-shadow:
     inset 0 0 0 1px var(--focus),
@@ -51,7 +55,8 @@
   }
 }
 
-.omnibox input {
+.omnibox input,
+.settings-search input {
   flex: 1;
   min-width: 0;
   height: 100%;
@@ -65,11 +70,13 @@
   user-select: text;
 }
 
-.omnibox input::placeholder {
+.omnibox input::placeholder,
+.settings-search input::placeholder {
   color: var(--text-4);
 }
 
-.omnibox:has(input:focus) {
+.omnibox:has(input:focus),
+.settings-search:has(input:focus) {
   animation: focus-pop 220ms var(--spring);
 }
 
@@ -154,11 +161,14 @@ body.light .shield:hover .icon-face {
 }
 
 body.light .omnibox:hover,
-body.light .omnibox:has(input:focus) {
+body.light .omnibox:has(input:focus),
+body.light .settings-search:hover,
+body.light .settings-search:has(input:focus) {
   background: rgba(0, 0, 0, 0.07);
 }
 
-body.light .omnibox:has(input:focus) {
+body.light .omnibox:has(input:focus),
+body.light .settings-search:has(input:focus) {
   box-shadow:
     inset 0 0 0 1px var(--focus),
     0 0 0 3px rgba(0, 0, 0, 0.04);

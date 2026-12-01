@@ -65,11 +65,28 @@ export const pdfViewer = check("PDFs open in the built-in viewer", async () => {
 export const findInPage = check("find in page counts and steps through matches", async () => {
   await command({ cmd: "navigate", input: `${origin}/find.html` });
   await waitFor("find page", async () => (await activeTitle()) === "Fixture Find");
+  // A new search makes its first match the active one ("1/3", never "0/3"), as typing
+  // in the find bar does; the next one moves on.
+  const shows = (current, count) => waitFor(`${current}/${count}`, async () => {
+    const f = (await uiState()).find;
+    return f?.current === current && f.count === count;
+  });
   await command({ cmd: "find", text: "needle", forward: true, next: false });
-  await waitFor("3 matches", async () => (await uiState()).find?.count === 3);
-  const first = (await uiState()).find.current;
+  await shows(1, 3);
   await command({ cmd: "find", text: "needle", forward: true, next: true });
-  await waitFor("next match", async () => (await uiState()).find?.current === (first % 3) + 1);
+  await shows(2, 3);
+  await command({ cmd: "find", text: "needle hay needle hay", forward: true, next: false });
+  await shows(1, 1);
+  // A search that ends the one before leaves no selection behind in the page.
+  await command({ cmd: "find", text: "needlez", forward: true, next: false });
+  await shows(0, 0);
+  const page = new Session((await targets()).find((t) => t.url === `${origin}/find.html`).webSocketDebuggerUrl);
+  try {
+    const selected = await page.eval("String(getSelection())");
+    if (selected !== "") throw new Error(`the page has "${selected}" selected`);
+  } finally {
+    page.close();
+  }
   await command({ cmd: "stop_find" });
   await waitFor("find closed", async () => (await uiState()).find === null);
 });

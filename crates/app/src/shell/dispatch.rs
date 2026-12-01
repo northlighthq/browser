@@ -19,7 +19,9 @@ use tab::*;
 /// Posts `task` to run on the UI thread after `delay_ms`.
 pub(super) fn schedule(mut task: Task, delay_ms: i64) {
     if post_delayed_task(ThreadId::UI, Some(&mut task), delay_ms) != 1 {
-        eprintln!("error: cannot schedule a task for the menu surface");
+        eprintln!(
+            "error: cannot schedule a task on the UI thread in {delay_ms} ms; it will not run"
+        );
     }
 }
 
@@ -149,6 +151,7 @@ pub(super) fn run(command: Command) {
         Command::RemoveSearchEngine { id } => remove_search_engine(id),
         Command::SetRemoteSuggestions { enabled } => set_remote_suggestions(enabled),
         Command::SetAdBlocking { enabled } => set_ad_blocking(enabled),
+        Command::SetPrivacy { privacy } => set_privacy(privacy),
         Command::SetFilterList { list, enabled } => set_filter_list(list, enabled),
         Command::UpdateFilterLists => {
             shield::update_now();

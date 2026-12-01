@@ -157,6 +157,33 @@ Caveats:
 - On a shared or busy machine the numbers only prove that the harness works. Use runs
   with warnings for development, not for published comparisons.
 
+## Network audit (tools/privacy)
+
+`tools/privacy/netaudit.mjs` records what the browser sends without being asked:
+
+1. The browser starts on a fresh throwaway profile on a private Xvfb display with a
+   DevTools port and `--log-net-log` (default capture mode: no cookies, credentials or
+   bodies). `--prefs` seeds `Default/Preferences` first; switches after `--` are added.
+2. It waits `--idle-before` seconds (default 120), navigates the tab to `--page`
+   (default `https://example.org/`) through DevTools, waits `--idle-after` seconds
+   (default 300) and closes the browser with `Browser.close`.
+3. The socket table of every browser process is sampled twice a second. With
+   `--strace`, the browser runs under `strace -f -e trace=connect,sendto,sendmmsg`
+   (with `--allow-ptrace`) to see host names resolved and connections made outside
+   Chromium's network stack, such as the filter-list downloads.
+
+`tools/privacy/summarize.mjs <dir>` writes the `run.json`: each URL request with its
+time, phase (`idle-start`, `page` for 30 s after the navigation, `idle-after`), traffic
+annotation id (hashes resolved against Chromium's `annotations.xml` at the build's tag),
+method, HTTP status and the scheme, host and path of every hop; preconnections; host
+names resolved; and, from `strace`, the names resolved through systemd-resolved. Query
+strings, IP addresses, the profile path and Google cache node names are left out: the
+raw files hold the machine's addresses and stay out of the repository.
+
+`tools/privacy/probe.mjs` serves a fixture page on `127.0.0.1` with a frame, a worker
+and subresources on `localhost` (another site) and records the privacy headers they
+receive (cookie names only) and what the page reports about itself.
+
 ## Summary (2026-11-29)
 
 Machine: AMD Ryzen AI 7 350, 30 GiB RAM, zram swap (zstd, about 2.5:1), kernel 7.1,

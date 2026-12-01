@@ -1,6 +1,7 @@
 //! CEF application object, shared by the browser process and all subprocesses.
 
 use crate::governor::Policy;
+use crate::privacy;
 #[cfg(target_os = "linux")]
 use crate::scope;
 use crate::settings::Settings;
@@ -31,13 +32,19 @@ wrap_app! {
             let Some(command_line) = command_line.filter(|_| is_browser) else {
                 return;
             };
-            for switch in tuning::SWITCHES {
+            // Background services stay off and GPC follows the profile preference; see
+            // `privacy` and `docs/privacy.md`.
+            let privacy = privacy::startup(&self.settings.privacy);
+            for switch in tuning::SWITCHES.iter().chain(&privacy.switches) {
                 command_line.append_switch(Some(&CefString::from(*switch)));
             }
-            let name = CefString::from("disable-features");
-            let existing = CefString::from(&command_line.switch_value(Some(&name))).to_string();
-            let merged = tuning::merge_features(&existing, tuning::DISABLED_FEATURES);
-            command_line.append_switch_with_value(Some(&name), Some(&CefString::from(merged.as_str())));
+            let disabled: Vec<&str> = tuning::DISABLED_FEATURES
+                .iter()
+                .chain(&privacy.disabled_features)
+                .copied()
+                .collect();
+            merge_feature_switch(command_line, "disable-features", &disabled);
+            merge_feature_switch(command_line, "enable-features", &privacy.enabled_features);
         }
 
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
@@ -105,4 +112,12 @@ wrap_browser_process_handler! {
             let _ = command_line;
         }
     }
+}
+
+/// Adds `ours` to the feature list switch `name`, keeping what is already there.
+fn merge_feature_switch(command_line: &mut CommandLine, name: &str, ours: &[&str]) {
+    let name = CefString::from(name);
+    let existing = CefString::from(&command_line.switch_value(Some(&name))).to_string();
+    let merged = tuning::merge_features(&existing, ours);
+    command_line.append_switch_with_value(Some(&name), Some(&CefString::from(merged.as_str())));
 }

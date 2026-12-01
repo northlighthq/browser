@@ -1,8 +1,9 @@
 // The settings, laid out like the browser itself: categories in the sidebar column,
 // their settings in a card where the page is (the browser hides the pages while the
-// settings are open, see `show_settings` in shell.rs). Every change applies at once.
+// settings are open, see `show_settings` in shell/preferences.rs). Every change applies
+// at once.
 
-import { createMemo, createSignal, For, onMount, Show } from "solid-js";
+import { createMemo, createRoot, createSignal, For, onMount, Show } from "solid-js";
 import { send } from "../bridge";
 import { moveHighlight } from "../highlight";
 import { BackIcon, SearchIcon, UserIcon } from "../icons";
@@ -13,26 +14,28 @@ const [query, setQuery] = createSignal("");
 const [selected, setSelected] = createSignal<string | null>(null);
 
 /** Categories with something to show, filtered by the search field. */
-const visible = createMemo(() => {
-  const q = query().trim().toLowerCase();
-  return registry()
-    .map((c) => {
-      const sections = c.sections()
-        .map((s) => ({
-          ...s,
-          items: q
-            ? s.items.filter((i) => `${c.title} ${s.title ?? ""} ${i.label} ${noteOf(i) ?? ""}`.toLowerCase().includes(q))
-            : s.items,
-        }))
-        .filter((s) => s.items.length > 0);
-      return { category: c, sections };
-    })
-    .filter((c) => c.sections.length > 0);
-});
+const visible = createRoot(() =>
+  createMemo(() => {
+    const q = query().trim().toLowerCase();
+    return registry()
+      .map((c) => {
+        const sections = c.sections()
+          .map((s) => ({
+            ...s,
+            items: q
+              ? s.items.filter((i) => `${c.title} ${s.title ?? ""} ${i.label} ${noteOf(i) ?? ""}`.toLowerCase().includes(q))
+              : s.items,
+          }))
+          .filter((s) => s.items.length > 0);
+        return { category: c, sections };
+      })
+      .filter((c) => c.sections.length > 0);
+  }),
+);
 
-const current = createMemo(() => visible().find((c) => c.category.id === selected()) ?? visible()[0]);
+const current = createRoot(() => createMemo(() => visible().find((c) => c.category.id === selected()) ?? visible()[0]));
 
-export const closeSettings = () => send({ cmd: "set_settings_open", open: false });
+const closeSettings = () => send({ cmd: "set_settings_open", open: false });
 
 /** Sets `--i` on an element, which styles/settings.css uses to stagger entrance animations. */
 const stagger = (el: HTMLElement, i: number) => el.style.setProperty("--i", String(i));
@@ -111,7 +114,7 @@ export function SettingsView() {
           </button>
           <span class="settings-nav-title">Settings</span>
         </nav>
-        <label class="omnibox settings-search">
+        <label class="settings-search">
           <SearchIcon />
           <input
             ref={search}

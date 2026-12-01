@@ -24,14 +24,15 @@ export const openMenu = (context) => waitFor(`${context} menu`, async () => { co
 export const menuClosed = () => waitFor("menu closed", async () => (await uiState()).menu === null);
 
 /** The open menu's root panel as drawn on the surface, in window coordinates, once shown. */
-export const drawnMenu = (selector = ".menu-layer > .menu:not(.closing)") => surf.eval(`(() => {
-  const m = document.querySelector(${JSON.stringify(selector)}), place = document.body.dataset.place;
+export const drawnMenu = (selector = ".menu-layer > .menu:not(.closing)") => surf.call((selector) => {
+  const m = document.querySelector(selector), place = document.body.dataset.place;
   if (!m || !place || !document.body.classList.contains("shown")) return null;
   const [x, y, , , ww, wh] = JSON.parse(place), r = m.getBoundingClientRect();
   // On the surface itself too: what lies outside it is not shown.
   const onSurface = r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
   if (!onSurface) return null;
-  return { left: x + r.left, top: y + r.top, right: x + r.right, bottom: y + r.bottom, ww, wh, onSurface, role: m.getAttribute("role") }; })()`);
+  return { left: x + r.left, top: y + r.top, right: x + r.right, bottom: y + r.bottom, ww, wh, onSurface, role: m.getAttribute("role") };
+}, selector);
 
 export const insideWindow = (r) => r.onSurface && r.left >= 0 && r.top >= 0 && r.right <= r.ww && r.bottom <= r.wh;
 
@@ -41,9 +42,11 @@ export const surfaceAway = () => waitFor("surface put away", () => surf.eval(`!d
 /** Clicks the row labelled `label` of the menu drawn on the surface, with mouse input. */
 
 export const clickRow = async (label) => {
-  const at = await surf.eval(`(() => { const row = [...document.querySelectorAll(".menu-layer > .menu:not(.closing) .menu-item")]
-    .find((r) => r.querySelector(".menu-text")?.textContent === ${JSON.stringify(label)});
-    if (!row) return null; const r = row.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  const at = await surf.call((label) => {
+    const row = [...document.querySelectorAll(".menu-layer > .menu:not(.closing) .menu-item")]
+      .find((r) => r.querySelector(".menu-text")?.textContent === label);
+    if (!row) return null; const r = row.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, label);
   if (!at) return false;
   for (const type of ["mousePressed", "mouseReleased"]) {
     await surf.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
@@ -79,10 +82,11 @@ export const clickCardButton = async (label) => {
   // The card settles first: a section folding resizes it and the surface follows.
   await atRest(surf);
   await sleep(250);
-  const at = await surf.eval(`(() => { const b = [...document.querySelectorAll(".site-card button")]
-    .find((b) => b.textContent.trim() === ${JSON.stringify(label)});
+  const at = await surf.call((label) => {
+    const b = [...document.querySelectorAll(".site-card button")].find((b) => b.textContent.trim() === label);
     if (!b) return null; b.scrollIntoView({ block: "nearest" });
-    const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, label);
   if (!at) throw new Error(`no "${label}" button in the card`);
   await leftClick(surf, at);
 };

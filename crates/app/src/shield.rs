@@ -462,6 +462,12 @@ pub fn site(url: &str) -> Option<String> {
         .filter(|h| !h.is_empty())
 }
 
+/// Whether `url` and `other` (a URL or an origin) belong to the same site: the same
+/// registrable domain under the public suffix rules of the adblock crate.
+pub fn same_site(url: &str, other: &str) -> bool {
+    Request::new(url, other, "document", "GET").is_ok_and(|r| !r.is_third_party)
+}
+
 /// Allows ads on `site` for this session, or blocks them there again.
 pub fn set_site_allowed(site: &str, allowed: bool) {
     match ALLOWED_SITES.write() {

@@ -36,6 +36,7 @@ import * as layout from "./checks/layout.mjs";
 import * as menus from "./checks/menus.mjs";
 import * as navigation from "./checks/navigation.mjs";
 import * as passwords from "./checks/passwords.mjs";
+import * as privacy from "./checks/privacy.mjs";
 import * as search from "./checks/search.mjs";
 import * as security from "./checks/security.mjs";
 import * as sessions from "./checks/sessions.mjs";
@@ -97,6 +98,11 @@ await runSuite([
   tabs.reopenClosedTab,
   navigation.pageDialogs,
   navigation.permissionRequests,
+  privacy.gpcEverywhere,
+  privacy.privacySettingsApply,
+  privacy.privacySettingsPage,
+  privacy.thirdPartyCookiesBlocked,
+  privacy.trackingParametersStripped,
   layout.compactSidebar,
   layout.topBarAndSidebarSide,
   workspaces.keepOwnTabs,
@@ -161,5 +167,6 @@ await runSuite([
   passwords.listedNotExported,
   shutdown.cleanExit,
   shutdown.noPrivateTraces,
+  shutdown.noChromiumHistory,
   shutdown.noPlainPasswords,
 ]);

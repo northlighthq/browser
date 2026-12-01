@@ -47,16 +47,11 @@ it in the attribute:
 let key: [u8; 32] = bytes.try_into().expect("32 bytes");
 ```
 
-Crates opt in with `[lints] workspace = true`. `vault`, `sealer` and `winmain` do.
+Crates opt in with `[lints] workspace = true`. `app`, `vault`, `sealer` and `winmain` do.
 `winmain` only builds for Windows, so its compliance was checked by reading the code,
-not by clippy.
-
-`app` does not opt in yet. On 2026-12-01 (`efdc2da`) its production code had **no
-violations** of any of these lints (checked with
-`cargo clippy --all-targets -- -W clippy::unwrap_used -W clippy::expect_used -W clippy::panic -W clippy::undocumented_unsafe_blocks -W clippy::dbg_macro`).
-It stays out only while its sources are reorganised in parallel branches. Proposed: add
-`[lints] workspace = true` to `crates/app/Cargo.toml` once those land, and fix anything
-the move introduced.
+not by clippy. `app` is checked by clippy for Linux and for Windows
+(`cargo xwin clippy -p app --all-targets --target x86_64-pc-windows-msvc -- -D warnings`);
+it had no violations when it opted in.
 
 ## Running CodeQL locally
 
@@ -139,9 +134,10 @@ Every result gets one of three outcomes, recorded here with file, function and r
 - **Won't fix**: the finding is accurate but the risk does not apply (test fixtures,
   local developer tools); the reason is stated.
 
-Results are never silenced without a written reason: no `query-filters` in the CodeQL
-configuration and no `#[allow]` or `// codeql` suppression without a reason next to it
-and an entry here. Line numbers move; each entry also names the function or component,
+Results are never silenced without a written reason: a `query-filters` exclusion in the
+CodeQL configuration, an `#[allow]` or a `// codeql` suppression carries its reason next
+to it and has an entry here. The configuration excludes two queries, for the SolidJS refs
+(see below). Line numbers move; each entry also names the function or component,
 which is how to find it again.
 
 ## Baseline: 2026-12-01
@@ -169,22 +165,29 @@ error or warning.
 By area: UI page 51, `app` Rust 2, `vault` 1, `tools/bench` 5, `tools/e2e` 16. One is a
 true positive (a dead assignment in the UI); none is a vulnerability.
 
-### UI page (`crates/app/ui`), recorded for later
+A local rerun of the JavaScript analysis on 2026-12-01, with the same CLI, packs and the
+`query-filters` exclusion, gave 13 results: the SolidJS refs are no longer reported, and
+the true positive and the nine `js/bad-code-sanitization` results in `tools/e2e` are
+fixed. What remains is listed below as false positive or won't fix. Rust and the
+workflows were not rerun.
 
-**True positive.** `js/useless-assignment-to-local`, `ui/src/menu.tsx:156`, function
-`targetOf`: the `.downloads` branch assigns `found` and returns `null` instead of it, so
-the assignment is dead. Proposed fix: `if (find(".downloads")) return [{ kind:
-"downloads" }, null];`. If the downloads button was meant to anchor the menu, return
-`found` instead; check which one the menu's placement expects.
+### UI page (`crates/app/ui`)
 
-**False positive: SolidJS refs (49 results).** `js/property-access-on-non-object` (37)
+**True positive, fixed.** `js/useless-assignment-to-local`, `ui/src/menu.tsx:156` (now
+`ui/src/menu/state.ts`), function `targetOf`: the `.downloads` branch assigned `found` and
+returned `null` instead of it, so the assignment was dead. `.downloads` is the downloads
+sheet, a container like `.settings`, which is not outlined as the menu's target either,
+so the branch keeps returning `null` and no longer assigns.
+
+**False positive, excluded: SolidJS refs (49 results).** `js/property-access-on-non-object` (37)
 and `js/trivial-conditional` (12). CodeQL does not model Solid's `ref={x}` attribute,
 which the Solid compiler turns into an assignment to `x` when the element is created. It
 sees `let x!: HTMLElement;` (or `let x: HTMLElement | undefined;`) with no assignment
 and concludes that `x` is always undefined. Every result reads a ref after the element
 exists (in an event handler, `onMount` or an effect). TypeScript checks these files in
 `strict` mode, so a ref that could really be undefined is a type error unless declared
-with `!`. Results, by component and ref:
+with `!`. Results at `efdc2da`, before the UI page was split into modules, by component
+and ref:
 
 | File | Component or function | Refs |
 | --- | --- | --- |
@@ -201,11 +204,13 @@ with `!`. Results, by component and ref:
 | `ui/src/sitecard.tsx:700-761` | `CardLayer` (`layout`, `Card`) | `el` |
 | `ui/src/surface.tsx:85, 185` | `paint`, `endSurface` | `canvas` (module-level) |
 
-These two rules run on every new ref and `js/property-access-on-non-object` has error
-severity, so they will add alerts to UI pull requests. Excluding them in
-`.github/codeql/codeql-config.yml` would also hide them in `tools/` and `sdk/`, which have
-no type checking, so that is left to the maintainers (see below); until then, dismiss
-them as false positives with a link here.
+These two queries would flag every new ref, and `js/property-access-on-non-object` has
+error severity, so each UI pull request would bring new alerts to dismiss.
+`.github/codeql/codeql-config.yml` therefore excludes both with `query-filters`, by query
+id, with the reason as a comment. Query filters cannot be limited to a path, so the two
+queries are also off for `tools/` and `sdk/`, which have no type checking; at the
+baseline neither query had a result there. If CodeQL learns Solid's refs, or the UI page
+stops using them, remove the exclusion.
 
 **False positive.** `js/bad-tag-filter`, `ui/vite.config.ts:89`, plugin `singleFile`
 (the `divider.html` step): the regular expressions find the one `<script>` and `<style>`
@@ -253,28 +258,28 @@ it is written in the same test.
   without rerunning the benchmarks would be an unverified change to the measurement
   harness.
 
-### `tools/e2e`, recorded for later
+### `tools/e2e`
 
-Being reorganised in a parallel branch; not changed here.
-
-- **Won't fix, optional cleanup.** `js/bad-code-sanitization` (9): `smoke.mjs:456`
-  (`command`), `:514` (`centerOf`), `:1186` (`clickCardButton`), `:1777` (`centerIn` in
-  the split-view checks), `:2101` (`ask` in the divider checks), `:3182-3183`
-  (`clickInPasswordCard`), `:3336` (the frame click in the password-keyring checks), and
-  `governor.mjs:82` (`command`). Same pattern and reasoning as `memory.mjs:180`: values
-  are embedded with `JSON.stringify` into `Runtime.evaluate` expressions. Proposed
-  cleanup, which also clears the alerts: pass values as arguments with
-  `Runtime.callFunctionOn` (`functionDeclaration` plus `arguments: [{ value }]`) instead
-  of building source text, in one shared helper.
-- **False positive.** `js/reflected-xss`, `smoke.mjs:108, 120, 127`, and
-  `js/clear-text-storage-of-sensitive-data`, `smoke.mjs:114`, all in the fixture
-  `server`: the test's own local fixture server reflects the query string and sets a
-  test cookie on purpose, to check what the browser shows and stores. It serves only the
-  browser under test and the values are generated by the test.
-- **False positive.** `js/insecure-randomness`, `smoke.mjs:32, 35, 36`
-  (`secretCookieValue`, `loginPassword`, `vaultPassword`): `Math.random()` makes the
-  test values unique so a search of the throwaway profile finds nothing else. They need
-  uniqueness, not secrecy.
+- **Fixed.** `js/bad-code-sanitization` (9): `smoke.mjs:456` (`command`), `:514`
+  (`centerOf`), `:1186` (`clickCardButton`), `:1777` (`centerIn` in the split-view
+  checks), `:2101` (`ask` in the divider checks), `:3182-3183` (`clickInPasswordCard`),
+  `:3336` (the frame click in the password-keyring checks), and `governor.mjs:82`
+  (`command`). Values were embedded with `JSON.stringify` into `Runtime.evaluate`
+  expressions. The checks (now split into `tools/e2e/lib/` and `tools/e2e/checks/`) call
+  functions in the page with `Session.call` in `lib/harness.mjs` (and its copy in
+  `governor.mjs`), which passes the values as arguments of `Runtime.callFunctionOn`
+  instead of building source text. Expressions that still splice in a value carry only
+  numbers from the browser's state, the fixture server's own origin or fragments of the
+  checks' own code; no query flags them.
+- **False positive.** `js/reflected-xss`, `smoke.mjs:108, 120, 127` (now
+  `lib/fixtures.mjs`), and `js/clear-text-storage-of-sensitive-data`, `smoke.mjs:114`,
+  all in the fixture `server`: the test's own local fixture server reflects the query
+  string and sets a test cookie on purpose, to check what the browser shows and stores.
+  It serves only the browser under test and the values are generated by the test.
+- **False positive.** `js/insecure-randomness`, `smoke.mjs:32, 35, 36` (now
+  `lib/fixtures.mjs`; `secretCookieValue`, `loginPassword`, `vaultPassword`):
+  `Math.random()` makes the test values unique so a search of the throwaway profile
+  finds nothing else. They need uniqueness, not secrecy.
 
 ## Open decisions for the maintainers
 
@@ -285,10 +290,6 @@ Being reorganised in a parallel branch; not changed here.
   build, clippy and tests`, and the three `Analyze` jobs are candidates. Code scanning
   alerts fail a pull request's check according to the repository's alert severity
   threshold.
-- **SolidJS ref false positives.** Dismiss them one by one, or exclude
-  `js/property-access-on-non-object` and `js/trivial-conditional` with `query-filters`
-  in `.github/codeql/codeql-config.yml` (with the reason above as a comment), accepting
-  that they are then off for `tools/` and `sdk/` too.
 - **Cache budget.** The CEF cache holds 1.6 GB per CEF version before compression (its
   compressed size is not measured), plus
   the crate and npm caches; GitHub evicts beyond 10 GB per repository. Caching `target/`
@@ -296,4 +297,3 @@ Being reorganised in a parallel branch; not changed here.
 - **Benchmark archive hashes.** Whether `tools/bench/run.mjs` should refuse an archive
   whose SHA-256 differs from a pinned value, at the risk of failing when GitHub
   regenerates archives.
-- **`app` lints.** When to opt `app` into `[workspace.lints]` (see above).

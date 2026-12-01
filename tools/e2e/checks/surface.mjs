@@ -116,8 +116,10 @@ export const clicksAfterMenuCloses = check("the sidebar and the top bar take cli
       const barWidth = await bar.eval("innerWidth");
       // The bar's empty space is the window's title bar (a drag region, ADR 0015) and
       // takes no clicks by design: press the address field and a navigation button.
-      const centerIn = (selector) => bar.eval(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
-        return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+      const centerIn = (selector) => bar.call((selector) => {
+        const r = document.querySelector(selector).getBoundingClientRect();
+        return [r.x + r.width / 2, r.y + r.height / 2];
+      }, selector);
       const barPoints = [await centerIn(".omnibox input"), await centerIn(".topbar-row .nav button:last-of-type")];
       await rightClick(bar, await centerOf(bar, ".omnibox input"));
       await waitFor("field menu drawn", () => drawnMenu());

@@ -114,6 +114,8 @@ pub(super) struct Shell {
     pub(super) remote_suggestions: bool,
     pub(super) follow_system: bool,
     pub(super) ad_blocking: bool,
+    /// Privacy signals, cookies and tracking parameters (see `privacy`).
+    pub(super) privacy: crate::privacy::Choices,
     pub(super) filter_lists: Vec<FilterList>,
     /// What the filter-lists worker last reported.
     pub(super) filters: shield::FilterStatus,

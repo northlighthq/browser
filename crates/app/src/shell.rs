@@ -120,11 +120,13 @@ use site_cards::*;
 // Features behind the address bar, the settings and the hotkeys.
 mod inspector;
 mod preferences;
+mod privacy;
 mod shortcuts;
 mod suggestions;
 use inspector::*;
 pub use preferences::finish_settings;
 use preferences::*;
+use privacy::*;
 use shortcuts::*;
 use suggestions::*;
 
@@ -181,6 +183,7 @@ pub fn open(
         s.remote_suggestions = prefs.remote_suggestions;
         s.follow_system = prefs.follow_system;
         s.ad_blocking = prefs.ad_blocking;
+        s.privacy = prefs.privacy;
         s.filters = shield::FilterStatus::starting(&prefs.filter_lists);
         s.filter_lists = prefs.filter_lists.clone();
         s.custom_download_dir = prefs.download_dir.clone();
@@ -203,6 +206,8 @@ pub fn open(
     if prefs.download_dir.is_none() {
         find_default_download_dir();
     }
+    // Before the first tab: its browser takes the default session's preferences.
+    apply_privacy_everywhere(&prefs.privacy);
     schedule_governor();
     // Before the window, whose first tab reports itself.
     emit(EventKind::BrowserStarted, || Event::BrowserStarted {});

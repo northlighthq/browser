@@ -269,6 +269,11 @@ pub enum Command {
     SetAdBlocking {
         enabled: bool,
     },
+    /// Replaces the privacy choices (Settings, Privacy). Component updates take effect at
+    /// the next start; the rest at once, in every session.
+    SetPrivacy {
+        privacy: crate::privacy::Choices,
+    },
     /// Uses a filter list from the catalog, or stops using it.
     SetFilterList {
         list: FilterList,
@@ -701,6 +706,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetAddressBar { .. }
         | Command::SetSidebarSide { .. }
         | Command::SetAdBlocking { .. }
+        | Command::SetPrivacy { .. }
         | Command::SetFilterList { .. }
         | Command::SetDownloadDir { .. }
         | Command::SetMemoryBudget { .. }

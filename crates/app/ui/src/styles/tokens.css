@@ -1,7 +1,7 @@
 /* Design tokens: colours, radii, motion, and their light-theme values. */
 
 :root {
-  --ground: #1c1c1e; /* window background; matches WINDOW_BACKGROUND in shell.rs */
+  --ground: #1c1c1e; /* window background; matches WINDOW_BACKGROUND in shell/window.rs */
   --surface: #27272a;
   --fill: rgba(255, 255, 255, 0.06);
   --fill-hover: rgba(255, 255, 255, 0.06);
@@ -15,7 +15,6 @@
   --focus: rgba(255, 255, 255, 0.3);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --fast: 120ms;
-  /* The springy curve the downloads sheet uses, shared by every moving part. */
   /* The browser's spring: a quick settle with a slight overshoot. Every moving part
      uses it with a short duration, so the interface keeps up with what changes at once
      (the page, the window) instead of arriving late. */
@@ -23,7 +22,7 @@
 }
 
 /* Light theme: the same structure on warm off-white. `--ground` matches
-   LIGHT_BACKGROUND in shell.rs. */
+   LIGHT_BACKGROUND in shell/window.rs. */
 
 body.light {
   --ground: #f2f0ec;

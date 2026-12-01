@@ -7,9 +7,11 @@ import { sleep, targets, waitFor, Session, ui, command, atRest, activeTitle } fr
 /** The centre of the first element matching `selector` in a session's page, scrolled into view. */
 export const centerOf = async (session, selector) => {
   await atRest(session);
-  return session.eval(`(() => { const e = document.querySelector(${JSON.stringify(selector)});
+  return session.call((selector) => {
+    const e = document.querySelector(selector);
     if (!e) return null; e.scrollIntoView({ block: "nearest" });
-    const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, selector);
 };
 
 export const rightClick = async (session, at) => {

@@ -170,6 +170,12 @@ pub(in crate::shell) fn on_tab_message(
     true
 }
 
+/// Gives the keyboard focus back to the tab of `field`, after a card on the surface took
+/// it: the dropdown's keys arrive as that tab's key events (`dropdown_key`).
+pub(super) fn focus_field_tab(field: &Field) {
+    focus_opener(Opener::Tab(field.tab));
+}
+
 /// Asks for the user names of a focused field's origin, or offers to unlock.
 pub(super) fn lookup_field(field: Field) {
     let Some(store) = field.store else {

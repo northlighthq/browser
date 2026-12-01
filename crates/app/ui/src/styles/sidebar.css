@@ -62,19 +62,15 @@ body.compact .footer .switch {
   height: 6px;
   border-radius: 50%;
   background: var(--text);
-  animation: pulse 1.4s ease-in-out infinite;
+  animation:
+    badge-in 240ms var(--spring),
+    pulse 1.4s 240ms ease-in-out infinite;
 }
 
 @keyframes pulse {
   50% {
     opacity: 0.35;
   }
-}
-
-.badge {
-  animation:
-    badge-in 240ms var(--spring),
-    pulse 1.4s 240ms ease-in-out infinite;
 }
 
 @keyframes badge-in {

@@ -44,7 +44,7 @@ export const iconsDoNotEditAddress = check("clicking the address bar's icons doe
     };
     for (const icon of [".omnibox .site-button", ".omnibox .shield"]) {
       await fieldThenPage();
-      await waitFor(`${icon} shown`, () => session.eval(`!!document.querySelector(${JSON.stringify(icon)})`));
+      await waitFor(`${icon} shown`, () => session.call((icon) => !!document.querySelector(icon), icon));
       await clickAt(session, await centerOf(session, icon));
       await sleep(200);
       const focused = await session.eval("document.activeElement?.matches('.omnibox input') ?? false");
@@ -174,15 +174,17 @@ export const cardsHangFromIcons = check("each site card opens from its own icon,
         const t = await waitFor("top bar", async () => (await targets()).find((t) => t.title === "Browser top bar"));
         session = new Session(t.webSocketDebuggerUrl);
       }
-      await waitFor(`icons in the ${where}`, () => session.eval(`!!document.querySelector(${JSON.stringify(icons.shield)})
-        && !!document.querySelector(${JSON.stringify(icons.lock)})`));
+      await waitFor(`icons in the ${where}`, () => session.call((shield, lock) => !!document.querySelector(shield)
+        && !!document.querySelector(lock), icons.shield, icons.lock));
       let viewOrigin = null;
       // Both directions, and straight from one card to the other without closing it.
       for (const kind of ["lock", "shield", "lock", "shield"]) {
         // Measured at rest: the top bar slides in when it appears.
         await atRest(session);
-        const face = await session.eval(`(() => { const r = document.querySelector(${JSON.stringify(icons[kind])}).getBoundingClientRect();
-          return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
+        const face = await session.call((selector) => {
+          const r = document.querySelector(selector).getBoundingClientRect();
+          return { x: r.x, y: r.y, w: r.width, h: r.height };
+        }, icons[kind]);
         await leftClick(session, await centerOf(session, controls[kind]));
         const seen = new Set();
         const drawn = await waitFor(`${kind} card from the ${where}`, async () => {

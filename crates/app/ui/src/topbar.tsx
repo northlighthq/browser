@@ -11,13 +11,14 @@ import { onContextMenu } from "./menu/state";
 import { ui } from "./store";
 
 declare global {
-  // Called by the browser process (`ensure_top_bar` in shell.rs) as a user gesture:
-  // Chromium lets a page open a window only during one, and the bar must also open at
-  // startup, when the user did nothing. Web content never reaches this page.
+  // Called by the browser process (`ensure_top_bar` in shell/top_bar.rs) as a user
+  // gesture: Chromium lets a page open a window only during one, and the bar must also
+  // open at startup, when the user did nothing. Web content never reaches this page.
   var openTopBar: () => boolean;
 }
 
-/** The window name the browser accepts for the top bar; `TOP_BAR_NAME` in shell.rs. */
+/** The window name the browser accepts for the top bar; `TOP_BAR_NAME` in
+ * shell/top_bar.rs. */
 const TOP_BAR_NAME = "browser-top-bar";
 
 /** The top bar's document, once it is open. */

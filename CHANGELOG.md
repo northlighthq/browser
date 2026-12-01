@@ -7,6 +7,18 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Settings › Privacy: "Signals to sites" (Global Privacy Control, on; Do Not Track,
+  off), "Cookies and tracking" (block third-party cookies, on; remove tracking parameters
+  such as fbclid and gclid from links to other sites, on; also remove `utm_` campaign
+  parameters, on), "WebRTC" (default route only, all networks, or only through a proxy)
+  and "Connections the browser makes" (components from Google, off; spell checking,
+  off). Private tabs always send Global Privacy Control and block third-party cookies.
+- The shield card has "Remove tracking parameters" for the site: turned off, links to
+  it keep their parameters until the browser closes.
+- `tools/privacy/`: a network audit (`netaudit.mjs`, `summarize.mjs`), an idle check
+  that fails on any request the user did not cause (`idle-check.mjs`), and a probe of
+  what pages see (`probe.mjs`).
+
 - Saved passwords. After a login form is submitted the browser offers to save the
   password (Save, Never for this site, Not now); when a login field of the same site
   gets the focus, a dropdown lists the saved user names, and choosing one fills the user
@@ -270,6 +282,14 @@ All notable changes to this project are documented in this file. The format is b
 - Downloads no longer touch the disk on the window's thread: finding the download folder,
   creating it, choosing the file name and opening the folder in the file manager happen in
   the background, so a slow or network disk no longer freezes the window.
+- The browser no longer contacts Google on its own: no component updates (certificate
+  revocation lists included, see the setting), network time, spelling dictionaries, "AI
+  mode" eligibility checks, Safe Browsing list updates (refused by Google in this build)
+  or preconnections to Google as search engine. Hyperlink auditing (`<a ping>`),
+  translate, network prediction (preconnect and prefetch on pages too), and the
+  remaining Privacy Sandbox APIs (Topics, Attribution Reporting, Fenced Frames,
+  Protected Audience) are off. The filter-list downloads remain.
+
 - A click on the shield in the address bar opens its card; allowing ads on the site is a
   switch in the card instead of the click itself.
 - The lock and the shield are easier to hit: the lock answers from the bar's start to the
@@ -346,6 +366,19 @@ All notable changes to this project are documented in this file. The format is b
   settings in `settings.json`, and a change made just before closing the window could be
   lost. `settings.json` is now also flushed to disk before it replaces the old file.
 - Showing the downloads folder no longer leaves an exited `xdg-open` process behind.
+- After unlocking saved passwords from a login field's dropdown, the keyboard focus goes
+  back to the field, so the dropdown that opens again can be used with the arrow keys
+  and Enter; before, no part of the window had the focus until the page was clicked.
+- Buttons reached with the keyboard show a focus ring in the interface's own style;
+  buttons such as a page dialog's showed Chromium's default ring instead.
+- Find in page highlights the first match as soon as something is typed and counts from
+  it ("1/3"); it used to show "0/3", with no match highlighted, until Enter was pressed.
+- Chromium no longer keeps visited addresses in its own history database
+  (`Default/History`), and no longer keeps what is typed into forms, user names
+  included, in `Default/Web Data`. Both were written to the profile in plain form. The
+  history database, where Chromium still records downloads, is removed at start and
+  after the browser closes.
+
 - Windows: typing a character with AltGr (`@`, `€`, brackets on many European layouts)
   no longer runs a Ctrl+Alt shortcut that happens to be bound to the same key
   (UNVERIFIED: not yet tried on Windows).
@@ -408,6 +441,10 @@ All notable changes to this project are documented in this file. The format is b
   move takes; this holds for several selected tabs and for groups too.
 
 ### Security
+
+- `--log-net-log`, `--net-log-capture-mode` and `--net-log-max-size-mb` are refused on
+  the real profile: they let a program that starts the browser record its network
+  traffic, cookies and credentials included, to a file.
 
 - The browser process can no longer be read by other programs of the user (it is
   non-dumpable): an infostealer cannot read unlocked keyrings out of its memory through

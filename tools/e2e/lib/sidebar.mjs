@@ -17,12 +17,13 @@ export const shownIn = (st, w) => st.tabs.filter((t) => t.workspace === w && !t.
 // gliding past would otherwise take the press).
 export const rectOf = async (selector) => {
   await atRest(ui);
-  const found = await waitFor(`${selector} under its own centre`, () => ui.eval(`(() => {
-    const e = document.querySelector(${JSON.stringify(selector)});
+  const found = await waitFor(`${selector} under its own centre`, () => ui.call((selector) => {
+    const e = document.querySelector(selector);
     if (!e) return { missing: true };
     e.scrollIntoView({ block: "nearest" });
     const r = e.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2;
-    return e.contains(document.elementFromPoint(x, y)) && { x, y, h: r.height }; })()`), 3000);
+    return e.contains(document.elementFromPoint(x, y)) && { x, y, h: r.height };
+  }, selector), 3000);
   return found.missing ? null : found;
 };
 

@@ -306,6 +306,7 @@ pub(super) fn refresh_shield_card() {
     let token = with_shell(|s| {
         let filters = s.filters.clone();
         let enabled = s.ad_blocking;
+        let strip_tracking = s.privacy.strip_tracking;
         let card = s
             .card
             .as_mut()
@@ -318,6 +319,8 @@ pub(super) fn refresh_shield_card() {
             allowed: !host.is_empty() && shield::is_site_allowed(host),
             hiding_off: !host.is_empty() && shield::is_hiding_off(host),
             lists: shield::active_lists(&filters),
+            strip_tracking,
+            parameters_kept: !host.is_empty() && keeps_parameters(host),
         };
         let shield = Some(sitecard::shield_card(
             &state,
@@ -425,6 +428,12 @@ pub(super) fn card_action(
     match (section, key) {
         (sitecard::SECTION_SITE, sitecard::KEY_BLOCK) => shield::set_site_allowed(&host, !on),
         (sitecard::SECTION_SITE, sitecard::KEY_HIDE) => shield::set_hiding_off(&host, !on),
+        (sitecard::SECTION_SITE, sitecard::KEY_PARAMETERS) => {
+            // Applies to the next link followed; the page shown stays as it is.
+            set_keep_parameters(&host, !on);
+            refresh_shield_card();
+            return Ok(());
+        }
         _ => return Err(format!("no action for {section}/{key}")),
     }
     // Rules already applied to the page stay until it loads again.

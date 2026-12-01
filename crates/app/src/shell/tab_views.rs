@@ -260,6 +260,8 @@ pub(super) fn request_context(session: Session) -> Result<Option<RequestContext>
     };
     let context = request_context_create_context(Some(&settings), None)
         .ok_or_else(|| format!("cannot create the request context of {session:?}"))?;
+    // Before any browser uses it: GPC, cookies and the rest apply from the first request.
+    apply_privacy(&context, session, &with_shell(|s| s.privacy));
     with_shell(|s| s.contexts.insert(session, context.clone()));
     Ok(Some(context))
 }

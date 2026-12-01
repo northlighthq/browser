@@ -67,7 +67,7 @@ function targetOf(el: Element): [MenuTarget, HTMLElement | null] {
   if ((found = find(".new-container"))) return [{ kind: "container_picker" }, found];
   if ((found = find(".new-tab"))) return [{ kind: "new_tab_row" }, found];
   if ((found = find("[data-download]"))) return [{ kind: "download", id: Number(found.dataset.download) }, found];
-  if ((found = find(".downloads"))) return [{ kind: "downloads" }, null];
+  if (find(".downloads")) return [{ kind: "downloads" }, null];
   return [{ kind: "sidebar" }, null];
 }
 

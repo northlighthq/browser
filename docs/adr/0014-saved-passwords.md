@@ -121,7 +121,14 @@ sign-in service).
 - Cross-origin frames get nothing: their origin differs from the top-level origin. This
   also excludes legitimate embedded sign-in frames; that is accepted.
 
-### Chromium's form history (open)
+### Chromium's form history (resolved)
+
+Resolved by `docs/adr/0017-privacy-defaults.md`: the attempt below failed because the
+cef crate passes a null error buffer, which CEF rejects. Set with a non-empty buffer,
+`autofill.profile_enabled` = false keeps typed user names out of `Web Data` (end-to-end
+check "the profile holds no saved password, no keyring password and no typed user name
+in plain form"). Whether Chromium's popup still competes with the login dropdown was
+not checked again. The original finding:
 
 Chromium's own Autocomplete is on in CEF Alloy: it keeps what is typed into forms, user
 names included, in the profile's `Web Data` database in plain form (observed: a typed

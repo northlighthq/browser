@@ -46,22 +46,32 @@ struct UiPasswordCard<'a> {
     body: Option<UiCard<'a>>,
 }
 
+/// The open card a card action applies to, with what decides which actions a vault
+/// card takes.
+#[derive(Clone, Copy)]
+enum Acting {
+    /// The vault card at its step, with the key operation it waits for, if any.
+    Vault(Step, Option<u32>),
+    Save,
+    Dropdown,
+}
+
 pub(in crate::shell) fn card_action(token: u32, action: CardAction) -> Result<(), String> {
-    let kind = with_shell(|s| {
+    let acting = with_shell(|s| {
         s.passwords
             .card
             .as_ref()
             .filter(|c| c.token == token && c.open)
             .map(|c| match &c.kind {
-                CardKind::Vault(v) => (0, v.step, v.op),
-                CardKind::Save => (1, Step::Working, None),
-                CardKind::Dropdown(_) => (2, Step::Working, None),
+                CardKind::Vault(v) => Acting::Vault(v.step, v.op),
+                CardKind::Save => Acting::Save,
+                CardKind::Dropdown(_) => Acting::Dropdown,
             })
     })
     .ok_or("that card is no longer open")?;
-    match (kind, action) {
+    match (acting, action) {
         (
-            (0, Step::Choose | Step::Secret { new: false, .. }, None),
+            Acting::Vault(Step::Choose | Step::Secret { new: false, .. }, None),
             CardAction::Method { method },
         ) => {
             let allowed = with_shell(|s| match &s.passwords.card {
@@ -100,11 +110,11 @@ pub(in crate::shell) fn card_action(token: u32, action: CardAction) -> Result<()
             }
             Ok(())
         }
-        ((0, Step::Secret { method, .. }, None), CardAction::Secret { text }) => {
+        (Acting::Vault(Step::Secret { method, .. }, None), CardAction::Secret { text }) => {
             start_vault_op(token, Some(method), Some(text.into_secret()));
             Ok(())
         }
-        ((0, Step::Pin(_), Some(op)), CardAction::Secret { text }) => {
+        (Acting::Vault(Step::Pin(_), Some(op)), CardAction::Secret { text }) => {
             update_card(op, |v| {
                 v.step = Step::Working;
                 v.error = None;
@@ -112,11 +122,11 @@ pub(in crate::shell) fn card_action(token: u32, action: CardAction) -> Result<()
             keys::answer(op, Some(text.into_secret()));
             Ok(())
         }
-        ((0, Step::Code, _), CardAction::Continue) => {
+        (Acting::Vault(Step::Code, _), CardAction::Continue) => {
             finish_vault_card();
             Ok(())
         }
-        ((0, Step::Failed | Step::Access, None), CardAction::Back) => {
+        (Acting::Vault(Step::Failed | Step::Access, None), CardAction::Back) => {
             let granting = with_shell(|s| match &s.passwords.card {
                 Some(Card {
                     kind: CardKind::Vault(v),
@@ -137,8 +147,8 @@ pub(in crate::shell) fn card_action(token: u32, action: CardAction) -> Result<()
             });
             Ok(())
         }
-        ((0, Step::Access, None), CardAction::GrantAccess) => grant_tpm_access(token),
-        ((0, Step::Access, None), CardAction::CopyCommand) => {
+        (Acting::Vault(Step::Access, None), CardAction::GrantAccess) => grant_tpm_access(token),
+        (Acting::Vault(Step::Access, None), CardAction::CopyCommand) => {
             let command = with_shell(|s| match &s.passwords.card {
                 Some(Card {
                     kind: CardKind::Vault(v),
@@ -153,30 +163,30 @@ pub(in crate::shell) fn card_action(token: u32, action: CardAction) -> Result<()
             copy_text(&command);
             Ok(())
         }
-        ((0, _, op), CardAction::Cancel) => {
+        (Acting::Vault(_, op), CardAction::Cancel) => {
             if let Some(op) = op {
                 keys::cancel(op);
             }
             close_card(token);
             Ok(())
         }
-        ((1, _, _), CardAction::Save) => {
+        (Acting::Save, CardAction::Save) => {
             close_card(token);
             save_offer();
             Ok(())
         }
-        ((1, _, _), CardAction::Never) => {
+        (Acting::Save, CardAction::Never) => {
             close_card(token);
             never_offer();
             Ok(())
         }
-        ((1, _, _), CardAction::NotNow | CardAction::Cancel) => {
+        (Acting::Save, CardAction::NotNow | CardAction::Cancel) => {
             close_card(token);
             with_shell(|s| s.passwords.offer = None);
             Ok(())
         }
-        ((2, _, _), CardAction::Fill { row }) => choose_row(token, row as usize),
-        ((2, _, _), CardAction::Cancel) => {
+        (Acting::Dropdown, CardAction::Fill { row }) => choose_row(token, row as usize),
+        (Acting::Dropdown, CardAction::Cancel) => {
             close_card(token);
             Ok(())
         }

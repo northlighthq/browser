@@ -7,7 +7,7 @@
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { privateToken, loginPassword, vaultPassword } from "../lib/fixtures.mjs";
+import { privateToken, loginPassword, loginUser, vaultPassword } from "../lib/fixtures.mjs";
 import { sleep, profile, child, exited, waitFor, check, uiState, command } from "../lib/harness.mjs";
 
 export const cleanExit = check("closing every tab exits the browser cleanly", async () => {
@@ -40,11 +40,21 @@ export const noPrivateTraces = check("nothing a private tab saw was written to t
   if (hits.length) throw new Error(`found in ${hits.join(", ")}`);
 });
 
-export const noPlainPasswords = check("the profile holds no saved password and no keyring password in plain form", async () => {
+export const noChromiumHistory = check("Chromium's history database is gone after exit", async () => {
   if (child.exitCode === null) throw new Error("the browser is still running");
-  // Not the user name: Chromium's own form history keeps typed user names in "Web Data"
-  // (see ADR 0014).
-  const needles = [loginPassword, vaultPassword].flatMap((t) => [Buffer.from(t), Buffer.from(t, "utf16le")]);
+  // With history.saving_disabled it keeps no visited address, but Chromium records every
+  // download in it (the downloads check made one); the browser removes it after
+  // shutdown (see privacy::CHROMIUM_HISTORY_FILES).
+  for (const name of ["History", "History-journal"]) {
+    if (existsSync(join(profile, "Default", name))) throw new Error(`Default/${name} is still there`);
+  }
+});
+
+export const noPlainPasswords = check("the profile holds no saved password, no keyring password and no typed user name in plain form", async () => {
+  if (child.exitCode === null) throw new Error("the browser is still running");
+  // The user name too: Chromium's own form history ("Web Data") is turned off with
+  // autofill.profile_enabled (see ADR 0014 and docs/privacy.md).
+  const needles = [loginPassword, vaultPassword, loginUser].flatMap((t) => [Buffer.from(t), Buffer.from(t, "utf16le")]);
   const hits = [];
   const walk = (dir) => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {

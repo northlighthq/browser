@@ -56,6 +56,7 @@ wrap_resource_request_handler! {
                 if let Some(id) = browser_id {
                     shield::reset_blocked(id);
                 }
+                strip_navigation(request, &self.initiator);
                 return ReturnValue::CONTINUE;
             };
             let url = CefString::from(&request.url()).to_string();
