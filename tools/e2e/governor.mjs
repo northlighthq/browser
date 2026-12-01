@@ -1,11 +1,12 @@
 // End-to-end test for the tab governor: freezing of background tabs, discarding under a
-// memory budget, and stopping the service worker of a discarded tab.
+// memory budget (also once another program moved the browser's processes out of its
+// scope), and stopping the service worker of a discarded tab.
 //
 // Usage: node tools/e2e/governor.mjs [path/to/browser]
-// Requires Node.js >= 22. Takes about a minute (the freeze delay is 30 s).
+// Requires Node.js >= 22. Takes about two minutes (the freeze delay is 30 s).
 
-import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -83,6 +84,27 @@ class Session {
   close() { this.ws.close(); }
 }
 
+// The processes below `root`, from the parent ids in /proc/<pid>/stat.
+function descendants(root) {
+  const children = new Map();
+  for (const name of readdirSync("/proc")) {
+    if (!/^\d+$/.test(name)) continue;
+    let stat;
+    try { stat = readFileSync(`/proc/${name}/stat`, "utf8"); } catch { continue; }
+    // The process name is in parentheses and can contain anything; fields follow the last ")".
+    const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+    if (!children.has(ppid)) children.set(ppid, []);
+    children.get(ppid).push(Number(name));
+  }
+  const found = [];
+  for (let queue = [root]; queue.length;) {
+    for (const child of children.get(queue.shift()) ?? []) { found.push(child); queue.push(child); }
+  }
+  return found;
+}
+const cgroupOf = (pid) => { try { return readFileSync(`/proc/${pid}/cgroup`, "utf8"); } catch { return undefined; } };
+const run = (file, args) => new Promise((resolve, reject) => execFile(file, args, (e, out) => (e ? reject(e) : resolve(out))));
+
 async function waitFor(what, fn, timeout = 15000) {
   const end = Date.now() + timeout;
   let last;
@@ -110,7 +132,7 @@ async function launch(extraArgs, startUrl) {
     await Promise.race([exited, sleep(5000)]);
     rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   };
-  return { targets, allTargets, state, command, stop, stderr: () => stderr };
+  return { pid: child.pid, targets, allTargets, state, command, stop, stderr: () => stderr };
 }
 
 const results = [];
@@ -255,6 +277,45 @@ const c = await serve("Page C");
     if (errors.length) results.push(["no error output with service workers", `FAIL: ${errors.join(" | ")}`]);
     await br.stop();
     w.server.close();
+  }
+}
+
+// ------------------------------------------------------------ outside the browser's scope
+// Another program can move the browser's processes out of the systemd scope the browser
+// created for itself: a process manager that groups processes by executable name puts
+// them into a scope it shares with every other process of that name. The memory budget
+// must keep working there. The shared cgroup holds a process of the test as well, so
+// memory cannot be compressed in it and the budget is kept by discarding.
+{
+  const br = await launch(["--memory-budget-mb=128"], "about:blank");
+  const unit = `browser-e2e-moved-${br.pid}.scope`;
+  const neighbour = spawn("sleep", ["600"], { stdio: "ignore" });
+  try {
+    await check("over budget, tabs are discarded after another program moved the browser's processes", async () => {
+      const pids = [br.pid, ...descendants(br.pid)];
+      // Fails for processes that another program already moved where this user's
+      // systemd cannot reach them; they are outside the browser's scope all the same.
+      await run("busctl", ["--user", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+        "org.freedesktop.systemd1.Manager", "StartTransientUnit", "ssa(sv)a(sa(sv))", unit, "fail", "2",
+        "PIDs", "au", String(pids.length + 1), ...pids.map(String), String(neighbour.pid),
+        "CollectMode", "s", "inactive-or-failed", "0"]).catch(() => {});
+      const ownScope = new RegExp(`/app-org\\.chromium\\.Chromium[^/]*-${br.pid}\\.scope(/|$)`);
+      await waitFor("every browser process outside the browser's scope", () =>
+        [br.pid, ...descendants(br.pid)].every((pid) => !ownScope.test(cgroupOf(pid) ?? "")), 5000);
+      for (const s of [a, b, c]) await br.command({ cmd: "open_tab", url: s.url });
+      await waitFor("a discarded tab", async () => {
+        const s = await br.state();
+        const sleeping = s.tabs.filter((t) => t.sleeping && t.id !== s.active);
+        const titles = (await br.targets()).map((t) => t.title);
+        return sleeping.some((t) => !titles.includes(t.title));
+      }, 30000);
+    });
+  } finally {
+    const errors = br.stderr().split("\n").filter((l) => /^error:/.test(l));
+    if (errors.length) results.push(["no error output outside the browser's scope", `FAIL: ${errors.join(" | ")}`]);
+    await br.stop();
+    neighbour.kill();
+    await run("systemctl", ["--user", "stop", unit]).catch(() => {});
   }
 }
 
