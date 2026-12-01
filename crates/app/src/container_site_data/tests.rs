@@ -93,6 +93,12 @@ fn an_origin_over_its_budget_says_so() {
     // Anything else beside it is not that answer.
     let export = serde_json::json!({"tooLarge": true, "localStorage": []});
     assert!(parsed(&export).is_err());
+    // A page that returns more than the limit anyway is too large, not parsed.
+    let huge = serde_json::to_vec(&serde_json::json!({
+        "result": {"type": "string", "value": "x".repeat(MAX_PLAINTEXT_LEN + 1)}
+    }))
+    .unwrap();
+    assert!(matches!(parse_export(&huge), Ok(Export::TooLarge)));
 }
 
 #[test]

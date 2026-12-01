@@ -306,8 +306,9 @@ pub fn parse_export(result: &[u8]) -> Result<Export, String> {
         .and_then(|r| r.get("value"))
         .and_then(Value::as_str)
         .ok_or("the export did not return a string")?;
+    // More than the limit is too large whatever the page meant: it is not parsed.
     if text.len() > MAX_PLAINTEXT_LEN {
-        return Err(format!("the export is more than {MAX_PLAINTEXT_LEN} bytes"));
+        return Ok(Export::TooLarge);
     }
     let mut export: Value =
         serde_json::from_str(text).map_err(|e| format!("the export's data is not JSON: {e}"))?;
