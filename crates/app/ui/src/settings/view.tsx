@@ -32,7 +32,7 @@ const visible = createMemo(() => {
 
 const current = createMemo(() => visible().find((c) => c.category.id === selected()) ?? visible()[0]);
 
-export const closeSettings = () => send({ cmd: "set_settings_open", open: false });
+const closeSettings = () => send({ cmd: "set_settings_open", open: false });
 
 /** Sets `--i` on an element, which styles/settings.css uses to stagger entrance animations. */
 const stagger = (el: HTMLElement, i: number) => el.style.setProperty("--i", String(i));

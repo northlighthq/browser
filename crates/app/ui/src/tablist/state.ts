@@ -85,7 +85,6 @@ export const membersOf = (group: number) => unpinnedTabs().filter((t) => t.group
 
 /** Tabs selected with Shift+click, in the order they were selected. */
 export const [selected, setSelected] = createSignal<number[]>([]);
-export const selection = selected;
 export const clearSelection = () => setSelected([]);
 // Tabs that closed or left the workspace on screen drop out of the selection.
 createEffect(() => {

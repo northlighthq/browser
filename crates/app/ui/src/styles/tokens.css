@@ -15,7 +15,6 @@
   --focus: rgba(255, 255, 255, 0.3);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --fast: 120ms;
-  /* The springy curve the downloads sheet uses, shared by every moving part. */
   /* The browser's spring: a quick settle with a slight overshoot. Every moving part
      uses it with a short duration, so the interface keeps up with what changes at once
      (the page, the window) instead of arriving late. */
