@@ -366,6 +366,9 @@ All notable changes to this project are documented in this file. The format is b
   settings in `settings.json`, and a change made just before closing the window could be
   lost. `settings.json` is now also flushed to disk before it replaces the old file.
 - Showing the downloads folder no longer leaves an exited `xdg-open` process behind.
+- Opening the settings while a page had the keyboard focus left the focus on no part of
+  the window until a click; the settings now take it, and give it back to the page when
+  they close.
 - After unlocking saved passwords from a login field's dropdown, the keyboard focus goes
   back to the field, so the dropdown that opens again can be used with the arrow keys
   and Enter; before, no part of the window had the focus until the page was clicked.

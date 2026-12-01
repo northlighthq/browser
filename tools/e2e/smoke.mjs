@@ -89,6 +89,7 @@ await runSuite([
   sitecards.certificateFingerprint,
   sitecards.cardsFromTopBar,
   settings.settingsOverWindow,
+  settings.settingsTakeFocus,
   security.noFedCm,
   security.newTabPhotoHidden,
   navigation.pdfViewer,

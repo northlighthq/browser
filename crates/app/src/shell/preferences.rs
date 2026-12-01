@@ -39,8 +39,8 @@ pub(super) fn show_settings(open: bool) {
     if let Some(divider) = divider {
         divider.set_visible(i32::from(!open));
     }
-    if let Some(view) = view {
-        View::from(&view).invalidate_layout();
+    if let Some(view) = &view {
+        View::from(view).invalidate_layout();
     }
     if let Some(window) = window {
         window.layout();
@@ -48,6 +48,13 @@ pub(super) fn show_settings(open: bool) {
     sync_dock(false);
     if !open {
         layout_pages();
+    }
+    // The keyboard focus follows what is shown: a page that had it is hidden with the
+    // page column, which would leave it on no view until a click.
+    match (changed, open, view) {
+        (true, true, Some(view)) => View::from(&view).request_focus(),
+        (true, false, _) => focus_active_tab(),
+        _ => {}
     }
     push_state();
     match (changed, open) {
