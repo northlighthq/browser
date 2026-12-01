@@ -66,12 +66,12 @@ const probed = groups.filter((g) => g.runs.some((r) => r.switchProbe));
 if (probed.length) {
   out.push("\n### Switch probe: activating a frozen tab (median [min-max] over all probes)\n");
   out.push(table(["Group", "Probes", "Time to draw (ms)", "Pages read back from swap", "Errors"], probed.map(({ name, runs }) => {
-    const all = runs.flatMap((r) => r.switchProbe ?? []);
+    const all = runs.flatMap((r) => r.switchProbe ?? []).filter((x) => x.ms !== undefined);
     return [name, all.length, range(all.map((x) => x.ms)), range(all.map((x) => x.refaultPages)),
       runs.map((r) => r.switchProbeError).filter(Boolean).join("; ") || "-"];
   })));
   out.push("\n| Group | Run | Page | ms | Pages read back |\n|---|---|---|---|---|");
-  for (const { name, runs } of probed) for (const r of runs) for (const x of r.switchProbe ?? []) out.push(`| ${name} | \`${r.name}\` | ${x.page} | ${x.ms} | ${x.refaultPages} |`);
+  for (const { name, runs } of probed) for (const r of runs) for (const x of r.switchProbe ?? []) out.push(`| ${name} | \`${r.name}\` | ${x.page} | ${x.ms ?? x.skipped ?? x.error} | ${x.refaultPages ?? "-"} |`);
 }
 
 out.push("\n### Runs\n");
