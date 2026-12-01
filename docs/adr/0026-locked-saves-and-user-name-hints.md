@@ -190,7 +190,9 @@ staged no login is sealed (the browser cannot tell which key is current).
   whose ids or user names changed) while the keyring is unlocked and the option is on;
   all sites when the option is turned on. A site whose last login is deleted loses its
   file. Turning the option off deletes the directory, salt included, so turning it on
-  again uses a new salt. A key rotation does not change the salt.
+  again uses a new salt. Hint files found at an unlock while the option is off (planted
+  while locked, or left by a deletion that did not finish) are deleted and reported. A
+  key rotation does not change the salt.
 - **Choosing a hint** opens the unlock card in the dropdown's place; after the unlock,
   exactly that login (by id) is filled, through the same checks as any fill, and the
   vault's thread first checks that the login belongs to the field's origin. A hint file
