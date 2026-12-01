@@ -1,7 +1,9 @@
 # Plugins: automation API for agent plugins
 
 Status: proposed design. Decision record: `docs/adr/0021-automation-api-for-agent-plugins.md`.
-Capability: `automation` (sensitive, [permissions](permissions.md)).
+Capability: `automation` (sensitive, [permissions](permissions.md)). A plugin that lists
+it runs in a plugin host process of its own ([process-model](process-model.md), section
+1.1).
 
 ## 1. Goal and limits
 
@@ -268,7 +270,7 @@ any log line or event.
 | Agent exfiltrates page data | Only to its `net:` hosts; the install card says it can read pages and send them there | Within scope, by design |
 | Agent approves permissions, installs plugins, changes settings | Prompts go to the user; install links ignored in agent tabs; no input path to the UI page | |
 | Runaway agent (loops, many tabs, high CPU) | Rate limits, tab cap, step limits in the plugin, fuel, Stop | |
-| A compromised plugin host uses another plugin's automation grant | Sessions need the plugin's keyring-sealed grant and show the indicator; `ask_each_session` | Union-of-grants risk ([threat-model](threat-model.md), section 4) |
+| A compromised plugin host uses another plugin's automation grant | Agent plugins run in dedicated hosts, so an escape in the shared host or in another plugin's host cannot reach their memory or send requests as them ([threat-model](threat-model.md), section 4); sessions need the plugin's keyring-sealed grant and show the indicator; `ask_each_session` | An escape from the agent's own instance gains only the agent's own grants |
 
 ## 12. Tests
 

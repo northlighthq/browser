@@ -37,6 +37,11 @@ catalog in the crate `plugins` by the refactor).
 | `automation` | Sensitive | Drive tabs as an agent within a site scope ([automation](automation.md)) | Hold-to-confirm |
 | `credentials.fill` | Sensitive | Ask the browser to fill saved logins through handles ([passwords](passwords.md)) | Hold-to-confirm |
 
+A plugin whose manifest lists a capability of the Sensitive grade, as required or
+optional, runs in a plugin host process of its own and never shares one with another
+plugin ([process-model](process-model.md), section 1.1). The grade decides it, not the
+capability's name, so a capability graded sensitive later gets the same treatment.
+
 Never available, by any grant: cookies, the HTTP cache, passwords and keys in plain
 text, the vault, other plugins' storage and grants, the keystroke stream, DevTools
 protocol access, process flags and switches, the profile directory and file system
@@ -142,7 +147,9 @@ Any grant, and any option of a grant, can be changed on the plugin's page. Revoc
 takes effect on the next request and event: the broker refuses at once, queued events
 redacted for the old grants are dropped (as the bus does today), an active automation
 session for a revoked site ends, and the instance is unloaded if it holds a
-subscription it may no longer have.
+subscription it may no longer have. Revoking or granting a sensitive capability does
+not move a plugin between hosts: placement follows the manifest (process-model,
+section 1.1).
 
 ## 7. Audit
 
@@ -185,6 +192,9 @@ Grants and settings stored in the profile never override policy.
   characters;
 - unit: a sensitive grant not sealed, sealed for another plugin id or another key is
   ignored;
+- unit: `host_for` places every manifest that lists a sensitive capability, required or
+  optional, in a dedicated host (iterating over the catalog's sensitive grade) and every
+  other manifest in the shared host;
 - unit: policy refused when not root-owned or writable by others; every key applied;
 - e2e: install with a sensitive capability shows the sheet; confirming by DevTools
   input on the UI page within the arming time fails, after it succeeds; an automation

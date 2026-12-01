@@ -57,7 +57,7 @@ benchmark protocol requires.
 |---|---|---|---|---|
 | H1 | `host` executable: sandbox setup in the specified order, refusal without seccomp, `ready` reporting the layers | S | S2, P1 | Integration: each forbidden system call kills the host; no file or socket can be opened; the host is non-dumpable; malformed frames make it exit non-zero |
 | H2 | `host`: wasmi engine, stores with limits, fuel, ABI exports and imports, scheduler with two workers, inboxes | S | H1, S1 | Integration with test modules: out-of-bounds pointers trap; unknown import fails with its name; fuel and memory traps reported with the delivery kind; 33rd outstanding call refused |
-| H3 | Browser supervisor: spawn from a worker thread, cgroup placement before exec, `plugin-io` thread, heartbeat, kill and restart rules, broker skeleton | S | H2, R3 | Unit: state machine with injected clock (hang, crash, three strikes); integration: a host that stops reading is killed; protocol violation kills the host and marks plugins |
+| H3 | Browser supervisor: the shared host and one dedicated host per loaded plugin with a sensitive capability (`host_for`, process-model section 1.1), spawn from a worker thread, per-host cgroup placement before exec, `plugin-io` thread for every host's socket, heartbeat, kill and restart rules per host, broker skeleton | S | H2, R3, P2, P5 | Unit: state machine per host with injected clock (hang, crash, three strikes; a dedicated host's crash counts against its plugin only); `host_for` over every capability in the catalog: a manifest listing any sensitive capability, required or optional, gets a dedicated host, any other the shared host; load sequences in every order (two sensitive plugins, sensitive and ordinary, unload and reload) never put a sensitive plugin in a host with another plugin and never reuse a dedicated host; a message naming another host's instance kills only the sender. Integration: two ordinary fixture plugins and one with `automation` loaded together run in two host processes, the shared host never receives a `load` for the sensitive one, and a second one with `credentials.fill` gets a third; a dedicated host exits non-zero on a second `load`; a host that stops reading is killed; protocol violation kills that host only and marks its plugins |
 | H4 | `--load-plugin` in `guard` (throwaway only) and loading unpacked plugins; lifecycle and wake-ups; bus delivery as `events` deliveries with `ack` | S | H3, P2 | `guard` tests in every switch spelling; e2e: fixture plugin receives `tab.created` only after the grant and only with its grade's fields; `wake: false` events dropped while unloaded; instance unloaded after 30 s idle and reloaded on a wake event |
 
 ## Phase 4. Contributions and interface
@@ -108,7 +108,7 @@ benchmark protocol requires.
 
 | Id | Package | Depends | Acceptance |
 |---|---|---|---|
-| B1 | Governed memory and idle CPU with 0, 3 and 10 installed plugins, idle and loaded, and with 0, 10 and 30 placed declarative widgets | H4, U3 | Runs in `results/`; the budgets in process-model section 6 and widgets section 7 replaced by measured values or revised |
+| B1 | Governed memory and idle CPU with 0, 3 and 10 installed plugins, idle and loaded, with one plugin with a sensitive capability loaded (a dedicated host), and with 0, 10 and 30 placed declarative widgets | H4, U3 | Runs in `results/`; the budgets in process-model section 6 and widgets section 7 replaced by measured values or revised |
 | B2 | Security claims for what is verified, each with its test, in `docs/security/claims.md` | each S package | No claim without a test; UNVERIFIED where a test is missing |
 
 ## Critical path
@@ -120,6 +120,6 @@ packages can proceed beside it once their dependencies are met.
 ## Gates
 
 - No plugin logic on the real profile before H1 to H4, D1, D3 and D7 are merged and the
-  plugin-host claims are verified.
+  plugin-host claims are verified, the dedicated-host tests of H3 included.
 - No sensitive capability before the hold-to-confirm sheet (D1) and sealed grants (D7).
 - No marketplace or install link on the real profile before D2, D3 and D4.

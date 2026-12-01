@@ -96,8 +96,8 @@ published crate and binary names follow the product name (provisional).
   stderr as `plugin <id>: <level>: <text>`.
 - On the real profile, plugin log lines are never printed to stderr or written to disk:
   their text is chosen by the plugin and may contain browsing data it holds.
-- The host's own stderr (runtime errors) is read by the browser, bounded to 64 KiB per
-  host run, and shown on the plugins page.
+- Each host's own stderr (runtime errors) is read by the browser, bounded to 64 KiB per
+  host run, and shown on the plugins page of the plugins it ran.
 
 ## 6. Plugin inspector
 

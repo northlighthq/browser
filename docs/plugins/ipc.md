@@ -15,15 +15,17 @@ browser's.
 
 ## 1. Transport
 
-- One `AF_UNIX`, `SOCK_STREAM` socket pair per host, created by the browser, fd 3 in the
-  host ([process-model](process-model.md), section 2). No other channel exists.
-- The browser side is owned by one thread, `plugin-io`, which reads, decodes and
-  validates frames, writes queued outgoing frames, and posts work to the UI thread or
-  hands it to the network worker. It never blocks the UI or IO thread, and no UI-thread
-  code writes to the socket directly.
-- Outgoing frames on either side go through a bounded queue (initially 1,024 frames or
-  32 MiB, whichever comes first). A full queue on the browser side means the host is not
-  reading: the host is treated as hung (section 7).
+- One `AF_UNIX`, `SOCK_STREAM` socket pair per host (the shared host and each dedicated
+  host, [process-model](process-model.md), section 1.1), created by the browser, fd 3 in
+  the host (process-model, section 2). No other channel exists, and hosts have none
+  between them.
+- The browser side of every host's socket is owned by one thread, `plugin-io`, which
+  waits on all of them, reads, decodes and validates frames, writes queued outgoing
+  frames, and posts work to the UI thread or hands it to the network worker. It never
+  blocks the UI or IO thread, and no UI-thread code writes to a socket directly.
+- Outgoing frames on either side go through a bounded queue per host (initially 1,024
+  frames or 32 MiB, whichever comes first). A full queue on the browser side means the
+  host is not reading: the host is treated as hung (section 7).
 
 ## 2. Framing
 
@@ -58,7 +60,7 @@ frame
 
 | Id | Chosen by | Form | Notes |
 |---|---|---|---|
-| `instance` | browser | u32, never reused while the host runs | The browser maps it to a plugin id; the host never names plugins |
+| `instance` | browser | u32, unique across all hosts, never reused while the browser runs | The browser maps it to a plugin id and to the host it was loaded in; the host never names plugins |
 | `call` | guest | u32, unique among the instance's outstanding calls | At most 32 outstanding calls per instance |
 | `batch` | browser | u64 | The bus's batch id; acknowledged as today |
 | `seq` | browser | u64 | Heartbeat |
@@ -71,7 +73,7 @@ frame
 
 | Message | Fields | Meaning |
 |---|---|---|
-| `init` | `protocol`, `limits` (inbox size, workers), `fuel_per_ms_hint` | First message; nothing else is accepted before it |
+| `init` | `protocol`, `limits` (inbox size, workers, `max_instances`: 1 for a dedicated host, absent for the shared host), `fuel_per_ms_hint` | First message; nothing else is accepted before it |
 | `load` | `instance`, `module` (attachment), `memory_mib`, `fuel` (per invocation), `start` (`Start` value: plugin id is **not** sent; the instance's config and granted capability names are) | Instantiate and call the guest's `start` |
 | `deliver` | `instance`, `delivery` (section 4.3) | Queue a delivery for the instance |
 | `unload` | `instance`, `reason` (`idle`, `governor`, `disabled`, `revoked`, `uninstalled`, `failed`) | Drop the instance; no guest code runs |
@@ -154,7 +156,9 @@ grant for) and never contains secrets.
 For every message from the host, on `plugin-io`, in this order:
 
 1. Frame limits and kind (section 2); JSON parse into `ipc::HostMessage`.
-2. `instance` is loaded; its plugin is looked up in the browser's map.
+2. `instance` is loaded in the host that sent the message; its plugin is looked up in
+   the browser's map. An instance that is not loaded, or is loaded in another host, is
+   a protocol violation.
 3. For `request`: `call` is not outstanding; at most 32 outstanding; the request's
    own argument validation (`PluginRequest::validate`: lengths, schemes, ranges,
    element-ref and handle syntax).
@@ -169,13 +173,15 @@ For every message from the host, on `plugin-io`, in this order:
 Denied, invalid and rate-limited requests get their error reply and are counted on the
 plugins page. More than 100 refused requests in a minute fail the plugin.
 
-A protocol violation (bad frame, unparseable JSON, unknown instance, attachment
-mismatch) cannot come from a guest, since the host only forwards typed values: it means
-the host itself is broken or compromised. The browser kills the host, marks every
-instance's plugin with "plugin host misbehaved", and does not restart it for 60 s.
+A protocol violation (bad frame, unparseable JSON, unknown instance or another host's
+instance, attachment mismatch) cannot come from a guest, since the host only forwards
+typed values: it means the host itself is broken or compromised. The browser kills
+that host, marks the plugin of every instance it ran with "plugin host misbehaved", and
+does not restart it for 60 s. Other hosts are not affected.
 
 The host validates browser messages with the same decoder (defence in depth); a
-violation there makes the host exit with a non-zero code.
+violation there, or a `load` beyond `max_instances`, makes the host exit with a
+non-zero code.
 
 ## 7. Liveness and ordering
 
@@ -206,7 +212,9 @@ violation there makes the host exit with a non-zero code.
   variant.
 - unit (`plugins`): `required_capability` over every request variant; outstanding-call
   limit; rate limits with an injected clock; a protocol violation kills the host and
-  marks the plugins.
+  marks the plugins; a message naming an instance of another host kills the sending
+  host and no other.
 - fuzz: the frame decoder and `HostMessage` parser (development only).
 - integration: the real `plugin-host` executable fed malformed frames exits non-zero
-  and answers nothing; a host that stops reading is killed.
+  and answers nothing; started as a dedicated host, it exits non-zero on a second
+  `load`; a host that stops reading is killed.

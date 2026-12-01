@@ -2,7 +2,9 @@
 
 Status: proposed design. Decision record: `docs/adr/0023-password-handles-for-plugins.md`.
 Builds on saved passwords (`docs/adr/0014-saved-passwords.md`) and the vault
-(`docs/adr/0008-vault.md`). Capability: `credentials.fill` (sensitive).
+(`docs/adr/0008-vault.md`). Capability: `credentials.fill` (sensitive); a plugin that
+lists it runs in a plugin host process of its own ([process-model](process-model.md),
+section 1.1).
 
 ## 1. Rules carried over from saved passwords
 
@@ -138,7 +140,7 @@ trait CredentialProvider {
 | Plugin learns which sites have logins | Pick shows the list to the user only; 404 is answered only for the tab's own origin | A plugin can probe one origin per gesture or agent step |
 | Plugin fills a login on the wrong site | Exact origin of the committed top frame and the filling frame, checked in the browser and the renderer | |
 | Plugin fills without the user knowing | Card on every use by default; with "don't ask again", indicator message and audit entry | Chosen by the user through hold-to-confirm |
-| Plugin replays a stolen handle of another plugin | Handles bound to plugin id and publisher key | A compromised plugin host can use any loaded plugin's handles ([threat-model](threat-model.md), section 4), still only on the exact site and with the card unless the user turned it off |
+| Plugin replays a stolen handle of another plugin | Handles bound to plugin id and publisher key; plugins with `credentials.fill` run in hosts of their own, so no other plugin's escape reaches their memory or can send requests as them ([threat-model](threat-model.md), section 4) | |
 | Same-user malware grants itself handles | Handle table sealed under the keyring | |
 
 ## 7. Tests

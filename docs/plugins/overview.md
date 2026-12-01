@@ -36,9 +36,10 @@ raise resident memory noticeably when idle.
 ## 2. Design principles
 
 - **Plugin code never runs in the browser process, the UI page or a web renderer.** It
-  runs as WebAssembly in one sandboxed plugin host process with no network, no files
-  and no CEF, and reaches the browser only through a validated protocol whose every
-  request is checked against the plugin's grants in the browser process.
+  runs as WebAssembly in sandboxed plugin host processes with no network, no files and
+  no CEF (one shared by ordinary plugins, and one of its own for each plugin with a
+  sensitive capability), and reaches the browser only through a validated protocol
+  whose every request is checked against the plugin's grants in the browser process.
 - **Data before code.** Whatever can be declared (a menu entry, a hotkey, a settings
   schema, a widget and the HTTPS data it shows) is declared and executed by the browser.
   Code runs only when needed and is unloaded when idle.
@@ -67,12 +68,12 @@ raise resident memory noticeably when idle.
 |---|---|
 | Plugin | A signed package with a manifest, optional WASM logic, declarative contributions and assets, identified by a plugin id. |
 | First-party plugin | A contribution set compiled into the browser; trusted, not isolated. |
-| Plugin host | The one sandboxed process (`plugin-host` executable, crate `host`) that runs every plugin's WASM, one instance per plugin. |
-| Instance | One plugin's WASM module instantiated in the host, with its own linear memory, fuel and limits. |
+| Plugin host | A sandboxed process (`plugin-host` executable, crate `host`) that runs plugins' WASM, one instance per plugin: the shared host runs every ordinary plugin, a dedicated host runs one plugin with a sensitive capability. |
+| Instance | One plugin's WASM module instantiated in a host, with its own linear memory, fuel and limits. |
 | Contribution | Something a plugin adds: a widget, a menu entry, a command, a hotkey, a gesture binding, a settings schema, a shield section, an event subscription. |
 | Command (plugin) | A named action a plugin offers (`<plugin-id>:<name>`), invoked by menus, hotkeys, gestures or widget controls. Distinct from the browser's `Command` enum. |
 | Capability | A named right (`tabs.read`, `net:api.example.org`) checked in the browser process. |
-| Sensitive capability | A capability granted only after the user read it and held to confirm (`automation`, `credentials.fill`, ...). |
+| Sensitive capability | A capability granted only after the user read it and held to confirm (`automation`, `credentials.fill`, ...); a plugin that lists one runs in a dedicated host. |
 | Grant | A capability the user allowed for one plugin. |
 | Event | A typed notification from the browser (`tab.created`). |
 | Placement | A place in the interface that accepts widgets, with a size contract (`titlebar.trailing`, `sidebar.top`, ...). Replaces the earlier "slot". |
@@ -91,7 +92,9 @@ Made by the product owner; the design works within them.
 2. Plugin logic runs as WASM in one shared, sandboxed plugin host process, one isolated
    instance per plugin with memory and fuel limits, talking to the browser over a
    validated IPC protocol (new crate `ipc`). Widgets are declarative by default with
-   optional WASM logic.
+   optional WASM logic. Plugins with a sensitive capability run in a host process of
+   their own, one per plugin, never shared with other plugins
+   ([process-model](process-model.md), section 1.1).
 3. Publisher-signed manifests, key pinned on first install, updates signed by the same
    key or by a successor key it signed a rotation statement for
    ([packages](packages.md), section 3.2), no automatic updates unless the user enables
@@ -127,7 +130,7 @@ Decision records added by this design:
 
 | Record | Decides |
 |---|---|
-| `docs/adr/0018-wasm-plugin-host.md` | WASM runtime (wasmi), one sandboxed host process, ABI; supersedes ADR 0005 |
+| `docs/adr/0018-wasm-plugin-host.md` | WASM runtime (wasmi), a shared sandboxed host process and dedicated ones for sensitive plugins, ABI; supersedes ADR 0005 |
 | `docs/adr/0019-plugin-signing-and-trust.md` | Ed25519 publisher signatures through `ring`, key pinning, key rotation, updates |
 | `docs/adr/0020-install-scheme-and-marketplaces.md` | The install URL scheme and its abuse limits; static signed marketplace indexes |
 | `docs/adr/0021-automation-api-for-agent-plugins.md` | Mapped automation operations over a browser-held DevTools session, element references, safeguards |
@@ -151,13 +154,15 @@ Decision records added by this design:
  |  modals; hold-to-confirm sheet)      (frames in/out)    (ureq,       (DevTools    |
  |                                            |            grants)      sessions)    |
  +--------------------------------------------|----------------------------------- --+
-                                              | Unix socket pair, ipc frames
-                                     +--------v-------------------------------+
-                                     | plugin-host process (crate `host`)     |
-                                     | seccomp, no network, no files,          |
-                                     | own cgroup; wasmi runtime               |
-                                     |  [instance A] [instance B] [instance C] |
-                                     +-----------------------------------------+
+                                              | one Unix socket pair per host, ipc frames
+                                 +------------+----------------------+
+            +--------------------v--------------------+ +------------v-----------+
+            | shared plugin-host (crate `host`)       | | dedicated plugin-host, |
+            | seccomp, no network, no files,          | | one per plugin with a  |
+            | own cgroup; wasmi runtime               | | sensitive capability;  |
+            |  [instance A] [instance B] [instance C] | | same sandbox           |
+            +-----------------------------------------+ |  [instance D]          |
+                                                        +------------------------+
 ```
 
 - The contribution registry (Rust) holds every plugin's declared contributions and the
@@ -167,8 +172,8 @@ Decision records added by this design:
   request to the capability it needs (an exhaustive `match`), checks the grant, the
   rate limit and the request's arguments, carries the request out on the right thread,
   and records it for the audit view where the capability says so.
-- The host is started on demand and exits when no instance is loaded. Declarative
-  widgets, menus, hotkeys and data sources never start it.
+- Each host is started on demand and exits when it has no instance loaded. Declarative
+  widgets, menus, hotkeys and data sources never start one.
 
 ## 6. What changed from the earlier design
 
@@ -182,9 +187,10 @@ browser view of the plugin's own page) for custom pixels. Both are dropped:
   the browser re-encodes, sparklines, meters, a `canvas`-free chart node). Whether a
   plugin may ever show its own web content is an open question
   ([open-questions](open-questions.md)).
-- One process for all plugins instead of one renderer per running plugin, with
-  isolation between plugins provided by the WASM runtime rather than by processes
-  (consequences in [threat-model](threat-model.md), section 4).
+- One shared process for ordinary plugins instead of one renderer per running plugin,
+  with isolation between them provided by the WASM runtime rather than by processes;
+  each plugin with a sensitive capability gets a process of its own (consequences in
+  [threat-model](threat-model.md), section 4).
 - What stays: tiers of declarative and code contributions, graded capabilities, the
   event bus with redaction and acknowledgements, notifications instead of hooks, menus
   and keymap as data, the component vocabulary and the shield contribution point.
@@ -207,7 +213,7 @@ profile and settings storage.
 
 | Risk | Effect | Mitigation |
 |---|---|---|
-| A WASM runtime bug lets one plugin escape its instance | It reads other plugins' memory and can send requests as any loaded plugin (union of their grants) | Interpreter without executable memory; OS sandbox around the host; secrets never in the host; sensitive operations need browser-drawn confirmation; open question on a separate host for sensitive plugins |
+| A WASM runtime bug lets one plugin escape its instance | In the shared host, it reads the other plugins' memory there and can send requests as any of them (union of their grants, never a sensitive one) | Interpreter without executable memory; OS sandbox around every host; secrets never in a host; plugins with sensitive capabilities in hosts of their own; sensitive operations need browser-drawn confirmation |
 | The sandbox cannot be set up on a system (no seccomp) | No plugin logic | Fail closed with a visible reason; declarative widgets still work |
 | The automation API depends on experimental DevTools methods | A CEF bump breaks agents | Each method checked and tested; mapped operations hide the protocol from plugins |
 | Interpreter speed is too low for some plugins | Slow widgets or agents | Fuel budgets sized from measurement; wasmtime kept as the measured alternative |

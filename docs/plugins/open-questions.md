@@ -12,7 +12,7 @@ earlier questions is kept in section 1.
 | 3 | Do third-party code plugins ship before `vault` exists? | **Superseded**: the vault is wired into the browser. Plugin logic on the real profile waits for the gates in the implementation plan; sensitive grants and sealed stores need a keyring |
 | 4 | Licence of the SDK and the manifest format | **Settled**: the SDK, `ipc`, `package` and the protocol and manifest specification are MIT or Apache-2.0 (section 2, question 1) |
 | 5 | Clipboard or primary selection for the middle-click gesture | **Answered** earlier: the clipboard |
-| 6 | Should first-party features run isolated to exercise the plugin path? | **Superseded**: plugin logic is WASM in one host. The SDK's example widgets exercise the path in tests; whether any built-in feature should ship as a plugin is open (section 2, question 14) |
+| 6 | Should first-party features run isolated to exercise the plugin path? | **Superseded**: plugin logic is WASM in sandboxed hosts. The SDK's example widgets exercise the path in tests; whether any built-in feature should ship as a plugin is open (section 2, question 14) |
 | 7 | Page overlays: allowed, and with which limits? | **Settled in principle**: one floating widget at a time, off by default, square corners, never over the browser's chrome ([widgets](widgets.md), section 3.6); ships only if the latency spike (S5) is a go |
 | 8 | Product name and plugin namespace | **Open** (section 2, question 2) |
 | 9 | Should admin policy configure the reserved hotkey set? | **Proposed answer**: yes, policy may add chords (`reserved_chords`), never remove the built-in ones. Needs confirmation |
@@ -39,7 +39,11 @@ their number, since other documents cite them by number.
 4. **A separate host for sensitive plugins**: should plugins holding `automation` or
    `credentials.fill` get a plugin host process of their own, so that an escape from
    another plugin's instance cannot use their grants? Costs one more process while such
-   a plugin is loaded. Needed by H3.
+   a plugin is loaded. **Settled**: yes. Every plugin whose manifest lists a capability
+   of the Sensitive grade runs in a dedicated host, one per such plugin, never shared
+   with another plugin; the others share one host ([process-model](process-model.md),
+   section 1.1). Placement follows the manifest, optional capabilities included, so a
+   grant given later never finds the plugin in the shared host. Needed by H3.
 5. **Revocations without opening a marketplace**: users who never open a marketplace
    and have no automatic updates never see revocations. Should the browser fetch the
    official index (cookieless, once a day) only to apply revocations? That contradicts

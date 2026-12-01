@@ -48,9 +48,9 @@ The manifest declares `"storage": { "mode": "...", "quota_mib": n }`:
 
 ## 2. Networking
 
-Plugins have no network of their own: the host runs in an empty network namespace
-where available and its seccomp filter refuses `socket` ([process-model](process-model.md),
-section 3). Every request is made by the browser on a worker thread, after the checks
+Plugins have no network of their own: every plugin host runs in an empty network
+namespace where available and its seccomp filter refuses `socket`
+([process-model](process-model.md), section 3). Every request is made by the browser on a worker thread, after the checks
 below. The same client serves declarative data sources, package and index downloads.
 
 ### 2.1 Client
