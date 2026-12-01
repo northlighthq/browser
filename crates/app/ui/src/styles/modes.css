@@ -70,9 +70,9 @@ body.light {
   --hairline: rgba(0, 0, 0, 0.08);
   --text: rgba(0, 0, 0, 0.88);
   --text-2: rgba(0, 0, 0, 0.66);
-  --text-3: rgba(0, 0, 0, 0.5);
-  --text-4: rgba(0, 0, 0, 0.38);
-  --text-off: rgba(0, 0, 0, 0.2);
+  --text-3: rgba(0, 0, 0, 0.6);
+  --text-4: rgba(0, 0, 0, 0.55);
+  --text-off: rgba(0, 0, 0, 0.3);
   --focus: rgba(0, 0, 0, 0.3);
 }
 
@@ -93,7 +93,6 @@ body.light .highlight {
     0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
-body.light .favicon.blank,
 body.light .zoom,
 body.light .download progress,
 body.light .download progress::-webkit-progress-bar {

@@ -88,7 +88,7 @@
 }
 
 .tile.sleeping:not(.active) .favicon {
-  opacity: 0.45;
+  opacity: 0.6;
   filter: grayscale(1);
 }
 

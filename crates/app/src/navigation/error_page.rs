@@ -243,7 +243,7 @@ pub fn new_tab(
          form svg{{position:absolute;z-index:1;top:17px;left:18px;width:18px;height:18px;fill:#5f6670;pointer-events:none}}\
          input{{box-sizing:border-box;width:100%;height:54px;padding:0 120px 0 48px;border:0;border-radius:14px;outline:none;\
          background:#fff;box-shadow:0 10px 32px rgba(0,0,0,.3);color:#1c1f24;font:inherit;font-size:16px}}\
-         input::placeholder{{color:#80868f}}\
+         input::placeholder{{color:#5f6670}}\
          input:focus{{box-shadow:0 0 0 3px rgba(255,255,255,.5),0 10px 32px rgba(0,0,0,.3)}}\
          .engine{{position:absolute;top:15px;right:14px;padding:3px 9px;border-radius:7px;background:#eef0f3;\
          color:#5f6670;font-size:12px;pointer-events:none}}\
