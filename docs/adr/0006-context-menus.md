@@ -91,21 +91,30 @@ focus takes it. CEF clips an overlay to the window, so the surface's page has it
 only once the surface is moved to its place, and draws at that size a few frames
 later; moved and resized in one step, its first frame showed the bare window colour or
 its old frame stretched (recorded at 60 frames a second on X11). The UI page therefore
-sends the backdrop it drew as a PNG with `ShowSurface`; the browser shows it in the
-veil, a label button overlay above the surface, and hides it when the UI page reports
-its first frame at its size (`SurfaceDrawn`), or after 300 ms with a warning.
+sends the backdrop it drew, with the boxes of the panels drawn over it, as a JPEG with
+`ShowSurface`; the browser shows it in the veil, a label button overlay above the
+surface, and hides it when the UI page reports its first frame at its size
+(`SurfaceDrawn`, one frame after it is shown), or after 300 ms with a warning. A veil
+drawn for a size the surface had before does not move the surface: the UI page shows
+the newer size with its own veil. Opening animations hold their first frame until
+then, and the panels' boxes do not fade or grow in, so the first frame on screen is
+the one the veil showed.
 
 - Opening a menu requests snapshots of the views near the pointer (UI, top bar,
   pages, divider) at once, while the UI page draws every panel of the menu out of
   sight and reports their sizes (`LayoutMenu`). The browser places the panels within
   the window (`surface.rs`: open below and right of the pointer, move left or up to
-  fit, submenus beside their row or cascading over their parent) and sizes the surface
-  once to cover all of them and their shadow, so it never moves while the menu is
-  open.
-- The browser sends the place and the snapshots (`UiSurface`); the UI page paints
-  them on a canvas (pages with their rounded corners), draws the menu over them, and
-  asks the browser to move the surface onto the window (`ShowSurface`). Snapshots that
-  fail or take over 400 ms leave the window background there, with a warning.
+  fit, submenus beside their row or cascading over their parent), once, so no panel
+  moves while the menu is open. The surface covers the root panel and the submenus
+  open now (`MenuPanels`); panels cast no shadow past their edges, so it covers
+  nothing else.
+- The browser sends the place at once (`UiSurface`) and the snapshots again when they
+  have all arrived; the UI page paints them on a canvas (pages with their rounded
+  corners), draws the menu over them, and asks the browser to move the surface onto
+  the window (`ShowSurface`) without waiting for them: they show only in a panel's
+  corners and beside an open submenu, the window background until they arrive.
+  Snapshots that fail or take over 400 ms leave the window background there, with a
+  warning.
 - The focus moves into the menu and goes back to the view that opened it on Escape
   or a choice. A text field's menu leaves the keyboard in the field.
 - The menu closes on Escape, a choice, a click outside it, the focus leaving it, a tab

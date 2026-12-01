@@ -761,8 +761,8 @@ let a human decide (for example a separate `style:` commit).
   one has its size only when the overlay is on the window, and draws at that size a
   few frames later: moved and resized in one step, its first frame showed the bare
   window colour (X11) or the old frame stretched, a flick. The veil, a label button
-  overlay showing the backdrop, covers the surface until it reports its first frame at
-  its size (`SurfaceDrawn`). A visible overlay outside the window still takes the
+  overlay showing the backdrop and the panels' boxes, covers the surface until it
+  reports its first frame at its size (`SurfaceDrawn`). A visible overlay outside the window still takes the
   pointer: CEF 158 hit-tests it as if it sat at the window's top left at the size its
   page last had, so the sidebar under that rectangle took no clicks. Do not hide the
   surface instead: showing an overlay that can take the focus takes it (the address
