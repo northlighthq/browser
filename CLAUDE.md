@@ -600,6 +600,8 @@ let a human decide (for example a separate `style:` commit).
   (wrap a value to take once in `Arc<Mutex<Option<_>>>`).
 - **Re-entrancy:** CEF calls can synchronously invoke our handlers. Never hold the
   `RefCell` state borrowed across a CEF call; post a task for structural changes.
+  `send_dev_tools_message` can deliver the answer to the observer before it returns:
+  record a message id as pending before sending it, never after.
 - **Chromium's own systemd scope:** on its first XDG portal request Chromium moves the
   browser process, and only that process, into `app-org.chromium.Chromium-<pid>.scope`
   (`components/dbus/xdg/systemd.cc`; no switch disables it, it is skipped only under
