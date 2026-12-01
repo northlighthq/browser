@@ -72,7 +72,7 @@ export const openLogin = async (url = loginUrl, title = "Login") => {
 export const passwordsKeyring = async () => (await uiState()).passwords.keyrings.find((k) => k.passwords);
 
 /** Nothing is drawn for `ms`: no card, no dropdown. */
-const staysQuiet = async (ms, what) => {
+export const staysQuiet = async (ms, what) => {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     if (await drawnPassword()) throw new Error(`${what}: ${JSON.stringify(await drawnPassword())}`);

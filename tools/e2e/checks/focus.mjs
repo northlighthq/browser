@@ -14,7 +14,8 @@ import { keyReaches, nativeClickUi, nativeKeyboard } from "../lib/keyboard.mjs";
 import { emptySpace } from "../lib/sidebar.mjs";
 import { cardClosed, clickRow, drawnCard, drawnMenu, menuClosed, openMenu, surfaceAway } from "../lib/surface.mjs";
 import {
-  clickInPasswordCard, drawnPassword, openLogin, passwordCardGone, passwordsKeyring, typeInPage, typeInPasswordCard,
+  clickInPasswordCard, drawnPassword, openLogin, passwordCardGone, passwordsKeyring, staysQuiet, typeInPage,
+  typeInPasswordCard,
 } from "./passwords.mjs";
 
 /** The centre of the first button of the UI page whose text includes `text`. */
@@ -50,10 +51,11 @@ const passwordSettings = async () => {
 
 /**
  * A check that the focus is in the `expected` document (`page` or `ui`) before `open`
- * shows something on the surface and again after `close` puts it away. `prepare`
- * returns the page's DevTools session, or null when the case has no page.
+ * shows something on the surface and again after `close` puts it away; `after` checks
+ * what else the focus coming back did. `prepare` returns the page's DevTools session,
+ * or null when the case has no page.
  */
-const focusReturns = (what, expected, { prepare, open, close, cleanup }) =>
+const focusReturns = (what, expected, { prepare, open, close, after, cleanup }) =>
   check(`the keyboard focus goes back to the ${expected === "ui" ? "browser UI" : "page"} after ${what}`, async () => {
     const keyboard = nativeKeyboard();
     let page = null;
@@ -68,6 +70,7 @@ const focusReturns = (what, expected, { prepare, open, close, cleanup }) =>
       await open(keyboard, page);
       await close(keyboard, page);
       await reached("after it closed");
+      await after?.();
     } finally {
       await cleanup?.();
       page?.close();
@@ -202,4 +205,30 @@ export const afterTpmCard = focusReturns("the TPM access card is closed", "ui", 
     await passwordCardGone();
   },
   cleanup: () => command({ cmd: "set_settings_open", open: false }),
+});
+
+export const afterCardOverLoginField = focusReturns("a card over a focused login field is cancelled", "page", {
+  prepare: async () => {
+    const page = await openLogin();
+    await focusPage(page);
+    return page;
+  },
+  open: async (_, page) => {
+    // The user name field has the focus (its dropdown shows) when a card asks for an
+    // unlock method, as revealing a saved password does.
+    await leftClick(page, await centerOf(page, "#user"));
+    await waitFor("dropdown", async () => (await drawnPassword())?.dropdown);
+    const login = (await uiState()).passwords.logins?.find((l) => l.username === loginUser)
+      ?? (await command({ cmd: "passwords", action: { do: "show_logins", open: true } }),
+        await waitFor("logins", async () => (await uiState()).passwords.logins?.find((l) => l.username === loginUser)));
+    await command({ cmd: "passwords", action: { do: "reveal", id: login.id } });
+    await waitFor("confirmation asked", async () => (await drawnPassword())?.text.includes("Confirm it is you"));
+  },
+  close: async () => {
+    await clickInPasswordCard("button", "Cancel");
+    await passwordCardGone();
+  },
+  // The field gets the focus back without the user choosing it: no dropdown again.
+  after: () => staysQuiet(1000, "a dropdown when the focus came back"),
+  cleanup: () => command({ cmd: "passwords", action: { do: "show_logins", open: false } }),
 });

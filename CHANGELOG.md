@@ -339,6 +339,9 @@ All notable changes to this project are documented in this file. The format is b
   could reach nothing until something was clicked. After unlocking saved passwords from
   a login field's dropdown, the dropdown that opens again works with the arrow keys and
   Enter.
+- A login field that gets the keyboard focus back (after a card or menu closes, or when
+  the window is raised again) no longer opens its dropdown again; clicking the field
+  still does.
 - Buttons reached with the keyboard show a focus ring in the interface's own style;
   buttons such as a page dialog's showed Chromium's default ring instead.
 - Find in page highlights the first match as soon as something is typed and counts from

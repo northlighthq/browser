@@ -163,6 +163,7 @@ await runSuite([
   focus.afterSiteCard,
   focus.afterSaveCard,
   focus.afterDropdown,
+  focus.afterCardOverLoginField,
   focus.afterSettingsVault,
   focus.afterTpmCard,
   shutdown.cleanExit,
