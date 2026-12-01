@@ -18,17 +18,17 @@ import { send } from "./bridge";
 import { openChildDocument } from "./childdoc";
 
 declare global {
-  // Called by the browser process (`ensure_surface` in shell.rs) as a user gesture:
-  // Chromium lets a page open a window only during one. Web content never reaches
-  // this page.
+  // Called by the browser process (`ensure_surface` in shell/overlay.rs) as a user
+  // gesture: Chromium lets a page open a window only during one. Web content never
+  // reaches this page.
   var openSurface: () => boolean;
 }
 
-/** The window name the browser accepts for it; `SURFACE_NAME` in shell.rs. */
+/** The window name the browser accepts for it; `SURFACE_NAME` in shell/overlay.rs. */
 const SURFACE_NAME = "browser-surface";
 /** Most frames to wait for the surface to take its size on the window. */
 const SIZE_FRAMES = 30;
-/** Corner radius of the pages, in DIP; `PAGE_RADIUS` in shell.rs. */
+/** Corner radius of the pages, in DIP; `PAGE_RADIUS` in shell/corner_masks.rs. */
 const PAGE_RADIUS = 10;
 
 /** The surface's document, once it is open. */

@@ -1,7 +1,7 @@
 /* Design tokens: colours, radii, motion, and their light-theme values. */
 
 :root {
-  --ground: #1c1c1e; /* window background; matches WINDOW_BACKGROUND in shell.rs */
+  --ground: #1c1c1e; /* window background; matches WINDOW_BACKGROUND in shell/window.rs */
   --surface: #27272a;
   --fill: rgba(255, 255, 255, 0.06);
   --fill-hover: rgba(255, 255, 255, 0.06);
@@ -22,7 +22,7 @@
 }
 
 /* Light theme: the same structure on warm off-white. `--ground` matches
-   LIGHT_BACKGROUND in shell.rs. */
+   LIGHT_BACKGROUND in shell/window.rs. */
 
 body.light {
   --ground: #f2f0ec;

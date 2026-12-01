@@ -1,6 +1,7 @@
 // The settings, laid out like the browser itself: categories in the sidebar column,
 // their settings in a card where the page is (the browser hides the pages while the
-// settings are open, see `show_settings` in shell.rs). Every change applies at once.
+// settings are open, see `show_settings` in shell/preferences.rs). Every change applies
+// at once.
 
 import { createMemo, createRoot, createSignal, For, onMount, Show } from "solid-js";
 import { send } from "../bridge";

@@ -2,9 +2,10 @@
 
 /* The dock of developer tools (dock.tsx): its header, a document of its own above the
    tools, and its splitter on the edge facing the pages. The header's height is
-   DOCK_HEADER_HEIGHT in shell.rs. While the dock moves, the header fills it and draws
-   the whole dock; at rest it is the header alone, square at the bottom where the
-   tools meet it. The window background shows outside the rounded corners. */
+   DOCK_HEADER_HEIGHT in shell/inspector/dock_panel.rs. While the dock moves, the header
+   fills it and draws the whole dock; at rest it is the header alone, square at the
+   bottom where the tools meet it. The window background shows outside the rounded
+   corners. */
 
 body.dock-header-doc,
 body.dock-splitter-doc {
