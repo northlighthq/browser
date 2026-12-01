@@ -1,5 +1,7 @@
-//! Process setup: profile location, own systemd scope, heap and switch tuning.
+//! Process setup: the CEF app, profile location, own systemd scope, heap and switch
+//! tuning.
 
+pub(crate) mod app;
 pub(crate) mod heap;
 pub(crate) mod profile;
 #[cfg(target_os = "linux")]

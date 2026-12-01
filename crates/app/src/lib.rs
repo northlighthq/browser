@@ -3,7 +3,6 @@
 //! tells them apart. On Linux the `browser` executable calls [`run`]; on Windows CEF's
 //! bootstrap executable loads a DLL that does (see `docs/adr/0004-*`).
 
-mod app;
 mod developer;
 mod input;
 mod memory;
@@ -148,7 +147,7 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     }
     // Refused on the real profile by `security::guard::check_switches`.
     let log_events = switches.iter().any(|s| s.name == "log-events");
-    let mut app = app::BrowserApp::new(
+    let mut app = system::app::BrowserApp::new(
         start_url(&raw_args),
         policy,
         data_dir,

@@ -4,7 +4,7 @@
 //! an ordinary browser view in the dock and speaks the DevTools protocol over a
 //! WebSocket (its `ws=` parameter). The browser serves that WebSocket itself, for one
 //! DevTools at a time, and passes the messages to the inspected page (see `Bridge` in
-//! `shell.rs`). No remote debugging port is opened.
+//! `shell`). No remote debugging port is opened.
 //!
 //! The server listens on 127.0.0.1 only, on a random port, while its DevTools are open,
 //! and accepts one connection at a time: on the path holding a random 128-bit token,

@@ -48,7 +48,7 @@ pub struct Pinned<'a> {
     pub favicon: Option<&'a str>,
 }
 
-/// Prefix of the favicons the browser re-encodes (`favicon` in shell.rs).
+/// Prefix of the favicons the browser re-encodes (`favicon` in `shell`).
 const FAVICON_PREFIX: &str = "data:image/png;base64,";
 
 /// Whether `favicon` is a PNG `data:` URL made only of base64 characters, so it cannot
@@ -91,7 +91,7 @@ const CLOCK_SCRIPT: &str = "const t=document.getElementById('clock'),d=document.
 /// Base64 SHA-256 of `CLOCK_SCRIPT` (checked by a test).
 const CLOCK_HASH: &str = "2bmbrjaZFMxk2XIAhYrfBeJRwt1YM3YW1zH9Z+DE028=";
 
-/// Prefix of the background photo `shell.rs` hands to `new_tab`.
+/// Prefix of the background photo `shell` hands to `new_tab`.
 const PHOTO_PREFIX: &str = "data:image/jpeg;base64,";
 
 /// Whether `photo` is a JPEG `data:` URL made only of base64 characters.
