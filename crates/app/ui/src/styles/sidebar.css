@@ -1,0 +1,821 @@
+/* Address bar */
+
+.omnibox {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text-3);
+  transition:
+    background-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.omnibox:hover {
+  background: rgba(255, 255, 255, 0.075);
+}
+
+.omnibox:has(input:focus) {
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 0 0 1px var(--focus),
+    0 0 0 3px rgba(255, 255, 255, 0.04);
+}
+
+/* Indeterminate loading line along the bottom edge. */
+.omnibox.loading::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  height: 2px;
+  border-radius: 1px;
+  background: linear-gradient(90deg, transparent, var(--text-2), transparent);
+  animation: sweep 1.1s var(--ease) infinite;
+}
+
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+.omnibox input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-overflow: ellipsis;
+  user-select: text;
+}
+
+.omnibox input::placeholder {
+  color: var(--text-4);
+}
+
+/* Tab list */
+
+.list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  margin-top: 4px;
+  position: relative;
+  overflow-y: auto;
+}
+
+.list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.list::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.tabs {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 24px;
+}
+
+.divider {
+  flex: none;
+  height: 1px;
+  margin: 6px 10px;
+  background: var(--hairline);
+}
+
+.row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 5px 0 10px;
+  border-radius: 8px;
+  color: var(--text-2);
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    box-shadow var(--fast) ease;
+}
+
+.row:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.row.active {
+  background: transparent;
+  color: var(--text);
+}
+
+.row.sleeping:not(.active) {
+  color: var(--text-4);
+}
+
+.tab {
+  position: relative;
+  animation: tab-in 230ms var(--spring);
+}
+
+@keyframes tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+}
+
+/* The active tab's background: one shape that springs from row to row. */
+.highlight {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: var(--h, 32px);
+  border-radius: 8px;
+  background: var(--fill-active);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 1px 2px rgba(0, 0, 0, 0.25);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(var(--y, 0));
+  transition:
+    transform 240ms var(--spring),
+    height 240ms var(--spring),
+    opacity 160ms ease;
+}
+
+.highlight.visible {
+  opacity: 1;
+}
+
+/* While rows move under a drag (and until the drop lands), the highlight belongs to the
+   active tab, not to its slot: the active row paints it, so it makes room or is lifted
+   away with the row, and the shape is hidden at once. Neither fades, so it never shows
+   twice or not at all. */
+.list.moving > .highlight {
+  opacity: 0;
+  transition: none;
+}
+
+.list.moving .tabs > .row.active {
+  background: var(--fill-active);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 1px 2px rgba(0, 0, 0, 0.25);
+  transition:
+    color var(--fast) ease,
+    transform 180ms var(--spring),
+    height 170ms var(--spring),
+    margin 170ms var(--spring),
+    opacity 160ms ease;
+}
+
+body.light .list.moving .tabs > .row.active {
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+/* A drop lands: the drag's layout is let go at once and rows glide from where they were
+   seen (captureRows in tablist.tsx). */
+.list.settling > .highlight,
+.list.settling .tabs > .row,
+.list.settling .tabs > .row.active {
+  transition: none;
+}
+
+.new-tab {
+  width: 100%;
+  color: var(--text-3);
+  text-align: left;
+}
+
+.new-tab:active {
+  transform: scale(0.985);
+}
+
+.favicon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  object-fit: contain;
+  transition:
+    opacity 200ms ease,
+    filter 200ms ease;
+}
+
+/* No favicon: an empty tile. */
+/* Pages without a favicon show a globe instead of an empty square. */
+.favicon.blank {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+}
+
+.favicon.blank svg {
+  width: 15px;
+  height: 15px;
+}
+
+.spinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 1px;
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  border-top-color: var(--text-2);
+  border-radius: 50%;
+  animation: spin 700ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sleeping:not(.active) .favicon {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tab .icon {
+  opacity: 0;
+  transition:
+    opacity var(--fast) ease,
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    transform var(--fast) var(--ease);
+}
+
+.tab:hover .icon,
+.tab.active .icon,
+.tab.pinned .pin {
+  opacity: 1;
+}
+
+/* Downloads */
+
+.footer {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 32px;
+  padding: 0 2px;
+}
+
+/* Footer: profile menu, the workspaces, downloads. */
+.footer .switcher {
+  flex: 1;
+  min-width: 0;
+  margin: 0 4px;
+  padding: 0;
+}
+
+.switch-caret {
+  display: flex;
+  flex: none;
+  color: var(--text-4);
+}
+
+body.compact .switch-caret {
+  display: none;
+}
+
+/* In the compact sidebar's footer the workspaces are a column of icons: each keeps its
+   own height instead of sharing the (unset) height of the column. */
+body.compact .footer .switcher {
+  flex: none;
+  width: 100%;
+  margin: 0;
+}
+
+body.compact .footer .switch {
+  flex: none;
+  height: 30px;
+}
+
+/* A dragged downloads sheet takes the height the pointer gives it. */
+/* Dragged up, a sheet snaps to its tall size and stays there (see `resizeSheet`). */
+.sheet {
+  transition: max-height 260ms var(--spring);
+}
+
+.sheet.tall {
+  max-height: calc(100% - 64px);
+}
+
+.sheet.resizing {
+  transition: none;
+  user-select: none;
+}
+
+.sheet-header.resizable {
+  cursor: ns-resize;
+}
+
+.footer .open {
+  background: var(--fill-active);
+  color: var(--text);
+}
+
+.badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* Sheets (downloads, prompts) rise from the bottom of the sidebar and settle with a small
+   overshoot. Closing duration matches SHEET_CLOSE_MS in main.tsx. */
+.sheet {
+  position: fixed;
+  right: 6px;
+  bottom: 0;
+  left: 6px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-height: 180px;
+  max-height: 55%;
+  border-radius: 14px 14px 0 0;
+  background: var(--surface);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 -12px 32px rgba(0, 0, 0, 0.45);
+  animation: sheet-in 420ms cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.sheet.closing {
+  animation: sheet-out 180ms ease-in forwards;
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+.sheet-header {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 8px 6px 14px;
+}
+
+.grabber {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 32px;
+  height: 4px;
+  margin-left: -16px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.sheet-title {
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.sheet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  padding: 0 6px 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.sheet-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sheet-list::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.download {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  transition: background-color var(--fast) ease;
+}
+
+/* Dragging (see interact.ts) */
+
+body.dragging,
+body.dragging * {
+  cursor: grabbing !important;
+}
+
+/* The drag image (interact.ts): a copy of the grabbed tab, drawn by the system over the
+   page and outside the window. It is laid out off screen for the snapshot. */
+.drag-image {
+  position: fixed;
+  top: -200px;
+  left: 0;
+  width: var(--w);
+  height: var(--h);
+  margin: 0;
+  background: var(--surface);
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px var(--hairline);
+  color: var(--text);
+}
+
+/* Several tabs: a second card peeks out behind the first. */
+.drag-image.stacked {
+  box-shadow:
+    4px 4px 0 -1px var(--surface),
+    4px 4px 0 0 var(--hairline),
+    0 8px 22px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px var(--hairline);
+}
+
+/* The active tab's image carries the selection highlight, opaque: the highlight's fill
+   over the sidebar's ground, as it looks in the list. */
+.drag-image.active {
+  background: linear-gradient(var(--fill-active), var(--fill-active)), var(--ground);
+}
+
+.drag-count {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: var(--ui-accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+/* Tabs selected with Shift+click; dragging one of them takes them all. */
+.tab.selected,
+.tile.selected {
+  box-shadow: inset 0 0 0 1.5px var(--focus);
+}
+
+/* A dragged tab is lifted out of the list: its row folds away while the drag lasts, and
+   until the drop lands. */
+.tabs > .row.drag-source,
+.tabs > .row.landing {
+  height: 0;
+  margin-top: -2px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Other dragged elements (pinned tiles, workspaces) keep their place and fade. */
+.drag-source {
+  opacity: 0.3;
+}
+
+/* Rows slide apart to make room for the dragged tab; the distance is one row. */
+.tabs > .row {
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    transform 180ms var(--spring),
+    height 170ms var(--spring),
+    margin 170ms var(--spring),
+    opacity 160ms ease;
+}
+
+.tabs > .row.shift-down {
+  transform: translateY(34px);
+}
+
+
+.download {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  transition: background-color var(--fast) ease;
+}
+
+.download:hover {
+  background: var(--fill-hover);
+}
+
+.download .name {
+  overflow: hidden;
+  color: var(--text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.download .meta {
+  color: var(--text-4);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.download progress {
+  width: 100%;
+  height: 3px;
+  border: 0;
+  border-radius: 2px;
+  appearance: none;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.download progress::-webkit-progress-bar {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.download progress::-webkit-progress-value {
+  background: var(--text-2);
+  transition: width 200ms ease;
+}
+
+.empty {
+  padding: 10px 8px 12px;
+  color: var(--text-4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+.badge {
+  animation:
+    badge-in 240ms var(--spring),
+    pulse 1.4s 240ms ease-in-out infinite;
+}
+
+@keyframes badge-in {
+  from {
+    transform: scale(0);
+  }
+}
+
+.omnibox:has(input:focus) {
+  animation: focus-pop 220ms var(--spring);
+}
+
+@keyframes focus-pop {
+  50% {
+    transform: scale(1.015);
+  }
+}
+
+/* Find bar */
+
+.find {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 0 4px 0 10px;
+  border-radius: 9px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  animation: tab-in 210ms var(--spring);
+}
+
+.find:focus-within {
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+
+.find input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  user-select: text;
+}
+
+.find input::placeholder {
+  color: var(--text-4);
+}
+
+.find-count {
+  padding: 0 4px;
+  color: var(--text-4);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Zoom badge in the address bar */
+
+.zoom {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  animation: badge-in 220ms var(--spring);
+}
+
+.zoom:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--text);
+}
+
+/* Blocking in the active tab: requests blocked, and the per-site exception */
+
+/* The control reaches from the icon to the bar's end (the bar's padding included), so a
+   press just past the icon still opens the card; only its face highlights. */
+.shield {
+  display: flex;
+  flex: none;
+  align-self: stretch;
+  align-items: center;
+  margin-right: -10px;
+  padding-right: 10px;
+  color: var(--text-4);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.shield .icon-face {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px;
+  border-radius: 5px;
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    transform 180ms var(--spring);
+}
+
+.shield:hover .icon-face {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-2);
+}
+
+/* Allowed on this site: the shield is struck through. */
+.shield.allowed svg {
+  opacity: 0.5;
+}
+
+.shield.allowed .icon-face::after {
+  content: "";
+  width: 12px;
+  height: 1.5px;
+  margin-left: -15px;
+  background: currentColor;
+  transform: rotate(-45deg);
+}
+
+.shield-count {
+  animation: badge-in 220ms var(--spring);
+}
+
+body.light .shield:hover .icon-face {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+/* Link target under the pointer */
+
+/* The link under the pointer: a pill floating above the footer, so the workspaces
+   under it stay where they are. */
+.status {
+  position: fixed;
+  bottom: 42px;
+  left: 8px;
+  z-index: 12;
+  max-width: calc(100% - 16px);
+  padding: 3px 8px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 4px 12px rgba(0, 0, 0, 0.3);
+  color: var(--text-3);
+  pointer-events: none;
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity 140ms ease,
+    transform 180ms var(--spring);
+}
+
+/* The profile button: a round avatar, a person icon until a picture exists. */
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--fill-active);
+  color: var(--text-2);
+}
+
+.avatar svg {
+  width: 14px;
+  height: 14px;
+}
+
+.status.visible {
+  opacity: 1;
+  transform: none;
+}
+
+/* Tab audio and waiting indicators */
+
+.tab .audio {
+  opacity: 1;
+}
+
+.tab .audio.muted {
+  color: var(--text-4);
+}
+
+.tab.waiting::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 4px;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 50%;
+  background: var(--text);
+  animation: pulse 1.4s ease-in-out infinite;
+}

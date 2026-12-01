@@ -9,19 +9,19 @@
 // dropped when it closes; it never holds a cookie value or a full URL.
 
 import { createEffect, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch, untrack } from "solid-js";
-import { formatBytes } from "./address";
-import type { CardKind } from "./bindings/CardKind";
-import type { CardSession } from "./bindings/CardSession";
-import type { LockCard } from "./bindings/LockCard";
-import type { Node } from "./bindings/Node";
-import type { Pending } from "./bindings/Pending";
-import type { ShieldCard } from "./bindings/ShieldCard";
-import type { UiCardRef } from "./bindings/UiCardRef";
-import type { UiSiteCard } from "./bindings/UiSiteCard";
-import { send } from "./bridge";
-import { BoxIcon, ChevronRightIcon, CloseIcon, CopyIcon, IncognitoIcon, InsecureIcon, LockIcon, ShieldIcon, TrashIcon } from "./icons";
-import { ui } from "./store";
-import { current, endSurface, visible } from "./surface";
+import { formatBytes } from "../app/address";
+import type { CardKind } from "../bindings/CardKind";
+import type { CardSession } from "../bindings/CardSession";
+import type { LockCard } from "../bindings/LockCard";
+import type { Node } from "../bindings/Node";
+import type { Pending } from "../bindings/Pending";
+import type { ShieldCard } from "../bindings/ShieldCard";
+import type { UiCardRef } from "../bindings/UiCardRef";
+import type { UiSiteCard } from "../bindings/UiSiteCard";
+import { send } from "../app/bridge";
+import { BoxIcon, ChevronRightIcon, CloseIcon, CopyIcon, IncognitoIcon, InsecureIcon, LockIcon, ShieldIcon, TrashIcon } from "../components/icons";
+import { ui } from "../app/store";
+import { current, endSurface, visible } from "../layout/surface";
 
 declare global {
   // The open card's contents, read by the end-to-end tests through DevTools (which

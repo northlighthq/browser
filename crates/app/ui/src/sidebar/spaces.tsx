@@ -5,13 +5,13 @@
 // Workspaces are reordered by dragging them in the switcher or in the sheet.
 
 import { createSignal, For, type JSX, Show } from "solid-js";
-import type { Color } from "./bindings/Color";
-import type { Icon } from "./bindings/Icon";
-import type { Workspace } from "./bindings/Workspace";
-import { send } from "./bridge";
-import { BookIcon, BriefcaseIcon, CaretUpDownIcon, CloseIcon, CodeIcon, HeartIcon, HomeIcon, PlusIcon, StarIcon } from "./icons";
-import { drag, draggable, type Payload, target } from "./interact";
-import { ui } from "./store";
+import type { Color } from "../bindings/Color";
+import type { Icon } from "../bindings/Icon";
+import type { Workspace } from "../bindings/Workspace";
+import { send } from "../app/bridge";
+import { BookIcon, BriefcaseIcon, CaretUpDownIcon, CloseIcon, CodeIcon, HeartIcon, HomeIcon, PlusIcon, StarIcon } from "../components/icons";
+import { drag, draggable, type Payload, target } from "../app/interact";
+import { ui } from "../app/store";
 import { editInline, land, moveGroup, moveTabs, peekWorkspace, viewedWorkspace } from "./tablist";
 
 /** How long a dragged tab rests on a workspace before it is shown, in ms. */

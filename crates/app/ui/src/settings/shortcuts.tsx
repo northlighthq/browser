@@ -6,12 +6,12 @@
 // before any page sees a key, so this page could not record one that is already bound.
 
 import { createMemo, For, onCleanup, Show } from "solid-js";
-import type { Action } from "./bindings/Action";
-import type { Gesture } from "./bindings/Gesture";
-import { send } from "./bridge";
-import { CloseIcon, KeyboardIcon, PlusIcon } from "./icons";
+import type { Action } from "../bindings/Action";
+import type { Gesture } from "../bindings/Gesture";
+import { send } from "../app/bridge";
+import { CloseIcon, KeyboardIcon, PlusIcon } from "../components/icons";
 import { registerCategory, type SettingItem, type SettingsSection } from "./settings";
-import { ui } from "./store";
+import { ui } from "../app/store";
 
 /** What each action does, in the words the settings use. */
 export const ACTION_LABELS: Record<Action, string> = {

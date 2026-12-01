@@ -14,14 +14,14 @@
 
 import { createEffect, createSignal, For, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
 import { unwrap } from "solid-js/store";
-import type { MenuIcon } from "./bindings/MenuIcon";
-import type { MenuItem } from "./bindings/MenuItem";
-import type { MenuMeasure } from "./bindings/MenuMeasure";
-import type { MenuTarget } from "./bindings/MenuTarget";
-import type { UiMenu } from "./bindings/UiMenu";
-import type { UiPanel } from "./bindings/UiPanel";
-import type { UiSurface } from "./bindings/UiSurface";
-import { send } from "./bridge";
+import type { MenuIcon } from "../bindings/MenuIcon";
+import type { MenuItem } from "../bindings/MenuItem";
+import type { MenuMeasure } from "../bindings/MenuMeasure";
+import type { MenuTarget } from "../bindings/MenuTarget";
+import type { UiMenu } from "../bindings/UiMenu";
+import type { UiPanel } from "../bindings/UiPanel";
+import type { UiSurface } from "../bindings/UiSurface";
+import { send } from "../app/bridge";
 import {
   BackIcon,
   BookIcon,
@@ -56,11 +56,11 @@ import {
   StarIcon,
   SunIcon,
   TrashIcon,
-} from "./icons";
-import { settingTarget } from "./settings";
-import { ui } from "./store";
-import { current, endSurface, visible } from "./surface";
-import { topBarDoc } from "./topbar";
+} from "../components/icons";
+import { settingTarget } from "../settings/settings";
+import { ui } from "../app/store";
+import { current, endSurface, visible } from "../layout/surface";
+import { topBarDoc } from "../layout/topbar";
 
 /** How long a menu's closing animation runs, in ms; matches styles.css. */
 const MENU_CLOSE_MS = 120;

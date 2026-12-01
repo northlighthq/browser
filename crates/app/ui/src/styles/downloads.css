@@ -1,0 +1,91 @@
+/* Downloads: a file icon, the name and what is known, and actions on the right. */
+.download {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+
+.download-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--text-2);
+}
+
+.download.canceled .download-icon {
+  color: var(--text-4);
+}
+
+.download-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.download-body .name {
+  overflow: hidden;
+  color: var(--text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.download-bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--fill-active);
+}
+
+.download-bar span {
+  display: block;
+  width: var(--p, 30%);
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ui-accent);
+  transition: width 300ms ease;
+}
+
+.download-bar.unknown span {
+  animation: download-sweep 1.2s ease-in-out infinite;
+}
+
+@keyframes download-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+.download-actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.download-actions .delete.confirm {
+  width: auto;
+  padding: 0 8px;
+  background: #c9524d;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* The downloads button shows how far running downloads are, as a ring. */
+.footer .download-ring {
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  background: conic-gradient(var(--ui-accent) calc(var(--p, 0) * 1%), transparent 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+  pointer-events: none;
+}

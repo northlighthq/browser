@@ -9,9 +9,9 @@
 
 import { createEffect, type JSX } from "solid-js";
 import { DelegatedEvents, delegateEvents, render } from "solid-js/web";
-import { send } from "./bridge";
-import { CloseIcon, CodeIcon, PanelBottomIcon, PanelRightIcon } from "./icons";
-import { ui } from "./store";
+import { send } from "../app/bridge";
+import { CloseIcon, CodeIcon, PanelBottomIcon, PanelRightIcon } from "../components/icons";
+import { ui } from "../app/store";
 
 declare global {
   // Called by the browser process (`ensure_dock_parts` in shell.rs) as user gestures,

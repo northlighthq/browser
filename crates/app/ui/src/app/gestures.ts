@@ -2,7 +2,7 @@
 // bound them to (`Command::Gesture`). Only the gesture and, when its action needs it,
 // the clipboard's text are sent, never pointer positions or streams.
 
-import type { Gesture } from "./bindings/Gesture";
+import type { Gesture } from "../bindings/Gesture";
 import { send } from "./bridge";
 import { ui } from "./store";
 

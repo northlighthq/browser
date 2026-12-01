@@ -3,7 +3,7 @@
 
 import { createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
-import type { UiState } from "./bindings/UiState";
+import type { UiState } from "../bindings/UiState";
 import { send } from "./bridge";
 
 /** The browser state, updated in place by `main.tsx` on every push (keyed by id). */

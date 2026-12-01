@@ -12,21 +12,21 @@
 // programs can write.
 
 import { createMemo, createSignal, For, type JSX, Match, onMount, Show, Switch } from "solid-js";
-import type { AddressBar } from "./bindings/AddressBar";
-import type { Container } from "./bindings/Container";
-import type { FilterList } from "./bindings/FilterList";
-import type { MenuTarget } from "./bindings/MenuTarget";
-import type { SidebarSide } from "./bindings/SidebarSide";
-import type { Accent } from "./bindings/Accent";
-import type { Corners } from "./bindings/Corners";
-import type { Density } from "./bindings/Density";
-import { send } from "./bridge";
+import type { AddressBar } from "../bindings/AddressBar";
+import type { Container } from "../bindings/Container";
+import type { FilterList } from "../bindings/FilterList";
+import type { MenuTarget } from "../bindings/MenuTarget";
+import type { SidebarSide } from "../bindings/SidebarSide";
+import type { Accent } from "../bindings/Accent";
+import type { Corners } from "../bindings/Corners";
+import type { Density } from "../bindings/Density";
+import { send } from "../app/bridge";
 import { EngineList, SuggestionToggle, suggestionNote } from "./engines";
-import { BackIcon, BoxIcon, DownloadIcon, LayersIcon, LockIcon, PlusIcon, SearchIcon, SunIcon, UserIcon } from "./icons";
-import { COLOR_NAMES } from "./spaces";
-import { ui } from "./store";
-import { editInline } from "./tablist";
-import { topBarShown } from "./topbar";
+import { BackIcon, BoxIcon, DownloadIcon, LayersIcon, LockIcon, PlusIcon, SearchIcon, SunIcon, UserIcon } from "../components/icons";
+import { COLOR_NAMES } from "../sidebar/spaces";
+import { ui } from "../app/store";
+import { editInline } from "../sidebar/tablist";
+import { topBarShown } from "../layout/topbar";
 
 // ------------------------------------------------------------------ registry
 

@@ -1,0 +1,772 @@
+/* A settings item's box for its context menu; it takes no part in the layout. */
+.setting-slot {
+  display: contents;
+}
+
+/* Settings (settings.tsx): the window's layout, categories in the sidebar column and
+   their settings in a card where the page is (same margin and radius as the page:
+   PAGE_MARGIN and PAGE_RADIUS in shell.rs). */
+
+body:has(.settings) {
+  padding: 0;
+}
+
+.settings {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 248px minmax(0, 1fr);
+  min-height: 0;
+}
+
+/* The settings page sits on the new tab page's lake, blurred and darkened (the image is
+   blurred in the file, so nothing is filtered while drawing). */
+.settings-page {
+  background:
+    linear-gradient(rgba(24, 24, 27, 0.72), rgba(24, 24, 27, 0.86)),
+    url("../assets/settings-backdrop.jpg") center / cover;
+}
+
+body.light .settings-page {
+  background:
+    linear-gradient(rgba(250, 250, 248, 0.78), rgba(250, 250, 248, 0.9)),
+    url("../assets/settings-backdrop.jpg") center / cover;
+}
+
+.settings-footer {
+  gap: 10px;
+  height: auto;
+  padding: 8px 6px;
+}
+
+.avatar.large {
+  width: 32px;
+  height: 32px;
+}
+
+.avatar.large svg {
+  width: 18px;
+  height: 18px;
+}
+
+.settings-account {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.settings-account-name {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 8px;
+  animation: nav-in 220ms var(--spring);
+}
+
+@keyframes nav-in {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
+
+.settings-nav-title {
+  margin-left: 4px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.settings-categories .settings-category {
+  height: 36px;
+}
+
+.settings-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+.settings-categories .settings-category {
+  position: relative;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  animation: row-in 240ms var(--spring) backwards;
+  animation-delay: calc(var(--i, 0) * 16ms);
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.settings-category-icon {
+  display: flex;
+  width: 18px;
+  justify-content: center;
+  color: var(--text-3);
+  transition:
+    color 200ms ease,
+    transform 200ms var(--spring);
+}
+
+.settings-category.active .settings-category-icon {
+  color: var(--text);
+  transform: scale(1.12);
+}
+
+
+
+/* The card where the page is. */
+.settings-page {
+  min-width: 0;
+  min-height: 0;
+  margin: 8px 8px 8px 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  animation: page-in 340ms var(--spring);
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--side, 1) * 24px)) scale(0.97);
+  }
+}
+
+body.right .settings-page {
+  --side: -1;
+}
+
+/* Opening the settings: the navigation slides in from its edge. */
+.settings-nav {
+  animation: nav-in 300ms var(--spring);
+}
+
+@keyframes nav-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--side, -1) * 18px));
+  }
+}
+
+body.right .settings-nav {
+  --side: 1;
+}
+
+/* Each setting answers the pointer. */
+.setting-slot {
+  border-radius: 8px;
+  transition: background-color 140ms ease;
+}
+
+.setting-slot:hover {
+  background: var(--fill);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-page,
+  .settings-nav,
+  .settings-content > * {
+    animation: none;
+  }
+}
+
+/* With the sidebar on the right, the settings follow it. */
+body.right .settings {
+  grid-template-columns: minmax(0, 1fr) 248px;
+}
+
+body.right .settings-nav {
+  order: 1;
+  animation-name: nav-in-right;
+}
+
+body.right .settings-page {
+  margin: 8px 0 8px 8px;
+}
+
+@keyframes nav-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+
+/* The layout preview: a small window whose parts glide to the chosen layout. The
+   sidebar takes --sidebar of the width; the top bar, when shown, --bar of the height. */
+.layout-preview {
+  --sidebar: 27%;
+  --bar: 0px;
+  --glide: 260ms var(--spring);
+  position: relative;
+  height: 112px;
+  margin: 2px 10px 10px;
+  overflow: hidden;
+  border-radius: 9px;
+  background: var(--ground);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.layout-preview.compact {
+  --sidebar: 9%;
+}
+
+.layout-preview.top {
+  --bar: 15px;
+}
+
+.preview-sidebar,
+.preview-column {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  transition:
+    left var(--glide),
+    width var(--glide);
+}
+
+.preview-sidebar {
+  left: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: calc(var(--sidebar) - 6px);
+}
+
+.preview-column {
+  left: calc(var(--sidebar) + 6px);
+  width: calc(100% - var(--sidebar) - 12px);
+}
+
+.layout-preview.right .preview-sidebar {
+  left: calc(100% - var(--sidebar));
+}
+
+.layout-preview.right .preview-column {
+  left: 6px;
+}
+
+.preview-address,
+.preview-tab {
+  flex: none;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--fill-active);
+  transition:
+    height var(--glide),
+    margin var(--glide),
+    opacity 180ms ease;
+}
+
+.preview-sidebar .preview-address {
+  height: 11px;
+  margin-bottom: 4px;
+}
+
+.layout-preview.top .preview-sidebar .preview-address,
+.layout-preview.compact .preview-sidebar .preview-address {
+  height: 0;
+  margin-bottom: -4px;
+  opacity: 0;
+}
+
+.preview-column .preview-address {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 0;
+  opacity: 0;
+}
+
+.layout-preview.top .preview-column .preview-address {
+  height: 9px;
+  opacity: 1;
+}
+
+.preview-page {
+  position: absolute;
+  top: var(--bar);
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 5px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  transition: top var(--glide);
+}
+
+.settings-page::-webkit-scrollbar {
+  width: 6px;
+}
+
+.settings-page::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.settings-content {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: min(clamp(640px, 62vw, 960px), 100%);
+  margin: 0 auto;
+  padding: clamp(16px, 5vw, 32px) clamp(12px, 4vw, 28px) 40px;
+}
+
+/* A category's title and sections enter one after another. */
+.settings-content > * {
+  animation: section-in 360ms var(--spring) backwards;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+
+/* Down the list the new category rises from below; up the list it comes from above. */
+@keyframes section-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--dir, 1) * 22px));
+  }
+}
+
+.settings-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.settings-title-icon {
+  display: none;
+}
+
+.settings-title h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.settings-title p {
+  margin: 3px 0 0;
+  color: var(--text-3);
+}
+
+.settings-section h2 {
+  margin: 0 0 8px 2px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* A group of settings: one block, a hairline between its rows. */
+.settings-card {
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.settings-card > .setting + .setting {
+  border-top: 1px solid var(--hairline);
+  border-radius: 0;
+}
+
+.setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 52px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  transition: background-color var(--fast) ease;
+}
+
+label.setting:hover {
+  background: var(--fill-hover);
+  cursor: pointer;
+}
+
+.setting.column {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.setting-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.setting-label {
+  color: var(--text);
+  font-weight: 550;
+}
+
+.setting-note {
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.setting-error {
+  color: #e2716c;
+  font-size: 11.5px;
+  animation: row-in 200ms var(--spring);
+}
+
+.path {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 9px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--fill);
+  color: var(--text-2);
+  font: 11.5px/1.2 ui-monospace, monospace;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  user-select: text;
+}
+
+.text-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  outline: none;
+  background: var(--fill-active);
+  box-shadow: inset 0 0 0 1px var(--focus);
+  color: var(--text);
+  font: inherit;
+  animation: focus-pop 220ms var(--spring);
+}
+
+/* An on/off switch drawn from a checkbox. */
+.switch-input {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 22px;
+  margin: 0;
+  border-radius: 11px;
+  appearance: none;
+  background: var(--fill-active);
+  cursor: pointer;
+  transition: background-color 220ms ease;
+}
+
+.switch-input::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  content: "";
+  transition:
+    transform 210ms var(--spring),
+    width 160ms ease;
+}
+
+.switch-input:active::after {
+  width: 22px;
+}
+
+.switch-input:checked {
+  background: var(--ui-accent);
+}
+
+.switch-input:checked::after {
+  transform: translateX(16px);
+}
+
+.switch-input:checked:active::after {
+  transform: translateX(12px);
+}
+
+.segmented {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--fill-active);
+}
+
+.segment {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color 200ms ease,
+    color 200ms ease,
+    box-shadow 200ms ease,
+    transform 180ms var(--spring);
+}
+
+.segment:active {
+  transform: scale(0.95);
+}
+
+.segment.selected {
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  color: var(--text);
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--fast) ease,
+    transform 180ms var(--spring);
+}
+
+.choice:hover {
+  background: var(--fill-hover);
+}
+
+.choice:active {
+  transform: scale(0.99);
+}
+
+.choice.selected {
+  background: var(--fill-active);
+}
+
+.choice-dot {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+  transition: box-shadow 210ms var(--spring);
+}
+
+.choice.selected .choice-dot {
+  box-shadow: inset 0 0 0 5px var(--ui-accent);
+}
+
+.range {
+  flex: 1;
+  accent-color: var(--ui-accent);
+}
+
+.range-value {
+  min-width: 64px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.button.small {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 11.5px;
+}
+
+.button:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+/* Keyboard shortcuts (shortcuts.tsx): each action's chords as key caps. */
+.shortcut {
+  min-height: 40px;
+}
+
+.chords {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.chord {
+  position: relative;
+  display: inline-flex;
+  gap: 3px;
+  animation: badge-in 200ms var(--spring);
+}
+
+kbd {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--fill-active);
+  box-shadow:
+    inset 0 -1px 0 var(--hairline),
+    0 1px 0 var(--hairline);
+  color: var(--text-2);
+  font: 550 11px/22px "Inter Variable", system-ui, sans-serif;
+  text-align: center;
+}
+
+/* The remove button appears over the chord's corner while the row is hovered. */
+.chord-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text-3);
+  color: var(--ground);
+  cursor: pointer;
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity var(--fast) ease,
+    transform 180ms var(--spring);
+}
+
+.shortcut:hover .chord-remove,
+.chord-remove:focus-visible {
+  opacity: 1;
+  transform: none;
+}
+
+.chord-remove:hover {
+  background: #e2716c;
+}
+
+.chord-add,
+.chord-listening {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    transform 180ms var(--spring);
+}
+
+.chord-add {
+  width: 22px;
+  padding: 0;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  opacity: 0.6;
+}
+
+.shortcut:hover .chord-add {
+  opacity: 1;
+}
+
+.chord-add:hover {
+  background: var(--fill-active);
+  color: var(--text);
+}
+
+.chord-add:active,
+.chord-listening:active {
+  transform: scale(0.92);
+}
+
+/* Waiting for keys: a ring that breathes until the user presses a chord or Esc. */
+.chord-listening {
+  padding: 0 10px;
+  box-shadow: inset 0 0 0 1.5px var(--ui-accent);
+  color: var(--text);
+  font-size: 11.5px;
+  animation:
+    badge-in 200ms var(--spring),
+    listen 1.4s 200ms ease-in-out infinite;
+}
+
+@keyframes listen {
+  50% {
+    box-shadow: inset 0 0 0 1.5px rgba(79, 127, 217, 0.35);
+  }
+}
+
+.shortcut.recording {
+  background: var(--fill-hover);
+}
+
+.shortcut-notice {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: 11.5px;
+  animation: row-in 200ms var(--spring);
+}
+
+.shortcut-notice > span {
+  flex: 1;
+}
+
+.shortcut-notice b {
+  color: var(--text);
+  font-weight: 600;
+}

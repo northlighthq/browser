@@ -1,0 +1,160 @@
+/* Duration matches TAB_CLOSE_MS in main.tsx. */
+.tab.closing {
+  overflow: hidden;
+  pointer-events: none;
+  animation: tab-out 160ms ease-in forwards;
+}
+
+@keyframes tab-out {
+  to {
+    height: 0;
+    opacity: 0;
+    transform: translateX(-8px) scale(0.96);
+  }
+}
+
+/* Address-bar suggestions */
+
+.omnibox-wrap {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* The suggestion list floats on frosted glass: a lighter, translucent surface that
+   blurs what is behind it, so it reads as a layer above the tabs or the page. */
+.suggestions {
+  overflow: hidden;
+  border-radius: 10px;
+  background: rgba(58, 58, 64, 0.72);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 12px 32px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(18px) saturate(1.6);
+  animation: suggestions-in 160ms ease-out;
+}
+
+body.light .suggestions {
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 12px 32px rgba(0, 0, 0, 0.16);
+}
+
+@keyframes suggestions-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.suggestions ul {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+}
+
+/* In the sidebar the list floats over the tab list below the address bar instead of
+   pushing it down. */
+body:not(.topbar) .omnibox-wrap {
+  position: relative;
+  z-index: 20;
+}
+
+body:not(.topbar) .suggestions {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+}
+
+.suggestion {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+/* A heading over each kind of row: open tabs, history, the engine's suggestions. */
+.suggestion-group {
+  padding: 8px 10px 3px;
+  color: var(--text-4);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.suggestion.selected {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+body.light .suggestion.selected {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.suggestion-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  color: var(--text-3);
+}
+
+.suggestion-icon .favicon {
+  width: 16px;
+  height: 16px;
+}
+
+.suggestion-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.suggestion-title,
+.suggestion-url {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.suggestion-title {
+  color: var(--text);
+}
+
+.suggestion-url {
+  color: var(--text-4);
+  font-size: 11px;
+}
+
+.suggestion-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-3);
+  font-size: 10.5px;
+}
+
+body.light .suggestion-badge {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+body.compact .omnibox-wrap {
+  display: none;
+}
+
+.tab.split:not(.active) {
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text);
+}

@@ -12,8 +12,8 @@
 
 import { createSignal, type JSX } from "solid-js";
 import { DelegatedEvents, delegateEvents, render } from "solid-js/web";
-import type { UiSurface } from "./bindings/UiSurface";
-import { send } from "./bridge";
+import type { UiSurface } from "../bindings/UiSurface";
+import { send } from "../app/bridge";
 
 declare global {
   // Called by the browser process (`ensure_surface` in shell.rs) as a user gesture:

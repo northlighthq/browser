@@ -11,19 +11,19 @@
 //   one here, after a fresh unlock-method check.
 
 import { createEffect, createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch, untrack } from "solid-js";
-import type { CardAction } from "./bindings/CardAction";
-import type { Command } from "./bindings/Command";
-import type { Method } from "./bindings/Method";
-import type { UiCard } from "./bindings/UiCard";
-import type { UiKeyring } from "./bindings/UiKeyring";
-import type { UiLogin } from "./bindings/UiLogin";
-import type { UiPasswordCard } from "./bindings/UiPasswordCard";
-import type { UiRevealed } from "./bindings/UiRevealed";
-import { send } from "./bridge";
-import { ChipIcon, CodeSheetIcon, CopyIcon, EditIcon, EyeIcon, KeyIcon, LockIcon, PlusIcon, SparkleIcon, TokenIcon, TrashIcon } from "./icons";
-import { registerCategory } from "./settings";
-import { ui } from "./store";
-import { current, endSurface, visible } from "./surface";
+import type { CardAction } from "../bindings/CardAction";
+import type { Command } from "../bindings/Command";
+import type { Method } from "../bindings/Method";
+import type { UiCard } from "../bindings/UiCard";
+import type { UiKeyring } from "../bindings/UiKeyring";
+import type { UiLogin } from "../bindings/UiLogin";
+import type { UiPasswordCard } from "../bindings/UiPasswordCard";
+import type { UiRevealed } from "../bindings/UiRevealed";
+import { send } from "../app/bridge";
+import { ChipIcon, CodeSheetIcon, CopyIcon, EditIcon, EyeIcon, KeyIcon, LockIcon, PlusIcon, SparkleIcon, TokenIcon, TrashIcon } from "../components/icons";
+import { registerCategory } from "../settings/settings";
+import { ui } from "../app/store";
+import { current, endSurface, visible } from "../layout/surface";
 
 declare global {
   // The open card's contents, for the end-to-end tests (never holds a saved password).

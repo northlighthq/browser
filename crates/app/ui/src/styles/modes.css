@@ -1,0 +1,131 @@
+/* Compact mode: icons only */
+
+.compact-only {
+  display: none;
+}
+
+body.compact {
+  align-items: center;
+  padding: 8px 0;
+}
+
+body.compact .compact-only {
+  display: flex;
+}
+
+body.compact .omnibox,
+body.compact .find,
+body.compact .status,
+body.compact .title,
+body.compact .tab .icon,
+body.compact .divider {
+  display: none;
+}
+
+body.compact .list {
+  width: 100%;
+  padding: 0 8px;
+}
+
+body.compact .row {
+  justify-content: center;
+  padding: 0;
+}
+
+body.compact .footer {
+  flex-direction: column;
+  height: auto;
+  gap: 2px;
+}
+
+body.compact .highlight {
+  right: 8px;
+  left: 8px;
+}
+
+.download-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.download-head .name {
+  flex: 1;
+  min-width: 0;
+}
+
+.sheet-title {
+  flex: 1;
+}
+
+/* Light theme: the same structure on warm off-white. `--ground` matches
+   LIGHT_BACKGROUND in shell.rs. */
+
+body.light {
+  --ground: #f2f0ec;
+  --surface: #ffffff;
+  --fill: rgba(0, 0, 0, 0.05);
+  --fill-hover: rgba(0, 0, 0, 0.05);
+  --fill-active: #ffffff;
+  --hairline: rgba(0, 0, 0, 0.08);
+  --text: rgba(0, 0, 0, 0.88);
+  --text-2: rgba(0, 0, 0, 0.66);
+  --text-3: rgba(0, 0, 0, 0.5);
+  --text-4: rgba(0, 0, 0, 0.38);
+  --text-off: rgba(0, 0, 0, 0.2);
+  --focus: rgba(0, 0, 0, 0.3);
+}
+
+body.light .omnibox:hover,
+body.light .omnibox:has(input:focus) {
+  background: rgba(0, 0, 0, 0.07);
+}
+
+body.light .omnibox:has(input:focus) {
+  box-shadow:
+    inset 0 0 0 1px var(--focus),
+    0 0 0 3px rgba(0, 0, 0, 0.04);
+}
+
+body.light .highlight {
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+body.light .favicon.blank,
+body.light .zoom,
+body.light .download progress,
+body.light .download progress::-webkit-progress-bar {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+body.light .spinner {
+  border-color: rgba(0, 0, 0, 0.12);
+  border-top-color: var(--text-2);
+}
+
+body.light .grabber,
+body.light .list::-webkit-scrollbar-thumb,
+body.light .sheet-list::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.16);
+}
+
+body.light .sheet {
+  box-shadow:
+    inset 0 1px 0 rgba(0, 0, 0, 0.04),
+    0 -12px 32px rgba(0, 0, 0, 0.12);
+}
+
+body.light .button:hover {
+  background: rgba(0, 0, 0, 0.1);
+}
+
+body.light .button.primary {
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+}
+
+body.light .button.primary:hover {
+  background: #000;
+}

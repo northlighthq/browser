@@ -1,0 +1,19 @@
+/* The UI page's styles, in cascade order: later parts override earlier ones. */
+@import "./base.css";
+@import "./sidebar.css";
+@import "./prompts.css";
+@import "./topbar.css";
+@import "./surface.css";
+@import "./modes.css";
+@import "./suggestions.css";
+@import "./pinned.css";
+@import "./menus.css";
+@import "./workspaces.css";
+@import "./settings.css";
+@import "./tab-kinds.css";
+@import "./site-cards.css";
+@import "./dock.css";
+@import "./bookmarks.css";
+@import "./passwords.css";
+@import "./downloads.css";
+@import "./appearance.css";

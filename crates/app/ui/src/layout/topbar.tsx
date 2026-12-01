@@ -6,8 +6,8 @@
 
 import { createSignal, type JSX } from "solid-js";
 import { DelegatedEvents, delegateEvents, render } from "solid-js/web";
-import { onContextMenu } from "./menu";
-import { ui } from "./store";
+import { onContextMenu } from "../overlays/menu";
+import { ui } from "../app/store";
 
 declare global {
   // Called by the browser process (`ensure_top_bar` in shell.rs) as a user gesture:

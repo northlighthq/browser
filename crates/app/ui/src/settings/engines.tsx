@@ -3,14 +3,14 @@
 // edits one. The browser validates every engine (`search.rs`); this page only reports
 // what it refused.
 
-import { EngineLogo } from "./enginelogos";
+import { EngineLogo } from "../components/enginelogos";
 import { createSignal, For, Show } from "solid-js";
-import type { CustomEngine } from "./bindings/CustomEngine";
-import type { EngineId } from "./bindings/EngineId";
-import type { SearchEngine } from "./bindings/SearchEngine";
-import { ask, send } from "./bridge";
-import { EditIcon, PlusIcon, TrashIcon } from "./icons";
-import { ui } from "./store";
+import type { CustomEngine } from "../bindings/CustomEngine";
+import type { EngineId } from "../bindings/EngineId";
+import type { SearchEngine } from "../bindings/SearchEngine";
+import { ask, send } from "../app/bridge";
+import { EditIcon, PlusIcon, TrashIcon } from "../components/icons";
+import { ui } from "../app/store";
 
 export const BUILT_IN: { value: SearchEngine; label: string; note: string }[] = [
   { value: "duck_duck_go", label: "DuckDuckGo", note: "No search history kept" },

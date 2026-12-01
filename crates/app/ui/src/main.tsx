@@ -2,13 +2,13 @@ import { createEffect, createRoot, createSignal, For, type JSX, Match, on, onCle
 import { Portal } from "solid-js/web";
 import { reconcile } from "solid-js/store";
 import { render } from "solid-js/web";
-import { addressKind, formatBytes, shownAddress } from "./address";
+import { addressKind, formatBytes, shownAddress } from "./app/address";
 import type { DownloadEntry } from "./bindings/DownloadEntry";
 import type { UiPrompt } from "./bindings/UiPrompt";
 import type { UiState } from "./bindings/UiState";
 import type { UiSuggestion } from "./bindings/UiSuggestion";
-import { send, subscribe } from "./bridge";
-import { emptySpaceClicks, runGesture } from "./gestures";
+import { send, subscribe } from "./app/bridge";
+import { emptySpaceClicks, runGesture } from "./app/gestures";
 import {
   BackIcon,
   ChevronDownIcon,
@@ -30,20 +30,20 @@ import {
   SiteIcon,
   TrashIcon,
   UserIcon,
-} from "./icons";
-import { copyText, fieldMenuOpen, MenuLayer, menuOpen, onContextMenu, onPerform, perform, placeMenu } from "./menu";
-import { SettingsView, performSetting } from "./settings";
-import { onPasswordCard, onRevealed, PasswordLayer } from "./passwords";
-import { CardLayer, onSiteCard, openCard, openSiteCard, pressSiteIcon } from "./sitecard";
-import "./shortcuts";
-import { deleteWorkspace, renameWorkspace, SpacesList, Switcher } from "./spaces";
-import { defaultEngine } from "./engines";
-import { FAVICON_PREFIX, applyLook, closeTab, setUi, ui } from "./store";
-import "./styles.css";
-import { captureRows, NewTabRow, PinnedGrid, renameGroup, rowsMoving, shownTabs, TabRows, viewedWorkspace } from "./tablist";
-import { mountDock } from "./dock";
-import { current, endSurface, mountSurface, onSurface, surfaceDoc, visible } from "./surface";
-import { mountTopBar, topBarShown } from "./topbar";
+} from "./components/icons";
+import { copyText, fieldMenuOpen, MenuLayer, menuOpen, onContextMenu, onPerform, perform, placeMenu } from "./overlays/menu";
+import { SettingsView, performSetting } from "./settings/settings";
+import { onPasswordCard, onRevealed, PasswordLayer } from "./overlays/passwords";
+import { CardLayer, onSiteCard, openCard, openSiteCard, pressSiteIcon } from "./overlays/sitecard";
+import "./settings/shortcuts";
+import { deleteWorkspace, renameWorkspace, SpacesList, Switcher } from "./sidebar/spaces";
+import { defaultEngine } from "./settings/engines";
+import { FAVICON_PREFIX, applyLook, closeTab, setUi, ui } from "./app/store";
+import "./styles/index.css";
+import { captureRows, NewTabRow, PinnedGrid, renameGroup, rowsMoving, shownTabs, TabRows, viewedWorkspace } from "./sidebar/tablist";
+import { mountDock } from "./layout/dock";
+import { current, endSurface, mountSurface, onSurface, surfaceDoc, visible } from "./layout/surface";
+import { mountTopBar, topBarShown } from "./layout/topbar";
 
 declare global {
   // The latest state, read by the end-to-end tests through DevTools. The UI page is

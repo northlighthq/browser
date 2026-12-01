@@ -6,16 +6,16 @@
 // adds it. A group is dragged by its header and moves with all its tabs. While tabs or a
 // group are dragged over the list, rows slide apart where they would land.
 
-import { onPerform } from "./menu";
+import { onPerform } from "../overlays/menu";
 import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
-import { shownAddress } from "./address";
-import type { Container } from "./bindings/Container";
-import type { Group } from "./bindings/Group";
-import type { UiTab } from "./bindings/UiTab";
-import { send } from "./bridge";
-import { BoxIcon, ChevronDownIcon, CloseIcon, FolderIcon, FolderOpenIcon, GlobeIcon, IncognitoIcon, MutedIcon, PinIcon, PlusIcon, SpeakerIcon } from "./icons";
-import { drag, draggable, onShiftAdd, type Payload, target } from "./interact";
-import { closeTab, closing, FAVICON_PREFIX, ui } from "./store";
+import { shownAddress } from "../app/address";
+import type { Container } from "../bindings/Container";
+import type { Group } from "../bindings/Group";
+import type { UiTab } from "../bindings/UiTab";
+import { send } from "../app/bridge";
+import { BoxIcon, ChevronDownIcon, CloseIcon, FolderIcon, FolderOpenIcon, GlobeIcon, IncognitoIcon, MutedIcon, PinIcon, PlusIcon, SpeakerIcon } from "../components/icons";
+import { drag, draggable, onShiftAdd, type Payload, target } from "../app/interact";
+import { closeTab, closing, FAVICON_PREFIX, ui } from "../app/store";
 
 /** How long dragged tabs rest on a collapsed group before it opens, in ms. */
 const EXPAND_DWELL_MS = 550;
