@@ -83,6 +83,8 @@ actions! {
     ThemeLight = "theme.light",
     ThemeDark = "theme.dark",
     SettingsOpen = "settings.open",
+    /// Locks every keyring; protected containers' tabs are saved sealed and closed.
+    KeyringsLockAll = "keyrings.lock_all",
     SettingsClose = "settings.close",
     SettingToggle = "setting.toggle",
     /// Takes the option's value as parameter.
@@ -209,6 +211,7 @@ impl MenuAction {
             MenuAction::SplitClose => Action::CloseSplit,
             MenuAction::SidebarToggleCompact => Action::ToggleCompact,
             MenuAction::SettingsOpen => Action::OpenSettings,
+            MenuAction::KeyringsLockAll => Action::LockEverything,
             _ => return None,
         })
     }

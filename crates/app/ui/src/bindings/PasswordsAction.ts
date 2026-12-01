@@ -7,7 +7,7 @@ import type { SecretText } from "./SecretText";
  * The settings' "Passwords & keys" section. Keyring, slot and login ids are the hex
  * strings the state lists.
  */
-export type PasswordsAction = { "do": "create" } | { "do": "unlock", keyring: string, } | { "do": "lock" } | { "do": "add_method", keyring: string, method: Method, } | { "do": "remove_method", keyring: string, slot: string, } | { "do": "change_password", keyring: string, slot: string, } | { "do": "rotate", keyring: string, } | { "do": "set_auto_lock", minutes: number, } | { "do": "show_logins", open: boolean, } | { "do": "reveal", id: string, } | { "do": "copy", id: string, } | { "do": "edit", id: string, username: string, password: SecretText | null, note: SecretText | null, } | { "do": "delete", id: string, } | { "do": "new_protected_container", 
+export type PasswordsAction = { "do": "create" } | { "do": "unlock", keyring: string, } | { "do": "lock" } | { "do": "lock_keyring", keyring: string, } | { "do": "add_method", keyring: string, method: Method, } | { "do": "remove_method", keyring: string, slot: string, } | { "do": "change_password", keyring: string, slot: string, } | { "do": "rotate", keyring: string, } | { "do": "set_auto_lock", minutes: number, } | { "do": "show_logins", open: boolean, } | { "do": "reveal", id: string, } | { "do": "copy", id: string, } | { "do": "edit", id: string, username: string, password: SecretText | null, note: SecretText | null, } | { "do": "delete", id: string, } | { "do": "new_protected_container", 
 /**
  * Absent: `Cookies`.
  */

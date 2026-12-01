@@ -46,6 +46,10 @@ All notable changes to this project are documented in this file. The format is b
 - A protected container at level "Cookies" is saved encrypted when the browser closes
   and every 2 minutes while it is unlocked; once it is unlocked again, its cookies are
   back before any of its pages loads, and the window offers to open its tabs again.
+- Locking a protected container (its Lock button in Settings › Containers, "Lock
+  everything" in the profile menu, Lock now, or auto-lock) saves its open tabs
+  encrypted and closes them; unlocking it offers them again. "Lock everything" is also
+  a shortcut action, unbound by default.
 - When this computer's TPM is chosen as an unlock method but the user may not open it
   (not in group `tss`), a card explains why and offers "Grant access": a password window
   of the system asks for an administrator's password and adds the user to the group,
@@ -287,6 +291,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Locking keyrings, by hand or after a while without use, now closes the open tabs of
+  protected containers (saved encrypted first) instead of leaving them usable. Browsing
+  in a protected container counts as use for the automatic lock.
+- Pages of protected containers are no longer suggested in the address bar or offered
+  by "Reopen closed tab", so nothing shows what a locked container had open.
 - The browser sends much less to its own interface: tab icons only when one changes, the
   link under the pointer on its own, and one update for changes made together. With 20
   tabs, moving the pointer over links sent about 2.3 MB of data a second to the

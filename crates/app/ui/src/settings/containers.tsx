@@ -82,6 +82,7 @@ function NewProtected() {
 function ContainerSetting(props: { container: Container }) {
   const c = () => props.container;
   const locked = () => !!c().keyring;
+  const open = () => ui.passwords.keyrings.some((k) => k.id === c().keyring && k.unlocked);
   const tabs = () => ui.tabs.filter((t) => t.session.kind === "container" && t.session.id === c().id).length;
   let name!: HTMLSpanElement;
   return (
@@ -104,9 +105,21 @@ function ContainerSetting(props: { container: Container }) {
           </span>
         </span>
         <Show when={locked()}>
-          <span class="container-lock" title="Locked">
+          <span class="container-lock" title={open() ? "Unlocked" : "Locked"}>
             <LockIcon />
           </span>
+          <button
+            class="button"
+            title={open() ? "Saves its tabs encrypted and closes them" : "Asks for its password, then offers its tabs again"}
+            onClick={() =>
+              send({
+                cmd: "passwords",
+                action: open() ? { do: "lock_keyring", keyring: c().keyring ?? "" } : { do: "unlock", keyring: c().keyring ?? "" },
+              })
+            }
+          >
+            {open() ? "Lock" : "Unlock"}
+          </button>
         </Show>
         <button
           class="button"

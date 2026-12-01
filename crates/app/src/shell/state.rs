@@ -318,6 +318,17 @@ pub(super) fn mark_tab(browser: Option<&mut Browser>, f: impl FnOnce(&mut TabEnt
     });
 }
 
+/// Whether pages of `session` may appear in the address bar's suggestions and the
+/// reopen-closed-tab list: not private ones, and not a protected container's, whose
+/// pages must not be knowable while it is locked.
+pub(super) fn records_history(s: &Shell, session: Session) -> bool {
+    let protected = match session {
+        Session::Container { id } => s.containers.get(id).is_some_and(|c| c.keyring.is_some()),
+        Session::Default | Session::Private { .. } => false,
+    };
+    session.records_history() && !protected
+}
+
 /// Whether tab `id` belongs to a private session, whose pages events never describe.
 pub(super) fn is_private_tab(id: TabId) -> bool {
     with_shell(|s| {

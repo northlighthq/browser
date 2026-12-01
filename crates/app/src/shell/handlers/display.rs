@@ -14,12 +14,13 @@ wrap_display_handler! {
         fn on_title_change(&self, browser: Option<&mut Browser>, title: Option<&CefString>) {
             let title = title.map(|t| t.to_string()).unwrap_or_default();
             let mut url = String::new();
-            let mut recorded = false;
+            let mut session = None;
             let active = update_tab(browser, |e| {
                 e.title = title.clone();
                 url = e.url.clone();
-                recorded = e.session.records_history();
+                session = Some(e.session);
             });
+            let recorded = session.is_some_and(|session| with_shell(|s| records_history(s, session)));
             if recorded {
                 with_shell(|s| history::retitle(&mut s.history, &url, &title));
             }
@@ -33,13 +34,21 @@ wrap_display_handler! {
                 let url = url.map(|u| u.to_string()).unwrap_or_default();
                 // Error pages are data: URLs; keep showing the address that failed.
                 if !url.starts_with("data:") {
-                    let mut recorded = false;
+                    let mut session = None;
                     let tab = browser.as_deref().and_then(tab_of);
                     let committed = url.clone();
                     update_tab(browser, |e| {
                         e.url = url;
-                        recorded = e.session.records_history();
+                        session = Some(e.session);
                     });
+                    let recorded = session.is_some_and(|session| with_shell(|s| records_history(s, session)));
+                    // Browsing in a protected container counts as using its keyring,
+                    // so auto-lock does not close it in the middle of the work.
+                    if let Some(Session::Container { id }) = session
+                        && with_shell(|s| s.containers.get(id).is_some_and(|c| c.keyring.is_some()))
+                    {
+                        passwords::used();
+                    }
                     // Private pages never reach the address bar's suggestions.
                     if recorded {
                         with_shell(|s| history::record(&mut s.history, &committed, ""));

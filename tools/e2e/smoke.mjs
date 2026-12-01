@@ -189,4 +189,5 @@ await runSuite([
   shutdown.noSealedTraces,
   shutdown.restart,
   passwords.sealedContainerAfterRestart,
+  passwords.lockingClosesSealedTabs,
 ]);

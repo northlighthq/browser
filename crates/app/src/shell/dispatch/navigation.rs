@@ -122,7 +122,7 @@ pub(super) fn update_suggestions(input: String) -> Result<(), String> {
                 // Private pages are never suggested, not even as open tabs.
                 s.entries
                     .get(id)
-                    .filter(|e| e.session.records_history())
+                    .filter(|e| records_history(s, e.session))
                     .map(|e| (*id, e.url.as_str(), e.title.as_str()))
             })
             .collect();

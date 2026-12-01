@@ -57,8 +57,8 @@ pub enum Command {
     /// Hides the message the UI shows (see `UiState::notice`).
     DismissNotice,
     /// Answers the offer to bring back the tabs a protected container had open when it
-    /// was last locked or the browser closed: `restore` opens them, else they are
-    /// forgotten (they stay sealed until the container's next snapshot).
+    /// was last locked or the browser closed: `restore` opens them; otherwise they stay
+    /// sealed and are offered again at the next unlock.
     RestoreContainerTabs {
         container: ContainerId,
         restore: bool,
@@ -549,8 +549,13 @@ pub enum PasswordsAction {
     Unlock {
         keyring: String,
     },
-    /// Locks every keyring now.
+    /// Locks every keyring now; protected containers' tabs are saved sealed and closed.
     Lock,
+    /// Locks one keyring now (a protected container's: its tabs are saved sealed and
+    /// closed).
+    LockKeyring {
+        keyring: String,
+    },
     AddMethod {
         keyring: String,
         method: crate::keys::Method,

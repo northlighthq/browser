@@ -210,9 +210,11 @@ pub(in crate::shell) fn run_settings(action: PasswordsAction) -> Result<(), Stri
             then: Then::Nothing,
         }),
         PasswordsAction::Lock => {
-            submit(Job::Lock { keyring: None });
-            with_shell(|s| s.passwords.logins.clear());
-            close_dropdown();
+            lock_keyrings(None);
+            Ok(())
+        }
+        PasswordsAction::LockKeyring { keyring } => {
+            lock_keyrings(Some(keyring_arg(&keyring)?));
             Ok(())
         }
         PasswordsAction::AddMethod { keyring, method } => open_vault(Goal::AddMethod {

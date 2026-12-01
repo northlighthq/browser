@@ -258,6 +258,9 @@ pub(super) fn perform(
         MenuAction::SettingsOpen | MenuAction::SettingsClose => run(Command::SetSettingsOpen {
             open: action == MenuAction::SettingsOpen,
         }),
+        MenuAction::KeyringsLockAll => run(Command::Passwords {
+            action: crate::commands::PasswordsAction::Lock,
+        }),
         MenuAction::DownloadCancel | MenuAction::DownloadCopyName => {
             let Some(MenuTarget::Download { id }) = ui else {
                 return Err(need("a download"));

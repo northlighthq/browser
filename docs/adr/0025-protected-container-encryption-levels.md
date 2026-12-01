@@ -66,7 +66,7 @@ container's keyring:
 
 | Level | Context | Sealed under the keyring | Lost when it locks or the browser exits |
 |---|---|---|---|
-| `passwords` | `<root>/container-<id>`, on disk in plain form like a plain container | saved logins | nothing |
+| `passwords` | `<root>/container-<id>`, on disk in plain form like a plain container | saved logins, the tab session | nothing |
 | `cookies` | memory only (empty `cache_path`) | saved logins, cookies, the tab session | local storage, IndexedDB, cache, service workers, permissions |
 | `everything` | not built yet (see below) | everything | nothing |
 
@@ -131,13 +131,29 @@ level to bound memory.
 
 ### Locking (decisions D2 and D3)
 
-- Locking a protected container's keyring first takes its snapshot, then closes the
-  container's tabs (they are not added to the reopen-closed-tab list), releases its
-  context and locks the keyring, in that order on the vault's thread. Its pages leave
-  the address bar's suggestions.
-- Each keyring locks on its own (Settings › Containers, Settings › Passwords & keys);
-  "Lock everything" (profile menu, an unbound shortcut action) and auto-lock lock all
-  of them, each container through the same sequence.
+- Locking a protected container's keyring (either level) takes its snapshot, closes
+  the container's tabs at once without asking the pages (a `beforeunload` prompt must
+  not keep a locked container on screen), releases its context once its cookies were
+  read, and then locks the keyring; the vault's thread seals before it locks. If only
+  the container's tabs were open, a blank tab of the default session stays, so locking
+  never closes the window. A lock while the container's state is still being read or
+  its cookies set seals nothing (it would overwrite the saved state) and closes the
+  tabs all the same.
+- A protected container's pages are never recorded in the address bar's suggestions
+  or the reopen-closed-tab list, also while it is unlocked: those lists carry no
+  session, so they could not be purged at lock. What its sites were allowed is
+  forgotten when it locks.
+- Unlocking a protected container's keyring, from a tab or from the settings, opens
+  its context at once, so its state is read and its tabs are offered again. Tabs
+  offered and not brought back are sealed again with the open ones, so a declined or
+  ignored offer is made again at the next unlock.
+- Each keyring locks on its own (Settings › Containers, `lock_keyring`); "Lock
+  everything" (profile menu, the `lock_everything` shortcut action, unbound by
+  default, and Settings › Passwords & keys "Lock now") and auto-lock lock all of them,
+  each container through the same sequence. Navigating in a protected container's tab
+  counts as use for auto-lock, so a container is not closed in the middle of work.
+- The window waits at most 5 s for the snapshots it takes before it closes; then it
+  closes anyway and says which states were not sealed.
 
 ### Protecting an existing container (decision D4)
 

@@ -227,11 +227,13 @@ fn auto_lock() {
         any_unlocked && p.last_use.is_some_and(|t| t.elapsed() >= limit) && p.card.is_none()
     });
     if due {
-        submit(Job::Lock { keyring: None });
         with_shell(|s| {
-            s.passwords.message = Some("Keyrings were locked after a while without use.".into());
-            s.passwords.logins.clear();
+            s.passwords.message = Some(
+                "Keyrings were locked after a while without use; protected containers' tabs were closed and saved."
+                    .into(),
+            );
         });
+        lock_keyrings(None);
     }
 }
 
@@ -252,7 +254,7 @@ fn next_op(after: After) -> u32 {
     })
 }
 
-fn used() {
+pub(in crate::shell) fn used() {
     with_shell(|s| s.passwords.last_use = Some(Instant::now()));
 }
 
@@ -262,6 +264,13 @@ fn on_key_event(event: KeyEvent) {
             passwords,
             keyrings,
         } => {
+            let opened: Vec<KeyringId> = with_shell(|s| {
+                keyrings
+                    .iter()
+                    .filter(|k| k.unlocked && !is_unlocked(s, k.id))
+                    .map(|k| k.id)
+                    .collect()
+            });
             with_shell(|s| {
                 s.passwords.passwords = passwords;
                 s.passwords.keyrings = keyrings;
@@ -271,6 +280,9 @@ fn on_key_event(event: KeyEvent) {
             });
             refresh_list();
             push_state();
+            if !opened.is_empty() {
+                keyrings_unlocked(&opened);
+            }
         }
         KeyEvent::ContainerState {
             op,

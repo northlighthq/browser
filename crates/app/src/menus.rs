@@ -1091,6 +1091,7 @@ const ENTRIES: &[Entry] = &[
     item(C::ContainerPicker, 2, A::ContainerNew, "New container").icon(I::Plus),
     submenu(C::Profile, 0, "Theme", Generator::Theme).icon(I::Sun),
     item(C::Profile, 0, A::SidebarToggleCompact, "Compact sidebar").icon(I::Sidebar),
+    item(C::Profile, 1, A::KeyringsLockAll, "Lock everything").icon(I::Lock),
     // The address bar: edit entries, like the system's, have no icons.
     item(C::AddressBar, 0, A::EditUndo, "Undo"),
     item(C::AddressBar, 0, A::EditRedo, "Redo"),
@@ -2088,11 +2089,17 @@ mod tests {
     }
 
     #[test]
-    fn profile_menu_offers_settings_theme_and_compact_sidebar() {
+    fn profile_menu_offers_settings_theme_compact_sidebar_and_lock_everything() {
         let menu = build(&[C::Profile], &Facts::default(), &MenuData::default());
         assert_eq!(
             labels(&menu.items),
-            ["Settings", ">Theme", "Compact sidebar"]
+            [
+                "Settings",
+                ">Theme",
+                "Compact sidebar",
+                "-",
+                "Lock everything"
+            ]
         );
     }
 

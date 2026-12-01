@@ -753,7 +753,7 @@ fn remove_tab(id: TabId) {
     drop_prompts(|p| p.tab == id);
     let removed = with_shell(|s| {
         let entry = s.entries.remove(&id)?;
-        if !s.closing && entry.session.records_history() {
+        if !s.closing && records_history(s, entry.session) {
             tabs::remember_closed(&mut s.closed, &entry.url, entry.session);
         }
         // The last tab of a private session: release its context, which discards the

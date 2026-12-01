@@ -7,7 +7,7 @@
 // every keyring and unlocks the Passwords keyring again for the checks after it.
 // shutdown.mjs searches the profile for the passwords after exit.
 
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { origin, loginUrl, loginPassword, vaultPassword, loginUser, sealedToken, sealedPage, sealedPassphrase } from "../lib/fixtures.mjs";
@@ -608,4 +608,46 @@ export const sealedContainerAfterRestart = check("a protected container's cookie
   await command({ cmd: "navigate", input: `${origin}/echo?afterrestart` });
   const seen = await echoTitle("afterrestart");
   if (!seen.includes(`box=${sealedToken}`) || !seen.includes("boxsession=1")) throw new Error(`after a restart the container sees "${seen}"`);
+});
+
+export const lockingClosesSealedTabs = check("locking a protected container saves and closes its tabs, and leaves nothing to find until it is unlocked", async () => {
+  if (!sealedBox) throw new Error("needs the container from the checks before");
+  const inBox = async () => (await uiState()).tabs.filter((t) => t.session.kind === "container" && t.session.id === sealedBox.id);
+  const open = (await inBox()).length;
+  if (open < 2) throw new Error(`expected the container's tabs from the check before, found ${open}`);
+  await command({ cmd: "passwords", action: { do: "lock_keyring", keyring: sealedBox.keyring } });
+  await waitFor("its tabs closed and its keyring locked", async () => {
+    const s = await uiState();
+    return !(await inBox()).length && s.passwords.keyrings.some((k) => k.id === sealedBox.keyring && !k.unlocked);
+  });
+  if (!(await uiState()).tabs.length) throw new Error("locking left no tab open");
+  // Nothing in the browser tells what it had open.
+  await command({ cmd: "reopen_closed_tab" });
+  await sleep(500);
+  if ((await uiState()).tabs.some((t) => t.url.includes(sealedPage) || t.url.includes("afterrestart"))) throw new Error("a locked container's tab was reopened");
+  await command({ cmd: "suggest", input: sealedPage });
+  await sleep(300);
+  if ((await uiState()).suggestions.length) throw new Error("a locked container's page is suggested");
+  await command({ cmd: "suggest", input: "" });
+  // Nor anything on disk.
+  const needles = [sealedToken, sealedPage].flatMap((t) => [Buffer.from(t), Buffer.from(t, "utf16le")]);
+  const hits = [];
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, e.name);
+      if (e.isDirectory()) walk(path);
+      else if (e.isFile() && needles.some((n) => readFileSync(path).includes(n))) hits.push(path.slice(profile.length + 1));
+    }
+  };
+  walk(profile);
+  if (hits.length) throw new Error(`found in ${hits.join(", ")} while locked`);
+  // Unlocking from the settings offers the tabs again, and they come back.
+  await command({ cmd: "passwords", action: { do: "unlock", keyring: sealedBox.keyring } });
+  await typeInPasswordCard(0, sealedPassphrase);
+  await clickInPasswordCard("button", "Unlock");
+  await passwordCardGone();
+  const offer = await waitFor("tabs offered", async () => (await uiState()).restoreOffer);
+  if (offer.container !== sealedBox.id || offer.tabs !== open) throw new Error(`offer ${JSON.stringify(offer)} for ${open} tabs`);
+  await command({ cmd: "restore_container_tabs", container: sealedBox.id, restore: true });
+  await waitFor("the tabs back", async () => (await inBox()).length === open);
 });

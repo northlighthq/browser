@@ -1,11 +1,15 @@
-//! Protected containers whose cookies and tab session are sealed under their keyring
-//! (level "cookies", `docs/adr/0025-protected-container-encryption-levels.md`).
+//! Protected containers' sealed state: their tab session, and at level "cookies" their
+//! cookies, sealed under their keyring
+//! (`docs/adr/0025-protected-container-encryption-levels.md`), and locking them.
 //!
-//! The container's context is memory-only. When it opens, the vault's thread reads the
-//! sealed state, the cookies are set in the fresh context before any tab of the
-//! container gets a browser, and the window offers to bring back the tabs. While the
-//! container is unlocked its cookies and tabs are read again and sealed: every
-//! [`SNAPSHOT_EVERY_MS`] when something changed, and before the window closes.
+//! At level "cookies" the container's context is memory-only. When it opens, the vault's
+//! thread reads the sealed state, the cookies are set in the fresh context before any
+//! tab of the container gets a browser, and the window offers to bring back the tabs.
+//! While the container is unlocked its cookies and tabs are read again and sealed: every
+//! [`SNAPSHOT_EVERY_MS`] when something changed, before the window closes and when it
+//! locks. Locking then closes its tabs, so which tabs it had is known only to its
+//! keyring. At level "passwords" only the tabs are sealed (its cookies are on disk in
+//! the container's directory).
 //!
 //! Never overwrite what was not read: a container is snapshotted only once its state
 //! was loaded (or found absent) and every cookie was set ([`Phase::Ready`]). If the
@@ -70,8 +74,19 @@ pub(in crate::shell) struct UiRestoreOffer {
     tabs: u32,
 }
 
-/// Whether container `id` keeps its cookies and tabs sealed.
+/// How long the window waits for the snapshots it takes before closing, in ms.
+const EXIT_DEADLINE_MS: i64 = 5_000;
+
+/// Whether container `id` is protected: its tabs are sealed, and its context waits for
+/// the sealed state before its tabs open.
 pub(in crate::shell) fn is_sealed(s: &Shell, id: ContainerId) -> bool {
+    s.containers
+        .get(id)
+        .is_some_and(|c| c.protection().is_some())
+}
+
+/// Whether container `id` keeps its cookies sealed (level "cookies").
+fn keeps_cookies(s: &Shell, id: ContainerId) -> bool {
     s.containers
         .get(id)
         .is_some_and(|c| c.protection() == Some(session::Protection::Cookies))
@@ -350,19 +365,17 @@ pub(in crate::shell) fn snapshot(id: ContainerId, force: bool, then: Option<Box<
         }
         let context = s.contexts.get(&session).cloned()?;
         let keyring = sealed.keyring;
-        let state = tabs_of(s, session);
+        let mut state = tabs_of(s, session);
+        // Tabs offered but not brought back yet stay sealed with the open ones, so an
+        // offer that is ignored or declined is made again at the next unlock.
+        if let Some(offer) = s.passwords.offers.iter().find(|o| o.container == id) {
+            append_offer(&mut state, offer);
+        }
         s.passwords.next_snapshot = s.passwords.next_snapshot.wrapping_add(1);
         let token = s.passwords.next_snapshot;
-        Some((context, keyring, state, token))
+        Some((context, keyring, state, token, keeps_cookies(s, id)))
     });
-    let Some((context, keyring, state, token)) = prepared else {
-        if let Some(then) = then {
-            then();
-        }
-        return;
-    };
-    let Some(manager) = context.cookie_manager(None) else {
-        seal_failed(id, "the context has no cookie manager");
+    let Some((context, keyring, state, token, with_cookies)) = prepared else {
         if let Some(then) = then {
             then();
         }
@@ -380,6 +393,21 @@ pub(in crate::shell) fn snapshot(id: ContainerId, force: bool, then: Option<Box<
             },
         );
     });
+    // Level "passwords": its cookies are in its own directory, only the tabs are sealed.
+    if !with_cookies {
+        visited(token, Vec::new());
+        return;
+    }
+    let then_of =
+        |token: u32| with_shell(|s| s.passwords.snapshots.remove(&token)).and_then(|p| p.then);
+    let Some(manager) = context.cookie_manager(None) else {
+        let then = then_of(token);
+        seal_failed(id, "the context has no cookie manager");
+        if let Some(then) = then {
+            then();
+        }
+        return;
+    };
     let visit = Arc::new(Visit {
         token,
         found: Mutex::new(Vec::new()),
@@ -387,7 +415,7 @@ pub(in crate::shell) fn snapshot(id: ContainerId, force: bool, then: Option<Box<
     });
     let mut visitor = StateCookieVisitor::new(visit.clone());
     if manager.visit_all_cookies(Some(&mut visitor)) != 1 {
-        let then = with_shell(|s| s.passwords.snapshots.remove(&token)).and_then(|p| p.then);
+        let then = then_of(token);
         seal_failed(id, "CEF refused to list its cookies");
         if let Some(then) = then {
             then();
@@ -395,6 +423,21 @@ pub(in crate::shell) fn snapshot(id: ContainerId, force: bool, then: Option<Box<
         return;
     }
     visit.started.store(true, Ordering::Release);
+}
+
+/// Adds the tabs and groups of `offer` after those of `state`.
+fn append_offer(state: &mut State, offer: &RestoreOffer) {
+    let base = state.groups.len();
+    let room = container_state::MAX_GROUPS.saturating_sub(base);
+    state.groups.extend(offer.groups.iter().take(room).cloned());
+    for tab in &offer.tabs {
+        if state.tabs.len() >= container_state::MAX_TABS {
+            break;
+        }
+        let mut tab = tab.clone();
+        tab.group = tab.group.filter(|g| *g < room).map(|g| g + base);
+        state.tabs.push(tab);
+    }
 }
 
 /// The container's tabs, in the order of the tab strip, with their groups and which
@@ -609,6 +652,8 @@ pub(in crate::shell) fn seal_before_exit() -> bool {
         return false;
     }
     with_shell(|s| s.passwords.exit_snapshots = Some(ids.len()));
+    // A snapshot whose cookie visit never ends must not keep the window open.
+    schedule(ExitDeadlineTask::new(), EXIT_DEADLINE_MS);
     for id in ids {
         snapshot(
             id,
@@ -626,6 +671,151 @@ pub(in crate::shell) fn seal_before_exit() -> bool {
         );
     }
     true
+}
+
+wrap_task! {
+    struct ExitDeadlineTask {}
+
+    impl Task {
+        fn execute(&self) {
+            let late = with_shell(|s| {
+                let left = s.passwords.exit_snapshots.filter(|left| *left > 0)?;
+                s.passwords.exit_snapshots = Some(0);
+                Some((left, s.window.clone()))
+            });
+            if let Some((left, window)) = late {
+                eprintln!(
+                    "error: {left} protected containers were not sealed within {EXIT_DEADLINE_MS} ms; their last changes are lost"
+                );
+                if let Some(window) = window {
+                    window.close();
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Locking
+// ---------------------------------------------------------------------------
+
+/// Locks `keyring`, or every keyring with `None`. Each protected container of a keyring
+/// being locked is snapshotted first; its tabs are closed at once (without asking the
+/// page: a `beforeunload` prompt must not keep a locked container on screen), its
+/// context is released once its cookies were read, and the keyrings are locked after
+/// every snapshot was handed to the vault's thread, which seals them before it locks.
+pub(in crate::shell) fn lock_keyrings(keyring: Option<KeyringId>) {
+    let targets: Vec<ContainerId> = with_shell(|s| {
+        s.containers
+            .list()
+            .iter()
+            .filter(|c| c.protection().is_some())
+            .filter(|c| keyring.is_none_or(|k| keyring_of(s, c.id) == Some(k)))
+            .map(|c| c.id)
+            .filter(|id| {
+                let session = Session::Container { id: *id };
+                s.contexts.contains_key(&session)
+                    || s.preparing.contains(&session)
+                    || s.entries.values().any(|e| e.session == session)
+            })
+            .collect()
+    });
+    let finish = move || {
+        submit(Job::Lock { keyring });
+        with_shell(|s| s.passwords.logins.clear());
+        close_dropdown();
+        push_state();
+    };
+    if targets.is_empty() {
+        finish();
+        return;
+    }
+    // Locking must not close the window: if only locked tabs are open, a blank tab of
+    // the default session stays.
+    let sessions: Vec<Session> = targets
+        .iter()
+        .map(|&id| Session::Container { id })
+        .collect();
+    let only_locked = with_shell(|s| s.entries.values().all(|e| sessions.contains(&e.session)));
+    if only_locked && let Err(e) = new_tab(NEW_TAB_URL, Open::Normal, None) {
+        eprintln!("error: {e}");
+    }
+    let left = std::rc::Rc::new(std::cell::Cell::new(targets.len()));
+    let finish = std::rc::Rc::new(std::cell::RefCell::new(Some(finish)));
+    for id in targets {
+        let (left, finish) = (left.clone(), finish.clone());
+        // The tab list is taken when the snapshot starts; the tabs close right after.
+        snapshot(
+            id,
+            true,
+            Some(Box::new(move || {
+                release_container(id);
+                left.set(left.get() - 1);
+                if left.get() == 0
+                    && let Some(finish) = finish.borrow_mut().take()
+                {
+                    finish();
+                }
+            })),
+        );
+        close_container_tabs(id);
+    }
+}
+
+/// Closes every tab of container `id` without asking the pages, and forgets what the
+/// container's pages were allowed.
+fn close_container_tabs(id: ContainerId) {
+    let session = Session::Container { id };
+    let tabs: Vec<(TabId, Option<Browser>)> = with_shell(|s| {
+        s.permission_answers.retain(|a| a.session != session);
+        s.passwords.offers.retain(|o| o.container != id);
+        s.entries
+            .iter()
+            .filter(|(_, e)| e.session == session)
+            .map(|(&tab, e)| (tab, e.browser.clone()))
+            .collect()
+    });
+    for (tab, browser) in tabs {
+        tab_closed(tab);
+        match browser.and_then(|b| b.host()) {
+            Some(host) => host.close_browser(1),
+            None => close_tab(Some(tab)),
+        }
+    }
+}
+
+/// Releases the context of locked container `id`; it is created again, and its sealed
+/// state read again, when the container is next opened.
+fn release_container(id: ContainerId) {
+    let session = Session::Container { id };
+    let context = with_shell(|s| {
+        s.ready.remove(&session);
+        s.preparing.remove(&session);
+        s.contexts.remove(&session)
+    });
+    drop(context);
+    forget_sealed(id);
+}
+
+/// A keyring was unlocked: its protected containers open their context at once, so
+/// their sealed state is read and their tabs are offered without a tab being opened
+/// first.
+pub(in crate::shell) fn keyrings_unlocked(unlocked: &[KeyringId]) {
+    let ids: Vec<ContainerId> = with_shell(|s| {
+        s.containers
+            .list()
+            .iter()
+            .filter(|c| c.protection().is_some())
+            .filter(|c| keyring_of(s, c.id).is_some_and(|k| unlocked.contains(&k)))
+            .map(|c| c.id)
+            .filter(|id| !s.contexts.contains_key(&Session::Container { id: *id }))
+            .collect()
+    });
+    for id in ids {
+        if let Err(e) = session_context(Session::Container { id }) {
+            eprintln!("error: {e}");
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -690,4 +880,57 @@ pub(in crate::shell) fn answer_offer(id: ContainerId, restore: bool) -> Result<(
     }
     push_state();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::spaces::Color;
+
+    fn tab(url: &str, group: Option<usize>) -> SavedTab {
+        SavedTab {
+            url: url.into(),
+            title: String::new(),
+            pinned: false,
+            group,
+        }
+    }
+
+    #[test]
+    fn offered_tabs_are_sealed_again_after_the_open_ones_with_their_groups() {
+        let group = |name: &str| SavedGroup {
+            name: name.into(),
+            color: Color::Red,
+        };
+        let mut state = State {
+            groups: vec![group("open")],
+            tabs: vec![tab("https://a.test/", Some(0))],
+            active: Some(0),
+            ..State::default()
+        };
+        let offer = RestoreOffer {
+            container: 1,
+            groups: vec![group("offered")],
+            tabs: vec![
+                tab("https://b.test/", Some(0)),
+                tab("https://c.test/", None),
+            ],
+            active: Some(1),
+        };
+        append_offer(&mut state, &offer);
+        let urls: Vec<&str> = state.tabs.iter().map(|t| t.url.as_str()).collect();
+        assert_eq!(
+            urls,
+            ["https://a.test/", "https://b.test/", "https://c.test/"]
+        );
+        assert_eq!(
+            state.tabs[1].group,
+            Some(1),
+            "the offered tab keeps its own group"
+        );
+        assert_eq!(state.groups[1].name, "offered");
+        assert_eq!(state.tabs[2].group, None);
+        assert_eq!(state.active, Some(0), "the open tab stays the active one");
+        assert!(state.encode().is_ok());
+    }
 }
