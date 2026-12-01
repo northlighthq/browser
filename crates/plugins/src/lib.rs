@@ -26,7 +26,9 @@ pub type GroupId = u32;
 const UI_BINDINGS: &str = "../../app/ui/src/bindings/";
 
 /// Where `cargo test` writes the plugin SDK's TypeScript types (events and their
-/// parts), relative to `bindings/` in the crate being tested. Separate from the UI
-/// page's types, so the plugin API and the UI can change on their own schedules.
+/// parts), relative to `bindings/` in the crate being tested: `bindings/` of `ipc`,
+/// the crate of the plugin protocol, so that every type the SDK is generated from ends
+/// up in one place. Separate from the UI page's types, so the plugin API and the UI can
+/// change on their own schedules.
 #[cfg(any(test, feature = "ts"))]
-const SDK_BINDINGS: &str = "../../../sdk/src/bindings/";
+const SDK_BINDINGS: &str = "../../ipc/bindings/";

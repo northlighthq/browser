@@ -110,7 +110,8 @@ rm -rf target/codeql                # frees several GB
 ```
 
 The JavaScript database covers `crates/app/ui` (sources, `vite.config.ts`, the HTML
-pages and the generated bindings), `tools/` and `sdk/`.
+pages and the generated bindings), `tools/` and the plugin SDK's generated types in
+`crates/ipc/bindings/`.
 
 **Local and CI results differ.** CI uses a newer CodeQL release with more and changed
 queries (Rust support in particular is young and grows with each release), so the
@@ -208,9 +209,9 @@ These two queries would flag every new ref, and `js/property-access-on-non-objec
 error severity, so each UI pull request would bring new alerts to dismiss.
 `.github/codeql/codeql-config.yml` therefore excludes both with `query-filters`, by query
 id, with the reason as a comment. Query filters cannot be limited to a path, so the two
-queries are also off for `tools/` and `sdk/`, which have no type checking; at the
-baseline neither query had a result there. If CodeQL learns Solid's refs, or the UI page
-stops using them, remove the exclusion.
+queries are also off for `tools/` and `crates/ipc/bindings/`, which have no type
+checking; at the baseline neither query had a result there. If CodeQL learns Solid's
+refs, or the UI page stops using them, remove the exclusion.
 
 **False positive.** `js/bad-tag-filter`, `ui/vite.config.ts:89`, plugin `singleFile`
 (the `divider.html` step): the regular expressions find the one `<script>` and `<style>`

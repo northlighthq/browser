@@ -132,6 +132,8 @@ crates/sealer/        TPM helper process, the only executable linking tpm2-tss (
   examples/           manual hardware check: tpm_check.rs
 crates/ipc/           plugin protocol between browser, plugin host and plugins (no types
                       yet); pure: no I/O of its own, no CEF; MIT OR Apache-2.0
+  bindings/           plugin SDK types (events, from `plugins`) generated from the Rust
+                      types by `cargo test`
 crates/package/       plugin packages: manifest and package checks (no types yet); pure:
                       no I/O of its own, no CEF; MIT OR Apache-2.0
 crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF work):
@@ -142,7 +144,6 @@ crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF 
   src/components.rs   declarative component model and the shield card's contribution
                       point (`shield.sections`): validation, required capabilities (pure,
                       tested)
-sdk/src/bindings/     plugin SDK types (events) generated from the Rust types by `cargo test`
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: the list of
                       checks in run order
   lib/                its harness (launch, DevTools sessions, check runner), fixtures

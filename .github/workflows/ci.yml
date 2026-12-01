@@ -116,7 +116,7 @@ jobs:
       # are committed, so a changed or new file means a change forgot to commit them.
       - name: Check the generated bindings are committed
         run: |
-          changed=$(git status --porcelain -- crates/app/ui/src/bindings sdk/src/bindings)
+          changed=$(git status --porcelain -- crates/app/ui/src/bindings crates/ipc/bindings)
           if [ -n "$changed" ]; then
             echo "error: cargo test changed the generated bindings; commit them:" >&2
             echo "$changed" >&2
