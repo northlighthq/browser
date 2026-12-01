@@ -534,10 +534,18 @@ try {
   // Memory the browser occupies including the compressed size of what it swapped to
   // zram: the same formula the governor uses.
   result.honestTotal = result.governedTotal + (result.zramRatio ? result.swapPssTotal / result.zramRatio : result.swapPssTotal);
-  // Live tabs have a page target; discarded ones do not (the UI page is excluded).
+  // Live tabs have a page target; discarded ones do not. The UI page and the windows it
+  // opens (surface, top bar, dock) are pages too: they are found through Target.getTargets,
+  // which names the UI page as their opener.
   const allTargets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
   result.targets = allTargets.map((t) => ({ type: t.type, url: t.url.slice(0, 120) }));
-  const pages = allTargets.filter((t) => t.type === "page" && t.title !== "Browser UI");
+  const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+  const browserSession = new Session(version.webSocketDebuggerUrl);
+  const infos = await browserSession.send("Target.getTargets").finally(() => browserSession.close());
+  const uiId = infos.targetInfos.find((t) => t.title === "Browser UI")?.targetId;
+  if (!uiId) throw new Error("the UI page has no DevTools target");
+  const own = new Set(infos.targetInfos.filter((t) => t.targetId === uiId || t.openerId === uiId).map((t) => t.targetId));
+  const pages = allTargets.filter((t) => t.type === "page" && !own.has(t.id));
   const sleeping = result.finalState.tabs.filter((t) => t.sleeping).length;
   result.tabStates = { live: pages.length, discarded: urls.length - pages.length,
                        frozen: sleeping - (urls.length - pages.length) };
