@@ -36,7 +36,7 @@ pub const LOOKUP_NAME_LEN: usize = 16;
 pub const LOOKUP_OVERHEAD: usize = NONCE_LEN + TAG_LEN;
 
 /// Parameters for new lookup salts: 32 MiB, six passes, one lane. A derivation took
-/// 73 ms (median; 95th percentile 75 ms) on the machine it was measured on
+/// 75 ms (median; 95th percentile 82 ms) on the machine it was measured on
 /// (`results/lookup-kdf-2026-12-01`), inside the 50 to 100 ms a lookup on focusing a
 /// login field may cost. More passes over less memory would cost the same time with
 /// less memory-hardness against GPU guessing; more memory would make every lookup

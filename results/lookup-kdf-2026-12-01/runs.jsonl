@@ -1,0 +1,4 @@
+{"m_cost_kib":32768,"t_cost":6,"p_cost":1,"runs":50,"min_ms":69.80,"p50_ms":74.93,"p95_ms":81.63,"max_ms":82.99}
+{"m_cost_kib":32768,"t_cost":8,"p_cost":1,"runs":50,"min_ms":95.09,"p50_ms":99.21,"p95_ms":106.23,"max_ms":111.40}
+{"m_cost_kib":49152,"t_cost":6,"p_cost":1,"runs":50,"min_ms":109.28,"p50_ms":118.66,"p95_ms":159.47,"max_ms":167.03}
+{"m_cost_kib":65536,"t_cost":6,"p_cost":1,"runs":50,"min_ms":149.89,"p50_ms":153.01,"p95_ms":159.81,"max_ms":164.50}
