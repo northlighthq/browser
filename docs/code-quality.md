@@ -47,16 +47,11 @@ it in the attribute:
 let key: [u8; 32] = bytes.try_into().expect("32 bytes");
 ```
 
-Crates opt in with `[lints] workspace = true`. `vault`, `sealer` and `winmain` do.
+Crates opt in with `[lints] workspace = true`. `app`, `vault`, `sealer` and `winmain` do.
 `winmain` only builds for Windows, so its compliance was checked by reading the code,
-not by clippy.
-
-`app` does not opt in yet. On 2026-12-01 (`efdc2da`) its production code had **no
-violations** of any of these lints (checked with
-`cargo clippy --all-targets -- -W clippy::unwrap_used -W clippy::expect_used -W clippy::panic -W clippy::undocumented_unsafe_blocks -W clippy::dbg_macro`).
-It stays out only while its sources are reorganised in parallel branches. Proposed: add
-`[lints] workspace = true` to `crates/app/Cargo.toml` once those land, and fix anything
-the move introduced.
+not by clippy. `app` is checked by clippy for Linux and for Windows
+(`cargo xwin clippy -p app --all-targets --target x86_64-pc-windows-msvc -- -D warnings`);
+it had no violations when it opted in.
 
 ## Running CodeQL locally
 
@@ -296,4 +291,3 @@ Being reorganised in a parallel branch; not changed here.
 - **Benchmark archive hashes.** Whether `tools/bench/run.mjs` should refuse an archive
   whose SHA-256 differs from a pinned value, at the risk of failing when GitHub
   regenerates archives.
-- **`app` lints.** When to opt `app` into `[workspace.lints]` (see above).
