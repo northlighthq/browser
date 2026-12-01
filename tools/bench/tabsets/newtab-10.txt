@@ -1,0 +1,11 @@
+# Ten new tabs: each shows the new tab page (the browser opens about:blank as that page).
+about:blank
+about:blank
+about:blank
+about:blank
+about:blank
+about:blank
+about:blank
+about:blank
+about:blank
+about:blank
