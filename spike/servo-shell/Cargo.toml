@@ -1,0 +1,22 @@
+# Throwaway prototype evaluating Servo as an engine. It is its own workspace so
+# that the browser's workspace, lockfile and toolchain checks stay unaffected.
+[workspace]
+
+[package]
+name = "servo-shell"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# `default_web_features` (WebCrypto, WebGL, WebGPU, WebXR, compression streams) is not in
+# the crate's default features; without it sites that need `crypto.subtle` fail.
+servo = { version = "=0.8.0", features = ["default_web_features", "media-gstreamer"] }
+winit = "0.30.13"
+euclid = "0.22"
+url = "2"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
+log = "0.4"
+
+[profile.release]
+debug = false
