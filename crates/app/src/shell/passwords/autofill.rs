@@ -91,14 +91,22 @@ pub(in crate::shell) fn on_tab_message(
     let claimed = CefString::from(&args.string(0)).to_string();
     if name == capture::MSG_BLUR {
         let frame_id = CefString::from(&frame.identifier()).to_string();
-        let ours = with_shell(|s| match &s.passwords.card {
+        let document_left = args.bool(1) != 0;
+        let closes = with_shell(|s| match &s.passwords.card {
             Some(Card {
                 kind: CardKind::Dropdown(d),
                 ..
-            }) => d.field.frame == frame_id,
+            }) if d.field.frame == frame_id => {
+                let tab_view_focused = s
+                    .entries
+                    .get(&tab)
+                    .and_then(|e| e.view.as_ref())
+                    .is_some_and(|v| View::from(v).has_focus() != 0);
+                capture::blur_closes_dropdown(document_left, tab_view_focused)
+            }
             _ => false,
         });
-        if ours {
+        if closes {
             close_dropdown();
         }
         return true;
@@ -385,6 +393,10 @@ pub(super) fn choose_row(token: u32, row: usize) -> Result<(), String> {
             then: Then::Field,
         });
     }
+    // A press on the dropdown took the system's focus from the page (see
+    // `capture::blur_closes_dropdown`); the page's field gets it back, so that typing
+    // goes on there.
+    focus_page(&field);
     match login {
         Some(id) => {
             used();
@@ -406,6 +418,36 @@ pub(super) fn choose_row(token: u32, row: usize) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Gives the keyboard focus back to the page of `field`, if its tab still shows it.
+///
+/// After a real press on the dropdown the surface's page has the system's focus while
+/// the window's own focus is still on the tab's view, so asking for the tab's view (or
+/// `BrowserHost::set_focus`, which does the same) changes nothing, and the surface
+/// cannot take the window's focus while it is out of the focus order. The window's focus
+/// therefore goes to the UI page's view first and then back to the tab's view, which
+/// hands the system's focus to the page. The page's field gets it back without opening
+/// the dropdown again (the login script treats it as the focus returning).
+fn focus_page(field: &Field) {
+    let views = with_shell(|s| {
+        let entry = s.entries.get(&field.tab)?;
+        entry
+            .browser
+            .as_ref()
+            .filter(|b| b.identifier() == field.browser)?;
+        Some((
+            View::from(entry.view.as_ref()?),
+            View::from(s.ui_view.as_ref()?),
+        ))
+    });
+    let Some((tab, ui)) = views else { return };
+    if tab.has_focus() == 0 {
+        // Another view of the window took the focus meanwhile; it keeps it.
+        return;
+    }
+    ui.request_focus();
+    tab.request_focus();
 }
 
 /// Sends a login to the frame of `field`, if the tab still shows that frame on the same

@@ -140,7 +140,9 @@ const INSTALL_SCRIPT: &str = r#"(function (native) {
     return [x * dpr, y * dpr, call(width, r) * dpr, call(height, r) * dpr, dpr];
   };
   let shown = false;
-  const hide = () => { if (shown) { shown = false; native("blur", origin()); } };
+  // `left`: the document itself lost the focus (to the browser's own dropdown, another
+  // view or window), rather than the field to another element of the page.
+  const hide = (left) => { if (shown) { shown = false; native("blur", origin(), left ? 1 : 0); } };
   call(listen, W, "submit", (e) => {
     if (!trusted(e)) return;
     const form = call(targetOf, e);
@@ -177,18 +179,19 @@ const INSTALL_SCRIPT: &str = r#"(function (native) {
     away = null;
     if (returning || !isInput(el)) return;
     const kind = kindOf(el);
-    if (kind === 0) { hide(); return; }
+    if (kind === 0) { hide(false); return; }
     const b = box(el);
     if (!b) return;
     shown = true;
     native("focus", origin(), kind, b[0], b[1], b[2], b[3], b[4], actionOf(scopeOf(el)));
   }, true);
   call(listen, W, "focusout", (e) => {
-    if (trusted(e) && !call(hasFocus, D)) away = call(targetOf, e);
-    hide();
+    const left = trusted(e) && !call(hasFocus, D);
+    if (left) away = call(targetOf, e);
+    hide(left);
   }, true);
-  call(listen, W, "scroll", hide, true);
-  call(listen, W, "pagehide", hide, true);
+  call(listen, W, "scroll", () => hide(false), true);
+  call(listen, W, "pagehide", () => hide(false), true);
   return function (username, password, passwordOnly) {
     const el = call(active, D);
     if (!isInput(el)) return 0;
@@ -340,9 +343,13 @@ wrap_v8_handler! {
                         list.set_string(7, Some(&CefString::from(action.as_str())));
                     });
                 }
-                "blur" => send(&frame, MSG_BLUR, |list| {
-                    list.set_string(0, Some(&CefString::from(origin.as_str())));
-                }),
+                "blur" => {
+                    let left = number_arg(args, 2) == Some(1.0);
+                    send(&frame, MSG_BLUR, |list| {
+                        list.set_string(0, Some(&CefString::from(origin.as_str())));
+                        list.set_bool(1, i32::from(left));
+                    });
+                }
                 _ => {}
             }
             1

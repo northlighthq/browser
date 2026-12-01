@@ -33,6 +33,19 @@ export const nativeClickUi = async (at) => {
 };
 
 /**
+ * Clicks `at` (window coordinates, as the surface's `place` gives them) with the real
+ * mouse. The browser's window is the only one on the isolated display, at its origin,
+ * which the UI page reports as its screen position.
+ */
+export const nativeClickWindow = async (at) => {
+  if (!display) throw new Error("needs the isolated display: the click would go to the desktop");
+  if (!findProgram("xdotool")) throw new Error("needs xdotool to click on the isolated display");
+  const [wx, wy] = await ui.eval("[screenX, screenY]");
+  xdo("mousemove", Math.round(wx + at.x), Math.round(wy + at.y));
+  xdo("click", 1);
+};
+
+/**
  * Presses a key on the real keyboard and returns the name of the document among
  * `sessions` ({ name: session }) it reached, or null when none did. The key is caught
  * before it does anything there.

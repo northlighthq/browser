@@ -14,7 +14,7 @@ import { origin, loginUrl, loginPassword, vaultPassword, loginUser } from "../li
 import { sleep, profile, windows, stderr, shownTarget, waitFor, check, ui, surf, uiState, command, atRest, activeTitle } from "../lib/harness.mjs";
 import { centerOf, leftClick, click } from "../lib/input.mjs";
 import { emptySpace } from "../lib/sidebar.mjs";
-import { nativeKeyboard } from "../lib/keyboard.mjs";
+import { keyReaches, nativeClickWindow, nativeKeyboard } from "../lib/keyboard.mjs";
 
 /** The password card or dropdown as drawn on the surface, once shown. */
 export const drawnPassword = () => surf.eval(`(() => {
@@ -216,6 +216,55 @@ export const privateTabsNoPasswords = check("private tabs never offer to save or
     }
   } finally {
     await command({ cmd: "close_tab", id: privateTab });
+  }
+});
+
+/** Clicks the dropdown's row whose text includes `label` with the real mouse. */
+const nativeClickRow = async (label) => {
+  await atRest(surf);
+  const at = await surf.call((label) => {
+    const row = [...document.querySelectorAll(".password-card:not(.closing) .login-row")].find((e) => e.textContent.includes(label));
+    const place = document.body.dataset.place;
+    if (!row || !place) return null;
+    const [x, y] = JSON.parse(place), r = row.getBoundingClientRect();
+    return { x: x + r.x + r.width / 2, y: y + r.y + r.height / 2 };
+  }, label);
+  if (!at) throw new Error(`no "${label}" row in the dropdown`);
+  await nativeClickWindow(at);
+};
+
+export const dropdownTakesRealClicks = check("the dropdown's rows answer a click of the real mouse", async () => {
+  // A real press on the surface takes the system's focus from the page, which DevTools
+  // input never does: the page reports that its field lost the focus while the click is
+  // still on its way.
+  const keyboard = nativeKeyboard();
+  await command({ cmd: "passwords", action: { do: "lock" } });
+  await waitFor("locked", async () => !(await passwordsKeyring())?.unlocked);
+  const page = await openLogin();
+  try {
+    await leftClick(page, await centerOf(page, "#user"));
+    await waitFor("unlock row", async () => (await drawnPassword())?.text.includes("Unlock saved passwords"));
+    await sleep(400);
+    await nativeClickRow("Unlock saved passwords");
+    await waitFor("unlock card", () => surf.eval(`document.querySelectorAll(".password-card:not(.dropdown) input").length === 1`));
+    await typeInPasswordCard(0, vaultPassword);
+    await clickInPasswordCard("button", "Unlock");
+    await waitFor("dropdown after unlocking", async () => {
+      const c = await drawnPassword();
+      return c?.dropdown && c.text.includes(loginUser);
+    });
+    await sleep(400);
+    await nativeClickRow(loginUser);
+    await waitFor("both fields filled", async () => {
+      const [user, pass] = await page.eval(`[user.value, pass.value]`);
+      return user === loginUser && pass === loginPassword;
+    });
+    await passwordCardGone();
+    // The keys typed next go to the page, as after a click on the page's own field.
+    const reached = await keyReaches(keyboard, { page, surface: surf, ui });
+    if (reached !== "page") throw new Error(`a key after the fill reached ${reached ?? "nothing"}`);
+  } finally {
+    page.close();
   }
 });
 

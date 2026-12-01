@@ -23,8 +23,9 @@ pub const MSG_SUBMIT: &str = "logins.submit";
 /// pixels times the device pixel ratio: x, y, width, height (doubles), and the
 /// device pixel ratio (double), then where the form sends its fields (string).
 pub const MSG_FOCUS: &str = "logins.focus";
-/// Renderer to browser: the login field lost the focus, or the page scrolled. Argument:
-/// the origin (string).
+/// Renderer to browser: the login field lost the focus, or the page scrolled. Arguments:
+/// the origin (string), and whether the document itself lost the focus (bool) rather
+/// than the field to another element of the page.
 pub const MSG_BLUR: &str = "logins.blur";
 /// Browser to renderer: fill the focused login form. Arguments: the origin the browser
 /// checked (string), the user name (string), the password (string), and whether only
@@ -162,9 +163,38 @@ pub fn field_area(rect: [f64; 4], ratio: f64, scale: f64) -> Option<(i32, i32, i
     Some((dip(rect[0]), dip(rect[1]), dip(rect[2]), dip(rect[3])))
 }
 
+/// Whether a blur of the dropdown's field closes the dropdown. A real press on the
+/// dropdown (drawn on the surface, a view of its own over the tab) takes the system's
+/// keyboard focus from the tab's page before the click arrives, while the window's own
+/// focus stays on the tab's view; the page then reports that its document lost the
+/// focus, and the dropdown stays for the click. Any other blur closes it: the field
+/// lost the focus to another element of the page (`document_left` false), or another
+/// view of the window took the focus (`tab_view_focused` false). A page that claims to
+/// have lost the focus only keeps the dropdown on screen, which it could also do by
+/// sending no blur at all.
+pub fn blur_closes_dropdown(document_left: bool, tab_view_focused: bool) -> bool {
+    !(document_left && tab_view_focused)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_press_on_the_dropdown_keeps_it_for_the_click() {
+        assert!(!blur_closes_dropdown(true, true));
+    }
+
+    #[test]
+    fn focus_moving_within_the_page_closes_the_dropdown() {
+        assert!(blur_closes_dropdown(false, true));
+    }
+
+    #[test]
+    fn focus_going_to_another_view_closes_the_dropdown() {
+        assert!(blur_closes_dropdown(true, false));
+        assert!(blur_closes_dropdown(false, false));
+    }
 
     fn tab<'a>(url: &'a str, top: &'a str) -> Frame<'a> {
         Frame {

@@ -369,6 +369,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Clicking a row of the saved-logins list under a login field ("Unlock saved
+  passwords", a saved user name, "Use a strong password") with the mouse did nothing:
+  the list closed as the button went down. It now acts on the click, and typing goes on
+  in the page's field afterwards.
 - DevTools opened from Inspect sometimes kept Chromium's appearance instead of the
   browser's, mostly on a busy machine.
 - The memory budget stopped working, and no tab was discarded or compressed, when

@@ -161,6 +161,7 @@ await runSuite([
   passwords.generatedPassword,
   passwords.crossOriginFrame,
   passwords.privateTabsNoPasswords,
+  passwords.dropdownTakesRealClicks,
   passwords.unlockFromDropdown,
   passwords.recoveryCode,
   passwords.tpmAccess,
