@@ -655,6 +655,13 @@ let a human decide (for example a separate `style:` commit).
   `--disable-extensions` alone does not stop component extensions with a background
   service worker: CEF 158 still starts Chrome's "Gemini in Chrome" extension until
   `--disable-component-extensions-with-background-pages` is added too.
+  `GLIBC_TUNABLES=glibc.malloc.arena_max=2` saved nothing measurable: the memory the
+  browser process keeps is in its main heap (`results/arena2-mixed20-2026-12-01`).
+  Compressing a tab's renderers as soon as it is frozen kept one more tab alive at the
+  same honest total but read about six times as many pages back from zram
+  (`results/compress-frozen-mixed20-2026-12-01`). CEF 158 lacks
+  `AutomaticLazyFrameLoadingToEmbeds` and `AutomaticLazyFrameLoadingToAds`
+  (`results/lazy-frames-check-2026-12-01`).
 - **Allocator:** `libcef.so` does not route `malloc` to PartitionAlloc as Chrome does,
   so every process uses glibc malloc, which keeps freed memory. `heap.rs` sets a fixed
   `mmap` threshold in `main` and trims the heaps on a timer. Never start a thread
