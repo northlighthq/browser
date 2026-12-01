@@ -4,7 +4,7 @@ Cost of one lookup-key derivation (`vault::LookupKey::derive`: Argon2id v1.3, 48
 output) for the default lookup parameters and heavier sets within the accepted bounds.
 It decides the parameters of the saved logins' user-name hints, which are derived when
 a login field is focused while the saved passwords are locked
-(`docs/adr/0026-locked-saves-and-user-name-hints.md`). Not a browser memory run, so
+(`docs/adr/0027-locked-saves-and-user-name-hints.md`). Not a browser memory run, so
 `tools/bench/memory.mjs` and its `run.json` do not apply; `runs.jsonl` holds one JSON
 object per parameter set.
 

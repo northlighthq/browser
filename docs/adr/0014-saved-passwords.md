@@ -195,7 +195,7 @@ rollback to an older store file (undetected, as for keyring files).
 ## Amendment (2026-12-01): saving while locked and user-name hints
 
 Status of this amendment: Proposed (security-sensitive; needs both maintainers). Decided
-in `docs/adr/0026-locked-saves-and-user-name-hints.md`.
+in `docs/adr/0027-locked-saves-and-user-name-hints.md`.
 
 - With "Save new logins while locked" on (the default), Save on the save card of a
   locked keyring no longer asks for an unlock: the login is sealed to the keyring's

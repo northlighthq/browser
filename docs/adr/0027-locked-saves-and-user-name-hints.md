@@ -1,4 +1,4 @@
-# 0026. Saving logins while locked, and user-name hints
+# 0027. Saving logins while locked, and user-name hints
 
 Status: Proposed
 Date: 2026-12-01

@@ -161,7 +161,7 @@ Unit tests: `cargo test -p app keys:: logins:: guard:: tpm_access::`, `cargo tes
 | Access is asked for only when joining group `tss` would open the device; a member whose session lacks the group is told to log in again and is not asked again. | Verified (logic and simulated e2e) | `tpm_access::tests::only_a_device_of_group_tss_with_group_read_write_is_fixed_by_joining`, `tpm_access::tests::a_session_in_the_group_that_is_still_denied_is_never_offered_the_grant`, `tpm_access::tests::a_member_whose_session_lacks_the_group_must_log_in_again`; same e2e check |
 | A FIDO2 or TPM unlock of a browser keyring works with real devices. | UNVERIFIED | Fakes in `keys::tests`; manual steps in the change description. |
 
-## Saving while locked and user-name hints (`docs/adr/0026-locked-saves-and-user-name-hints.md`)
+## Saving while locked and user-name hints (`docs/adr/0027-locked-saves-and-user-name-hints.md`)
 
 | Claim | Status | Tests |
 | --- | --- | --- |
@@ -171,13 +171,13 @@ Unit tests: `cargo test -p app keys:: logins:: guard:: tpm_access::`, `cargo tes
 | Nothing from the queue is dropped without the user: items that do not open are kept as files and listed until discarded; unexpected files are left alone and reported. | Verified | `keys::tests::damaged_or_foreign_queue_files_are_kept_and_never_merged`, `keys::tests::a_replaced_inbox_key_rejects_the_queue_loudly_and_is_written_again` |
 | A replaced inbox public key is refused within the session that used the real one, and detected at the next unlock: the queue is not merged, the window says so, and the real key is written back. | Verified | `keys::tests::a_replaced_inbox_key_rejects_the_queue_loudly_and_is_written_again` |
 | Hint files found at an unlock while hints are off (planted, or left by an unfinished deletion) are deleted and reported. | Verified | `keys::tests::hint_files_found_with_hints_off_are_deleted_at_the_unlock` |
-| A replaced inbox public key is detected before logins are sealed to it in a new session. | Not claimed | Nothing can authenticate it while locked (ADR 0026). |
+| A replaced inbox public key is detected before logins are sealed to it in a new session. | Not claimed | Nothing can authenticate it while locked (ADR 0027). |
 | Logins queued while locked come from the user. | Not claimed | Anyone who can write the profile can seal to the public key; every merged login is listed for review. |
 | Turning saving while locked off removes the public key and refuses locked saves; the options are sealed under the keyring. | Verified | `keys::tests::turning_saving_while_locked_off_removes_the_key_and_refuses_locked_saves`, `logins::options::tests::*` |
 | Rotating the keys rotates the inbox key pair, keeps the review list, and an interrupted rename of the new key is finished at the next unlock (no locked save meanwhile). | Verified | `keys::tests::rotating_the_keys_rotates_the_inbox_key_and_keeps_the_review_list` |
 | User-name hints are off by default; when on, hint files hold only the shown parts (at most three characters, a mask of 4 to 8 drawn independently of the length, an email domain), never the site or the full user name; turning them off deletes them all. | Verified | `logins::hints::tests::*`, `keys::tests::hints_follow_the_logins_and_vanish_when_turned_off`; "with hints on, a locked dropdown shows masked user names; one unlocks and fills that login" |
 | Hint files cannot be found or read without the site's origin and one Argon2id run per guess. | Verified (format) | `logins::hints::tests::hints_round_trip_through_their_file`, `lookup::tests::*` |
-| Hints keep a copy of the profile from revealing which sites have logins. | Not claimed | They slow a dictionary attack over popular sites; they do not stop one, and the number of files is visible (ADR 0026). |
+| Hints keep a copy of the profile from revealing which sites have logins. | Not claimed | They slow a dictionary attack over popular sites; they do not stop one, and the number of files is visible (ADR 0027). |
 | Choosing a hint fills only the login it names, and only if the store has that login for the field's site. | Verified | `keys::tests::filling_refuses_a_login_of_another_site`; "with hints on, a locked dropdown shows masked user names; one unlocks and fills that login" |
 | A hint lookup costs 50 to 100 ms. | Verified on one machine | `results/lookup-kdf-2026-12-01` (75 ms median, 82 ms p95) |
 

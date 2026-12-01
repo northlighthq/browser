@@ -724,7 +724,7 @@ Status of this amendment: Proposed (security-sensitive; needs both maintainers).
 ## Amendment (2026-12-01): an inbox key pair and lookup keys
 
 Status of this amendment: Proposed (security-sensitive; needs both maintainers).
-Decided in `docs/adr/0026-locked-saves-and-user-name-hints.md`; summarized here because it
+Decided in `docs/adr/0027-locked-saves-and-user-name-hints.md`; summarized here because it
 changes what the vault derives from a master secret.
 
 - Every keyring has an X25519 key pair derived from its master secret
@@ -735,7 +735,7 @@ changes what the vault derives from a master secret.
   keyring file format is unchanged.
 - `LookupKey` derives a record name and an XChaCha20-Poly1305 key from a name the caller
   knows and a salt, with Argon2id under its own bounds (32 MiB, t = 6 at least).
-- New dependency `x25519-dalek` 3.0.0, and `ring` for HMAC-SHA256 (see ADR 0026).
+- New dependency `x25519-dalek` 3.0.0, and `ring` for HMAC-SHA256 (see ADR 0027).
 
 ## Consequences
 

@@ -7,14 +7,16 @@ the project makes in public is in `docs/security/claims.md` with the test behind
 
 Sources: `docs/adr/0008-vault.md` (vault, unlock methods, memory hardening),
 `docs/adr/0014-saved-passwords.md` (saved logins), `docs/adr/0025-protected-container-encryption-levels.md`
-(protected containers), `docs/adr/0026-locked-saves-and-user-name-hints.md` (saving while
-locked, user-name hints).
+and `docs/adr/0026-sealed-site-data-of-protected-containers.md` (protected containers;
+what an infostealer gets of their sealed cookies, tabs and site data is stated there),
+`docs/adr/0027-locked-saves-and-user-name-hints.md` (saving while locked, user-name
+hints).
 
 ## Assets
 
 - Saved logins: sites, user names, passwords, notes, and the never-save sites.
 - Keyring master secrets, and what they release: the stores, protected containers'
-  state, the review list of logins saved while locked, the saved passwords' options.
+  state and site data, the review list of logins saved while locked, the saved passwords' options.
 - The fact that the user has an account on a site.
 - Logins submitted while the saved passwords are locked, until the next unlock.
 
