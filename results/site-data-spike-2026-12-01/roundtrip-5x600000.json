@@ -1,0 +1,679 @@
+{
+ "mode": "roundtrip",
+ "started": "2026-12-01T16:43:08.598Z",
+ "sizes": {
+  "bulk": 300000,
+  "blob": 150000,
+  "ab": 150000,
+  "bigBlob": 0
+ },
+ "write": {
+  "1": {
+   "secure": true,
+   "webSQL": "undefined",
+   "usage": 1084002
+  },
+  "2": {
+   "secure": true,
+   "webSQL": "undefined",
+   "usage": 4768703
+  },
+  "3": {
+   "secure": true,
+   "webSQL": "undefined",
+   "usage": 1122864
+  },
+  "4": {
+   "secure": true,
+   "webSQL": "undefined",
+   "usage": 3022259
+  },
+  "5": {
+   "secure": true,
+   "webSQL": "undefined",
+   "usage": 8130776
+  }
+ },
+ "thirdPartyFrame": "not in this target's frame tree (1 iframe targets)",
+ "quota": {
+  "usage": 1084002,
+  "quota": 2028166876
+ },
+ "cdp": {
+  "other origin, no frame of it in the page": {
+   "Storage.getStorageKeyForFrame": "the page's origin",
+   "Storage.getUsageAndQuota": "usage 1084002",
+   "DOMStorage.getDOMStorageItems": "error: Frame not found for the given storage id",
+   "DOMStorage.setDOMStorageItem": "error: Frame not found for the given storage id",
+   "IndexedDB.requestDatabaseNames": "error: No document for given frame found",
+   "IndexedDB.requestDatabase": "error: No document for given frame found",
+   "IndexedDB.requestData": "error: No document for given frame found",
+   "CacheStorage.requestCacheNames": "error: No frame found for given storage key",
+   "CacheStorage.requestEntries": "error: No frame found for given storage key"
+  },
+  "the page's own origin": {
+   "Storage.getStorageKeyForFrame": "the page's origin",
+   "Storage.getUsageAndQuota": "usage 8130776",
+   "DOMStorage.getDOMStorageItems": "1 entries",
+   "DOMStorage.setDOMStorageItem": "set",
+   "IndexedDB.requestDatabaseNames": "2 databases",
+   "IndexedDB.requestDatabase": "version 3, stores auto(0 idx, auto=true) autoInline(0 idx, auto=true) people(3 idx, auto=false) kv(0 idx, auto=false)",
+   "IndexedDB.requestData": {
+    "count": 27,
+    "hasMore": false,
+    "shapes": [
+     "string -> object/Blob",
+     "string -> object/Object {key:object/CryptoKey,sealed:arraybuffer/ArrayBuffer}",
+     "string -> object/Object {s:string,n:number,t:boolean,nul:null,undef:undefined,nan:number,negz:number,inf:number,big:bigint,date:date/Date,badDate:date/Date,re:regexp/RegExp,map:map/Map,set:set/Set,ab:arraybuffer/ArrayBuffer,u8:typedarray/Uint8Array,dv:dataview/DataView,f64:typedarray/Float64Array,blob:object/Blob,file:object/File,sparse:array/Array,boxed:object/String,err:error/RangeError,self:object/Object,twice:array/Array}",
+     "object/arraybuffer -> string",
+     "object/array -> object/arraybuffer/ArrayBuffer",
+     "object/array -> string"
+    ]
+   },
+   "CacheStorage.requestCacheNames": [
+    "nl-cache",
+    "nl-empty-cache"
+   ],
+   "CacheStorage.requestEntries": [
+    "cross-origin opaqueResponse status 200 headers 6 body 22 bytes",
+    "same-origin default status 201 headers 3 body 19 bytes",
+    "same-origin basic status 200 headers 6 body 22 bytes"
+   ]
+  }
+ },
+ "swInterception": {
+  "withoutBypass": {
+   "executionContextId": 3,
+   "ours": false,
+   "nonce": "service worker's",
+   "navMs": 24
+  },
+  "withBypass": {
+   "executionContextId": 5,
+   "ours": true,
+   "nonce": "ours",
+   "navMs": 22
+  }
+ },
+ "export": [
+  {
+   "origin": 1,
+   "navMs": 23,
+   "exportMs": 37,
+   "totalMs": 61,
+   "jsonBytes": 710624,
+   "lost": [
+    "nl-db/kv: CryptoKey (not extractable)",
+    "cache nl-cache: opaque response"
+   ]
+  },
+  {
+   "origin": 2,
+   "navMs": 24,
+   "exportMs": 35,
+   "totalMs": 61,
+   "jsonBytes": 710624,
+   "lost": [
+    "nl-db/kv: CryptoKey (not extractable)",
+    "cache nl-cache: opaque response"
+   ]
+  },
+  {
+   "origin": 3,
+   "navMs": 28,
+   "exportMs": 44,
+   "totalMs": 75,
+   "jsonBytes": 710624,
+   "lost": [
+    "nl-db/kv: CryptoKey (not extractable)",
+    "cache nl-cache: opaque response"
+   ]
+  },
+  {
+   "origin": 4,
+   "navMs": 40,
+   "exportMs": 62,
+   "totalMs": 105,
+   "jsonBytes": 710624,
+   "lost": [
+    "nl-db/kv: CryptoKey (not extractable)",
+    "cache nl-cache: opaque response"
+   ]
+  },
+  {
+   "origin": 5,
+   "navMs": 40,
+   "exportMs": 52,
+   "totalMs": 94,
+   "jsonBytes": 710624,
+   "lost": [
+    "nl-db/kv: CryptoKey (not extractable)",
+    "cache nl-cache: opaque response"
+   ]
+  }
+ ],
+ "exportTotalMs": 396,
+ "thirdPartyExport": {
+  "ours": true,
+  "localStorageKeys": [],
+  "found": false
+ },
+ "sealed": {
+  "plaintextBytes": 3553126,
+  "paddedTo4KiB": 3555328,
+  "limit16MiB": true
+ },
+ "reach": {
+  "internalDocument": "ours",
+  "sitePageObserved": [
+   "broadcast from isolated world",
+   "storage event nl-reach"
+  ],
+  "siteServiceWorker": {
+   "seen": [
+    "/__nl_probe_818194e4d095610aa0aff558c61231de"
+   ],
+   "windows": [
+    "/__nl_reach_c27216532eb02e8e237c9255cfa8e575",
+    "/page.html"
+   ]
+  },
+  "siteSeesIsolatedGlobal": "0 frames; opener null",
+  "mainWorldOfInternalDoc": "undefined"
+ },
+ "restore": [
+  {
+   "origin": 1,
+   "ms": 76,
+   "counts": {
+    "localStorage": 1,
+    "records": 97,
+    "caches": 2,
+    "files": 1
+   }
+  },
+  {
+   "origin": 2,
+   "ms": 69,
+   "counts": {
+    "localStorage": 1,
+    "records": 97,
+    "caches": 2,
+    "files": 1
+   }
+  },
+  {
+   "origin": 3,
+   "ms": 70,
+   "counts": {
+    "localStorage": 1,
+    "records": 97,
+    "caches": 2,
+    "files": 1
+   }
+  },
+  {
+   "origin": 4,
+   "ms": 70,
+   "counts": {
+    "localStorage": 1,
+    "records": 97,
+    "caches": 2,
+    "files": 1
+   }
+  },
+  {
+   "origin": 5,
+   "ms": 67,
+   "counts": {
+    "localStorage": 1,
+    "records": 97,
+    "caches": 2,
+    "files": 1
+   }
+  }
+ ],
+ "restoreTotalMs": 352,
+ "compare": {
+  "1": {
+   "keyNotExtractable": {
+    "source": "\"works extractable=false\"",
+    "restored": "\"not a key ([object Undefined])\""
+   },
+   "cacheEntries": {
+    "source": "[\"/cached-item\",\"/hello.txt\",\"/hello.txt (cross-origin)\"]",
+    "restored": "[\"/cached-item\",\"/hello.txt\"]"
+   },
+   "cacheHello": {
+    "source": "\"200 basic url=set hello from the network\"",
+    "restored": "\"200 default url=empty hello from the network\""
+   },
+   "cacheOpaque": {
+    "source": "\"opaque status=0\"",
+    "restored": "\"missing\""
+   },
+   "serviceWorkers": {
+    "source": "1",
+    "restored": "0"
+   },
+   "sessionStorageKeys": {
+    "source": "1",
+    "restored": "0"
+   }
+  },
+  "2": {
+   "keyNotExtractable": {
+    "source": "\"works extractable=false\"",
+    "restored": "\"not a key ([object Undefined])\""
+   },
+   "cacheEntries": {
+    "source": "[\"/cached-item\",\"/hello.txt\",\"/hello.txt (cross-origin)\"]",
+    "restored": "[\"/cached-item\",\"/hello.txt\"]"
+   },
+   "cacheHello": {
+    "source": "\"200 basic url=set hello from the network\"",
+    "restored": "\"200 default url=empty hello from the network\""
+   },
+   "cacheOpaque": {
+    "source": "\"opaque status=0\"",
+    "restored": "\"missing\""
+   },
+   "serviceWorkers": {
+    "source": "1",
+    "restored": "0"
+   },
+   "sessionStorageKeys": {
+    "source": "1",
+    "restored": "0"
+   }
+  },
+  "3": {
+   "keyNotExtractable": {
+    "source": "\"works extractable=false\"",
+    "restored": "\"not a key ([object Undefined])\""
+   },
+   "cacheEntries": {
+    "source": "[\"/cached-item\",\"/hello.txt\",\"/hello.txt (cross-origin)\"]",
+    "restored": "[\"/cached-item\",\"/hello.txt\"]"
+   },
+   "cacheHello": {
+    "source": "\"200 basic url=set hello from the network\"",
+    "restored": "\"200 default url=empty hello from the network\""
+   },
+   "cacheOpaque": {
+    "source": "\"opaque status=0\"",
+    "restored": "\"missing\""
+   },
+   "serviceWorkers": {
+    "source": "1",
+    "restored": "0"
+   },
+   "sessionStorageKeys": {
+    "source": "1",
+    "restored": "0"
+   }
+  },
+  "4": {
+   "keyNotExtractable": {
+    "source": "\"works extractable=false\"",
+    "restored": "\"not a key ([object Undefined])\""
+   },
+   "cacheEntries": {
+    "source": "[\"/cached-item\",\"/hello.txt\",\"/hello.txt (cross-origin)\"]",
+    "restored": "[\"/cached-item\",\"/hello.txt\"]"
+   },
+   "cacheHello": {
+    "source": "\"200 basic url=set hello from the network\"",
+    "restored": "\"200 default url=empty hello from the network\""
+   },
+   "cacheOpaque": {
+    "source": "\"opaque status=0\"",
+    "restored": "\"missing\""
+   },
+   "serviceWorkers": {
+    "source": "1",
+    "restored": "0"
+   },
+   "sessionStorageKeys": {
+    "source": "1",
+    "restored": "0"
+   }
+  },
+  "5": {
+   "keyNotExtractable": {
+    "source": "\"works extractable=false\"",
+    "restored": "\"not a key ([object Undefined])\""
+   },
+   "cacheEntries": {
+    "source": "[\"/cached-item\",\"/hello.txt\",\"/hello.txt (cross-origin)\"]",
+    "restored": "[\"/cached-item\",\"/hello.txt\"]"
+   },
+   "cacheHello": {
+    "source": "\"200 basic url=set hello from the network\"",
+    "restored": "\"200 default url=empty hello from the network\""
+   },
+   "cacheOpaque": {
+    "source": "\"opaque status=0\"",
+    "restored": "\"missing\""
+   },
+   "serviceWorkers": {
+    "source": "1",
+    "restored": "0"
+   },
+   "sessionStorageKeys": {
+    "source": "1",
+    "restored": "0"
+   }
+  }
+ },
+ "networkSawInternalPaths": [],
+ "memory": {
+  "both contexts live": [
+   {
+    "type": "browser",
+    "readable": false,
+    "mb": 0,
+    "found": 0,
+    "kinds": [],
+    "error": "EACCES"
+   },
+   {
+    "type": "zygote",
+    "readable": true,
+    "mb": 4,
+    "found": 0,
+    "kinds": []
+   },
+   {
+    "type": "gpu-process",
+    "readable": true,
+    "mb": 77,
+    "found": 0,
+    "kinds": []
+   },
+   {
+    "type": "zygote",
+    "readable": true,
+    "mb": 4,
+    "found": 0,
+    "kinds": []
+   },
+   {
+    "type": "zygote",
+    "readable": true,
+    "mb": 4,
+    "found": 0,
+    "kinds": []
+   },
+   {
+    "type": "utility:StorageService",
+    "readable": true,
+    "mb": 83,
+    "found": 11,
+    "kinds": [
+     "ls",
+     "ss",
+     "thirdParty"
+    ]
+   },
+   {
+    "type": "renderer",
+    "readable": true,
+    "mb": 705,
+    "found": 0,
+    "kinds": []
+   },
+   {
+    "type": "renderer",
+    "readable": true,
+    "mb": 689,
+    "found": 0,
+    "kinds": []
+   },
+   {
+    "type": "renderer",
+    "readable": true,
+    "mb": 692,
+    "found": 7,
+    "kinds": [
+     "blob",
+     "cache",
+     "idb",
+     "ls",
+     "opfs",
+     "ss",
+     "thirdParty"
+    ]
+   },
+   {
+    "type": "renderer",
+    "readable": true,
+    "mb": 687,
+    "found": 6,
+    "kinds": [
+     "blob",
+     "cache",
+     "idb",
+     "ls",
+     "opfs",
+     "ss"
+    ]
+   },
+   {
+    "type": "renderer",
+    "readable": true,
+    "mb": 679,
+    "found": 6,
+    "kinds": [
+     "blob",
+     "cache",
+     "idb",
+     "ls",
+     "opfs",
+     "ss"
+    ]
+   },
+   {
+    "type": "renderer",
+    "readable": true,
+    "mb": 687,
+    "found": 6,
+    "kinds": [
+     "blob",
+     "cache",
+     "idb",
+     "ls",
+     "opfs",
+     "ss"
+    ]
+   },
+   {
+    "type": "renderer",
+    "readable": true,
+    "mb": 688,
+    "found": 6,
+    "kinds": [
+     "blob",
+     "cache",
+     "idb",
+     "ls",
+     "opfs",
+     "ss"
+    ]
+   },
+   {
+    "type": "renderer",
+    "readable": true,
+    "mb": 662,
+    "found": 4,
+    "kinds": [
+     "blob",
+     "idb",
+     "ls",
+     "opfs"
+    ]
+   },
+   {
+    "type": "utility:NetworkService",
+    "readable": true,
+    "mb": 10,
+    "found": 1,
+    "kinds": [
+     "thirdParty"
+    ]
+   }
+  ],
+  "3 s after both contexts closed": [
+   {
+    "type": "browser",
+    "readable": false,
+    "mb": 0,
+    "found": 0,
+    "kinds": [],
+    "error": "EACCES"
+   },
+   {
+    "type": "zygote",
+    "readable": true,
+    "mb": 4,
+    "found": 0,
+    "kinds": []
+   },
+   {
+    "type": "gpu-process",
+    "readable": true,
+    "mb": 78,
+    "found": 0,
+    "kinds": []
+   },
+   {
+    "type": "zygote",
+    "readable": true,
+    "mb": 4,
+    "found": 0,
+    "kinds": []
+   },
+   {
+    "type": "zygote",
+    "readable": true,
+    "mb": 4,
+    "found": 0,
+    "kinds": []
+   },
+   {
+    "type": "utility:StorageService",
+    "readable": true,
+    "mb": 83,
+    "found": 11,
+    "kinds": [
+     "ls",
+     "ss",
+     "thirdParty"
+    ]
+   },
+   {
+    "type": "renderer",
+    "readable": true,
+    "mb": 703,
+    "found": 0,
+    "kinds": []
+   },
+   {
+    "type": "renderer",
+    "readable": true,
+    "mb": 696,
+    "found": 0,
+    "kinds": []
+   },
+   {
+    "type": "utility:NetworkService",
+    "readable": true,
+    "mb": 9,
+    "found": 1,
+    "kinds": [
+     "thirdParty"
+    ]
+   }
+  ],
+  "43 s after both contexts closed": [
+   {
+    "type": "browser",
+    "readable": false,
+    "mb": 0,
+    "found": 0,
+    "kinds": [],
+    "error": "EACCES"
+   },
+   {
+    "type": "zygote",
+    "readable": true,
+    "mb": 4,
+    "found": 0,
+    "kinds": []
+   },
+   {
+    "type": "gpu-process",
+    "readable": true,
+    "mb": 75,
+    "found": 0,
+    "kinds": []
+   },
+   {
+    "type": "zygote",
+    "readable": true,
+    "mb": 4,
+    "found": 0,
+    "kinds": []
+   },
+   {
+    "type": "zygote",
+    "readable": true,
+    "mb": 4,
+    "found": 0,
+    "kinds": []
+   },
+   {
+    "type": "utility:StorageService",
+    "readable": true,
+    "mb": 83,
+    "found": 11,
+    "kinds": [
+     "ls",
+     "ss",
+     "thirdParty"
+    ]
+   },
+   {
+    "type": "renderer",
+    "readable": true,
+    "mb": 787,
+    "found": 0,
+    "kinds": []
+   },
+   {
+    "type": "renderer",
+    "readable": true,
+    "mb": 704,
+    "found": 0,
+    "kinds": []
+   },
+   {
+    "type": "utility:NetworkService",
+    "readable": true,
+    "mb": 9,
+    "found": 1,
+    "kinds": [
+     "thirdParty"
+    ]
+   }
+  ]
+ },
+ "tabsLeft": [
+  "default"
+ ],
+ "exit": {
+  "code": 0,
+  "signal": null
+ },
+ "profileHits": []
+}

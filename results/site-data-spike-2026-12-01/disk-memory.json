@@ -1,0 +1,187 @@
+{
+ "mode": "disk",
+ "started": "2026-12-01T16:35:18.132Z",
+ "write": {
+  "secure": true,
+  "webSQL": "undefined",
+  "localStorage": "ok",
+  "sessionStorage": "ok",
+  "indexedDB": "ok",
+  "cacheStorage": "ok",
+  "opfs": "ok",
+  "serviceWorker": "ok",
+  "httpCache": "ok",
+  "usage": 6849917
+ },
+ "writeMs": 179,
+ "tab": {
+  "kind": "private",
+  "id": 1
+ },
+ "usage": {
+  "usage": 6849917,
+  "breakdown": [
+   {
+    "storageType": "file_systems",
+    "usage": 334
+   },
+   {
+    "storageType": "indexeddb",
+    "usage": 5824512
+   },
+   {
+    "storageType": "cache_storage",
+    "usage": 1023857
+   },
+   {
+    "storageType": "service_workers",
+    "usage": 1214
+   }
+  ]
+ },
+ "live": {
+  "profile": {
+   "files": 158,
+   "hits": []
+  },
+  "tmp": {
+   "files": 159,
+   "hits": []
+  },
+  "runtime": {
+   "files": 2,
+   "hits": []
+  },
+  "shm": {
+   "files": 1,
+   "hits": []
+  },
+  "cache": {
+   "files": 0,
+   "hits": []
+  }
+ },
+ "exit": {
+  "code": 0,
+  "signal": null
+ },
+ "afterExit": {
+  "profile": {
+   "files": 154,
+   "hits": []
+  },
+  "tmp": {
+   "files": 155,
+   "hits": []
+  },
+  "runtime": {
+   "files": 2,
+   "hits": []
+  },
+  "shm": {
+   "files": 1,
+   "hits": []
+  },
+  "cache": {
+   "files": 0,
+   "hits": []
+  }
+ },
+ "profileFiles": 154,
+ "strace": {
+  "/dev/udmabuf": 1,
+  "/tmp/org.chromium.Chromium.8tXdrb": 1,
+  "<profile>/.org.chromium.Chromium.X State.XtVfUN": 1,
+  "<profile>/BrowserMetrics": 1,
+  "<profile>/BrowserMetrics/BrowserMetrics-6B0EF746-37233.pma": 1,
+  "<profile>/Default": 1,
+  "<profile>/Default/.org.chromium.Chromium.X Auditing Pending Reports.AuFkol": 1,
+  "<profile>/Default/.org.chromium.Chromium.X Auditing Pending Reports.dSZ6Aq": 1,
+  "<profile>/Default/.org.chromium.Chromium.X Persistent State.UO7ugJ": 2,
+  "<profile>/Default/.org.chromium.Chromium.X Persistent State.dNSBmH": 2,
+  "<profile>/Default/Affiliation Database": 1,
+  "<profile>/Default/Affiliation Database-journal": 1,
+  "<profile>/Default/Cache": 1,
+  "<profile>/Default/Cache/Cache_Data": 1,
+  "<profile>/Default/Cache/No_Vary_Search": 1,
+  "<profile>/Default/ClientCertificates": 1,
+  "<profile>/Default/ClientCertificates/LOG": 1,
+  "<profile>/Default/Code Cache": 1,
+  "<profile>/Default/Code Cache/js": 1,
+  "<profile>/Default/Code Cache/wasm/index": 1,
+  "<profile>/Default/Code Cache/wasm/index-dir": 1,
+  "<profile>/Default/Code Cache/wasm/index-dir/temp-index": 2,
+  "<profile>/Default/Cookies": 1,
+  "<profile>/Default/Cookies-journal": 3,
+  "<profile>/Default/Extension Rules": 1,
+  "<profile>/Default/Extension Rules/000001.dbtmp": 2,
+  "<profile>/Default/Extension Rules/LOCK": 1,
+  "<profile>/Default/Extension Rules/LOG": 1,
+  "<profile>/Default/Extension Rules/MANIFEST-000001": 2,
+  "<profile>/Default/Extension Rules/N.log": 1,
+  "<profile>/Default/Extension Scripts": 1,
+  "<profile>/Default/Extension Scripts/000001.dbtmp": 2,
+  "<profile>/Default/Extension Scripts/LOCK": 1,
+  "<profile>/Default/Extension Scripts/LOG": 1,
+  "<profile>/Default/Extension Scripts/MANIFEST-000001": 2,
+  "<profile>/Default/Extension Scripts/N.log": 1,
+  "<profile>/Default/History": 1,
+  "<profile>/Default/LOCK": 1,
+  "<profile>/Default/LOG": 1,
+  "<profile>/Default/Local Storage/leveldb/LOCK": 1,
+  "<profile>/Default/Local Storage/leveldb/LOG": 1,
+  "<profile>/Default/PersistentOriginTrials/LOCK": 1,
+  "<profile>/Default/PersistentOriginTrials/LOG": 1,
+  "<profile>/Default/Preferences": 1,
+  "<profile>/Default/Reporting and NEL": 1,
+  "<profile>/Default/Reporting and NEL-journal": 4,
+  "<profile>/Default/Segmentation Platform": 1,
+  "<profile>/Default/Segmentation Platform/SegmentInfoDB": 1,
+  "<profile>/Default/Segmentation Platform/SegmentInfoDB/LOCK": 1,
+  "<profile>/Default/Segmentation Platform/SegmentInfoDB/LOG": 1,
+  "<profile>/Default/Segmentation Platform/SignalDB": 1,
+  "<profile>/Default/Segmentation Platform/SignalDB/LOCK": 1,
+  "<profile>/Default/Segmentation Platform/SignalDB/LOG": 1,
+  "<profile>/Default/Segmentation Platform/SignalStorageConfigDB": 1,
+  "<profile>/Default/Segmentation Platform/SignalStorageConfigDB/LOCK": 1,
+  "<profile>/Default/Segmentation Platform/SignalStorageConfigDB/LOG": 1,
+  "<profile>/Default/Sessions": 1,
+  "<profile>/Default/Shared Dictionary/cache": 1,
+  "<profile>/Default/Shared Dictionary/cache/index": 1,
+  "<profile>/Default/Shared Dictionary/cache/index-dir": 1,
+  "<profile>/Default/Shared Dictionary/cache/index-dir/temp-index": 2,
+  "<profile>/Default/Shared Dictionary/db": 1,
+  "<profile>/Default/Shared Dictionary/db-journal": 1,
+  "<profile>/Default/Site Characteristics Database": 1,
+  "<profile>/Default/Site Characteristics Database/000001.dbtmp": 2,
+  "<profile>/Default/Site Characteristics Database/LOG": 1,
+  "<profile>/Default/Site Characteristics Database/MANIFEST-000001": 1,
+  "<profile>/Default/Site Characteristics Database/N.log": 1,
+  "<profile>/Default/Sync Data": 1,
+  "<profile>/Default/Sync Data/LevelDB": 1,
+  "<profile>/Default/Sync Data/LevelDB/000001.dbtmp": 2,
+  "<profile>/Default/Sync Data/LevelDB/MANIFEST-000001": 2,
+  "<profile>/Default/Sync Data/LevelDB/N.log": 1,
+  "<profile>/Default/Trust Tokens": 1,
+  "<profile>/Default/Trust Tokens-journal": 1,
+  "<profile>/Default/chrome_cart_db/LOCK": 1,
+  "<profile>/Default/discount_infos_db/LOG": 1,
+  "<profile>/Default/parcel_tracking_db/LOCK": 1,
+  "<profile>/Default/parcel_tracking_db/LOG": 1,
+  "<profile>/Dictionaries": 1,
+  "<profile>/GPUPersistentCache": 1,
+  "<profile>/GPUPersistentCache/GPUCache": 1,
+  "<profile>/GPUPersistentCache/GPUCache/LGO7EFVBBUNZ3AN4H5QQ7XS6G6NIOK4F": 1,
+  "<profile>/NativeMessagingHosts": 1,
+  "<profile>/chrome_debug.log": 4,
+  "<profile>/component_crx_cache": 1,
+  "<profile>/profile": 1,
+  "<profile>/segmentation_platform": 1,
+  "<profile>/segmentation_platform/ukm_db": 1,
+  "<profile>/segmentation_platform/ukm_db-journal": 1,
+  "<profile>/segmentation_platform/ukm_db-wal": 1,
+  "memfd:allocation fd": 1,
+  "memfd:lp_dma_buf": 1,
+  "memfd:shared-memory-region": 151
+ }
+}
