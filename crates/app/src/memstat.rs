@@ -109,8 +109,11 @@ fn run(root: u32, interval: Duration, stats: &Stats, requests: &Receiver<Request
     let mut last_full: Option<(Instant, Footprint)> = None;
     loop {
         // Inside the browser's scope, the page-table walk is skipped while the scope's
-        // cgroup counters show no change (see `full_sample_due`).
-        let footprint = scope::current().and_then(|scope| match footprint(scope.root()) {
+        // cgroup counters show no change (see `full_sample_due`). Once another program
+        // moved the browser out, the scope holds none of its processes and the counters
+        // stop moving: the scope is given up and every sample walks the process tree.
+        let scope = scope::current().filter(|scope| scope.still_inside());
+        let footprint = scope.and_then(|scope| match footprint(scope.root()) {
             Ok(footprint) => Some(footprint),
             Err(e) => {
                 eprintln!("warning: {e}");

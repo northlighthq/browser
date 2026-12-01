@@ -362,6 +362,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- The memory budget stopped working, and no tab was discarded or compressed, when
+  another program (such as a process manager that groups processes by name) moved the
+  browser's processes out of the systemd scope the browser creates for itself. The
+  browser now says so in a warning and measures its processes wherever they are.
 - Settings changed in quick succession could be saved out of order, leaving older
   settings in `settings.json`, and a change made just before closing the window could be
   lost. `settings.json` is now also flushed to disk before it replaces the old file.
