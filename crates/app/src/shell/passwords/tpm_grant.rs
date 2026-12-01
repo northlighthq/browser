@@ -1,10 +1,12 @@
 //! Access to the TPM device for a vault card's TPM method: checked on a worker thread and,
-//! when the user lacks it, granted through polkit (see `tpm_access`).
+//! when the user lacks it, granted through a program of the system that asks for the
+//! administrator's password (see `tpm_access`).
 //!
 //! Both run off the UI thread, since they read devices or wait for the user; their results
 //! are posted back as tasks.
 
 use super::*;
+use crate::tpm_access::Way;
 
 /// A vault card's TPM access check and the grant it may run.
 pub(super) struct AccessCard {
@@ -18,8 +20,8 @@ pub(super) struct AccessCard {
 pub(super) enum AccessPhase {
     /// The check's report, nothing asked yet.
     Report,
-    /// pkexec runs: the system's dialog is up.
-    Granting,
+    /// One way runs: the system's dialog or the terminal is up.
+    Granting(Way),
     /// The grant succeeded; a new login is needed.
     Granted,
 }
@@ -31,7 +33,7 @@ pub(super) enum AccessPhase {
 pub(super) enum UiAccess {
     /// The user is not in group `tss`.
     Missing,
-    /// The system's authentication dialog is up.
+    /// The system's authentication dialog or the terminal is up.
     Granting,
     /// Added to the group; a new login is needed.
     Granted,
@@ -111,7 +113,7 @@ fn access_checked(token: u32, report: AccessReport) {
         let granted = v
             .access
             .as_ref()
-            .is_some_and(|a| a.phase == AccessPhase::Granting);
+            .is_some_and(|a| matches!(a.phase, AccessPhase::Granting(_)));
         let phase = if granted && report == AccessReport::Relogin {
             AccessPhase::Granted
         } else {
@@ -132,42 +134,51 @@ fn access_checked(token: u32, report: AccessReport) {
     });
 }
 
-/// Asks the system, through polkit, to add the user to group `tss`: pkexec runs on a
-/// worker thread and the desktop's authentication agent asks for an administrator's
-/// password in its own dialog. The browser never sees that password.
-pub(super) fn grant_tpm_access(token: u32) -> Result<(), String> {
-    let (argv, cancel) = with_shell(|s| {
+/// Asks the system to add the user to group `tss`, the best way first, or through a
+/// terminal when `terminal`: the way runs on a worker thread, and a program of the
+/// system asks for an administrator's password in its own window. The browser never
+/// sees that password.
+pub(super) fn grant_tpm_access(token: u32, terminal: bool) -> Result<(), String> {
+    let (request, cancel) = with_shell(|s| {
         let card = s.passwords.card.as_mut().filter(|c| c.token == token)?;
         let CardKind::Vault(v) = &mut card.kind else {
             return None;
         };
         let access = v.access.as_mut()?;
-        let AccessReport::NotMember {
-            grant: Ok(argv), ..
-        } = &access.report
-        else {
+        let AccessReport::NotMember { requests, .. } = &access.report else {
             return None;
         };
         if access.phase != AccessPhase::Report {
             return None;
         }
-        access.phase = AccessPhase::Granting;
+        let request = if terminal {
+            requests.iter().find(|r| r.way == Way::Terminal)?
+        } else {
+            requests.first()?
+        }
+        .clone();
+        access.phase = AccessPhase::Granting(request.way);
         v.error = None;
-        Some((argv.clone(), access.cancel.clone()))
+        Some((request, access.cancel.clone()))
     })
     .ok_or("this card cannot ask for access now")?;
     send_card();
+    let way = request.way;
     let spawned = std::thread::Builder::new()
         .name("tpm-grant".into())
         .spawn(move || {
-            let outcome = tpm_access::grant(&argv, &cancel);
-            let mut task = GrantTask::new(token, outcome);
+            let outcome = tpm_access::grant(&request, &cancel);
+            let mut task = GrantTask::new(token, way, outcome);
             if post_task(ThreadId::UI, Some(&mut task)) != 1 {
                 eprintln!("error: cannot post the TPM access grant to the UI thread");
             }
         });
     if let Err(e) = spawned {
-        granted(token, GrantOutcome::Failed(format!("cannot start: {e}")));
+        granted(
+            token,
+            way,
+            GrantOutcome::Failed(format!("cannot start: {e}")),
+        );
     }
     Ok(())
 }
@@ -175,20 +186,21 @@ pub(super) fn grant_tpm_access(token: u32) -> Result<(), String> {
 wrap_task! {
     struct GrantTask {
         token: u32,
+        way: Way,
         outcome: GrantOutcome,
     }
 
     impl Task {
         fn execute(&self) {
-            granted(self.token, self.outcome.clone());
+            granted(self.token, self.way, self.outcome.clone());
         }
     }
 }
 
-/// The grant of card `token` ended. Only the outcome is logged, never the command's
-/// environment or output beyond the summary.
-fn granted(token: u32, outcome: GrantOutcome) {
-    eprintln!("warning: TPM access through polkit: {outcome}");
+/// The grant of card `token`, asked `way`, ended. Only the way and the outcome are
+/// logged, never the command's environment or output beyond the summary.
+fn granted(token: u32, way: Way, outcome: GrantOutcome) {
+    eprintln!("warning: TPM access through {way}: {outcome}");
     let message = match &outcome {
         // The group file changed: check again, which tells whether a new login is
         // needed (the card shows the running grant until then).
@@ -197,8 +209,8 @@ fn granted(token: u32, outcome: GrantOutcome) {
         GrantOutcome::NotAuthorized => {
             "The system did not allow it. An administrator can run the command instead.".into()
         }
-        GrantOutcome::NoAgent => {
-            "No authentication dialog could be shown. Run the command in a terminal instead.".into()
+        GrantOutcome::Unavailable(why) => {
+            format!("{} could not ask: {why}.", capitalized(&way.to_string()))
         }
         GrantOutcome::Failed(why) => capitalized(why),
     };
@@ -207,14 +219,38 @@ fn granted(token: u32, outcome: GrantOutcome) {
             return;
         };
         access.phase = AccessPhase::Report;
-        // Nothing can ask for the password: only the terminal command is left.
-        if outcome == GrantOutcome::NoAgent
-            && let AccessReport::NotMember { grant, .. } = &mut access.report
-        {
-            *grant = Err(outcome.to_string());
+        // A way that cannot ask at all gives its place to the next one.
+        if let AccessReport::NotMember { requests, .. } = &mut access.report {
+            *requests = tpm_access::remaining(requests, way, &outcome);
         }
         v.error = Some(message);
     });
+}
+
+/// Skips the way card `token` would use next, at the user's request (for example kdesu
+/// asking for root's password where root has none).
+pub(super) fn skip_tpm_way(token: u32) -> Result<(), String> {
+    with_shell(|s| {
+        let card = s.passwords.card.as_mut().filter(|c| c.token == token)?;
+        let CardKind::Vault(v) = &mut card.kind else {
+            return None;
+        };
+        let access = v.access.as_mut()?;
+        if access.phase != AccessPhase::Report {
+            return None;
+        }
+        let AccessReport::NotMember { requests, .. } = &mut access.report else {
+            return None;
+        };
+        // Only while another way follows.
+        let way = requests.first().filter(|_| requests.len() > 1)?.way;
+        *requests = tpm_access::without(requests, way);
+        v.error = None;
+        Some(())
+    })
+    .ok_or("there is no other way to ask")?;
+    send_card();
+    Ok(())
 }
 
 /// What the UI page draws for the access step.
@@ -222,17 +258,44 @@ pub(super) fn access_step(access: Option<&AccessCard>) -> UiStep<'_> {
     let Some(access) = access else {
         return UiStep::Failed;
     };
+    let mut way = None;
+    let mut helper = None;
+    let mut terminal = false;
+    let mut next = None;
     let (state, command, can_grant, note) = match &access.report {
-        AccessReport::NotMember { grant, command } => (
-            match access.phase {
-                AccessPhase::Report => UiAccess::Missing,
-                AccessPhase::Granting => UiAccess::Granting,
-                AccessPhase::Granted => UiAccess::Granted,
-            },
-            command.as_str(),
-            grant.is_ok(),
-            grant.as_ref().err().map(String::as_str),
-        ),
+        AccessReport::NotMember {
+            requests,
+            note,
+            command,
+        } => {
+            // The way the grant button runs, or the one running.
+            way = match access.phase {
+                AccessPhase::Granting(running) => Some(running),
+                _ => requests.first().map(|r| r.way),
+            };
+            helper = requests
+                .iter()
+                .find(|r| Some(r.way) == way)
+                .and_then(|r| r.helper.as_deref())
+                .and_then(|h| std::path::Path::new(h).file_name())
+                .and_then(|n| n.to_str());
+            terminal =
+                way != Some(Way::Terminal) && requests.iter().any(|r| r.way == Way::Terminal);
+            next = match access.phase {
+                AccessPhase::Report => requests.get(1).map(|r| r.way),
+                _ => None,
+            };
+            (
+                match access.phase {
+                    AccessPhase::Report => UiAccess::Missing,
+                    AccessPhase::Granting(_) => UiAccess::Granting,
+                    AccessPhase::Granted => UiAccess::Granted,
+                },
+                command.as_str(),
+                !requests.is_empty(),
+                note.as_deref(),
+            )
+        }
         AccessReport::Relogin => (
             if access.phase == AccessPhase::Granted {
                 UiAccess::Granted
@@ -250,6 +313,10 @@ pub(super) fn access_step(access: Option<&AccessCard>) -> UiStep<'_> {
         state,
         command,
         can_grant,
+        way,
+        helper,
+        terminal,
+        next,
         note,
     }
 }

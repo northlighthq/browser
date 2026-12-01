@@ -93,8 +93,17 @@ pub(super) enum UiStep<'a> {
         state: UiAccess,
         /// The command to run in a terminal instead.
         command: &'a str,
-        /// The browser can ask the system for access (through polkit).
+        /// The browser can ask the system for access.
         can_grant: bool,
+        /// How the grant button asks, or how the running grant asks.
+        way: Option<crate::tpm_access::Way>,
+        /// The file name of the program the user sees for `way` (kdesu, the askpass
+        /// helper, the agent or the terminal).
+        helper: Option<&'a str>,
+        /// A terminal can be opened instead of `way`.
+        terminal: bool,
+        /// The way that follows `way`, which the user may switch to.
+        next: Option<crate::tpm_access::Way>,
         /// Why it cannot, or why joining the group would not help.
         note: Option<&'a str>,
     },

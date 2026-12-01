@@ -134,11 +134,11 @@ pub(in crate::shell) fn card_action(token: u32, action: CardAction) -> Result<()
                 }) => v
                     .access
                     .as_ref()
-                    .is_some_and(|a| a.phase == AccessPhase::Granting),
+                    .is_some_and(|a| matches!(a.phase, AccessPhase::Granting(_))),
                 _ => false,
             });
             if granting {
-                return Err("the system's authentication dialog is still open".into());
+                return Err("the system is still asking for the password".into());
             }
             update_card_token(token, |v| {
                 v.step = Step::Choose;
@@ -147,7 +147,13 @@ pub(in crate::shell) fn card_action(token: u32, action: CardAction) -> Result<()
             });
             Ok(())
         }
-        (Acting::Vault(Step::Access, None), CardAction::GrantAccess) => grant_tpm_access(token),
+        (Acting::Vault(Step::Access, None), CardAction::GrantAccess) => {
+            grant_tpm_access(token, false)
+        }
+        (Acting::Vault(Step::Access, None), CardAction::OpenTerminal) => {
+            grant_tpm_access(token, true)
+        }
+        (Acting::Vault(Step::Access, None), CardAction::OtherWay) => skip_tpm_way(token),
         (Acting::Vault(Step::Access, None), CardAction::CopyCommand) => {
             let command = with_shell(|s| match &s.passwords.card {
                 Some(Card {

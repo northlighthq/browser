@@ -2,6 +2,7 @@
 
 import { createSignal, Match, onCleanup, Show, Switch } from "solid-js";
 import type { UiCard } from "../bindings/UiCard";
+import type { Way } from "../bindings/Way";
 import { CheckIcon, ChipIcon, CopyIcon } from "../icons";
 import { act } from "./state";
 
@@ -9,6 +10,55 @@ export type AccessStep = Extract<UiCard, { card: "vault" }>["step"] & { step: "a
 
 /** How long "Copied" shows after the command was copied, in ms. */
 const COPIED_MS = 1600;
+
+/** How `way` asks, as the card explains it before the click; `helper` is the program. */
+function wayText(way: Way | null, helper: string | null): string {
+  const program = helper ?? "a helper";
+  switch (way) {
+    case "kdesu":
+      return `KDE's password window (${program}) asks for the password and adds you to the group. Depending on the system it asks for your password or for root's.`;
+    case "askpass":
+      return `sudo asks for your password in a small window (${program}) and adds you to the group.`;
+    case "agent":
+      return `No password dialog of your system is running, so the browser starts ${program} for this request only. It asks for an administrator's password in its own window and closes afterwards.`;
+    case "terminal":
+      return `A terminal window (${program}) opens where sudo asks for your password and adds you to the group.`;
+    default:
+      return "Your system asks for an administrator's password in its own window and adds you to the group.";
+  }
+}
+
+/** A way, as named on the button that switches to it. */
+function wayName(way: Way): string {
+  switch (way) {
+    case "polkit":
+      return "your system's password dialog";
+    case "kdesu":
+      return "KDE's password window";
+    case "askpass":
+      return "sudo's password window";
+    case "agent":
+      return "a polkit authentication agent";
+    case "terminal":
+      return "a terminal";
+  }
+}
+
+/** What the card says while `way` runs. */
+function waitText(way: Way | null, helper: string | null): string {
+  switch (way) {
+    case "kdesu":
+      return "Waiting for KDE's password window";
+    case "askpass":
+      return "Waiting for sudo's password window";
+    case "agent":
+      return `Starting ${helper ?? "the authentication agent"} for your system's password dialog`;
+    case "terminal":
+      return "Type your password in the terminal window";
+    default:
+      return "Waiting for your system's password dialog";
+  }
+}
 
 /** The command that gives access to the TPM, to run in a terminal, with a copy button. */
 function AccessCommand(props: { token: number; command: string }) {
@@ -41,7 +91,8 @@ function AccessCommand(props: { token: number; command: string }) {
 
 /**
  * Access to the TPM is missing: why, and how to get it. "Grant access" has the browser
- * ask the system (polkit), whose own dialog asks for an administrator's password; the
+ * ask the system the best way it has (polkit, kdesu, sudo's askpass window, a polkit
+ * agent it starts, or sudo in a terminal), whose own window asks for the password; the
  * browser never asks for it.
  */
 export function AccessBody(props: { token: number; step: AccessStep }) {
@@ -71,7 +122,14 @@ export function AccessBody(props: { token: number; step: AccessStep }) {
               </>
             }
           >
-            <p class="card-note">Your system asks for an administrator's password in its own window and adds you to the group. The browser never sees the password. Log out and back in afterwards.</p>
+            <p class="card-note">{wayText(st().way, st().helper)} The browser never sees the password. Log out and back in afterwards.</p>
+            <Show when={st().next}>
+              {(next) => (
+                <button type="button" class="vault-switch" onClick={() => act(props.token, { do: "other_way" })}>
+                  Use {wayName(next())} instead
+                </button>
+              )}
+            </Show>
             <Show
               when={shown()}
               fallback={
@@ -81,6 +139,11 @@ export function AccessBody(props: { token: number; step: AccessStep }) {
               }
             >
               <AccessCommand token={props.token} command={st().command} />
+              <Show when={st().terminal}>
+                <button type="button" class="vault-switch" onClick={() => act(props.token, { do: "open_terminal" })}>
+                  Open a terminal that runs it
+                </button>
+              </Show>
             </Show>
           </Show>
         </Match>
@@ -89,8 +152,11 @@ export function AccessBody(props: { token: number; step: AccessStep }) {
             <span class="vault-pulse" aria-hidden="true">
               <ChipIcon size={24} />
             </span>
-            <p>Waiting for your system's password dialog</p>
+            <p>{waitText(st().way, st().helper)}</p>
           </div>
+          <Show when={st().way === "terminal"}>
+            <p class="vault-access-text centered">The browser notices when you joined the group, and stops waiting after 10 minutes.</p>
+          </Show>
         </Match>
         <Match when={st().state === "granted"}>
           <div class="vault-wait vault-granted">

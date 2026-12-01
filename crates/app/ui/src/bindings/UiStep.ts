@@ -2,6 +2,7 @@
 import type { Method } from "./Method";
 import type { UiAccess } from "./UiAccess";
 import type { UiPinKind } from "./UiPinKind";
+import type { Way } from "./Way";
 
 /**
  * A step of a vault card as the UI page draws it.
@@ -12,9 +13,26 @@ export type UiStep = { "step": "choose" } | { "step": "secret", method: Method, 
  */
 command: string, 
 /**
- * The browser can ask the system for access (through polkit).
+ * The browser can ask the system for access.
  */
 can_grant: boolean, 
+/**
+ * How the grant button asks, or how the running grant asks.
+ */
+way: Way | null, 
+/**
+ * The file name of the program the user sees for `way` (kdesu, the askpass
+ * helper, the agent or the terminal).
+ */
+helper: string | null, 
+/**
+ * A terminal can be opened instead of `way`.
+ */
+terminal: boolean, 
+/**
+ * The way that follows `way`, which the user may switch to.
+ */
+next: Way | null, 
 /**
  * Why it cannot, or why joining the group would not help.
  */

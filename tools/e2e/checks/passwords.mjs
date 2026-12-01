@@ -294,14 +294,17 @@ export const tpmAccess = check("picking the TPM without access explains it, and 
   if (!text.includes("/dev/tpmrm0") || !text.includes("tss")) throw new Error(`card: ${text}`);
   // The browser never asks for the system's password itself.
   if (await surf.eval(`document.querySelectorAll(".password-card input").length`)) throw new Error("the access card has a text field");
+  if (!text.includes("Use a terminal instead")) throw new Error(`no other way offered: ${text}`);
   const step = await ui.eval(`globalThis.passwordCard?.body?.step`);
   const command_ = `sudo gpasswd -a ${user} tss`;
-  if (step?.step !== "access" || step.state !== "missing" || !step.can_grant || step.command !== command_) {
+  // The simulated system has a running polkit agent (the first way) and a terminal.
+  if (step?.step !== "access" || step.state !== "missing" || !step.can_grant || step.command !== command_ || step.way !== "polkit" || !step.terminal || step.next !== "terminal") {
     throw new Error(`step: ${JSON.stringify(step)}`);
   }
   await clickInPasswordCard("button", "Show the command");
   const shown = await waitFor("command", () => surf.eval(`document.querySelector(".password-card .vault-command code")?.textContent ?? null`));
   if (shown !== command_) throw new Error(`command shown: ${shown}`);
+  if (!(await drawnPassword())?.text.includes("Open a terminal that runs it")) throw new Error("no terminal offered next to the command");
   await clickInPasswordCard(".vault-command button", "");
   const logged = stderr.length;
   await clickInPasswordCard("button", "Grant access");

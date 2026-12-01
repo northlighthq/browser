@@ -513,8 +513,12 @@ pub enum CardAction {
     /// Back to the choice of methods after a failure.
     Back,
     Cancel,
-    /// Asks the system, through polkit, for access to the TPM device (`tpm_access`).
+    /// Asks the system for access to the TPM device, the best way first (`tpm_access`).
     GrantAccess,
+    /// Asks for access to the TPM device through `sudo` in a terminal window.
+    OpenTerminal,
+    /// Skips the way the TPM access card would ask next, for the one after it.
+    OtherWay,
     /// Copies the command that gives access to the TPM device, to run by hand.
     CopyCommand,
     /// The save card's answers.
@@ -763,7 +767,7 @@ pub fn announced(command: &Command) -> Announced {
             "which sites the user clears data of is browsing data, which is not in the event catalog; tabs and settings are unchanged",
         ),
         Command::PasswordCard {
-            action: CardAction::GrantAccess,
+            action: CardAction::GrantAccess | CardAction::OpenTerminal | CardAction::OtherWay,
             ..
         } => Silent(
             "asking the system for access to the TPM is never passed on: plugins must not learn when the user authenticated as an administrator or which groups they belong to",
@@ -1379,7 +1383,12 @@ mod tests {
 
     #[test]
     fn asking_for_tpm_access_never_produces_events() {
-        for action in [CardAction::GrantAccess, CardAction::CopyCommand] {
+        for action in [
+            CardAction::GrantAccess,
+            CardAction::OpenTerminal,
+            CardAction::OtherWay,
+            CardAction::CopyCommand,
+        ] {
             let command = Command::PasswordCard { token: 1, action };
             assert!(
                 matches!(announced(&command), Announced::Silent(_)),

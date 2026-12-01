@@ -251,7 +251,7 @@ export function VaultBody(props: { token: number; body: Extract<UiCard, { card: 
                       Cancel
                     </button>
                     <button class="button primary" onClick={() => act(props.token, { do: "grant_access" })}>
-                      Grant access
+                      {st().way === "terminal" ? "Open a terminal" : "Grant access"}
                     </button>
                   </Show>
                 </>

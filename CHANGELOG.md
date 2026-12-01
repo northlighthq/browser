@@ -39,11 +39,18 @@ All notable changes to this project are documented in this file. The format is b
   its own; its tabs open once the keyring is unlocked, and its passwords are saved in
   it.
 - When this computer's TPM is chosen as an unlock method but the user may not open it
-  (not in group `tss`), a card explains why and offers "Grant access": the system's own
-  authentication dialog asks for an administrator's password (through polkit; the browser
-  never sees it) and adds the user to the group, which takes effect after logging out
-  and back in. Without polkit or a running authentication agent, the card shows the
-  command to run in a terminal, with a copy button. Linux only.
+  (not in group `tss`), a card explains why and offers "Grant access": a password window
+  of the system asks for an administrator's password and adds the user to the group,
+  which takes effect after logging out and back in. The browser never sees the password.
+  The card names the way it uses, best first: the desktop's polkit dialog; KDE's `kdesu`
+  window; sudo with a graphical password helper (`ksshaskpass` and the like); an
+  installed polkit agent started for this one request and closed afterwards; or a
+  terminal window running `sudo`, which the card also offers next to the command. When a
+  way cannot show a window at all, the card says why and offers the next one; it never
+  moves on after the user canceled or typed a wrong password, but the user can choose
+  the next way themselves (for example when kdesu asks for root's password and root has
+  none). The command to run by hand
+  is always shown, with a copy button. Linux only.
 - `--allow-ptrace` (throwaway profiles only) keeps the browser process open to
   debuggers and profilers.
 
