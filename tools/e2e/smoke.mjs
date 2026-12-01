@@ -162,6 +162,7 @@ await runSuite([
   passwords.crossOriginFrame,
   passwords.privateTabsNoPasswords,
   passwords.dropdownTakesRealClicks,
+  passwords.keptDropdownCloses,
   passwords.fillFailureShown,
   passwords.unlockFromDropdown,
   passwords.recoveryCode,

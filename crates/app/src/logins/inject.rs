@@ -141,8 +141,11 @@ const INSTALL_SCRIPT: &str = r#"(function (native) {
   };
   let shown = false;
   // `left`: the document itself lost the focus (to the browser's own dropdown, another
-  // view or window), rather than the field to another element of the page.
-  const hide = (left) => { if (shown) { shown = false; native("blur", origin(), left ? 1 : 0); } };
+  // view or window), rather than the field to another element of the page. The browser
+  // may keep the dropdown then (a press on it, for its click); `kept` remembers that the
+  // next press in the document must close it.
+  let kept = false;
+  const hide = (left) => { if (shown) { shown = false; kept = left; native("blur", origin(), left ? 1 : 0); } };
   call(listen, W, "submit", (e) => {
     if (!trusted(e)) return;
     const form = call(targetOf, e);
@@ -171,7 +174,11 @@ const INSTALL_SCRIPT: &str = r#"(function (native) {
   // gets a focusin without the user choosing it, which opens no dropdown. A press in the
   // document is the user choosing again.
   let away = null;
-  call(listen, W, "pointerdown", (e) => { if (trusted(e)) away = null; }, true);
+  call(listen, W, "pointerdown", (e) => {
+    if (!trusted(e)) return;
+    away = null;
+    if (kept) { kept = false; native("blur", origin(), 0); }
+  }, true);
   call(listen, W, "focusin", (e) => {
     if (!trusted(e)) return;
     const el = call(targetOf, e);
@@ -183,6 +190,7 @@ const INSTALL_SCRIPT: &str = r#"(function (native) {
     const b = box(el);
     if (!b) return;
     shown = true;
+    kept = false;
     native("focus", origin(), kind, b[0], b[1], b[2], b[3], b[4], actionOf(scopeOf(el)));
   }, true);
   call(listen, W, "focusout", (e) => {

@@ -46,6 +46,20 @@ export const nativeClickWindow = async (at) => {
 };
 
 /**
+ * Presses the real mouse at `from` and releases it at `to` (window coordinates): a press
+ * that is not a click on what it started on.
+ */
+export const nativePressAway = async (from, to) => {
+  if (!display) throw new Error("needs the isolated display: the press would go to the desktop");
+  if (!findProgram("xdotool")) throw new Error("needs xdotool to press on the isolated display");
+  const [wx, wy] = await ui.eval("[screenX, screenY]");
+  xdo("mousemove", Math.round(wx + from.x), Math.round(wy + from.y));
+  xdo("mousedown", 1);
+  xdo("mousemove", Math.round(wx + to.x), Math.round(wy + to.y));
+  xdo("mouseup", 1);
+};
+
+/**
  * Presses a key on the real keyboard and returns the name of the document among
  * `sessions` ({ name: session }) it reached, or null when none did. The key is caught
  * before it does anything there.

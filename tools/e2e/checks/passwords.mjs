@@ -14,7 +14,7 @@ import { origin, loginUrl, loginPassword, vaultPassword, loginUser } from "../li
 import { sleep, profile, windows, stderr, shownTarget, waitFor, check, ui, surf, uiState, command, atRest, activeTitle } from "../lib/harness.mjs";
 import { centerOf, leftClick, click } from "../lib/input.mjs";
 import { emptySpace } from "../lib/sidebar.mjs";
-import { keyReaches, nativeClickWindow, nativeKeyboard } from "../lib/keyboard.mjs";
+import { keyReaches, nativeClickWindow, nativeKeyboard, nativePressAway } from "../lib/keyboard.mjs";
 
 /** The password card or dropdown as drawn on the surface, once shown. */
 export const drawnPassword = () => surf.eval(`(() => {
@@ -219,8 +219,8 @@ export const privateTabsNoPasswords = check("private tabs never offer to save or
   }
 });
 
-/** Clicks the dropdown's row whose text includes `label` with the real mouse. */
-const nativeClickRow = async (label) => {
+/** The centre of the dropdown's row whose text includes `label`, in window coordinates. */
+const dropdownRowAt = async (label) => {
   await atRest(surf);
   const at = await surf.call((label) => {
     const row = [...document.querySelectorAll(".password-card:not(.closing) .login-row")].find((e) => e.textContent.includes(label));
@@ -230,8 +230,11 @@ const nativeClickRow = async (label) => {
     return { x: x + r.x + r.width / 2, y: y + r.y + r.height / 2 };
   }, label);
   if (!at) throw new Error(`no "${label}" row in the dropdown`);
-  await nativeClickWindow(at);
+  return at;
 };
+
+/** Clicks the dropdown's row whose text includes `label` with the real mouse. */
+const nativeClickRow = async (label) => nativeClickWindow(await dropdownRowAt(label));
 
 export const dropdownTakesRealClicks = check("the dropdown's rows answer a click of the real mouse", async () => {
   // A real press on the surface takes the system's focus from the page, which DevTools
@@ -263,6 +266,26 @@ export const dropdownTakesRealClicks = check("the dropdown's rows answer a click
     // The keys typed next go to the page, as after a click on the page's own field.
     const reached = await keyReaches(keyboard, { page, surface: surf, ui });
     if (reached !== "page") throw new Error(`a key after the fill reached ${reached ?? "nothing"}`);
+  } finally {
+    page.close();
+  }
+});
+
+export const keptDropdownCloses = check("a dropdown kept through a press that is not a click closes at the next click in the page", async () => {
+  // The press takes the page's focus and keeps the dropdown for a click that never
+  // comes; the page then has to say when it is pressed again.
+  const page = await openLogin(`${origin}/signup.html`, "Sign up");
+  try {
+    await leftClick(page, await centerOf(page, "#new1"));
+    await waitFor("generator row", async () => (await drawnPassword())?.text.includes("Use a strong password"));
+    await sleep(400);
+    const row = await dropdownRowAt("Use a strong password");
+    await nativePressAway(row, { x: row.x, y: row.y + 200 });
+    await sleep(500);
+    if (!(await drawnPassword())) throw new Error("the press alone closed the dropdown");
+    await leftClick(page, { x: 400, y: 300 });
+    await passwordCardGone();
+    if (await page.eval("new1.value")) throw new Error("the press filled a password");
   } finally {
     page.close();
   }
