@@ -1,0 +1,550 @@
+{
+ "mode": "disk",
+ "started": "2026-12-01T16:34:53.141Z",
+ "write": {
+  "secure": true,
+  "webSQL": "undefined",
+  "localStorage": "ok",
+  "sessionStorage": "ok",
+  "indexedDB": "ok",
+  "cacheStorage": "ok",
+  "opfs": "ok",
+  "serviceWorker": "ok",
+  "httpCache": "ok",
+  "usage": 77271538
+ },
+ "writeMs": 278,
+ "tab": {
+  "kind": "default"
+ },
+ "usage": {
+  "usage": 77271538,
+  "breakdown": [
+   {
+    "storageType": "file_systems",
+    "usage": 334
+   },
+   {
+    "storageType": "indexeddb",
+    "usage": 67566422
+   },
+   {
+    "storageType": "cache_storage",
+    "usage": 9703568
+   },
+   {
+    "storageType": "service_workers",
+    "usage": 1214
+   }
+  ]
+ },
+ "live": {
+  "profile": {
+   "files": 209,
+   "hits": [
+    {
+     "path": "Default/Cache/Cache_Data/0355092fcaf1a221_0",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Cache/Cache_Data/4618e11110dd1333_0",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Cache/Cache_Data/4618e11110dd1333_0",
+     "marker": "http1"
+    },
+    {
+     "path": "Default/Cache/Cache_Data/7519acf5b379819b_0",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Cache/Cache_Data/af897e0c12dcad4a_0",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Cache/Cache_Data/cbf1e0f6abd56a9f_0",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Cache/Cache_Data/cbf1e0f6abd56a9f_0",
+     "marker": "host2"
+    },
+    {
+     "path": "Default/Cache/Cache_Data/f7a24c74909df7c6_0",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/File System/000/t/00/00000001",
+     "marker": "opfs"
+    },
+    {
+     "path": "Default/File System/Origins/000003.log",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/IndexedDB/http_sd1ee5819f-1.localhost_40167.indexeddb.blob/1/00/3",
+     "marker": "blob"
+    },
+    {
+     "path": "Default/IndexedDB/http_sd1ee5819f-1.localhost_40167.indexeddb.blob/1/00/6",
+     "marker": "blob"
+    },
+    {
+     "path": "Default/IndexedDB/http_sd1ee5819f-1.localhost_40167.indexeddb.leveldb/000003.log",
+     "marker": "idb"
+    },
+    {
+     "path": "Default/IndexedDB/http_sd1ee5819f-1.localhost_40167.indexeddb.leveldb/000003.log",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/IndexedDB/http_sd1ee5819f-1.localhost_40167.indexeddb.leveldb/LOG",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Local Storage/leveldb/000003.log",
+     "marker": "ls"
+    },
+    {
+     "path": "Default/Local Storage/leveldb/000003.log",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Preferences",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Service Worker/CacheStorage/acaedc8f9047442f491902f4200a9eb0195c90af/f5b625dc-caff-4a95-b293-8c20a3989bae/9a7293f1ea2c7984_0",
+     "marker": "host2"
+    },
+    {
+     "path": "Default/Service Worker/CacheStorage/acaedc8f9047442f491902f4200a9eb0195c90af/f5b625dc-caff-4a95-b293-8c20a3989bae/a3c4d880fa60726c_0",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Service Worker/CacheStorage/acaedc8f9047442f491902f4200a9eb0195c90af/f5b625dc-caff-4a95-b293-8c20a3989bae/f408fbd6bbd6a941_0",
+     "marker": "cache"
+    },
+    {
+     "path": "Default/Service Worker/CacheStorage/acaedc8f9047442f491902f4200a9eb0195c90af/f5b625dc-caff-4a95-b293-8c20a3989bae/f408fbd6bbd6a941_0",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Service Worker/CacheStorage/acaedc8f9047442f491902f4200a9eb0195c90af/index.txt",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Service Worker/Database/000003.log",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Service Worker/ScriptCache/2cc80dabc69f58b6_1",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Session Storage/000003.log",
+     "marker": "ss"
+    },
+    {
+     "path": "Default/Session Storage/000003.log",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/WebStorage/QuotaManager",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/WebStorage/QuotaManager-journal",
+     "marker": "host1"
+    }
+   ]
+  },
+  "tmp": {
+   "files": 208,
+   "hits": [
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Cache/Cache_Data/0355092fcaf1a221_0",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Cache/Cache_Data/4618e11110dd1333_0",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Cache/Cache_Data/4618e11110dd1333_0",
+     "marker": "http1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Cache/Cache_Data/7519acf5b379819b_0",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Cache/Cache_Data/af897e0c12dcad4a_0",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Cache/Cache_Data/cbf1e0f6abd56a9f_0",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Cache/Cache_Data/cbf1e0f6abd56a9f_0",
+     "marker": "host2"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Cache/Cache_Data/f7a24c74909df7c6_0",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/File System/000/t/00/00000001",
+     "marker": "opfs"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/File System/Origins/000003.log",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/IndexedDB/http_sd1ee5819f-1.localhost_40167.indexeddb.blob/1/00/3",
+     "marker": "blob"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/IndexedDB/http_sd1ee5819f-1.localhost_40167.indexeddb.blob/1/00/6",
+     "marker": "blob"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/IndexedDB/http_sd1ee5819f-1.localhost_40167.indexeddb.leveldb/000003.log",
+     "marker": "idb"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/IndexedDB/http_sd1ee5819f-1.localhost_40167.indexeddb.leveldb/000003.log",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/IndexedDB/http_sd1ee5819f-1.localhost_40167.indexeddb.leveldb/LOG",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Local Storage/leveldb/000003.log",
+     "marker": "ls"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Local Storage/leveldb/000003.log",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Preferences",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Service Worker/CacheStorage/acaedc8f9047442f491902f4200a9eb0195c90af/f5b625dc-caff-4a95-b293-8c20a3989bae/9a7293f1ea2c7984_0",
+     "marker": "host2"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Service Worker/CacheStorage/acaedc8f9047442f491902f4200a9eb0195c90af/f5b625dc-caff-4a95-b293-8c20a3989bae/a3c4d880fa60726c_0",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Service Worker/CacheStorage/acaedc8f9047442f491902f4200a9eb0195c90af/f5b625dc-caff-4a95-b293-8c20a3989bae/f408fbd6bbd6a941_0",
+     "marker": "cache"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Service Worker/CacheStorage/acaedc8f9047442f491902f4200a9eb0195c90af/f5b625dc-caff-4a95-b293-8c20a3989bae/f408fbd6bbd6a941_0",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Service Worker/CacheStorage/acaedc8f9047442f491902f4200a9eb0195c90af/index.txt",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Service Worker/Database/000003.log",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Service Worker/ScriptCache/2cc80dabc69f58b6_1",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Session Storage/000003.log",
+     "marker": "ss"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Session Storage/000003.log",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/WebStorage/QuotaManager",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/WebStorage/QuotaManager-journal",
+     "marker": "host1"
+    }
+   ]
+  },
+  "runtime": {
+   "files": 1,
+   "hits": []
+  },
+  "shm": {
+   "files": 1,
+   "hits": []
+  },
+  "cache": {
+   "files": 0,
+   "hits": []
+  }
+ },
+ "exit": {
+  "code": 0,
+  "signal": null
+ },
+ "afterExit": {
+  "profile": {
+   "files": 205,
+   "hits": [
+    {
+     "path": "Default/Cache/Cache_Data/0355092fcaf1a221_0",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Cache/Cache_Data/4618e11110dd1333_0",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Cache/Cache_Data/4618e11110dd1333_0",
+     "marker": "http1"
+    },
+    {
+     "path": "Default/Cache/Cache_Data/7519acf5b379819b_0",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Cache/Cache_Data/af897e0c12dcad4a_0",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Cache/Cache_Data/cbf1e0f6abd56a9f_0",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Cache/Cache_Data/cbf1e0f6abd56a9f_0",
+     "marker": "host2"
+    },
+    {
+     "path": "Default/Cache/Cache_Data/f7a24c74909df7c6_0",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/File System/000/t/00/00000001",
+     "marker": "opfs"
+    },
+    {
+     "path": "Default/File System/Origins/000003.log",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/IndexedDB/http_sd1ee5819f-1.localhost_40167.indexeddb.blob/1/00/3",
+     "marker": "blob"
+    },
+    {
+     "path": "Default/IndexedDB/http_sd1ee5819f-1.localhost_40167.indexeddb.blob/1/00/6",
+     "marker": "blob"
+    },
+    {
+     "path": "Default/IndexedDB/http_sd1ee5819f-1.localhost_40167.indexeddb.leveldb/000003.log",
+     "marker": "idb"
+    },
+    {
+     "path": "Default/IndexedDB/http_sd1ee5819f-1.localhost_40167.indexeddb.leveldb/000003.log",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/IndexedDB/http_sd1ee5819f-1.localhost_40167.indexeddb.leveldb/LOG",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Local Storage/leveldb/000003.log",
+     "marker": "ls"
+    },
+    {
+     "path": "Default/Local Storage/leveldb/000003.log",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Preferences",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Service Worker/CacheStorage/acaedc8f9047442f491902f4200a9eb0195c90af/f5b625dc-caff-4a95-b293-8c20a3989bae/9a7293f1ea2c7984_0",
+     "marker": "host2"
+    },
+    {
+     "path": "Default/Service Worker/CacheStorage/acaedc8f9047442f491902f4200a9eb0195c90af/f5b625dc-caff-4a95-b293-8c20a3989bae/a3c4d880fa60726c_0",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Service Worker/CacheStorage/acaedc8f9047442f491902f4200a9eb0195c90af/f5b625dc-caff-4a95-b293-8c20a3989bae/f408fbd6bbd6a941_0",
+     "marker": "cache"
+    },
+    {
+     "path": "Default/Service Worker/CacheStorage/acaedc8f9047442f491902f4200a9eb0195c90af/f5b625dc-caff-4a95-b293-8c20a3989bae/f408fbd6bbd6a941_0",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Service Worker/CacheStorage/acaedc8f9047442f491902f4200a9eb0195c90af/index.txt",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Service Worker/Database/000003.log",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Service Worker/ScriptCache/2cc80dabc69f58b6_1",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/Session Storage/000003.log",
+     "marker": "ss"
+    },
+    {
+     "path": "Default/Session Storage/000003.log",
+     "marker": "host1"
+    },
+    {
+     "path": "Default/WebStorage/QuotaManager",
+     "marker": "host1"
+    }
+   ]
+  },
+  "tmp": {
+   "files": 204,
+   "hits": [
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Cache/Cache_Data/0355092fcaf1a221_0",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Cache/Cache_Data/4618e11110dd1333_0",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Cache/Cache_Data/4618e11110dd1333_0",
+     "marker": "http1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Cache/Cache_Data/7519acf5b379819b_0",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Cache/Cache_Data/af897e0c12dcad4a_0",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Cache/Cache_Data/cbf1e0f6abd56a9f_0",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Cache/Cache_Data/cbf1e0f6abd56a9f_0",
+     "marker": "host2"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Cache/Cache_Data/f7a24c74909df7c6_0",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/File System/000/t/00/00000001",
+     "marker": "opfs"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/File System/Origins/000003.log",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/IndexedDB/http_sd1ee5819f-1.localhost_40167.indexeddb.blob/1/00/3",
+     "marker": "blob"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/IndexedDB/http_sd1ee5819f-1.localhost_40167.indexeddb.blob/1/00/6",
+     "marker": "blob"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/IndexedDB/http_sd1ee5819f-1.localhost_40167.indexeddb.leveldb/000003.log",
+     "marker": "idb"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/IndexedDB/http_sd1ee5819f-1.localhost_40167.indexeddb.leveldb/000003.log",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/IndexedDB/http_sd1ee5819f-1.localhost_40167.indexeddb.leveldb/LOG",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Local Storage/leveldb/000003.log",
+     "marker": "ls"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Local Storage/leveldb/000003.log",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Preferences",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Service Worker/CacheStorage/acaedc8f9047442f491902f4200a9eb0195c90af/f5b625dc-caff-4a95-b293-8c20a3989bae/9a7293f1ea2c7984_0",
+     "marker": "host2"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Service Worker/CacheStorage/acaedc8f9047442f491902f4200a9eb0195c90af/f5b625dc-caff-4a95-b293-8c20a3989bae/a3c4d880fa60726c_0",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Service Worker/CacheStorage/acaedc8f9047442f491902f4200a9eb0195c90af/f5b625dc-caff-4a95-b293-8c20a3989bae/f408fbd6bbd6a941_0",
+     "marker": "cache"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Service Worker/CacheStorage/acaedc8f9047442f491902f4200a9eb0195c90af/f5b625dc-caff-4a95-b293-8c20a3989bae/f408fbd6bbd6a941_0",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Service Worker/CacheStorage/acaedc8f9047442f491902f4200a9eb0195c90af/index.txt",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Service Worker/Database/000003.log",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Service Worker/ScriptCache/2cc80dabc69f58b6_1",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Session Storage/000003.log",
+     "marker": "ss"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/Session Storage/000003.log",
+     "marker": "host1"
+    },
+    {
+     "path": "browser-sitedata-kHRErQ/Default/WebStorage/QuotaManager",
+     "marker": "host1"
+    }
+   ]
+  },
+  "runtime": {
+   "files": 2,
+   "hits": []
+  },
+  "shm": {
+   "files": 1,
+   "hits": []
+  },
+  "cache": {
+   "files": 0,
+   "hits": []
+  }
+ },
+ "profileFiles": 205
+}

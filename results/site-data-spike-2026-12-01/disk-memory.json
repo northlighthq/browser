@@ -1,0 +1,101 @@
+{
+ "mode": "disk",
+ "started": "2026-12-01T16:48:38.910Z",
+ "write": {
+  "secure": true,
+  "webSQL": "undefined",
+  "localStorage": "ok",
+  "sessionStorage": "ok",
+  "indexedDB": "ok",
+  "cacheStorage": "ok",
+  "opfs": "ok",
+  "serviceWorker": "ok",
+  "httpCache": "ok",
+  "usage": 6006049
+ },
+ "writeMs": 95,
+ "readBack": {
+  "bigBlobBytes": 67108882,
+  "blob": "100000",
+  "opfs": "present",
+  "caches": [
+   "nl-cache",
+   "nl-empty-cache"
+  ],
+  "serviceWorkers": 1
+ },
+ "tab": {
+  "kind": "private",
+  "id": 1
+ },
+ "usage": {
+  "usage": 6006049,
+  "breakdown": [
+   {
+    "storageType": "file_systems",
+    "usage": 334
+   },
+   {
+    "storageType": "indexeddb",
+    "usage": 5824512
+   },
+   {
+    "storageType": "cache_storage",
+    "usage": 179989
+   },
+   {
+    "storageType": "service_workers",
+    "usage": 1214
+   }
+  ]
+ },
+ "live": {
+  "profile": {
+   "files": 158,
+   "hits": []
+  },
+  "tmp": {
+   "files": 158,
+   "hits": []
+  },
+  "runtime": {
+   "files": 4,
+   "hits": []
+  },
+  "shm": {
+   "files": 2,
+   "hits": []
+  },
+  "cache": {
+   "files": 1,
+   "hits": []
+  }
+ },
+ "exit": {
+  "code": 0,
+  "signal": null
+ },
+ "afterExit": {
+  "profile": {
+   "files": 154,
+   "hits": []
+  },
+  "tmp": {
+   "files": 154,
+   "hits": []
+  },
+  "runtime": {
+   "files": 4,
+   "hits": []
+  },
+  "shm": {
+   "files": 2,
+   "hits": []
+  },
+  "cache": {
+   "files": 1,
+   "hits": []
+  }
+ },
+ "profileFiles": 154
+}
