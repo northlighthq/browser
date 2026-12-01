@@ -728,8 +728,9 @@ Decided in `docs/adr/0027-locked-saves-and-user-name-hints.md`; summarized here 
 changes what the vault derives from a master secret.
 
 - Every keyring has an X25519 key pair derived from its master secret
-  (`HMAC-SHA256(data key, "vault inbox key v1" || keyring id)`, then RFC 9180's
-  `DeriveKeyPair`), never stored. Anyone can seal to the public key with RFC 9180 HPKE
+  (an HKDF-SHA256 subkey of the whole master secret, salted with the keyring id, with
+  the label `vault inbox key v1`, then RFC 9180's `DeriveKeyPair`), never stored. The
+  data and auth keys keep their single uses. Anyone can seal to the public key with RFC 9180 HPKE
   (`InboxKey::seal`); only the unlocked keyring opens it (`UnlockedKeyring::open_inbox`).
   A rekey gives a new pair; `PendingRekey::inbox_key` names it before the commit. The
   keyring file format is unchanged.

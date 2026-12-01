@@ -8,10 +8,13 @@
 //!
 //! Design constraints:
 //! - The private key is never stored. It is derived from the keyring's master secret
-//!   whenever it is needed (`ikm = HMAC-SHA256(data key, "vault inbox key v1" || keyring
-//!   id)`, then HPKE's `DeriveKeyPair`) and dropped (zeroed) after use. Only an unlock
-//!   can produce it, and rotating the master secret (`rekey`) rotates the key pair with
-//!   it, with nothing else to re-encrypt in the keyring.
+//!   whenever it is needed and dropped (zeroed) after use: a subkey of its own,
+//!   `HKDF-SHA256(ikm = the whole master secret, salt = keyring id, info = "vault inbox
+//!   key v1")`, then HPKE's `DeriveKeyPair`. Neither half of the master secret is used
+//!   as a key here, so the data key keeps its one use (sealing) and the auth key its own
+//!   (the file tag). Only an unlock can produce it, and rotating the master secret
+//!   (`rekey`) rotates the key pair with it, with nothing else to re-encrypt in the
+//!   keyring.
 //! - The public key must be readable while the keyring is locked, so callers keep a copy
 //!   beside the keyring. Nothing can authenticate that copy without the master secret;
 //!   callers compare it with [`crate::UnlockedKeyring::inbox_key`] at every unlock and
@@ -40,7 +43,8 @@ pub const INBOX_KEY_LEN: usize = PUBLIC_LEN;
 /// What [`InboxKey::seal`] adds to the plaintext: the encapsulated key and the tag.
 pub const INBOX_OVERHEAD: usize = ENC_LEN + TAG_LEN;
 
-/// Domain separation of the key derivation from the master secret.
+/// HKDF `info` of the inbox subkey: domain separation from any other key derived from
+/// the master secret.
 const KEY_LABEL: &[u8] = b"vault inbox key v1";
 
 /// HPKE `info` prefix; the keyring id follows.
@@ -115,15 +119,19 @@ impl InboxKey {
     }
 }
 
+/// The inbox subkey of keyring `id` under `master`: HKDF-SHA256 over the whole master
+/// secret, salted with the keyring id, with its own label.
+fn subkey(master: &MasterSecret, id: &KeyringId) -> Zeroizing<[u8; 32]> {
+    let ikm = master.to_wrap_plaintext();
+    let prk = hpke::extract(id.as_bytes(), &[&ikm]);
+    let mut subkey = Zeroizing::new([0u8; 32]);
+    hpke::expand(&prk, &[KEY_LABEL], subkey.as_mut());
+    subkey
+}
+
 /// The inbox key pair of keyring `id` under `master`.
 fn key_pair(master: &MasterSecret, id: &KeyringId) -> (x25519_dalek::StaticSecret, InboxKey) {
-    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, master.data_key());
-    let mut context = ring::hmac::Context::with_key(&key);
-    context.update(KEY_LABEL);
-    context.update(id.as_bytes());
-    let mut ikm = Zeroizing::new([0u8; 32]);
-    ikm.copy_from_slice(context.sign().as_ref());
-    let (secret, public) = hpke::derive_key_pair(ikm.as_ref());
+    let (secret, public) = hpke::derive_key_pair(subkey(master, id).as_ref());
     (
         secret,
         InboxKey {
@@ -261,6 +269,43 @@ mod tests {
         // Other slot changes keep the key pair.
         vault.add_slot(&mut keyring, &mut weak("gamma")).unwrap();
         assert_eq!(keyring.inbox_key(), next);
+    }
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// Golden values from an independent implementation (Python's `hmac`/`hashlib` for
+    /// HKDF, `cryptography`'s X25519 for the public key) over master secret 0..64 and
+    /// keyring id 04..04.
+    #[test]
+    fn the_inbox_key_is_derived_from_a_subkey_as_documented() {
+        let master: [u8; 64] = std::array::from_fn(|i| i as u8);
+        let master = MasterSecret::from_bytes(&master);
+        let id = KeyringId::from_bytes([4; 16]);
+        assert_eq!(
+            hex(subkey(&master, &id).as_ref()),
+            "4e0b7e2b1265ef4870fed578e4a968f1543ac81a11edd6d9e69ce30944d90f61"
+        );
+        assert_eq!(
+            hex(public_key(&master, &id).as_bytes()),
+            "43825f25eb768a1992dd2252b2d967bf366877d3fddb8f0206a9d60c7fa8c366"
+        );
+        // Not the earlier derivation, which keyed HMAC-SHA256 with the data key itself
+        // (HMAC(data key, label || id) = f5c00d28…).
+        let (_, earlier) = hpke::derive_key_pair(
+            &(0..32)
+                .map(|i| {
+                    u8::from_str_radix(
+                        &"f5c00d286f29ebe5c91f79faa165862658518b42059b67ec3778f4b72e1b2064"
+                            [2 * i..2 * i + 2],
+                        16,
+                    )
+                    .unwrap()
+                })
+                .collect::<Vec<u8>>(),
+        );
+        assert_ne!(public_key(&master, &id).as_bytes(), &earlier);
     }
 
     #[test]

@@ -36,18 +36,22 @@ tabs when their keyring locks, so nothing can be saved or filled in them while l
 
 ### Inbox key pair (`vault::inbox`)
 
-- Every keyring has an X25519 key pair derived from its master secret:
-  `ikm = HMAC-SHA256(data key, "vault inbox key v1" || keyring id)`, then HPKE's
-  `DeriveKeyPair(ikm)` (RFC 9180, 7.1.3). The private key is never stored; it is derived
-  when needed and zeroed after use. Only an unlock can produce it, and a rekey (new
-  master secret) gives a new key pair with nothing else to re-encrypt.
-- The task asked for the private key to be "stored sealed inside the keyring". Deriving
-  it from the sealed master secret meets the same requirement (only an unlock yields
-  it) without a new keyring file version or a new sealed blob to rotate. The keyring
-  file format is unchanged.
-- The data key is used both as the AEAD key of sealed blobs and as the HMAC key of this
-  derivation. The two uses are separated by construction (ChaCha20 and HMAC-SHA256 with a
-  fixed label); a review may prefer a separate subkey.
+- Every keyring has an X25519 key pair derived from its master secret through a subkey
+  of its own: `subkey = HKDF-SHA256(ikm = the 64-byte master secret, salt = keyring id,
+  info = "vault inbox key v1", L = 32)`, then HPKE's `DeriveKeyPair(subkey)` (RFC 9180,
+  7.1.3). The private key is never stored; it is derived when needed and zeroed after
+  use. Only an unlock can produce it, and a rekey (new master secret) gives a new key
+  pair with nothing else to re-encrypt.
+- The alternative was a private key stored as a blob sealed under the keyring. Deriving
+  it from the sealed master secret gives the same property (only an unlock yields it)
+  without a new keyring file version or another blob to rotate. The keyring file format
+  is unchanged.
+- Neither half of the master secret is used as a key by this derivation: the data key
+  keeps its one use (sealing blobs) and the auth key its own (the file tag); the master
+  secret enters only as HKDF input keying material. An earlier draft keyed HMAC-SHA256
+  with the data key itself; a test checks that the key pair no longer matches that
+  derivation, and golden values from an independent implementation (Python's `hmac`,
+  `hashlib` and `cryptography`) fix the subkey and the public key.
 - Sealing is RFC 9180 HPKE, base mode, single-shot, suite DHKEM(X25519, HKDF-SHA256),
   HKDF-SHA256, ChaCha20-Poly1305 (`vault::hpke`), with
   `info = "vault inbox v1" || keyring id` and the caller's header as AAD. The ephemeral

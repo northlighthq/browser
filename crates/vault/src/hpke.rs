@@ -43,7 +43,7 @@ const NN: usize = 12;
 const NSECRET: usize = 32;
 
 /// HKDF-Extract (RFC 5869) with HMAC-SHA256 over the concatenation of `ikm`.
-fn extract(salt: &[u8], ikm: &[&[u8]]) -> Zeroizing<[u8; 32]> {
+pub(crate) fn extract(salt: &[u8], ikm: &[&[u8]]) -> Zeroizing<[u8; 32]> {
     let key = hmac::Key::new(hmac::HMAC_SHA256, salt);
     let mut context = hmac::Context::with_key(&key);
     for part in ikm {
@@ -56,7 +56,7 @@ fn extract(salt: &[u8], ikm: &[&[u8]]) -> Zeroizing<[u8; 32]> {
 
 /// HKDF-Expand (RFC 5869) with HMAC-SHA256 over the concatenation of `info`, filling
 /// `out` (at most 255 blocks; the callers here ask for at most 32 bytes).
-fn expand(prk: &[u8; 32], info: &[&[u8]], out: &mut [u8]) {
+pub(crate) fn expand(prk: &[u8; 32], info: &[&[u8]], out: &mut [u8]) {
     let key = hmac::Key::new(hmac::HMAC_SHA256, prk);
     let mut previous = Zeroizing::new([0u8; 32]);
     let mut previous_len = 0;
