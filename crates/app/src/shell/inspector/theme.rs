@@ -11,10 +11,11 @@ use super::*;
 const DEVTOOLS_THEME: &str = include_str!("../../../ui/dist/devtools-theme.css");
 
 /// Applying `DEVTOOLS_THEME` to one DevTools frontend: the protocol requests on their
-/// way, in order (the frame, the stylesheet, its text).
+/// way, in order (the CSS domain, the frame, the stylesheet, its text).
 pub(in crate::shell) struct StyleRun {
     browser: Browser,
     _registration: Registration,
+    enable: Option<i32>,
     frame: Option<i32>,
     sheet: Option<i32>,
     text: Option<i32>,
@@ -41,42 +42,64 @@ fn style_devtools(browser: &Browser) {
             StyleRun {
                 browser: browser.clone(),
                 _registration: registration,
+                enable: None,
                 frame: None,
                 sheet: None,
                 text: None,
             },
         )
     });
-    for method in ["DOM.enable", "CSS.enable"] {
-        host.execute_dev_tools_method(0, Some(&CefString::from(method)), None);
-    }
-    let id = host.execute_dev_tools_method(0, Some(&CefString::from("Page.getFrameTree")), None);
+    // The CSS domain needs the DOM domain, enabled first on the same session. Its
+    // `CSS.enable` answers only once the document's stylesheets have loaded, and until
+    // then `CSS.createStyleSheet` fails ("No target stylesheet found"): the next step
+    // waits for that answer.
+    host.execute_dev_tools_method(0, Some(&CefString::from("DOM.enable")), None);
+    let id = host.execute_dev_tools_method(0, Some(&CefString::from("CSS.enable")), None);
     if id == 0 {
-        return style_failed(browser.identifier(), "the frame tree was not requested");
+        return style_failed(browser.identifier(), "the CSS domain was not enabled");
     }
     with_shell(|s| {
         if let Some(run) = s.devtools_styles.get_mut(&browser.identifier()) {
-            run.frame = Some(id);
+            run.enable = Some(id);
         }
     });
 }
 
 /// The next step of `style_devtools` once the previous one is answered.
 fn style_answer(browser_id: i32, message_id: i32, success: bool, result: &str) {
-    let Some((browser, frame, sheet, text)) = with_shell(|s| {
+    let Some((browser, enable, frame, sheet, text)) = with_shell(|s| {
         let run = s.devtools_styles.get(&browser_id)?;
-        Some((run.browser.clone(), run.frame, run.sheet, run.text))
+        Some((
+            run.browser.clone(),
+            run.enable,
+            run.frame,
+            run.sheet,
+            run.text,
+        ))
     }) else {
         return;
     };
     let step = Some(message_id);
-    if step != frame && step != sheet && step != text {
+    if step != enable && step != frame && step != sheet && step != text {
         return;
     }
     if !success {
         return style_failed(browser_id, result);
     }
     let Some(host) = browser.host() else { return };
+    if step == enable {
+        let id =
+            host.execute_dev_tools_method(0, Some(&CefString::from("Page.getFrameTree")), None);
+        if id == 0 {
+            return style_failed(browser_id, "the frame tree was not requested");
+        }
+        with_shell(|s| {
+            if let Some(run) = s.devtools_styles.get_mut(&browser_id) {
+                run.frame = Some(id);
+            }
+        });
+        return;
+    }
     let value = serde_json::from_str::<serde_json::Value>(result).unwrap_or_default();
     let Some(mut params) = dictionary_value_create() else {
         return style_failed(browser_id, "cannot create DevTools parameters");

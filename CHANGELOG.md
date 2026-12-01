@@ -362,6 +362,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- DevTools opened from Inspect sometimes kept Chromium's appearance instead of the
+  browser's, mostly on a busy machine.
 - The memory budget stopped working, and no tab was discarded or compressed, when
   another program (such as a process manager that groups processes by name) moved the
   browser's processes out of the systemd scope the browser creates for itself. The
