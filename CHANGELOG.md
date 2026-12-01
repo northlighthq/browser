@@ -334,9 +334,11 @@ All notable changes to this project are documented in this file. The format is b
 
 - The icons of saved passwords (the "Passwords & keys" settings entry, the unlock
   methods, reveal) were drawn as a speck and looked missing.
-- After unlocking saved passwords from a login field's dropdown, the keyboard focus goes
-  back to the field, so the dropdown that opens again can be used with the arrow keys
-  and Enter; before, no part of the window had the focus until the page was clicked.
+- When a password card (save, unlock, TPM access), a site card or a menu closes, the
+  keyboard focus goes back to the page or the browser UI that had it; before, keys
+  could reach nothing until something was clicked. After unlocking saved passwords from
+  a login field's dropdown, the dropdown that opens again works with the arrow keys and
+  Enter.
 - Buttons reached with the keyboard show a focus ring in the interface's own style;
   buttons such as a page dialog's showed Chromium's default ring instead.
 - Find in page highlights the first match as soon as something is typed and counts from

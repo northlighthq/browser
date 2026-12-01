@@ -381,6 +381,8 @@ pub(super) fn close_site_card(token: u32, refocus: bool) {
     };
     if refocus {
         focus_opener(opener);
+    } else {
+        surface_closing(token);
     }
     schedule(ReleaseSurfaceTask::new(token), SURFACE_RELEASE_MS);
     push_state();
