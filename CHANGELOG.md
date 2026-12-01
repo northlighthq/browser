@@ -332,6 +332,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- The icons of saved passwords (the "Passwords & keys" settings entry, the unlock
+  methods, reveal) were drawn as a speck and looked missing.
 - After unlocking saved passwords from a login field's dropdown, the keyboard focus goes
   back to the field, so the dropdown that opens again can be used with the arrow keys
   and Enter; before, no part of the window had the focus until the page was clicked.
