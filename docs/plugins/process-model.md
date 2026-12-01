@@ -1,6 +1,6 @@
 # Plugins: process model, budgets and code layout
 
-Status: proposed design. Decision record: `docs/adr/NNNN-wasm-plugin-host.md`.
+Status: proposed design. Decision record: `docs/adr/0018-wasm-plugin-host.md`.
 
 ## 1. Processes
 
@@ -68,7 +68,7 @@ sandbox work package from `strace -f` of the host under the test plugins and kep
 constant with a comment per entry; a test runs the host with each removed call and
 expects the kill.
 
-Because the runtime is an interpreter (`docs/adr/NNNN-wasm-plugin-host.md`), the host
+Because the runtime is an interpreter (`docs/adr/0018-wasm-plugin-host.md`), the host
 never needs writable-and-executable or newly executable memory, and the filter refuses
 `PROT_EXEC` outright.
 
@@ -82,7 +82,7 @@ stay disabled. Never a silent no-op.
 
 ## 4. Inside the host
 
-- **Runtime**: wasmi (ADR), one `Engine`, one `Store` per instance with `StoreLimits`
+- **Runtime**: wasmi (ADR 0018), one `Engine`, one `Store` per instance with `StoreLimits`
   (linear memory, tables, one instance per store, trap on failed growth) and fuel
   metering.
 - **Threads**: one thread reads and writes the socket; a fixed pool of two worker

@@ -1,6 +1,6 @@
 # Plugins: marketplaces without servers
 
-Status: proposed design. Decision record: `docs/adr/NNNN-install-scheme-and-marketplaces.md`.
+Status: proposed design. Decision record: `docs/adr/0020-install-scheme-and-marketplaces.md`.
 Index types and verification: crate `package` (`package::index`). Registry tooling:
 `devkit registry`.
 

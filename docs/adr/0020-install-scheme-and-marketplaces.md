@@ -1,4 +1,4 @@
-# NNNN. Install links through the browser's URL scheme, and static signed marketplaces
+# 0020. Install links through the browser's URL scheme, and static signed marketplaces
 
 Status: Proposed
 Date: 2026-11-30

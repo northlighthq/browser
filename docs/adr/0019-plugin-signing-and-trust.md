@@ -1,4 +1,4 @@
-# NNNN. Plugin signing: Ed25519 publisher keys pinned on first install
+# 0019. Plugin signing: Ed25519 publisher keys pinned on first install
 
 Status: Proposed
 Date: 2026-11-30
@@ -38,7 +38,7 @@ a successor key the pinned key signed a rotation statement for.
 
 - Fingerprint shown to users: SHA-256 of the public key, base32, grouped.
 - No project key and no certificate authority for packages. Marketplace review is a
-  separate signature on the marketplace index (`docs/adr/NNNN-install-scheme-and-marketplaces.md`).
+  separate signature on the marketplace index (`docs/adr/0020-install-scheme-and-marketplaces.md`).
 - Updates are off by default; when on, a version must be strictly higher, and any added
   capability, host, scope or sensitive capability, or a higher memory limit, waits for
   the user's consent. One previous version is kept for rollback.

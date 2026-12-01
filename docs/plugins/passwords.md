@@ -1,6 +1,6 @@
 # Plugins: saved passwords through handles
 
-Status: proposed design. Decision record: `docs/adr/NNNN-password-handles-for-plugins.md`.
+Status: proposed design. Decision record: `docs/adr/0023-password-handles-for-plugins.md`.
 Builds on saved passwords (`docs/adr/0014-saved-passwords.md`) and the vault
 (`docs/adr/0008-vault.md`). Capability: `credentials.fill` (sensitive).
 

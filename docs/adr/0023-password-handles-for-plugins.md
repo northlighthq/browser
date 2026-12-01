@@ -1,4 +1,4 @@
-# NNNN. Saved passwords for plugins through opaque handles
+# 0023. Saved passwords for plugins through opaque handles
 
 Status: Proposed
 Date: 2026-11-30
@@ -17,7 +17,7 @@ Vaultwarden integrations must later fit the same handle model.
 Saved passwords (ADR 0014) already define exact-origin logins, a fill path from the
 vault's thread to the filling frame's renderer that never passes through the UI page, a
 browser-drawn dropdown armed 350 ms after it appears, and no use in private tabs.
-Agent plugins act through the automation API (`docs/adr/NNNN-automation-api-for-agent-plugins.md`),
+Agent plugins act through the automation API (`docs/adr/0021-automation-api-for-agent-plugins.md`),
 which hides password values and refuses typing into password fields.
 
 ## Decision

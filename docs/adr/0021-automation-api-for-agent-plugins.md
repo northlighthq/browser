@@ -1,4 +1,4 @@
-# NNNN. Automation API for agent plugins
+# 0021. Automation API for agent plugins
 
 Status: Proposed
 Date: 2026-11-30
@@ -33,7 +33,7 @@ Facts:
 - CEF offers no isolated worlds; there is no safe way to run plugin script in pages.
 - Input dispatched through the protocol is trusted by pages and gives user activation.
 - Plugins run in the WASM host and have no access to DevTools or the network except
-  through the browser (`docs/adr/NNNN-wasm-plugin-host.md`).
+  through the browser (`docs/adr/0018-wasm-plugin-host.md`).
 
 ## Decision
 
@@ -53,7 +53,7 @@ results.
   session, and die with the document.
 - **Input** resolves the ref, scrolls it into view, checks that nothing covers it, and
   dispatches trusted mouse and key events; typing into password fields is refused
-  (logins use handles, `docs/adr/NNNN-password-handles-for-plugins.md`); browser chords
+  (logins use handles, `docs/adr/0023-password-handles-for-plugins.md`); browser chords
   are refused.
 - **Downloads and file choosers** follow per-grant policies (ask, allow, never); the
   plugin never receives paths or file contents. Permission prompts in agent tabs always

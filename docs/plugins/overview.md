@@ -120,17 +120,17 @@ Made by the product owner; the design works within them.
     the boundaries it should produce ([process-model](process-model.md), section 8).
     The split of `shell.rs` and the CodeQL baseline are done.
 
-Decision records added by this design (numbered at merge):
+Decision records added by this design:
 
 | Record | Decides |
 |---|---|
-| `docs/adr/NNNN-wasm-plugin-host.md` | WASM runtime (wasmi), one sandboxed host process, ABI; supersedes ADR 0005 |
-| `docs/adr/NNNN-plugin-signing-and-trust.md` | Ed25519 publisher signatures through `ring`, key pinning, key rotation, updates |
-| `docs/adr/NNNN-install-scheme-and-marketplaces.md` | The install URL scheme and its abuse limits; static signed marketplace indexes |
-| `docs/adr/NNNN-automation-api-for-agent-plugins.md` | Mapped automation operations over a browser-held DevTools session, element references, safeguards |
-| `docs/adr/NNNN-widget-runtime-and-placements.md` | Hybrid widgets, placements with size contracts, declarative data sources |
-| `docs/adr/NNNN-password-handles-for-plugins.md` | Opaque login handles, fill path, credential providers |
-| `docs/adr/NNNN-no-chrome-extension-runtime.md` | No extension runtime; porting guide and tool instead |
+| `docs/adr/0018-wasm-plugin-host.md` | WASM runtime (wasmi), one sandboxed host process, ABI; supersedes ADR 0005 |
+| `docs/adr/0019-plugin-signing-and-trust.md` | Ed25519 publisher signatures through `ring`, key pinning, key rotation, updates |
+| `docs/adr/0020-install-scheme-and-marketplaces.md` | The install URL scheme and its abuse limits; static signed marketplace indexes |
+| `docs/adr/0021-automation-api-for-agent-plugins.md` | Mapped automation operations over a browser-held DevTools session, element references, safeguards |
+| `docs/adr/0022-widget-runtime-and-placements.md` | Hybrid widgets, placements with size contracts, declarative data sources |
+| `docs/adr/0023-password-handles-for-plugins.md` | Opaque login handles, fill path, credential providers |
+| `docs/adr/0024-no-chrome-extension-runtime.md` | No extension runtime; porting guide and tool instead |
 
 ## 5. Architecture at a glance
 

@@ -1,4 +1,4 @@
-# NNNN. No Chrome extension runtime; a porting guide and tool instead
+# 0024. No Chrome extension runtime; a porting guide and tool instead
 
 Status: Proposed
 Date: 2026-11-30
@@ -21,7 +21,7 @@ Facts:
   data-stealing extensions, and they run code in or beside every page.
 - How much of the extension interface (action buttons, popups, permission dialogs) CEF's
   Alloy style provides is UNVERIFIED; Alloy shows no Chrome UI.
-- Plugin logic runs as WASM in the plugin host (`docs/adr/NNNN-wasm-plugin-host.md`).
+- Plugin logic runs as WASM in the plugin host (`docs/adr/0018-wasm-plugin-host.md`).
 
 ## Decision
 

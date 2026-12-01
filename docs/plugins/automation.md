@@ -1,6 +1,6 @@
 # Plugins: automation API for agent plugins
 
-Status: proposed design. Decision record: `docs/adr/NNNN-automation-api-for-agent-plugins.md`.
+Status: proposed design. Decision record: `docs/adr/0021-automation-api-for-agent-plugins.md`.
 Capability: `automation` (sensitive, [permissions](permissions.md)).
 
 ## 1. Goal and limits

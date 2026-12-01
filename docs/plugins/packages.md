@@ -1,7 +1,7 @@
 # Plugins: manifest, packages, signing, install, update and uninstall
 
-Status: proposed design. Decision records: `docs/adr/NNNN-plugin-signing-and-trust.md`,
-`docs/adr/NNNN-install-scheme-and-marketplaces.md`. Types and parsers: crate `package`.
+Status: proposed design. Decision records: `docs/adr/0019-plugin-signing-and-trust.md`,
+`docs/adr/0020-install-scheme-and-marketplaces.md`. Types and parsers: crate `package`.
 
 Names in this document that contain the product's working name (`northlight://`, the
 package extension) come from constants in `package::names` (`URL_SCHEME`,

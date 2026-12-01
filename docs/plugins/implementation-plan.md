@@ -35,7 +35,7 @@ benchmark protocol requires.
 
 | Id | Question | Depends | Acceptance |
 |---|---|---|---|
-| S1 | wasmi against wasmtime: executable size, host baseline memory, memory per instance for the three templates, module translation time, time per JSON delivery, a compute benchmark | R2 | Run stored; the runtime ADR confirmed or revisited with the numbers |
+| S1 | wasmi against wasmtime: executable size, host baseline memory, memory per instance for the three templates, module translation time, time per JSON delivery, a compute benchmark | R2 | Run stored; ADR 0018 confirmed or revisited with the numbers |
 | S2 | Sandbox: the minimal seccomp allowlist (from `strace -f` under the templates), whether user namespaces and Landlock are available on the maintainers' distributions, ordering of `unshare` before worker threads, `CLONE_INTO_CGROUP` placement | R2 | Allowlist written as a constant with reasons; host baseline under the sandbox measured |
 | S3 | Which CEF callback sees an unknown scheme in Alloy style, whether it carries the user-gesture flag, for links, forms, `location`, `window.open` and frames | R1 | Written answer with a fixture page per way |
 | S4 | `Accessibility.getFullAXTree`, `DOMSnapshot.captureSnapshot`, `DOM.getNodeForLocation` through a flattened child session in CEF 158; snapshot time and size on fixture pages and three heavy sites | R3 | Written answer; observation table (not a benchmark claim unless stored in `results/`) |

@@ -1,4 +1,4 @@
-# NNNN. Plugin logic as WebAssembly in one sandboxed plugin host process
+# 0018. Plugin logic as WebAssembly in one sandboxed plugin host process
 
 Status: Proposed
 Date: 2026-11-30
@@ -112,7 +112,7 @@ Details: `docs/plugins/process-model.md`, `docs/plugins/ipc.md`,
 - JSON across the ABI costs parsing time per message; message rates are bounded, so this
   is accepted (UNVERIFIED, measured in the spike).
 - Plugin authors cannot use browser JavaScript APIs; porting Chrome extensions means
-  rewriting their logic (`docs/adr/NNNN-no-chrome-extension-runtime.md`).
+  rewriting their logic (`docs/adr/0024-no-chrome-extension-runtime.md`).
 - Revisit if: wasmi's throughput fails the measured workloads; a runtime escape is
   published for wasmi; the host's baseline memory breaks the memory goal; or the
   component model becomes necessary for non-Rust authors.

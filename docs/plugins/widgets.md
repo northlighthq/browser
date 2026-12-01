@@ -1,6 +1,6 @@
 # Plugins: widgets and placements
 
-Status: proposed design. Decision record: `docs/adr/NNNN-widget-runtime-and-placements.md`.
+Status: proposed design. Decision record: `docs/adr/0022-widget-runtime-and-placements.md`.
 Layout of the window as defined by `docs/adr/0015-top-bar-as-the-window-title-bar.md`:
 a top bar across the whole window acting as its title bar (navigation at the left, the
 address field in the middle when the address bar is at the top, window buttons at the

@@ -1,6 +1,6 @@
 # Plugins: porting Chrome extensions
 
-Status: proposed design. Decision record: `docs/adr/NNNN-no-chrome-extension-runtime.md`.
+Status: proposed design. Decision record: `docs/adr/0024-no-chrome-extension-runtime.md`.
 
 The browser runs no Chrome extensions (`.crx`, Manifest V3 or V2). Authors port them to
 the plugin API with this guide and the `devkit port` tool, which analyses an extension
