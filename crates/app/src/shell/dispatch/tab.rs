@@ -182,10 +182,17 @@ pub(super) fn set_muted(id: TabId, muted: bool) -> Result<(), String> {
     }
 }
 
-/// Bookmarks the page of tab `id`, or removes its bookmark (see `bookmarks`).
+/// Bookmarks the page of tab `id`, or removes its bookmark (see `bookmarks`). Pages of
+/// private tabs and protected containers are refused: bookmarks are kept in the clear
+/// in the settings file, so they would record where those sessions went.
 pub(super) fn toggle_bookmark(id: TabId) -> Result<(), String> {
     let toggled = with_shell(|s| {
         let entry = s.entries.get(&id).ok_or_else(|| format!("no tab {id}"))?;
+        if !records_history(s, entry.session) {
+            return Err(
+                "pages of private tabs and protected containers are not bookmarked".to_string(),
+            );
+        }
         let (url, title) = (entry.url.clone(), entry.title.clone());
         bookmarks::toggle(&mut s.bookmarks, &url, &title)
     });
