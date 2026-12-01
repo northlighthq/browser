@@ -107,6 +107,27 @@ export async function targets() {
   return (await allTargets()).filter((t) => t.type === "page");
 }
 
+/**
+ * A DevTools session for the one shown document among the targets `matches` selects.
+ * Several tabs can show the same address (a background tab, another workspace), and
+ * /json/list orders targets by their last activity, so the first match may be a hidden
+ * tab. Waits until exactly one match is visible; a page that does not answer in time
+ * (a frozen tab) counts as hidden.
+ */
+export const shownTarget = (what, matches) => waitFor(what, async () => {
+  const shown = [];
+  for (const target of (await allTargets()).filter(matches)) {
+    const session = new Session(target.webSocketDebuggerUrl);
+    const visible = await Promise.race([session.eval("document.visibilityState === 'visible'"), sleep(1000).then(() => false)])
+      .catch(() => false);
+    if (visible) shown.push(session);
+    else session.close();
+  }
+  if (shown.length === 1) return shown[0];
+  for (const session of shown) session.close();
+  return null;
+});
+
 export async function waitFor(what, fn, timeout = 10000) {
   const end = Date.now() + timeout;
   let last;

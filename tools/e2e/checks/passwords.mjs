@@ -11,7 +11,7 @@ import { existsSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { origin, loginUrl, loginPassword, vaultPassword, loginUser } from "../lib/fixtures.mjs";
-import { sleep, profile, windows, stderr, allTargets, waitFor, Session, check, ui, surf, uiState, command, atRest, activeTitle } from "../lib/harness.mjs";
+import { sleep, profile, windows, stderr, shownTarget, waitFor, check, ui, surf, uiState, command, atRest, activeTitle } from "../lib/harness.mjs";
 import { centerOf, leftClick, click } from "../lib/input.mjs";
 import { emptySpace } from "../lib/sidebar.mjs";
 import { nativeKeyboard } from "../lib/keyboard.mjs";
@@ -51,11 +51,9 @@ export const typeInPasswordCard = async (index, text) => {
   await surf.send("Input.insertText", { text });
 };
 
-/** A DevTools session for the page target whose URL starts with `url`. */
-const pageSession = async (url) => {
-  const target = await waitFor(`page ${url}`, async () => (await allTargets()).find((t) => t.url.startsWith(url) && (t.type === "page" || t.type === "iframe")));
-  return new Session(target.webSocketDebuggerUrl);
-};
+/** A DevTools session for the shown page or frame whose URL starts with `url`. */
+const pageSession = (url) =>
+  shownTarget(`page ${url}`, (t) => t.url.startsWith(url) && (t.type === "page" || t.type === "iframe"));
 
 /** Clicks a field of a page and types into it, as a user does. */
 export const typeInPage = async (page, selector, text) => {
