@@ -134,6 +134,10 @@ crates/vault/         keyrings with several unlock methods, sealed data (pure, i
 crates/sealer/        TPM helper process, the only executable linking tpm2-tss (tss-esapi);
                       one request on stdin, one response on stdout
   examples/           manual hardware check: tpm_check.rs
+crates/ipc/           plugin protocol between browser, plugin host and plugins (no types
+                      yet); pure: no I/O of its own, no CEF; MIT OR Apache-2.0
+crates/package/       plugin packages: manifest and package checks (no types yet); pure:
+                      no I/O of its own, no CEF; MIT OR Apache-2.0
 sdk/src/bindings/     plugin SDK types (events) generated from the Rust types by `cargo test`
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: the list of
                       checks in run order
@@ -151,7 +155,7 @@ tools/                benchmark harness, usage-logger WebExtension (TypeScript),
 Planned crates, created only when a task needs them: `helper` (CEF subprocess logic),
 `memmgr` (cgroups, freeze, reclaim), `policy` and `predict` (pure logic, no I/O), `shield`
 (Brave `adblock` crate, currently a module in `app`), `guard` (startup hardening, currently a
-module in `app`), `ipc` (shared message types). Directories listed above that do
+module in `app`). Directories listed above that do
 not exist yet are created by the first change that needs them.
 
 ## Setup and commands
