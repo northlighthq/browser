@@ -189,9 +189,65 @@ pub fn unique_path(dir: &Path, name: &str, exists: impl Fn(&Path) -> bool) -> Pa
         .unwrap_or(candidate)
 }
 
+/// The `file:` URL of a downloaded file at the absolute path `path`, for opening it in a
+/// tab: every byte other than letters, digits, `-._~/()` (and the drive's `:` on Windows)
+/// is percent-encoded, so no character of a file name can change what the URL points
+/// to. `None` for a relative path.
+pub fn file_url(path: &Path) -> Option<String> {
+    let text = path.to_str()?;
+    #[cfg(windows)]
+    let text = text.replace('\\', "/");
+    let absolute = text.starts_with('/') || text.as_bytes().get(1) == Some(&b':');
+    if !absolute {
+        return None;
+    }
+    let mut url = String::from(if text.starts_with('/') {
+        "file://"
+    } else {
+        "file:///"
+    });
+    for (i, byte) in text.bytes().enumerate() {
+        let keep = byte.is_ascii_alphanumeric()
+            || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/' | b'(' | b')')
+            || (i == 1 && byte == b':');
+        if keep {
+            url.push(char::from(byte));
+        } else {
+            url.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    Some(url)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_urls_encode_every_unsafe_byte() {
+        assert_eq!(
+            file_url(Path::new("/home/u/Downloads/a b#c?d%.pdf")).as_deref(),
+            Some("file:///home/u/Downloads/a%20b%23c%3Fd%25.pdf")
+        );
+        assert_eq!(
+            file_url(Path::new("/d/caf\u{e9}.txt")).as_deref(),
+            Some("file:///d/caf%C3%A9.txt")
+        );
+        assert_eq!(file_url(Path::new("relative/a.txt")), None);
+    }
+
+    #[test]
+    fn a_windows_drive_path_becomes_a_file_url() {
+        assert_eq!(
+            file_url(Path::new("C:/Users/u/Downloads/r e.pdf")).as_deref(),
+            Some("file:///C:/Users/u/Downloads/r%20e.pdf")
+        );
+        // A colon anywhere but after the drive letter is encoded.
+        assert_eq!(
+            file_url(Path::new("C:/a:b")).as_deref(),
+            Some("file:///C:/a%3Ab")
+        );
+    }
     use std::collections::HashSet;
 
     fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {

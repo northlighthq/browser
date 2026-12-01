@@ -170,7 +170,6 @@ export async function onSurface(message: UiSurface) {
   // The opening animation starts at the size it is seen at.
   setVisible(true);
   await frame(win);
-  await frame(win);
   if (current()?.token === message.token) send({ cmd: "surface_drawn", token: message.token });
 }
 

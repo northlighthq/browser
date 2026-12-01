@@ -39,7 +39,7 @@ use crate::prompts;
 use crate::scope;
 use crate::search::{self, CustomEngine, CustomRef, EngineId, Template};
 use crate::session::{self, Container, ContainerId, Containers, Open, PrivateId, Session};
-use crate::settings::{self, AddressBar, Settings, SidebarSide};
+use crate::settings::{self, Accent, AddressBar, Corners, Density, Settings, SidebarSide};
 use crate::shield::{self, inject, lists::FilterList};
 use crate::sitecard::{
     self, CardKind, CardSession, CertFacts, LockCard, Pending, PermissionAnswer, ShieldCard,
@@ -108,7 +108,7 @@ const PAGE_RADIUS: i32 = 10;
 /// Largest favicon edge requested from a page, in pixels (16 DIP at 2x scale).
 const FAVICON_SIZE: u32 = 32;
 /// Most address-bar suggestions from open tabs and history shown at once.
-const MAX_SUGGESTIONS: usize = 6;
+const MAX_SUGGESTIONS: usize = 8;
 /// Most address-bar suggestions shown at once, including the search engine's.
 const MAX_ALL_SUGGESTIONS: usize = 8;
 const WINDOW_SIZE: Size = Size {
@@ -208,6 +208,11 @@ struct Shell {
     veil_token: Option<u32>,
     address_bar: AddressBar,
     sidebar_side: SidebarSide,
+    /// The interface's look (see `settings::Accent` and the others).
+    accent: Accent,
+    density: Density,
+    corners: Corners,
+    glass: bool,
     /// Corner masks, one set per page (two in split view).
     corner_masks: Vec<CornerMask>,
     /// Share of the page area the left page takes in split view; `None`: half.
@@ -479,6 +484,9 @@ struct DownloadEntry {
     state: DownloadState,
     #[serde(skip)]
     cancel: Option<DownloadItemCallback>,
+    /// Where the file is on disk, as CEF reports it.
+    #[serde(skip)]
+    path: std::path::PathBuf,
 }
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq)]
@@ -684,6 +692,10 @@ struct UiSettings<'a> {
     address_bar: AddressBar,
     sidebar_side: SidebarSide,
     dock_side: DockSide,
+    accent: Accent,
+    density: Density,
+    corners: Corners,
+    glass: bool,
 }
 
 /// An address-bar suggestion; `tab` is set when the page is already open there.
@@ -899,6 +911,10 @@ pub fn open(
         s.compact = prefs.compact;
         s.address_bar = prefs.address_bar;
         s.sidebar_side = prefs.sidebar_side;
+        s.accent = prefs.accent;
+        s.density = prefs.density;
+        s.corners = prefs.corners;
+        s.glass = prefs.glass;
         // Validated by `Settings::sanitized`.
         s.dock.side = prefs.dock_side;
         s.dock.share_right = prefs.dock_width;
@@ -1579,8 +1595,10 @@ struct SurfaceUse {
     finished: Vec<Registration>,
     /// Scroll positions of the pages a menu covers, watched while it is open.
     probes: Vec<ScrollProbe>,
-    /// The snapshots were sent and have not changed since.
+    /// The surface's contents were sent and have not changed since.
     sent: bool,
+    /// The finished snapshots were sent too (the contents go first, without them).
+    backdrop_sent: bool,
     /// On the window (moved in by `show_surface`); it then changes size in place.
     on_window: bool,
     started: Instant,
@@ -1840,6 +1858,7 @@ fn begin_surface(token: u32, dropdown: bool, keep_focus: bool, reach: surface::A
                     .finished
                     .extend(old.into_iter().map(|c| c.registration));
                 usage.sent = false;
+                usage.backdrop_sent = false;
                 usage.started = Instant::now();
             }
             None => {
@@ -1854,6 +1873,7 @@ fn begin_surface(token: u32, dropdown: bool, keep_focus: bool, reach: surface::A
                     finished: Vec::new(),
                     probes: Vec::new(),
                     sent: false,
+                    backdrop_sent: false,
                     on_window: false,
                     started: Instant::now(),
                 });
@@ -2108,10 +2128,14 @@ fn send_surface() {
         let (window_width, window_height) = window_size(s).unwrap_or_default();
         let usage = s.surface_use.as_mut()?;
         let cover = usage.cover?;
-        if !usage.captures.is_empty() {
-            return None;
+        // The menu is sent at once; the snapshots under its edges follow when they
+        // arrive, and until then the UI page paints the window colour there.
+        let complete = usage.captures.is_empty();
+        let include = !usage.sent || (complete && !usage.backdrop_sent);
+        if include && complete {
+            usage.backdrop_sent = true;
         }
-        let pieces = if usage.sent {
+        let pieces = if !include {
             Vec::new()
         } else {
             usage
@@ -5595,6 +5619,20 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
                 &marks,
                 &pinned,
                 &sites,
+                error_page::NewTabStats {
+                    blocked: s
+                        .entries
+                        .values()
+                        .filter_map(|e| e.browser.as_ref())
+                        .map(|b| shield::blocked(b.identifier()))
+                        .sum(),
+                    asleep: s
+                        .entries
+                        .values()
+                        .filter(|e| e.frozen || e.discarded())
+                        .count(),
+                    tabs: s.entries.len(),
+                },
                 new_tab_photo(),
                 LIGHT_THEME.load(Ordering::Relaxed),
             ))
@@ -7202,6 +7240,20 @@ fn run(command: Command) {
             apply_layout();
             settings_changed(Setting::AddressBar)
         }
+        Command::SetAppearance {
+            accent,
+            density,
+            corners,
+            glass,
+        } => {
+            with_shell(|s| {
+                s.accent = accent;
+                s.density = density;
+                s.corners = corners;
+                s.glass = glass;
+            });
+            settings_changed(Setting::Appearance)
+        }
         Command::SetSidebarSide { side } => {
             with_shell(|s| s.sidebar_side = side);
             apply_layout();
@@ -7436,6 +7488,59 @@ fn run(command: Command) {
                 }
                 Some(None) => Err(format!("cannot cancel download {id}: it is not running")),
                 None => Err(format!("cannot cancel download {id}: no such download")),
+            }
+        }
+        Command::OpenDownload { id } => {
+            let found = with_shell(|s| {
+                s.downloads
+                    .iter()
+                    .find(|d| d.id == id)
+                    .map(|d| (d.state, d.path.clone()))
+            });
+            match found {
+                Some((DownloadState::Done, path)) => match downloads::file_url(&path) {
+                    Some(url) => new_tab(&url, Open::Normal, None),
+                    None => Err(format!(
+                        "cannot open download {id}: its path is not absolute"
+                    )),
+                },
+                Some(_) => Err(format!("cannot open download {id}: it has not finished")),
+                None => Err(format!("cannot open download {id}: no such download")),
+            }
+        }
+        Command::DeleteDownload { id } => {
+            let removed = with_shell(|s| {
+                let index = s
+                    .downloads
+                    .iter()
+                    .position(|d| d.id == id)
+                    .ok_or_else(|| "no such download".to_string())?;
+                if s.downloads[index].state == DownloadState::Running {
+                    return Err("it is still running; cancel it first".to_string());
+                }
+                Ok(s.downloads.remove(index))
+            });
+            match removed {
+                Ok(entry) => {
+                    push_state();
+                    // A canceled download left no file behind. The file is removed on a
+                    // thread of its own: the UI thread does no file I/O.
+                    if entry.state == DownloadState::Done {
+                        let path = entry.path;
+                        let spawned = std::thread::Builder::new()
+                            .name("delete-download".into())
+                            .spawn(move || {
+                                if let Err(e) = std::fs::remove_file(&path) {
+                                    eprintln!("error: cannot delete download {id}: {e}");
+                                }
+                            });
+                        if let Err(e) = spawned {
+                            eprintln!("error: cannot delete download {id}: no thread for it: {e}");
+                        }
+                    }
+                    Ok(())
+                }
+                Err(e) => Err(format!("cannot delete download {id}: {e}")),
             }
         }
         Command::ShowDownloads => match with_shell(|s| s.download_dir.clone()) {
@@ -7921,6 +8026,10 @@ fn push_state() {
                 address_bar: s.address_bar,
                 sidebar_side: s.sidebar_side,
                 dock_side: s.dock.side,
+                accent: s.accent,
+                density: s.density,
+                corners: s.corners,
+                glass: s.glass,
             },
             settings_open: s.settings_open,
             dock_open: s.dock.open,
@@ -9640,7 +9749,8 @@ wrap_download_handler! {
             if path.is_empty() {
                 return;
             }
-            let name = std::path::Path::new(&path)
+            let full = std::path::PathBuf::from(&path);
+            let name = full
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or(path);
@@ -9659,6 +9769,7 @@ wrap_download_handler! {
                 state,
                 // Kept only while running: it is how the download is canceled.
                 cancel: (state == DownloadState::Running).then(|| callback.cloned()).flatten(),
+                path: full,
             };
             let (id, received, total) = (entry.id, entry.received, entry.total);
             let started = entry.name.clone();
@@ -9955,6 +10066,10 @@ fn save_settings() {
                 deleted_containers: s.deleted_containers.clone(),
                 address_bar: s.address_bar,
                 sidebar_side: s.sidebar_side,
+                accent: s.accent,
+                density: s.density,
+                corners: s.corners,
+                glass: s.glass,
                 dock_side: s.dock.side,
                 dock_width: s.dock.share_right,
                 dock_height: s.dock.share_bottom,

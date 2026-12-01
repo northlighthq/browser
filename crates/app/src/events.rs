@@ -206,6 +206,8 @@ pub enum Setting {
     SearchEngines,
     RemoteSuggestions,
     FilterLists,
+    /// Accent colour, density, corners or glass.
+    Appearance,
 }
 
 /// Where a tab is or navigated to. Each field needs more than the event's base

@@ -68,6 +68,14 @@ pub struct Settings {
     pub address_bar: AddressBar,
     /// Which side of the window the sidebar is on.
     pub sidebar_side: SidebarSide,
+    /// The interface's main colour.
+    pub accent: Accent,
+    /// Text size and row heights.
+    pub density: Density,
+    /// How round corners are.
+    pub corners: Corners,
+    /// Frosted glass behind floating surfaces (suggestions, cards); off: opaque.
+    pub glass: bool,
     /// Minutes without use after which unlocked keyrings lock (`keys::AUTO_LOCK_MINUTES`).
     pub auto_lock_minutes: u32,
     /// Which side of the pages the developer tools' dock is on (see `dock`).
@@ -92,6 +100,42 @@ pub enum AddressBar {
     Sidebar,
     /// In a bar above the pages.
     Top,
+}
+
+/// The interface's main colour: selections, switches and highlights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum Accent {
+    #[default]
+    Blue,
+    Green,
+    Purple,
+    Orange,
+    Pink,
+    Graphite,
+}
+
+/// How much room the interface takes: text size and row heights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum Density {
+    Compact,
+    #[default]
+    Normal,
+    Spacious,
+}
+
+/// How round the interface's corners are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum Corners {
+    Square,
+    #[default]
+    Normal,
+    Round,
 }
 
 /// Which side of the window the sidebar is on.
@@ -123,6 +167,10 @@ impl Default for Settings {
             deleted_containers: Vec::new(),
             address_bar: AddressBar::default(),
             sidebar_side: SidebarSide::default(),
+            accent: Accent::default(),
+            density: Density::default(),
+            corners: Corners::default(),
+            glass: true,
             auto_lock_minutes: crate::keys::DEFAULT_AUTO_LOCK_MINUTES,
             dock_side: DockSide::default(),
             dock_width: dock::DEFAULT_SHARE_RIGHT,
@@ -280,6 +328,9 @@ pub fn parse(text: &str) -> Result<Settings, String> {
     if let Some(fields) = value.as_object_mut() {
         drop_unknown::<AddressBar>(fields, "address_bar", "address bar position", &mut rejected);
         drop_unknown::<SidebarSide>(fields, "sidebar_side", "sidebar side", &mut rejected);
+        drop_unknown::<Accent>(fields, "accent", "accent colour", &mut rejected);
+        drop_unknown::<Density>(fields, "density", "density", &mut rejected);
+        drop_unknown::<Corners>(fields, "corners", "corners", &mut rejected);
         drop_unknown::<DockSide>(fields, "dock_side", "developer tools' side", &mut rejected);
     }
     let mut settings: Settings = if rejected.is_empty() {
@@ -559,6 +610,10 @@ mod tests {
         let saved = Settings {
             light: true,
             compact: true,
+            accent: Accent::Pink,
+            density: Density::Spacious,
+            corners: Corners::Square,
+            glass: false,
             bookmarks: vec![Bookmark {
                 url: "https://docs.test/".to_string(),
                 title: "Docs".to_string(),
@@ -610,6 +665,16 @@ mod tests {
         let defaults = parse("{}").unwrap();
         assert_eq!(defaults.address_bar, AddressBar::Sidebar);
         assert_eq!(defaults.sidebar_side, SidebarSide::Left);
+        let looks =
+            parse(r#"{"accent":"green","density":"compact","corners":"round","glass":false}"#)
+                .unwrap();
+        assert_eq!(
+            (looks.accent, looks.density, looks.corners, looks.glass),
+            (Accent::Green, Density::Compact, Corners::Round, false)
+        );
+        // An unknown look is dropped with a warning; the rest of the file is kept.
+        let odd = parse(r#"{"accent":"neon","light":true}"#).unwrap();
+        assert_eq!((odd.accent, odd.light), (Accent::Blue, true));
         let chosen = parse(r#"{"address_bar":"top","sidebar_side":"right"}"#).unwrap();
         assert_eq!(chosen.address_bar, AddressBar::Top);
         assert_eq!(chosen.sidebar_side, SidebarSide::Right);

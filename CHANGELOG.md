@@ -243,11 +243,16 @@ All notable changes to this project are documented in this file. The format is b
 - The downloads and workspace sheets snap when their header is dragged: up, they grow
   tall and stay open through clicks elsewhere; down, they go back to their size, and
   from there close.
-- Bookmarks: a ribbon on a tab (on hover, on the active tab, and always once saved)
-  bookmarks its page or removes the bookmark; the new tab page lists them first. They
+- Bookmarks: a gold ribbon beside a tab's close button bookmarks its page or removes
+  the bookmark, unfolding forward when the page is saved (an outline on hover and on the
+  active tab until then); the new tab page lists them first. They
   are kept in `settings.json` until an encrypted store exists
   (`docs/adr/0015-bookmarks-in-the-settings-file.md`); private tabs cannot be
   bookmarked.
+- Downloads: each finished download opens in a new tab (never with another program,
+  so nothing downloaded is executed) and can be deleted from the disk, after a second
+  click; canceled ones can be removed from the list. Running downloads show their
+  percentage, and the downloads button a ring of their progress.
 - Containers: a cube button beside "New tab" (and Ctrl+Shift+E, which can be rebound)
   shows the containers to open a tab in, a workspace for each, and "New container". A
   container tab has a stripe in its colour along its leading edge, and a workspace that

@@ -38,6 +38,10 @@ export const [ui, setUi] = createStore<UiState>({
     addressBar: "sidebar",
     sidebarSide: "left",
     dockSide: "right",
+    accent: "blue",
+    density: "normal",
+    corners: "normal",
+    glass: true,
   },
   settingsOpen: false,
   dockOpen: false,
@@ -76,4 +80,13 @@ export function closeTab(id: number) {
       return next;
     });
   }, TAB_CLOSE_MS);
+}
+
+/** Marks `doc`'s body with the chosen accent, density, corners and glass (styles.css). */
+export function applyLook(doc: Document) {
+  const body = doc.body;
+  body.dataset.accent = ui.settings.accent;
+  body.dataset.density = ui.settings.density;
+  body.dataset.corners = ui.settings.corners;
+  body.classList.toggle("no-glass", !ui.settings.glass);
 }

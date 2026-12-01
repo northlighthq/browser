@@ -17,6 +17,9 @@ import type { Container } from "./bindings/Container";
 import type { FilterList } from "./bindings/FilterList";
 import type { MenuTarget } from "./bindings/MenuTarget";
 import type { SidebarSide } from "./bindings/SidebarSide";
+import type { Accent } from "./bindings/Accent";
+import type { Corners } from "./bindings/Corners";
+import type { Density } from "./bindings/Density";
 import { send } from "./bridge";
 import { EngineList, SuggestionToggle, suggestionNote } from "./engines";
 import { BackIcon, BoxIcon, DownloadIcon, LayersIcon, LockIcon, PlusIcon, SearchIcon, SunIcon, UserIcon } from "./icons";
@@ -387,7 +390,15 @@ export function SettingsView() {
     queueMicrotask(place);
     search.focus();
   });
+  let page!: HTMLElement;
   const choose = (id: string) => {
+    const all = visible();
+    const from = all.findIndex((c) => c.category.id === current()?.category.id);
+    const to = all.findIndex((c) => c.category.id === id);
+    if (from === to) return;
+    // The new category enters from the direction it lies in the list.
+    page.style.setProperty("--dir", to > from ? "1" : "-1");
+    page.scrollTop = 0;
     setSelected(id);
     queueMicrotask(place);
   };
@@ -459,7 +470,7 @@ export function SettingsView() {
           </span>
         </footer>
       </aside>
-      <main class="settings-page">
+      <main class="settings-page" ref={page}>
         <Show when={current()} keyed>
           {(entry) => <Page category={entry.category} sections={entry.sections} />}
         </Show>
@@ -499,6 +510,49 @@ function LayoutPreview() {
 /** Smallest memory budget, in MiB; matches `settings::MIN_MEMORY_BUDGET_MB`. */
 const MIN_BUDGET_MB = 128;
 
+/** Sends the look with `change` applied over the current choices. */
+function setLook(change: Partial<{ accent: Accent; density: Density; corners: Corners; glass: boolean }>) {
+  const { accent, density, corners, glass } = ui.settings;
+  send({ cmd: "set_appearance", accent, density, corners, glass, ...change });
+}
+
+const ACCENTS: { value: Accent; label: string }[] = [
+  { value: "blue", label: "Blue" },
+  { value: "green", label: "Green" },
+  { value: "purple", label: "Purple" },
+  { value: "orange", label: "Orange" },
+  { value: "pink", label: "Pink" },
+  { value: "graphite", label: "Graphite" },
+];
+
+/** The accent colours as swatches. */
+function AccentSwatches() {
+  return (
+    <div class="setting">
+      <span class="setting-text">
+        <span class="setting-label">Accent colour</span>
+        <span class="setting-note">Selections, switches and highlights</span>
+      </span>
+      <div class="accent-swatches" role="radiogroup" aria-label="Accent colour">
+      <For each={ACCENTS}>
+        {(a) => (
+          <button
+            class="accent-swatch"
+            classList={{ selected: ui.settings.accent === a.value }}
+            data-accent={a.value}
+            role="radio"
+            aria-checked={ui.settings.accent === a.value}
+            aria-label={a.label}
+            title={a.label}
+            onClick={() => setLook({ accent: a.value })}
+          />
+        )}
+      </For>
+      </div>
+    </div>
+  );
+}
+
 registerCategory({
   id: "appearance",
   title: "Appearance",
@@ -525,6 +579,47 @@ registerCategory({
             const light = system ? !matchMedia("(prefers-color-scheme: dark)").matches : theme === "light";
             send({ cmd: "set_theme", light });
           },
+        },
+      ],
+    },
+    {
+      title: "Look",
+      items: [
+        { kind: "custom", id: "accent", label: "Accent colour", render: () => <AccentSwatches /> },
+        {
+          kind: "choice",
+          id: "density",
+          label: "Density",
+          note: "Text size and the height of rows",
+          layout: "segmented",
+          options: [
+            { value: "compact", label: "Compact" },
+            { value: "normal", label: "Normal" },
+            { value: "spacious", label: "Spacious" },
+          ],
+          value: () => ui.settings.density,
+          set: (density) => setLook({ density: density as Density }),
+        },
+        {
+          kind: "choice",
+          id: "corners",
+          label: "Corners",
+          layout: "segmented",
+          options: [
+            { value: "square", label: "Square" },
+            { value: "normal", label: "Normal" },
+            { value: "round", label: "Round" },
+          ],
+          value: () => ui.settings.corners,
+          set: (corners) => setLook({ corners: corners as Corners }),
+        },
+        {
+          kind: "toggle",
+          id: "glass",
+          label: "Glass",
+          note: "Frosted glass behind the address bar's suggestions and the site cards",
+          value: () => ui.settings.glass,
+          set: (glass) => setLook({ glass }),
         },
       ],
     },

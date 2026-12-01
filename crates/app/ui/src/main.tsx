@@ -15,17 +15,20 @@ import {
   ChevronUpIcon,
   CloseIcon,
   DownloadIcon,
+  FileIcon,
   FolderIcon,
   ForwardIcon,
+  GlobeIcon,
   HomeIcon,
   InsecureIcon,
-  ReloadIcon,
-  SearchIcon,
-  GlobeIcon,
   MaximizeIcon,
   MinimizeIcon,
+  OpenIcon,
+  ReloadIcon,
+  SearchIcon,
   ShieldFillIcon,
   SiteIcon,
+  TrashIcon,
   UserIcon,
 } from "./icons";
 import { copyText, fieldMenuOpen, MenuLayer, menuOpen, onContextMenu, onPerform, perform, placeMenu } from "./menu";
@@ -35,9 +38,9 @@ import { CardLayer, onSiteCard, openCard, openSiteCard, pressSiteIcon } from "./
 import "./shortcuts";
 import { deleteWorkspace, renameWorkspace, SpacesList, Switcher } from "./spaces";
 import { defaultEngine } from "./engines";
-import { closeTab, FAVICON_PREFIX, setUi, ui } from "./store";
+import { FAVICON_PREFIX, applyLook, closeTab, setUi, ui } from "./store";
 import "./styles.css";
-import { captureRows, NewTabRow, PinnedGrid, renameGroup, rowsMoving, shownTabs, TabRows } from "./tablist";
+import { captureRows, NewTabRow, PinnedGrid, renameGroup, rowsMoving, shownTabs, TabRows, viewedWorkspace } from "./tablist";
 import { mountDock } from "./dock";
 import { current, endSurface, mountSurface, onSurface, surfaceDoc, visible } from "./surface";
 import { mountTopBar, topBarShown } from "./topbar";
@@ -113,16 +116,44 @@ function createSheet() {
 }
 
 function Download(props: { item: DownloadEntry }) {
+  const [confirming, setConfirming] = createSignal(false);
+  const percent = () => (props.item.total > 0 ? Math.round((props.item.received / props.item.total) * 100) : null);
   const size = () =>
     props.item.total > 0
       ? `${formatBytes(props.item.received)} of ${formatBytes(props.item.total)}`
       : formatBytes(props.item.received);
   return (
-    <div class="download" data-download={props.item.id}>
-      <div class="download-head">
+    <div class="download" classList={{ canceled: props.item.state === "canceled" }} data-download={props.item.id}>
+      <span class="download-icon">
+        <FileIcon />
+      </span>
+      <div class="download-body">
         <span class="name" title={props.item.name}>
           {props.item.name}
         </span>
+        <Switch>
+          <Match when={props.item.state === "running"}>
+            <div
+              class="download-bar"
+              classList={{ unknown: percent() === null }}
+              ref={(el) => createEffect(() => el.style.setProperty("--p", `${percent() ?? 30}%`))}
+            >
+              <span />
+            </div>
+            <span class="meta">
+              {percent() !== null ? `${percent()}% · ` : ""}
+              {size()}
+            </span>
+          </Match>
+          <Match when={props.item.state === "done"}>
+            <span class="meta">Done · {formatBytes(props.item.received)}</span>
+          </Match>
+          <Match when={props.item.state === "canceled"}>
+            <span class="meta">Canceled</span>
+          </Match>
+        </Switch>
+      </div>
+      <div class="download-actions">
         <Show when={props.item.state === "running"}>
           <button
             class="icon small"
@@ -133,22 +164,35 @@ function Download(props: { item: DownloadEntry }) {
             <CloseIcon size={12} />
           </button>
         </Show>
+        <Show when={props.item.state === "done"}>
+          <button
+            class="icon small"
+            title="Open in a new tab"
+            aria-label={`Open ${props.item.name} in a new tab`}
+            onClick={() => send({ cmd: "open_download", id: props.item.id })}
+          >
+            <OpenIcon />
+          </button>
+        </Show>
+        <Show when={props.item.state !== "running"}>
+          <button
+            class="icon small delete"
+            classList={{ confirm: confirming() }}
+            title={props.item.state === "done" ? (confirming() ? "Click again to delete the file" : "Delete the file") : "Remove from the list"}
+            aria-label={props.item.state === "done" ? `Delete ${props.item.name}` : `Remove ${props.item.name} from the list`}
+            onClick={() => {
+              // A finished download's file is deleted, so it asks once more first.
+              if (props.item.state === "done" && !confirming()) return setConfirming(true);
+              send({ cmd: "delete_download", id: props.item.id });
+            }}
+            onBlur={() => setConfirming(false)}
+          >
+            <Show when={confirming()} fallback={<TrashIcon />}>
+              Delete?
+            </Show>
+          </button>
+        </Show>
       </div>
-      <Switch>
-        <Match when={props.item.state === "running"}>
-          <progress
-            max={props.item.total > 0 ? props.item.total : undefined}
-            value={props.item.total > 0 ? props.item.received : undefined}
-          />
-          <span class="meta">{size()}</span>
-        </Match>
-        <Match when={props.item.state === "done"}>
-          <span class="meta">Done · {formatBytes(props.item.received)}</span>
-        </Match>
-        <Match when={props.item.state === "canceled"}>
-          <span class="meta">Canceled</span>
-        </Match>
-      </Switch>
     </div>
   );
 }
@@ -172,6 +216,12 @@ const BLUR_GRACE_MS = 60;
  */
 /** A row of the address bar's list: what Enter does with the typed text, or a suggestion. */
 type Row = UiSuggestion | { kind: "typed"; text: string };
+
+/** The heading a row of the address bar's list goes under. */
+type Group = "typed" | "tabs" | "history" | "search";
+const GROUP_NAMES: Record<Group, string> = { typed: "", tabs: "Open tabs", history: "History", search: "Search suggestions" };
+const groupOf = (row: Row): Group =>
+  row.kind === "typed" ? "typed" : row.kind === "search" ? "search" : row.tab !== null ? "tabs" : "history";
 
 /** Mirrors the address bar's rule closely enough to label the first row: no spaces and a dot or scheme. */
 const looksLikeAddress = (text: string) =>
@@ -266,6 +316,12 @@ function Omnibox(props: { bar?: boolean }) {
       <ul role="listbox" aria-label="Suggestions">
         <For each={suggestions()}>
           {(s, i) => (
+            <>
+            <Show when={i() > 0 && groupOf(s) !== groupOf(suggestions()[i() - 1] ?? s)}>
+              <li class="suggestion-group" role="presentation">
+                {GROUP_NAMES[groupOf(s)]}
+              </li>
+            </Show>
             <li
               class="suggestion"
               classList={{ selected: i() === selected(), search: s.kind === "search", typed: s.kind === "typed" }}
@@ -314,17 +370,10 @@ function Omnibox(props: { bar?: boolean }) {
                 <span class="suggestion-badge">Open tab</span>
               </Show>
             </li>
+            </>
           )}
         </For>
       </ul>
-      <div class="suggestions-hint" aria-hidden="true">
-        <span>
-          <kbd>↑↓</kbd> choose
-        </span>
-        <span>
-          <kbd>Enter</kbd> open
-        </span>
-      </div>
     </div>
   );
 
@@ -680,6 +729,7 @@ function Nav() {
 /** What the surface over the window shows: the open menu, or the top bar's suggestions. */
 function Surface(props: { doc: Document }) {
   createEffect(() => props.doc.body.classList.toggle("light", ui.light));
+  createEffect(() => applyLook(props.doc));
   // Animations start when the surface is shown, not while it is drawn out of sight.
   createEffect(() => props.doc.body.classList.toggle("shown", visible()));
   // The suggestions show only while the surface is theirs (a menu can take it).
@@ -702,6 +752,7 @@ function Surface(props: { doc: Document }) {
  */
 function TopBar(props: { doc: Document }) {
   createEffect(() => props.doc.body.classList.toggle("light", ui.light));
+  createEffect(() => applyLook(props.doc));
   createEffect(() => props.doc.body.classList.toggle("right", ui.settings.sidebarSide === "right"));
   createEffect(() => props.doc.body.classList.toggle("sidebar-compact", ui.compact));
   return (
@@ -739,6 +790,16 @@ function Sidebar() {
   let panel: HTMLElement | undefined;
   let downloadsButton!: HTMLButtonElement;
   const downloading = () => ui.downloads.some((d) => d.state === "running");
+  // How far the running downloads are together, in percent; unknown sizes count as
+  // a quarter done so the ring still shows that something runs.
+  const downloadProgress = () => {
+    const running = ui.downloads.filter((d) => d.state === "running");
+    const known = running.filter((d) => d.total > 0);
+    if (known.length === 0) return 25;
+    const received = known.reduce((n, d) => n + d.received, 0);
+    const total = known.reduce((n, d) => n + d.total, 0);
+    return Math.round((received / total) * 100);
+  };
   const setCompact = (compact: boolean) => send({ cmd: "set_compact", compact });
   const emptyClicks = emptySpaceClicks();
 
@@ -776,6 +837,32 @@ function Sidebar() {
   });
   const resize = new ResizeObserver(placeHighlight);
   onMount(() => resize.observe(list));
+
+  // Switching workspaces slides the tab list in from the side of the new workspace (by
+  // its place in the switcher); coming back from the settings fades the sidebar in.
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  createEffect(
+    on(
+      viewedWorkspace,
+      (now, before) => {
+        if (before === undefined || reduced.matches) return;
+        const at = (id: number) => ui.workspaces.findIndex((w) => w.id === id);
+        const from = at(now) > at(before) ? 28 : -28;
+        list.animate(
+          [
+            { transform: `translateX(${from}px)`, opacity: 0 },
+            { transform: "none", opacity: 1 },
+          ],
+          { duration: 240, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+        );
+      },
+      { defer: true },
+    ),
+  );
+  onMount(() => {
+    if (reduced.matches) return;
+    document.body.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+  });
   onCleanup(() => resize.disconnect());
 
   // A sheet's header snaps it: dragged up, it becomes tall and is held open through
@@ -990,7 +1077,10 @@ function Sidebar() {
         >
           <DownloadIcon />
           <Show when={downloading()}>
-            <span class="badge" />
+            <span
+              class="download-ring"
+              ref={(el) => createEffect(() => el.style.setProperty("--p", String(downloadProgress())))}
+            />
           </Show>
         </button>
       </footer>
@@ -1032,6 +1122,7 @@ document.addEventListener("contextmenu", onContextMenu);
 createRoot(() => {
   createEffect(() => document.body.classList.toggle("compact", ui.compact && !ui.settingsOpen));
   createEffect(() => document.body.classList.toggle("light", ui.light));
+  createEffect(() => applyLook(document));
 });
 
 render(

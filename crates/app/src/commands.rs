@@ -8,7 +8,7 @@ use crate::keymap::Gesture;
 use crate::menus::MenuTarget;
 use crate::search::EngineId;
 use crate::session::ContainerId;
-use crate::settings::{AddressBar, SidebarSide};
+use crate::settings::{Accent, AddressBar, Corners, Density, SidebarSide};
 use crate::shield::lists::FilterList;
 use crate::sitecard::{CardKind, StorageType};
 use crate::spaces::{Color, GroupId, Icon, WorkspaceId};
@@ -227,6 +227,13 @@ pub enum Command {
     SetAddressBar {
         position: AddressBar,
     },
+    /// Sets the interface's look: accent colour, density, corners and glass.
+    SetAppearance {
+        accent: Accent,
+        density: Density,
+        corners: Corners,
+        glass: bool,
+    },
     /// Puts the sidebar on the left or the right of the window.
     SetSidebarSide {
         side: SidebarSide,
@@ -299,6 +306,15 @@ pub enum Command {
     },
     /// Opens the download directory in the file manager.
     ShowDownloads,
+    /// Opens a finished download in a new tab (never with another program: nothing
+    /// downloaded is executed).
+    OpenDownload {
+        id: u32,
+    },
+    /// Deletes a finished or canceled download's file and removes it from the list.
+    DeleteDownload {
+        id: u32,
+    },
     /// Answers a page dialog or permission request; `text` is a `prompt()` reply.
     AnswerPrompt {
         id: u32,
@@ -703,6 +719,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetRemoteSuggestions { .. }
         | Command::SetAddressBar { .. }
         | Command::SetSidebarSide { .. }
+        | Command::SetAppearance { .. }
         | Command::SetAdBlocking { .. }
         | Command::SetFilterList { .. }
         | Command::SetDownloadDir { .. }
@@ -723,6 +740,10 @@ pub fn announced(command: &Command) -> Announced {
         ),
         Command::CancelDownload { .. } => Emits(&[K::DownloadCanceled]),
         Command::ShowDownloads => Silent("opens the file manager; nothing in the browser changes"),
+        Command::OpenDownload { .. } => Silent("opens a tab, which reports itself (tab.created)"),
+        Command::DeleteDownload { .. } => {
+            Silent("deletes a file the user downloaded; events never carry file names or paths")
+        }
         Command::AnswerPrompt { .. } => {
             Silent("page dialogs and permission requests would reveal what sites ask for")
         }
@@ -1053,6 +1074,12 @@ mod tests {
             Command::SetSidebarSide {
                 side: SidebarSide::Right,
             },
+            Command::SetAppearance {
+                accent: Accent::Green,
+                density: Density::Compact,
+                corners: Corners::Round,
+                glass: false,
+            },
             Command::SaveSearchEngine {
                 id: None,
                 name: "a".into(),
@@ -1165,6 +1192,8 @@ mod tests {
             Command::SetMemoryBudget { mib: None },
             Command::CancelDownload { id: 1 },
             Command::ShowDownloads,
+            Command::OpenDownload { id: 1 },
+            Command::DeleteDownload { id: 1 },
             Command::AnswerPrompt {
                 id: 1,
                 accept: true,

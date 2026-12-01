@@ -2,7 +2,8 @@
 //!
 //! Alloy-style browsers show a blank page on network errors, so the browser renders
 //! its own. The failed URL and error text come from the network and must be escaped.
-//! Both pages follow the browser's theme (`light`) and run no script.
+//! Both pages follow the browser's theme (`light`). The error page runs no script; the
+//! new tab page runs only its clock, allowed by hash in its Content-Security-Policy.
 
 use crate::history;
 use crate::search::Template;
@@ -73,6 +74,23 @@ fn is_web(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://")
 }
 
+/// What the new tab page reports about the session, all counted by the browser.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NewTabStats {
+    /// Ads and trackers blocked on the pages open now.
+    pub blocked: u32,
+    /// Tabs frozen or discarded (asleep), and all tabs.
+    pub asleep: usize,
+    pub tabs: usize,
+}
+
+/// The new tab page's only script: it shows the local time and date and updates them.
+/// The page's Content-Security-Policy allows it by its hash (`CLOCK_HASH`) and nothing
+/// else; it reads and sends nothing.
+const CLOCK_SCRIPT: &str = "const t=document.getElementById('clock'),d=document.getElementById('date');function f(){const n=new Date();t.textContent=n.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});d.textContent=n.toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'})}f();setInterval(f,10000);";
+/// Base64 SHA-256 of `CLOCK_SCRIPT` (checked by a test).
+const CLOCK_HASH: &str = "2bmbrjaZFMxk2XIAhYrfBeJRwt1YM3YW1zH9Z+DE028=";
+
 /// Prefix of the background photo `shell.rs` hands to `new_tab`.
 const PHOTO_PREFIX: &str = "data:image/jpeg;base64,";
 
@@ -114,6 +132,7 @@ pub fn new_tab(
     bookmarks: &[Pinned<'_>],
     pinned: &[Pinned<'_>],
     recent: &[Pinned<'_>],
+    stats: NewTabStats,
     photo: Option<&str>,
     light: bool,
 ) -> String {
@@ -199,54 +218,63 @@ pub fn new_tab(
         ),
         None => (String::new(), ""),
     };
+    let asleep = if stats.tabs == 1 { "tab" } else { "tabs" };
+    let blocked = if stats.blocked == 1 {
+        "ad or tracker"
+    } else {
+        "ads and trackers"
+    };
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width\">\
-         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action {origin}\">\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{CLOCK_HASH}'; img-src data:; form-action {origin}\">\
          <title>New tab</title><style>{style}\
          body{{position:relative;overflow:hidden;align-items:flex-start;background:#1b2330}}\
          .photo{{position:fixed;inset:0;z-index:-2;width:100%;height:100%;object-fit:cover}}\
          body::before{{content:\"\";position:fixed;inset:0;z-index:-1;\
-         background:linear-gradient(180deg,rgba(0,0,0,.5) 0%,rgba(0,0,0,.18) 45%,rgba(0,0,0,.5) 100%)}}\
-         main{{box-sizing:border-box;width:min(640px,100%);padding:16vh 24px 24px}}\
-         .brand{{display:flex;align-items:center;justify-content:center;gap:14px;margin:0 0 30px;\
-         color:#fff;font-size:44px;font-weight:600;letter-spacing:-.01em;text-shadow:0 1px 10px rgba(0,0,0,.3)}}\
-         .brand svg{{width:56px;height:56px}}\
-         form{{position:relative;margin:0 0 34px}}\
-         form svg{{position:absolute;z-index:1;top:15px;left:16px;width:18px;height:18px;fill:#5f6670;pointer-events:none}}\
-         input{{box-sizing:border-box;width:100%;height:48px;padding:0 116px 0 44px;border:0;border-radius:10px;outline:none;\
-         background:#fff;box-shadow:0 8px 28px rgba(0,0,0,.28);color:#1c1f24;font:inherit;font-size:15px}}\
+         background:radial-gradient(ellipse at 50% 40%,rgba(0,0,0,.05),rgba(0,0,0,.45) 75%),\
+         linear-gradient(180deg,rgba(0,0,0,.35),rgba(0,0,0,0) 30%,rgba(0,0,0,.35))}}\
+         .time{{position:fixed;top:28px;left:36px;color:#fff;text-shadow:0 2px 16px rgba(0,0,0,.35)}}\
+         #clock{{display:block;font-size:64px;font-weight:300;letter-spacing:-.02em;line-height:1}}\
+         #date{{display:block;margin-top:8px;font-size:15px;opacity:.85}}\
+         main{{box-sizing:border-box;width:min(760px,100%);padding:22vh 24px 120px}}\
+         form{{position:relative;margin:0 0 30px}}\
+         form svg{{position:absolute;z-index:1;top:17px;left:18px;width:18px;height:18px;fill:#5f6670;pointer-events:none}}\
+         input{{box-sizing:border-box;width:100%;height:54px;padding:0 120px 0 48px;border:0;border-radius:14px;outline:none;\
+         background:#fff;box-shadow:0 10px 32px rgba(0,0,0,.3);color:#1c1f24;font:inherit;font-size:16px}}\
          input::placeholder{{color:#80868f}}\
-         input:focus{{box-shadow:0 0 0 3px rgba(255,255,255,.45),0 8px 28px rgba(0,0,0,.28)}}\
-         .engine{{position:absolute;top:13px;right:12px;padding:2px 8px;border-radius:6px;background:#eef0f3;\
+         input:focus{{box-shadow:0 0 0 3px rgba(255,255,255,.5),0 10px 32px rgba(0,0,0,.3)}}\
+         .engine{{position:absolute;top:15px;right:14px;padding:3px 9px;border-radius:7px;background:#eef0f3;\
          color:#5f6670;font-size:12px;pointer-events:none}}\
-         .hint{{margin:0 0 34px;color:#fff;text-align:center}}\
-         h2{{margin:0 0 12px;color:rgba(255,255,255,.85);font-size:12px;font-weight:600;text-align:center;\
-         text-shadow:0 1px 6px rgba(0,0,0,.4)}}\
-         .tiles{{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:0 0 26px}}\
-         .tile{{display:flex;flex-direction:column;align-items:center;gap:7px;width:84px;padding:8px 0;border-radius:10px;\
-         color:#fff;text-decoration:none;font-size:11.5px;text-shadow:0 1px 6px rgba(0,0,0,.55);transition:background-color .12s}}\
-         .tile:hover{{background:rgba(255,255,255,.14)}}\
-         .tile-icon{{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;\
-         background:rgba(255,255,255,.92);box-shadow:0 4px 14px rgba(0,0,0,.25);color:#3a414b;font-size:17px;\
-         font-weight:600;text-shadow:none}}\
-         .tile-icon img{{width:22px;height:22px}}\
-         .tile-name{{max-width:76px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}}\
+         .hint{{margin:0 0 30px;color:#fff;text-align:center}}\
+         h2{{margin:0 0 10px;color:rgba(255,255,255,.8);font-size:11.5px;font-weight:600;letter-spacing:.04em;\
+         text-align:center;text-transform:uppercase;text-shadow:0 1px 6px rgba(0,0,0,.4)}}\
+         .tiles{{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:0 0 22px}}\
+         .tile{{display:flex;flex-direction:column;align-items:center;gap:8px;width:88px;padding:10px 0;border-radius:14px;\
+         color:#fff;text-decoration:none;font-size:12px;text-shadow:0 1px 6px rgba(0,0,0,.55);transition:background-color .15s,transform .15s}}\
+         .tile:hover{{background:rgba(255,255,255,.16);transform:translateY(-2px)}}\
+         .tile-icon{{display:flex;align-items:center;justify-content:center;width:52px;height:52px;border-radius:14px;\
+         background:rgba(255,255,255,.18);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22),0 6px 18px rgba(0,0,0,.25);\
+         backdrop-filter:blur(18px);color:#fff;font-size:19px;font-weight:600}}\
+         .tile-icon img{{width:26px;height:26px;border-radius:5px}}\
+         .tile-name{{max-width:80px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}}\
          .empty{{margin:0;color:rgba(255,255,255,.85);text-align:center;text-shadow:0 1px 6px rgba(0,0,0,.5)}}\
-         .credit{{position:fixed;right:14px;bottom:10px;margin:0;color:rgba(255,255,255,.6);font-size:11px}}\
+         .stats{{position:fixed;left:28px;bottom:22px;display:flex;gap:22px;padding:14px 18px;border-radius:16px;\
+         background:rgba(20,22,28,.45);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);backdrop-filter:blur(20px);color:#fff}}\
+         .stat strong{{display:block;font-size:26px;font-weight:600;line-height:1.1}}\
+         .stat span{{font-size:11.5px;opacity:.75}}\
+         .credit{{position:fixed;right:16px;bottom:12px;margin:0;color:rgba(255,255,255,.65);font-size:11px}}\
          </style></head><body>{backdrop}\
-         <main><div class=\"brand\">{LOGO}<span>Browser</span></div>{search}{marks}{pins}{recent}</main>{credit}</body></html>"
+         <div class=\"time\" aria-live=\"off\"><span id=\"clock\"></span><span id=\"date\"></span></div>\
+         <main>{search}{marks}{pins}{recent}</main>\
+         <div class=\"stats\"><div class=\"stat\"><strong>{blocked_count}</strong><span>{blocked} blocked on open tabs</span></div>\
+         <div class=\"stat\"><strong>{asleep_count}/{tab_count}</strong><span>{asleep} asleep</span></div></div>\
+         {credit}<script>{CLOCK_SCRIPT}</script></body></html>",
+        blocked_count = stats.blocked,
+        asleep_count = stats.asleep,
+        tab_count = stats.tabs,
     )
 }
-
-/// The browser's provisional mark: a point of light leaving a curved trail, white on a
-/// blue square.
-const LOGO: &str = "<svg viewBox=\"0 0 48 48\" aria-hidden=\"true\"><defs>\
-<linearGradient id=\"logo-fill\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\">\
-<stop offset=\"0\" stop-color=\"#4c8dff\"/><stop offset=\"1\" stop-color=\"#2f55d4\"/></linearGradient></defs>\
-<rect width=\"48\" height=\"48\" rx=\"13\" fill=\"url(#logo-fill)\"/>\
-<path d=\"M11 33 C17 20 26 14 35 13\" fill=\"none\" stroke=\"#fff\" stroke-width=\"3.2\" stroke-linecap=\"round\" opacity=\".55\"/>\
-<circle cx=\"35\" cy=\"13\" r=\"5\" fill=\"#fff\"/></svg>";
 
 /// Magnifying glass from Phosphor Icons (regular weight; MIT License, Copyright (c) 2023
 /// Phosphor Icons), the same icon the browser UI uses.
@@ -380,10 +408,11 @@ mod tests {
             &[],
             &[],
             &refs,
+            NewTabStats::default(),
             None,
             false,
         );
-        assert!(!html.contains("<script>") && !html.contains("<b>"));
+        assert!(html.matches("<script").count() == 1 && !html.contains("<b>"));
         assert!(html.contains("href=\"https://a.test/&quot;&gt;&lt;script&gt;\""));
         assert!(!html.contains("javascript:"));
         // Recent sites are named by their host.
@@ -421,12 +450,13 @@ mod tests {
             &[],
             &pinned,
             &[],
+            NewTabStats::default(),
             None,
             false,
         );
         assert!(html.contains("<img alt=\"\" src=\"data:image/png;base64,iVBORw0KGgo=\">"));
         assert_eq!(html.matches("<img").count(), 1);
-        assert!(!html.contains("<script>") && !html.contains("svg+xml"));
+        assert!(html.matches("<script").count() == 1 && !html.contains("svg+xml"));
         assert!(!html.contains("javascript:"));
         // A tab without a usable favicon shows its site's initial.
         assert!(html.contains("<span class=\"tile-icon\">X</span>"));
@@ -442,6 +472,7 @@ mod tests {
                 &[],
                 &[],
                 &[],
+                NewTabStats::default(),
                 photo,
                 false,
             )
@@ -455,7 +486,7 @@ mod tests {
             let html = page(Some(hostile));
             assert!(!html.contains("class=\"photo\""), "{hostile}");
             assert!(
-                !html.contains("<script>") && !html.contains("x.test"),
+                html.matches("<script").count() == 1 && !html.contains("x.test"),
                 "{hostile}"
             );
         }
@@ -480,6 +511,7 @@ mod tests {
             &marks,
             &pins,
             &[],
+            NewTabStats::default(),
             None,
             false,
         );
@@ -494,10 +526,72 @@ mod tests {
             &[],
             &[],
             &[],
+            NewTabStats::default(),
             None,
             false,
         );
         assert!(!none.contains("aria-label=\"Bookmarks\""));
+    }
+
+    #[test]
+    fn the_clock_script_is_the_only_one_allowed() {
+        let digest = ring::digest::digest(&ring::digest::SHA256, CLOCK_SCRIPT.as_bytes());
+        assert_eq!(base64(digest.as_ref()), CLOCK_HASH);
+        let html = new_tab(
+            template("https://duckduckgo.com/?q=%s"),
+            "DuckDuckGo",
+            &[],
+            &[],
+            &[],
+            NewTabStats::default(),
+            None,
+            false,
+        );
+        assert!(html.contains(&format!("script-src 'sha256-{CLOCK_HASH}'")));
+        assert_eq!(html.matches("<script>").count(), 1);
+    }
+
+    #[test]
+    fn new_tab_reports_blocked_requests_and_sleeping_tabs() {
+        let stats = NewTabStats {
+            blocked: 42,
+            asleep: 3,
+            tabs: 9,
+        };
+        let html = new_tab(
+            template("https://duckduckgo.com/?q=%s"),
+            "DuckDuckGo",
+            &[],
+            &[],
+            &[],
+            stats,
+            None,
+            false,
+        );
+        assert!(
+            html.contains("<strong>42</strong><span>ads and trackers blocked on open tabs</span>")
+        );
+        assert!(html.contains("<strong>3/9</strong><span>tabs asleep</span>"));
+    }
+
+    /// Standard base64 with padding, for checking `CLOCK_HASH`.
+    fn base64(bytes: &[u8]) -> String {
+        const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in bytes.chunks(3) {
+            let n = chunk
+                .iter()
+                .enumerate()
+                .fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
+            for i in 0..4 {
+                if i <= chunk.len() {
+                    out.push(char::from(A[(n >> (18 - 6 * i) & 63) as usize]));
+                } else {
+                    out.push('=');
+                }
+            }
+        }
+        out
     }
 
     #[test]
@@ -508,6 +602,7 @@ mod tests {
             &[],
             &[],
             &[],
+            NewTabStats::default(),
             None,
             false,
         );
@@ -522,6 +617,7 @@ mod tests {
             &[],
             &[],
             &[],
+            NewTabStats::default(),
             None,
             false,
         );
@@ -537,6 +633,7 @@ mod tests {
             &[],
             &[],
             &[],
+            NewTabStats::default(),
             None,
             false,
         );
@@ -544,7 +641,7 @@ mod tests {
         assert!(html.contains("name=\"q\""));
         assert!(html.contains("form-action https://duckduckgo.com"));
         assert!(html.contains("default-src 'none'"));
-        assert!(!html.contains("<script"));
+        assert!(html.matches("<script").count() == 1);
         assert!(!html.contains("type=\"hidden\""));
     }
 
@@ -556,6 +653,7 @@ mod tests {
             &[],
             &[],
             &[],
+            NewTabStats::default(),
             None,
             false,
         );
@@ -573,6 +671,7 @@ mod tests {
             &[],
             &[],
             &[],
+            NewTabStats::default(),
             None,
             false,
         );
@@ -597,6 +696,7 @@ mod tests {
                     &[],
                     &[],
                     &[],
+                    NewTabStats::default(),
                     None,
                     light
                 )
