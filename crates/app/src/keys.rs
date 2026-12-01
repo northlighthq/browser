@@ -15,10 +15,12 @@
 //! - Failed password attempts are throttled in memory (`throttle`); nothing here can
 //!   stop offline guessing against a copied keyring file.
 
+mod hints;
 mod policy;
 mod throttle;
 mod tpm;
 
+pub use hints::HintJob;
 pub use policy::{AUTO_LOCK_MINUTES, DEFAULT_AUTO_LOCK_MINUTES, Method, auto_lock_minutes};
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -30,14 +32,18 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use vault::{
-    DirStore, Error, Fido2, KeyringId, MethodError, OsRandom, Password, PinRequest, Prompter,
-    RecoveryCode, SlotId, Status, Tpm, UnlockMethod, UnlockedKeyring, Vault, Zeroizing,
+    DirStore, Error, Fido2, InboxKey, KeyringId, MethodError, OsRandom, Password, PinRequest,
+    Prompter, RecoveryCode, SlotId, Status, Tpm, UnlockMethod, UnlockedKeyring, Vault, Zeroizing,
 };
 
 use crate::container_site_data::{self, SiteData};
 use crate::container_state::{self, State};
+use crate::logins::hints as hint_format;
+use crate::logins::options::{self, Options};
 use crate::logins::origin::Origin;
+use crate::logins::queue::{self, ItemId, Pending};
 use crate::logins::record::{Login, LoginId, Logins, check_login};
+use crate::logins::review::{self, Kind, Merged, Review};
 use crate::logins::store::{self, Scope, StoreError};
 use crate::session::ContainerId;
 use policy::{AllLabels, Labels};
@@ -171,6 +177,47 @@ pub enum Job {
         store: StoreRef,
         job: LoginJob,
     },
+    /// Saves a login from the save card: into the store if its keyring is unlocked,
+    /// otherwise sealed to the keyring's inbox key until the next unlock (answered with
+    /// [`Event::Queued`]).
+    SaveLocked {
+        op: u32,
+        store: StoreRef,
+        origin: Origin,
+        username: String,
+        password: Secret,
+        now: i64,
+    },
+    /// Changes the saved passwords' options; the keyring must be unlocked.
+    SetOptions {
+        op: u32,
+        keyring: KeyringId,
+        options: Options,
+    },
+    /// Acts on a login saved while locked, from the review list.
+    Review {
+        op: u32,
+        keyring: KeyringId,
+        action: ReviewAction,
+    },
+}
+
+/// What the user decided about a login saved while locked.
+#[derive(Debug)]
+pub enum ReviewAction {
+    /// Keeps entry `id`, with the user's corrections: an added login is edited; a
+    /// conflicting or rejected one replaces the password saved for its site and user name
+    /// (or is added under a corrected user name).
+    Keep {
+        id: ItemId,
+        username: Option<String>,
+        password: Option<Secret>,
+    },
+    /// Discards entry `id`: an added login is deleted again, an unreadable file is
+    /// deleted, anything else is dropped.
+    Discard { id: ItemId },
+    /// Keeps every added login as it is and clears them from the list.
+    KeepAdded,
 }
 
 /// A plaintext to seal: zeroed when dropped, never printed.
@@ -205,10 +252,12 @@ pub enum LoginJob {
     Never {
         origin: Origin,
     },
-    /// One login's password; with `filled` at that time, it counts as used.
+    /// One login's password; with `filled` at that time, it counts as used. With
+    /// `origin`, only if the login is saved for that origin (a fill).
     Password {
         id: LoginId,
         filled: Option<i64>,
+        origin: Option<Origin>,
     },
     /// Every login, without passwords.
     List,
@@ -257,6 +306,25 @@ pub struct KeyringView {
     pub methods: Vec<(SlotId, Option<Method>)>,
     /// The master secret is locked in RAM and left out of core dumps (when unlocked).
     pub protected: bool,
+    /// Logins can be saved while it is locked: its inbox key is on disk, readable, and
+    /// the one used before in this session (the Passwords keyring only).
+    pub locked_saves: bool,
+    /// User-name hints are on disk (the Passwords keyring only).
+    pub hints: bool,
+    /// The saved passwords' options, while the Passwords keyring is unlocked.
+    pub options: Option<Options>,
+}
+
+/// A login saved while locked, as the review list shows it (without its password).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewView {
+    pub id: ItemId,
+    pub kind: Kind,
+    pub scope: Scope,
+    pub origin: Option<Origin>,
+    pub username: String,
+    pub saved_at: i64,
+    pub reason: String,
 }
 
 /// Why an operation failed.
@@ -340,6 +408,22 @@ pub enum Event {
         store: StoreRef,
         entries: Vec<Entry>,
     },
+    /// A login from the save card was sealed until the next unlock.
+    Queued {
+        op: u32,
+    },
+    /// The logins saved while locked that the user has not reviewed yet; `fresh` lists
+    /// those merged by the unlock that just happened.
+    Review {
+        keyring: KeyringId,
+        entries: Vec<ReviewView>,
+        fresh: Vec<ItemId>,
+    },
+    /// The user-name hints of a site, for the dropdown while locked: login id and text.
+    Hints {
+        op: u32,
+        hints: Vec<(LoginId, String)>,
+    },
     /// The sealed state of a protected container; `None` when it has none yet.
     ContainerState {
         op: u32,
@@ -363,6 +447,7 @@ pub type Notify = Box<dyn Fn() + Send + Sync>;
 struct Channels {
     jobs: Sender<Job>,
     answers: Sender<(u32, Option<Secret>)>,
+    hints: Sender<HintJob>,
 }
 
 static CHANNELS: Mutex<Option<Channels>> = Mutex::new(None);
@@ -406,16 +491,31 @@ pub fn start(paths: Paths, notify: Notify) -> Result<(), String> {
     })?;
     let (jobs, job_rx) = mpsc::channel();
     let (answers, answer_rx) = mpsc::channel();
+    let (hint_jobs, hint_rx) = mpsc::channel();
+    let notify: std::sync::Arc<dyn Fn() + Send + Sync> = std::sync::Arc::from(notify);
     let out = move |event: Event| {
         if let Ok(mut events) = EVENTS.lock() {
             events.push_back(event);
         }
         notify();
     };
+    let hint_out = out.clone();
+    let hint_dir = paths.logins.clone();
+    std::thread::Builder::new()
+        .name("hints".into())
+        .spawn(move || {
+            let mut hints = hints::Hints::new(hint_dir);
+            while let Ok(job) = hint_rx.recv() {
+                hints.run(job, &hint_out);
+            }
+        })
+        .map_err(|e| format!("cannot start the user-name hints' thread: {e}"))?;
+    let vault_hints = hint_jobs.clone();
     std::thread::Builder::new()
         .name("vault".into())
         .spawn(move || {
             let mut keys = Keys::new(Vault::new(store, OsRandom), paths, Box::new(Devices));
+            keys.hints = Some(vault_hints);
             keys.describe(&out);
             while let Ok(job) = job_rx.recv() {
                 keys.run(job, &out, &answer_rx);
@@ -425,8 +525,37 @@ pub fn start(paths: Paths, notify: Notify) -> Result<(), String> {
     let mut channels = CHANNELS
         .lock()
         .map_err(|_| "the vault's channels are poisoned".to_string())?;
-    *channels = Some(Channels { jobs, answers });
+    *channels = Some(Channels {
+        jobs,
+        answers,
+        hints: hint_jobs,
+    });
     Ok(())
+}
+
+/// Asks the hints' thread for the user-name hints of `origin` in `scope` of `keyring`,
+/// answered with [`Event::Hints`] for `op`. It does not wait behind the vault's thread.
+///
+/// # Errors
+/// The thread is not running.
+pub fn lookup_hints(
+    op: u32,
+    keyring: KeyringId,
+    scope: Scope,
+    origin: &Origin,
+) -> Result<(), String> {
+    let channels = CHANNELS
+        .lock()
+        .map_err(|_| "the vault's channels are poisoned".to_string())?;
+    let channels = channels.as_ref().ok_or("the key vault is not running")?;
+    channels
+        .hints
+        .send(HintJob::Lookup {
+            op,
+            keyring,
+            input: hint_format::input(scope, origin),
+        })
+        .map_err(|_| "the user-name hints' thread has stopped".to_string())
 }
 
 /// Sends `job` to the vault's thread.
@@ -575,6 +704,41 @@ impl Index {
                 .collect(),
         }
     }
+
+    /// The logins of each site: id and user name, in the store's order.
+    fn by_site(&self) -> BTreeMap<Origin, Vec<(LoginId, String)>> {
+        let mut sites: BTreeMap<Origin, Vec<(LoginId, String)>> = BTreeMap::new();
+        for e in &self.entries {
+            sites
+                .entry(e.origin.clone())
+                .or_default()
+                .push((e.id, e.username.clone()));
+        }
+        sites
+    }
+}
+
+/// The sites whose logins (ids and user names) differ between two states of a store,
+/// with what `after` holds for each; an empty list means the site has none left. What
+/// the user-name hints must be rewritten for.
+fn changed_sites(before: Option<&Index>, after: &Index) -> Vec<(Origin, Vec<(LoginId, String)>)> {
+    let before = before.map(Index::by_site).unwrap_or_default();
+    let mut after = after.by_site();
+    let mut changed: Vec<(Origin, Vec<(LoginId, String)>)> = before
+        .iter()
+        .filter(|(origin, _)| !after.contains_key(*origin))
+        .map(|(origin, _)| (origin.clone(), Vec::new()))
+        .collect();
+    let kept: Vec<Origin> = after
+        .iter()
+        .filter(|(origin, logins)| before.get(*origin) == Some(*logins))
+        .map(|(origin, _)| origin.clone())
+        .collect();
+    for origin in kept {
+        after.remove(&origin);
+    }
+    changed.extend(after);
+    changed
 }
 
 /// The vault thread's state and logic.
@@ -587,6 +751,15 @@ pub struct Keys {
     throttles: HashMap<KeyringId, Throttle>,
     indexes: BTreeMap<(KeyringId, Scope), Index>,
     passwords: Option<KeyringId>,
+    /// The saved passwords' options, read when their keyring was unlocked.
+    options: HashMap<KeyringId, Options>,
+    /// The inbox key used for a keyring in this session: derived at an unlock, or read
+    /// from disk at the first save while locked. A key file that changes afterwards is
+    /// refused instead of used.
+    pinned: HashMap<KeyringId, InboxKey>,
+    /// The hints' thread, which writes hints after a store changed (`None` in tests that
+    /// do not look at hints).
+    hints: Option<Sender<HintJob>>,
 }
 
 /// File holding the Passwords keyring's id, in the logins directory.
@@ -615,6 +788,9 @@ impl Keys {
             throttles: HashMap::new(),
             indexes: BTreeMap::new(),
             passwords: None,
+            options: HashMap::new(),
+            pinned: HashMap::new(),
+            hints: None,
         };
         keys.passwords = keys.read_passwords_id();
         keys
@@ -692,11 +868,19 @@ impl Keys {
             };
             let kinds: Vec<_> = slots.iter().map(|s| (s.id, s.method)).collect();
             let methods = self.labels(id).methods(&kinds);
+            let passwords = self.passwords == Some(id);
             keyrings.push(KeyringView {
                 id,
                 unlocked,
                 methods,
                 protected,
+                locked_saves: passwords && self.locked_key(id).is_ok(),
+                hints: passwords && hints::present(&self.paths.logins, id),
+                options: if passwords && unlocked {
+                    self.options.get(&id).copied()
+                } else {
+                    None
+                },
             });
         }
         out(Event::Keyrings {
@@ -721,6 +905,7 @@ impl Keys {
                 | Job::SealSiteData { .. }
                 | Job::OpenSiteData { .. }
                 | Job::Flush { .. }
+                | Job::Review { .. }
         );
         let op = match &job {
             Job::Unlock { op, .. }
@@ -734,7 +919,10 @@ impl Keys {
             | Job::SealContainer { op, .. }
             | Job::OpenContainer { op, .. }
             | Job::SealSiteData { op, .. }
-            | Job::OpenSiteData { op, .. } => Some(*op),
+            | Job::OpenSiteData { op, .. }
+            | Job::SaveLocked { op, .. }
+            | Job::SetOptions { op, .. }
+            | Job::Review { op, .. } => Some(*op),
             Job::Lock { .. } | Job::Flush { .. } => None,
         };
         let result = match job {
@@ -833,6 +1021,29 @@ impl Keys {
                 let _ = done.send(());
                 Ok(())
             }
+            Job::SaveLocked {
+                op,
+                store,
+                origin,
+                username,
+                password,
+                now,
+            } => {
+                let pending = Pending {
+                    scope: store.scope,
+                    saved_at: now,
+                    origin,
+                    username,
+                    password: password.0,
+                };
+                self.save_locked(op, store, pending, out)
+            }
+            Job::SetOptions {
+                keyring, options, ..
+            } => self.set_options(keyring, options, out),
+            Job::Review {
+                keyring, action, ..
+            } => self.review(keyring, action, out),
         };
         // The keyrings first: what happens when the operation is done may depend on them
         // (saving into a keyring that was just created or unlocked).
@@ -906,6 +1117,9 @@ impl Keys {
                     ));
                 }
                 self.unlocked.insert(id, keyring);
+                if self.passwords == Some(id) {
+                    self.after_unlock(id, out);
+                }
                 Ok(())
             }
             Err(Error::UnlockFailed) if typed => {
@@ -973,6 +1187,10 @@ impl Keys {
         }
         self.unlocked.insert(id, keyring);
         self.save_labels(id);
+        if purpose == Purpose::Passwords {
+            self.options.insert(id, Options::default());
+            self.sync_inbox_key(id, out);
+        }
         out(Event::Created {
             keyring: id,
             purpose,
@@ -1093,12 +1311,43 @@ impl Keys {
                 "rotating the keys needs a password, a security key or the TPM to enroll again",
             ));
         }
-        // Saved logins and protected containers' states and site data: re-sealed
-        // together, and every file is staged, committed and finished the same way
-        // (`.next` beside it).
+        // Logins saved while locked are merged first: they are sealed to the inbox key,
+        // which the rotation replaces.
+        if self.passwords == Some(id) {
+            let swapped = self.check_inbox_key(id);
+            if let Some(why) = &swapped {
+                out(Event::Warning(format!(
+                    "Logins saved while locked were not added: {why}."
+                )));
+            }
+            let fresh = self.drain_queue(id, swapped.as_deref(), out);
+            if !fresh.is_empty()
+                && let Ok(list) = self.load_review(id)
+            {
+                self.send_review(id, &list, fresh, out);
+            }
+            let left = queue::list(&queue::queue_dir(&self.paths.logins, id)).map_err(other)?;
+            if !left.items.is_empty() {
+                return Err(other(
+                    "logins saved while locked are still waiting to be added; the keys were not rotated",
+                ));
+            }
+        }
+        // Saved logins, the review list, the options and protected containers' states and
+        // site data: re-sealed together, and every file is staged, committed and finished
+        // the same way (`.next` beside it).
         let logins = store::sealed_stores(&self.paths.logins, id).map_err(other)?;
         let states = container_state::sealed_states(&self.paths.root, id).map_err(other)?;
         let site_data = container_site_data::sealed_files(&self.paths.root, id).map_err(other)?;
+        let mut extra = Vec::new();
+        for (name, context) in [("review", review::CONTEXT), ("options", options::CONTEXT)] {
+            let file = self.paths.logins.join(format!("{id}.{name}"));
+            match store::read_private(&file) {
+                Ok(bytes) => extra.push((context.to_vec(), file, bytes)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(other(e)),
+            }
+        }
         let stores: Vec<(Vec<u8>, PathBuf, Vec<u8>)> = logins
             .into_iter()
             .map(|(scope, file, bytes)| (scope.context(), file, bytes))
@@ -1112,6 +1361,7 @@ impl Keys {
                     .into_iter()
                     .map(|(c, file, bytes)| (container_site_data::context(c), file, bytes)),
             )
+            .chain(extra)
             .collect();
         let pairs: Vec<(&[u8], &[u8])> = stores
             .iter()
@@ -1129,27 +1379,49 @@ impl Keys {
         };
         drop(refs);
         drop(enrolled);
+        // The inbox key changes with the master secret: the next one is staged like the
+        // files, and the next unlock finishes an interrupted rename (`check_inbox_key`).
+        let inbox_file = queue::key_path(&self.paths.logins, id);
+        let inbox_next = queue::next_key_path(&self.paths.logins, id);
+        let next_key = pending.inbox_key();
+        let stage_inbox = inbox_file.exists();
+        let unstage_all = |stores: &[(Vec<u8>, PathBuf, Vec<u8>)]| {
+            for (_, file, _) in stores {
+                store::unstage(file);
+            }
+            let _ = std::fs::remove_file(&inbox_next);
+        };
         for ((_, file, _), resealed) in stores.iter().zip(pending.resealed()) {
             if let Err(e) = store::stage(file, resealed) {
-                for (_, file, _) in &stores {
-                    store::unstage(file);
-                }
+                unstage_all(&stores);
                 return Err(other(format!("cannot write the re-encrypted logins: {e}")));
             }
         }
+        if stage_inbox
+            && let Err(e) = store::write_private(&inbox_next, &queue::encode_key(&next_key))
+        {
+            unstage_all(&stores);
+            return Err(other(format!(
+                "cannot write the next key for saving while locked: {e}"
+            )));
+        }
         let keyring = self.unlocked.get_mut(&id).ok_or(Failure::Locked)?;
         if let Err(e) = self.vault.commit_rekey(keyring, pending) {
-            for (_, file, _) in &stores {
-                store::unstage(file);
-            }
+            unstage_all(&stores);
             return Err(other(e));
         }
+        self.pinned.insert(id, next_key);
         for (_, file, _) in &stores {
             if let Err(e) = store::finish(file) {
                 out(Event::Warning(format!(
                     "a re-encrypted logins file is finished at the next unlock: {e}"
                 )));
             }
+        }
+        if stage_inbox && let Err(e) = std::fs::rename(&inbox_next, &inbox_file) {
+            out(Event::Warning(format!(
+                "the new key for saving while locked is put in place at the next unlock: {e}"
+            )));
         }
         self.indexes.retain(|(k, _), _| *k != id);
         self.labels.insert(id, Labels::default());
@@ -1241,9 +1513,27 @@ impl Keys {
         let keyring = self.unlocked.get(&store.keyring).ok_or(Failure::Locked)?;
         let file = store::path(&self.paths.logins, store.keyring, store.scope);
         store::save(&file, &mut self.vault, keyring, store.scope, logins).map_err(store_failure)?;
-        self.indexes
-            .insert((store.keyring, store.scope), Index::of(logins));
+        let after = Index::of(logins);
+        if self.options.get(&store.keyring).is_some_and(|o| o.hints) {
+            let before = self.indexes.get(&(store.keyring, store.scope));
+            for (origin, logins) in changed_sites(before, &after) {
+                self.send_hints(HintJob::Write {
+                    keyring: store.keyring,
+                    input: hint_format::input(store.scope, &origin),
+                    logins,
+                });
+            }
+        }
+        self.indexes.insert((store.keyring, store.scope), after);
         Ok(())
+    }
+
+    fn send_hints(&self, job: HintJob) {
+        if let Some(hints) = &self.hints
+            && hints.send(job).is_err()
+        {
+            eprintln!("warning: the user-name hints' thread has stopped");
+        }
     }
 
     fn index(&mut self, store: StoreRef) -> Result<&Index, Failure> {
@@ -1331,13 +1621,18 @@ impl Keys {
                     self.write_store(store, &logins)?;
                 }
             }
-            LoginJob::Password { id, filled } => {
+            LoginJob::Password { id, filled, origin } => {
                 let mut logins = self.open_store(store)?;
                 let login = logins
                     .logins
                     .iter_mut()
                     .find(|l| l.id == id)
                     .ok_or_else(|| other("that login is no longer saved"))?;
+                // A hint names its login by id, and anyone can write a hint file: the
+                // login must belong to the site it is filled into.
+                if origin.as_ref().is_some_and(|o| *o != login.origin) {
+                    return Err(other("that login is not saved for this site"));
+                }
                 let username = login.username.clone();
                 let password = Secret(Zeroizing::new(login.password.as_str().to_string()));
                 if let Some(now) = filled {
@@ -1404,6 +1699,579 @@ impl Keys {
                 self.write_store(store, &logins)?;
             }
         }
+        Ok(())
+    }
+
+    // -----------------------------------------------------------------------------
+    // Saving while locked, the review list and the saved passwords' options
+    // -----------------------------------------------------------------------------
+
+    /// The inbox key to seal to while `id` is locked: the key file must be readable, no
+    /// rotation may be half done, and the key must be the one used before in this
+    /// session.
+    fn locked_key(&self, id: KeyringId) -> Result<InboxKey, String> {
+        let dir = &self.paths.logins;
+        if queue::next_key_path(dir, id).exists() {
+            return Err(
+                "a rotation of the keys was interrupted; unlock saved passwords to finish it"
+                    .into(),
+            );
+        }
+        let bytes = queue::read_small(&queue::key_path(dir, id), queue::KEY_FILE_LEN)
+            .map_err(|e| format!("cannot read the key for saving while locked: {e}"))?
+            .ok_or("saving while locked is off; unlock saved passwords to save")?;
+        let key = queue::decode_key(&bytes, id)?;
+        match self.pinned.get(&id) {
+            Some(pinned) if *pinned != key => Err(
+                "the key for saving while locked changed on disk during this session; unlock saved passwords to save"
+                    .into(),
+            ),
+            _ => Ok(key),
+        }
+    }
+
+    fn save_locked(
+        &mut self,
+        op: u32,
+        store: StoreRef,
+        pending: Pending,
+        out: &dyn Fn(Event),
+    ) -> Result<(), Failure> {
+        if self.unlocked.contains_key(&store.keyring) {
+            return self.logins(
+                op,
+                store,
+                LoginJob::Save {
+                    origin: pending.origin,
+                    username: pending.username,
+                    password: Secret(pending.password),
+                    now: pending.saved_at,
+                },
+                out,
+            );
+        }
+        if self.passwords != Some(store.keyring) {
+            return Err(Failure::Locked);
+        }
+        check_login(&pending.username, &pending.password, "").map_err(Failure::Other)?;
+        let key = match self.locked_key(store.keyring) {
+            Ok(key) => key,
+            Err(e) => {
+                if self.pinned.contains_key(&store.keyring) {
+                    out(Event::Warning(e.clone()));
+                }
+                return Err(Failure::Other(e));
+            }
+        };
+        self.pinned.insert(store.keyring, key);
+        let dir = queue::queue_dir(&self.paths.logins, store.keyring);
+        queue::push(&dir, &key, &mut OsRandom, &pending).map_err(Failure::Other)?;
+        out(Event::Queued { op });
+        Ok(())
+    }
+
+    /// Writes the inbox key file of `id` when saving while locked is on, removes it when
+    /// it is off, and pins the key for the session. The keyring must be unlocked.
+    fn sync_inbox_key(&mut self, id: KeyringId, out: &dyn Fn(Event)) {
+        let Some(keyring) = self.unlocked.get(&id) else {
+            return;
+        };
+        let key = keyring.inbox_key();
+        self.pinned.insert(id, key);
+        let file = queue::key_path(&self.paths.logins, id);
+        let on = self
+            .options
+            .get(&id)
+            .copied()
+            .unwrap_or_default()
+            .save_while_locked;
+        let result = if on {
+            let wanted = queue::encode_key(&key);
+            match queue::read_small(&file, queue::KEY_FILE_LEN) {
+                Ok(Some(bytes)) if bytes == wanted => Ok(()),
+                _ => store::write_private(&file, &wanted),
+            }
+        } else {
+            match std::fs::remove_file(&file) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            }
+        };
+        if let Err(e) = result {
+            out(Event::Warning(format!(
+                "cannot update the key for saving while locked: {e}"
+            )));
+        }
+    }
+
+    /// Compares the inbox key on disk with the one derived from the unlocked keyring
+    /// (and with the one used in this session) and finishes an interrupted rotation.
+    /// Returns why the queue must not be trusted, if it must not.
+    fn check_inbox_key(&mut self, id: KeyringId) -> Option<String> {
+        let keyring = self.unlocked.get(&id)?;
+        let authentic = keyring.inbox_key();
+        let dir = &self.paths.logins;
+        let file = queue::key_path(dir, id);
+        let next = queue::next_key_path(dir, id);
+        let read = |path: &Path| match queue::read_small(path, queue::KEY_FILE_LEN) {
+            Ok(Some(bytes)) => Some(queue::decode_key(&bytes, id)),
+            Ok(None) => None,
+            Err(e) => Some(Err(e.to_string())),
+        };
+        if let Some(staged) = read(&next) {
+            // A rotation staged the next key: after its commit that is the real one.
+            if staged.as_ref().ok() == Some(&authentic) {
+                if let Err(e) = std::fs::rename(&next, &file) {
+                    return Some(format!("cannot finish an interrupted rotation: {e}"));
+                }
+            } else if let Err(e) = std::fs::remove_file(&next) {
+                return Some(format!("cannot remove a stale key: {e}"));
+            }
+        }
+        if let Some(pinned) = self.pinned.get(&id)
+            && *pinned != authentic
+        {
+            return Some(
+                "logins were saved while locked to a key that is not this keyring's: the key on \
+                 disk had been replaced"
+                    .into(),
+            );
+        }
+        match read(&file) {
+            None => None,
+            Some(Ok(key)) if key == authentic => None,
+            Some(Ok(_)) => Some(
+                "the key for saving while locked had been replaced on disk; whoever replaced \
+                 it may have read the logins saved since"
+                    .into(),
+            ),
+            Some(Err(e)) => Some(format!(
+                "the key for saving while locked is damaged ({e}); it was written again"
+            )),
+        }
+    }
+
+    fn load_options(&self, id: KeyringId) -> Result<Options, String> {
+        let keyring = self.unlocked.get(&id).ok_or("the keyring is locked")?;
+        let file = self.paths.logins.join(format!("{id}.options"));
+        match store::open_sealed(&file, keyring, options::CONTEXT) {
+            Ok(Some(plain)) => Options::decode(&plain),
+            Ok(None) => Ok(Options::default()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    fn review_path(&self, id: KeyringId) -> PathBuf {
+        self.paths.logins.join(format!("{id}.review"))
+    }
+
+    fn load_review(&self, id: KeyringId) -> Result<Review, String> {
+        let keyring = self.unlocked.get(&id).ok_or("the keyring is locked")?;
+        match store::open_sealed(&self.review_path(id), keyring, review::CONTEXT) {
+            Ok(Some(plain)) => Review::decode(&plain),
+            Ok(None) => Ok(Review::default()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    fn save_review(&mut self, id: KeyringId, list: &Review) -> Result<(), String> {
+        let file = self.review_path(id);
+        if list.entries.is_empty() {
+            return match std::fs::remove_file(&file) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    Err(format!("cannot remove the review list: {e}"))
+                }
+                _ => Ok(()),
+            };
+        }
+        let keyring = self.unlocked.get(&id).ok_or("the keyring is locked")?;
+        let plain = list.encode()?;
+        store::save_sealed(&file, &mut self.vault, keyring, review::CONTEXT, &plain)
+            .map_err(|e| e.to_string())
+    }
+
+    fn send_review(&self, id: KeyringId, list: &Review, fresh: Vec<ItemId>, out: &dyn Fn(Event)) {
+        out(Event::Review {
+            keyring: id,
+            entries: list
+                .entries
+                .iter()
+                .map(|e| ReviewView {
+                    id: e.id,
+                    kind: e.kind,
+                    scope: e.scope,
+                    origin: e.origin.clone(),
+                    username: e.username.clone(),
+                    saved_at: e.saved_at,
+                    reason: e.reason.clone(),
+                })
+                .collect(),
+            fresh,
+        });
+    }
+
+    /// What happens when the Passwords keyring was unlocked: its options are read, the
+    /// queue is merged (or rejected when the inbox key was replaced), the inbox key file
+    /// is brought in line with the options, and the review list is reported.
+    fn after_unlock(&mut self, id: KeyringId, out: &dyn Fn(Event)) {
+        let options = match self.load_options(id) {
+            Ok(options) => options,
+            Err(e) => {
+                out(Event::Warning(format!(
+                    "the saved passwords' options cannot be read ({e}); the defaults apply until they are changed"
+                )));
+                Options::default()
+            }
+        };
+        self.options.insert(id, options);
+        let swapped = self.check_inbox_key(id);
+        if let Some(why) = &swapped {
+            out(Event::Warning(format!(
+                "Logins saved while locked were not added: {why}."
+            )));
+        }
+        let fresh = self.drain_queue(id, swapped.as_deref(), out);
+        self.sync_inbox_key(id, out);
+        match self.load_review(id) {
+            Ok(list) if !list.entries.is_empty() => self.send_review(id, &list, fresh, out),
+            Ok(_) => {}
+            Err(e) => out(Event::Warning(format!(
+                "the logins saved while locked cannot be listed: {e}"
+            ))),
+        }
+    }
+
+    /// Merges the queue of `id` into its stores, or rejects every item when `swapped`
+    /// says why the queue cannot be trusted. Never drops an item silently: what is not
+    /// merged goes to the review list, and an item that does not open is kept on disk
+    /// as `.unreadable`. Returns the entries added to the review list.
+    fn drain_queue(
+        &mut self,
+        id: KeyringId,
+        swapped: Option<&str>,
+        out: &dyn Fn(Event),
+    ) -> Vec<ItemId> {
+        let dir = queue::queue_dir(&self.paths.logins, id);
+        let listing = match queue::list(&dir) {
+            Ok(listing) => listing,
+            Err(e) => {
+                out(Event::Warning(format!(
+                    "the logins saved while locked cannot be read: {e}"
+                )));
+                return Vec::new();
+            }
+        };
+        if !listing.other.is_empty() {
+            out(Event::Warning(format!(
+                "{} unexpected files are in {}; they were left alone",
+                listing.other.len(),
+                dir.display()
+            )));
+        }
+        if listing.items.is_empty() && listing.unreadable.is_empty() {
+            return Vec::new();
+        }
+        let mut list = match self.load_review(id) {
+            Ok(list) => list,
+            Err(e) => {
+                out(Event::Warning(format!(
+                    "the logins saved while locked were left waiting: the review list cannot be read ({e})"
+                )));
+                return Vec::new();
+            }
+        };
+        let mut fresh = Vec::new();
+        // Unreadable files kept by an earlier unlock whose listing was lost.
+        for unreadable in &listing.unreadable {
+            if !list.entries.iter().any(|e| e.id == *unreadable) {
+                list.entries.push(review::Entry::unreadable(
+                    *unreadable,
+                    "it could not be opened at an earlier unlock",
+                ));
+                fresh.push(*unreadable);
+            }
+        }
+        let mut stores: BTreeMap<Scope, Logins> = BTreeMap::new();
+        let mut done = Vec::new();
+        let room = review::MAX_REVIEW.saturating_sub(list.entries.len());
+        if listing.items.len() > room.min(queue::MAX_QUEUE) {
+            out(Event::Warning(format!(
+                "{} logins saved while locked wait for the next unlock: the review list is full",
+                listing.items.len() - room.min(queue::MAX_QUEUE)
+            )));
+        }
+        for item in listing.items.iter().take(room.min(queue::MAX_QUEUE)) {
+            let item = *item;
+            let path = queue::item_path(&dir, item);
+            if list.entries.iter().any(|e| e.id == item) {
+                // Listed by an unlock that stopped before removing the file.
+                done.push(path);
+                continue;
+            }
+            let opened = queue::read_small(&path, queue::ITEM_FILE_LEN)
+                .map_err(|e| e.to_string())
+                .and_then(|bytes| bytes.ok_or_else(|| "it disappeared".to_string()))
+                .and_then(|bytes| {
+                    let keyring = self.unlocked.get(&id).ok_or("the keyring is locked")?;
+                    queue::open_item(keyring, item, &bytes)
+                });
+            let pending = match opened {
+                Ok(pending) => pending,
+                Err(reason) => {
+                    if let Err(e) = std::fs::rename(&path, queue::unreadable_path(&dir, item)) {
+                        out(Event::Warning(format!(
+                            "a login saved while locked cannot be opened ({reason}) or set aside ({e})"
+                        )));
+                        continue;
+                    }
+                    list.entries.push(review::Entry::unreadable(item, &reason));
+                    fresh.push(item);
+                    continue;
+                }
+            };
+            if let Some(why) = swapped {
+                list.entries
+                    .push(review::Entry::of(item, Kind::Rejected, pending, None, why));
+                fresh.push(item);
+                done.push(path);
+                continue;
+            }
+            let scope = pending.scope;
+            if let std::collections::btree_map::Entry::Vacant(slot) = stores.entry(scope) {
+                match self.open_store(StoreRef { keyring: id, scope }) {
+                    Ok(logins) => {
+                        slot.insert(logins);
+                    }
+                    Err(e) => {
+                        out(Event::Warning(format!(
+                            "a login saved while locked waits: its store cannot be opened ({e})"
+                        )));
+                        continue;
+                    }
+                }
+            }
+            let Some(logins) = stores.get_mut(&scope) else {
+                continue;
+            };
+            let new_id = match self.new_login_id(logins) {
+                Ok(new_id) => new_id,
+                Err(e) => {
+                    out(Event::Warning(e.to_string()));
+                    continue;
+                }
+            };
+            let entry = match review::merge(logins, &pending, new_id) {
+                Merged::Added(login) => Some(review::Entry::of(
+                    item,
+                    Kind::Added,
+                    pending,
+                    Some(login),
+                    "",
+                )),
+                Merged::Duplicate => None,
+                Merged::Conflict => {
+                    Some(review::Entry::of(item, Kind::Conflict, pending, None, ""))
+                }
+                Merged::Full => Some(review::Entry::of(
+                    item,
+                    Kind::Rejected,
+                    pending,
+                    None,
+                    "the saved logins are full",
+                )),
+            };
+            if let Some(entry) = entry {
+                fresh.push(entry.id);
+                list.entries.push(entry);
+            }
+            done.push(path);
+        }
+        // Durable in this order: the stores, then the list, then the queue files go. A
+        // crash in between leaves items that merge as duplicates or are found listed.
+        for (scope, logins) in &stores {
+            if let Err(e) = self.write_store(
+                StoreRef {
+                    keyring: id,
+                    scope: *scope,
+                },
+                logins,
+            ) {
+                out(Event::Warning(format!(
+                    "the logins saved while locked were left waiting: {e}"
+                )));
+                return Vec::new();
+            }
+        }
+        if let Err(e) = self.save_review(id, &list) {
+            out(Event::Warning(format!(
+                "the logins saved while locked were left waiting: {e}"
+            )));
+            return Vec::new();
+        }
+        for path in done {
+            if let Err(e) = std::fs::remove_file(&path)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                out(Event::Warning(format!(
+                    "a merged login saved while locked could not be removed from the queue: {e}"
+                )));
+            }
+        }
+        fresh
+    }
+
+    fn set_options(
+        &mut self,
+        id: KeyringId,
+        options: Options,
+        out: &dyn Fn(Event),
+    ) -> Result<(), Failure> {
+        if self.passwords != Some(id) {
+            return Err(other("only the saved passwords have these options"));
+        }
+        let keyring = self.unlocked.get(&id).ok_or(Failure::Locked)?;
+        let before = self.options.get(&id).copied().unwrap_or_default();
+        let file = self.paths.logins.join(format!("{id}.options"));
+        store::save_sealed(
+            &file,
+            &mut self.vault,
+            keyring,
+            options::CONTEXT,
+            &options.encode(),
+        )
+        .map_err(store_failure)?;
+        self.options.insert(id, options);
+        if before.save_while_locked != options.save_while_locked {
+            self.sync_inbox_key(id, out);
+        }
+        if before.hints && !options.hints {
+            self.send_hints(HintJob::Clear { keyring: id });
+        }
+        if !before.hints && options.hints {
+            // Hints for the logins saved so far, on the hints' thread.
+            let stores = store::stores_of(&self.paths.logins, id).map_err(other)?;
+            for (scope, _) in stores {
+                let index = Index::of(&self.open_store(StoreRef { keyring: id, scope })?);
+                for (origin, logins) in changed_sites(None, &index) {
+                    self.send_hints(HintJob::Write {
+                        keyring: id,
+                        input: hint_format::input(scope, &origin),
+                        logins,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn review(
+        &mut self,
+        id: KeyringId,
+        action: ReviewAction,
+        out: &dyn Fn(Event),
+    ) -> Result<(), Failure> {
+        if !self.unlocked.contains_key(&id) {
+            return Err(Failure::Locked);
+        }
+        let mut list = self.load_review(id).map_err(Failure::Other)?;
+        match action {
+            ReviewAction::KeepAdded => list.entries.retain(|e| e.kind != Kind::Added),
+            ReviewAction::Discard { id: item } => {
+                let index = list
+                    .entries
+                    .iter()
+                    .position(|e| e.id == item)
+                    .ok_or_else(|| other("that login is no longer listed"))?;
+                let entry = &list.entries[index];
+                match entry.kind {
+                    Kind::Added => {
+                        let store = StoreRef {
+                            keyring: id,
+                            scope: entry.scope,
+                        };
+                        let login = entry.login;
+                        let mut logins = self.open_store(store)?;
+                        logins.logins.retain(|l| Some(l.id) != login);
+                        self.write_store(store, &logins)?;
+                    }
+                    Kind::Unreadable => {
+                        let dir = queue::queue_dir(&self.paths.logins, id);
+                        match std::fs::remove_file(queue::unreadable_path(&dir, item)) {
+                            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                                return Err(other(format!("cannot delete the file: {e}")));
+                            }
+                            _ => {}
+                        }
+                    }
+                    Kind::Conflict | Kind::Rejected => {}
+                }
+                list.entries.remove(index);
+            }
+            ReviewAction::Keep {
+                id: item,
+                username,
+                password,
+            } => {
+                let index = list
+                    .entries
+                    .iter()
+                    .position(|e| e.id == item)
+                    .ok_or_else(|| other("that login is no longer listed"))?;
+                let entry = &list.entries[index];
+                let store = StoreRef {
+                    keyring: id,
+                    scope: entry.scope,
+                };
+                match entry.kind {
+                    Kind::Unreadable => {
+                        return Err(other("a login that cannot be opened cannot be kept"));
+                    }
+                    Kind::Added => {
+                        if username.is_some() || password.is_some() {
+                            let login =
+                                entry.login.ok_or_else(|| other("the login is not named"))?;
+                            let username = match username {
+                                Some(name) => name,
+                                None => entry.username.clone(),
+                            };
+                            self.logins(
+                                0,
+                                store,
+                                LoginJob::Edit {
+                                    id: login,
+                                    username,
+                                    password,
+                                    note: None,
+                                },
+                                out,
+                            )?;
+                        }
+                    }
+                    Kind::Conflict | Kind::Rejected => {
+                        let origin = entry
+                            .origin
+                            .clone()
+                            .ok_or_else(|| other("the login has no site"))?;
+                        let username = username.unwrap_or_else(|| entry.username.clone());
+                        let password = match &password {
+                            Some(p) => p.as_str().to_string(),
+                            None => entry.password.as_str().to_string(),
+                        };
+                        let password = Zeroizing::new(password);
+                        check_login(&username, &password, "").map_err(Failure::Other)?;
+                        let saved_at = entry.saved_at;
+                        let mut logins = self.open_store(store)?;
+                        let new_id = self.new_login_id(&logins)?;
+                        review::keep(&mut logins, &origin, &username, &password, saved_at, new_id)
+                            .map_err(Failure::Other)?;
+                        self.write_store(store, &logins)?;
+                    }
+                }
+                list.entries.remove(index);
+            }
+        }
+        self.save_review(id, &list).map_err(Failure::Other)?;
+        self.send_review(id, &list, Vec::new(), out);
         Ok(())
     }
 

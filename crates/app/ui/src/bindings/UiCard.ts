@@ -21,7 +21,12 @@ creating: boolean, methods: Array<Method>, method: Method | null, step: UiStep, 
 /**
  * How long the next attempt must wait, in ms, when this was sent.
  */
-wait_ms: number | null, no_pin: boolean, } | { "card": "save", site: string, username: string, update: boolean, } | { "card": "dropdown", site: string, rows: Array<UiRow>, highlight: number | null, 
+wait_ms: number | null, no_pin: boolean, } | { "card": "save", site: string, username: string, update: boolean, 
+/**
+ * The saved passwords are locked and the login is saved without unlocking
+ * them: it can be filled only after the next unlock.
+ */
+locked: boolean, } | { "card": "dropdown", site: string, rows: Array<UiRow>, highlight: number | null, 
 /**
  * The field's place in the window (DIP), for the opening animation.
  */

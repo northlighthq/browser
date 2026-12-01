@@ -1,6 +1,8 @@
 // "Passwords & keys" in the settings: the saved passwords' keyring and its unlock
-// methods, the saved logins, and the ways to unlock protected containers' keyrings
-// (which are created, locked and unlocked with their containers, in Containers).
+// methods, what it does while locked (saving new logins, user-name hints), the logins
+// saved while it was locked that wait for a review, the saved logins, and the ways to
+// unlock protected containers' keyrings (which are created, locked and unlocked with
+// their containers, in Containers).
 //
 // What a button asks for that fails is said at the top of the section, with what the
 // browser last reported (`passwords.message`), never only in the console. A card a
@@ -11,8 +13,10 @@ import type { Method } from "../bindings/Method";
 import type { PasswordsAction } from "../bindings/PasswordsAction";
 import type { UiKeyring } from "../bindings/UiKeyring";
 import type { UiLogin } from "../bindings/UiLogin";
+import type { UiReviewEntry } from "../bindings/UiReviewEntry";
+import type { UiReviewKind } from "../bindings/UiReviewKind";
 import { ask, send } from "../bridge";
-import { ChevronRightIcon, CopyIcon, EditIcon, EyeIcon, KeyIcon, LockIcon, PlusIcon, TrashIcon } from "../icons";
+import { CheckIcon, ChevronRightIcon, CopyIcon, EditIcon, EyeIcon, KeyIcon, LockIcon, PlusIcon, TrashIcon } from "../icons";
 import { registerCategory } from "../settings/registry";
 import { ui } from "../store";
 import { METHOD_LABELS } from "./methods";
@@ -269,6 +273,134 @@ function LoginList() {
   );
 }
 
+/** What each kind of review entry is, in a word, and what its buttons do. */
+const REVIEW: Record<UiReviewKind, { badge: string; keep: string | null; discard: string }> = {
+  added: { badge: "Added", keep: "Keep it", discard: "Discard: delete this login again" },
+  conflict: {
+    badge: "Clashes",
+    keep: "Keep: replace the saved password with this one",
+    discard: "Discard: keep the password saved before",
+  },
+  rejected: { badge: "Not added", keep: "Keep: save this login", discard: "Discard" },
+  unreadable: { badge: "Unreadable", keep: null, discard: "Discard: delete the file" },
+};
+
+/**
+ * Logins saved while the saved passwords were locked that wait for the user: added ones
+ * to keep or undo, clashes and rejected ones to decide, unreadable ones to discard.
+ * Anything that can write the profile can add such a login, so the list says so.
+ */
+function ReviewList() {
+  const [editing, setEditing] = createSignal<string | null>(null);
+  const [discarding, setDiscarding] = createSignal<string | null>(null);
+  const added = () => ui.passwords.review.filter((e) => e.kind === "added").length;
+  return (
+    <div class="setting column review-list">
+      <span class="setting-note">
+        Saved while these passwords were locked. Any program that can write your profile could have added one too: discard what you do not recognize.
+      </span>
+      <ul class="login-items">
+        <For each={ui.passwords.review}>
+          {(entry: UiReviewEntry) => (
+            <li class="login-item review-item">
+              <div class="login-item-row">
+                <span class={`review-badge ${entry.kind}`}>{REVIEW[entry.kind].badge}</span>
+                <span class="login-item-text">
+                  <span class="login-site">{entry.site || "Unknown site"}</span>
+                  <Show when={entry.kind !== "unreadable"}>
+                    <span class="login-user">
+                      {entry.username || "(no user name)"}
+                      {entry.container ? ` · ${entry.container}` : ""}
+                    </span>
+                  </Show>
+                  <Show when={entry.kind === "conflict"}>
+                    <span class="review-why">Another password is saved for this user name; nothing was changed.</span>
+                  </Show>
+                  <Show when={entry.reason}>
+                    <span class="review-why">{capitalized(entry.reason)}</span>
+                  </Show>
+                </span>
+                <Show when={REVIEW[entry.kind].keep}>
+                  {(title) => (
+                    <button class="icon" title={title()} aria-label="Keep" onClick={(e) => run({ do: "review_keep", id: entry.id, username: null, password: null }, e.currentTarget)}>
+                      <CheckIcon />
+                    </button>
+                  )}
+                </Show>
+                <Show when={entry.kind !== "unreadable"}>
+                  <button class="icon" title="Edit, then keep" aria-label="Edit" onClick={() => setEditing(editing() === entry.id ? null : entry.id)}>
+                    <EditIcon />
+                  </button>
+                </Show>
+                <button
+                  class="icon"
+                  classList={{ danger: discarding() === entry.id }}
+                  title={discarding() === entry.id ? "Click again to discard" : REVIEW[entry.kind].discard}
+                  aria-label="Discard"
+                  onClick={(e) => {
+                    if (discarding() !== entry.id) return setDiscarding(entry.id);
+                    setDiscarding(null);
+                    run({ do: "review_discard", id: entry.id }, e.currentTarget);
+                  }}
+                  onBlur={() => discarding() === entry.id && setDiscarding(null)}
+                >
+                  <TrashIcon />
+                </button>
+              </div>
+              <Show when={editing() === entry.id}>
+                <ReviewEditor entry={entry} done={() => setEditing(null)} />
+              </Show>
+            </li>
+          )}
+        </For>
+      </ul>
+      <Show when={added() > 0}>
+        <div class="keyring-actions">
+          <button class="button small" onClick={(e) => run({ do: "review_keep_added" }, e.currentTarget)}>
+            <CheckIcon /> Keep all added
+          </button>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
+/** Corrects a login saved while locked before keeping it. */
+function ReviewEditor(props: { entry: UiReviewEntry; done: () => void }) {
+  let user!: HTMLInputElement;
+  let password!: HTMLInputElement;
+  const save = () => {
+    const pw = password.value;
+    password.value = "";
+    const username = user.value === props.entry.username ? null : user.value;
+    run({ do: "review_keep", id: props.entry.id, username, password: pw === "" ? null : pw });
+    props.done();
+  };
+  onCleanup(() => {
+    if (password) password.value = "";
+  });
+  return (
+    <form class="login-editor" onSubmit={(e) => (e.preventDefault(), save())}>
+      <label>
+        <span>User name</span>
+        <input ref={user} value={props.entry.username} spellcheck={false} />
+      </label>
+      <label>
+        <span>Password</span>
+        <input ref={password} type="password" placeholder="As saved" autocomplete="off" />
+      </label>
+      <div class="card-actions">
+        <button type="button" class="button small" onClick={() => props.done()}>
+          Cancel
+        </button>
+        <button type="submit" class="button small primary">
+          Keep
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function LoginEditor(props: { login: UiLogin; done: () => void }) {
   let user!: HTMLInputElement;
   let password!: HTMLInputElement;
@@ -311,6 +443,56 @@ function LoginEditor(props: { login: UiLogin; done: () => void }) {
   );
 }
 
+/**
+ * What the saved passwords do while locked. The options are sealed in their keyring, so
+ * they can be read and changed only while it is unlocked.
+ */
+function whileLocked(k: UiKeyring) {
+  const options = k.options;
+  if (!options) {
+    return {
+      title: "While locked",
+      items: [
+        {
+          kind: "custom" as const,
+          id: "while-locked",
+          label: "While locked",
+          render: () => (
+            <div class="setting">
+              <span class="setting-note">
+                {k.lockedSaves ? "New logins are saved while locked. " : ""}Unlock saved passwords to change what they do while locked.
+              </span>
+            </div>
+          ),
+        },
+      ],
+    };
+  }
+  // Read when drawn, not when the section was made: the state changes under it.
+  const live = () => ui.passwords.keyrings.find((x) => x.passwords)?.options ?? options;
+  return {
+    title: "While locked",
+    items: [
+      {
+        kind: "toggle" as const,
+        id: "save-while-locked",
+        label: "Save new logins while locked",
+        note: "A login you save while these passwords are locked is encrypted to them and added at the next unlock. It can be filled only after that.",
+        value: () => live().saveWhileLocked,
+        set: (on: boolean) => run({ do: "set_options", save_while_locked: on, hints: live().hints }),
+      },
+      {
+        kind: "toggle" as const,
+        id: "hints-while-locked",
+        label: "Show user-name hints while locked",
+        note: "The login list shows the start of each user name (joh•••••@gmail.com) before you unlock. Each site's hints are stored under a slow hash of the site, so a copy of your profile does not list your sites, but whoever has one can still test popular sites one by one.",
+        value: () => live().hints,
+        set: (on: boolean) => run({ do: "set_options", save_while_locked: live().saveWhileLocked, hints: on }),
+      },
+    ],
+  };
+}
+
 registerCategory({
   id: "passwords",
   title: "Passwords & keys",
@@ -350,10 +532,19 @@ registerCategory({
               },
         ],
       },
+      ...(p.review.length
+        ? [
+            {
+              title: "Saved while locked",
+              items: [{ kind: "custom" as const, id: "review", label: "Saved while locked", render: () => <ReviewList /> }],
+            },
+          ]
+        : []),
       {
         title: "Saved logins",
         items: [{ kind: "custom", id: "logins", label: "Saved logins", render: () => <LoginList /> }],
       },
+      ...(passwords ? [whileLocked(passwords)] : []),
       {
         title: "Locking",
         items: [

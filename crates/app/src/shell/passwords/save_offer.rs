@@ -11,7 +11,7 @@ const OFFER_MS: u64 = 120_000;
 /// A login a tab submitted, waiting for the save card's answer.
 pub(super) struct Offer {
     pub(super) tab: TabId,
-    store: Option<StoreRef>,
+    pub(super) store: Option<StoreRef>,
     pub(super) origin: Origin,
     pub(super) username: String,
     password: Secret,
@@ -189,6 +189,12 @@ pub(super) fn set_offer_username(username: String) -> Result<(), String> {
     })
 }
 
+/// Whether a login can be saved into keyring `id` while it is locked: it is the saved
+/// passwords' keyring and its inbox key is usable (see `keys::KeyringView`).
+pub(super) fn saves_while_locked(s: &Shell, id: KeyringId) -> bool {
+    s.passwords.passwords == Some(id) && view_of(s, id).is_some_and(|k| k.locked_saves)
+}
+
 /// Asks in card `token` for what saving needs first, if anything: `goal`. If that
 /// cannot be asked, the card closes and the window says why.
 fn ask_first(token: u32, goal: Goal) {
@@ -226,7 +232,10 @@ pub(super) fn save_offer(token: u32) {
         );
         return;
     };
-    if !with_shell(|s| is_unlocked(s, store.keyring)) {
+    let unlocked = with_shell(|s| is_unlocked(s, store.keyring));
+    // Locked: sealed to the keyring's inbox key without an unlock, when that is on.
+    let locked_save = !unlocked && with_shell(|s| saves_while_locked(s, store.keyring));
+    if !unlocked && !locked_save {
         ask_first(
             token,
             Goal::Unlock {
@@ -240,6 +249,23 @@ pub(super) fn save_offer(token: u32) {
         close_card(token);
         return;
     };
+    if locked_save {
+        turn_card(
+            token,
+            CardKind::Saved(offer.origin.host().to_string(), Saved::Saving),
+            false,
+        );
+        let op = next_op(After::SavedLocked(token));
+        submit(Job::SaveLocked {
+            op,
+            store,
+            origin: offer.origin,
+            username: offer.username,
+            password: offer.password,
+            now: unix_now(),
+        });
+        return;
+    }
     used();
     turn_card(
         token,

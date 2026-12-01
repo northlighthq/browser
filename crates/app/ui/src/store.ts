@@ -62,8 +62,9 @@ export const [ui, setUi] = createStore<UiState>({
   shield: { blocked: 0, applies: false, allowed: false },
   menu: null,
   card: null,
-  passwords: { available: false, created: false, keyrings: [], autoLockMinutes: 15, logins: null, message: null },
+  passwords: { available: false, created: false, keyrings: [], autoLockMinutes: 15, logins: null, review: [], message: null },
   restoreOffer: null,
+  lockedSaves: null,
   windowButtons: false,
 });
 

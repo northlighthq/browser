@@ -30,6 +30,49 @@ struct UiKeyring {
     methods: Vec<UiSlot>,
     /// Its key is locked in memory and left out of core dumps (when unlocked).
     protected: bool,
+    /// Logins can be saved while it is locked (the saved passwords' keyring only).
+    locked_saves: bool,
+    /// The saved passwords' options, while their keyring is unlocked.
+    options: Option<UiOptions>,
+}
+
+/// The saved passwords' options (`logins::options`).
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiOptions {
+    save_while_locked: bool,
+    hints: bool,
+}
+
+/// What happened to a login saved while locked.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+enum UiReviewKind {
+    Added,
+    Conflict,
+    Rejected,
+    Unreadable,
+}
+
+/// A login saved while locked, for the review list (never its password).
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiReviewEntry {
+    id: String,
+    kind: UiReviewKind,
+    /// Empty for an entry that cannot be opened.
+    site: String,
+    username: String,
+    /// Seconds since the Unix epoch; 0: unknown.
+    #[cfg_attr(test, ts(type = "number"))]
+    saved_at: i64,
+    /// The container whose tabs it was saved in; `None`: default tabs.
+    container: Option<String>,
+    /// Why it was rejected or cannot be opened.
+    reason: String,
 }
 
 #[derive(Serialize)]
@@ -62,6 +105,9 @@ pub(in crate::shell) struct UiPasswords {
     auto_lock_minutes: u32,
     /// The saved logins, while the settings show them and their keyring is open.
     logins: Option<Vec<UiLogin>>,
+    /// Logins saved while locked that wait for the user's review (while the saved
+    /// passwords are unlocked).
+    review: Vec<UiReviewEntry>,
     message: Option<String>,
 }
 
@@ -156,6 +202,40 @@ pub(in crate::shell) fn ui_state(s: &Shell) -> UiPasswords {
                 })
                 .collect(),
             protected: k.protected,
+            locked_saves: k.locked_saves,
+            options: k.options.map(|o| UiOptions {
+                save_while_locked: o.save_while_locked,
+                hints: o.hints,
+            }),
+        })
+        .collect();
+    let container_name = |scope: Scope| match scope {
+        Scope::Main => None,
+        Scope::Container(id) => Some(
+            s.containers
+                .get(id)
+                .map_or_else(|| format!("Container {id}"), |c| c.name.clone()),
+        ),
+    };
+    let review = p
+        .review
+        .iter()
+        .map(|e| UiReviewEntry {
+            id: e.id.to_string(),
+            kind: match e.kind {
+                ReviewKind::Added => UiReviewKind::Added,
+                ReviewKind::Conflict => UiReviewKind::Conflict,
+                ReviewKind::Rejected => UiReviewKind::Rejected,
+                ReviewKind::Unreadable => UiReviewKind::Unreadable,
+            },
+            site: e
+                .origin
+                .as_ref()
+                .map_or_else(String::new, |o| o.host().to_string()),
+            username: e.username.clone(),
+            saved_at: e.saved_at,
+            container: container_name(e.scope),
+            reason: e.reason.clone(),
         })
         .collect();
     let any_open = p.keyrings.iter().any(|k| k.unlocked);
@@ -189,8 +269,24 @@ pub(in crate::shell) fn ui_state(s: &Shell) -> UiPasswords {
         keyrings,
         auto_lock_minutes: p.auto_lock_minutes,
         logins,
+        review,
         message: p.message.clone(),
     }
+}
+
+/// The saved passwords' keyring, which must be unlocked, for the review list and the
+/// options.
+fn unlocked_passwords() -> Result<KeyringId, String> {
+    with_shell(|s| {
+        let id = s
+            .passwords
+            .passwords
+            .ok_or("there are no saved passwords")?;
+        if !is_unlocked(s, id) {
+            return Err("unlock saved passwords first".to_string());
+        }
+        Ok(id)
+    })
 }
 
 /// Runs an action of the settings' "Passwords & keys" section. A card it opens hangs from
@@ -331,6 +427,68 @@ pub(in crate::shell) fn run_settings(
                 store,
                 job: LoginJob::Delete { id },
             });
+            Ok(())
+        }
+        PasswordsAction::SetOptions {
+            save_while_locked,
+            hints,
+        } => {
+            let keyring = unlocked_passwords()?;
+            let op = next_op(After::Quiet);
+            submit(Job::SetOptions {
+                op,
+                keyring,
+                options: Options {
+                    save_while_locked,
+                    hints,
+                },
+            });
+            Ok(())
+        }
+        PasswordsAction::ReviewKeep {
+            id,
+            username,
+            password,
+        } => {
+            let keyring = unlocked_passwords()?;
+            let id = ItemId::from_hex(&id).ok_or("not a review entry")?;
+            let op = next_op(After::Quiet);
+            used();
+            submit(Job::Review {
+                op,
+                keyring,
+                action: ReviewAction::Keep {
+                    id,
+                    username,
+                    password: password.map(SecretText::into_secret),
+                },
+            });
+            Ok(())
+        }
+        PasswordsAction::ReviewDiscard { id } => {
+            let keyring = unlocked_passwords()?;
+            let id = ItemId::from_hex(&id).ok_or("not a review entry")?;
+            let op = next_op(After::Quiet);
+            submit(Job::Review {
+                op,
+                keyring,
+                action: ReviewAction::Discard { id },
+            });
+            Ok(())
+        }
+        PasswordsAction::ReviewKeepAdded => {
+            let keyring = unlocked_passwords()?;
+            let op = next_op(After::Quiet);
+            submit(Job::Review {
+                op,
+                keyring,
+                action: ReviewAction::KeepAdded,
+            });
+            Ok(())
+        }
+        PasswordsAction::DismissLockedSaves => {
+            with_shell(|s| s.passwords.review_notice = None);
+            push_state();
             Ok(())
         }
         PasswordsAction::NewProtectedContainer { protection } => {

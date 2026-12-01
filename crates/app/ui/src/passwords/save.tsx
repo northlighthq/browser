@@ -1,10 +1,12 @@
 // The card that offers to save (or update) a password the user just used. The user
 // name can be corrected before saving; "Never for this site" waits behind the "more"
-// button, away from the two answers people give.
+// button, away from the two answers people give. While the saved passwords are locked
+// (and saving while locked is on), the card says that the login is kept encrypted and
+// can be filled only after the next unlock.
 
 import { createSignal, onCleanup, Show } from "solid-js";
 import type { UiCard } from "../bindings/UiCard";
-import { KeyIcon, MoreIcon } from "../icons";
+import { KeyIcon, LockIcon, MoreIcon } from "../icons";
 import { act } from "./state";
 
 export function SaveBody(props: { token: number; body: Extract<UiCard, { card: "save" }> }) {
@@ -45,6 +47,14 @@ export function SaveBody(props: { token: number; body: Extract<UiCard, { card: "
           }}
         />
       </label>
+      <Show when={props.body.locked}>
+        <p class="pw-locked-note">
+          <span class="pw-locked-icon">
+            <LockIcon />
+          </span>
+          <span>Saved passwords are locked. This login is kept encrypted and can be filled after you unlock them.</span>
+        </p>
+      </Show>
       <footer class="pw-foot">
         <div class="pw-more">
           <button

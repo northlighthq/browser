@@ -18,7 +18,7 @@ pub(super) struct Field {
     /// In window coordinates (DIP).
     pub(super) area: surface::Area,
     /// `None` until the Passwords keyring exists.
-    store: Option<StoreRef>,
+    pub(super) store: Option<StoreRef>,
 }
 
 pub(super) struct Dropdown {
@@ -34,7 +34,16 @@ pub(super) struct Dropdown {
 }
 
 pub(super) enum Row {
-    Login { id: LoginId, username: String },
+    Login {
+        id: LoginId,
+        username: String,
+    },
+    /// A user-name hint while the keyring is locked: choosing it unlocks, then fills
+    /// login `id`.
+    Hint {
+        id: LoginId,
+        label: String,
+    },
     Unlock,
     Generate,
 }
@@ -44,6 +53,7 @@ pub(super) enum Row {
 #[serde(rename_all = "snake_case")]
 pub(super) enum UiRowKind {
     Login,
+    Hint,
     Unlock,
     Generate,
 }
@@ -193,6 +203,21 @@ pub(super) fn lookup_field(field: Field) {
     };
     let unlocked = with_shell(|s| is_unlocked(s, store.keyring));
     let exists = with_shell(|s| view_of(s, store.keyring).is_some());
+    let hints = with_shell(|s| {
+        s.passwords.passwords == Some(store.keyring)
+            && view_of(s, store.keyring).is_some_and(|k| k.hints)
+    });
+    if !unlocked && hints && field.kind != FieldKind::NewPassword {
+        // The hints' thread answers in tens of milliseconds (once per site and
+        // session); the dropdown opens with its rows then, so they do not move.
+        let op = next_op(After::Hints(field.clone()));
+        if let Err(e) = keys::lookup_hints(op, store.keyring, store.scope, &field.origin) {
+            eprintln!("warning: {e}");
+            with_shell(|s| s.passwords.afters.remove(&op));
+            show_hint_rows(field, Vec::new());
+        }
+        return;
+    }
     if unlocked {
         used();
         let op = next_op(After::Dropdown);
@@ -215,6 +240,30 @@ pub(super) fn lookup_field(field: Field) {
     if !rows.is_empty() {
         open_dropdown(field, rows);
     }
+}
+
+/// The user-name hints for `field` arrived: the dropdown shows them above its unlock
+/// row, if the field still has the focus and its keyring is still locked.
+pub(super) fn show_hint_rows(field: Field, hints: Vec<(LoginId, String)>) {
+    let current = with_shell(|s| {
+        s.passwords.field.as_ref().is_some_and(|f| {
+            f.frame == field.frame && f.origin == field.origin && f.tab == field.tab
+        })
+    });
+    let Some(store) = field.store else { return };
+    if !current {
+        return;
+    }
+    if with_shell(|s| is_unlocked(s, store.keyring)) {
+        lookup_field(field);
+        return;
+    }
+    let mut rows: Vec<Row> = hints
+        .into_iter()
+        .map(|(id, label)| Row::Hint { id, label })
+        .collect();
+    rows.push(Row::Unlock);
+    open_dropdown(field, rows);
 }
 
 pub(super) fn show_dropdown_rows(logins: Vec<(LoginId, String)>) {
@@ -445,26 +494,24 @@ pub(super) fn choose_row(token: u32, row: usize) -> Result<(), String> {
                 Row::Login { id, .. } => Some(*id),
                 _ => None,
             },
-            matches!(row, Row::Unlock),
+            match row {
+                Row::Unlock => Some(Then::Field),
+                Row::Hint { id, .. } => Some(Then::FillLogin(*id)),
+                _ => None,
+            },
         ))
     });
     let (armed, field, login, unlock) = chosen.ok_or("that row is not in the dropdown")?;
     if !armed {
         return Err("the dropdown was chosen too soon after it appeared".into());
     }
-    if unlock {
+    if let Some(then) = unlock {
         // The row opens into the unlock card, in the dropdown's place.
         let keyring = field.store.map(|s| s.keyring);
         let opened = keyring
             .ok_or_else(|| "there are no saved passwords yet".to_string())
             .and_then(|keyring| {
-                open_vault_at(
-                    Goal::Unlock {
-                        keyring,
-                        then: Then::Field,
-                    },
-                    Opening::Turn(token),
-                )
+                open_vault_at(Goal::Unlock { keyring, then }, Opening::Turn(token))
             });
         if let Err(e) = opened {
             close_card(token);
@@ -494,6 +541,7 @@ pub(super) fn choose_row(token: u32, row: usize) -> Result<(), String> {
                 job: LoginJob::Password {
                     id,
                     filled: Some(now),
+                    origin: Some(field.origin.clone()),
                 },
             });
         }
@@ -524,7 +572,7 @@ pub(super) fn dropdown_failed(reason: impl Into<String>) -> String {
 /// therefore goes to the UI page's view first and then back to the tab's view, which
 /// hands the system's focus to the page. The page's field gets it back without opening
 /// the dropdown again (the login script treats it as the focus returning).
-fn focus_page(field: &Field) {
+pub(super) fn focus_page(field: &Field) {
     let views = with_shell(|s| {
         let entry = s.entries.get(&field.tab)?;
         entry

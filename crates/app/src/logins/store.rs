@@ -17,7 +17,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use vault::{Error, KeyringId, OsRandom, UnlockedKeyring, Vault};
+use vault::{Error, KeyringId, OsRandom, UnlockedKeyring, Vault, Zeroizing};
 
 use super::record::{Logins, MAX_PLAINTEXT_LEN};
 
@@ -252,13 +252,25 @@ impl std::fmt::Display for StoreError {
 /// # Errors
 /// See [`StoreError`]. A file that fails to open is never replaced by an empty store.
 pub fn load(file: &Path, keyring: &UnlockedKeyring, scope: Scope) -> Result<Logins, StoreError> {
+    match open_sealed(file, keyring, &scope.context())? {
+        Some(plain) => Logins::decode(&plain).map_err(StoreError::Format),
+        None => Ok(Logins::default()),
+    }
+}
+
+/// Opens the file `file` sealed under `keyring` with `context`; `None` when there is
+/// none. Finishes or discards an interrupted rotation as [`load`] does, so every file a
+/// rotation re-seals can be read with it.
+///
+/// # Errors
+/// See [`StoreError`].
+pub fn open_sealed(
+    file: &Path,
+    keyring: &UnlockedKeyring,
+    context: &[u8],
+) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError> {
     let next = next_path(file);
-    let open = |bytes: &[u8]| -> Result<Logins, StoreError> {
-        let plain = keyring
-            .open(&scope.context(), bytes)
-            .map_err(StoreError::Vault)?;
-        Logins::decode(&plain).map_err(StoreError::Format)
-    };
+    let open = |bytes: &[u8]| keyring.open(context, bytes).map_err(StoreError::Vault);
     let current = match read_private(file) {
         Ok(bytes) => Some(bytes),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
@@ -270,22 +282,39 @@ pub fn load(file: &Path, keyring: &UnlockedKeyring, scope: Scope) -> Result<Logi
         Err(e) => return Err(StoreError::Io(e)),
     };
     match (current, pending) {
-        (None, None) => Ok(Logins::default()),
-        (Some(bytes), None) => open(&bytes),
+        (None, None) => Ok(None),
+        (Some(bytes), None) => open(&bytes).map(Some),
         (current, Some(next_bytes)) => {
             // The rotation was interrupted. Before its commit, the current file still
             // opens and the next one is stale; after it, only the next one opens.
             if let Some(bytes) = &current
-                && let Ok(logins) = open(bytes)
+                && let Ok(plain) = open(bytes)
             {
                 fs::remove_file(&next).map_err(StoreError::Io)?;
-                return Ok(logins);
+                return Ok(Some(plain));
             }
-            let logins = open(&next_bytes)?;
+            let plain = open(&next_bytes)?;
             fs::rename(&next, file).map_err(StoreError::Io)?;
-            Ok(logins)
+            Ok(Some(plain))
         }
     }
+}
+
+/// Seals `plain` under `keyring` with `context` and writes it to `file`.
+///
+/// # Errors
+/// See [`StoreError`].
+pub fn save_sealed(
+    file: &Path,
+    vault: &mut Vault<vault::DirStore, OsRandom>,
+    keyring: &UnlockedKeyring,
+    context: &[u8],
+    plain: &[u8],
+) -> Result<(), StoreError> {
+    let sealed = vault
+        .seal(keyring, context, plain)
+        .map_err(StoreError::Vault)?;
+    write_private(file, &sealed).map_err(StoreError::Io)
 }
 
 /// Seals `logins` under `keyring` for `scope` and writes them to `file`.

@@ -13,7 +13,7 @@ import { onPerform } from "../menu/actions";
 import { menuOpen } from "../menu/state";
 import { Omnibox } from "../omnibox/omnibox";
 import { DownloadsSheet } from "../sheets/downloads";
-import { NoticeSheet, PromptSheet, RestoreSheet } from "../sheets/prompt";
+import { LockedSavesSheet, NoticeSheet, PromptSheet, RestoreSheet } from "../sheets/prompt";
 import { createSheet } from "../sheets/sheet";
 import { WorkspacesSheet } from "../sheets/workspaces";
 import { deleteWorkspace, renameWorkspace } from "../spaces";
@@ -154,6 +154,9 @@ export function Sidebar() {
       <Show when={!ui.prompt && ui.notice}>{(notice) => <NoticeSheet notice={notice()} />}</Show>
       <Show when={!ui.prompt && !ui.notice && ui.restoreOffer} keyed>
         {(offer) => <RestoreSheet offer={offer} />}
+      </Show>
+      <Show when={!ui.prompt && !ui.notice && !ui.restoreOffer && ui.lockedSaves} keyed>
+        {(saves) => <LockedSavesSheet saves={saves} />}
       </Show>
       <Show when={ui.split !== null}>
         <button class="chip" title="Show one page" onClick={() => send({ cmd: "close_split" })}>

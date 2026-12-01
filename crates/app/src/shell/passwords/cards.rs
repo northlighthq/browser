@@ -35,6 +35,9 @@ enum UiCard<'a> {
         site: &'a str,
         username: &'a str,
         update: bool,
+        /// The saved passwords are locked and the login is saved without unlocking
+        /// them: it can be filled only after the next unlock.
+        locked: bool,
     },
     Dropdown {
         site: &'a str,
@@ -62,6 +65,8 @@ enum UiCard<'a> {
 enum UiSaved {
     Saving,
     Saved,
+    /// Sealed while locked; added at the next unlock.
+    Queued,
     Failed,
 }
 
@@ -93,11 +98,15 @@ pub(super) enum CardAnchor {
 pub(super) enum Saved {
     Saving,
     Done,
+    /// Sealed while locked, until the next unlock.
+    Queued,
     Failed(String),
 }
 
 /// How long the confirmation of a save stays on screen, in ms.
 const SAVED_MS: i64 = 1_600;
+/// How long the confirmation of a save while locked stays, in ms: it says more.
+const QUEUED_MS: i64 = 3_200;
 
 /// The open card a card action applies to, with what decides which actions a vault
 /// card takes.
@@ -400,10 +409,14 @@ pub(super) fn send_card() {
             }
             CardKind::Save => {
                 let offer = s.passwords.offer.as_ref()?;
+                let locked = offer.store.is_some_and(|st| {
+                    !is_unlocked(s, st.keyring) && saves_while_locked(s, st.keyring)
+                });
                 UiCard::Save {
                     site: offer.origin.host(),
                     username: &offer.username,
                     update: offer.update,
+                    locked,
                 }
             }
             CardKind::Saved(site, saved) => UiCard::Saved {
@@ -411,6 +424,7 @@ pub(super) fn send_card() {
                 state: match saved {
                     Saved::Saving => UiSaved::Saving,
                     Saved::Done => UiSaved::Saved,
+                    Saved::Queued => UiSaved::Queued,
                     Saved::Failed(_) => UiSaved::Failed,
                 },
                 error: match saved {
@@ -431,6 +445,10 @@ pub(super) fn send_card() {
                             } else {
                                 username
                             },
+                        },
+                        Row::Hint { label, .. } => UiRow {
+                            kind: UiRowKind::Hint,
+                            label,
                         },
                         Row::Unlock => UiRow {
                             kind: UiRowKind::Unlock,
@@ -647,7 +665,11 @@ pub(super) fn show_saved(token: u32, saved: Saved) {
         }) if *t == token => Some(site.clone()),
         _ => None,
     });
-    let done = matches!(saved, Saved::Done);
+    let done = match saved {
+        Saved::Done => Some(SAVED_MS),
+        Saved::Queued => Some(QUEUED_MS),
+        _ => None,
+    };
     let failed = matches!(saved, Saved::Failed(_));
     let Some(site) = site else {
         // The card was closed meanwhile: a failure is still said, in the window.
@@ -659,8 +681,8 @@ pub(super) fn show_saved(token: u32, saved: Saved) {
     };
     // A failure has a button to close it; a confirmation leaves the keyboard alone.
     turn_card(token, CardKind::Saved(site, saved), failed);
-    if done {
-        schedule(SavedCloseTask::new(token), SAVED_MS);
+    if let Some(ms) = done {
+        schedule(SavedCloseTask::new(token), ms);
     }
 }
 
@@ -672,7 +694,7 @@ wrap_task! {
     impl Task {
         fn execute(&self) {
             let shown = with_shell(|s| {
-                matches!(&s.passwords.card, Some(Card { token, kind: CardKind::Saved(_, Saved::Done), .. }) if *token == self.token)
+                matches!(&s.passwords.card, Some(Card { token, kind: CardKind::Saved(_, Saved::Done | Saved::Queued), .. }) if *token == self.token)
             });
             if shown {
                 close_card(self.token);

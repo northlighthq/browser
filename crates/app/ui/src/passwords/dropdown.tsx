@@ -1,4 +1,7 @@
 // The login dropdown: the saved user names of the site under the page's field it fills.
+// While the saved passwords are locked it may show user-name hints instead
+// (`joh•••••@gmail.com`, when the user turned them on): choosing one unlocks, then fills
+// that login.
 //
 // The browser takes a choice only once the rows have been on screen for a moment (see
 // `ARMING_MS` in shell/passwords.rs), so that a page cannot open the dropdown under a
@@ -40,7 +43,12 @@ export function DropdownBody(props: { token: number; body: Extract<UiCard, { car
           {(row, i) => (
             <button
               class="login-row"
-              classList={{ highlighted: props.body.highlight === i, action: row().kind !== "login" }}
+              classList={{
+                highlighted: props.body.highlight === i,
+                action: row().kind !== "login" && row().kind !== "hint",
+                hint: row().kind === "hint",
+              }}
+              title={row().kind === "hint" ? "Unlock saved passwords to fill this login" : undefined}
               role="option"
               aria-selected={props.body.highlight === i}
               // A press must not take the focus from the page's field.
@@ -58,6 +66,11 @@ export function DropdownBody(props: { token: number; body: Extract<UiCard, { car
                 </Switch>
               </span>
               <span class="login-row-label">{row().label}</span>
+              <Show when={row().kind === "hint"}>
+                <span class="login-row-lock" aria-label="Locked">
+                  <LockIcon />
+                </span>
+              </Show>
             </button>
           )}
         </Index>

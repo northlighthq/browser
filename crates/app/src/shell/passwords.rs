@@ -22,12 +22,15 @@ use super::*;
 use crate::commands::{CardAction, PasswordsAction, SecretText};
 use crate::keys::{
     self, CheckOutcome, Entry, Event as KeyEvent, Failure, Job, KeyringView, LoginJob, Method,
-    Purpose, Secret, StoreRef,
+    Purpose, ReviewAction, ReviewView, Secret, StoreRef,
 };
 use crate::logins::capture::{self, FieldKind};
 use crate::logins::generate;
+use crate::logins::options::Options;
 use crate::logins::origin::Origin;
+use crate::logins::queue::ItemId;
 use crate::logins::record::LoginId;
+use crate::logins::review::Kind as ReviewKind;
 use crate::logins::store::Scope;
 use crate::tpm_access::{self, Outcome as GrantOutcome, Report as AccessReport};
 use vault::{KeyringId, PinKind, PinRequest, SlotId, Status, Zeroizing};
@@ -103,6 +106,40 @@ pub(super) struct Passwords {
     /// Views of hidden browsers that are closing, by container and job: removed from the
     /// window when CEF asks to close them.
     closed_hidden: Vec<(ContainerId, u32, BrowserView)>,
+    /// Logins saved while the saved passwords were locked that the user has not
+    /// reviewed yet (known while their keyring is unlocked).
+    review: Vec<ReviewView>,
+    /// The notice of logins just merged at an unlock, until it is dismissed.
+    review_notice: Option<UiLockedSaves>,
+}
+
+/// The notice that logins saved while locked were merged at an unlock.
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+pub(in crate::shell) struct UiLockedSaves {
+    /// Added to the saved logins.
+    added: u32,
+    /// Waiting for the user: they clash with a saved login, were rejected or cannot be
+    /// opened.
+    to_decide: u32,
+}
+
+/// The notice for the review list `entries` after an unlock merged `fresh`.
+fn locked_saves_notice(entries: &[ReviewView], fresh: &[ItemId]) -> Option<UiLockedSaves> {
+    let fresh: Vec<&ReviewView> = entries.iter().filter(|e| fresh.contains(&e.id)).collect();
+    if fresh.is_empty() {
+        return None;
+    }
+    let added = fresh.iter().filter(|e| e.kind == ReviewKind::Added).count();
+    Some(UiLockedSaves {
+        added: u32::try_from(added).unwrap_or(u32::MAX),
+        to_decide: u32::try_from(fresh.len() - added).unwrap_or(u32::MAX),
+    })
+}
+
+pub(in crate::shell) fn ui_locked_saves(s: &Shell) -> Option<UiLockedSaves> {
+    s.passwords.review_notice
 }
 
 /// What to do when an operation of the vault's thread ends.
@@ -115,6 +152,12 @@ enum After {
     Offer,
     /// Saving the offered login, which card `0` confirms.
     Saved(u32),
+    /// Saving the offered login while locked, which card `0` confirms; turns into
+    /// `Queued` when the login was sealed until the next unlock.
+    SavedLocked(u32),
+    Queued(u32),
+    /// The user-name hints for the focused field while its keyring is locked.
+    Hints(Field),
     /// Fill the focused field with the password that arrives.
     Fill(Field),
     Reveal(LoginId),
@@ -311,6 +354,11 @@ fn on_key_event(event: KeyEvent) {
                 if !s.passwords.keyrings.iter().any(|k| k.unlocked) {
                     s.passwords.logins.clear();
                 }
+                // The review list is sealed: it is known only while its keyring is open.
+                if !s.passwords.passwords.is_some_and(|id| is_unlocked(s, id)) {
+                    s.passwords.review.clear();
+                    s.passwords.review_notice = None;
+                }
             });
             refresh_list();
             push_state();
@@ -406,6 +454,35 @@ fn on_key_event(event: KeyEvent) {
                 _ => {}
             }
         }
+        KeyEvent::Queued { op } => with_shell(|s| {
+            if let Some(After::SavedLocked(token)) = s.passwords.afters.get(&op) {
+                let token = *token;
+                s.passwords.afters.insert(op, After::Queued(token));
+            }
+        }),
+        KeyEvent::Review {
+            keyring,
+            entries,
+            fresh,
+        } => {
+            with_shell(|s| {
+                if s.passwords.passwords != Some(keyring) {
+                    return;
+                }
+                if let Some(notice) = locked_saves_notice(&entries, &fresh) {
+                    s.passwords.review_notice = Some(notice);
+                }
+                s.passwords.review = entries;
+            });
+            refresh_list();
+            push_state();
+        }
+        KeyEvent::Hints { op, hints } => {
+            let after = with_shell(|s| s.passwords.afters.remove(&op));
+            if let Some(After::Hints(field)) = after {
+                show_hint_rows(field, hints);
+            }
+        }
         KeyEvent::List { store, entries, .. } => {
             with_shell(|s| {
                 let list = &mut s.passwords.logins;
@@ -452,7 +529,20 @@ fn done(op: u32, after: Option<After>, result: Result<(), Failure>) {
                 refresh_list();
             }
         }
-        Some(After::Saved(token)) => match result {
+        Some(After::Saved(token) | After::SavedLocked(token) | After::Queued(token))
+            if result.is_err() =>
+        {
+            if let Err(e) = result {
+                eprintln!("warning: saved passwords: {e}");
+                show_saved(
+                    token,
+                    Saved::Failed(capitalized(&format!("the password was not saved: {e}"))),
+                );
+            }
+        }
+        Some(After::Queued(token)) => show_saved(token, Saved::Queued),
+        Some(After::Hints(_)) => {}
+        Some(After::Saved(token) | After::SavedLocked(token)) => match result {
             Ok(()) => show_saved(token, Saved::Done),
             Err(e) => {
                 eprintln!("warning: saved passwords: {e}");

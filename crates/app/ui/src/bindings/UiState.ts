@@ -6,6 +6,7 @@ import type { Group } from "./Group";
 import type { UiCardRef } from "./UiCardRef";
 import type { UiFind } from "./UiFind";
 import type { UiGesture } from "./UiGesture";
+import type { UiLockedSaves } from "./UiLockedSaves";
 import type { UiMenu } from "./UiMenu";
 import type { UiPasswords } from "./UiPasswords";
 import type { UiPrompt } from "./UiPrompt";
@@ -67,6 +68,10 @@ passwords: UiPasswords,
  * Tabs of a protected container the user may bring back, once it was unlocked.
  */
 restoreOffer: UiRestoreOffer | null, 
+/**
+ * Logins saved while the saved passwords were locked were merged at an unlock.
+ */
+lockedSaves: UiLockedSaves | null, 
 /**
  * The window has no frame of its own: the top bar draws minimize, maximize and
  * close (see `FRAMELESS`).

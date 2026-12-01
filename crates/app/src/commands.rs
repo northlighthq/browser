@@ -618,6 +618,29 @@ pub enum PasswordsAction {
     Delete {
         id: String,
     },
+    /// Sets the saved passwords' options; their keyring must be unlocked.
+    SetOptions {
+        save_while_locked: bool,
+        hints: bool,
+    },
+    /// Keeps a login saved while locked (review entry `id`), with the user's
+    /// corrections.
+    ReviewKeep {
+        id: String,
+        #[serde(default)]
+        username: Option<String>,
+        #[serde(default)]
+        password: Option<SecretText>,
+    },
+    /// Discards a login saved while locked (review entry `id`).
+    ReviewDiscard {
+        id: String,
+    },
+    /// Keeps every login saved while locked that was added, and clears them from the
+    /// review list.
+    ReviewKeepAdded,
+    /// Hides the notice that logins saved while locked were added.
+    DismissLockedSaves,
     /// Adds a container protected by a keyring of its own (asks for its first method),
     /// keeping sealed what `protection` says.
     NewProtectedContainer {

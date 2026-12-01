@@ -68,6 +68,8 @@ pub(super) enum Then {
     NeverOffer,
     /// Show the dropdown of the focused field again.
     Field,
+    /// Fill this login into the focused field (a user-name hint was chosen).
+    FillLogin(LoginId),
     Reveal(LoginId),
     Copy(LoginId),
     Run(Box<dyn FnOnce()>),
@@ -237,7 +239,8 @@ pub(super) fn open_vault_at(goal: Goal, opening: Opening) -> Result<(), String> 
     // The site the card is for, when it was opened for a page.
     let site = with_shell(|s| match &goal {
         Goal::Unlock {
-            then: Then::Field, ..
+            then: Then::Field | Then::FillLogin(_),
+            ..
         } => s
             .passwords
             .field
@@ -355,7 +358,7 @@ pub(super) fn vault_words(
         Goal::Unlock { then, .. } if passwords => words(
             "Unlock saved passwords",
             match then {
-                Then::Field => for_site("to fill"),
+                Then::Field | Then::FillLogin(_) => for_site("to fill"),
                 Then::SaveOffer => for_site("to save the password for"),
                 Then::NeverOffer => for_site("to stop offering to save on"),
                 _ => String::new(),
@@ -693,6 +696,23 @@ pub(super) fn finish_vault_card() {
                 lookup_field(field);
             }
         }
+        Then::FillLogin(id) => {
+            if let Some(field) = with_shell(|s| s.passwords.field.clone()) {
+                focus_page(&field);
+                if let Some(store) = field.store {
+                    let op = next_op(After::Fill(field.clone()));
+                    submit(Job::Logins {
+                        op,
+                        store,
+                        job: LoginJob::Password {
+                            id,
+                            filled: Some(unix_now()),
+                            origin: Some(field.origin.clone()),
+                        },
+                    });
+                }
+            }
+        }
         Then::Reveal(id) | Then::Copy(id) => {
             let copy = matches!(then, Then::Copy(_));
             if let Ok(store) = login_store(id) {
@@ -700,7 +720,11 @@ pub(super) fn finish_vault_card() {
                 submit(Job::Logins {
                     op,
                     store,
-                    job: LoginJob::Password { id, filled: None },
+                    job: LoginJob::Password {
+                        id,
+                        filled: None,
+                        origin: None,
+                    },
                 });
             }
         }

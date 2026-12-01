@@ -4,8 +4,10 @@
 import { onMount, Show } from "solid-js";
 import { shownAddress } from "../address";
 import type { UiPrompt } from "../bindings/UiPrompt";
+import type { UiLockedSaves } from "../bindings/UiLockedSaves";
 import type { UiRestoreOffer } from "../bindings/UiRestoreOffer";
 import { send } from "../bridge";
+import { showSettingsCategory } from "../settings/view";
 
 /** A page dialog or permission request, always naming the site that asks. */
 export function PromptSheet(props: { prompt: UiPrompt }) {
@@ -80,6 +82,44 @@ export function RestoreSheet(props: { offer: UiRestoreOffer }) {
         </button>
         <button class="button primary" onClick={() => answer(true)}>
           Open them again
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Logins saved while the saved passwords were locked, merged at the unlock: how many were
+ * added and how many wait for a decision, with the way to the review list. It does not
+ * block anything and stays until dismissed.
+ */
+export function LockedSavesSheet(props: { saves: UiLockedSaves }) {
+  const dismiss = () => send({ cmd: "passwords", action: { do: "dismiss_locked_saves" } });
+  const count = (n: number) => (n === 1 ? "1 login" : `${n} logins`);
+  const text = () => {
+    const { added, toDecide } = props.saves;
+    const parts = [];
+    if (added > 0) parts.push(`${count(added)} saved while locked ${added === 1 ? "was" : "were"} added.`);
+    if (toDecide > 0) parts.push(`${count(toDecide)} saved while locked ${toDecide === 1 ? "needs" : "need"} your decision.`);
+    return parts.join(" ");
+  };
+  return (
+    <section class="sheet prompt locked-saves" role="status" aria-label="Logins saved while locked">
+      <span class="grabber" aria-hidden="true" />
+      <div class="prompt-site">Saved passwords</div>
+      <p class="prompt-message">{text()}</p>
+      <div class="prompt-actions">
+        <button class="button" onClick={dismiss}>
+          Dismiss
+        </button>
+        <button
+          class="button primary"
+          onClick={() => {
+            dismiss();
+            showSettingsCategory("passwords");
+          }}
+        >
+          Manage
         </button>
       </div>
     </section>

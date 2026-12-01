@@ -17,7 +17,11 @@
 
 pub mod capture;
 pub mod generate;
+pub mod hints;
 pub mod inject;
+pub mod options;
 pub mod origin;
+pub mod queue;
 pub mod record;
+pub mod review;
 pub mod store;

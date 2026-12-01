@@ -20,7 +20,8 @@ macro_rules! id_type {
                 Self(bytes)
             }
 
-            pub(crate) fn as_bytes(&self) -> &[u8; 16] {
+            /// The id's bytes.
+            pub fn as_bytes(&self) -> &[u8; 16] {
                 &self.0
             }
 

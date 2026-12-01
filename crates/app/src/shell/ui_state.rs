@@ -65,6 +65,8 @@ struct UiState<'a> {
     passwords: passwords::UiPasswords,
     /// Tabs of a protected container the user may bring back, once it was unlocked.
     restore_offer: Option<passwords::UiRestoreOffer>,
+    /// Logins saved while the saved passwords were locked were merged at an unlock.
+    locked_saves: Option<passwords::UiLockedSaves>,
     /// The window has no frame of its own: the top bar draws minimize, maximize and
     /// close (see `FRAMELESS`).
     window_buttons: bool,
@@ -398,6 +400,7 @@ pub(super) fn send_pending_state() {
             }),
             passwords: passwords::ui_state(s),
             restore_offer: passwords::ui_offer(s),
+            locked_saves: passwords::ui_locked_saves(s),
             card: s.card.as_ref().filter(|c| c.open).map(|c| UiCardRef {
                 token: c.token,
                 card: c.kind,
