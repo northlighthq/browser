@@ -1,0 +1,3942 @@
+{
+  "label": "c-blank-2",
+  "date": "2026-12-01T17:28:13.224Z",
+  "tabset": "tools/bench/tabsets/blank-1.txt",
+  "tabs": 1,
+  "extraSwitches": [],
+  "settleSec": 120,
+  "idleSec": 30,
+  "activeTab": "first",
+  "binary": "target/release/nlmeasure",
+  "conditionsBefore": {
+    "loadAverage": [
+      1.35,
+      1.78,
+      4.7
+    ],
+    "busyProcesses": []
+  },
+  "loadSeconds": 0.567,
+  "cgroups": [
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-496260.scope/browser",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-496260.scope/renderers/496542",
+    "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-496260.scope/renderers/496556"
+  ],
+  "cgroup": {
+    "memoryCurrent": 225677312,
+    "anon": 185917440,
+    "file": 26382336,
+    "kernel": 12853248,
+    "swapCurrent": 0,
+    "zswap": 0,
+    "refaultAnon": 0,
+    "pswpin": 0
+  },
+  "systemDelta": 315523072,
+  "processCount": 9,
+  "pssTotal": 446625792,
+  "governedTotal": 205262848,
+  "swapPssTotal": 0,
+  "zramRatio": 2.3044174645306543,
+  "byKind": {
+    "browser": {
+      "count": 1,
+      "pss": 183444480,
+      "pssAnon": 87539712,
+      "pssShmem": 2338816,
+      "governed": 89878528,
+      "pssFile": 93565952,
+      "swapPss": 0
+    },
+    "zygote(unsandboxed)": {
+      "count": 1,
+      "pss": 18301952,
+      "pssAnon": 8259584,
+      "pssShmem": 0,
+      "governed": 8259584,
+      "pssFile": 10042368,
+      "swapPss": 0
+    },
+    "zygote": {
+      "count": 1,
+      "pss": 13386752,
+      "pssAnon": 3389440,
+      "pssShmem": 0,
+      "governed": 3389440,
+      "pssFile": 9996288,
+      "swapPss": 0
+    },
+    "renderer": {
+      "count": 3,
+      "pss": 115011584,
+      "pssAnon": 38930432,
+      "pssShmem": 1001472,
+      "governed": 39931904,
+      "pssFile": 75075584,
+      "swapPss": 0
+    },
+    "gpu-process": {
+      "count": 1,
+      "pss": 73507840,
+      "pssAnon": 41609216,
+      "pssShmem": 401408,
+      "governed": 42010624,
+      "pssFile": 31496192,
+      "swapPss": 0
+    },
+    "utility:network.mojom.NetworkService": {
+      "count": 1,
+      "pss": 34041856,
+      "pssAnon": 17137664,
+      "pssShmem": 208896,
+      "governed": 17346560,
+      "pssFile": 16695296,
+      "swapPss": 0
+    },
+    "utility:storage.mojom.StorageService": {
+      "count": 1,
+      "pss": 8931328,
+      "pssAnon": 4296704,
+      "pssShmem": 149504,
+      "governed": 4446208,
+      "pssFile": 4483072,
+      "swapPss": 0
+    }
+  },
+  "processes": [
+    {
+      "pid": 496260,
+      "kind": "browser",
+      "clientId": null,
+      "comm": "nlmeasure",
+      "threads": [
+        "nlmeasure",
+        "sandbox_ipc_thr",
+        "HangWatcher",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio"
+      ],
+      "pss": 183444480,
+      "pssAnon": 87539712,
+      "pssFile": 93565952,
+      "pssShmem": 2338816,
+      "rss": 307941376,
+      "swap": 0,
+      "swapPss": 0,
+      "role": "browser",
+      "frames": null,
+      "memoryInfra": {
+        "processName": null,
+        "allocators": {
+          "accessibility": {
+            "size": 0
+          },
+          "cc": {
+            "size": 5308416
+          },
+          "devtools": {
+            "size": 0
+          },
+          "discardable": {
+            "size": 6836224
+          },
+          "extensions": {
+            "size": 12312
+          },
+          "frame_evictor": {
+            "size": 0
+          },
+          "gpu": {
+            "size": 2162624
+          },
+          "leveldatabase": {
+            "size": 49248
+          },
+          "malloc": {
+            "allocated_objects_size": 22512336,
+            "effective_size": 21685192,
+            "size": 22512336,
+            "virtual_size": 70103504
+          },
+          "mojo": {
+            "size": 0
+          },
+          "shared_memory": {
+            "size": 44405080
+          },
+          "site_storage": {
+            "size": 0
+          },
+          "skia": {
+            "size": 4384
+          },
+          "sqlite": {
+            "size": 822760
+          },
+          "global": {
+            "size": 115307355
+          }
+        },
+        "privateFootprint": 88961024
+      },
+      "smaps": {
+        "anon:reserved (no access)": {
+          "vmas": 23,
+          "size": 1014583296,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:executable (read-only)": {
+          "vmas": 2,
+          "size": 3260416,
+          "rss": 2580480,
+          "pss": 2032640,
+          "anonymous": 278528,
+          "swapPss": 0,
+          "privateDirty": 278528,
+          "governed": 278528
+        },
+        "file:executable (code)": {
+          "vmas": 1,
+          "size": 6393856,
+          "rss": 5476352,
+          "pss": 4092928,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:executable (data)": {
+          "vmas": 1,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 8192,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 8192,
+          "governed": 8192
+        },
+        "anon:[heap] (glibc main arena)": {
+          "vmas": 1,
+          "size": 18460672,
+          "rss": 18137088,
+          "pss": 18137088,
+          "anonymous": 18137088,
+          "swapPss": 0,
+          "privateDirty": 18137088,
+          "governed": 18137088
+        },
+        "anon:other": {
+          "vmas": 28,
+          "size": 325967872,
+          "rss": 45469696,
+          "pss": 45469696,
+          "anonymous": 45469696,
+          "swapPss": 0,
+          "privateDirty": 45469696,
+          "governed": 45469696
+        },
+        "shmem:memfd:shared-memory-region": {
+          "vmas": 35,
+          "size": 8069120,
+          "rss": 1155072,
+          "pss": 745472,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 344064,
+          "governed": 745472
+        },
+        "anon:malloc arena (64 MiB-aligned)": {
+          "vmas": 14,
+          "size": 7409664,
+          "rss": 4972544,
+          "pss": 4972544,
+          "anonymous": 4972544,
+          "swapPss": 0,
+          "privateDirty": 4972544,
+          "governed": 4972544
+        },
+        "file:fonts (read-only)": {
+          "vmas": 7,
+          "size": 3149824,
+          "rss": 1351680,
+          "pss": 203776,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other .so (read-only)": {
+          "vmas": 302,
+          "size": 58171392,
+          "rss": 14057472,
+          "pss": 3323904,
+          "anonymous": 1638400,
+          "swapPss": 0,
+          "privateDirty": 1638400,
+          "governed": 1638400
+        },
+        "file:other .so (code)": {
+          "vmas": 100,
+          "size": 36732928,
+          "rss": 18370560,
+          "pss": 4558848,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other .so (data)": {
+          "vmas": 100,
+          "size": 585728,
+          "rss": 585728,
+          "pss": 581632,
+          "anonymous": 581632,
+          "swapPss": 0,
+          "privateDirty": 581632,
+          "governed": 578560
+        },
+        "anon:bss of other .so": {
+          "vmas": 24,
+          "size": 52736000,
+          "rss": 352256,
+          "pss": 352256,
+          "anonymous": 352256,
+          "swapPss": 0,
+          "privateDirty": 352256,
+          "governed": 352256
+        },
+        "shmem:memfd:wayland-cursor": {
+          "vmas": 1,
+          "size": 2359296,
+          "rss": 16384,
+          "pss": 16384,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 16384,
+          "governed": 16384
+        },
+        "file:other files (data)": {
+          "vmas": 16,
+          "size": 5091328,
+          "rss": 868352,
+          "pss": 868352,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 868352,
+          "governed": 0
+        },
+        "file:other files (read-only)": {
+          "vmas": 75,
+          "size": 8925184,
+          "rss": 6262784,
+          "pss": 1126400,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 708608,
+          "governed": 0
+        },
+        "anon:[anon:absl]": {
+          "vmas": 1,
+          "size": 65536,
+          "rss": 4096,
+          "pss": 4096,
+          "anonymous": 4096,
+          "swapPss": 0,
+          "privateDirty": 4096,
+          "governed": 4096
+        },
+        "anon:after a guard (thread stacks)": {
+          "vmas": 7,
+          "size": 57344,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:mesa/llvm/drm .so (read-only)": {
+          "vmas": 9,
+          "size": 74264576,
+          "rss": 10702848,
+          "pss": 4719616,
+          "anonymous": 2199552,
+          "swapPss": 0,
+          "privateDirty": 2199552,
+          "governed": 2199552
+        },
+        "file:mesa/llvm/drm .so (code)": {
+          "vmas": 3,
+          "size": 97230848,
+          "rss": 17154048,
+          "pss": 3629056,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:mesa/llvm/drm .so (data)": {
+          "vmas": 3,
+          "size": 49152,
+          "rss": 36864,
+          "pss": 36864,
+          "anonymous": 36864,
+          "swapPss": 0,
+          "privateDirty": 36864,
+          "governed": 36864
+        },
+        "anon:bss of mesa/llvm/drm .so": {
+          "vmas": 1,
+          "size": 851968,
+          "rss": 835584,
+          "pss": 835584,
+          "anonymous": 835584,
+          "swapPss": 0,
+          "privateDirty": 835584,
+          "governed": 835584
+        },
+        "file:.pak resources (read-only)": {
+          "vmas": 4,
+          "size": 28442624,
+          "rss": 974848,
+          "pss": 736256,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:icudtl.dat (read-only)": {
+          "vmas": 1,
+          "size": 10825728,
+          "rss": 1060864,
+          "pss": 592896,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:[anon:tls-mmap-allocator]": {
+          "vmas": 1,
+          "size": 32768,
+          "rss": 32768,
+          "pss": 32768,
+          "anonymous": 32768,
+          "swapPss": 0,
+          "privateDirty": 32768,
+          "governed": 32768
+        },
+        "file:libcef.so (read-only)": {
+          "vmas": 2,
+          "size": 62193664,
+          "rss": 54091776,
+          "pss": 23444480,
+          "anonymous": 12476416,
+          "swapPss": 0,
+          "privateDirty": 12476416,
+          "governed": 12476416
+        },
+        "file:libcef.so (code)": {
+          "vmas": 1,
+          "size": 221605888,
+          "rss": 102887424,
+          "pss": 62294016,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:libcef.so (data)": {
+          "vmas": 1,
+          "size": 1146880,
+          "rss": 983040,
+          "pss": 963584,
+          "anonymous": 954368,
+          "swapPss": 0,
+          "privateDirty": 954368,
+          "governed": 935479
+        },
+        "anon:bss of libcef.so": {
+          "vmas": 1,
+          "size": 1830912,
+          "rss": 421888,
+          "pss": 421888,
+          "anonymous": 421888,
+          "swapPss": 0,
+          "privateDirty": 421888,
+          "governed": 421888
+        },
+        "kernel": {
+          "vmas": 4,
+          "size": 36864,
+          "rss": 16384,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:[stack]": {
+          "vmas": 1,
+          "size": 172032,
+          "rss": 167936,
+          "pss": 167936,
+          "anonymous": 167936,
+          "swapPss": 0,
+          "privateDirty": 167936,
+          "governed": 167936
+        }
+      },
+      "smapsGovernedResidual": -570825,
+      "topAnon": [
+        {
+          "category": "anon:[heap] (glibc main arena)",
+          "aligned64M": false,
+          "size": 18460672,
+          "rss": 18137088,
+          "pss": 18137088,
+          "swapPss": 0
+        },
+        {
+          "category": "anon:other",
+          "aligned64M": false,
+          "size": 12296192,
+          "rss": 12296192,
+          "pss": 12296192,
+          "swapPss": 0
+        },
+        {
+          "category": "anon:other",
+          "aligned64M": false,
+          "size": 10018816,
+          "rss": 10018816,
+          "pss": 10018816,
+          "swapPss": 0
+        },
+        {
+          "category": "anon:other",
+          "aligned64M": false,
+          "size": 3883008,
+          "rss": 3883008,
+          "pss": 3883008,
+          "swapPss": 0
+        },
+        {
+          "category": "anon:other",
+          "aligned64M": false,
+          "size": 2588672,
+          "rss": 2588672,
+          "pss": 2588672,
+          "swapPss": 0
+        },
+        {
+          "category": "anon:other",
+          "aligned64M": false,
+          "size": 2588672,
+          "rss": 2588672,
+          "pss": 2588672,
+          "swapPss": 0
+        },
+        {
+          "category": "anon:malloc arena (64 MiB-aligned)",
+          "aligned64M": true,
+          "size": 3239936,
+          "rss": 2281472,
+          "pss": 2281472,
+          "swapPss": 0
+        },
+        {
+          "category": "anon:other",
+          "aligned64M": false,
+          "size": 1941504,
+          "rss": 1941504,
+          "pss": 1941504,
+          "swapPss": 0
+        },
+        {
+          "category": "anon:other",
+          "aligned64M": false,
+          "size": 1941504,
+          "rss": 1941504,
+          "pss": 1941504,
+          "swapPss": 0
+        },
+        {
+          "category": "anon:other",
+          "aligned64M": false,
+          "size": 1941504,
+          "rss": 1941504,
+          "pss": 1941504,
+          "swapPss": 0
+        },
+        {
+          "category": "anon:other",
+          "aligned64M": false,
+          "size": 2097152,
+          "rss": 1605632,
+          "pss": 1605632,
+          "swapPss": 0
+        },
+        {
+          "category": "anon:other",
+          "aligned64M": false,
+          "size": 1294336,
+          "rss": 1294336,
+          "pss": 1294336,
+          "swapPss": 0
+        },
+        {
+          "category": "anon:other",
+          "aligned64M": false,
+          "size": 1294336,
+          "rss": 1294336,
+          "pss": 1294336,
+          "swapPss": 0
+        }
+      ]
+    },
+    {
+      "pid": 496270,
+      "kind": "zygote(unsandboxed)",
+      "clientId": null,
+      "comm": "nlmeasure",
+      "threads": [
+        "nlmeasure"
+      ],
+      "pss": 18301952,
+      "pssAnon": 8259584,
+      "pssFile": 10042368,
+      "pssShmem": 0,
+      "rss": 72024064,
+      "swap": 0,
+      "swapPss": 0,
+      "role": "zygote(unsandboxed)",
+      "frames": null,
+      "memoryInfra": null,
+      "smaps": {
+        "anon:[anon:partition_alloc]": {
+          "vmas": 3,
+          "size": 51808043008,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:executable (read-only)": {
+          "vmas": 2,
+          "size": 3260416,
+          "rss": 839680,
+          "pss": 268288,
+          "anonymous": 278528,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 139264
+        },
+        "file:executable (code)": {
+          "vmas": 1,
+          "size": 6393856,
+          "rss": 1056768,
+          "pss": 235520,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:executable (data)": {
+          "vmas": 1,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 8192,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 8192,
+          "governed": 8192
+        },
+        "anon:[heap] (glibc main arena)": {
+          "vmas": 1,
+          "size": 270336,
+          "rss": 258048,
+          "pss": 217088,
+          "anonymous": 258048,
+          "swapPss": 0,
+          "privateDirty": 176128,
+          "governed": 217088
+        },
+        "file:.pak resources (read-only)": {
+          "vmas": 4,
+          "size": 28442624,
+          "rss": 274432,
+          "pss": 66560,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:icudtl.dat (read-only)": {
+          "vmas": 1,
+          "size": 10825728,
+          "rss": 548864,
+          "pss": 116736,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other files (read-only)": {
+          "vmas": 2,
+          "size": 3096576,
+          "rss": 307200,
+          "pss": 4096,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:v8 snapshot (read-only)": {
+          "vmas": 1,
+          "size": 712704,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other .so (read-only)": {
+          "vmas": 208,
+          "size": 14479360,
+          "rss": 5865472,
+          "pss": 589824,
+          "anonymous": 892928,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 446464
+        },
+        "file:other .so (code)": {
+          "vmas": 69,
+          "size": 19779584,
+          "rss": 5177344,
+          "pss": 148480,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other .so (data)": {
+          "vmas": 69,
+          "size": 376832,
+          "rss": 376832,
+          "pss": 196608,
+          "anonymous": 376832,
+          "swapPss": 0,
+          "privateDirty": 16384,
+          "governed": 196608
+        },
+        "anon:other": {
+          "vmas": 5,
+          "size": 364544,
+          "rss": 90112,
+          "pss": 69632,
+          "anonymous": 90112,
+          "swapPss": 0,
+          "privateDirty": 49152,
+          "governed": 69632
+        },
+        "anon:reserved (no access)": {
+          "vmas": 1,
+          "size": 4096,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:after a guard (thread stacks)": {
+          "vmas": 1,
+          "size": 8192,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:bss of other .so": {
+          "vmas": 15,
+          "size": 208896,
+          "rss": 151552,
+          "pss": 133120,
+          "anonymous": 151552,
+          "swapPss": 0,
+          "privateDirty": 114688,
+          "governed": 133120
+        },
+        "file:mesa/llvm/drm .so (read-only)": {
+          "vmas": 6,
+          "size": 57344,
+          "rss": 57344,
+          "pss": 4096,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 4096
+        },
+        "file:mesa/llvm/drm .so (code)": {
+          "vmas": 2,
+          "size": 53248,
+          "rss": 36864,
+          "pss": 1024,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:mesa/llvm/drm .so (data)": {
+          "vmas": 2,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 4096,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 4096
+        },
+        "anon:bss of mesa/llvm/drm .so": {
+          "vmas": 2,
+          "size": 16384,
+          "rss": 16384,
+          "pss": 16384,
+          "anonymous": 16384,
+          "swapPss": 0,
+          "privateDirty": 16384,
+          "governed": 16384
+        },
+        "file:libcef.so (read-only)": {
+          "vmas": 3,
+          "size": 62197760,
+          "rss": 47063040,
+          "pss": 14055424,
+          "anonymous": 12480512,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 6240256
+        },
+        "file:libcef.so (code)": {
+          "vmas": 1,
+          "size": 221605888,
+          "rss": 8630272,
+          "pss": 1290240,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:libcef.so (data)": {
+          "vmas": 6,
+          "size": 1142784,
+          "rss": 978944,
+          "pss": 549888,
+          "anonymous": 958464,
+          "swapPss": 0,
+          "privateDirty": 126976,
+          "governed": 542720
+        },
+        "anon:bss of libcef.so": {
+          "vmas": 1,
+          "size": 1507328,
+          "rss": 110592,
+          "pss": 94208,
+          "anonymous": 110592,
+          "swapPss": 0,
+          "privateDirty": 77824,
+          "governed": 94208
+        },
+        "kernel": {
+          "vmas": 4,
+          "size": 36864,
+          "rss": 16384,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:[stack]": {
+          "vmas": 1,
+          "size": 151552,
+          "rss": 151552,
+          "pss": 149504,
+          "anonymous": 151552,
+          "swapPss": 0,
+          "privateDirty": 147456,
+          "governed": 149504
+        }
+      },
+      "smapsGovernedResidual": 2048
+    },
+    {
+      "pid": 496271,
+      "kind": "zygote",
+      "clientId": null,
+      "comm": "nlmeasure",
+      "threads": [
+        "nlmeasure"
+      ],
+      "pss": 13386752,
+      "pssAnon": 3389440,
+      "pssFile": 9996288,
+      "pssShmem": 0,
+      "rss": 71847936,
+      "swap": 0,
+      "swapPss": 0,
+      "role": "zygote",
+      "frames": null,
+      "memoryInfra": null,
+      "smaps": {
+        "anon:[anon:partition_alloc]": {
+          "vmas": 3,
+          "size": 51808043008,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:executable (read-only)": {
+          "vmas": 2,
+          "size": 3260416,
+          "rss": 860160,
+          "pss": 189440,
+          "anonymous": 278528,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 55296
+        },
+        "file:executable (code)": {
+          "vmas": 1,
+          "size": 6393856,
+          "rss": 962560,
+          "pss": 168960,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:executable (data)": {
+          "vmas": 1,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 3072,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 3072
+        },
+        "anon:[heap] (glibc main arena)": {
+          "vmas": 1,
+          "size": 397312,
+          "rss": 262144,
+          "pss": 136192,
+          "anonymous": 262144,
+          "swapPss": 0,
+          "privateDirty": 57344,
+          "governed": 136192
+        },
+        "file:.pak resources (read-only)": {
+          "vmas": 4,
+          "size": 28442624,
+          "rss": 245760,
+          "pss": 55296,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:icudtl.dat (read-only)": {
+          "vmas": 1,
+          "size": 10825728,
+          "rss": 557056,
+          "pss": 123904,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other files (read-only)": {
+          "vmas": 2,
+          "size": 3096576,
+          "rss": 331776,
+          "pss": 4096,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:other": {
+          "vmas": 5,
+          "size": 389120,
+          "rss": 114688,
+          "pss": 43008,
+          "anonymous": 114688,
+          "swapPss": 0,
+          "privateDirty": 16384,
+          "governed": 43008
+        },
+        "file:v8 snapshot (read-only)": {
+          "vmas": 1,
+          "size": 712704,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:reserved (no access)": {
+          "vmas": 1,
+          "size": 4096,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:after a guard (thread stacks)": {
+          "vmas": 1,
+          "size": 8192,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other .so (read-only)": {
+          "vmas": 208,
+          "size": 14479360,
+          "rss": 5804032,
+          "pss": 263168,
+          "anonymous": 892928,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 133120
+        },
+        "file:other .so (code)": {
+          "vmas": 69,
+          "size": 19779584,
+          "rss": 5156864,
+          "pss": 150528,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other .so (data)": {
+          "vmas": 69,
+          "size": 376832,
+          "rss": 376832,
+          "pss": 35840,
+          "anonymous": 376832,
+          "swapPss": 0,
+          "privateDirty": 16384,
+          "governed": 35840
+        },
+        "anon:bss of other .so": {
+          "vmas": 16,
+          "size": 192512,
+          "rss": 135168,
+          "pss": 37888,
+          "anonymous": 135168,
+          "swapPss": 0,
+          "privateDirty": 16384,
+          "governed": 37888
+        },
+        "file:mesa/llvm/drm .so (read-only)": {
+          "vmas": 6,
+          "size": 57344,
+          "rss": 57344,
+          "pss": 0,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:mesa/llvm/drm .so (code)": {
+          "vmas": 2,
+          "size": 53248,
+          "rss": 36864,
+          "pss": 1024,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:mesa/llvm/drm .so (data)": {
+          "vmas": 2,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 0,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:bss of mesa/llvm/drm .so": {
+          "vmas": 1,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 1024,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 1024
+        },
+        "file:libcef.so (read-only)": {
+          "vmas": 3,
+          "size": 62197760,
+          "rss": 47132672,
+          "pss": 10324992,
+          "anonymous": 12480512,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 2495488
+        },
+        "file:libcef.so (code)": {
+          "vmas": 1,
+          "size": 221605888,
+          "rss": 8646656,
+          "pss": 1309696,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:libcef.so (data)": {
+          "vmas": 6,
+          "size": 1142784,
+          "rss": 962560,
+          "pss": 235520,
+          "anonymous": 958464,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 235520
+        },
+        "anon:bss of libcef.so": {
+          "vmas": 1,
+          "size": 1507328,
+          "rss": 110592,
+          "pss": 52224,
+          "anonymous": 110592,
+          "swapPss": 0,
+          "privateDirty": 12288,
+          "governed": 52224
+        },
+        "kernel": {
+          "vmas": 4,
+          "size": 36864,
+          "rss": 16384,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:[stack]": {
+          "vmas": 1,
+          "size": 139264,
+          "rss": 53248,
+          "pss": 49152,
+          "anonymous": 53248,
+          "swapPss": 0,
+          "privateDirty": 45056,
+          "governed": 49152
+        }
+      },
+      "smapsGovernedResidual": -111616
+    },
+    {
+      "pid": 496273,
+      "kind": "renderer",
+      "clientId": null,
+      "comm": "nlmeasure",
+      "threads": [
+        "nlmeasure"
+      ],
+      "pss": 3944448,
+      "pssAnon": 3477504,
+      "pssFile": 465920,
+      "pssShmem": 0,
+      "rss": 20189184,
+      "swap": 0,
+      "swapPss": 0,
+      "role": "zygote",
+      "frames": null,
+      "memoryInfra": null,
+      "smaps": {
+        "anon:[anon:partition_alloc]": {
+          "vmas": 3,
+          "size": 51808043008,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:executable (read-only)": {
+          "vmas": 2,
+          "size": 3260416,
+          "rss": 278528,
+          "pss": 55296,
+          "anonymous": 278528,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 55296
+        },
+        "file:executable (code)": {
+          "vmas": 1,
+          "size": 6393856,
+          "rss": 65536,
+          "pss": 7168,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:executable (data)": {
+          "vmas": 1,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 3072,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 3072
+        },
+        "anon:[heap] (glibc main arena)": {
+          "vmas": 1,
+          "size": 397312,
+          "rss": 262144,
+          "pss": 136192,
+          "anonymous": 262144,
+          "swapPss": 0,
+          "privateDirty": 57344,
+          "governed": 136192
+        },
+        "file:.pak resources (read-only)": {
+          "vmas": 4,
+          "size": 28442624,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:icudtl.dat (read-only)": {
+          "vmas": 1,
+          "size": 10825728,
+          "rss": 208896,
+          "pss": 29696,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other files (read-only)": {
+          "vmas": 2,
+          "size": 3096576,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:other": {
+          "vmas": 5,
+          "size": 389120,
+          "rss": 110592,
+          "pss": 38912,
+          "anonymous": 110592,
+          "swapPss": 0,
+          "privateDirty": 12288,
+          "governed": 38912
+        },
+        "file:v8 snapshot (read-only)": {
+          "vmas": 1,
+          "size": 712704,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:reserved (no access)": {
+          "vmas": 1,
+          "size": 4096,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:after a guard (thread stacks)": {
+          "vmas": 1,
+          "size": 8192,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other .so (read-only)": {
+          "vmas": 208,
+          "size": 14479360,
+          "rss": 892928,
+          "pss": 133120,
+          "anonymous": 892928,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 133120
+        },
+        "file:other .so (code)": {
+          "vmas": 69,
+          "size": 19779584,
+          "rss": 823296,
+          "pss": 9216,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other .so (data)": {
+          "vmas": 69,
+          "size": 376832,
+          "rss": 376832,
+          "pss": 32768,
+          "anonymous": 376832,
+          "swapPss": 0,
+          "privateDirty": 12288,
+          "governed": 32768
+        },
+        "anon:bss of other .so": {
+          "vmas": 16,
+          "size": 192512,
+          "rss": 131072,
+          "pss": 30720,
+          "anonymous": 131072,
+          "swapPss": 0,
+          "privateDirty": 8192,
+          "governed": 30720
+        },
+        "file:mesa/llvm/drm .so (read-only)": {
+          "vmas": 6,
+          "size": 57344,
+          "rss": 8192,
+          "pss": 0,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:mesa/llvm/drm .so (code)": {
+          "vmas": 2,
+          "size": 53248,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:mesa/llvm/drm .so (data)": {
+          "vmas": 2,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 0,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:bss of mesa/llvm/drm .so": {
+          "vmas": 1,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 1024,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 1024
+        },
+        "file:libcef.so (read-only)": {
+          "vmas": 3,
+          "size": 62197760,
+          "rss": 13529088,
+          "pss": 2616320,
+          "anonymous": 12480512,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 2495488
+        },
+        "file:libcef.so (code)": {
+          "vmas": 1,
+          "size": 221605888,
+          "rss": 2228224,
+          "pss": 294912,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:libcef.so (data)": {
+          "vmas": 6,
+          "size": 1142784,
+          "rss": 962560,
+          "pss": 235520,
+          "anonymous": 958464,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 235520
+        },
+        "anon:bss of libcef.so": {
+          "vmas": 1,
+          "size": 1507328,
+          "rss": 110592,
+          "pss": 52224,
+          "anonymous": 110592,
+          "swapPss": 0,
+          "privateDirty": 12288,
+          "governed": 52224
+        },
+        "kernel": {
+          "vmas": 4,
+          "size": 36864,
+          "rss": 12288,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:[stack]": {
+          "vmas": 1,
+          "size": 163840,
+          "rss": 163840,
+          "pss": 151552,
+          "anonymous": 163840,
+          "swapPss": 0,
+          "privateDirty": 139264,
+          "governed": 151552
+        }
+      },
+      "smapsGovernedResidual": -111616
+    },
+    {
+      "pid": 496305,
+      "kind": "gpu-process",
+      "clientId": null,
+      "comm": "nlmeasure",
+      "threads": [
+        "nlmeasure",
+        "nlmeasure:cs0",
+        "nlmeasu:disk$0",
+        "nlmeasure:sh0",
+        "nlmeas:sh_opt0",
+        "nlmeas:traceq0",
+        "nlmeasur:gdrv0",
+        "nlmeasure:gl0"
+      ],
+      "pss": 73507840,
+      "pssAnon": 41609216,
+      "pssFile": 31496192,
+      "pssShmem": 401408,
+      "rss": 159936512,
+      "swap": 0,
+      "swapPss": 0,
+      "role": "gpu-process",
+      "frames": null,
+      "memoryInfra": {
+        "processName": "GPU Process",
+        "allocators": {
+          "cc": {
+            "size": 11329536
+          },
+          "discardable": {
+            "size": 0
+          },
+          "gpu": {
+            "size": 66823461
+          },
+          "malloc": {
+            "allocated_objects_size": 23082992,
+            "effective_size": 23015359,
+            "size": 23082992,
+            "virtual_size": 32026624
+          },
+          "mojo": {
+            "size": 0
+          },
+          "shared_memory": {
+            "size": 20612288
+          },
+          "skia": {
+            "size": 13961352
+          },
+          "sqlite": {
+            "size": 305688
+          }
+        },
+        "privateFootprint": 49659904
+      },
+      "smaps": {
+        "anon:[anon:partition_alloc]": {
+          "vmas": 3,
+          "size": 51808043008,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:executable (read-only)": {
+          "vmas": 2,
+          "size": 3260416,
+          "rss": 344064,
+          "pss": 148480,
+          "anonymous": 278528,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 139264
+        },
+        "file:executable (code)": {
+          "vmas": 1,
+          "size": 6393856,
+          "rss": 262144,
+          "pss": 46080,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:executable (data)": {
+          "vmas": 1,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 8192,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 8192,
+          "governed": 8192
+        },
+        "anon:[heap] (glibc main arena)": {
+          "vmas": 2,
+          "size": 18567168,
+          "rss": 16261120,
+          "pss": 16220160,
+          "anonymous": 16261120,
+          "swapPss": 0,
+          "privateDirty": 16179200,
+          "governed": 16220160
+        },
+        "anon:other": {
+          "vmas": 18,
+          "size": 240488448,
+          "rss": 6070272,
+          "pss": 6049792,
+          "anonymous": 6070272,
+          "swapPss": 0,
+          "privateDirty": 6029312,
+          "governed": 6049792
+        },
+        "gpu:/dev/dri": {
+          "vmas": 25,
+          "size": 50565120,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "shmem:memfd:shared-memory-region": {
+          "vmas": 44,
+          "size": 16789504,
+          "rss": 7479296,
+          "pss": 3840000,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 204800,
+          "governed": 3840000
+        },
+        "anon:malloc arena (64 MiB-aligned)": {
+          "vmas": 14,
+          "size": 7507968,
+          "rss": 5222400,
+          "pss": 5222400,
+          "anonymous": 5222400,
+          "swapPss": 0,
+          "privateDirty": 5222400,
+          "governed": 5222400
+        },
+        "anon:reserved (no access)": {
+          "vmas": 16,
+          "size": 998801408,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:mesa/llvm/drm .so (read-only)": {
+          "vmas": 21,
+          "size": 95387648,
+          "rss": 18382848,
+          "pss": 8334336,
+          "anonymous": 3747840,
+          "swapPss": 0,
+          "privateDirty": 3739648,
+          "governed": 3743744
+        },
+        "file:mesa/llvm/drm .so (code)": {
+          "vmas": 7,
+          "size": 131670016,
+          "rss": 36200448,
+          "pss": 10657792,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:mesa/llvm/drm .so (data)": {
+          "vmas": 7,
+          "size": 315392,
+          "rss": 266240,
+          "pss": 221184,
+          "anonymous": 212992,
+          "swapPss": 0,
+          "privateDirty": 204800,
+          "governed": 177983
+        },
+        "anon:bss of mesa/llvm/drm .so": {
+          "vmas": 5,
+          "size": 2764800,
+          "rss": 921600,
+          "pss": 921600,
+          "anonymous": 921600,
+          "swapPss": 0,
+          "privateDirty": 921600,
+          "governed": 921600
+        },
+        "file:other files (data)": {
+          "vmas": 1,
+          "size": 2101248,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other .so (read-only)": {
+          "vmas": 279,
+          "size": 52006912,
+          "rss": 6701056,
+          "pss": 1136640,
+          "anonymous": 1310720,
+          "swapPss": 0,
+          "privateDirty": 417792,
+          "governed": 864256
+        },
+        "file:other .so (code)": {
+          "vmas": 92,
+          "size": 26750976,
+          "rss": 4362240,
+          "pss": 380928,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other .so (data)": {
+          "vmas": 92,
+          "size": 471040,
+          "rss": 471040,
+          "pss": 290816,
+          "anonymous": 471040,
+          "swapPss": 0,
+          "privateDirty": 110592,
+          "governed": 290816
+        },
+        "anon:bss of other .so": {
+          "vmas": 22,
+          "size": 17911808,
+          "rss": 1069056,
+          "pss": 1050624,
+          "anonymous": 1069056,
+          "swapPss": 0,
+          "privateDirty": 1032192,
+          "governed": 1050624
+        },
+        "file:.pak resources (read-only)": {
+          "vmas": 4,
+          "size": 28442624,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:icudtl.dat (read-only)": {
+          "vmas": 1,
+          "size": 10825728,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other files (read-only)": {
+          "vmas": 2,
+          "size": 3096576,
+          "rss": 307200,
+          "pss": 20480,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:[anon:tls-mmap-allocator]": {
+          "vmas": 2,
+          "size": 32768,
+          "rss": 32768,
+          "pss": 32768,
+          "anonymous": 32768,
+          "swapPss": 0,
+          "privateDirty": 32768,
+          "governed": 32768
+        },
+        "file:v8 snapshot (read-only)": {
+          "vmas": 1,
+          "size": 712704,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:after a guard (thread stacks)": {
+          "vmas": 1,
+          "size": 8192,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:libcef.so (read-only)": {
+          "vmas": 3,
+          "size": 62197760,
+          "rss": 23097344,
+          "pss": 8200192,
+          "anonymous": 12480512,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 6240256
+        },
+        "file:libcef.so (code)": {
+          "vmas": 1,
+          "size": 221605888,
+          "rss": 38268928,
+          "pss": 13475840,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:libcef.so (data)": {
+          "vmas": 6,
+          "size": 1142784,
+          "rss": 978944,
+          "pss": 549888,
+          "anonymous": 962560,
+          "swapPss": 0,
+          "privateDirty": 131072,
+          "governed": 544154
+        },
+        "anon:bss of libcef.so": {
+          "vmas": 1,
+          "size": 1507328,
+          "rss": 192512,
+          "pss": 176128,
+          "anonymous": 192512,
+          "swapPss": 0,
+          "privateDirty": 159744,
+          "governed": 176128
+        },
+        "kernel": {
+          "vmas": 4,
+          "size": 36864,
+          "rss": 16384,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:[stack]": {
+          "vmas": 1,
+          "size": 151552,
+          "rss": 94208,
+          "pss": 92160,
+          "anonymous": 94208,
+          "swapPss": 0,
+          "privateDirty": 90112,
+          "governed": 92160
+        }
+      },
+      "smapsGovernedResidual": 3603673
+    },
+    {
+      "pid": 496307,
+      "kind": "utility:network.mojom.NetworkService",
+      "clientId": null,
+      "comm": "nlmeasure",
+      "threads": [
+        "nlmeasure",
+        "HangWatcher",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT"
+      ],
+      "pss": 34041856,
+      "pssAnon": 17137664,
+      "pssFile": 16695296,
+      "pssShmem": 208896,
+      "rss": 98320384,
+      "swap": 0,
+      "swapPss": 0,
+      "role": "utility:network",
+      "frames": null,
+      "memoryInfra": {
+        "processName": "Service: network.mojom.NetworkService",
+        "allocators": {
+          "malloc": {
+            "allocated_objects_size": 1374320,
+            "effective_size": 1374320,
+            "size": 1374320,
+            "virtual_size": 2658304
+          },
+          "shared_memory": {
+            "size": 319504
+          },
+          "skia": {
+            "size": 0
+          },
+          "sqlite": {
+            "size": 86224
+          }
+        },
+        "privateFootprint": 17334272
+      },
+      "smaps": {
+        "file:executable (read-only)": {
+          "vmas": 2,
+          "size": 3260416,
+          "rss": 860160,
+          "pss": 410624,
+          "anonymous": 278528,
+          "swapPss": 0,
+          "privateDirty": 278528,
+          "governed": 278528
+        },
+        "file:executable (code)": {
+          "vmas": 1,
+          "size": 6393856,
+          "rss": 1257472,
+          "pss": 250880,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:executable (data)": {
+          "vmas": 1,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 8192,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 8192,
+          "governed": 8192
+        },
+        "anon:[heap] (glibc main arena)": {
+          "vmas": 1,
+          "size": 516096,
+          "rss": 397312,
+          "pss": 397312,
+          "anonymous": 397312,
+          "swapPss": 0,
+          "privateDirty": 397312,
+          "governed": 397312
+        },
+        "anon:malloc arena (64 MiB-aligned)": {
+          "vmas": 12,
+          "size": 2007040,
+          "rss": 1019904,
+          "pss": 1019904,
+          "anonymous": 1019904,
+          "swapPss": 0,
+          "privateDirty": 1019904,
+          "governed": 1019904
+        },
+        "anon:reserved (no access)": {
+          "vmas": 13,
+          "size": 803303424,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:other": {
+          "vmas": 6,
+          "size": 100769792,
+          "rss": 311296,
+          "pss": 311296,
+          "anonymous": 311296,
+          "swapPss": 0,
+          "privateDirty": 311296,
+          "governed": 311296
+        },
+        "file:.pak resources (read-only)": {
+          "vmas": 4,
+          "size": 28442624,
+          "rss": 294912,
+          "pss": 69632,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other files (read-only)": {
+          "vmas": 6,
+          "size": 3235840,
+          "rss": 557056,
+          "pss": 120832,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 114688,
+          "governed": 0
+        },
+        "file:icudtl.dat (read-only)": {
+          "vmas": 1,
+          "size": 10825728,
+          "rss": 602112,
+          "pss": 134144,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "shmem:memfd:shared-memory-region": {
+          "vmas": 5,
+          "size": 925696,
+          "rss": 159744,
+          "pss": 94208,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 32768,
+          "governed": 94208
+        },
+        "anon:[anon:tls-mmap-allocator]": {
+          "vmas": 1,
+          "size": 32768,
+          "rss": 32768,
+          "pss": 32768,
+          "anonymous": 32768,
+          "swapPss": 0,
+          "privateDirty": 32768,
+          "governed": 32768
+        },
+        "file:v8 snapshot (read-only)": {
+          "vmas": 1,
+          "size": 712704,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:after a guard (thread stacks)": {
+          "vmas": 1,
+          "size": 8192,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other .so (read-only)": {
+          "vmas": 208,
+          "size": 14479360,
+          "rss": 6074368,
+          "pss": 1030144,
+          "anonymous": 892928,
+          "swapPss": 0,
+          "privateDirty": 892928,
+          "governed": 892928
+        },
+        "file:other .so (code)": {
+          "vmas": 69,
+          "size": 19779584,
+          "rss": 6217728,
+          "pss": 197632,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other .so (data)": {
+          "vmas": 69,
+          "size": 376832,
+          "rss": 376832,
+          "pss": 376832,
+          "anonymous": 376832,
+          "swapPss": 0,
+          "privateDirty": 376832,
+          "governed": 376832
+        },
+        "anon:bss of other .so": {
+          "vmas": 17,
+          "size": 192512,
+          "rss": 135168,
+          "pss": 135168,
+          "anonymous": 135168,
+          "swapPss": 0,
+          "privateDirty": 135168,
+          "governed": 135168
+        },
+        "file:mesa/llvm/drm .so (read-only)": {
+          "vmas": 6,
+          "size": 57344,
+          "rss": 53248,
+          "pss": 8192,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 8192,
+          "governed": 8192
+        },
+        "file:mesa/llvm/drm .so (code)": {
+          "vmas": 2,
+          "size": 53248,
+          "rss": 53248,
+          "pss": 1024,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:mesa/llvm/drm .so (data)": {
+          "vmas": 2,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 8192,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 8192,
+          "governed": 8192
+        },
+        "anon:bss of mesa/llvm/drm .so": {
+          "vmas": 2,
+          "size": 16384,
+          "rss": 16384,
+          "pss": 16384,
+          "anonymous": 16384,
+          "swapPss": 0,
+          "privateDirty": 16384,
+          "governed": 16384
+        },
+        "file:libcef.so (read-only)": {
+          "vmas": 2,
+          "size": 62193664,
+          "rss": 49438720,
+          "pss": 20731904,
+          "anonymous": 12476416,
+          "swapPss": 0,
+          "privateDirty": 12476416,
+          "governed": 12476416
+        },
+        "file:libcef.so (code)": {
+          "vmas": 1,
+          "size": 221605888,
+          "rss": 29224960,
+          "pss": 7408640,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:libcef.so (data)": {
+          "vmas": 1,
+          "size": 1146880,
+          "rss": 983040,
+          "pss": 963584,
+          "anonymous": 954368,
+          "swapPss": 0,
+          "privateDirty": 954368,
+          "governed": 935479
+        },
+        "anon:bss of libcef.so": {
+          "vmas": 1,
+          "size": 1830912,
+          "rss": 192512,
+          "pss": 192512,
+          "anonymous": 192512,
+          "swapPss": 0,
+          "privateDirty": 192512,
+          "governed": 192512
+        },
+        "kernel": {
+          "vmas": 4,
+          "size": 36864,
+          "rss": 16384,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:[stack]": {
+          "vmas": 1,
+          "size": 139264,
+          "rss": 28672,
+          "pss": 28672,
+          "anonymous": 28672,
+          "swapPss": 0,
+          "privateDirty": 28672,
+          "governed": 28672
+        }
+      },
+      "smapsGovernedResidual": -133577
+    },
+    {
+      "pid": 496339,
+      "kind": "utility:storage.mojom.StorageService",
+      "clientId": null,
+      "comm": "nlmeasure",
+      "threads": [
+        "nlmeasure",
+        "PerfettoTrace",
+        "HangWatcher",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT"
+      ],
+      "pss": 8931328,
+      "pssAnon": 4296704,
+      "pssFile": 4483072,
+      "pssShmem": 149504,
+      "rss": 46051328,
+      "swap": 0,
+      "swapPss": 0,
+      "role": "utility:storage",
+      "frames": null,
+      "memoryInfra": {
+        "processName": "Service: storage.mojom.StorageService",
+        "allocators": {
+          "leveldatabase": {
+            "size": 8208
+          },
+          "malloc": {
+            "allocated_objects_size": 830672,
+            "effective_size": 830672,
+            "size": 830672,
+            "virtual_size": 1884160
+          },
+          "shared_memory": {
+            "size": 434192
+          },
+          "site_storage": {
+            "size": 0
+          },
+          "skia": {
+            "size": 0
+          }
+        },
+        "privateFootprint": 16719872
+      },
+      "smaps": {
+        "anon:[anon:partition_alloc]": {
+          "vmas": 3,
+          "size": 51808043008,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:executable (read-only)": {
+          "vmas": 2,
+          "size": 3260416,
+          "rss": 278528,
+          "pss": 55296,
+          "anonymous": 278528,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 55296
+        },
+        "file:executable (code)": {
+          "vmas": 1,
+          "size": 6393856,
+          "rss": 327680,
+          "pss": 53248,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:executable (data)": {
+          "vmas": 1,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 5120,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 4096,
+          "governed": 5120
+        },
+        "anon:[heap] (glibc main arena)": {
+          "vmas": 2,
+          "size": 532480,
+          "rss": 438272,
+          "pss": 375808,
+          "anonymous": 438272,
+          "swapPss": 0,
+          "privateDirty": 360448,
+          "governed": 375808
+        },
+        "anon:malloc arena (64 MiB-aligned)": {
+          "vmas": 9,
+          "size": 1216512,
+          "rss": 270336,
+          "pss": 270336,
+          "anonymous": 270336,
+          "swapPss": 0,
+          "privateDirty": 270336,
+          "governed": 270336
+        },
+        "anon:reserved (no access)": {
+          "vmas": 19,
+          "size": 602804224,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:after a guard (thread stacks)": {
+          "vmas": 10,
+          "size": 75505664,
+          "rss": 172032,
+          "pss": 172032,
+          "anonymous": 172032,
+          "swapPss": 0,
+          "privateDirty": 172032,
+          "governed": 172032
+        },
+        "file:.pak resources (read-only)": {
+          "vmas": 4,
+          "size": 28442624,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "shmem:memfd:shared-memory-region": {
+          "vmas": 6,
+          "size": 1056768,
+          "rss": 217088,
+          "pss": 149504,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 86016,
+          "governed": 149504
+        },
+        "file:icudtl.dat (read-only)": {
+          "vmas": 1,
+          "size": 10825728,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:[anon:tls-mmap-allocator]": {
+          "vmas": 2,
+          "size": 32768,
+          "rss": 32768,
+          "pss": 32768,
+          "anonymous": 32768,
+          "swapPss": 0,
+          "privateDirty": 32768,
+          "governed": 32768
+        },
+        "file:other files (read-only)": {
+          "vmas": 2,
+          "size": 3096576,
+          "rss": 65536,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:other": {
+          "vmas": 5,
+          "size": 389120,
+          "rss": 122880,
+          "pss": 61440,
+          "anonymous": 122880,
+          "swapPss": 0,
+          "privateDirty": 45056,
+          "governed": 61440
+        },
+        "file:v8 snapshot (read-only)": {
+          "vmas": 1,
+          "size": 712704,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other .so (read-only)": {
+          "vmas": 208,
+          "size": 14479360,
+          "rss": 3264512,
+          "pss": 169984,
+          "anonymous": 892928,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 133120
+        },
+        "file:other .so (code)": {
+          "vmas": 69,
+          "size": 19779584,
+          "rss": 1536000,
+          "pss": 14336,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other .so (data)": {
+          "vmas": 69,
+          "size": 376832,
+          "rss": 376832,
+          "pss": 32768,
+          "anonymous": 376832,
+          "swapPss": 0,
+          "privateDirty": 12288,
+          "governed": 32768
+        },
+        "anon:bss of other .so": {
+          "vmas": 16,
+          "size": 192512,
+          "rss": 131072,
+          "pss": 34816,
+          "anonymous": 131072,
+          "swapPss": 0,
+          "privateDirty": 16384,
+          "governed": 34816
+        },
+        "file:mesa/llvm/drm .so (read-only)": {
+          "vmas": 6,
+          "size": 57344,
+          "rss": 36864,
+          "pss": 0,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:mesa/llvm/drm .so (code)": {
+          "vmas": 2,
+          "size": 53248,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:mesa/llvm/drm .so (data)": {
+          "vmas": 2,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 0,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:bss of mesa/llvm/drm .so": {
+          "vmas": 1,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 1024,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 1024
+        },
+        "file:libcef.so (read-only)": {
+          "vmas": 3,
+          "size": 62197760,
+          "rss": 20082688,
+          "pss": 3545088,
+          "anonymous": 12480512,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 2495488
+        },
+        "file:libcef.so (code)": {
+          "vmas": 1,
+          "size": 221605888,
+          "rss": 17432576,
+          "pss": 3298304,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:libcef.so (data)": {
+          "vmas": 6,
+          "size": 1142784,
+          "rss": 966656,
+          "pss": 282624,
+          "anonymous": 962560,
+          "swapPss": 0,
+          "privateDirty": 86016,
+          "governed": 280576
+        },
+        "anon:bss of libcef.so": {
+          "vmas": 1,
+          "size": 1507328,
+          "rss": 155648,
+          "pss": 125952,
+          "anonymous": 155648,
+          "swapPss": 0,
+          "privateDirty": 114688,
+          "governed": 125952
+        },
+        "kernel": {
+          "vmas": 4,
+          "size": 36864,
+          "rss": 12288,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:[stack]": {
+          "vmas": 1,
+          "size": 163840,
+          "rss": 106496,
+          "pss": 106496,
+          "anonymous": 106496,
+          "swapPss": 0,
+          "privateDirty": 106496,
+          "governed": 106496
+        }
+      },
+      "smapsGovernedResidual": -113664
+    },
+    {
+      "pid": 496542,
+      "kind": "renderer",
+      "clientId": 5,
+      "comm": "nlmeasure",
+      "threads": [
+        "nlmeasure",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 68405248,
+      "pssAnon": 24507392,
+      "pssFile": 43300864,
+      "pssShmem": 594944,
+      "rss": 149610496,
+      "swap": 0,
+      "swapPss": 0,
+      "role": "renderer:ui",
+      "frames": [
+        {
+          "page": "Browser UI",
+          "frame": "main",
+          "tab": null
+        },
+        {
+          "page": "Browser top bar",
+          "frame": "main",
+          "tab": null
+        },
+        {
+          "page": "Browser surface",
+          "frame": "main",
+          "tab": null
+        }
+      ],
+      "memoryInfra": {
+        "processName": "Renderer",
+        "allocators": {
+          "blink_gc": {
+            "size": 2863104
+          },
+          "blink_objects": {
+            "size": 1737472
+          },
+          "cc": {
+            "size": 1687552
+          },
+          "discardable": {
+            "size": 0
+          },
+          "gpu": {
+            "size": 2621184
+          },
+          "malloc": {
+            "allocated_objects_size": 7177568,
+            "effective_size": 6934792,
+            "size": 7177568,
+            "virtual_size": 13676544
+          },
+          "mojo": {
+            "size": 0
+          },
+          "parkable_images": {
+            "size": 0
+          },
+          "parkable_strings": {
+            "size": 701707
+          },
+          "partition_alloc": {
+            "size": 6350231
+          },
+          "shared_memory": {
+            "size": 8196464
+          },
+          "skia": {
+            "size": 4288
+          },
+          "v8": {
+            "size": 4284620
+          },
+          "web_cache": {
+            "size": 488632
+          }
+        },
+        "privateFootprint": 39284736
+      },
+      "smaps": {
+        "anon:[anon:v8]": {
+          "vmas": 7,
+          "size": 18790481920,
+          "rss": 2764800,
+          "pss": 2764800,
+          "anonymous": 2764800,
+          "swapPss": 0,
+          "privateDirty": 2764800,
+          "governed": 2764800
+        },
+        "anon:[anon:v8-sandbox]": {
+          "vmas": 37,
+          "size": 1477468749824,
+          "rss": 1908736,
+          "pss": 1908736,
+          "anonymous": 1908736,
+          "swapPss": 0,
+          "privateDirty": 1908736,
+          "governed": 1908736
+        },
+        "anon:[anon:partition_alloc]": {
+          "vmas": 39,
+          "size": 51808043008,
+          "rss": 5357568,
+          "pss": 5357568,
+          "anonymous": 5357568,
+          "swapPss": 0,
+          "privateDirty": 5357568,
+          "governed": 5357568
+        },
+        "file:executable (read-only)": {
+          "vmas": 2,
+          "size": 3260416,
+          "rss": 606208,
+          "pss": 141312,
+          "anonymous": 278528,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 55296
+        },
+        "file:executable (code)": {
+          "vmas": 1,
+          "size": 6393856,
+          "rss": 1572864,
+          "pss": 343040,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:executable (data)": {
+          "vmas": 1,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 8192,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 8192,
+          "governed": 8192
+        },
+        "anon:[heap] (glibc main arena)": {
+          "vmas": 2,
+          "size": 3461120,
+          "rss": 3362816,
+          "pss": 3300352,
+          "anonymous": 3362816,
+          "swapPss": 0,
+          "privateDirty": 3284992,
+          "governed": 3300352
+        },
+        "anon:reserved (no access)": {
+          "vmas": 42,
+          "size": 1004277760,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:after a guard (thread stacks)": {
+          "vmas": 27,
+          "size": 203440128,
+          "rss": 540672,
+          "pss": 540672,
+          "anonymous": 540672,
+          "swapPss": 0,
+          "privateDirty": 540672,
+          "governed": 540672
+        },
+        "anon:malloc arena (64 MiB-aligned)": {
+          "vmas": 15,
+          "size": 2465792,
+          "rss": 1269760,
+          "pss": 1269760,
+          "anonymous": 1269760,
+          "swapPss": 0,
+          "privateDirty": 1269760,
+          "governed": 1269760
+        },
+        "anon:[anon:v8-pointer-table]": {
+          "vmas": 18,
+          "size": 2415919104,
+          "rss": 720896,
+          "pss": 720896,
+          "anonymous": 720896,
+          "swapPss": 0,
+          "privateDirty": 720896,
+          "governed": 720896
+        },
+        "shmem:memfd:shared-memory-region": {
+          "vmas": 29,
+          "size": 5545984,
+          "rss": 864256,
+          "pss": 607232,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 356352,
+          "governed": 607232
+        },
+        "anon:other": {
+          "vmas": 12,
+          "size": 5009408,
+          "rss": 4268032,
+          "pss": 4219904,
+          "anonymous": 4268032,
+          "swapPss": 0,
+          "privateDirty": 4210688,
+          "governed": 4219904
+        },
+        "file:fonts (read-only)": {
+          "vmas": 3,
+          "size": 1617920,
+          "rss": 929792,
+          "pss": 148480,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:[anon:absl]": {
+          "vmas": 1,
+          "size": 65536,
+          "rss": 4096,
+          "pss": 4096,
+          "anonymous": 4096,
+          "swapPss": 0,
+          "privateDirty": 4096,
+          "governed": 4096
+        },
+        "file:.pak resources (read-only)": {
+          "vmas": 4,
+          "size": 28442624,
+          "rss": 196608,
+          "pss": 75776,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:icudtl.dat (read-only)": {
+          "vmas": 1,
+          "size": 10825728,
+          "rss": 208896,
+          "pss": 29696,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:[anon:tls-mmap-allocator]": {
+          "vmas": 2,
+          "size": 32768,
+          "rss": 32768,
+          "pss": 32768,
+          "anonymous": 32768,
+          "swapPss": 0,
+          "privateDirty": 32768,
+          "governed": 32768
+        },
+        "file:other files (read-only)": {
+          "vmas": 2,
+          "size": 3096576,
+          "rss": 65536,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:v8 snapshot (read-only)": {
+          "vmas": 1,
+          "size": 712704,
+          "rss": 671744,
+          "pss": 335872,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other .so (read-only)": {
+          "vmas": 208,
+          "size": 14479360,
+          "rss": 3395584,
+          "pss": 172032,
+          "anonymous": 892928,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 133120
+        },
+        "file:other .so (code)": {
+          "vmas": 69,
+          "size": 19779584,
+          "rss": 1798144,
+          "pss": 17408,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other .so (data)": {
+          "vmas": 69,
+          "size": 376832,
+          "rss": 376832,
+          "pss": 32768,
+          "anonymous": 376832,
+          "swapPss": 0,
+          "privateDirty": 12288,
+          "governed": 32768
+        },
+        "anon:bss of other .so": {
+          "vmas": 16,
+          "size": 192512,
+          "rss": 135168,
+          "pss": 41984,
+          "anonymous": 135168,
+          "swapPss": 0,
+          "privateDirty": 24576,
+          "governed": 41984
+        },
+        "file:mesa/llvm/drm .so (read-only)": {
+          "vmas": 6,
+          "size": 57344,
+          "rss": 36864,
+          "pss": 0,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:mesa/llvm/drm .so (code)": {
+          "vmas": 2,
+          "size": 53248,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:mesa/llvm/drm .so (data)": {
+          "vmas": 2,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 0,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:bss of mesa/llvm/drm .so": {
+          "vmas": 1,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 1024,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 1024
+        },
+        "file:libcef.so (read-only)": {
+          "vmas": 6,
+          "size": 62214144,
+          "rss": 25337856,
+          "pss": 5355520,
+          "anonymous": 12492800,
+          "swapPss": 0,
+          "privateDirty": 16384,
+          "governed": 2510848
+        },
+        "file:libcef.so (code)": {
+          "vmas": 1,
+          "size": 221605888,
+          "rss": 91086848,
+          "pss": 39346176,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:libcef.so (data)": {
+          "vmas": 9,
+          "size": 1126400,
+          "rss": 1019904,
+          "pss": 444416,
+          "anonymous": 1019904,
+          "swapPss": 0,
+          "privateDirty": 303104,
+          "governed": 444416
+        },
+        "anon:bss of libcef.so": {
+          "vmas": 1,
+          "size": 1507328,
+          "rss": 307200,
+          "pss": 293888,
+          "anonymous": 307200,
+          "swapPss": 0,
+          "privateDirty": 290816,
+          "governed": 293888
+        },
+        "kernel": {
+          "vmas": 4,
+          "size": 36864,
+          "rss": 16384,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:[stack]": {
+          "vmas": 1,
+          "size": 163840,
+          "rss": 163840,
+          "pss": 163840,
+          "anonymous": 163840,
+          "swapPss": 0,
+          "privateDirty": 163840,
+          "governed": 163840
+        }
+      },
+      "smapsGovernedResidual": -690176,
+      "topAnon": [
+        {
+          "category": "anon:[heap] (glibc main arena)",
+          "aligned64M": false,
+          "size": 3063808,
+          "rss": 2977792,
+          "pss": 2977792,
+          "swapPss": 0
+        },
+        {
+          "category": "anon:[anon:v8]",
+          "aligned64M": false,
+          "size": 3407872,
+          "rss": 2547712,
+          "pss": 2547712,
+          "swapPss": 0
+        },
+        {
+          "category": "anon:[anon:partition_alloc]",
+          "aligned64M": false,
+          "size": 1294336,
+          "rss": 1294336,
+          "pss": 1294336,
+          "swapPss": 0
+        },
+        {
+          "category": "anon:[anon:partition_alloc]",
+          "aligned64M": false,
+          "size": 1294336,
+          "rss": 1294336,
+          "pss": 1294336,
+          "swapPss": 0
+        },
+        {
+          "category": "anon:other",
+          "aligned64M": false,
+          "size": 1294336,
+          "rss": 1294336,
+          "pss": 1294336,
+          "swapPss": 0
+        }
+      ]
+    },
+    {
+      "pid": 496556,
+      "kind": "renderer",
+      "clientId": 6,
+      "comm": "nlmeasure",
+      "threads": [
+        "nlmeasure",
+        "PerfettoTrace",
+        "ThreadPoolServi",
+        "ThreadPoolForeg",
+        "ThreadPoolPrese",
+        "ThreadPoolAudio",
+        "Chrome_ChildIOT",
+        "Compositor"
+      ],
+      "pss": 42661888,
+      "pssAnon": 10945536,
+      "pssFile": 31308800,
+      "pssShmem": 406528,
+      "rss": 122494976,
+      "swap": 0,
+      "swapPss": 0,
+      "role": "renderer:web",
+      "frames": [
+        {
+          "page": "data:",
+          "frame": "main",
+          "tab": null
+        }
+      ],
+      "memoryInfra": {
+        "processName": "Renderer",
+        "allocators": {
+          "blink_gc": {
+            "size": 1441792
+          },
+          "blink_objects": {
+            "size": 503896
+          },
+          "cc": {
+            "size": 17183488
+          },
+          "discardable": {
+            "size": 6836224
+          },
+          "gpu": {
+            "size": 10747776
+          },
+          "malloc": {
+            "allocated_objects_size": 5464848,
+            "effective_size": 5389384,
+            "size": 5464848,
+            "virtual_size": 7647232
+          },
+          "mojo": {
+            "size": 0
+          },
+          "parkable_images": {
+            "size": 0
+          },
+          "parkable_strings": {
+            "size": 0
+          },
+          "partition_alloc": {
+            "size": 1315344
+          },
+          "shared_memory": {
+            "size": 22888656
+          },
+          "skia": {
+            "size": 5680
+          },
+          "v8": {
+            "size": 3235992
+          },
+          "web_cache": {
+            "size": 258796
+          }
+        },
+        "privateFootprint": 25972736
+      },
+      "smaps": {
+        "anon:[anon:partition_alloc]": {
+          "vmas": 23,
+          "size": 51808043008,
+          "rss": 1302528,
+          "pss": 1302528,
+          "anonymous": 1302528,
+          "swapPss": 0,
+          "privateDirty": 1302528,
+          "governed": 1302528
+        },
+        "anon:[anon:v8]": {
+          "vmas": 7,
+          "size": 18790481920,
+          "rss": 606208,
+          "pss": 606208,
+          "anonymous": 606208,
+          "swapPss": 0,
+          "privateDirty": 606208,
+          "governed": 606208
+        },
+        "file:executable (read-only)": {
+          "vmas": 2,
+          "size": 3260416,
+          "rss": 540672,
+          "pss": 108544,
+          "anonymous": 278528,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 55296
+        },
+        "file:executable (code)": {
+          "vmas": 1,
+          "size": 6393856,
+          "rss": 1507328,
+          "pss": 331776,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:executable (data)": {
+          "vmas": 1,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 8192,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 8192,
+          "governed": 8192
+        },
+        "anon:[heap] (glibc main arena)": {
+          "vmas": 2,
+          "size": 2506752,
+          "rss": 2367488,
+          "pss": 2305024,
+          "anonymous": 2367488,
+          "swapPss": 0,
+          "privateDirty": 2289664,
+          "governed": 2305024
+        },
+        "anon:malloc arena (64 MiB-aligned)": {
+          "vmas": 13,
+          "size": 2322432,
+          "rss": 1232896,
+          "pss": 1232896,
+          "anonymous": 1232896,
+          "swapPss": 0,
+          "privateDirty": 1232896,
+          "governed": 1232896
+        },
+        "anon:reserved (no access)": {
+          "vmas": 28,
+          "size": 870154240,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:[anon:v8-pointer-table]": {
+          "vmas": 18,
+          "size": 2415919104,
+          "rss": 589824,
+          "pss": 589824,
+          "anonymous": 589824,
+          "swapPss": 0,
+          "privateDirty": 589824,
+          "governed": 589824
+        },
+        "anon:[anon:v8-sandbox]": {
+          "vmas": 33,
+          "size": 1477468749824,
+          "rss": 925696,
+          "pss": 925696,
+          "anonymous": 925696,
+          "swapPss": 0,
+          "privateDirty": 925696,
+          "governed": 925696
+        },
+        "shmem:memfd:shared-memory-region": {
+          "vmas": 25,
+          "size": 20373504,
+          "rss": 14307328,
+          "pss": 10671104,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 7041024,
+          "governed": 10671104
+        },
+        "anon:after a guard (thread stacks)": {
+          "vmas": 15,
+          "size": 102776832,
+          "rss": 303104,
+          "pss": 303104,
+          "anonymous": 303104,
+          "swapPss": 0,
+          "privateDirty": 303104,
+          "governed": 303104
+        },
+        "file:fonts (read-only)": {
+          "vmas": 1,
+          "size": 360448,
+          "rss": 294912,
+          "pss": 10240,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:.pak resources (read-only)": {
+          "vmas": 4,
+          "size": 28442624,
+          "rss": 327680,
+          "pss": 155648,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:other": {
+          "vmas": 6,
+          "size": 929792,
+          "rss": 253952,
+          "pss": 205824,
+          "anonymous": 253952,
+          "swapPss": 0,
+          "privateDirty": 196608,
+          "governed": 205824
+        },
+        "file:icudtl.dat (read-only)": {
+          "vmas": 1,
+          "size": 10825728,
+          "rss": 208896,
+          "pss": 29696,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:[anon:tls-mmap-allocator]": {
+          "vmas": 2,
+          "size": 32768,
+          "rss": 32768,
+          "pss": 32768,
+          "anonymous": 32768,
+          "swapPss": 0,
+          "privateDirty": 32768,
+          "governed": 32768
+        },
+        "file:other files (read-only)": {
+          "vmas": 2,
+          "size": 3096576,
+          "rss": 65536,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:v8 snapshot (read-only)": {
+          "vmas": 1,
+          "size": 712704,
+          "rss": 671744,
+          "pss": 335872,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other .so (read-only)": {
+          "vmas": 208,
+          "size": 14479360,
+          "rss": 3395584,
+          "pss": 172032,
+          "anonymous": 892928,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 133120
+        },
+        "file:other .so (code)": {
+          "vmas": 69,
+          "size": 19779584,
+          "rss": 1732608,
+          "pss": 17408,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:other .so (data)": {
+          "vmas": 69,
+          "size": 376832,
+          "rss": 376832,
+          "pss": 32768,
+          "anonymous": 376832,
+          "swapPss": 0,
+          "privateDirty": 12288,
+          "governed": 32768
+        },
+        "anon:bss of other .so": {
+          "vmas": 16,
+          "size": 192512,
+          "rss": 135168,
+          "pss": 41984,
+          "anonymous": 135168,
+          "swapPss": 0,
+          "privateDirty": 24576,
+          "governed": 41984
+        },
+        "file:mesa/llvm/drm .so (read-only)": {
+          "vmas": 6,
+          "size": 57344,
+          "rss": 36864,
+          "pss": 0,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:mesa/llvm/drm .so (code)": {
+          "vmas": 2,
+          "size": 53248,
+          "rss": 0,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:mesa/llvm/drm .so (data)": {
+          "vmas": 2,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 0,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:bss of mesa/llvm/drm .so": {
+          "vmas": 1,
+          "size": 8192,
+          "rss": 8192,
+          "pss": 1024,
+          "anonymous": 8192,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 1024
+        },
+        "file:libcef.so (read-only)": {
+          "vmas": 6,
+          "size": 62214144,
+          "rss": 25075712,
+          "pss": 5047296,
+          "anonymous": 12492800,
+          "swapPss": 0,
+          "privateDirty": 16384,
+          "governed": 2510848
+        },
+        "file:libcef.so (code)": {
+          "vmas": 1,
+          "size": 221605888,
+          "rss": 78708736,
+          "pss": 27765760,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "file:libcef.so (data)": {
+          "vmas": 9,
+          "size": 1126400,
+          "rss": 1019904,
+          "pss": 440320,
+          "anonymous": 1015808,
+          "swapPss": 0,
+          "privateDirty": 299008,
+          "governed": 438272
+        },
+        "anon:bss of libcef.so": {
+          "vmas": 1,
+          "size": 1507328,
+          "rss": 290816,
+          "pss": 277504,
+          "anonymous": 290816,
+          "swapPss": 0,
+          "privateDirty": 274432,
+          "governed": 277504
+        },
+        "kernel": {
+          "vmas": 4,
+          "size": 36864,
+          "rss": 16384,
+          "pss": 0,
+          "anonymous": 0,
+          "swapPss": 0,
+          "privateDirty": 0,
+          "governed": 0
+        },
+        "anon:[stack]": {
+          "vmas": 1,
+          "size": 163840,
+          "rss": 163840,
+          "pss": 155648,
+          "anonymous": 163840,
+          "swapPss": 0,
+          "privateDirty": 147456,
+          "governed": 155648
+        }
+      },
+      "smapsGovernedResidual": 10477568
+    }
+  ],
+  "idleCpuPercent": 0.13333333333333333,
+  "finalState": {
+    "type": "state",
+    "tabs": [
+      {
+        "id": 1,
+        "title": "New tab",
+        "url": "about:blank",
+        "loading": false,
+        "sleeping": false,
+        "pinned": false,
+        "audible": false,
+        "muted": false,
+        "waiting": false,
+        "devtools": false,
+        "workspace": 1,
+        "group": null,
+        "session": {
+          "kind": "default"
+        }
+      }
+    ],
+    "active": 1,
+    "url": "about:blank",
+    "loading": false,
+    "canGoBack": false,
+    "canGoForward": false,
+    "downloads": [],
+    "find": null,
+    "zoom": 100,
+    "compact": false,
+    "prompt": null,
+    "light": false,
+    "suggestions": [],
+    "workspaces": [
+      {
+        "id": 1,
+        "name": "Main",
+        "icon": "home",
+        "color": "blue",
+        "container": null
+      }
+    ],
+    "groups": [],
+    "settings": {
+      "search": "duck_duck_go",
+      "customEngines": [],
+      "remoteSuggestions": false,
+      "followSystem": false,
+      "adBlocking": true,
+      "privacy": {
+        "gpc": true,
+        "do_not_track": false,
+        "block_third_party_cookies": true,
+        "webrtc": "public_interface_only",
+        "component_updates": false,
+        "spellcheck": false,
+        "strip_tracking": true,
+        "strip_campaign": true
+      },
+      "filters": {
+        "lists": [
+          {
+            "list": "easy_list",
+            "name": "EasyList (ads)",
+            "enabled": true,
+            "updated": 1796146093,
+            "error": null
+          },
+          {
+            "list": "easy_privacy",
+            "name": "EasyPrivacy (trackers)",
+            "enabled": true,
+            "updated": 1796146093,
+            "error": null
+          },
+          {
+            "list": "ublock_filters",
+            "name": "uBlock filters",
+            "enabled": false,
+            "updated": null,
+            "error": null
+          },
+          {
+            "list": "easy_list_germany",
+            "name": "EasyList Germany",
+            "enabled": false,
+            "updated": null,
+            "error": null
+          },
+          {
+            "list": "liste_fr",
+            "name": "Liste FR",
+            "enabled": false,
+            "updated": null,
+            "error": null
+          },
+          {
+            "list": "easy_list_spanish",
+            "name": "EasyList Spanish",
+            "enabled": false,
+            "updated": null,
+            "error": null
+          },
+          {
+            "list": "easy_list_italian",
+            "name": "EasyList Italy",
+            "enabled": false,
+            "updated": null,
+            "error": null
+          },
+          {
+            "list": "easy_list_dutch",
+            "name": "EasyList Dutch",
+            "enabled": false,
+            "updated": null,
+            "error": null
+          }
+        ],
+        "updating": false,
+        "error": null
+      },
+      "downloadDir": "<redacted: local path>",
+      "customDownloadDir": false,
+      "memoryBudgetMb": 1024,
+      "addressBar": "sidebar",
+      "sidebarSide": "left",
+      "dockSide": "right"
+    },
+    "settingsOpen": false,
+    "dockOpen": false,
+    "activeWorkspace": 1,
+    "split": null,
+    "containers": [],
+    "notice": null,
+    "shortcuts": [
+      {
+        "action": "new_tab",
+        "chords": [
+          "Ctrl+T"
+        ],
+        "customized": false
+      },
+      {
+        "action": "new_private_tab",
+        "chords": [
+          "Ctrl+Shift+N"
+        ],
+        "customized": false
+      },
+      {
+        "action": "close_tab",
+        "chords": [
+          "Ctrl+W"
+        ],
+        "customized": false
+      },
+      {
+        "action": "reopen_closed_tab",
+        "chords": [
+          "Ctrl+Shift+T"
+        ],
+        "customized": false
+      },
+      {
+        "action": "next_tab",
+        "chords": [
+          "Ctrl+Tab"
+        ],
+        "customized": false
+      },
+      {
+        "action": "previous_tab",
+        "chords": [
+          "Ctrl+Shift+Tab"
+        ],
+        "customized": false
+      },
+      {
+        "action": "back",
+        "chords": [
+          "Alt+Left"
+        ],
+        "customized": false
+      },
+      {
+        "action": "forward",
+        "chords": [
+          "Alt+Right"
+        ],
+        "customized": false
+      },
+      {
+        "action": "reload",
+        "chords": [
+          "Ctrl+R",
+          "F5"
+        ],
+        "customized": false
+      },
+      {
+        "action": "stop",
+        "chords": [],
+        "customized": false
+      },
+      {
+        "action": "home",
+        "chords": [],
+        "customized": false
+      },
+      {
+        "action": "focus_address_bar",
+        "chords": [
+          "Ctrl+L"
+        ],
+        "customized": false
+      },
+      {
+        "action": "focus_find",
+        "chords": [
+          "Ctrl+F"
+        ],
+        "customized": false
+      },
+      {
+        "action": "zoom_in",
+        "chords": [
+          "Ctrl+Plus",
+          "Ctrl+NumpadAdd",
+          "Ctrl+Shift+Plus"
+        ],
+        "customized": false
+      },
+      {
+        "action": "zoom_out",
+        "chords": [
+          "Ctrl+Minus",
+          "Ctrl+NumpadSubtract"
+        ],
+        "customized": false
+      },
+      {
+        "action": "zoom_reset",
+        "chords": [
+          "Ctrl+0",
+          "Ctrl+Numpad0"
+        ],
+        "customized": false
+      },
+      {
+        "action": "new_workspace",
+        "chords": [],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_1",
+        "chords": [
+          "Alt+1"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_2",
+        "chords": [
+          "Alt+2"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_3",
+        "chords": [
+          "Alt+3"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_4",
+        "chords": [
+          "Alt+4"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_5",
+        "chords": [
+          "Alt+5"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_6",
+        "chords": [
+          "Alt+6"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_7",
+        "chords": [
+          "Alt+7"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_8",
+        "chords": [
+          "Alt+8"
+        ],
+        "customized": false
+      },
+      {
+        "action": "switch_workspace_9",
+        "chords": [
+          "Alt+9"
+        ],
+        "customized": false
+      },
+      {
+        "action": "close_split",
+        "chords": [],
+        "customized": false
+      },
+      {
+        "action": "toggle_compact",
+        "chords": [],
+        "customized": false
+      },
+      {
+        "action": "open_settings",
+        "chords": [],
+        "customized": false
+      },
+      {
+        "action": "toggle_dev_tools",
+        "chords": [
+          "F12",
+          "Ctrl+Shift+I"
+        ],
+        "customized": false
+      },
+      {
+        "action": "new_container_tab",
+        "chords": [
+          "Ctrl+Shift+E"
+        ],
+        "customized": false
+      },
+      {
+        "action": "lock_everything",
+        "chords": [],
+        "customized": false
+      }
+    ],
+    "gestures": [
+      {
+        "gesture": "sidebar_empty_middle_click",
+        "action": "open_tab_from_clipboard",
+        "customized": false
+      },
+      {
+        "gesture": "sidebar_empty_double_click",
+        "action": "new_tab",
+        "customized": false
+      }
+    ],
+    "recording": null,
+    "shortcutNotice": null,
+    "shield": {
+      "blocked": 0,
+      "applies": false,
+      "allowed": false
+    },
+    "menu": null,
+    "card": null,
+    "passwords": {
+      "available": true,
+      "created": false,
+      "keyrings": [],
+      "autoLockMinutes": 15,
+      "logins": null,
+      "message": null
+    },
+    "restoreOffer": null,
+    "windowButtons": false
+  },
+  "honestTotal": 205262848,
+  "targets": [
+    {
+      "type": "page",
+      "url": "about:blank"
+    },
+    {
+      "type": "page",
+      "url": "about:blank"
+    },
+    {
+      "type": "page",
+      "url": "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+PGh0bWwgbGFuZz0iZW4iPjxoZWFkPjxtZXRhIGNoYXJzZXQ9InV0Zi04Ij48bWV0"
+    },
+    {
+      "type": "page",
+      "url": "data:text/html;charset=utf-8;base64,PCFkb2N0eXBlIGh0bWw+CjxodG1sIGxhbmc9ImVuIj4KPGhlYWQ+PG1ldGEgaHR0cC1lcXVpdj0iQ29udGVu"
+    }
+  ],
+  "tabStates": {
+    "live": 1,
+    "discarded": 0,
+    "frozen": 0
+  },
+  "gpuDrm": {
+    "653": {
+      "drm-total-cpu": 0,
+      "drm-resident-cpu": 0,
+      "drm-total-gtt": 40079360,
+      "drm-shared-gtt": 0,
+      "drm-purgeable-gtt": 0,
+      "drm-shared-vram": 13910016,
+      "drm-resident-vram": 14376960,
+      "drm-purgeable-vram": 524288,
+      "drm-total-gds": 0,
+      "drm-resident-gds": 0,
+      "drm-total-gws": 0,
+      "drm-resident-gws": 0,
+      "drm-total-oa": 0,
+      "drm-resident-oa": 0,
+      "drm-total-doorbell": 0,
+      "drm-resident-doorbell": 0,
+      "drm-total-mmioremap": 0,
+      "drm-resident-mmioremap": 0,
+      "drm-memory-vram": 14376960,
+      "drm-memory-gtt": 128954368,
+      "drm-memory-cpu": 0
+    },
+    "654": {
+      "drm-total-cpu": 0,
+      "drm-resident-cpu": 0,
+      "drm-total-gtt": 2097152,
+      "drm-shared-gtt": 0,
+      "drm-purgeable-gtt": 0,
+      "drm-shared-vram": 0,
+      "drm-purgeable-vram": 0,
+      "drm-shared-gds": 0,
+      "drm-purgeable-gds": 0,
+      "drm-shared-gws": 0,
+      "drm-purgeable-gws": 0,
+      "drm-shared-oa": 0,
+      "drm-purgeable-oa": 0,
+      "drm-shared-doorbell": 0,
+      "drm-purgeable-doorbell": 0,
+      "drm-shared-mmioremap": 0,
+      "drm-purgeable-mmioremap": 0,
+      "drm-memory-gtt": 2097152,
+      "drm-memory-cpu": 0
+    }
+  },
+  "browserVersion": "Chrome/158.0.8127.89",
+  "byRole": {
+    "browser": {
+      "count": 1,
+      "pss": 183444480,
+      "governed": 89878528,
+      "pssAnon": 87539712,
+      "pssShmem": 2338816,
+      "pssFile": 93565952,
+      "swapPss": 0
+    },
+    "zygote(unsandboxed)": {
+      "count": 1,
+      "pss": 18301952,
+      "governed": 8259584,
+      "pssAnon": 8259584,
+      "pssShmem": 0,
+      "pssFile": 10042368,
+      "swapPss": 0
+    },
+    "zygote": {
+      "count": 2,
+      "pss": 17331200,
+      "governed": 6866944,
+      "pssAnon": 6866944,
+      "pssShmem": 0,
+      "pssFile": 10462208,
+      "swapPss": 0
+    },
+    "gpu-process": {
+      "count": 1,
+      "pss": 73507840,
+      "governed": 42010624,
+      "pssAnon": 41609216,
+      "pssShmem": 401408,
+      "pssFile": 31496192,
+      "swapPss": 0
+    },
+    "utility:network": {
+      "count": 1,
+      "pss": 34041856,
+      "governed": 17346560,
+      "pssAnon": 17137664,
+      "pssShmem": 208896,
+      "pssFile": 16695296,
+      "swapPss": 0
+    },
+    "utility:storage": {
+      "count": 1,
+      "pss": 8931328,
+      "governed": 4446208,
+      "pssAnon": 4296704,
+      "pssShmem": 149504,
+      "pssFile": 4483072,
+      "swapPss": 0
+    },
+    "renderer:ui": {
+      "count": 1,
+      "pss": 68405248,
+      "governed": 25102336,
+      "pssAnon": 24507392,
+      "pssShmem": 594944,
+      "pssFile": 43300864,
+      "swapPss": 0
+    },
+    "renderer:web": {
+      "count": 1,
+      "pss": 42661888,
+      "governed": 11352064,
+      "pssAnon": 10945536,
+      "pssShmem": 406528,
+      "pssFile": 31308800,
+      "swapPss": 0
+    }
+  },
+  "environment": {
+    "kernel": "7.1.9-arch1-2",
+    "memTotal": 32602779648,
+    "swapsBefore": [
+      "/dev/zram0                              partition\t15919100\t2943740\t\t100"
+    ],
+    "swaps": [
+      "/dev/zram0                              partition\t15919100\t2943400\t\t100"
+    ],
+    "zswapEnabled": "N",
+    "mglru": "0x0007",
+    "commit": "77cd247",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M",
+    "loadAverageAfter": [
+      0.37,
+      1.2,
+      4.03
+    ],
+    "display": "wayland"
+  },
+  "stderrErrors": [
+    "warning: --allow-ptrace: other programs of this user can read the browser's memory, including unlocked keyrings; use it only for debugging",
+    "[496260:496260:1201/182813.325020:ERROR:content/browser/browser_main_loop.cc:288] Gdk: gdk_seat_get_keyboard: assertion 'GDK_IS_SEAT (seat)' failed",
+    "warning: the key vault runs although other programs can read the browser's memory: --allow-ptrace was given",
+    "[496260:496260:1201/182813.461498:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.systemd1.Manager.StartTransientUnit: object_path= /org/freedesktop/systemd1: org.freedesktop.systemd1.UnitExists: Unit app-org.chromium.Chromium-496260.scope was already loaded or has a fragment file."
+  ]
+}

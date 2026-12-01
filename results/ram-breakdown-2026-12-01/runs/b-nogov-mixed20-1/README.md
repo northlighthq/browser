@@ -23,3 +23,6 @@ live tabs (19 frozen), 37 processes, idle CPU 9.1 %.
 `finalState.downloadDir` held the local download directory, which contains the user name;
 it was replaced with `<redacted: local path>` before the run was committed. Nothing else
 was changed.
+
+**Replaced** by `../b-nogov-mixed20-2` to `-4` (on AC, quiet machine); the summary in
+`../../README.md` does not use this run.

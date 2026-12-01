@@ -43,3 +43,8 @@ zygote 3.
 `finalState.downloadDir` held the local download directory, which contains the user name;
 it was replaced with `<redacted: local path>` before the run was committed. Nothing else
 was changed.
+
+**Superseded.** This run was made on battery with the `powersave` governor and the
+`low-power` platform profile; the series was redone on AC with `performance`
+(`../a-gov-mixed20-2` to `-4`), and the summary in `../../README.md` uses only those.
+The data of this run is unchanged.
