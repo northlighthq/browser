@@ -5,6 +5,6 @@
  */
 export type UiPiece = { x: number, y: number, width: number, height: number, rounded: boolean, 
 /**
- * Base64 PNG; `None`: draw the window background.
+ * Base64 JPEG; `None`: draw the window background.
  */
-png: string | null, };
+image: string | null, };

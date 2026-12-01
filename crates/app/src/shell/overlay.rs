@@ -23,24 +23,23 @@ pub(super) const VEIL_DEADLINE_MS: i64 = 300;
 /// Largest veil image the UI page may send, base64-encoded.
 pub(super) const VEIL_MAX_LEN: usize = 16 << 20;
 /// Longest wait for the snapshots behind the surface; whatever has not arrived by then
-/// is drawn as the window background, with a warning.
+/// stays drawn as the window background, with a warning. Nothing waits for them: they
+/// fill only a panel's rounded corners and the room an open submenu leaves beside its
+/// menu, which shows the window background until they arrive.
 pub(super) const SNAPSHOT_DEADLINE_MS: i64 = 400;
+/// JPEG quality of the snapshots under menus: their pixels show beside a page's live
+/// view.
+pub(super) const SNAPSHOT_QUALITY: i32 = 85;
 /// Longest wait for the UI page's closing animation before the surface is put away.
 pub(super) const SURFACE_RELEASE_MS: i64 = 400;
 /// Interval of the repaints that keep the window drawing while snapshots are pending
 /// (see `PokeTask`), in ms.
 pub(super) const SNAPSHOT_POKE_MS: i64 = 7;
 /// How far from a menu's anchor views are captured, in DIP: a menu is at most 320 DIP
-/// wide (`max-width` in styles.css) and may be moved left by its width to fit, plus its
-/// shadow; a submenu on either side doubles that.
-pub(super) const MENU_REACH: i32 = 320 + surface::SHADOW.left;
-pub(super) const MENU_REACH_WITH_SUBMENUS: i32 = 2 * 320 + surface::SHADOW.left;
-/// Shadow margins of the address-bar suggestions: none at the top, where the address
-/// field is (a snapshot there would freeze the text being typed).
-pub(super) const DROPDOWN_SHADOW: surface::Margins = surface::Margins {
-    top: 0,
-    ..surface::SHADOW
-};
+/// wide (`max-width` in menus.css) and may be moved left by its width to fit; a submenu
+/// on either side doubles that.
+pub(super) const MENU_REACH: i32 = 320;
+pub(super) const MENU_REACH_WITH_SUBMENUS: i32 = 2 * 320;
 
 /// Where a menu was opened from, to give the keyboard focus back to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -62,6 +61,9 @@ pub(super) struct SurfaceUse {
     /// Where it goes in the window, once known (menus: once the UI page measured them).
     pub(super) cover: Option<surface::Area>,
     pub(super) panels: Vec<UiPanel>,
+    /// A menu's panels where the browser placed them in the window, the root first; the
+    /// cover holds the root and the submenus open now (`open_menu_panels`).
+    pub(super) menu_panels: Vec<(Vec<u32>, surface::Placed)>,
     /// Snapshots of the views below, in the order they are painted.
     pub(super) pieces: Vec<Piece>,
     pub(super) captures: Vec<Capture>,
@@ -84,9 +86,9 @@ pub(super) struct Piece {
     pub(super) area: surface::Area,
     /// A page: drawn with the page's rounded corners.
     pub(super) rounded: bool,
-    /// The PNG, base64-encoded as DevTools returns it; `None` until it arrives, or when
+    /// The JPEG, base64-encoded as DevTools returns it; `None` until it arrives, or when
     /// it failed (the window background is drawn there instead).
-    pub(super) png: Option<String>,
+    pub(super) image: Option<String>,
     pub(super) failed: bool,
     /// Device pixels per DIP, to check the image's size.
     pub(super) scale: f32,
@@ -138,8 +140,8 @@ pub(super) struct UiPiece<'a> {
     pub(super) width: i32,
     pub(super) height: i32,
     pub(super) rounded: bool,
-    /// Base64 PNG; `None`: draw the window background.
-    pub(super) png: Option<&'a str>,
+    /// Base64 JPEG; `None`: draw the window background.
+    pub(super) image: Option<&'a str>,
 }
 
 /// What the UI page draws on the surface: its place in the window, the panels on it,
@@ -309,7 +311,7 @@ pub(super) fn begin_surface(
         pieces.push(Piece {
             area,
             rounded,
-            png: None,
+            image: None,
             failed: false,
             scale,
         });
@@ -348,6 +350,7 @@ pub(super) fn begin_surface(
                     keep_focus,
                     cover: None,
                     panels: Vec::new(),
+                    menu_panels: Vec::new(),
                     pieces,
                     captures,
                     finished: Vec::new(),
@@ -383,14 +386,16 @@ pub(super) fn capture(browser: &Browser) -> Result<(i32, Registration), String> 
         .add_dev_tools_message_observer(Some(&mut CaptureObserver::new()))
         .ok_or("cannot observe DevTools results")?;
     let mut params = dictionary_value_create().ok_or("cannot create DevTools parameters")?;
+    // JPEG: a page with a photo took 147 ms as PNG, even at its fastest compression
+    // (1.6 MB), and 62 ms as JPEG at quality 85 (200 KB); the menu waits for it. Pages are
+    // opaque, so nothing is lost without an alpha channel.
     params.set_string(
         Some(&CefString::from("format")),
-        Some(&CefString::from("png")),
+        Some(&CefString::from("jpeg")),
     );
+    params.set_int(Some(&CefString::from("quality")), SNAPSHOT_QUALITY);
     params.set_bool(Some(&CefString::from("fromSurface")), 1);
     params.set_bool(Some(&CefString::from("captureBeyondViewport")), 0);
-    // The fastest PNG compression: the image goes to another process in memory.
-    params.set_bool(Some(&CefString::from("optimizeForSpeed")), 1);
     let message = host.execute_dev_tools_method(
         0,
         Some(&CefString::from("Page.captureScreenshot")),
@@ -555,11 +560,11 @@ pub(super) fn captured(browser_id: i32, message: i32, success: bool, result: &[u
         usage.finished.push(capture.registration);
         let piece = usage.pieces.get_mut(capture.piece)?;
         let parsed = serde_json::from_slice::<serde_json::Value>(result).ok();
-        let png = parsed
+        let image = parsed
             .as_ref()
             .filter(|_| success)
             .and_then(|v| v["data"].as_str());
-        let checked = png.ok_or_else(|| {
+        let checked = image.ok_or_else(|| {
             // An error result holds only DevTools' message, never pixels.
             parsed
                 .as_ref()
@@ -567,26 +572,27 @@ pub(super) fn captured(browser_id: i32, message: i32, success: bool, result: &[u
                 .unwrap_or("no image")
                 .to_string()
         });
-        let checked = checked.and_then(|png| {
-            // The first 32 base64 characters hold the 24 header bytes.
-            let head = base64_decode(Some(&CefString::from(png.get(..32).unwrap_or(png))))
+        let checked = checked.and_then(|image| {
+            // A JPEG's frame header follows its other header segments, so the whole image
+            // is decoded to find it; it is a few hundred kilobytes.
+            let bytes = base64_decode(Some(&CefString::from(image)))
                 .map(|b| {
                     let mut bytes = vec![0; b.size()];
                     b.data(Some(&mut bytes), 0);
                     bytes
                 })
                 .unwrap_or_default();
-            match surface::png_size(&head) {
-                Some(size) if surface::snapshot_fits(size, &piece.area, piece.scale) => Ok(png),
+            match surface::jpeg_size(&bytes) {
+                Some(size) if surface::snapshot_fits(size, &piece.area, piece.scale) => Ok(image),
                 Some((w, h)) => Err(format!(
                     "the image is {w}x{h} pixels for a view of {}x{} DIP at scale {}",
                     piece.area.width, piece.area.height, piece.scale
                 )),
-                None => Err("the image is not a PNG".to_string()),
+                None => Err("the image is not a JPEG".to_string()),
             }
         });
         match checked {
-            Ok(png) => piece.png = Some(png.to_string()),
+            Ok(image) => piece.image = Some(image.to_string()),
             Err(e) => {
                 piece.failed = true;
                 eprintln!(
@@ -608,8 +614,8 @@ pub(super) fn send_surface() {
         let (window_width, window_height) = window_size(s).unwrap_or_default();
         let usage = s.surface_use.as_mut()?;
         let cover = usage.cover?;
-        // The menu is sent at once; the snapshots under its edges follow when they
-        // arrive, and until then the UI page paints the window colour there.
+        // The surface is shown at once: the panels cover it, but for their corners and
+        // an open submenu's neighbourhood, and the snapshots follow when they arrive.
         let complete = usage.captures.is_empty();
         let include = !usage.sent || (complete && !usage.backdrop_sent);
         if include && complete {
@@ -627,7 +633,7 @@ pub(super) fn send_surface() {
                     width: p.area.width,
                     height: p.area.height,
                     rounded: p.rounded,
-                    png: p.png.as_deref(),
+                    image: p.image.as_deref(),
                 })
                 .collect()
         };
@@ -722,8 +728,34 @@ pub(super) fn layout_menu(
         placed.insert(sub.path.clone(), place.area);
         panels.push((sub.path.clone(), place));
     }
-    let areas: Vec<surface::Area> = panels.iter().map(|(_, p)| p.area).collect();
-    let cover = surface::cover(&areas, surface::SHADOW, window).ok_or("the menu has no panels")?;
+    with_shell(|s| {
+        if let Some(usage) = s.surface_use.as_mut().filter(|u| u.token == token) {
+            usage.menu_panels = panels;
+        }
+    });
+    open_menu_panels(token, &[])
+}
+
+/// Sizes menu `token`'s surface to its root and the submenus open now (`open`, by
+/// path): the room a submenu takes is covered only while it is open, so the menu shows
+/// no empty box beside it. On the window, the surface changes size in place.
+pub(super) fn open_menu_panels(token: u32, open: &[Vec<u32>]) -> Result<(), String> {
+    if open.len() > 8 {
+        return Err("too many open submenus".to_string());
+    }
+    let found = with_shell(|s| {
+        let usage = s.surface_use.as_ref().filter(|u| u.token == token)?;
+        Some((usage.menu_panels.clone(), window_size(s)?))
+    });
+    let Some((panels, window)) = found.filter(|(p, _)| !p.is_empty()) else {
+        return Err(format!("menu {token} is not laid out on the surface"));
+    };
+    let areas: Vec<surface::Area> = panels
+        .iter()
+        .filter(|(path, _)| path.is_empty() || open.contains(path))
+        .map(|(_, p)| p.area)
+        .collect();
+    let cover = surface::cover(&areas, window).ok_or("the menu has no panels")?;
     let panels = panels
         .into_iter()
         .map(|(path, p)| UiPanel {
@@ -767,11 +799,11 @@ pub(super) fn show_surface(token: u32, veil: Option<&str>) {
     let at = overlay.bounds();
     let moving =
         (at.x, at.y, at.width, at.height) == (RESTING.x, RESTING.y, RESTING.width, RESTING.height);
-    if moving && let Some(png) = veil {
+    if moving && let Some(image) = veil {
         let scale = with_shell(|s| s.window.as_ref().and_then(|w| w.display()))
             .map(|d| d.device_scale_factor())
             .unwrap_or(1.0);
-        show_veil(token, &cover, png, scale);
+        show_veil(token, &cover, image, scale);
     }
     overlay.set_bounds(Some(&Rect {
         x: cover.x,
@@ -946,7 +978,7 @@ pub(super) fn place_dropdown(area: Option<(i32, i32, i32, i32)>) -> Result<(), S
         width,
         height,
     };
-    let cover = surface::cover(&[list], DROPDOWN_SHADOW, window).ok_or("the dropdown is empty")?;
+    let cover = surface::cover(&[list], window).ok_or("the dropdown is empty")?;
     let token = match current {
         Some(token) => token,
         None => {

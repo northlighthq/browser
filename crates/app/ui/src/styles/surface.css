@@ -51,16 +51,9 @@ body.surface .dropdown-layer .suggestions {
   right: auto;
   left: var(--menu-x, 0);
   width: var(--dropdown-width, 320px);
-  /* The same shadow as the menus: the surface's snapshot edge is sized for it. */
-  box-shadow:
-    inset 0 0 0 1px var(--hairline),
-    0 1px 2px rgba(0, 0, 0, 0.3),
-    0 14px 36px rgba(0, 0, 0, 0.42);
+  box-shadow: inset 0 0 0 1px var(--hairline);
 }
 
 body.surface.light .dropdown-layer .suggestions {
-  box-shadow:
-    inset 0 0 0 1px var(--hairline),
-    0 1px 2px rgba(0, 0, 0, 0.08),
-    0 14px 36px rgba(0, 0, 0, 0.16);
+  box-shadow: inset 0 0 0 1px var(--hairline);
 }

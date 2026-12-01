@@ -455,24 +455,24 @@ pub(super) fn add_veil(window: &Window) {
     }
 }
 
-/// Shows the veil over `cover` with `png` (the backdrop the UI page drew for it), so
+/// Shows the veil over `cover` with `jpeg` (the backdrop the UI page drew for it), so
 /// that the surface moving there shows nothing else until it has drawn at its size.
 /// `false` when there is no veil or the image is not one of `cover` at `scale`.
-pub(super) fn show_veil(token: u32, cover: &surface::Area, png: &str, scale: f32) -> bool {
+pub(super) fn show_veil(token: u32, cover: &surface::Area, jpeg: &str, scale: f32) -> bool {
     let Some(veil) = with_shell(|s| s.veil.clone()) else {
         return false;
     };
     let shown = (|| {
-        let data = png
-            .strip_prefix("data:image/png;base64,")
-            .ok_or("not a PNG data URL")?;
+        let data = jpeg
+            .strip_prefix("data:image/jpeg;base64,")
+            .ok_or("not a JPEG data URL")?;
         if data.len() > VEIL_MAX_LEN {
             return Err("too large".to_string());
         }
         let bytes = base64_decode(Some(&CefString::from(data))).ok_or("not base64")?;
-        let mut png = vec![0; bytes.size()];
-        bytes.data(Some(&mut png), 0);
-        let size = surface::png_size(&png).ok_or("not a PNG")?;
+        let mut jpeg = vec![0; bytes.size()];
+        bytes.data(Some(&mut jpeg), 0);
+        let size = surface::jpeg_size(&jpeg).ok_or("not a JPEG")?;
         if !surface::snapshot_fits(size, cover, scale) {
             return Err(format!(
                 "{}x{} pixels for {}x{} DIP at scale {scale}",
@@ -480,7 +480,7 @@ pub(super) fn show_veil(token: u32, cover: &surface::Area, png: &str, scale: f32
             ));
         }
         let mut image = image_create().ok_or("cannot create an image")?;
-        if image.add_png(scale, Some(&png)) == 0 {
+        if image.add_jpeg(scale, Some(&jpeg)) == 0 {
             return Err("cannot decode the image".to_string());
         }
         let button = veil

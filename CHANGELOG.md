@@ -336,6 +336,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Menus, site cards, password cards and address suggestions open at once, in the same
+  frame as the click, instead of after a pause with a plain box around them. They no
+  longer cast a shadow past their edges; a thin border sets them apart, and menus have
+  smaller corners.
 - A workspace's icon did not change in the sidebar after choosing another one.
 - Submenus of menus opened near the bottom of a maximized window on Windows were cut
   off: menus now fit the part of the window the screen shows.

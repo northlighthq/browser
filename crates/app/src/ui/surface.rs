@@ -55,16 +55,6 @@ impl Area {
 /// Margin kept between a menu and the window's edges, in DIP; `EDGE` in `ui/src/menu.tsx`.
 pub const EDGE: i32 = 6;
 
-/// How far a panel's shadow reaches past each side, in DIP: the menu's
-/// `box-shadow: 0 14px 36px` in `ui/src/styles.css` blurs 36 DIP around the panel,
-/// moved 14 DIP down. Outside this margin the shadow is invisible.
-pub const SHADOW: Margins = Margins {
-    left: 36,
-    top: 22,
-    right: 36,
-    bottom: 50,
-};
-
 /// Extra room on each side of an area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Margins {
@@ -236,17 +226,13 @@ pub fn card_max_height(field: Area, window: (i32, i32)) -> i32 {
     (window.1 - EDGE - field.bottom() - CARD_GAP).max(CARD_MIN_HEIGHT)
 }
 
-/// The overlay that shows `panels`: their union grown by `margins` (the shadow),
-/// within the window. `None` without panels.
-pub fn cover(panels: &[Area], margins: Margins, window: (i32, i32)) -> Option<Area> {
+/// The overlay that shows `panels`: their union, within the window. `None` without
+/// panels. Panels cast no shadow past their edges: a browser view is opaque, so every
+/// pixel of the overlay outside the panels had to be painted from snapshots of the views
+/// under it, and the menu waited 150-300 ms for them before it could be shown.
+pub fn cover(panels: &[Area], window: (i32, i32)) -> Option<Area> {
     let union = panels.iter().copied().reduce(|a, b| a.union(&b))?;
-    let grown = Area {
-        x: union.x - margins.left,
-        y: union.y - margins.top,
-        width: union.width + margins.left + margins.right,
-        height: union.height + margins.top + margins.bottom,
-    };
-    grown.intersect(&Area {
+    union.intersect(&Area {
         x: 0,
         y: 0,
         width: window.0,
@@ -254,15 +240,42 @@ pub fn cover(panels: &[Area], margins: Margins, window: (i32, i32)) -> Option<Ar
     })
 }
 
-/// Size of a PNG from its header (the IHDR chunk), or `None` if it is not one.
-pub fn png_size(png: &[u8]) -> Option<(u32, u32)> {
-    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
-    if png.len() < 24 || &png[..8] != SIGNATURE || &png[12..16] != b"IHDR" {
+/// Size of a JPEG from its frame header (the first SOF segment), or `None` if it is not
+/// a JPEG or the header is missing or cut short. Snapshots and the veil are JPEGs: a
+/// page with a photo took 147 ms to encode as PNG (1.6 MB) and 62 ms as JPEG (200 KB).
+pub fn jpeg_size(jpeg: &[u8]) -> Option<(u32, u32)> {
+    if jpeg.get(..2)? != [0xFF, 0xD8] {
         return None;
     }
-    let width = u32::from_be_bytes(png[16..20].try_into().ok()?);
-    let height = u32::from_be_bytes(png[20..24].try_into().ok()?);
-    Some((width, height))
+    let mut at = 2;
+    loop {
+        if *jpeg.get(at)? != 0xFF {
+            return None;
+        }
+        let marker = *jpeg.get(at + 1)?;
+        match marker {
+            // Fill bytes before a marker.
+            0xFF => at += 1,
+            // Markers without a segment: TEM and the restart markers.
+            0x01 | 0xD0..=0xD7 => at += 2,
+            // Start of scan or end of image before any frame header.
+            0xDA | 0xD9 => return None,
+            _ => {
+                let len = usize::from(u16::from_be_bytes([*jpeg.get(at + 2)?, *jpeg.get(at + 3)?]));
+                if len < 2 {
+                    return None;
+                }
+                // SOF0-SOF15, except DHT (C4), JPG (C8) and DAC (CC), which share the range.
+                if matches!(marker, 0xC0..=0xCF) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
+                    let segment = jpeg.get(at + 4..at + 2 + len)?;
+                    let height = u16::from_be_bytes([*segment.get(1)?, *segment.get(2)?]);
+                    let width = u16::from_be_bytes([*segment.get(3)?, *segment.get(4)?]);
+                    return Some((u32::from(width), u32::from(height)));
+                }
+                at += 2 + len;
+            }
+        }
+    }
 }
 
 /// Whether a snapshot of `size` pixels shows a view of `area` at `scale` pixels per DIP;
@@ -491,50 +504,86 @@ mod tests {
     }
 
     #[test]
-    fn the_cover_holds_every_panel_and_its_shadow() {
+    fn the_cover_holds_every_panel_and_nothing_more() {
         let panels = [area(100, 100, 200, 300), area(296, 156, 180, 120)];
-        let cover = cover(&panels, SHADOW, WINDOW).unwrap();
-        assert_eq!(cover, area(64, 78, 448, 372));
+        let cover = cover(&panels, WINDOW).unwrap();
+        // x 100..476, y 100..400
+        assert_eq!(cover, area(100, 100, 376, 300));
     }
 
     #[test]
     fn the_cover_stops_at_the_window_edges() {
-        let panels = [area(6, 6, 200, 680)];
-        let cover = cover(&panels, SHADOW, WINDOW).unwrap();
-        assert_eq!(cover, area(0, 0, 242, 700));
+        let panels = [area(-10, 600, 200, 150)];
+        let cover = cover(&panels, WINDOW).unwrap();
+        // x 0..190, y 600..700
+        assert_eq!(cover, area(0, 600, 190, 100));
     }
 
     #[test]
     fn no_panels_need_no_cover() {
-        assert_eq!(cover(&[], SHADOW, WINDOW), None);
+        assert_eq!(cover(&[], WINDOW), None);
     }
 
-    /// The first 24 bytes of a PNG of `width` x `height`.
-    fn png_head(width: u32, height: u32) -> Vec<u8> {
-        let mut head = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
-        head.extend(width.to_be_bytes());
+    /// A JPEG's head up to the end of its frame header: SOI, an APP0 (JFIF) segment, a
+    /// segment of `filler` zero bytes, then SOF0 for `width` x `height` with three
+    /// components, written by hand from the JPEG specification (ITU-T T.81, B.2.2).
+    fn jpeg_head(width: u16, height: u16, filler: usize) -> Vec<u8> {
+        let mut head = vec![0xFF, 0xD8];
+        head.extend([0xFF, 0xE0, 0x00, 0x10]);
+        head.extend(b"JFIF\0\x01\x01\x00\x00\x01\x00\x01\x00\x00");
+        head.extend([0xFF, 0xDB]);
+        head.extend(u16::try_from(filler + 2).unwrap().to_be_bytes());
+        head.extend(vec![0; filler]);
+        head.extend([0xFF, 0xC0, 0x00, 0x11, 0x08]);
         head.extend(height.to_be_bytes());
+        head.extend(width.to_be_bytes());
+        head.extend([0x03, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
         head
     }
 
     #[test]
-    fn png_size_reads_the_header() {
-        assert_eq!(png_size(&png_head(1215, 975)), Some((1215, 975)));
+    fn jpeg_size_reads_the_frame_header() {
+        assert_eq!(jpeg_size(&jpeg_head(1215, 975, 67)), Some((1215, 975)));
+        // A progressive frame (SOF2), with a fill byte before its marker.
+        let mut progressive = jpeg_head(640, 480, 0);
+        let sof = progressive.len() - 19;
+        assert_eq!(progressive[sof..sof + 2], [0xFF, 0xC0]);
+        progressive[sof + 1] = 0xC2;
+        progressive.insert(sof, 0xFF);
+        assert_eq!(jpeg_size(&progressive), Some((640, 480)));
     }
 
     #[test]
-    fn png_size_refuses_what_is_not_a_png_header() {
-        // Truncated.
-        assert_eq!(png_size(&png_head(10, 10)[..23]), None);
-        assert_eq!(png_size(&[]), None);
-        // Wrong signature.
-        let mut wrong = png_head(10, 10);
-        wrong[1] = b'J';
-        assert_eq!(png_size(&wrong), None);
-        // Another chunk first.
-        let mut chunk = png_head(10, 10);
-        chunk[12..16].copy_from_slice(b"IDAT");
-        assert_eq!(png_size(&chunk), None);
+    fn jpeg_size_skips_segments_that_share_the_frame_range() {
+        // A Huffman table (C4) whose bytes would read as a 32767 x 32767 frame comes first.
+        let mut head = vec![
+            0xFF, 0xD8, 0xFF, 0xC4, 0x00, 0x07, 0x08, 0x7F, 0xFF, 0x7F, 0xFF,
+        ];
+        head.extend(&jpeg_head(32, 16, 0)[2..]);
+        assert_eq!(jpeg_size(&head), Some((32, 16)));
+    }
+
+    #[test]
+    fn jpeg_size_refuses_what_is_not_a_jpeg_header() {
+        let good = jpeg_head(10, 10, 4);
+        assert_eq!(jpeg_size(&good), Some((10, 10)));
+        // Every truncation, including those inside the frame header.
+        for end in 0..good.len() {
+            assert_eq!(jpeg_size(&good[..end]), None, "cut at {end}");
+        }
+        // A PNG.
+        assert_eq!(jpeg_size(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR"), None);
+        // A segment length that runs past the end, and one too short to be a length.
+        let mut long = good.clone();
+        long[4..6].copy_from_slice(&[0xFF, 0xFF]);
+        assert_eq!(jpeg_size(&long), None);
+        let mut short = good.clone();
+        short[4..6].copy_from_slice(&[0x00, 0x01]);
+        assert_eq!(jpeg_size(&short), None);
+        // The scan starts before any frame header.
+        assert_eq!(jpeg_size(&[0xFF, 0xD8, 0xFF, 0xDA, 0x00, 0x02]), None);
+        // Something else where a marker should be.
+        assert_eq!(jpeg_size(&[0xFF, 0xD8, 0x00, 0xC0]), None);
     }
 
     #[test]

@@ -290,6 +290,20 @@ function inTriangle(p: DOMPoint, a: DOMPoint, b: DOMPoint, c: DOMPoint) {
 const [placed, setPlaced] = createSignal<Map<string, UiPanel>>(new Map());
 const pathKey = (path: number[]) => path.join(".");
 
+/** The submenus open now, by path; the surface covers the root and these. */
+const openSubs = new Map<string, number[]>();
+let reportQueued = false;
+/** Tells the browser which submenus are open, once for all the changes of a task. */
+function reportSubs(token: number) {
+  if (reportQueued) return;
+  reportQueued = true;
+  queueMicrotask(() => {
+    reportQueued = false;
+    if (untrack(shown)?.token !== token) return;
+    send({ cmd: "menu_panels", menu: token, open: [...openSubs.values()] });
+  });
+}
+
 /** What a row shows: its mark, icon or colour dot, label, shortcut and chevron. */
 function RowContents(props: { item: MenuItem; marks: boolean; icons: boolean }) {
   const item = props.item;
@@ -347,8 +361,8 @@ const panelClasses = (items: MenuItem[]) => ({
 
 /**
  * Every panel of a menu, drawn out of sight to be measured: the browser places them
- * from these sizes (`LayoutMenu`), once, so the surface never moves while the menu is
- * open and every submenu fits on it.
+ * from these sizes (`LayoutMenu`), once, so no panel moves in the window while the menu
+ * is open. The surface grows to an open submenu (`MenuPanels`) and shrinks back.
  */
 function Measure(props: { menu: UiMenu }) {
   let box!: HTMLDivElement;
@@ -532,8 +546,15 @@ function Panel(props: PanelProps): JSX.Element {
     if (visible() && focusHere) el.focus({ preventScroll: true });
   });
 
-  onMount(() => panels.push(handler));
+  onMount(() => {
+    panels.push(handler);
+    if (level > 0) {
+      openSubs.set(pathKey(props.path), props.path);
+      reportSubs(props.token);
+    }
+  });
   onCleanup(() => {
+    if (level > 0 && openSubs.delete(pathKey(props.path))) reportSubs(props.token);
     clearTimeout(timer);
     const i = panels.indexOf(handler);
     if (i >= 0) panels.splice(i, 1);
@@ -637,6 +658,7 @@ export function MenuLayer(props: { doc: Document }) {
         if (current) endSurface(current.token, false);
         setClosing(false);
         setPlaced(new Map());
+        openSubs.clear();
         openedAt = performance.now();
         setShown(structuredClone(unwrap(menu)));
       }

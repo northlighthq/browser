@@ -389,6 +389,12 @@ pub enum Command {
         root: (i32, i32),
         subs: Vec<MenuMeasure>,
     },
+    /// The submenus of menu `menu` open now, by path (see `MenuMeasure`): the surface
+    /// covers the root and these.
+    MenuPanels {
+        menu: u32,
+        open: Vec<Vec<u32>>,
+    },
     /// The UI page has drawn surface use `token` (see `UiSurface`); it can be shown.
     /// `veil` is the backdrop it drew, as a PNG `data:` URL, shown over the surface until
     /// the surface has drawn at its size (`SurfaceDrawn`).
@@ -753,6 +759,7 @@ pub fn announced(command: &Command) -> Announced {
         Command::OpenMenu { .. }
         | Command::CloseMenu { .. }
         | Command::LayoutMenu { .. }
+        | Command::MenuPanels { .. }
         | Command::ShowSurface { .. }
         | Command::SurfaceDrawn { .. }
         | Command::ReleaseSurface { .. }
@@ -1240,6 +1247,10 @@ mod tests {
                 menu: 1,
                 root: (200, 300),
                 subs: Vec::new(),
+            },
+            Command::MenuPanels {
+                menu: 1,
+                open: vec![vec![0]],
             },
             Command::ShowSurface {
                 token: 1,

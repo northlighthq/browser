@@ -1088,6 +1088,7 @@ pub(super) fn run(command: Command) {
             Ok(())
         }
         Command::LayoutMenu { menu, root, subs } => layout_menu(menu, root, &subs),
+        Command::MenuPanels { menu, open } => open_menu_panels(menu, &open),
         Command::ShowSurface { token, veil } => {
             show_surface(token, veil.as_deref());
             Ok(())

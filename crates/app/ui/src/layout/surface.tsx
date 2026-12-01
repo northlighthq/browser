@@ -26,6 +26,8 @@ declare global {
 const SURFACE_NAME = "browser-surface";
 /** Most frames to wait for the surface to take its size on the window. */
 const SIZE_FRAMES = 30;
+/** JPEG quality of the veil; `SNAPSHOT_QUALITY` (85) in the browser's `shell/overlay.rs`. */
+const VEIL_QUALITY = 0.85;
 /** Corner radius of the pages, in DIP; `PAGE_RADIUS` in shell.rs. */
 const PAGE_RADIUS = 10;
 
@@ -67,10 +69,10 @@ async function decode(message: UiSurface): Promise<Snapshot[]> {
   return Promise.all(
     message.pieces.map(async (p) => {
       let bitmap: ImageBitmap | null = null;
-      if (p.png !== null) {
+      if (p.image !== null) {
         try {
-          const bytes = fromBase64(p.png);
-          bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+          const bytes = fromBase64(p.image);
+          bitmap = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
         } catch (e) {
           console.error(`cannot decode a snapshot under the surface: ${e}`);
         }
@@ -162,7 +164,8 @@ export async function onSurface(message: UiSurface) {
   // window, so it gets its size only when the browser moves it to its place, and draws
   // at that size a few frames later. Until then the browser covers it with the veil, an
   // image of the backdrop drawn here, so nothing else shows.
-  const veil = canvas?.toDataURL("image/png") ?? null;
+  // JPEG, as the snapshots: encoding the backdrop of a photo as PNG took tens of ms more.
+  const veil = canvas?.toDataURL("image/jpeg", VEIL_QUALITY) ?? null;
   send({ cmd: "show_surface", token: message.token, veil });
   const sized = () => win.innerWidth === message.width && win.innerHeight === message.height;
   for (let i = 0; i < SIZE_FRAMES && !sized(); i++) await frame(win);

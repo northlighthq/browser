@@ -1453,9 +1453,6 @@ pub(super) fn card_action(token: u32, action: CardAction) -> Result<(), String> 
 // The surface
 // ---------------------------------------------------------------------------
 
-/// Shadow margins of password cards: the menus'.
-const PASSWORD_SHADOW: surface::Margins = surface::SHADOW;
-
 fn begin_card_surface(token: u32, dropdown: bool) -> bool {
     let window = with_shell(|s| window_size(s));
     let Some(window) = window else { return false };
@@ -1636,7 +1633,7 @@ pub(super) fn layout_card(token: u32, (width, height): (i32, i32)) -> Result<(),
     let Some((area, window)) = placed else {
         return Err(format!("password card {token} is not open"));
     };
-    let cover = surface::cover(&[area], PASSWORD_SHADOW, window).ok_or("the card is empty")?;
+    let cover = surface::cover(&[area], window).ok_or("the card is empty")?;
     let panel = UiPanel {
         path: Vec::new(),
         x: area.x - cover.x,

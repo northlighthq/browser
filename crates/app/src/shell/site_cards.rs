@@ -6,13 +6,6 @@ use super::*;
 // Site cards
 // ---------------------------------------------------------------------------
 
-/// Shadow margins of a site card: the menus' (`.site-card` uses the menu's shadow), but
-/// none at the top, where the address field is: a snapshot there would freeze the field
-/// and its icons (the icon of the open card is highlighted after the snapshot is taken).
-pub(super) const CARD_SHADOW: surface::Margins = surface::Margins {
-    top: 0,
-    ..surface::SHADOW
-};
 /// Longest wait for the cookies and storage of a lock card before it is shown; what has
 /// not arrived by then shows as loading and fills in when it does.
 pub(super) const CARD_DATA_DEADLINE_MS: i64 = 250;
@@ -717,7 +710,7 @@ pub(super) fn layout_site_card(token: u32, (width, height): (i32, i32)) -> Resul
     .ok_or_else(|| format!("site card {token} is not open"))?;
     // The card's own icon, recorded with it when it opened: never another card's.
     let placed = surface::place_card(field, icon, (width, height), window);
-    let cover = surface::cover(&[placed.area], CARD_SHADOW, window).ok_or("the card is empty")?;
+    let cover = surface::cover(&[placed.area], window).ok_or("the card is empty")?;
     let panel = UiPanel {
         path: Vec::new(),
         x: placed.area.x - cover.x,
