@@ -55,9 +55,36 @@ search suggestions), and sends Global Privacy Control by default.
   navigations, and `utm_*` with its own setting.
 - Settings, Privacy gains "Signals to sites", "Cookies and tracking", "WebRTC" and
   "Connections the browser makes" (`docs/privacy.md`, section 5).
+- Chromium preferences are set through one wrapper that always hands CEF a non-empty
+  error buffer and reports a refusal as a warning naming the preference.
+- `--log-net-log`, `--net-log-capture-mode` and `--net-log-max-size-mb` are refused on
+  the real profile (`guard`).
 - No fingerprinting claim is made beyond what Chromium already does.
-- Pending the maintainers' decision: component updates (CRLSet) default, per-site
-  cookie exceptions on disk, `utm_*` default.
+
+### Chosen defaults, pending user confirmation
+
+Each is a setting; these values were chosen while the user was away and are to be
+confirmed:
+
+1. Component updates: **off**. The browser then has no CRLSet at all, never an ageing
+   copy. Turning them on fetches the CRLSet and about twenty other components from
+   Google, partly over plain http, and takes effect at the next start.
+2. Safe Browsing: **off**, without a setting: its update was refused (HTTP 400; the
+   request carries a placeholder API key), so it protects nothing in this build.
+3. Spell checking: **off**; turning it on downloads dictionaries from Google.
+4. Per-site third-party cookie exceptions: meant to be session-only and cleared at every
+   start. **Not shipped**: a cookie content setting with the page's site or origin as
+   top-level pattern (`RequestContext::set_content_setting`, read back as ALLOW) did not
+   let a cross-site frame keep or send cookies in the end-to-end fixture (127.0.0.1 and
+   localhost on a non-default port). Whether it works on real sites is UNVERIFIED.
+5. GPC: **on**. DNT: **off**, labelled deprecated.
+6. Tracking parameters: **on** for click and e-mail identifiers; `utm_*` with its own
+   setting, **on**. Per-site exception in the shield card, for the session.
+7. `net.network_prediction_options` = 2: **on**. The narrower
+   `default_search_provider.enabled` = false alone did not stop the preconnections to
+   Google (`results/privacy-dsp-2026-12-01`). The cost
+   of no prediction on page loads is not measured (UNVERIFIED).
+8. Private sessions always send GPC and block third-party cookies: **kept**.
 
 ## Consequences
 

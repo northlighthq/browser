@@ -2,10 +2,14 @@
 
 This document records what the browser sends without the user asking, what CEF 158
 lets us change, and the proposed defaults and settings. The decision itself is
-`docs/adr/NNNN-privacy-defaults.md`. The pure logic is in `crates/app/src/privacy.rs`;
-nothing calls it yet. Measurements are in `results/privacy-netlog-2026-12-01/`.
+`docs/adr/NNNN-privacy-defaults.md`. The decisions are in `crates/app/src/privacy.rs`
+(pure, tested); `app.rs` adds its switches and features, and `shell/privacy.rs` sets its
+preferences on every request context and removes tracking parameters. Measurements are
+in `results/privacy-netlog-2026-12-01/` and `results/privacy-dsp-2026-12-01/`.
 
-Status: design. Everything marked "proposed" is not implemented.
+Status: implemented as section 9 describes, except the per-site third-party cookie
+exception (section 6). The defaults are the ADR's "chosen defaults, pending user
+confirmation". Sections 1 to 3 describe the browser before this work.
 
 ## 1. What the browser sends on its own today
 
@@ -55,7 +59,10 @@ resolved but the page's and `easylist.to` for our filter lists (`defaultsStrace`
 - **Chromium keeps its own history on disk.** `Default/History` recorded every visited
   address in the default session (`baseline` run: example.org and the new-tab page),
   against ADR 0003 ("browsing data in memory only"). `history.saving_disabled` = true
-  stops it (`defaults` run: no rows). `Favicons`, `Top Sites`, `Network Persistent
+  stops it (`defaults` run: no rows), but Chromium still records every download there
+  (URL and target path), and CEF cannot mark a download as not to be kept; the browser
+  therefore removes `History` and `History-journal` before CEF starts and after it shut
+  down (`privacy::CHROMIUM_HISTORY_FILES`). `Favicons`, `Top Sites`, `Network Persistent
   State` (servers and their protocols) and `TransportSecurity` (HSTS hosts) are also
   written; they need their own review.
 - **`RequestContext::set_preference` from the cef crate fails with an empty error
@@ -166,7 +173,7 @@ resolved but the page's and `easylist.to` for our filter lists (`defaultsStrace`
   collection, on in ETP Strict only) and AdGuard's URL tracking filter. Neither Brave
   nor Firefox removes `utm_*`; AdGuard removes the common ones by name.
 
-## 4. Proposed defaults
+## 4. Defaults
 
 Goal: no connection the user did not cause, at idle or while browsing, except those
 listed here with a reason.
@@ -191,78 +198,88 @@ Exceptions, each justified:
    sees and controls them in Settings, Privacy; they carry no identifier but the IP
    address and a fixed User-Agent.
 2. **Search suggestions**, only when the user turns them on (ADR 0010).
-3. **Component updates: proposed off, decision needed.** They are the only source of
-   the CRLSet, Chromium's revocation list for a small set of high-value certificates.
-   With the updater off from the first start the browser has **no CRLSet at all**: the
-   `defaults` and `attributionA` profiles have no `CertificateRevocation` directory,
-   the baseline profiles do. Against it: repeated requests to Google with the
-   browser's version (a check every few hours after the first burst, UNVERIFIED), plus
-   about twenty components we do not use (Widevine, models, Privacy Sandbox
-   attestations), downloaded over plain http (signed, so not tampered with, but
-   visible). CT enforcement is off in this build, so PKI metadata adds nothing. CEF's
-   `CefComponentUpdater` can update one component on demand, but only while the
-   updater runs; with `--disable-component-update` no component is registered. Whether
-   the updater can be limited to CRLSet without the others is UNVERIFIED.
+3. **Component updates: off by default (pending confirmation).** They are the only
+   source of the CRLSet, Chromium's revocation list for a small set of high-value
+   certificates. With the updater off from the first start the browser has **no CRLSet
+   at all**: the `defaults` and `attributionA` profiles have no
+   `CertificateRevocation` directory, the baseline profiles do. Against it: repeated
+   requests to Google with the browser's version (a check every few hours after the
+   first burst, UNVERIFIED), plus about twenty components we do not use (Widevine,
+   models, Privacy Sandbox attestations), downloaded over plain http (signed, so not
+   tampered with, but visible). CT enforcement is off in this build, so PKI metadata
+   adds nothing. CEF's `CefComponentUpdater` can update one component on demand, but
+   only while the updater runs; with `--disable-component-update` no component is
+   registered. Whether the updater can be limited to CRLSet without the others is
+   UNVERIFIED.
 4. **Safe Browsing: off.** It does not work in this build (HTTP 400). The filter lists
    block known malware and phishing domains only partly; that gap is stated in the UI.
 5. **Spell checking: off by default**, because enabling it downloads the dictionary of
    each language from Google (with the client's IP address in the redirect). When the
    user turns it on, the note says so.
 
-Proposed settings defaults: GPC on, DNT off, third-party cookies blocked, WebRTC
+Settings defaults: GPC on, DNT off, third-party cookies blocked, WebRTC
 "default route only", tracking parameters removed, campaign (`utm_*`) parameters
 removed, component updates off, spell checking off.
 
 ## 5. Settings (Settings, Privacy)
 
-The existing Privacy page has "Blocking" and "Filter lists". Proposed sections and
-copy (label, then note):
+Below "Blocking" and before "Filter lists" (`ui/src/settings/privacy.tsx`; label, then
+note, then default):
 
 **Signals to sites**
 
 - *Ask sites not to sell or share my data* — "Sends Global Privacy Control with every
-  request. In California and Colorado sites must treat it as an opt-out." On.
-- *Send Do Not Track* — "An older signal that most sites ignore. It makes the browser
-  easier to tell apart." Off.
+  request. In California and Colorado sites must treat it as an opt-out. Private tabs
+  always send it". On.
+- *Send Do Not Track (deprecated)* — "An older signal that most sites ignore. It makes
+  the browser easier to tell apart". Off.
 
 **Cookies and tracking**
 
 - *Block third-party cookies* — "Sites embedded in a page cannot keep or read cookies.
-  Sign-in widgets and some embedded players may need an exception." On.
+  Sign-in widgets and some embedded players may stop working. Private tabs always block
+  them". On.
 - *Remove tracking parameters from links* — "Removes click identifiers such as fbclid
-  and gclid when you follow a link to another site." On.
-- *Also remove campaign parameters (utm_)* — "They tell a site where you found a link."
-  On; disabled while the previous one is off.
+  and gclid when you follow a link to another site. The shield in the address bar keeps
+  them for one site until the browser closes". On.
+- *Also remove campaign parameters (utm_)* — "They tell a site where you found a link"
+  ("Only while tracking parameters are removed" when the previous one is off). On.
 
 **WebRTC**
 
-- *Addresses calls can use* — choice: "Default route only" (default), "All networks",
-  "Only through a proxy (calls without a proxy fail)".
+- *Networks calls can use* — "Default route only" (default; "Calls work; a VPN or a
+  second network is not revealed"), "All networks" ("Local addresses are still hidden
+  behind generated names"), "Only through a proxy" ("No address is revealed; calls
+  without a proxy fail").
 
 **Connections the browser makes**
 
-- *Download security updates from Google* — "Certificate revocation lists and other
-  components. Sends the browser's version to Google every few hours." Off (decision
-  needed).
-- *Check spelling* — "Downloads a dictionary for each language from Google." Off.
-- A read-only line: "Safe Browsing is not available in this browser. Filter lists block
-  some malicious sites."
+- *Download components from Google* — "Certificate revocation lists (CRLSet) and about
+  twenty other components, partly over unencrypted HTTP, and the browser's version
+  every few hours. Off: no revocation list at all. Takes effect at the next start". Off.
+- *Check spelling* — "Downloads a dictionary for each language from Google". Off.
+- A line without a switch: "Safe Browsing is not available — Google refuses its updates
+  in this browser. The filter lists block some malicious sites".
 
-Switch and feature settings (component updates) take effect at the next start; the UI
-says so. Preference settings apply at once.
+Component updates are a switch, read at start; the other settings apply at once in
+every session.
 
 ## 6. Per-site overrides
 
-Through the shield card's contribution point (`shield.sections`, ADR 0012): a
-"Privacy on this site" section from the browser, with
+In the shield card's own section (`sitecard.rs`, ADR 0012):
 
-- *Allow third-party cookies here* — through `set_content_setting(COOKIES, ALLOW)` with
-  the site as top-level URL (UNVERIFIED that CEF applies a secondary pattern; phase 2
-  test). Content settings of persistent contexts are written to `Default/Preferences`,
-  which is a list of sites on disk, against ADR 0003. Options: clear them at every
-  start and accept that a crash leaves them until the next start, or keep exceptions in
-  memory and offer them for private sessions only. Decision needed.
-- *Keep tracking parameters here* — memory only, like "allow ads".
+- *Remove tracking parameters* — turned off, links to the site keep their parameters
+  until the browser closes (memory only, like "allow ads"; `KEEP_PARAMETERS` in
+  `shell/privacy.rs`).
+- *Allow third-party cookies here* — **not offered.** The intended mechanism, a cookie
+  content setting with the page's site as top-level pattern
+  (`set_content_setting(COOKIES, ALLOW)`), read back as ALLOW but did not let the
+  cross-site frame of the end-to-end fixture keep or send cookies, with the site with
+  or without port as pattern. The fixture's sites are 127.0.0.1 and localhost on a
+  non-default port; whether it works on real sites is UNVERIFIED. If it is added later,
+  exceptions must be cleared at every start (they are written to `Default/Preferences`,
+  a list of sites on disk, against ADR 0003), for example by setting
+  `profile.content_settings.exceptions.cookies` to an empty dictionary.
 - GPC and DNT: no per-site switch; Chromium has none, and removing the header in the
   request handler would leave `navigator.globalPrivacyControl` true.
 
@@ -272,9 +289,7 @@ Through the shield card's contribution point (`shield.sections`, ADR 0012): a
   `set_preference` with the error-buffer workaround, and again when a setting changes.
 - Containers follow the global settings. Per-container overrides are not proposed.
 - Private sessions always send GPC and block third-party cookies, whatever the
-  settings; they exist to share less. Content-setting defaults cannot be set on them
-  (CEF refuses for incognito contexts), so per-site cookie exceptions in a private
-  session are per-site only.
+  settings; they exist to share less.
 
 ## 8. Fingerprinting: what is feasible
 
@@ -305,61 +320,52 @@ Not feasible, and not claimed:
 Honest statement for users: the browser blocks trackers, removes known identifiers and
 cuts the browser's own reports, but does not make it hard to fingerprint.
 
-## 9. Phase 2 plan
+## 9. Implementation
 
-Work packages, each with its test; all need the `shell` refactor to have landed.
+1. **Preference wrapper** (`shell/privacy.rs`, `set_preference`): always hands CEF a
+   non-empty error buffer and reports a refusal as a `warning:` naming the preference,
+   its value and whether it is modifiable. ADR 0014's `autofill.profile_enabled` works
+   through it: the end-to-end check that searches the profile for the typed user name
+   fails without it (`Default/Web Data`) and passes with it.
+2. **Startup** (`app.rs`): `privacy::startup` switches, `--disable-features` and
+   `--enable-features` merged with what is already on the command line.
+3. **Per-context preferences**: the default session's at start (`shell::open`), each
+   container's and private session's when its context is created (`request_context`),
+   and every context's when a setting changes (`set_privacy`). Some services read
+   their preference once, when the profile is created, before `set_preference` can
+   reach them: on a new profile the spelling dictionary was still downloaded (idle
+   check). So before CEF starts, a default profile (`<root>/Default`) without a
+   `Preferences` file gets one written with the same preferences
+   (`privacy::first_run_preferences`, `seed_preferences` in `lib.rs`). Containers are
+   not seeded (a protected one must get no directory before it is unlocked), and
+   private sessions have no file; whether a service there reads a preference before it
+   is set is UNVERIFIED.
+4. **Settings**: `privacy` in `settings.json` (`privacy::Choices`, unknown fields
+   refused, an unknown WebRTC policy dropped with a warning), the rows of section 5 in
+   `ui/src/settings/privacy.tsx`, command `set_privacy`, event setting `privacy`.
+5. **Tracking parameters** (`on_before_resource_load`, main-frame GET navigations):
+   CEF reports a navigation's initiator as `null`, so the referrer names the page the
+   link was on; without either (typed, pasted, another program) the navigation counts
+   as cross-site. Redirect chains are not inspected.
+6. **Shield card**: "Remove tracking parameters" (section 6).
+7. **`guard`**: `log-net-log`, `net-log-capture-mode` and `net-log-max-size-mb` refused
+   on the real profile.
+8. **Tests**: `privacy::tests`, `settings::tests`, `guard::tests`, `sitecard::tests`;
+   end-to-end (`tools/e2e/checks/privacy.mjs`): GPC on navigation, cross-site frame,
+   subresource and worker script and in `navigator.globalPrivacyControl` of the page,
+   the frame and the worker; settings applying at once (GPC off, DNT on) while a
+   private tab keeps GPC; third-party cookies refused while first-party ones work;
+   tracking parameters removed from a cross-site link and kept on a same-site one;
+   after exit, no fixture address in `Default/History` and no typed user name anywhere
+   in the profile (`checks/shutdown.mjs`). `tools/privacy/idle-check.mjs` runs the
+   network audit under `strace` and fails on any request the user did not cause; run
+   it by hand on every CEF bump (it needs strace and the network, so it is not part of
+   the end-to-end run).
 
-1. **set_preference wrapper** (small, `app`): a safe function that calls
-   `set_preference` with a non-empty error buffer and reports failure with the
-   preference name; unit-free, covered by the probe test below. Retry ADR 0014's
-   `autofill.profile_enabled` with it.
-2. **Startup switches and features** (`app.rs`): append `privacy::startup` to the
-   command line, merge `--enable-features` like `--disable-features`. Test: the
-   NetLog e2e test below.
-3. **Per-context preferences** (`shell`): apply `privacy::context_preferences` to the
-   global context in `on_context_initialized`, to every container and private context
-   at creation, and on settings changes.
-4. **Settings** (`settings.rs`, UI): a `privacy` object in `settings.json` with the
-   fields of `privacy::Choices`, validated like the rest; the settings rows of section
-   5; TypeScript bindings.
-5. **Tracking parameter removal** (`shell`, request handler): in
-   `on_before_resource_load` for main-frame GET navigations, `privacy::strips` with
-   `cross_site` from the adblock crate's registrable-domain check (already a
-   dependency), then `request.set_url`. Test: e2e, a cross-site link with `fbclid`
-   arrives without it at a fixture server; a same-site one keeps it.
-6. **Site card section** (`sitecard.rs`, UI): section 6, after the cookie exception
-   decision.
-7. **`guard`: refuse `log-net-log`, `net-log-capture-mode` and `log-file` on the real
-   profile** (security-sensitive, both maintainers).
-8. **Tests**:
-   - e2e (`tools/e2e`): fixture server receives `Sec-GPC: 1` on navigation, frame,
-     subresource and worker script; `navigator.globalPrivacyControl` true in page,
-     frame and worker; no `DNT`; a cross-site frame's cookie is not stored; the same in
-     a private tab with GPC turned off in the settings; turning GPC off removes the
-     header in the default session without a restart.
-   - Idle network test (`tools/privacy/netaudit.mjs` in a check mode): 120 s idle and
-     a local page, then fail on any NetLog request whose annotation is not the page's
-     (`navigation_url_loader`, `blink_resource_loader`, ...), and on any resolved name
-     in `strace` other than the page's and the enabled filter lists' hosts. Run on every
-     CEF bump, since feature names change without notice.
-   - Unit tests already in `privacy.rs`; add one per new preference.
-9. **Docs**: README (privacy claims with `UNVERIFIED` until the tests exist),
-   `docs/security/claims.md` rows for "no background requests at idle" and "GPC
-   reaches every request", CHANGELOG entries.
+Not done: the cost of `net.network_prediction_options` = 2 on page loads is not
+measured (UNVERIFIED); the per-site third-party cookie exception (section 6).
 
-## 10. Decisions needed
+## 10. Decisions
 
-- Component updates (CRLSet) off by default, or on with the other components?
-- Safe Browsing: confirm "off" given that its updates are refused (HTTP 400).
-- Spell checking off by default (dictionary downloads from Google)?
-- Per-site third-party cookie exceptions written to the profile, or session-only?
-- GPC on by default (recommended), DNT off (recommended).
-- `utm_*` removal on by default (no other browser does it by default)?
-- `net.network_prediction_options` = 2 turns off all preconnection and prefetching,
-  not only the preconnections to Google, and may slow page loads (not measured). The
-  narrower `default_search_provider.enabled` = false (Chromium's own default search
-  engine, unused by our address bar) was only ever tried together with the prediction
-  preference; alone it is untested.
-- Private sessions force GPC on and block third-party cookies even when the user
-  turned those settings off. Keep that, or follow the settings everywhere?
-- The `guard` change for `--log-net-log`.
+The defaults chosen while the user was away, each a setting, are listed in the ADR
+under "Chosen defaults, pending user confirmation".
