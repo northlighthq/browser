@@ -14,12 +14,7 @@ pub(super) use perform::*;
 
 /// Gives the keyboard focus back to where a menu was opened.
 pub(super) fn focus_opener(opener: Opener) {
-    let view = with_shell(|s| match opener {
-        Opener::Ui => s.ui_view.as_ref().map(View::from),
-        Opener::TopBar => s.top_bar.as_ref().map(View::from),
-        Opener::Tab(id) => s.entries.get(&id)?.view.as_ref().map(View::from),
-        Opener::Divider => None,
-    });
+    let view = with_shell(|s| opener_view(s, opener));
     if let Some(view) = view {
         view.request_focus();
     }
@@ -426,6 +421,8 @@ pub(super) fn close_menu(token: u32, refocus: bool) {
     if !native {
         if refocus && !keep_focus {
             focus_opener(opener);
+        } else {
+            surface_closing(token);
         }
         schedule(ReleaseSurfaceTask::new(token), SURFACE_RELEASE_MS);
     }

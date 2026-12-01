@@ -7,22 +7,22 @@
 // every keyring and unlocks the Passwords keyring again for the checks after it.
 // shutdown.mjs searches the profile for the passwords after exit.
 
-import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { origin, loginUrl, loginPassword, vaultPassword, loginUser } from "../lib/fixtures.mjs";
-import { sleep, profile, windows, child, display, findProgram, stderr, allTargets, waitFor, Session, check, ui, surf, uiState, command, atRest, activeTitle } from "../lib/harness.mjs";
+import { sleep, profile, windows, stderr, allTargets, waitFor, Session, check, ui, surf, uiState, command, atRest, activeTitle } from "../lib/harness.mjs";
 import { centerOf, leftClick, click } from "../lib/input.mjs";
 import { emptySpace } from "../lib/sidebar.mjs";
+import { nativeKeyboard } from "../lib/keyboard.mjs";
 
 /** The password card or dropdown as drawn on the surface, once shown. */
-const drawnPassword = () => surf.eval(`(() => {
+export const drawnPassword = () => surf.eval(`(() => {
   const c = document.querySelector(".password-layer .password-card.placed:not(.closing)"), place = document.body.dataset.place;
   if (!c || !place || !document.body.classList.contains("shown")) return null;
   return { text: c.innerText, dropdown: c.classList.contains("dropdown") }; })()`);
 
-const passwordCardGone = () => waitFor("password card closed", async () => {
+export const passwordCardGone = () => waitFor("password card closed", async () => {
   const open = await surf.eval(`document.querySelector(".password-layer .password-card:not(.closing)")?.innerText ?? null`);
   // The card's text says why it is still open.
   if (open !== null) throw new Error(`still shows: ${JSON.stringify(open)}`);
@@ -30,7 +30,7 @@ const passwordCardGone = () => waitFor("password card closed", async () => {
 });
 
 /** Clicks the element of the password card matching `selector` whose text includes `label`. */
-const clickInPasswordCard = async (selector, label) => {
+export const clickInPasswordCard = async (selector, label) => {
   await atRest(surf);
   const at = await surf.call((selector, label) => {
     const e = [...document.querySelectorAll(`.password-card ${selector}`)].find((e) => e.textContent.includes(label));
@@ -41,7 +41,7 @@ const clickInPasswordCard = async (selector, label) => {
 };
 
 /** Types `text` into the `index`th field of the password card, as keyboard input. */
-const typeInPasswordCard = async (index, text) => {
+export const typeInPasswordCard = async (index, text) => {
   // Once the card is on screen: before, the surface is inert and takes no focus.
   await waitFor(`field ${index} of the password card`, async () => {
     if (!(await drawnPassword())) return false;
@@ -58,21 +58,21 @@ const pageSession = async (url) => {
 };
 
 /** Clicks a field of a page and types into it, as a user does. */
-const typeInPage = async (page, selector, text) => {
+export const typeInPage = async (page, selector, text) => {
   await leftClick(page, await centerOf(page, selector));
   await page.send("Input.insertText", { text });
 };
 
-const openLogin = async (url = loginUrl, title = "Login") => {
+export const openLogin = async (url = loginUrl, title = "Login") => {
   await command({ cmd: "navigate", input: url });
   await waitFor(title, async () => (await activeTitle()) === title);
   return pageSession(url);
 };
 
-const passwordsKeyring = async () => (await uiState()).passwords.keyrings.find((k) => k.passwords);
+export const passwordsKeyring = async () => (await uiState()).passwords.keyrings.find((k) => k.passwords);
 
 /** Nothing is drawn for `ms`: no card, no dropdown. */
-const staysQuiet = async (ms, what) => {
+export const staysQuiet = async (ms, what) => {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     if (await drawnPassword()) throw new Error(`${what}: ${JSON.stringify(await drawnPassword())}`);
@@ -222,16 +222,9 @@ export const privateTabsNoPasswords = check("private tabs never offer to save or
 });
 
 export const unlockFromDropdown = check("a locked keyring is unlocked from the dropdown with its password", async () => {
-  // The dropdown's keys are typed on a real keyboard: XTEST input on the browser's own
-  // display goes to whichever view has the keyboard focus, as a user's keys do, where
-  // DevTools input would go straight to the page.
-  if (!display) throw new Error("needs the isolated display: keys would go to the desktop");
-  if (!findProgram("xdotool")) throw new Error("needs xdotool to type on the isolated display");
-  const xdo = (...args) => execFileSync("xdotool", args.map(String), { env: { ...process.env, ...display.env } }).toString();
-  // The window has the system's keyboard focus, as the window a user types in does.
-  const [window] = xdo("search", "--onlyvisible", "--pid", child.pid).trim().split("\n");
-  if (!window) throw new Error("no window of the browser on its display");
-  xdo("windowfocus", "--sync", window);
+  // The dropdown's keys are typed on the real keyboard, which reaches the dropdown only
+  // through the view that has the focus.
+  const keyboard = nativeKeyboard();
   await command({ cmd: "passwords", action: { do: "lock" } });
   await waitFor("locked", async () => !(await passwordsKeyring())?.unlocked);
   const page = await openLogin();
@@ -256,9 +249,9 @@ export const unlockFromDropdown = check("a locked keyring is unlocked from the d
     await waitFor("the page's field focused again", () => page.eval(`document.hasFocus() && document.activeElement?.id === "user"`));
     // The dropdown's keys reach the browser before the page: Down chooses the first
     // row, Escape closes the dropdown.
-    xdo("key", "Down");
+    keyboard.press("Down");
     await waitFor("row highlighted", () => surf.eval(`!!document.querySelector(".password-card .login-row.highlighted")`));
-    xdo("key", "Escape");
+    keyboard.press("Escape");
     await passwordCardGone();
     const values = await page.eval(`[user.value, pass.value]`);
     if (values.join("") !== "") throw new Error(`filled by keys without Enter: ${values}`);

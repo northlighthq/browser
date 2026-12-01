@@ -487,10 +487,6 @@ pub(super) fn finish_vault_card() {
         Then::NeverOffer => never_offer(),
         Then::Field => {
             if let Some(field) = with_shell(|s| s.passwords.field.clone()) {
-                // The card took the keyboard focus to the surface, which gives it to no
-                // other view when it is put away: the field gets it back, so the keys of
-                // the dropdown that opens again reach it.
-                focus_field_tab(&field);
                 lookup_field(field);
             }
         }
