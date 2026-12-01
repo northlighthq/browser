@@ -28,7 +28,15 @@ benchmarks, see below). Runs are never edited; a bad run is replaced by a new on
 | `systemDelta` | `MemTotal - MemAvailable` at measurement minus the same value before launch. Noisy: it includes every other program on the machine. |
 | `byKind` | PSS and process count per process type. Renderers forked from the zygote keep the zygote's command line and are classified by their parent. |
 | `idleCpuPercent` | CPU time used by all browser processes during the idle window, as a percentage of one core. |
-| `environment` | Kernel, CPU, RAM, swap devices before (`swapsBefore`, from the `os-*` runs on) and after the run, zswap and MGLRU state, commit. |
+| `environment` | Kernel, CPU, RAM, swap devices before (`swapsBefore`, from the `os-*` runs on) and after the run, zswap and MGLRU state, commit; from the `ram-breakdown` runs on also the load average after the run and the display protocol. |
+| `conditionsBefore` | Load average and processes using at least 20 % of a core over 2 s (names only) before launch. From the `ram-breakdown` runs on, like every field below. |
+| `byKind.*.governed` / `pssShmem` / `pssFile` / `swapPss` | The same split as the totals, per process type. `byKind` keeps its old classification: the sandboxed zygote's second process counts as a renderer and non-Chromium children (GTK's `bwrap`/`glycin` image loaders) as `browser`. |
+| `byRole` | Like `byKind`, with each process's role: `browser` (the launched process only), `renderer:ui` (the renderer of the UI page, which also hosts the windows it opens: surface, top bar, dock), `renderer:web`, `renderer:no frames` (spare or exiting renderers), `gpu-process`, `utility:<service>`, `zygote`, `zygote(unsandboxed)`, `other:<name>`. |
+| `processes[].frames` | Frames each renderer hosts, from a short trace on every page target (`TracingStartedInBrowser` lists the frames with the browser-side PID of their renderer): page (URL without query, or the title of our own pages), frame (`main` or the subframe's URL) and, for tabs, whether the tab is active or sleeping. |
+| `processes[].smaps` | Mappings grouped by kind (`[heap]`, 64 MiB-aligned glibc arenas, `[anon:*]` names set by Chromium, bss of each binary, thread stacks, memfd shared memory, file mappings by binary and access). `governed` per group is an estimate (all of Pss for anonymous and shared memory, the copy-on-write share for file mappings); `smapsGovernedResidual` is its difference from `Pss_Anon + Pss_Shmem`. `topAnon` lists the largest anonymous mappings of the browser process and the UI renderer. |
+| `processes[].memoryInfra` | Chromium memory-infra dump (`Tracing.requestMemoryDump`, detailed, no forced GC) taken after the samples: top-level allocator sizes. For glibc, `malloc.allocated_objects_size` is `mallinfo2().uordblks`, bytes in use in the heaps, and `malloc.virtual_size` is `arena + hblkhd`, bytes the heaps hold plus chunks served by `mmap` (Chromium's `malloc_dump_provider_mallinfo.cc`; read from the current source, not from the 158 branch). |
+| `gpuDrm` | DRM `fdinfo` of the GPU process per DRM client: GPU buffers (VRAM and GTT; on an integrated GPU both are system RAM), outside the governed figure. |
+| `detailError` | Why the detail pass (`byRole` and the fields above) failed; the headline figures are unaffected, because the pass runs after them. |
 
 ## Notes
 
