@@ -192,6 +192,21 @@ Not covered: a session compromised before the password was saved (it sees it typ
 copies of the keyring files taken before a method was removed (see ADR 0008), and
 rollback to an older store file (undetected, as for keyring files).
 
+## Amendment (2026-12-01): saving while locked and user-name hints
+
+Status of this amendment: Proposed (security-sensitive; needs both maintainers). Decided
+in `docs/adr/0026-locked-saves-and-user-name-hints.md`.
+
+- With "Save new logins while locked" on (the default), Save on the save card of a
+  locked keyring no longer asks for an unlock: the login is sealed to the keyring's
+  inbox key and merged at the next unlock, never replacing a saved password, and listed
+  for review. "Never for this site" still unlocks first.
+- With "Show user-name hints while locked" on (off by default), the dropdown of a
+  locked keyring shows masked user names; choosing one unlocks and fills that login,
+  checked against the field's origin.
+- The threat model table above gains what these add; it now lives in
+  `docs/security/threat-model.md`.
+
 ## Consequences
 
 - Saved passwords are no longer collected by copying the profile; the price is an

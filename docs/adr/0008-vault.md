@@ -721,6 +721,22 @@ Status of this amendment: Proposed (security-sensitive; needs both maintainers).
   are shown or move; a change of size below their top edge does not move them and does
   not arm them again.
 
+## Amendment (2026-12-01): an inbox key pair and lookup keys
+
+Status of this amendment: Proposed (security-sensitive; needs both maintainers).
+Decided in `docs/adr/0026-locked-saves-and-user-name-hints.md`; summarized here because it
+changes what the vault derives from a master secret.
+
+- Every keyring has an X25519 key pair derived from its master secret
+  (`HMAC-SHA256(data key, "vault inbox key v1" || keyring id)`, then RFC 9180's
+  `DeriveKeyPair`), never stored. Anyone can seal to the public key with RFC 9180 HPKE
+  (`InboxKey::seal`); only the unlocked keyring opens it (`UnlockedKeyring::open_inbox`).
+  A rekey gives a new pair; `PendingRekey::inbox_key` names it before the commit. The
+  keyring file format is unchanged.
+- `LookupKey` derives a record name and an XChaCha20-Poly1305 key from a name the caller
+  knows and a salt, with Argon2id under its own bounds (32 MiB, t = 6 at least).
+- New dependency `x25519-dalek` 3.0.0, and `ring` for HMAC-SHA256 (see ADR 0026).
+
 ## Consequences
 
 - Unlock methods can be added and removed without touching stored data, and keyrings are

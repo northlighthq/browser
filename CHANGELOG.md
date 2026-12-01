@@ -7,6 +7,17 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Saved passwords: "Save new logins while locked" (on by default). A login saved while
+  the saved passwords are locked is encrypted without unlocking them and added at the
+  next unlock; it can be filled only after that. A notice says how many were added,
+  and "Saved while locked" in Passwords & keys lists them to keep, edit or discard. A
+  login that clashes with a saved one never replaces it without the user.
+- Saved passwords: "Show user-name hints while locked" (off by default). The login list
+  of a locked page shows the start of each saved user name (`joh•••••@gmail.com`);
+  choosing one unlocks and fills that login. Hints are stored under a slow hash of the
+  site, which slows but does not stop someone with a copy of the profile from testing
+  popular sites.
+
 - Settings › Privacy: "Signals to sites" (Global Privacy Control, on; Do Not Track,
   off), "Cookies and tracking" (block third-party cookies, on; remove tracking parameters
   such as fbclid and gclid from links to other sites, on; also remove `utm_` campaign
