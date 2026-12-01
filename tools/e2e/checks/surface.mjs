@@ -1,5 +1,6 @@
-// The surface menus are drawn on: shown at its final size, never leaving the sidebar or
-// the top bar without clicks, and drawn over the page from the compact sidebar.
+// The surface menus are drawn on: shown at its final size and soon after the click, never
+// leaving the sidebar or the top bar without clicks, and drawn over the page from the
+// compact sidebar.
 //
 // Order: none. "the sidebar and the top bar take clicks" needs the isolated display and
 // xdotool (native clicks), and puts the address field back in the sidebar.
@@ -44,6 +45,56 @@ export const menuFinalSize = check("a menu is shown at its final size from its f
     }
   } finally {
     page.close();
+  }
+});
+
+/** Frames at 60 Hz, in ms. */
+const FRAME_MS = 1000 / 60;
+/**
+ * Longest a warm menu may take from the right-click to the frame that shows its rows, in
+ * ms (median of five opens; see `warmMenuOnScreen`). Measured on Xvfb with a debug build
+ * (results/surface-latency-2026-12-01): about 47 ms, 60 ms in the slowest tenth; 93 ms
+ * when the surface waited two frames after drawing and for the snapshots under it. The
+ * limit leaves a loaded machine a frame or more and still fails at that old delay.
+ */
+const WARM_MENU_MS = 80;
+
+export const warmMenuOnScreen = check(`a menu opened again is on screen within ${WARM_MENU_MS} ms of the right-click`, async () => {
+  // Timed in the UI page, from the right-click's own time stamp to the surface telling
+  // the browser it has drawn the menu (`surface_drawn`), plus one frame: the browser
+  // uncovers the menu with its next frame. tools/bench/surface-latency.mjs reads the
+  // screen too and finds that frame within one frame of the message.
+  await ui.eval(`(() => {
+    globalThis.__menuTimes = {};
+    globalThis.__menuPress = (e) => { __menuTimes.press = e.timeStamp; };
+    document.addEventListener("contextmenu", __menuPress, true);
+    // Every command goes through JSON.stringify on its way to the browser (bridge.ts).
+    globalThis.__stringify = JSON.stringify;
+    JSON.stringify = function (value, ...rest) {
+      if (value?.cmd === "surface_drawn" && __menuTimes.drawn === undefined) __menuTimes.drawn = performance.now();
+      return __stringify.call(this, value, ...rest);
+    };
+    return true; })()`);
+  try {
+    const row = await centerOf(ui, ".tab.active");
+    const times = [];
+    // The first open is not timed: it may be the first use of the surface.
+    for (let n = 0; n < 6; n++) {
+      await ui.eval("globalThis.__menuTimes = {}, true");
+      await rightClick(ui, row);
+      await waitFor("menu drawn", () => drawnMenu());
+      const t = await waitFor("menu reported drawn", () => ui.eval("__menuTimes.drawn === undefined ? null : JSON.stringify(__menuTimes)")).then(JSON.parse);
+      if (n > 0) times.push(t.drawn - t.press + FRAME_MS);
+      await press(surf, "Escape");
+      await menuClosed();
+      await surfaceAway();
+    }
+    times.sort((a, b) => a - b);
+    const median = times[Math.floor(times.length / 2)];
+    if (median > WARM_MENU_MS) throw new Error(`median ${median.toFixed(1)} ms (${times.map((t) => t.toFixed(1)).join(", ")})`);
+  } finally {
+    await ui.eval(`(() => { document.removeEventListener("contextmenu", __menuPress, true);
+      JSON.stringify = __stringify; return true; })()`);
   }
 });
 

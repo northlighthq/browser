@@ -112,6 +112,7 @@ await runSuite([
   menus.sidebarMenus,
   menus.keyboardMenus,
   surface.menuFinalSize,
+  surface.warmMenuOnScreen,
   surface.clicksAfterMenuCloses,
   surface.compactMenusOverPage,
   menus.settingItemMenus,
