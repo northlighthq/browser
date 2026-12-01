@@ -10,7 +10,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
-import { origin, loginUrl, loginPassword, vaultPassword, loginUser, sealedToken, sealedPage, sealedPassphrase, siteDataHosts, siteDataMarkers, siteDataExitMarker, siteDataPassphrase, siteDataReports, internalRequests, connections } from "../lib/fixtures.mjs";
+import { origin, loginUrl, loginPassword, vaultPassword, loginUser, sealedToken, sealedPage, sealedPassphrase, siteDataHosts, siteDataMarkers, siteDataExitMarker, siteDataBigMarker, siteDataPassphrase, siteDataReports, internalRequests, connections } from "../lib/fixtures.mjs";
 import { sleep, profile, windows, stderr, shownTarget, waitFor, check, ui, surf, uiState, command, atRest, activeTitle, display, child } from "../lib/harness.mjs";
 import { centerOf, leftClick, click } from "../lib/input.mjs";
 import { emptySpace } from "../lib/sidebar.mjs";
@@ -906,7 +906,7 @@ const siteOrigins = () => siteDataHosts.map((h) => `http://${h}:${new URL(origin
 
 /** Every file of the profile holding a marker of the site-data checks, ASCII or UTF-16. */
 const siteDataHits = () => {
-  const needles = [...siteDataMarkers, siteDataExitMarker, ...siteDataHosts].flatMap((t) => [Buffer.from(t), Buffer.from(t, "utf16le")]);
+  const needles = [...siteDataMarkers, siteDataExitMarker, siteDataBigMarker, ...siteDataHosts].flatMap((t) => [Buffer.from(t), Buffer.from(t, "utf16le")]);
   const hits = [];
   const walk = (dir) => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -992,6 +992,68 @@ export const everythingSealsSiteData = check("a protected container at level \"e
     if (r.found !== all(marker)) throw new Error(`a page of ${r.origin} found "${r.found}" (local storage, IndexedDB, cache, file)`);
   }
   if (!fromA || !fromB) throw new Error("a site did not report");
+});
+
+export const tooMuchSiteDataKeepsThePrevious = check("a container whose sites store more than 64 MiB still seals its cookies and tabs at a lock, says so, and keeps the site data sealed before", async () => {
+  if (!siteBox) throw new Error("needs the container from the check before");
+  const [a, b] = siteOrigins();
+  const sealed = (kind) => readFileSync(join(profile, "sealed", `${siteBox.keyring}.container-${siteBox.id}.${kind}`));
+  const siteBefore = sealed("sitedata");
+  const stateBefore = sealed("state");
+  await command({ cmd: "new_container_tab", container: siteBox.id });
+  await waitFor("container tab", async () => (await activeSession())?.id === siteBox.id);
+  await command({ cmd: "navigate", input: `${a}/sitedata.html?big=${siteDataBigMarker}` });
+  await waitFor("a large blob written", async () => (await activeTitle()) === "big written", 30000);
+  await command({ cmd: "navigate", input: `${a}/sitedata.html` });
+  await waitFor("read", async () => (await activeTitle())?.startsWith("read "));
+  const inBox = async () => (await uiState()).tabs.filter((t) => t.session.kind === "container" && t.session.id === siteBox.id);
+  await command({ cmd: "passwords", action: { do: "lock_keyring", keyring: siteBox.keyring } });
+  await waitFor("its tabs closed and its keyring locked", async () => {
+    const s = await uiState();
+    return !(await inBox()).length && s.passwords.keyrings.some((k) => k.id === siteBox.keyring && !k.unlocked);
+  }, 15000);
+  const notice = (await uiState()).notice ?? "";
+  if (!notice.includes("not its site data") || !notice.includes("64 MiB")) throw new Error(`the lock says: "${notice}"`);
+  // Its cookies and tabs were sealed again; its site data is exactly what it was.
+  if (sealed("state").equals(stateBefore)) throw new Error("the cookies and tabs were not sealed again");
+  if (!sealed("sitedata").equals(siteBefore)) throw new Error("the site data sealed before was replaced");
+  const hits = siteDataHits();
+  if (hits.length) throw new Error(`found in ${hits.join(", ")} while locked`);
+  await command({ cmd: "dismiss_notice" });
+  // The site data sealed before comes back.
+  const from = siteDataReports.length;
+  await unlockSiteBox();
+  await reportFrom(from, a);
+  await reportFrom(from, b);
+  const all = (m) => [m, m, m, m].join(",");
+  for (const r of siteDataReports.slice(from)) {
+    const marker = r.origin === a ? siteDataMarkers[0] : siteDataMarkers[1];
+    if (r.found !== all(marker)) throw new Error(`a page of ${r.origin} found "${r.found}"`);
+  }
+});
+
+export const cookiesContainerMovesToEverything = check("a protected container at level \"cookies\" moved to \"everything\" seals its site data from its next lock", async () => {
+  if (!sealedBox) throw new Error("needs the container from the checks before");
+  const box = (await uiState()).containers.find((c) => c.id === sealedBox.id);
+  if (box?.protection !== "cookies") throw new Error(`level ${box?.protection}`);
+  const inBox = async () => (await uiState()).tabs.filter((t) => t.session.kind === "container" && t.session.id === sealedBox.id);
+  if (!(await inBox()).length) throw new Error("expected the container open with its tabs from the checks before");
+  await command({ cmd: "set_container_protection", id: sealedBox.id, protection: "everything" });
+  await waitFor("level everything", async () => (await uiState()).containers.find((c) => c.id === sealedBox.id)?.protection === "everything");
+  // Going back is refused.
+  await command({ cmd: "set_container_protection", id: sealedBox.id, protection: "cookies" });
+  await sleep(300);
+  if ((await uiState()).containers.find((c) => c.id === sealedBox.id)?.protection !== "everything") throw new Error("the level went back");
+  const file = join(profile, "sealed", `${sealedBox.keyring}.container-${sealedBox.id}.sitedata`);
+  if (existsSync(file)) throw new Error("site data was sealed before the lock");
+  await command({ cmd: "passwords", action: { do: "lock_keyring", keyring: sealedBox.keyring } });
+  await waitFor("its tabs closed and its keyring locked", async () => {
+    const s = await uiState();
+    return !(await inBox()).length && s.passwords.keyrings.some((k) => k.id === sealedBox.keyring && !k.unlocked);
+  }, 15000);
+  const notice = (await uiState()).notice;
+  if (notice?.includes("site data")) throw new Error(`the lock says: ${notice}`);
+  if (!existsSync(file)) throw new Error("no site data was sealed at the lock after the change");
 });
 
 export const everythingSiteDataAtExit = check("a protected container at level \"everything\" open when the browser exits seals its latest site data", async () => {

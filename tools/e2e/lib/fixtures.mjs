@@ -30,6 +30,8 @@ const siteDataId = Math.random().toString(16).slice(2, 12);
 export const siteDataHosts = [`sda${siteDataId}.localhost`, `sdb${siteDataId}.localhost`];
 export const siteDataMarkers = [`sdmarka${siteDataId}`, `sdmarkb${siteDataId}`];
 export const siteDataExitMarker = `sdmarkexit${siteDataId}`;
+// Fills a Blob of more than the 64 MiB a container's site data may take.
+export const siteDataBigMarker = `sdmarkbig${siteDataId}`;
 export const siteDataPassphrase = `Sites-${Math.random().toString(16).slice(2, 12)}-box`;
 // What /sitedata.html pages found when they ran, in order, and every request for the
 // browser's internal documents (`/__nl_*`), which must never reach a server.
@@ -136,6 +138,25 @@ export const server = createServer((req, res) => {
           r.onerror = () => fail(r.error);
         });
         const dir = await navigator.storage.getDirectory();
+        const big = new URLSearchParams(location.search).get("big");
+        if (big) {
+          const blob = new Blob([big.repeat(Math.ceil((65 * 1024 * 1024) / big.length))]);
+          const db = await new Promise((ok, fail) => {
+            const r = indexedDB.open("nl-e2e-big", 1);
+            r.onupgradeneeded = () => r.result.createObjectStore("kv");
+            r.onsuccess = () => ok(r.result);
+            r.onerror = () => fail(r.error);
+          });
+          await new Promise((ok, fail) => {
+            const tx = db.transaction("kv", "readwrite");
+            tx.objectStore("kv").put(blob, "big");
+            tx.oncomplete = ok;
+            tx.onerror = () => fail(tx.error);
+          });
+          db.close();
+          document.title = "big written";
+          return;
+        }
         if (write) {
           localStorage.setItem("marker", write);
           const db = await open();
