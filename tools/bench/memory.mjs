@@ -9,13 +9,15 @@
 // After those samples, a detail pass (which never changes the figures above) records the
 // role of each process (which renderer hosts the UI page, which host web pages), every
 // process's mappings grouped by kind, the GPU driver memory and a Chromium memory-infra
-// dump with the allocator totals (glibc malloc, V8, ...).
+// dump with the allocator totals (glibc malloc, V8, ...). With --switch-probe N, it then
+// activates up to N frozen tabs one after another and records the time until each shows
+// a new frame, and the anonymous pages its renderers read back from swap meanwhile.
 // Results are written to results/<label>-<date>/run.json.
 //
 // Usage:
 //   node tools/bench/memory.mjs --tabset tools/bench/tabsets/mixed-20.txt --label baseline \
 //     [--settle 45] [--idle 30] [--active first|last] [--binary target/release/browser] \
-//     [-- extra browser switches...]
+//     [--switch-probe 3] [-- extra browser switches...]
 // Requires Node.js >= 22, systemd user session, cgroup v2.
 
 import { execFileSync, spawn } from "node:child_process";
@@ -428,8 +430,56 @@ async function detailPass(procs) {
   }
 }
 
+// Activates up to `count` frozen tabs (live, in tab order) one after another and returns,
+// for each, the time from the activate command until the page ran two animation frames
+// (it was shown and drew), and the anonymous pages its renderers' cgroups read back from
+// swap meanwhile (`workingset_refault_anon`). Runs after the detail pass, which maps
+// pages to renderers; the first tab is activated again at the end.
+async function switchProbe(count, command) {
+  const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+  const browser = new Session(version.webSocketDebuggerUrl);
+  const refaults = (pids) => pids.reduce((sum, pid) => {
+    try { return sum + (cgStat(cgroupOf(pid)).workingset_refault_anon ?? 0); } catch { return sum; }
+  }, 0);
+  const withTimeout = (promise, what) => {
+    let timer;
+    return Promise.race([promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${what} did not finish within 30 s`)), 30000);
+    })]).finally(() => clearTimeout(timer));
+  };
+  const out = [];
+  try {
+    const targets = (await browser.send("Target.getTargets")).targetInfos.filter((t) => t.type === "page");
+    const state = result.finalState;
+    const frozen = state.tabs.filter((tab) => tab.sleeping && targets.some((t) => t.url === tab.url));
+    for (const tab of frozen.slice(0, count)) {
+      const target = targets.find((t) => t.url === tab.url);
+      const page = safeUrl(tab.url);
+      const pids = (result.processes ?? []).filter((p) => p.frames?.some((f) => f.page === page)).map((p) => p.pid);
+      const { sessionId } = await browser.send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
+      try {
+        const before = refaults(pids);
+        const t0 = performance.now();
+        await withTimeout(command({ cmd: "activate", id: tab.id, focus: true }), "activating a tab");
+        const r = await withTimeout(browser.send("Runtime.evaluate", {
+          expression: "new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))",
+          awaitPromise: true, returnByValue: true }, sessionId), "two animation frames");
+        if (r.exceptionDetails) throw new Error(`the probe failed in ${page}: ${r.exceptionDetails.text}`);
+        out.push({ page, ms: Math.round(performance.now() - t0), refaultPages: refaults(pids) - before, renderers: pids.length });
+      } finally {
+        await browser.send("Target.detachFromTarget", { sessionId });
+      }
+      await sleep(3000);
+    }
+    await command({ cmd: "activate", id: state.tabs[0].id, focus: true });
+  } finally {
+    browser.close();
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ run
-const profile =mkdtempSync(join(tmpdir(), "browser-bench-"));
+const profile = mkdtempSync(join(tmpdir(), "browser-bench-"));
 await sleep(2000);
 const idleBaseline = usedSystem();
 // Free zram changes what memory.reclaim can achieve; runs with very different free swap
@@ -560,6 +610,13 @@ try {
     })]);
   } catch (e) {
     result.detailError = e.message;
+  }
+  if (opts["switch-probe"]) {
+    try {
+      result.switchProbe = await switchProbe(Number(opts["switch-probe"]), command);
+    } catch (e) {
+      result.switchProbeError = e.message;
+    }
   }
 } catch (e) {
   result.error = e.message;
