@@ -1156,7 +1156,7 @@ fn warnings(events: &[Event]) -> Vec<String> {
     events
         .iter()
         .filter_map(|e| match e {
-            Event::Warning(text) => Some(text.clone()),
+            Event::Warning(text) | Event::Alert(text) => Some(text.clone()),
             _ => None,
         })
         .collect()
@@ -1288,6 +1288,14 @@ fn a_replaced_inbox_key_rejects_the_queue_loudly_and_is_written_again() {
     h.take();
     unlock(&mut h, id, "pw");
     let events = h.take();
+    // Said in the window, not only in the settings.
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Alert(text) if text.contains("replaced"))),
+        "{:?}",
+        warnings(&events)
+    );
     assert!(
         warnings(&events).iter().any(|w| w.contains("replaced")),
         "{:?}",
@@ -1626,4 +1634,37 @@ fn only_the_sites_whose_logins_changed_get_new_hints() {
     );
     // Without a previous state every site is new.
     assert_eq!(changed_sites(None, &after).len(), 3);
+}
+
+#[test]
+fn hint_files_found_with_hints_off_are_deleted_at_the_unlock() {
+    let mut h = Harness::new("hints-planted");
+    let (tx, rx) = mpsc::channel();
+    h.keys.hints = Some(tx);
+    let id = create_with_password(&mut h, "pw");
+    h.run(Job::Lock { keyring: None }).unwrap();
+    // Planted while locked (anyone who can write the profile can), or left by a
+    // deletion that did not finish.
+    let dir = hints::dir_of(&h.paths.logins, id);
+    let salt = hint_format::Salt::new(&mut OsRandom).unwrap();
+    store::write_private(&dir.join("salt"), &salt.encode()).unwrap();
+    assert!(hints::present(&h.paths.logins, id));
+    h.take();
+    unlock(&mut h, id, "pw");
+    assert!(
+        h.take()
+            .iter()
+            .any(|e| matches!(e, Event::Alert(text) if text.contains("hints")))
+    );
+    let mut worker = hints::Hints::new(h.paths.logins.clone());
+    let sent: Vec<HintJob> = rx.try_iter().collect();
+    assert!(
+        sent.iter()
+            .any(|j| matches!(j, HintJob::Clear { keyring } if *keyring == id)),
+        "{sent:?}"
+    );
+    for job in sent {
+        worker.run(job, &|_| {});
+    }
+    assert!(!dir.exists());
 }

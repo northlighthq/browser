@@ -438,6 +438,9 @@ pub enum Event {
     },
     /// Something the user should know that is not an operation's result.
     Warning(String),
+    /// Like `Warning`, but the window shows it at once, not only the settings: what
+    /// happened to logins saved while locked, or to files that should not be there.
+    Alert(String),
 }
 
 /// What the UI thread is told when events are waiting.
@@ -1316,7 +1319,7 @@ impl Keys {
         if self.passwords == Some(id) {
             let swapped = self.check_inbox_key(id);
             if let Some(why) = &swapped {
-                out(Event::Warning(format!(
+                out(Event::Alert(format!(
                     "Logins saved while locked were not added: {why}."
                 )));
             }
@@ -1758,7 +1761,7 @@ impl Keys {
             Ok(key) => key,
             Err(e) => {
                 if self.pinned.contains_key(&store.keyring) {
-                    out(Event::Warning(e.clone()));
+                    out(Event::Alert(e.clone()));
                 }
                 return Err(Failure::Other(e));
             }
@@ -1917,16 +1920,25 @@ impl Keys {
         let options = match self.load_options(id) {
             Ok(options) => options,
             Err(e) => {
-                out(Event::Warning(format!(
+                out(Event::Alert(format!(
                     "the saved passwords' options cannot be read ({e}); the defaults apply until they are changed"
                 )));
                 Options::default()
             }
         };
         self.options.insert(id, options);
+        // While locked, hints are shown whenever their files exist; with the option off
+        // there must be none (planted, or a deletion that did not finish).
+        if !options.hints && hints::present(&self.paths.logins, id) {
+            out(Event::Alert(
+                "User-name hints were on disk although they are turned off; they were deleted."
+                    .into(),
+            ));
+            self.send_hints(HintJob::Clear { keyring: id });
+        }
         let swapped = self.check_inbox_key(id);
         if let Some(why) = &swapped {
-            out(Event::Warning(format!(
+            out(Event::Alert(format!(
                 "Logins saved while locked were not added: {why}."
             )));
         }
@@ -1935,7 +1947,7 @@ impl Keys {
         match self.load_review(id) {
             Ok(list) if !list.entries.is_empty() => self.send_review(id, &list, fresh, out),
             Ok(_) => {}
-            Err(e) => out(Event::Warning(format!(
+            Err(e) => out(Event::Alert(format!(
                 "the logins saved while locked cannot be listed: {e}"
             ))),
         }
@@ -1955,14 +1967,14 @@ impl Keys {
         let listing = match queue::list(&dir) {
             Ok(listing) => listing,
             Err(e) => {
-                out(Event::Warning(format!(
+                out(Event::Alert(format!(
                     "the logins saved while locked cannot be read: {e}"
                 )));
                 return Vec::new();
             }
         };
         if !listing.other.is_empty() {
-            out(Event::Warning(format!(
+            out(Event::Alert(format!(
                 "{} unexpected files are in {}; they were left alone",
                 listing.other.len(),
                 dir.display()
@@ -1974,7 +1986,7 @@ impl Keys {
         let mut list = match self.load_review(id) {
             Ok(list) => list,
             Err(e) => {
-                out(Event::Warning(format!(
+                out(Event::Alert(format!(
                     "the logins saved while locked were left waiting: the review list cannot be read ({e})"
                 )));
                 return Vec::new();
@@ -1995,7 +2007,7 @@ impl Keys {
         let mut done = Vec::new();
         let room = review::MAX_REVIEW.saturating_sub(list.entries.len());
         if listing.items.len() > room.min(queue::MAX_QUEUE) {
-            out(Event::Warning(format!(
+            out(Event::Alert(format!(
                 "{} logins saved while locked wait for the next unlock: the review list is full",
                 listing.items.len() - room.min(queue::MAX_QUEUE)
             )));
@@ -2019,7 +2031,7 @@ impl Keys {
                 Ok(pending) => pending,
                 Err(reason) => {
                     if let Err(e) = std::fs::rename(&path, queue::unreadable_path(&dir, item)) {
-                        out(Event::Warning(format!(
+                        out(Event::Alert(format!(
                             "a login saved while locked cannot be opened ({reason}) or set aside ({e})"
                         )));
                         continue;
@@ -2043,7 +2055,7 @@ impl Keys {
                         slot.insert(logins);
                     }
                     Err(e) => {
-                        out(Event::Warning(format!(
+                        out(Event::Alert(format!(
                             "a login saved while locked waits: its store cannot be opened ({e})"
                         )));
                         continue;
@@ -2056,7 +2068,7 @@ impl Keys {
             let new_id = match self.new_login_id(logins) {
                 Ok(new_id) => new_id,
                 Err(e) => {
-                    out(Event::Warning(e.to_string()));
+                    out(Event::Alert(e.to_string()));
                     continue;
                 }
             };
@@ -2096,14 +2108,14 @@ impl Keys {
                 },
                 logins,
             ) {
-                out(Event::Warning(format!(
+                out(Event::Alert(format!(
                     "the logins saved while locked were left waiting: {e}"
                 )));
                 return Vec::new();
             }
         }
         if let Err(e) = self.save_review(id, &list) {
-            out(Event::Warning(format!(
+            out(Event::Alert(format!(
                 "the logins saved while locked were left waiting: {e}"
             )));
             return Vec::new();
@@ -2112,7 +2124,7 @@ impl Keys {
             if let Err(e) = std::fs::remove_file(&path)
                 && e.kind() != std::io::ErrorKind::NotFound
             {
-                out(Event::Warning(format!(
+                out(Event::Alert(format!(
                     "a merged login saved while locked could not be removed from the queue: {e}"
                 )));
             }

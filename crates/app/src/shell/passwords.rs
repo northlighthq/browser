@@ -397,6 +397,15 @@ fn on_key_event(event: KeyEvent) {
             with_shell(|s| s.passwords.message = Some(text));
             push_state();
         }
+        // Shown in the window as well: the user may not open the settings.
+        KeyEvent::Alert(text) => {
+            eprintln!("warning: {text}");
+            with_shell(|s| {
+                s.passwords.message = Some(text.clone());
+                s.notice = Some(capitalized(text.trim_end_matches('.')));
+            });
+            push_state();
+        }
         KeyEvent::Status { op, status } => update_card(op, |card| {
             match status {
                 Status::ConnectKey => card.step = Step::Connect,
