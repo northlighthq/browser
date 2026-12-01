@@ -200,25 +200,24 @@ fn govern() {
             }
         }
         s.worker_stops = waiting;
+        let mut compress = None;
         for action in actions {
             let id = match action {
                 Action::Freeze(id) | Action::Discard(id) => id,
                 Action::Compress(bytes) => {
-                    if let Some(monitor) = &s.memory {
-                        let mut tabs: Vec<(bool, Vec<u32>)> = facts
+                    if s.memory.is_some() {
+                        // Their frames are asked for once the state is no longer borrowed.
+                        let mut tabs: Vec<(bool, Browser)> = facts
                             .iter()
                             .filter_map(|f| {
-                                let browser = s.entries.get(&f.id)?.browser.as_ref()?;
-                                Some((
-                                    governor::compressible(&s.policy, f),
-                                    frame_renderers(browser),
-                                ))
+                                let browser = s.entries.get(&f.id)?.browser.clone()?;
+                                Some((governor::compressible(&s.policy, f), browser))
                             })
                             .collect();
                         if let Some(ui) = &s.ui_browser {
-                            tabs.push((false, frame_renderers(ui)));
+                            tabs.push((false, ui.clone()));
                         }
-                        monitor.request_reclaim(bytes, governor::compressible_renderers(&tabs));
+                        compress = Some((bytes, tabs));
                         s.last_compress = Some((now, used.unwrap_or(0), bytes));
                     }
                     continue;
@@ -247,10 +246,22 @@ fn govern() {
             }
             work.push((action, browser));
         }
-        Some((work, stop_workers, s.ui_browser.clone()))
+        Some((work, stop_workers, s.ui_browser.clone(), compress))
     });
 
-    if let Some((work, stop_workers, ui_browser)) = decided {
+    if let Some((work, stop_workers, ui_browser, compress)) = decided {
+        if let Some((bytes, tabs)) = compress {
+            let tabs: Vec<(bool, Vec<u32>)> = tabs
+                .iter()
+                .map(|(compressible, browser)| (*compressible, frame_renderers(browser)))
+                .collect();
+            let renderers = governor::compressible_renderers(&tabs);
+            with_shell(|s| {
+                if let Some(monitor) = &s.memory {
+                    monitor.request_reclaim(bytes, renderers);
+                }
+            });
+        }
         let changed = !work.is_empty();
         for (action, browser) in work {
             match action {
