@@ -235,6 +235,9 @@ asynchronously. A browser created right after `request_context_create_context` f
 - Protected containers get a memory-only context (empty `cache_path`), deliberately.
   This is what they had by accident until now. Their cookies and storage must not
   reach the disk unencrypted; how they are kept encrypted is decided separately.
+  Update: `docs/adr/0025-protected-container-encryption-levels.md` gives protected
+  containers levels; only level `cookies` is memory-only, level `passwords` uses its
+  `container-<id>` directory like a plain container.
 - Start-up cleanup (`session::remove_leftovers`) now looks at the profile root, which
   Chromium mostly owns. Only canonical `container-<digits>` names are containers;
   other names are not looked at. A name that starts like one but is not canonical

@@ -152,8 +152,11 @@ level to bound memory.
   default, and Settings › Passwords & keys "Lock now") and auto-lock lock all of them,
   each container through the same sequence. Navigating in a protected container's tab
   counts as use for auto-lock, so a container is not closed in the middle of work.
-- The window waits at most 5 s for the snapshots it takes before it closes; then it
-  closes anyway and says which states were not sealed.
+- The window waits at most 5 s for the snapshots it takes before it closes, and a
+  lock waits at most 5 s for its snapshots before it locks the keyrings anyway: a
+  cookie visit that never ends must not keep the window open or a keyring unlocked.
+  Either says that the latest state was not sealed. Auto-lock says in the window why a
+  protected container's tabs closed.
 
 ### Protecting an existing container (decision D4)
 
@@ -188,7 +191,13 @@ change is refused with that explanation.
 - While the container is unlocked its cookies are in the memory of the browser and the
   network service, readable by a program running as the user. Swap on disk may hold
   them unencrypted. A crash loses up to 2 minutes.
-- Level `passwords` is a plain container whose logins are sealed; the UI must not
-  suggest more.
+- Level `passwords` is a plain container whose logins and tab session are sealed; the
+  UI must not suggest more. It has no end-to-end test yet.
+- Known gaps: downloads made in a protected container stay listed in the downloads
+  panel after it locks (download entries carry no session); plugins receive a
+  protected container's addresses in tab and navigation events while it is unlocked
+  (only private tabs are hidden from them); locking closes pages without asking, so
+  unsaved form input is lost; if one tab of an accepted offer cannot be opened, the
+  rest of that offer is dropped; back/forward history is not restored.
 - Revisit when level `everything` gets a mechanism, if CEF gains a partition key in
   `cef_cookie_t`, or if a hook to encrypt Chromium's profile files appears.
