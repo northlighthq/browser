@@ -10,7 +10,7 @@
 // /one.html.
 
 import { origin } from "../lib/fixtures.mjs";
-import { sleep, targets, waitFor, check, uiState, command, activeTitle } from "../lib/harness.mjs";
+import { sleep, targets, waitFor, Session, check, uiState, command, activeTitle } from "../lib/harness.mjs";
 
 export const firstTabLoads = check("first tab loads the start URL", async () => {
   await waitFor("title One", async () => (await activeTitle()) === "Fixture One");
@@ -76,6 +76,10 @@ export const newTabPage = check("new tabs show the new tab page with an empty ad
   const s = await uiState();
   if (s.tabs.length !== before + 1) throw new Error("no tab was added");
   if (s.url !== "about:blank") throw new Error(`address is ${s.url}`);
+  // The photo comes from the browser itself (error_page::PHOTO_URL).
+  const page = new Session((await targets()).find((t) => t.title === "New tab").webSocketDebuggerUrl);
+  await waitFor("photo shown", () => page.eval("document.querySelector('.photo')?.complete && document.querySelector('.photo').naturalWidth > 0"));
+  page.close();
   await command({ cmd: "close_tab", id: null });
   await waitFor("tab closed", async () => (await uiState()).tabs.length === before);
 });

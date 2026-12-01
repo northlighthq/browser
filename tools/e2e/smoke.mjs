@@ -88,6 +88,7 @@ await runSuite([
   sitecards.cardsFromTopBar,
   settings.settingsOverWindow,
   security.noFedCm,
+  security.newTabPhotoHidden,
   navigation.pdfViewer,
   tabs.newTabPage,
   navigation.findInPage,

@@ -73,18 +73,11 @@ fn is_web(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://")
 }
 
-/// Prefix of the background photo `new_tab_photo` (`shell/tab_views.rs`) hands to `new_tab`.
-const PHOTO_PREFIX: &str = "data:image/jpeg;base64,";
-
-/// Whether `photo` is a JPEG `data:` URL made only of base64 characters.
-fn safe_photo(photo: &str) -> bool {
-    photo.strip_prefix(PHOTO_PREFIX).is_some_and(|data| {
-        !data.is_empty()
-            && data
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
-    })
-}
+/// Address of the new tab page's background photo (`assets/new-tab-braies.jpg`, CC0).
+/// The `.invalid` top-level domain never resolves (RFC 2606): the browser answers this
+/// address itself, for its own pages only (`shell/handlers/request.rs`), so each new tab
+/// refers to one copy of the photo instead of carrying it in its `data:` URL.
+pub const PHOTO_URL: &str = "https://new-tab.invalid/photo.jpg";
 
 /// One site as an icon with its name below: pinned tabs and recent sites alike.
 fn tile(url: &str, label: &str, title: &str, favicon: Option<&str>) -> String {
@@ -104,8 +97,8 @@ fn tile(url: &str, label: &str, title: &str, favicon: Option<&str>) -> String {
 
 /// Page shown in a new tab: the browser's mark, a search box that submits to the search
 /// engine (`engine` names it), the pinned tabs and the sites visited recently (`recent`,
-/// named by their host; only web addresses are linked), over `photo` (a JPEG `data:` URL; without one the page keeps
-/// its plain colour). It runs no script; the form is plain HTML, so it exists only when
+/// named by their host; only web addresses are linked), over the photo at [`PHOTO_URL`]
+/// (the page's plain colour shows until it loads). It runs no script; the form is plain HTML, so it exists only when
 /// the engine's template can be expressed as a form (`Template::form`). Otherwise the
 /// page points to the address bar.
 pub fn new_tab(
@@ -113,7 +106,6 @@ pub fn new_tab(
     engine: &str,
     pinned: &[Pinned<'_>],
     recent: &[Pinned<'_>],
-    photo: Option<&str>,
     light: bool,
 ) -> String {
     let origin = escape(template.origin());
@@ -177,17 +169,10 @@ pub fn new_tab(
             "<h2>Recent in this session</h2><nav class=\"tiles\" aria-label=\"Recent sites\">{recent}</nav>"
         )
     };
-    let (backdrop, credit) = match photo.filter(|p| safe_photo(p)) {
-        Some(src) => (
-            format!("<img class=\"photo\" alt=\"\" src=\"{src}\">"),
-            "<p class=\"credit\">Lago di Braies. Photo: Luca Bravo, CC0</p>",
-        ),
-        None => (String::new(), ""),
-    };
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width\">\
-         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action {origin}\">\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data: {PHOTO_URL}; form-action {origin}\">\
          <title>New tab</title><style>{style}\
          body{{position:relative;overflow:hidden;align-items:flex-start;background:#1b2330}}\
          .photo{{position:fixed;inset:0;z-index:-2;width:100%;height:100%;object-fit:cover}}\
@@ -219,8 +204,9 @@ pub fn new_tab(
          .tile-name{{max-width:76px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}}\
          .empty{{margin:0;color:rgba(255,255,255,.85);text-align:center;text-shadow:0 1px 6px rgba(0,0,0,.5)}}\
          .credit{{position:fixed;right:14px;bottom:10px;margin:0;color:rgba(255,255,255,.6);font-size:11px}}\
-         </style></head><body>{backdrop}\
-         <main><div class=\"brand\">{LOGO}<span>Browser</span></div>{search}{pins}{recent}</main>{credit}</body></html>"
+         </style></head><body><img class=\"photo\" alt=\"\" src=\"{PHOTO_URL}\">\
+         <main><div class=\"brand\">{LOGO}<span>Browser</span></div>{search}{pins}{recent}</main>\
+         <p class=\"credit\">Lago di Braies. Photo: Luca Bravo, CC0</p></body></html>"
     )
 }
 
@@ -364,7 +350,6 @@ mod tests {
             "DuckDuckGo",
             &[],
             &refs,
-            None,
             false,
         );
         assert!(!html.contains("<script>") && !html.contains("<b>"));
@@ -404,11 +389,11 @@ mod tests {
             "DuckDuckGo",
             &pinned,
             &[],
-            None,
             false,
         );
         assert!(html.contains("<img alt=\"\" src=\"data:image/png;base64,iVBORw0KGgo=\">"));
-        assert_eq!(html.matches("<img").count(), 1);
+        // One favicon; the other image is the background photo.
+        assert_eq!(html.matches("<img alt=").count(), 1);
         assert!(!html.contains("<script>") && !html.contains("svg+xml"));
         assert!(!html.contains("javascript:"));
         // A tab without a usable favicon shows its site's initial.
@@ -417,31 +402,20 @@ mod tests {
     }
 
     #[test]
-    fn new_tab_shows_only_a_jpeg_data_photo() {
-        let page = |photo| {
-            new_tab(
-                template("https://duckduckgo.com/?q=%s"),
-                "DuckDuckGo",
-                &[],
-                &[],
-                photo,
-                false,
-            )
-        };
-        assert!(page(Some("data:image/jpeg;base64,/9j/4AAQ")).contains("class=\"photo\""));
-        for hostile in [
-            "https://x.test/a.jpg",
-            "data:image/jpeg;base64,AA\"><script>",
-            "data:image/svg+xml,<svg>",
-        ] {
-            let html = page(Some(hostile));
-            assert!(!html.contains("class=\"photo\""), "{hostile}");
-            assert!(
-                !html.contains("<script>") && !html.contains("x.test"),
-                "{hostile}"
-            );
-        }
-        assert!(!page(None).contains("class=\"photo\""));
+    fn new_tab_loads_its_photo_from_the_browser_address_only() {
+        let html = new_tab(
+            template("https://duckduckgo.com/?q=%s"),
+            "DuckDuckGo",
+            &[],
+            &[],
+            false,
+        );
+        assert!(html.contains(&format!(
+            "<img class=\"photo\" alt=\"\" src=\"{PHOTO_URL}\">"
+        )));
+        // Images: inline favicons and that one address, nothing else on the web.
+        assert!(html.contains(&format!("img-src data: {PHOTO_URL};")));
+        assert!(PHOTO_URL.starts_with("https://") && PHOTO_URL.contains(".invalid/"));
     }
 
     #[test]
@@ -451,7 +425,6 @@ mod tests {
             "DuckDuckGo",
             &[],
             &[],
-            None,
             false,
         );
         assert!(!html.contains("aria-label=\"Pinned tabs\""));
@@ -464,7 +437,6 @@ mod tests {
             "DuckDuckGo",
             &[],
             &[],
-            None,
             false,
         );
         assert!(html.contains("class=\"empty\""));
@@ -478,7 +450,6 @@ mod tests {
             "DuckDuckGo",
             &[],
             &[],
-            None,
             false,
         );
         assert!(html.contains("action=\"https://duckduckgo.com/\""));
@@ -496,7 +467,6 @@ mod tests {
             "DuckDuckGo",
             &[],
             &[],
-            None,
             false,
         );
         assert!(html.contains("action=\"https://s.example:8443/find\""));
@@ -512,7 +482,6 @@ mod tests {
             "DuckDuckGo",
             &[],
             &[],
-            None,
             false,
         );
         assert!(!html.contains("<form"));
@@ -535,7 +504,6 @@ mod tests {
                     "DuckDuckGo",
                     &[],
                     &[],
-                    None,
                     light
                 )
                 .contains(scheme)

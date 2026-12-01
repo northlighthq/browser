@@ -111,24 +111,6 @@ pub(super) fn new_tab(url: &str, open: Open, group: Option<GroupId>) -> Result<(
     Ok(())
 }
 
-/// The new tab page's background photo (`assets/new-tab-braies.jpg`, CC0) as a `data:`
-/// URL, encoded once. `None`, with a warning, if CEF cannot encode it: the page then
-/// keeps its plain colour.
-fn new_tab_photo() -> Option<&'static str> {
-    static PHOTO: OnceLock<Option<String>> = OnceLock::new();
-    PHOTO
-        .get_or_init(|| {
-            let bytes = include_bytes!("../../assets/new-tab-braies.jpg");
-            let encoded = CefString::from(&base64_encode(Some(bytes))).to_string();
-            if encoded.is_empty() {
-                eprintln!("warning: cannot encode the new tab page's photo; it shows without one");
-                return None;
-            }
-            Some(format!("data:image/jpeg;base64,{encoded}"))
-        })
-        .as_deref()
-}
-
 /// Creates the browser view for a tab (new or discarded) and attaches it, hidden.
 fn create_view(id: TabId, url: &str) -> Result<(), String> {
     let (content, layout, session) = with_shell(|s| {
@@ -200,7 +182,6 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
                 engine.name,
                 &pinned,
                 &sites,
-                new_tab_photo(),
                 LIGHT_THEME.load(Ordering::Relaxed),
             ))
         })?;

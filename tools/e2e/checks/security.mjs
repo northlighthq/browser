@@ -1,5 +1,5 @@
-// Security of the process and of the pages: no component extension, no bridge or
-// FedCM in web content, the UI page stays put, clipboard access, and the browser
+// Security of the process and of the pages: no component extension, no bridge,
+// FedCM or new tab photo in web content, the UI page stays put, clipboard access, and the browser
 // process's /proc files.
 //
 // Order: "no component extension worker runs" must run within the first 30 s after
@@ -34,6 +34,26 @@ export const noFedCm = check("federated sign-in (FedCM) is not exposed to pages"
   const type = await s.eval("typeof window.IdentityCredential");
   s.close();
   if (type !== "undefined") throw new Error(`IdentityCredential is ${type}`);
+});
+
+export const newTabPhotoHidden = check("web pages cannot load the new tab page's photo", async () => {
+  const page = (await targets()).find((t) => t.url.startsWith(origin));
+  const s = new Session(page.webSocketDebuggerUrl);
+  // Directly, and from a data: frame, which looks most like the browser's own pages.
+  const results = await s.eval(`(async () => {
+    const load = (doc) => new Promise((r) => { const i = doc.createElement("img"); i.onload = () => r("loaded");
+      i.onerror = () => r("failed"); i.src = "https://new-tab.invalid/photo.jpg"; doc.body.append(i); });
+    const direct = await load(document);
+    const frame = document.createElement("iframe");
+    frame.src = "data:text/html,<img src='https://new-tab.invalid/photo.jpg' onload='parent.postMessage(\\"loaded\\", \\"*\\")' onerror='parent.postMessage(\\"failed\\", \\"*\\")'>";
+    const framed = new Promise((r) => addEventListener("message", (e) => r(e.data), { once: true }));
+    document.body.append(frame);
+    const inFrame = await Promise.race([framed, new Promise((r) => setTimeout(() => r("no answer"), 10000))]);
+    frame.remove();
+    return [direct, inFrame];
+  })()`);
+  s.close();
+  if (results.join() !== "failed,failed") throw new Error(`photo from a web page: ${results.join(", ")}`);
 });
 
 export const uiPageStays = check("the UI page cannot be navigated away", async () => {
