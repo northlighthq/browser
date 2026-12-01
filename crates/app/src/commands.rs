@@ -2,8 +2,6 @@
 
 use crate::actions::Action;
 use crate::dock::DockSide;
-#[cfg(test)]
-use crate::events::EventKind;
 use crate::keymap::Gesture;
 use crate::menus::MenuTarget;
 use crate::search::EngineId;
@@ -13,6 +11,8 @@ use crate::shield::lists::FilterList;
 use crate::sitecard::{CardKind, StorageType};
 use crate::spaces::{Color, GroupId, Icon, WorkspaceId};
 use crate::tabs::TabId;
+#[cfg(test)]
+use plugins::events::EventKind;
 use serde::Deserialize;
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
@@ -1280,7 +1280,7 @@ mod tests {
 
     #[test]
     fn commands_never_announce_internal_or_plugin_owned_events() {
-        use crate::events::Requirement;
+        use plugins::events::Requirement;
         for command in one_of_each() {
             if let Announced::Emits(kinds) = announced(&command) {
                 for kind in kinds {

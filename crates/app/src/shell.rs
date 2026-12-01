@@ -16,7 +16,6 @@
 //! callers. Each submodule's own docs say what it is for and what it must not do.
 
 use crate::actions;
-use crate::bus::{self, Bus, Subscription};
 use crate::certificate;
 use crate::commands::{self, Command};
 use crate::cookies::{self, CookieFields, CookieList};
@@ -25,7 +24,6 @@ use crate::devtools;
 use crate::dock::{self, DockSide};
 use crate::downloads;
 use crate::error_page;
-use crate::events::{Capability, Event, EventKind, Location, Setting};
 use crate::governor::{self, Action, Policy, TabFacts};
 use crate::history::{self, Visit};
 use crate::icon;
@@ -61,6 +59,8 @@ use cef::wrapper::message_router::{
     MessageRouterRendererSideHandlerCallbacks, RendererSideRouter,
 };
 use cef::*;
+use plugins::bus::{self, Bus, Subscription};
+use plugins::events::{Capability, Event, EventKind, Location, Setting};
 use serde::Serialize;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};

@@ -105,10 +105,6 @@ impl Default for Bus {
     }
 }
 
-// Receivers are added, changed and removed by plugin hosts and the user's event
-// switches; until plugin hosts exist only the built-in receivers and tests use the
-// whole interface.
-#[cfg_attr(not(test), allow(dead_code))]
 impl Bus {
     pub fn new() -> Self {
         Self {

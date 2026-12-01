@@ -5,17 +5,14 @@
 
 mod actions;
 mod app;
-mod bus;
 mod certificate;
 mod commands;
-mod components;
 mod cookies;
 mod corners;
 mod devtools;
 mod dock;
 mod downloads;
 mod error_page;
-mod events;
 mod governor;
 mod guard;
 mod heap;
@@ -60,12 +57,6 @@ pub const FAILURE: u8 = 1;
 /// this crate.
 #[cfg(test)]
 const UI_BINDINGS: &str = "../ui/src/bindings/";
-
-/// Where `cargo test` writes the plugin SDK's TypeScript types (events and their
-/// parts), relative to `bindings/` in this crate. Separate from the UI page's types, so
-/// the plugin API and the UI can change on their own schedules.
-#[cfg(test)]
-const SDK_BINDINGS: &str = "../../../sdk/src/bindings/";
 
 /// Tunes glibc malloc in every process type (see `heap`). Called first in `main`, before
 /// anything allocates much.

@@ -51,8 +51,6 @@ crates/app/           binary `browser` (package `app`)
   src/commands.rs     browser commands from the UI, and the events each one emits (pure, tested)
   src/actions.rs      bindable actions by stable name, for hotkeys, gestures and menus (pure, tested)
   src/keymap.rs       hotkeys in layers (defaults, plugin suggestions, user) and gestures (pure, tested)
-  src/events.rs       event catalog, capabilities and redaction (pure, tested)
-  src/bus.rs          event subscriptions, per-receiver queues and batching (pure, tested)
   src/menus.rs        context menus of every surface: entries, `when` predicates (pure, tested)
   src/menu_actions.rs menu actions by stable id, and the shortcut each entry shows (tested)
   src/tabs.rs         tab order and selection (pure, tested)
@@ -92,8 +90,6 @@ crates/app/           binary `browser` (package `app`)
                       words, SHA-256 fingerprint (pure, tested, hostile input)
   src/cookies.rs      cookie names and attributes for the lock card, never values (pure,
                       tested)
-  src/components.rs   declarative component model and the shield card's contribution
-                      point (`shield.sections`): validation, capabilities (pure, tested)
   src/privacy.rs      privacy defaults: switches, features and per-context Chromium
                       preferences; tracking-parameter removal (pure, tested); applied by
                       app.rs and shell/privacy.rs (docs/privacy.md)
@@ -138,6 +134,11 @@ crates/ipc/           plugin protocol between browser, plugin host and plugins (
                       yet); pure: no I/O of its own, no CEF; MIT OR Apache-2.0
 crates/package/       plugin packages: manifest and package checks (no types yet); pure:
                       no I/O of its own, no CEF; MIT OR Apache-2.0
+crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF work):
+  src/events.rs       event catalog, capabilities and redaction (pure, tested)
+  src/bus.rs          event subscriptions, per-receiver queues and batching (pure, tested)
+  src/components.rs   declarative component model and the shield card's contribution
+                      point (`shield.sections`): validation, capabilities (pure, tested)
 sdk/src/bindings/     plugin SDK types (events) generated from the Rust types by `cargo test`
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: the list of
                       checks in run order

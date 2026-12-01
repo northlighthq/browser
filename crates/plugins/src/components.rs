@@ -32,7 +32,7 @@ pub const MAX_PLUGIN_SECTIONS: usize = 2;
 
 /// A semantic colour, mapped by the UI page to its theme tokens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(rename_all = "snake_case")]
 pub enum Tone {
     Neutral,
@@ -43,7 +43,7 @@ pub enum Tone {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(rename_all = "snake_case")]
 pub enum Direction {
     Row,
@@ -52,7 +52,7 @@ pub enum Direction {
 
 /// Spacing from the interface's fixed scale.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(rename_all = "snake_case")]
 pub enum Gap {
     None,
@@ -62,7 +62,7 @@ pub enum Gap {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(rename_all = "snake_case")]
 pub enum TextSize {
     Small,
@@ -71,7 +71,7 @@ pub enum TextSize {
 
 /// One node of a component tree.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Node {
     Stack {
@@ -117,7 +117,7 @@ pub enum Node {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 pub struct ListItem {
     pub key: String,
     pub children: Vec<Node>,
@@ -338,13 +338,6 @@ impl SiteField {
 pub enum Owner {
     Browser,
     /// A plugin, by its id and the name its frame shows.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "registered by the plugin host, which does not exist yet (ADR 0005); the tests register plugin sections"
-        )
-    )]
     Plugin {
         id: String,
         name: String,

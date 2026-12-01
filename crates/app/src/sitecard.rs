@@ -11,11 +11,11 @@
 //! CEF is in `shell/site_cards/`.
 
 use crate::certificate::{self, AltNames, Validity};
-use crate::components::{
+use crate::cookies::CookieList;
+use plugins::components::{
     ComponentError, Direction, Gap, ListItem, Node, Owner, Section, Sections, SiteFacts, SiteField,
     TextSize, Tone, facts_for, validate,
 };
-use crate::cookies::CookieList;
 use serde::{Deserialize, Serialize};
 
 /// Which card is open.
@@ -480,7 +480,7 @@ pub fn shield_card(state: &ShieldState, host: &str, sections: &Sections) -> Shie
 /// only actions the UI page can ask for.
 pub fn card_action_allowed(card: &ShieldCard, id: &str, key: &str) -> Result<(), ComponentError> {
     let section = card.sections.iter().find(|s| s.id == id).ok_or_else(|| {
-        ComponentError::BadId(id.chars().take(crate::components::MAX_KEY).collect())
+        ComponentError::BadId(id.chars().take(plugins::components::MAX_KEY).collect())
     })?;
     if section.plugin.is_some() {
         return Err(ComponentError::NoPluginRuntime);
@@ -490,7 +490,7 @@ pub fn card_action_allowed(card: &ShieldCard, id: &str, key: &str) -> Result<(),
         Ok(())
     } else {
         Err(ComponentError::NotInteractive(
-            key.chars().take(crate::components::MAX_KEY).collect(),
+            key.chars().take(plugins::components::MAX_KEY).collect(),
         ))
     }
 }

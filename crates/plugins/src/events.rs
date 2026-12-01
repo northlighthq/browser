@@ -10,15 +10,14 @@
 //! lists only kinds the browser emits; kinds planned for later milestones are listed
 //! in `docs/plugins.md`.
 
-use crate::spaces::{GroupId, WorkspaceId};
-use crate::tabs::TabId;
+use crate::{GroupId, TabId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// A named right a receiver of events holds. Event-related capabilities only; the
 /// request capabilities of the plugin API come with plugin hosts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::SDK_BINDINGS))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS), ts(export, export_to = crate::SDK_BINDINGS))]
 pub enum Capability {
     /// Window focus, theme, compact mode, settings opened, closed and changed, startup,
     /// sidebar gestures.
@@ -90,7 +89,7 @@ macro_rules! event_kinds {
         /// The kind of an [`Event`], without its payload. Indexes the bus's per-kind
         /// "anyone listening?" flags.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-        #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::SDK_BINDINGS))]
+        #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS), ts(export, export_to = crate::SDK_BINDINGS))]
         pub enum EventKind {
             $(#[serde(rename = $name)] $variant,)*
         }
@@ -189,7 +188,7 @@ impl EventKind {
 /// A preference that changed (`settings.changed`). Values are not included: the
 /// download folder is a file system path, which no receiver may see.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::SDK_BINDINGS))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS), ts(export, export_to = crate::SDK_BINDINGS))]
 #[serde(rename_all = "snake_case")]
 pub enum Setting {
     Theme,
@@ -214,7 +213,7 @@ pub enum Setting {
 /// capability: `origin` needs `tabs.origins` (or `tabs.urls`), `url` and `title` need
 /// `tabs.urls`. [`redact`] clears what the receiver may not see.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::SDK_BINDINGS))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS), ts(export, export_to = crate::SDK_BINDINGS))]
 pub struct Location {
     pub origin: Option<String>,
     pub url: Option<String>,
@@ -269,7 +268,7 @@ pub fn origin_of(url: &str) -> Option<String> {
 /// A notification about something that happened. Serialized with its kind's name in
 /// `kind`, as the plugin SDK receives it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::SDK_BINDINGS))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS), ts(export, export_to = crate::SDK_BINDINGS))]
 #[serde(tag = "kind")]
 pub enum Event {
     #[serde(rename = "tab.created")]
@@ -388,9 +387,9 @@ pub enum Event {
     #[serde(rename = "download.progressed")]
     DownloadProgressed {
         download: u32,
-        #[cfg_attr(test, ts(type = "number"))]
+        #[cfg_attr(any(test, feature = "ts"), ts(type = "number"))]
         received: i64,
-        #[cfg_attr(test, ts(type = "number"))]
+        #[cfg_attr(any(test, feature = "ts"), ts(type = "number"))]
         total: i64,
     },
     #[serde(rename = "download.completed")]
@@ -424,7 +423,7 @@ pub enum Event {
     /// resynchronise through list requests.
     #[serde(rename = "plugin.events_dropped")]
     EventsDropped {
-        #[cfg_attr(test, ts(type = "number"))]
+        #[cfg_attr(any(test, feature = "ts"), ts(type = "number"))]
         count: u64,
     },
     #[serde(rename = "browser.started")]

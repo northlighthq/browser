@@ -126,6 +126,7 @@ dependencies = [
  "adblock",
  "cef",
  "getrandom 0.4.3",
+ "plugins",
  "ring",
  "serde",
  "serde_json",
@@ -1254,6 +1255,15 @@ dependencies = [
  "quick-xml",
  "serde",
  "time",
+]
+
+[[package]]
+name = "plugins"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ts-rs",
 ]
 
 [[package]]
