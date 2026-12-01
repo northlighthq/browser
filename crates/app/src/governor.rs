@@ -60,6 +60,9 @@ pub struct Policy {
     /// Minimum time between two discards, so the memory freed by one discard shows up in
     /// the measurement before the next is decided.
     pub discard_cooldown: Duration,
+    /// Compress a tab's renderers as soon as it is frozen, under budget too
+    /// (`--compress-frozen-tabs`, an experiment; see `compress_after_freeze`).
+    pub compress_frozen: bool,
 }
 
 impl Default for Policy {
@@ -69,8 +72,28 @@ impl Default for Policy {
             budget_bytes: 1024 * 1024 * 1024,
             min_background_before_discard: Duration::from_secs(10),
             discard_cooldown: Duration::from_secs(4),
+            compress_frozen: false,
         }
     }
+}
+
+/// Tabs whose renderers to compress now because they were frozen, when
+/// `policy.compress_frozen` is on: frozen tabs that may be compressed and are not in
+/// `done` (tabs compressed since they were last frozen). A frozen page runs no tasks,
+/// so its memory stays cold until the user returns; compressing it right away keeps
+/// the budget for live pages instead of waiting until the browser is over it.
+pub fn compress_after_freeze(
+    policy: &Policy,
+    tabs: &[TabFacts],
+    done: &HashSet<TabId>,
+) -> Vec<TabId> {
+    if !policy.compress_frozen {
+        return Vec::new();
+    }
+    tabs.iter()
+        .filter(|t| t.frozen && compressible(policy, t) && !done.contains(&t.id))
+        .map(|t| t.id)
+        .collect()
 }
 
 /// Returns the actions to take now. Over budget, compression is preferred when
@@ -471,6 +494,45 @@ mod tests {
         assert_eq!(compressible_renderers(&tabs), HashSet::from([10, 12]));
         assert!(compressible_renderers(&[(false, vec![1])]).is_empty());
         assert!(compressible_renderers(&[]).is_empty());
+    }
+
+    #[test]
+    fn frozen_tabs_are_compressed_once_only_when_enabled() {
+        let frozen = |id, secs| TabFacts {
+            frozen: true,
+            ..tab(id, secs)
+        };
+        let tabs = [
+            frozen(1, 40),
+            frozen(2, 40),
+            // Not frozen yet.
+            tab(3, 40),
+            // Frozen, but playing audio: in use.
+            TabFacts {
+                audible: true,
+                ..frozen(4, 40)
+            },
+            // The active tab is never frozen or compressed.
+            TabFacts {
+                active: true,
+                ..frozen(5, 0)
+            },
+        ];
+        let off = Policy::default();
+        assert!(compress_after_freeze(&off, &tabs, &HashSet::new()).is_empty());
+        let on = Policy {
+            compress_frozen: true,
+            ..Policy::default()
+        };
+        assert_eq!(
+            compress_after_freeze(&on, &tabs, &HashSet::new()),
+            vec![1, 2]
+        );
+        assert_eq!(
+            compress_after_freeze(&on, &tabs, &HashSet::from([1])),
+            vec![2]
+        );
+        assert!(compress_after_freeze(&on, &tabs, &HashSet::from([1, 2])).is_empty());
     }
 
     #[test]
