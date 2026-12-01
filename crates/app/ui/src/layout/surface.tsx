@@ -39,6 +39,11 @@ export const [surfaceDoc, setSurfaceDoc] = createSignal<Document | null>(null);
 export const [current, setCurrent] = createSignal<UiSurface | null>(null);
 /** The use on screen: its animations start when it becomes visible. */
 export const [visible, setVisible] = createSignal(false);
+/**
+ * The use is uncovered on the window: its opening animations run from here, held at
+ * their first frame until then, so none of them plays under the veil.
+ */
+export const [playing, setPlaying] = createSignal(false);
 
 interface Snapshot {
   x: number;
@@ -55,6 +60,14 @@ const ended = new Set<number>();
 /** The snapshots of the use drawn now, kept to draw it again when its size changes. */
 let snapshots: Snapshot[] = [];
 let snapshotsToken = -1;
+/**
+ * Surface messages received so far, and the number of the one whose snapshots are
+ * drawn. A use gets several (its contents at once, its snapshots when they arrive, new
+ * sizes), and decoding snapshots takes a while: a message overtaken by a newer one
+ * meanwhile is not drawn, only its snapshots are, under the newer one.
+ */
+let received = 0;
+let snapshotsFrom = 0;
 let canvas: HTMLCanvasElement | undefined;
 
 function dropSnapshots() {
@@ -142,14 +155,25 @@ export async function onSurface(message: UiSurface) {
   const doc = surfaceDoc();
   const win = doc?.defaultView;
   if (!doc || !win) return;
-  if (message.token !== snapshotsToken || message.pieces.length > 0) {
+  const number = ++received;
+  if (message.pieces.length > 0) {
     const decoded = await decode(message);
-    if (ended.has(message.token)) {
+    if (ended.has(message.token) || number < snapshotsFrom) {
       for (const s of decoded) s.bitmap?.close();
       return;
     }
     dropSnapshots();
     snapshots = decoded;
+    snapshotsToken = message.token;
+    snapshotsFrom = number;
+    if (number !== received) {
+      const now = current();
+      if (now?.token === message.token) paint(doc, now);
+      return;
+    }
+  } else if (message.token !== snapshotsToken) {
+    // A use with nothing under it to show.
+    dropSnapshots();
     snapshotsToken = message.token;
   }
   paint(doc, message);
@@ -167,15 +191,60 @@ export async function onSurface(message: UiSurface) {
   // at that size a few frames later. Until then the browser covers it with the veil, an
   // image of the backdrop drawn here, so nothing else shows.
   // JPEG, as the snapshots: encoding the backdrop of a photo as PNG took tens of ms more.
-  const veil = canvas?.toDataURL("image/jpeg", VEIL_QUALITY) ?? null;
+  const veil = veilImage(doc, message);
   send({ cmd: "show_surface", token: message.token, veil });
   const sized = () => win.innerWidth === message.width && win.innerHeight === message.height;
   for (let i = 0; i < SIZE_FRAMES && !sized(); i++) await frame(win);
   if (current()?.token !== message.token) return;
-  // The opening animation starts at the size it is seen at.
   setVisible(true);
+  // One frame: the surface has drawn at its size the frame it was shown in, which holds
+  // the panel at the first frame of its opening animation (`playing`), the look the
+  // veil already has, so the veil can go.
   await frame(win);
-  if (current()?.token === message.token) send({ cmd: "surface_drawn", token: message.token });
+  if (current()?.token !== message.token) return;
+  send({ cmd: "surface_drawn", token: message.token });
+  setPlaying(true);
+}
+
+/** The panels' own boxes are drawn into the veil, in their colour and corners. */
+const PANEL_BOXES = ".menu-layer > .menu:not(.sub), .dropdown-layer .suggestions, .password-layer .password-card, .card-layer .site-card";
+
+/**
+ * The veil for `message`: the backdrop with the box of every panel shown at once drawn
+ * over it, as a JPEG `data:` URL. The snapshots under the surface come after it is
+ * shown, so the backdrop alone is mostly the window colour; with the boxes, the veil
+ * looks like the panels' first frame (their contents fade in, see `playing`) rather
+ * than a plain rectangle.
+ */
+function veilImage(doc: Document, message: UiSurface): string | null {
+  if (!canvas) return null;
+  const veil = doc.createElement("canvas");
+  veil.width = canvas.width;
+  veil.height = canvas.height;
+  const ctx = veil.getContext("2d");
+  if (!ctx) return null;
+  ctx.drawImage(canvas, 0, 0);
+  const dpr = doc.defaultView?.devicePixelRatio ?? 1;
+  const box = doc.querySelector<HTMLElement>(PANEL_BOXES);
+  const at = message.panels.find((p) => p.path.length === 0);
+  if (box && at) {
+    const style = (doc.defaultView ?? window).getComputedStyle(box);
+    const radius = Number.parseFloat(style.borderTopLeftRadius) || 0;
+    const hairline = style.getPropertyValue("--hairline").trim();
+    ctx.beginPath();
+    ctx.roundRect(at.x * dpr, at.y * dpr, at.width * dpr, at.height * dpr, radius * dpr);
+    ctx.fillStyle = style.backgroundColor;
+    ctx.fill();
+    if (hairline) {
+      // The 1 DIP inset hairline of the panels' box-shadow.
+      ctx.beginPath();
+      ctx.roundRect((at.x + 0.5) * dpr, (at.y + 0.5) * dpr, (at.width - 1) * dpr, (at.height - 1) * dpr, Math.max(radius - 0.5, 0) * dpr);
+      ctx.strokeStyle = hairline;
+      ctx.lineWidth = dpr;
+      ctx.stroke();
+    }
+  }
+  return veil.toDataURL("image/jpeg", VEIL_QUALITY);
 }
 
 /** Ends use `token` here: the surface is cleared and the snapshots are dropped. */
@@ -183,6 +252,7 @@ export function endSurface(token: number, tell: boolean) {
   ended.add(token);
   if (current()?.token === token || snapshotsToken === token) {
     setVisible(false);
+    setPlaying(false);
     setCurrent(null);
     dropSnapshots();
     const ctx = canvas?.getContext("2d");

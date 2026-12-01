@@ -37,9 +37,16 @@ body.surface .menu {
   animation: none;
 }
 
-/* Animations start when the surface is shown, not while it is drawn out of sight. */
-body.surface:not(.shown) .menu,
-body.surface:not(.shown) .suggestions {
+/* Animations hold their first frame until the surface is uncovered on the window
+   (`playing` in layout/surface.tsx), so none of them plays under the veil or out of
+   sight. */
+body.surface:not(.playing) * {
+  animation-play-state: paused;
+}
+
+/* The suggestions are there at once, as the veil draws their box: rows that eased in
+   would do so again at every key typed, as the list changes. */
+body.surface .dropdown-layer .suggestions {
   animation: none;
 }
 

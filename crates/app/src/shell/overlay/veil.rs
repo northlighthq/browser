@@ -43,15 +43,7 @@ pub(super) fn show_veil(token: u32, cover: &surface::Area, jpeg: &str, scale: f3
         return false;
     };
     let shown = (|| {
-        let data = jpeg
-            .strip_prefix("data:image/jpeg;base64,")
-            .ok_or("not a JPEG data URL")?;
-        if data.len() > VEIL_MAX_LEN {
-            return Err("too large".to_string());
-        }
-        let bytes = base64_decode(Some(&CefString::from(data))).ok_or("not base64")?;
-        let mut jpeg = vec![0; bytes.size()];
-        bytes.data(Some(&mut jpeg), 0);
+        let jpeg = veil_bytes(jpeg)?;
         let size = surface::jpeg_size(&jpeg).ok_or("not a JPEG")?;
         if !surface::snapshot_fits(size, cover, scale) {
             return Err(format!(
@@ -100,6 +92,30 @@ pub(super) fn show_veil(token: u32, cover: &surface::Area, jpeg: &str, scale: f3
     with_shell(|s| s.veil_token = Some(token));
     schedule(VeilDeadlineTask::new(token), VEIL_DEADLINE_MS);
     true
+}
+
+/// The bytes of `jpeg`, a veil's `data:` URL.
+fn veil_bytes(jpeg: &str) -> Result<Vec<u8>, String> {
+    let data = jpeg
+        .strip_prefix("data:image/jpeg;base64,")
+        .ok_or("not a JPEG data URL")?;
+    if data.len() > VEIL_MAX_LEN {
+        return Err("too large".to_string());
+    }
+    let bytes = base64_decode(Some(&CefString::from(data))).ok_or("not base64")?;
+    let mut jpeg = vec![0; bytes.size()];
+    bytes.data(Some(&mut jpeg), 0);
+    Ok(jpeg)
+}
+
+/// Whether `jpeg`, a veil the UI page drew, is an image of another size than `cover` at
+/// `scale`: drawn for a size the surface had before (the suggestions grew while the UI
+/// page drew them). A veil that cannot be read is not stale; showing it warns.
+pub(super) fn veil_is_stale(cover: &surface::Area, jpeg: &str, scale: f32) -> bool {
+    veil_bytes(jpeg)
+        .ok()
+        .and_then(|bytes| surface::jpeg_size(&bytes))
+        .is_some_and(|size| !surface::snapshot_fits(size, cover, scale))
 }
 
 /// Hides the veil (of use `token` only, if given) and drops its image, which shows page

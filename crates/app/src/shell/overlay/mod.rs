@@ -433,6 +433,20 @@ pub(super) fn open_menu_panels(token: u32, open: &[Vec<u32>]) -> Result<(), Stri
 
 /// Moves surface use `token` onto the window, once the UI page drew it.
 pub(super) fn show_surface(token: u32, veil: Option<&str>) {
+    // Drawn for a size the surface had before its current one: the UI page draws the
+    // current size next and shows it with its own veil, so this changes nothing. Moved
+    // now, the surface would show its first frames without a veil.
+    let stale = veil.is_some_and(|jpeg| {
+        let found = with_shell(|s| {
+            let cover = s.surface_use.as_ref().filter(|u| u.token == token)?.cover?;
+            let scale = s.window.as_ref().and_then(|w| w.display());
+            Some((cover, scale.map_or(1.0, |d| d.device_scale_factor())))
+        });
+        found.is_some_and(|(cover, scale)| veil_is_stale(&cover, jpeg, scale))
+    });
+    if stale {
+        return;
+    }
     let shown = with_shell(|s| {
         // A menu or card closed meanwhile (a navigation, a tab switch) is not shown at all.
         let menu_open = s.menu.as_ref().is_some_and(|m| m.token == token && m.open)

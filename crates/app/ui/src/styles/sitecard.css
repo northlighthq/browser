@@ -25,7 +25,9 @@
   pointer-events: auto;
   user-select: text;
   transform-origin: var(--origin, top left);
-  animation: card-in 280ms var(--spring);
+  /* No opening animation of its box, which the veil draws as it is (layout/surface.tsx):
+     one that faded or grew in would differ from the veil and show the window colour
+     around it. Its icon and meters still spring in. */
 }
 
 .site-card.accent-good {
@@ -61,13 +63,6 @@ body.surface:not(.shown) .site-card * {
 .site-card.closing {
   pointer-events: none;
   animation: menu-out 120ms ease forwards;
-}
-
-@keyframes card-in {
-  from {
-    opacity: 0;
-    transform: scale(0.9);
-  }
 }
 
 .site-card-scroll {

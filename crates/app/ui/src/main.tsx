@@ -27,7 +27,7 @@ import { CardLayer } from "./overlays/sitecard/layer";
 import { onSiteCard } from "./overlays/sitecard/state";
 import { applyLook, closeTab, setFavicons, setStatus, setUi, ui } from "./app/store";
 import "./styles/index.css";
-import { mountSurface, onSurface, current, visible } from "./layout/surface";
+import { mountSurface, onSurface, current, playing, visible } from "./layout/surface";
 import { captureRows } from "./sidebar/tablist/glide";
 import { renameGroup } from "./sidebar/tablist/rows";
 import { TopBar } from "./layout/titlebar";
@@ -85,6 +85,7 @@ function Surface(props: { doc: Document }) {
   createEffect(() => applyLook(props.doc));
   // Animations start when the surface is shown, not while it is drawn out of sight.
   bodyClass(props.doc, "shown", visible);
+  bodyClass(props.doc, "playing", playing);
   // The suggestions show only while the surface is theirs (a menu can take it).
   bodyClass(props.doc, "dropdown", () => current()?.dropdown === true);
   return (

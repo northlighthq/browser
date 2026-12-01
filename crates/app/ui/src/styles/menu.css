@@ -30,7 +30,20 @@
   outline: none;
   pointer-events: auto;
   transform-origin: var(--origin, top left);
-  animation: menu-in 70ms ease-out;
+}
+
+/* A menu's box is there at once, as the veil draws it (layout/surface.tsx); its rows
+   start half visible and are fully there 70 ms later. A box that faded or grew in would
+   differ from the veil and show the window colour around and under it until the
+   snapshots under the surface arrive. */
+.menu:not(.sub) > * {
+  animation: panel-contents-in 70ms ease-out;
+}
+
+@keyframes panel-contents-in {
+  from {
+    opacity: 0.5;
+  }
 }
 
 body.light .menu {
@@ -38,8 +51,7 @@ body.light .menu {
 }
 
 .menu.sub {
-  animation-name: submenu-in;
-  animation-duration: 180ms;
+  animation: submenu-in 180ms var(--spring);
 }
 
 .menu.closing {

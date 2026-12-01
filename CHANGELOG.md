@@ -450,10 +450,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
-- Menus, site cards, password cards and address suggestions open at once, in the same
-  frame as the click, instead of after a pause with a plain box around them. They no
-  longer cast a shadow past their edges; a thin border sets them apart, and menus have
-  smaller corners.
+- Menus, site cards, password cards and address suggestions open sooner, without waiting
+  for a picture of what is under them. They no longer cast a shadow past their edges; a
+  thin border sets them apart, and menus have smaller corners.
+- Menus, site cards, password cards and address suggestions show their box from the
+  first frame they appear, instead of a plain rectangle in the window's colour or a box
+  fading in over one; a menu's rows ease in. Their opening animations no longer play
+  partly before they are on screen, and address suggestions that grew while they were
+  drawn no longer open without the cover that hides their first frames.
 - Containers kept nothing: their cookies and site data were held in memory only and
   were gone after a restart, without a warning. A container now keeps them in its own
   directory of the profile (`container-<id>`); data in the old place
