@@ -87,7 +87,10 @@ their number, since other documents cite them by number.
 20. **Network stack for plugin traffic**: `ureq` on worker threads (proposed, keeps the UI
     thread free) or CEF's `URLRequest` for proxy and TLS parity with pages? Needed by U6.
 21. **Running extension JavaScript in WASM** (an embedded engine per instance) as a
-    porting aid. Needed by X3 if wanted.
+    porting aid. Needed by X3 if wanted. Measured for widget logic
+    (`results/plugin-runtime-s1-2026-12-02/`): QuickJS-ng compiled to WebAssembly
+    under wasmi costs 552 KiB per instance and 24.92 ms to re-render a 200-node tree,
+    18 times native QuickJS on computation; ADR 0018's consequences list the options.
 22. **OS integration for install links**: registering the scheme in the desktop file and
     passing a link to a running browser (single-instance behaviour is UNVERIFIED).
     Needed by D2.

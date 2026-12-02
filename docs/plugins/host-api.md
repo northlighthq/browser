@@ -45,6 +45,17 @@ Rules:
   guest polls its futures on every delivery (`reply`, `events`, `timer`, ...).
 - Non-Rust authors implement the four exports and the JSON messages; the `ipc` crate
   exports a JSON Schema of every message for them (developer-experience, section 2).
+- A JavaScript engine compiled to this ABI was built in the plugin runtime spike
+  (`spikes/plugin-runtime/guests/qjs`: QuickJS-ng through `rquickjs`, 1.2 MB of
+  WebAssembly). It needs nothing beyond the imports above except one: `rquickjs`'s
+  shim for `wasm32-unknown-unknown` imports `env.__rquickjs_host_now_us` for its
+  clock, which the rule above refuses. An engine shipped with the browser takes its
+  clock from `nl_monotonic_ms` instead. Two engine facilities must stay out of reach
+  of package contents:
+  - QuickJS loads bytecode without checking it, so only bytecode the host compiled
+    itself may be loaded;
+  - a snapshot of an initialised engine (Wizer) fixes the engine's hash and
+    `Math.random` seeds, which would then be the same in every instance.
 
 ## 2. Start
 

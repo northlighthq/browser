@@ -53,9 +53,24 @@ Facts that constrain the runtime and the process:
   | WAMR | Apache-2.0 WITH LLVM-exception | Bytecode Alliance | Interpreter, AOT, JIT | | C code: memory-safety risk inside the sandbox |
   | wasm3 | MIT | Minimal maintenance announced by its author | Interpreter | | C; not maintained for new features |
 
-  Footprint (binary size, resident memory per instance, start-up time) is UNVERIFIED
-  for all of them on this project's machines; the first work package measures wasmi
-  and wasmtime on the same test plugins.
+  wasmi 2.0.5 and wasmtime 51.0.0 were measured on the same test plugins
+  (`results/plugin-runtime-s1-2026-12-02/`, mains power, one CPU at 3.5 GHz):
+
+  | | wasmi, lazy translation | wasmtime, Cranelift |
+  |---|---|---|
+  | Host executable, stripped, over a host without a runtime | +2.2 MB | +10.6 MB |
+  | Host baseline, sandboxed, no module (governed) | 360 KiB | 504 KiB |
+  | Memory per instance, widget / logic / agent templates | 129 / 124 / 121 KiB | 60 / 24 / 28 KiB |
+  | Memory per module (translation), widget | 264 KiB | 6.4 MiB (compilation) |
+  | Plugin load, cold, widget | 2.80 ms | 144.68 ms; 0.65 ms from a precompiled module |
+  | Widget click: re-render a 200-node tree (~18 KiB of JSON), p50 | 1.00 ms | 0.19 ms |
+  | Compute benchmark (sieve, sort, JSON, hash), p50 | 24.77 ms | 4.18 ms |
+
+  Checking a 200-node tree in the host (decoding and validation) takes 0.31 ms p50. One
+  more sandboxed host process with one Rust widget adds 1.2-1.4 MiB to its cgroup's
+  `memory.current` (wasmi lazy and eager). wasmtime's Pulley interpreter was slower
+  than wasmi in every timing (click 3.89 ms, compute 70.38 ms) and as large as
+  wasmtime.
 
 ## Decision
 
@@ -73,6 +88,10 @@ request against the plugin's grants.
   fuel and store limits built in. wasmtime is the measured alternative: if the spike
   shows wasmi too slow for the reference agent or a widget workload, the decision is
   revisited with numbers in `results/`, and the sandbox must then allow JIT memory.
+  The spike found wasmi fast enough for plugins written in Rust: a widget re-renders a
+  200-node tree in 1.00 ms (p50), against an invocation's 50 ms budget. Modules are
+  translated lazily, which lowers module memory (264 against 644 KiB for the widget)
+  and load time (2.80 against 3.83 ms) at no measured cost per delivery.
 - **ABI: core module, JSON messages.** Four exports (`memory`, `nl_alloc`, `nl_start`,
   `nl_handle`) and five imports (`nl_send`, `nl_log`, two clocks, `nl_random`); no
   WASI, no component model. Requests and deliveries are the Rust types of the `ipc`
@@ -112,8 +131,10 @@ Details: `docs/plugins/process-model.md`, `docs/plugins/ipc.md`,
 
 - Plugins cost no process while unloaded, one shared process while any ordinary plugin
   is loaded, and one more process per loaded plugin with a sensitive capability;
-  per-plugin cost is its linear memory and runtime structures, plus a host baseline for
-  each dedicated host (UNVERIFIED until measured).
+  per-plugin cost is its linear memory and runtime structures (about 125 KiB per
+  instance of the templates, plus the module's translation once per host), plus a
+  host process for each dedicated host (1.2-1.4 MiB of `memory.current` with one
+  widget loaded; `results/plugin-runtime-s1-2026-12-02/`).
 - Isolation between plugins in the shared host rests on wasmi's memory safety, not on
   processes. A runtime escape there gives one plugin the other shared-host plugins'
   memory and lets it send requests as any of them, which is the union of their grants.
@@ -123,13 +144,39 @@ Details: `docs/plugins/process-model.md`, `docs/plugins/ipc.md`,
   visible session.
 - A plugin that lists an optional sensitive capability it was never granted still pays
   for a process of its own.
-- An interpreter is slower than a JIT; heavy computation in plugins is discouraged
-  and bounded by fuel.
+- An interpreter is slower than a JIT (about six times wasmtime on the compute
+  benchmark: 24.77 against 4.18 ms); heavy computation in plugins is discouraged and
+  bounded by fuel. For Rust modules fuel tracks time closely (3.0-3.7 million units
+  per millisecond on the reference machine at 3.5 GHz). It does not for every guest
+  (next item).
+- Logic written in JavaScript needs an engine inside the sandbox. QuickJS-ng (through
+  `rquickjs`), measured for a widget that re-renders the same 200-node tree:
+
+  | Engine | Click, p50 | Compute, p50 | Memory |
+  |---|---|---|---|
+  | Compiled to WebAssembly, run by wasmi (lazy) | 24.92 ms | 529.16 ms | 552 KiB per instance, plus 1.4 MiB of translation per host |
+  | The same module run by wasmtime (Cranelift) | 1.37 ms | 55.36 ms | 300 KiB per instance, plus 34 MiB compiling it, or a 3.6 MiB precompiled module |
+  | Linked into the host natively | 0.63 ms | 28.75 ms | 282 KiB per instance; 844 KiB of `memory.current` for one more sandboxed host |
+
+  Under wasmi, JavaScript runs 18 times slower than native QuickJS on the compute
+  benchmark and 21 times slower than the same algorithm in Rust under wasmi. Its fuel
+  per millisecond varies fifteenfold between workloads, so only a wall-clock bound
+  limits its time. A tree at the 500-node limit would take about 60 ms per click if
+  the time scales with the tree (an estimate, not measured), past the 50 ms budget.
+  A native engine is 40 times faster per click. Isolation would then rest on the
+  engine's C code and on the process sandbox. That holds only with one JavaScript
+  plugin per host process, so that an engine compromise gains no other plugin's
+  grants. Which engine to use is open and needs both maintainers; it changes this
+  ADR's isolation argument if the native engine is chosen.
 - The sandbox is ours to maintain: a seccomp list that must follow the runtime and the
   standard library, and two new dependencies to review (`seccompiler` or hand-written
-  BPF, `landlock`).
+  BPF, `landlock`). The spike's filter is hand-written classic BPF of 57 instructions;
+  under it, with namespaces and an empty Landlock ruleset, wasmi needed eight system
+  calls after the sandbox point, and no `clone` and no `PROT_EXEC`
+  (`results/plugin-runtime-sandbox-2026-12-02/`).
 - JSON across the ABI costs parsing time per message; message rates are bounded, so this
-  is accepted (UNVERIFIED, measured in the spike).
+  is accepted. Decoding and validating a 200-node tree of about 18 KiB takes 0.31 ms
+  in the host.
 - Plugin authors cannot use browser JavaScript APIs; porting Chrome extensions means
   rewriting their logic (`docs/adr/0024-no-chrome-extension-runtime.md`).
 - Revisit if: wasmi's throughput fails the measured workloads; a runtime escape is

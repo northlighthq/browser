@@ -187,8 +187,10 @@ stay disabled. Never a silent no-op.
   into the bus's dropped-events notice.
 - **Modules** arrive as bytes over IPC from the browser, which read them from the
   verified package and checked their hashes. The host never opens a file. A module is
-  validated and translated once per load; lazy translation (translate functions on
-  first call) is used if it lowers memory (UNVERIFIED, measured in the spike).
+  validated once per load and translated lazily (each function on its first call).
+  Against eager translation that lowered the widget template's module memory from 644
+  to 264 KiB, and its cold load from 3.83 to 2.80 ms. It added nothing measurable per
+  delivery (`results/plugin-runtime-s1-2026-12-02/`).
 - **No WASI.** The host offers only the functions in [host-api](host-api.md). A module
   importing anything else fails to link and the plugin is shown as failed with the
   missing import's name.
@@ -239,8 +241,11 @@ Each host has these rules on its own; nothing that happens to one host stops ano
 
 ## 6. Budgets (targets, not measurements)
 
-These are design targets. None is measured yet; the measurement work package stores
-runs in `results/` and replaces every value marked UNVERIFIED.
+These are design targets. Values marked as measured come from
+`results/plugin-runtime-s1-2026-12-02/`. That run was on the reference machine (Ryzen
+AI 7 350) on mains power, with the host pinned to one CPU at up to 3.5 GHz; on battery
+this machine runs at most 2 GHz, which was not measured. The measurement work package
+stores further runs in `results/` and replaces every value marked UNVERIFIED.
 
 | Item | Target |
 |---|---|
@@ -248,11 +253,11 @@ runs in `results/` and replaces every value marked UNVERIFIED.
 | Declarative widget (component tree held by the browser, rendered by the UI page) | Bounded by the tree limits ([components](components.md)); browser-side cost per widget UNVERIFIED. |
 | Declarative data source | One HTTPS request per refresh on the browser's network worker; no process. |
 | Host process with no instance | Not running. |
-| Host baseline while running (runtime, threads, buffers), per host | UNVERIFIED; measured in the spike, budget set from it. |
-| Dedicated hosts | One more process, with its own baseline, per loaded plugin with a sensitive capability; none while such plugins are unloaded. Cost UNVERIFIED; measured with one agent plugin loaded. |
+| Host baseline while running (runtime, threads, buffers), per host | Measured without worker threads or a socket: 360 KiB governed (`Pss_Anon + Pss_Shmem`) for a sandboxed wasmi host with no module. With worker threads, UNVERIFIED. |
+| Dedicated hosts | One more process, with its own baseline, per loaded plugin with a sensitive capability; none while such plugins are unloaded. Measured: 1.2-1.4 MiB of the cgroup's `memory.current` (kernel memory included) per sandboxed host with one widget loaded; with the agent template, UNVERIFIED. |
 | Instance linear memory | Default limit 16 MiB; a manifest may declare up to 64 MiB (`limits.memory_mib`); above 16 MiB the install card says so. |
-| Instance runtime overhead (translated code, tables) | UNVERIFIED; module size capped at 8 MiB. |
-| Fuel per invocation | Sized so an invocation ends within 50 ms on the reference machine; the fuel value is set from measurement (UNVERIFIED). Exhaustion traps the invocation; three in a row fail the plugin. |
+| Instance runtime overhead (translated code, tables) | Measured: 121-129 KiB governed per instance of the widget, logic and agent templates (the linear memory they touched included), plus the module's translation once per host (216-264 KiB lazily). Module size capped at 8 MiB. |
+| Fuel per invocation | Sized so an invocation ends within 50 ms on the reference machine. Rust modules used 3.0-3.7 million fuel per millisecond (measured), so the initial value is 150 million. Exhaustion traps the invocation; three in a row fail the plugin. Fuel does not track time for every guest: QuickJS compiled to WebAssembly used 26 to 393 million per millisecond, probably because wasmi charges bulk memory operations by the byte. For such guests only the watchdog bounds time (section 5.2), and it is coarse: 2 s, and it kills the host. A JavaScript engine therefore needs a deadline of its own, such as QuickJS's interrupt handler. |
 | Sustained CPU per plugin | At most 1 s of fuel-equivalent time per minute outside agent sessions; beyond that the plugin's timers and data refreshes are deferred and the plugins page says so. |
 | All hosts together | `cpu.max` on `<scope>/plugins`, 50 % of one core outside agent sessions, 100 % during one (initial values; effect on responsiveness UNVERIFIED). Dedicated hosts share this budget; they do not add to it. |
 | Idle wake-ups | Zero when no timer or refresh is due; minimum timer interval 60 s, minimum data refresh 5 min, except during agent sessions. |
