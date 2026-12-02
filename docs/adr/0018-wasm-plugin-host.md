@@ -166,8 +166,11 @@ Details: `docs/plugins/process-model.md`, `docs/plugins/ipc.md`,
   A native engine is 40 times faster per click. Isolation would then rest on the
   engine's C code and on the process sandbox. That holds only with one JavaScript
   plugin per host process, so that an engine compromise gains no other plugin's
-  grants. Which engine to use is open and needs both maintainers; it changes this
-  ADR's isolation argument if the native engine is chosen.
+  grants. The product owner chose the native engine (2026-12-02): one sandboxed host
+  process per JavaScript plugin, never shared, source compiled inside the host (package
+  bytecode is never loaded), `eval` and dynamic import removed, QuickJS's memory limit
+  and an interrupt-handler deadline. This changes this ADR's isolation argument for
+  JavaScript plugins and still needs review by both maintainers.
 - The sandbox is ours to maintain: a seccomp list that must follow the runtime and the
   standard library, and two new dependencies to review (`seccompiler` or hand-written
   BPF, `landlock`). The spike's filter is hand-written classic BPF of 57 instructions;

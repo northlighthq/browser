@@ -49,7 +49,8 @@ only after the user accepted that piece by name; everything else stays the brows
   the hold-to-confirm control. The plugin never receives a prompt's answer as input it
   could fake, a password, or the power to show an origin that is not the page's. Trust
   pieces can therefore be drawn with components only, never HTML, because the browser
-  must draw the primitives inside them.
+  must draw the primitives inside them. The product owner accepted the primitives and
+  the escape chord, Ctrl+Shift+L, on 2026-12-02.
 - **Drawing**: components by default (no new process, styled by the plugin's theme
   through the part catalog, which extends to the plugin's own parts). HTML surfaces are a
   capability of the High grade (`ui.html`) for ordinary pieces: a renderer of their own

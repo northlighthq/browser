@@ -76,7 +76,8 @@ Rules for both:
   background load recorded in the run): QuickJS compiled to WebAssembly and run by
   wasmi takes 24.9 ms (p50) for a click on a 200-node widget, 5.2 MiB per extra host
   process, and its time cannot be bounded with fuel; native QuickJS-ng takes 0.63 ms
-  and 0.84 MiB. The choice between them is open (ADR 0018, Consequences).
+  and 0.84 MiB. The product owner chose native QuickJS-ng, one sandboxed host per
+  JavaScript plugin (ADR 0018, Consequences), pending both maintainers' review.
 
 ## Consequences
 
