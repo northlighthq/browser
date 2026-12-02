@@ -21,6 +21,7 @@ events and shield sections.
 | `browser.events` | Low | Theme, window focus, settings opened and closed, startup and shutdown, sidebar gestures | Install card |
 | `notify` | Low | Status-area notices, attributed | Install card |
 | `clipboard.write` | Low | Write text during a gesture on its own control | Install card |
+| `theme.apply` | Low | Apply the plugin's own themes or token overrides at run time, validated and guarded like any theme, rate-limited ([ADR 0031](../adr/0031-theme-layouts-and-part-styles.md)) | Install card |
 | `tabs.read` | Medium | Tab ids, order, pinned, muted, audible, sleeping, workspace and group membership. No addresses, no titles | Install card |
 | `tabs.write` | Medium | Open `http`/`https` tabs, close, move, pin, mute, activate; rate-limited; never private tabs | Install card |
 | `workspaces.read`, `workspaces.write` | Medium | Workspace and group names, icons, colours; create, rename, restyle | Install card |
@@ -32,6 +33,7 @@ events and shield sections.
 | `history.read` | High | The session's visited pages | Install card, emphasised |
 | `downloads.read` | High | Download names, sizes, states, source origins | Install card, emphasised |
 | `shield.read` | High | What blocking did on a page: counts, and blocked hosts with `tabs.origins` | Install card, emphasised |
+| `ui.html` | High | Draw the ordinary interface pieces it replaces with HTML, in a renderer of its own with an opaque origin and a browser-set CSP; never trust pieces ([ADR 0032](../adr/0032-experience-plugins-replace-interface-pieces.md)) | Install card, emphasised |
 | `page.read` | Critical | A structured snapshot of the tab the user invoked the plugin on, once per gesture | Install card, emphasised; used only after a gesture |
 | `clipboard.read` | Critical | Clipboard text, read by the UI page during a click on the plugin's own control | Install card, emphasised; used only during a gesture |
 | `automation` | Sensitive | Drive tabs as an agent within a site scope ([automation](automation.md)) | Hold-to-confirm |
