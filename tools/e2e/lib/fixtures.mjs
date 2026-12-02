@@ -113,6 +113,12 @@ function cosmeticElements() {
 }
 // Served as the stored EasyList of the profile before launch, so blocking is tested with
 // known rules and no download. Expected outcomes are in the cosmetic checks below.
+/** The stored copy of the phishing threat list, on by default: it names phish.localhost. */
+function threatList() {
+  const rules = Array.from({ length: 120 }, (_, i) => `||threat${i}.invalid^`).join("\n");
+  return `! Title: end-to-end threat list\n${rules}\n||phish.localhost^\n`;
+}
+
 function filterList() {
   const rules = [
     "[Adblock Plus 2.0]",
@@ -442,4 +448,5 @@ export function seedProfile(profile) {
   mkdirSync(join(profile, "filter-lists"));
   writeFileSync(join(profile, "filter-lists", "easylist.txt"), filterList());
   writeFileSync(join(profile, "filter-lists", "easyprivacy.txt"), filterList().replace("end-to-end test list", "second list"));
+  writeFileSync(join(profile, "filter-lists", "phishing-filter.txt"), threatList());
 }
