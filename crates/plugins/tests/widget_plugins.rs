@@ -1,0 +1,54 @@
+//! The plugins with logic widgets in the repository load as unpacked plugins: the
+//! end-to-end test's widget fixture (`tools/e2e/fixtures/widget-plugin/`) and the demo
+//! (`examples/plugins/demo-counter/`, built by the JavaScript SDK). The demo's built
+//! files are checked to be current by the SDK's own tests.
+#![cfg(target_os = "linux")]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a failing test should stop at the failing line"
+)]
+
+mod common;
+
+use ipc::events::EventKind;
+use std::path::Path;
+
+fn read(relative: &str) -> plugins::unpacked::Unpacked {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(relative);
+    plugins::unpacked::read(&dir, &common::Catalog)
+        .unwrap_or_else(|e| panic!("{relative} does not load: {e}"))
+}
+
+#[test]
+fn the_widget_fixture_loads_with_one_logic_widget_and_no_wake_up() {
+    let unpacked = read("tools/e2e/fixtures/widget-plugin");
+    let spec = unpacked.spec.unwrap();
+    assert!(spec.wake.is_empty());
+    assert_eq!(spec.logic_widgets, ["probe".to_string()].into());
+    let ids: Vec<&str> = unpacked.widgets.iter().map(|w| w.id.as_str()).collect();
+    assert_eq!(ids, ["probe"]);
+    // Not placed by default: the end-to-end checks place it, so it never moves the
+    // sidebar under the other checks.
+    assert_eq!(unpacked.widgets[0].default_placement, None);
+}
+
+#[test]
+fn the_demo_loads_with_its_counter_placed_at_the_top_of_the_sidebar() {
+    let unpacked = read("examples/plugins/demo-counter");
+    let spec = unpacked.spec.unwrap();
+    assert_eq!(spec.logic_widgets, ["counter".to_string()].into());
+    assert!(!spec.wake.contains(&EventKind::TabCreated));
+    let counter = &unpacked.widgets[0];
+    assert!(counter.logic);
+    assert_eq!(
+        counter
+            .default_placement
+            .as_ref()
+            .map(|(p, s)| (p.as_str(), plugins::widgets::size_name(*s))),
+        Some(("sidebar.top", "s"))
+    );
+}

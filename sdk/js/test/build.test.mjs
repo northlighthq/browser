@@ -216,3 +216,25 @@ test("with --logic the command line bundles the logic and writes the logic widge
     await rm(out, { recursive: true, force: true });
   }
 });
+
+test("the demo plugin's built files are its current sources built", async () => {
+  const out = await mkdtemp(path.join(tmpdir(), "widgets-test-"));
+  try {
+    const demo = path.resolve(root, "../../examples/plugins/demo-counter");
+    const lines = [];
+    const status = await main(
+      ["--out", out, "--logic", path.join(demo, "src/logic.tsx"), path.join(demo, "src/widgets.tsx")],
+      { cwd: root, log: (l) => lines.push(l) },
+    );
+    assert.equal(status, 0, lines.join("\n"));
+    for (const name of ["logic.js", "counter.json"]) {
+      assert.equal(
+        await readFile(path.join(demo, "build", name), "utf8"),
+        await readFile(path.join(out, name), "utf8"),
+        `examples/plugins/demo-counter/build/${name} is stale: rebuild it (see src/widgets.tsx)`,
+      );
+    }
+  } finally {
+    await rm(out, { recursive: true, force: true });
+  }
+});
