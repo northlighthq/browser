@@ -1,0 +1,15 @@
+{
+  "manifest_version": 1,
+  "id": "org.example.e2e.requests",
+  "name": "Request fixture",
+  "version": "0.1.0",
+  "api": 1,
+  "description": "Sends fixed requests after every delivery and logs the answers.",
+  "publisher": { "name": "End-to-end test" },
+  "icon": "icon.png",
+  "logic": { "module": "logic.wasm" },
+  "capabilities": { "optional": ["tabs.read", "notify"] },
+  "storage": { "mode": "local" },
+  "events": [{ "kind": "tab.created", "wake": true }],
+  "contributes": { "settings": { "schema": "settings.json", "version": 1 } }
+}
