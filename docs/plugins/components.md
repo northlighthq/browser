@@ -2,7 +2,9 @@
 
 Status: the vocabulary's first nodes and the shield card's contribution point are
 implemented (`crates/plugins/src/components.rs`, `crates/app/src/security/sitecard.rs`,
-`ui/src/sitecard/`); the rest is proposed design. Sections 1 to 5 keep the text of
+`ui/src/sitecard/`). The full widget vocabulary with bindings, `each` and `when` is
+validated (`crates/plugins/src/layout.rs`, section 1.1) but not yet rendered by the UI
+page; the rest is proposed design. Sections 1 to 5 keep the text of
 the earlier design (`docs/plugins.md`, sections 10.2 to 10.6). Placements (the earlier
 "slots") are in [widgets](widgets.md).
 
@@ -29,18 +31,20 @@ a placement or a data-bound widget:
 
 | Node | Fields | Notes |
 |---|---|---|
-| `icon` | `name` (browser icon set) or `asset` (package PNG), `tone` | Reserved icons refused (section 2) |
+| `icon` | `name` (browser icon set) or `asset` (package PNG), `tone` | Reserved icons refused (section 2); `name` is one of `layout::IconName` |
 | `image` | `asset` or `data` (from a data source, PNG or JPEG), `fit`, `max_px` | Decoded and re-encoded by the browser process, at most 512 px and 256 KiB before decoding |
 | `progress` | `value`, `max`, `label` | |
 | `sparkline` | `values` (at most 200 finite numbers), `tone` | Drawn by the browser |
-| `chart` | `kind` (`bar`, `line`), `series` (at most 4, 200 points each), `labels` | No canvas or script; drawn by the UI page |
+| `chart` | `chart` (`bar`, `line`), `series` (1 to 4 of `label`, `tone`, `values`, 200 points each), `labels` | No canvas or script; drawn by the UI page. The field is `chart` because `kind` names the node |
 | `grid` | `columns` (1 to 4), `children` | For the new tab grid and wide placements |
 | `spacer` | `size` from the gap scale | |
-| `link` | `url` (`https`), `label` | Opens a new tab after a click; the host is shown beside the label; never `javascript:`, `data:` or other schemes |
+| `link` | `url` (`https`), `label` | Opens a new tab after a click; the host is shown beside the label; never `javascript:`, `data:` or other schemes. `url` is a literal for now (a bound one could only be checked when rendered) |
 | `number`, `time` | `value`, `format` (`integer`, `decimal:2`, `percent`, `bytes`, `relative`, `clock`, `date`) | Formatted by the browser in the interface's locale |
 | `select` | `key`, `options` (at most 50), `value` | |
 | `text_input` | `key`, `placeholder`, `max` (at most 1,000) | Single line; never a password field, no autofill; the "typed text goes to <plugin>" note (section 2) |
 | `when` | `test` (`{"bind": <pointer>, "op": "exists" \| "eq" \| "ne" \| "lt" \| "gt", "value"?: <literal>}`), `then`, `else`? (trees) | Compiled from `<Show>` in static JSX widgets (ADR 0030); the untaken branch is not rendered and counts toward the node limit |
+| `each` | `each` (pointer to a list), `max`? (1 to 100, default 100), `item` (tree) | Compiled from `<For>`; stands for its copies among its parent's children |
+| `list_item` | `key`, `children` | A row of a `list` in widget layouts (the shield card's lists keep their `{key, children}` rows) |
 
 Data binding (for declarative widgets with data sources, [widgets](widgets.md),
 section 5): any text, number, value or list field may be `{"bind": "<JSON pointer>",
@@ -48,6 +52,56 @@ section 5): any text, number, value or list field may be `{"bind": "<JSON pointe
 "item": <tree>}` (at most 100 items). Bindings are resolved by the browser against the
 last data the source returned; a missing value renders as an em dash, never as the
 pointer.
+
+### 1.1 Widget layouts as implemented
+
+`plugins::layout` validates widget layouts (`WidgetNode`, exported to
+`crates/ipc/bindings/` for the JavaScript SDK). It is a type of its own: the shield
+card keeps `components::Node`, so its renderer and bindings are unchanged until the UI
+page renders widgets (U2). Choices the design above left open:
+
+- **Pointers** are JSON pointers (RFC 6901, `~0` and `~1` only) whose first token names
+  the root: `/data/...` (the data source's last response), `/config/...` (the placed
+  copy's configuration) or `/item/...` (the element of the innermost `each`, refused
+  outside one). At most 256 bytes and 16 tokens, the root included; no control, bidi or
+  zero-width characters.
+- **Text** fields take a literal, one binding, or an array of up to 32 literals and
+  bindings joined in order (`["Max ", {"bind": "/item/max"}, " °C"]`); the literal parts
+  share the 2,000-character limit.
+- **Formats** (`integer`, `decimal:0` to `decimal:6`, `percent`, `bytes`, `relative`,
+  `clock`, `date`) only where a value is written as text: in text bindings, and as the
+  `format` of `number` (number formats) and `time` (time formats, values in milliseconds
+  since the Unix epoch). A binding in a numeric, boolean or list field takes none.
+- **Which fields bind**: texts and labels; `value` and `max` of `progress` and `meter`;
+  `value` of `number`, `time` and `select`; `on` and `enabled` of `toggle`;
+  `values` of `sparkline` and chart series; chart `labels`; `data` of `image`. Never
+  keys, tones, sizes, `url`, `asset`, `action`, `placeholder`, select options or meter
+  `tags`.
+- **`each`** is a node of its own, allowed only among the children of `stack`, `grid`,
+  `list_item` and the rows of `list` (where its item must be a `list_item`), never as
+  the root or a branch of `when`. Its item counts once toward the node limit; the
+  browser keeps the rendered tree within 500 nodes when it repeats items. Controls
+  (`button`, `toggle`, `select`, `text_input`) inside an `each` are refused, since
+  their keys would repeat once per item. A `list_item` key inside `each` gets `.<index>`
+  appended once per enclosing `each` when rendered, so it may be at most 61 characters
+  (58 inside two).
+- **`when`**: `exists` holds when the value is present and not `null` (an empty string
+  or `false` exists); `eq` compares with a string, finite number or boolean; `ne` holds
+  when the value is missing or differs; `lt` and `gt` compare numbers with a finite
+  number. `when` and `each` count as a node and a level each.
+- **Numbers** are finite; bars (`progress`, `meter`) with literal values need
+  `0 <= value <= max` and `max > 0`.
+- **Icons**: the browser icons plugins may name are `layout::IconName`; the lock, the
+  insecure mark, the shields, the site button, the key, the security key and TPM chips
+  and the private-tab icon are reserved (`layout::RESERVED_ICONS`). An `asset` (and an
+  image's) is a package PNG path under the package's own path rules.
+- **Buttons** may carry an `action`: a plugin command id (`[a-z0-9_-]`, 1 to 32), run
+  when the widget has no logic. Whether a button may name a built-in action (for
+  example refreshing the widget's data source) is open.
+- **Strictness**: unknown fields are refused anywhere in a layout (so `style`, `class`,
+  `html` or `type: "password"` never pass); the whole layout must serialize within
+  192 KiB. Refusals name the place as a JSON pointer into the layout
+  (`/children/2/then`).
 
 Limits: 500 nodes, depth 12, 2,000 characters per text node, 192 KiB serialized (so a
 tree fits in one protocol message, [ipc](ipc.md), section 2), 50 updates per second per
@@ -176,9 +230,10 @@ process are involved.
 
 ## 7. Tests
 
-- unit (`components`): node and depth limits, reserved icons, no password inputs,
-  text-only content, `link` schemes, binding pointers (syntax, depth at most 16, length
-  at most 256), `each` limits, finite numbers, patch application on keyed trees;
+- unit (`components`, `layout`): node and depth limits, reserved icons, no password
+  inputs, text-only content, `link` schemes, binding pointers (syntax, depth at most 16,
+  length at most 256), `each` limits, finite numbers, `when` operators (done in
+  `layout`), patch application on keyed trees (not yet);
 - unit: modal sizes clamped; gesture token expired, reused or from another plugin
   refused; a second plugin's modal refused with 409;
 - e2e: a plugin widget renders with its frame and follows the theme; markup in plugin
