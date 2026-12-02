@@ -36,6 +36,7 @@ function tree() {
       button("ask", "Ask"),
       button("more", "More"),
       text(tabsLine()),
+      { kind: "text_input", key: "name", placeholder: "Name", max: 40 },
     ],
   };
 }
@@ -105,6 +106,7 @@ export function handle(json) {
 
 function action(d) {
   log(`action ${d.modal === undefined ? `widget ${d.instance_key}` : `modal ${d.modal}`} key ${d.key}`);
+  if (d.key === "name") log(`value ${JSON.stringify(d.value)}`);
   if (d.modal !== undefined) return;
   switch (d.key) {
     case "add":

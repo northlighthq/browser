@@ -51,7 +51,12 @@ export function PluginFrame(props: { copy: UiPluginWidget }) {
             </p>
           }
         >
-          <PluginTree tree={trees[copy().instanceKey]} act={(key, value) => act(copy().instanceKey, key, value)} waiting="Loading…" />
+          <PluginTree
+            tree={trees[copy().instanceKey]}
+            act={(key, value) => act(copy().instanceKey, key, value)}
+            owner={copy().pluginName}
+            waiting="Loading…"
+          />
         </Show>
       </div>
       <Show when={layoutMode()}>

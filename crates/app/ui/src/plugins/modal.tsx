@@ -136,6 +136,7 @@ export function PluginModalLayer(props: { doc: Document }) {
             <PluginTree
               tree={open.tree}
               act={(key, value) => send({ cmd: "plugin_action", instance_key: null, modal: open.token, key, value })}
+              owner={open.pluginName}
               waiting=""
             />
           </div>

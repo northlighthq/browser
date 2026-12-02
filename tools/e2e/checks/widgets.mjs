@@ -1,8 +1,8 @@
 // Plugin widgets: the widget fixture (tools/e2e/fixtures/widget-plugin, loaded with
 // --load-plugin on every launch) has one logic widget, written against the host API
 // directly. It logs every reply, control use and modal closing ("plugin <id> log info:
-// ..."). These checks place a copy of it in the sidebar, click its controls as a user
-// does, and read what the UI page and the surface draw.
+// ..."). These checks place a copy of it in the sidebar, click and type into its
+// controls as a user does, and read what the UI page and the surface draw.
 //
 // Order: anywhere after the window is up; Linux only (plugin hosts). The first check
 // places the copy, the following ones use it and rely on each other's counts, and the
@@ -73,7 +73,7 @@ export const widgetRendersFramed = check("a plugin's widget renders in a frame t
   }, 15000);
   if (d.name !== "Widget fixture" || !d.development) throw new Error(`frame header: ${JSON.stringify(d)}`);
   if (d.texts[0] !== "Count: 0" || d.texts[1] !== "No tabs.read") throw new Error(`texts: ${JSON.stringify(d.texts)}`);
-  if (d.keys.join() !== "add,bad,ask,more") throw new Error(`controls: ${d.keys}`);
+  if (d.keys.join() !== "add,bad,ask,more,name") throw new Error(`controls: ${d.keys}`);
   await waitLogged(`reply render ${copy}: ok`);
   // The frame sits in the sidebar's top slot, inside the window.
   const inSlot = await ui.call((selector) => !!document.querySelector(selector)?.closest('[data-placement="sidebar.top"]'), frame());
@@ -87,6 +87,25 @@ export const clickPatchesTheTree = check("a click on a widget's control reaches 
   await waitLogged(`action widget ${copy} key add`);
   await waitFor(`Count: ${before + 1}`, async () => (await countShown()) === before + 1);
   await waitLogged(`reply count ${copy}: ok`);
+});
+
+export const textFieldNamesThePlugin = check("a plugin's text field names the plugin while focused and sends its text on Enter", async () => {
+  const note = () => ui.call((selector) => {
+    const n = document.querySelector(`${selector} [data-key="name"]`)?.closest("label")?.querySelector(".pw-input-note");
+    return n && getComputedStyle(n).display !== "none" ? n.textContent : null;
+  }, frame());
+  if (await note()) throw new Error("the note shows before the field has the focus");
+  mark = stderr.length;
+  await clickControl("name");
+  const shown = await waitFor("the note shown", note);
+  if (shown !== "Typed text goes to Widget fixture") throw new Error(`note: ${shown}`);
+  await ui.send("Input.insertText", { text: "Ada" });
+  for (const type of ["keyDown", "keyUp"]) {
+    await ui.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  }
+  await waitLogged(`action widget ${copy} key name`);
+  await waitLogged('value {"text":"Ada"}');
+  await ui.eval("document.activeElement?.blur()");
 });
 
 export const refusedPatchKeepsTheTree = check("a refused patch keeps the last tree and the plugin is told", async () => {

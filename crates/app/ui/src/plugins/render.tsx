@@ -19,9 +19,12 @@ const literal = <T,>(value: Bindable<T>, fallback: T): T =>
 export type Act = (key: string, value: PluginInput) => void;
 
 /** One node of a resolved tree. */
-export function PluginNode(props: { node: WidgetNode; act: Act }): JSX.Element {
+/** `owner` is the plugin's name, which a text field names while it has the focus. */
+export function PluginNode(props: { node: WidgetNode; act: Act; owner: string }): JSX.Element {
   const n = props.node;
-  const children = (nodes: WidgetNode[]) => <For each={nodes}>{(child) => <PluginNode node={child} act={props.act} />}</For>;
+  const children = (nodes: WidgetNode[]) => (
+    <For each={nodes}>{(child) => <PluginNode node={child} act={props.act} owner={props.owner} />}</For>
+  );
   switch (n.kind) {
     case "stack":
       // `row` is the sidebar rows' class: a row of components is `cm-row`.
@@ -134,16 +137,19 @@ export function PluginNode(props: { node: WidgetNode; act: Act }): JSX.Element {
       );
     case "text_input":
       return (
-        <input
-          class="field pw-input"
-          data-key={n.key}
-          placeholder={n.placeholder}
-          maxLength={n.max}
-          autocomplete="off"
-          onKeyDown={(e) => {
-            if (e.key === "Enter") props.act(n.key, { kind: "text", text: e.currentTarget.value });
-          }}
-        />
+        <label class="pw-input-wrap">
+          <input
+            class="field pw-input"
+            data-key={n.key}
+            placeholder={n.placeholder}
+            maxLength={n.max}
+            autocomplete="off"
+            onKeyDown={(e) => {
+              if (e.key === "Enter") props.act(n.key, { kind: "text", text: e.currentTarget.value });
+            }}
+          />
+          <span class="pw-input-note">Typed text goes to {props.owner}</span>
+        </label>
       );
     case "when":
     case "each":
@@ -153,10 +159,10 @@ export function PluginNode(props: { node: WidgetNode; act: Act }): JSX.Element {
 }
 
 /** A resolved tree, or a placeholder while the plugin has drawn none. */
-export function PluginTree(props: { tree: WidgetNode | null | undefined; act: Act; waiting: string }) {
+export function PluginTree(props: { tree: WidgetNode | null | undefined; act: Act; owner: string; waiting: string }) {
   return (
     <Switch>
-      <Match when={props.tree}>{(tree) => <PluginNode node={tree()} act={props.act} />}</Match>
+      <Match when={props.tree}>{(tree) => <PluginNode node={tree()} act={props.act} owner={props.owner} />}</Match>
       <Match when={!props.tree}>
         <p class="cm-text size-small tone-neutral pw-waiting">{props.waiting}</p>
       </Match>

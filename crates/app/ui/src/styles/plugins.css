@@ -83,6 +83,24 @@ body.compact .widget-library {
   align-items: center;
 }
 
+/* A text field names the plugin its text goes to while it has the focus. */
+.pw-input-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pw-input-note {
+  display: none;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.pw-input-wrap:focus-within .pw-input-note {
+  display: block;
+}
+
 .plugin-frame-dev {
   flex: none;
   margin-left: auto;

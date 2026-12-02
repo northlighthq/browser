@@ -210,6 +210,7 @@ await runSuite([
     plugins.revokedStopsEvents,
     widgets.widgetRendersFramed,
     widgets.clickPatchesTheTree,
+    widgets.textFieldNamesThePlugin,
     widgets.refusedPatchKeepsTheTree,
     widgets.grantsFollowTheLine,
     widgets.modalOpensFramed,
