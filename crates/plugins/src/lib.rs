@@ -15,11 +15,14 @@ pub mod events;
 #[cfg(target_os = "linux")]
 pub mod hosts;
 pub mod layout;
+pub mod patch;
 pub mod pieces;
 pub mod placement;
+pub mod resolve;
 pub mod supervisor;
 #[cfg(target_os = "linux")]
 pub mod unpacked;
+pub mod widgets;
 
 pub use ipc::{GroupId, TabId, WorkspaceId};
 
