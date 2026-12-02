@@ -176,6 +176,28 @@ first request after start-up gets 423 and the browser shows "Agent needs your sa
 passwords and keys unlocked", naming the plugin. Same-user malware that writes the
 profile cannot grant a sensitive capability without unlocking the keyring.
 
+### 4.5 Implementation
+
+- The decisions are pure and tested in `plugins::consent`: `card` (the install card's
+  content from a verified manifest, by grade, with the read-plus-network sentence, one
+  sentence and one hold per trust piece of ADR 0032, the events and the theme-only
+  card), `hold` (the hold and typed-name decisions with an injected clock), `asks`
+  (optional capability prompts: gesture, rate) and `audit` (counts of High and
+  Critical reads). The browser side is `shell/plugin_install/`, the UI page side
+  `ui/src/plugins/`.
+- The card and the sheets are drawn over the settings view (Settings, Plugins), not
+  on the surface; Install and the hold control are armed by the browser's clock.
+- The typed-name alternative is always shown under the hold control. A typed name
+  matches when it equals the plugin's name ignoring ASCII case and surrounding white
+  space; a non-ASCII letter must match exactly up to case (no look-alikes).
+- Sensitive grants are sealed under the Passwords keyring only; without one, granting
+  is refused with "set up Passwords & keys first" (no keyring is created from the
+  sheet yet). Revoking applies at once, while locked too.
+- Not done yet: cancelling on Escape, a tab switch or the window losing focus (only
+  the sheet's Cancel); asking for an optional capability at run time (the decision
+  exists in `consent::asks`, but plugins cannot send a capability request yet); the
+  sheet for `page.scripts` on all sites and for service links.
+
 ## 5. Other consent
 
 - **Install card**: every capability, grouped by grade, with hosts, keyword and scopes
@@ -254,3 +276,11 @@ Grants and settings stored in the profile never override policy.
 - e2e: install with a sensitive capability shows the sheet; confirming by DevTools
   input on the UI page within the arming time fails, after it succeeds; an automation
   session cannot press the sheet's control; revocation ends an active session.
+
+Done: the card, hold, asks, audit and grant-binding units above
+(`plugins::consent`, `plugins::install::seal`); the browser-side check that
+`plugin_grant` grants only listed, non-sensitive capabilities to unpacked plugins
+(`unpacked::check_dev_grant`); e2e `tools/e2e/checks/install.mjs`: a sensitive grant
+opens the sheet, a look-alike of the name is refused, the name confirms, and the grant
+is sealed and absent from `installed.json`. Not done: the arming-time and automation
+e2e checks, policy and system capabilities (D6, Y0).

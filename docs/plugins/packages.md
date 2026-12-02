@@ -527,6 +527,27 @@ asks to unlock it so the plugin seal stays current (section 9).
 `installed.json` is parsed strictly (unknown fields refused, bounded counts); a record
 that does not validate disables that plugin with a warning and leaves the others.
 
+### 6.3 Implementation
+
+Pure decisions in `plugins::install` (records, update decisions, the seal's plaintext
+and comparison, `check` and `verify_installed`); files and sealing in the browser
+(`app::installed`, `shell/plugin_install/`, sealing through the vault's worker thread).
+Every file is read without following links and with a size bound, and written through
+a temporary file and a rename.
+
+| File | Format | Contents |
+|---|---|---|
+| `installed.json` | `{"format": 1, "plugins": [...]}` | One record per plugin: `id`, `version`, `key` (64 hex), `package_sha256`, `source` (`{"file": true}` only so far), `installed`, `updated` (ms since the epoch), `enabled`, `auto_update`, `grants` (non-sensitive only), `event_switches` (kind to on/off), `previous` (`version`, `package_sha256`) |
+| `seal` | vault-sealed `{"format": 1, "records": <SHA-256 of installed.json>, "plugins": {<id>: <SHA-256 of its canonical record>}}`, context `plugin set v1` | What the browser last wrote |
+| `<id>/grants.sealed` | vault-sealed `{"format": 1, "id", "key", "grants": [...]}`, context naming the plugin and its key | Sensitive grants |
+| `<id>/<version>.package` | the signed package as installed | The current and the previous version only |
+
+Deviations from section 6: the previous version is kept under its own version's name
+rather than as `previous.package`, so a rollback is the same load as any other; only
+file installs exist (`source` `{"file": true}`); `placements` are not recorded yet.
+A version change of a format is a new `format` number, and a file of an unknown format
+disables what it describes rather than being guessed at.
+
 ### 6.2 Loading at start-up
 
 For each enabled record: read the package, check layout, signature with the pinned key
@@ -562,6 +583,13 @@ contributions are registered at once; logic loads only on a wake-up.
   for that one step, and the key check is not).
 - Downgrades from any source other than "Roll back" are refused.
 
+Implemented: the update decision (`plugins::install::update`: version, key pinning and
+rotation chains, added capabilities, hosts, sites, pieces or memory need the card, the
+rest applies and revokes silently, one rollback) and rollback from the plugin's page.
+The `auto_update` switch is stored per plugin but nothing checks for updates yet (no
+release descriptor fetch); installing a file of a newer version goes through the same
+decision and card.
+
 ## 8. Uninstall
 
 From the plugin's page or the plugins list, with a confirmation that says its data is
@@ -590,6 +618,14 @@ Same-user malware can write the profile. What the design does about it:
   programs cannot be detected. Set up a keyring to detect them."
 - Rolling `installed.json` and `seal` back together to an older authentic pair is not
   detected (the vault's known limit for rollback).
+
+Implemented with these choices: a change that adds something (install, update, a
+grant, turning a plugin on) waits for the Passwords keyring to be unlocked, so the seal
+can follow it; a change that removes something (revoking, turning off, uninstalling)
+applies at once and is sealed at the next unlock. The seal is compared once per
+session, at the first unlock, with the records read at start-up. A missing seal counts
+as "everything changed" only when a keyring existed at start-up; plugins found changed
+are turned off (not deleted) and the notice names them.
 
 ## 10. Development install
 

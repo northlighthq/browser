@@ -92,9 +92,34 @@ published crate and binary names follow the product name (provisional).
 | `port analyse`, `port scaffold` | [porting-chrome-extensions](porting-chrome-extensions.md) |
 | `registry check`, `registry build-index`, `registry sign` | [marketplaces](marketplaces.md) |
 
-Implemented so far (crate `devkit`): `key new <key-file>`, `key show <key-file>`,
+Implemented so far (crate `devkit`): `new <dir> --id <id> --template
+js-widget|wasm-rust [--name <name>]`, `build <dir> [--sdk <dir>]`, `check <dir>`,
+`key new <key-file>`, `key show <key-file>`,
 `key rotate --old <key-file> --new <key-file> --id <id> --out <file>`,
 `pack <dir> [--out <file>]` and `sign --key <key-file> <package>`.
+
+- `new` writes a project from a template embedded in the tool: `js-widget` (a static
+  JSX widget, `package.json` and an `.npmrc` that keeps npm from running install
+  scripts) or `wasm-rust` (a `cdylib` crate that implements the ABI of
+  [host-api](host-api.md) by hand, with the release profile of section 1; there is no
+  Rust SDK yet).
+- `build` writes `<dir>/dist`, replacing only an earlier build. A JavaScript project
+  (a `package.json`) is compiled by the SDK's `bin/build.mjs` with Node: every file in
+  `src/widgets/` to `widgets/<id>.json`, and `src/logic.tsx` to the `.js` module the
+  manifest names. The SDK is taken from `node_modules/@northlight/widgets` or `--sdk`;
+  nothing is installed by the build. A Rust project (a `Cargo.toml`) is built with the
+  author's `cargo` for `wasm32-unknown-unknown` and its module copied under the name
+  the manifest gives. The files the manifest names that the build does not make are
+  copied, then `check` runs on the result.
+- `check` checks the container's rules, the manifest's structure and limits, every
+  file the manifest names and the imports of a WebAssembly module (only the host
+  functions of `nl`). The names the browser's catalogs decide (capabilities, event
+  kinds, menu contexts, hotkeys, pieces) and widget layouts need code that is not in
+  crates `devkit` can link today; `check` lists each name it could not decide, and the
+  browser checks them at install. It does not print the install card yet.
+- `@northlight/widgets/testing` (`sdk/js/bin/testing.mjs`) loads a plugin's logic in
+  Node with a recording host: `start`, `deliver`, `take` (the requests sent) and
+  `logs`. Node is not the plugin host: no limits or validators apply.
 
 - Passphrases are typed at the terminal without echo, or read from a file given with
   `--passphrase-file` (for scripts); never from the command line. Key files are written
@@ -105,8 +130,8 @@ Implemented so far (crate `devkit`): `key new <key-file>`, `key show <key-file>`
 - `pack` packs every regular file of the directory and refuses, naming it, anything a
   package cannot hold (links, special files, other extensions, uppercase names), so a
   Rust plugin is packed from a directory holding only its built files. It reads only the
-  manifest's id and version (to name the package) until `check` exists; the browser
-  checks the whole manifest at install. The package is written unsigned; `sign` signs
+  manifest's id and version (to name the package); `check` checks more, and the
+  browser checks the whole manifest at install. The package is written unsigned; `sign` signs
   it in place.
 
 ## 3. Local development install
@@ -173,7 +198,8 @@ an install link on a website (`devkit link`), or open a pull request to a market
 ## 8. Tests
 
 - integration: `devkit new` for each template, then `check`, `build`, `pack`, `sign` and
-  `test` succeed in CI;
+  `test` succeed in CI (done without `test`: `crates/devkit/tests/cli.rs`; the
+  JavaScript template needs `npm --prefix sdk/js ci` first and fails saying so);
 - integration: `--reproducible` builds of a template on two runs give the same digest;
 - e2e: `devkit dev` loads a template, an edit to its widget file re-renders the widget
   without restarting, an invalid edit keeps the old widget and shows the error;

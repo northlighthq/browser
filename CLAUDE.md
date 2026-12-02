@@ -35,6 +35,9 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       process titles name each process
   src/lib.rs          browser-process preflight, CEF init and message loop
   src/settings.rs     preferences in settings.json, validated on load (tested)
+  src/installed/      installed plugins' files in <profile>/plugins: records, kept
+                      packages, verification at load, update and rollback candidates
+                      (tested)
   src/shell/          the browser window: mod.rs holds the module tree and `open`; the
                       submodules share one namespace (each starts with `use super::*`).
                       state.rs (thread-local `Shell`, `with_shell`), dispatch/ (the
@@ -49,8 +52,11 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       passwords/ (cards, autofill, vault card, settings section, sealed
                       containers); inspector/ (DevTools; dock, bridge, theme),
                       suggestions.rs, shortcuts.rs, preferences.rs, privacy.rs;
-                      plugin_hosts.rs (Linux: unpacked plugins, their grants, event
-                      batches to and from `plugins::hosts`)
+                      plugin_hosts.rs (Linux: unpacked and installed plugins, their
+                      grants, event batches to and from `plugins::hosts`);
+                      plugin_install/ (Linux: installing, updating, uninstalling, the
+                      install card and hold sheets, grants, the plugin-set seal;
+                      ui.rs what the Plugins settings show)
   src/system/         process setup: app.rs (CEF App shared by all processes; hands off
                       to `shell`), profile.rs (XDG profile location, pure, tested),
                       scope.rs (own systemd scope, one cgroup per renderer, Linux),
@@ -124,6 +130,9 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       reports right-clicks to the browser; actions.ts runs the page's own
                       actions), sitecard/ (shield and lock cards), passwords/ (vault
                       prompts, save card, login dropdown, "Passwords & keys" settings)
+  ui/src/plugins/     Settings, Plugins: the install card and hold-to-confirm sheets
+                      (card.tsx), each plugin's page, its grants, events and audit
+                      (consent.tsx, mountable), state.ts
   ui/src/settings/    settings view shown over the whole window: registry, items, view,
                       one file per built-in category, engines.tsx (search engines),
                       shortcuts.tsx ("Shortcuts" category), themes.tsx (theme gallery,
@@ -174,8 +183,9 @@ crates/package/       plugin packages: manifest, container reader and writer, Ed
                       key files; pure: no I/O of its own, no CEF; MIT OR Apache-2.0
   fuzz/               `cargo +nightly fuzz` targets for the manifest, container and
                       rotation parsers (own workspace)
-crates/devkit/        plugin authors' CLI (`key new|show|rotate`, `pack`, `sign`): file
-                      and terminal I/O around `package`; MIT OR Apache-2.0
+crates/devkit/        plugin authors' CLI (`new`, `build`, `check`, `key new|show|rotate`,
+                      `pack`, `sign`): file and terminal I/O around `package`, Node and
+                      cargo builds; templates/ for `new`; MIT OR Apache-2.0
 crates/theme/         themes (ADR 0029): token catalog, `theme.json` parser, contrast and
                       hue rules, layering into a resolved look, the built-in themes
                       (`themes/*.json`) and accent swatches; layouts (ADR 0031,
@@ -205,6 +215,10 @@ crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF 
                       with `clone3` inside its cgroup
   src/unpacked.rs     Linux: reads a plugin directory (`--load-plugin`) with the
                       package's rules
+  src/consent/        the install card's content, hold-to-confirm decisions, optional
+                      capability asks, audit counts (pure, tested)
+  src/install/        install records, update decisions, the plugin-set seal and
+                      sealed grants' plaintext, verifying a package (pure, tested)
   tests/              hosts.rs runs the real `plugin-host` and `plugin-host-js`;
                       fixture_plugin.rs checks the end-to-end fixture plugin
   examples/           manual check: cgroup_check.rs (a host starts inside its cgroup)
@@ -215,7 +229,8 @@ sdk/js/               JavaScript SDK (npm, MIT OR Apache-2.0): JSX components fo
                       (hooks, requests, rendering through src/compile.ts), src/patch.ts
                       keyed patches; test/ golden fixtures that `plugins` and `theme`
                       also validate, test/plugin/ logic fixtures (counter.tsx is
-                      bundled into crates/host/tests/fixtures/counter.js)
+                      bundled into crates/host/tests/fixtures/counter.js);
+                      bin/testing.mjs the plugin test harness
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: the list of
                       checks in run order
   lib/                its harness (launch, DevTools sessions, check runner), fixtures
@@ -250,7 +265,7 @@ cargo test                                    # all unit and integration tests
 cargo fmt --all -- --check                    # formatting
 cargo clippy --all-targets -- -D warnings     # lints, warnings are errors
 cargo test -p app guard::                     # one crate, filtered by test path
-npm --prefix sdk/js ci && npm --prefix sdk/js run check && npm --prefix sdk/js test   # JavaScript SDK
+npm --prefix sdk/js ci && npm --prefix sdk/js run check && npm --prefix sdk/js test   # JavaScript SDK (cargo test -p devkit needs the ci)
 node tools/e2e/smoke.mjs                      # end-to-end test (Node >= 22; on Xvfb if installed, which also needs xdotool)
 BROWSER_E2E_DISPLAY=shared node tools/e2e/smoke.mjs   # the same on the desktop's display
 BROWSER_E2E_ONLY='<regex>' node tools/e2e/smoke.mjs   # only the checks whose name matches

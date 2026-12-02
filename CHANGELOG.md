@@ -7,6 +7,24 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Linux: Settings › Plugins installs a plugin from a signed package file. Before
+  anything is installed, a card shows what the plugin may do, grouped by how much it
+  reveals, with the riskiest highlighted, which parts of the interface it replaces, the
+  events it listens to and the publisher key; a package that only holds themes says it
+  cannot run code or read anything. Each installed plugin has a page with its state,
+  its permissions and event switches (each can be turned off at once), how much it read
+  this session, Roll back and Uninstall, which deletes its
+  data. Allowing access to saved passwords asks to hold a button for two seconds or to
+  type the plugin's name, and is kept only in the Passwords keyring. Updates must be
+  signed by the same publisher key, or one it handed over to, and anything new they ask
+  for is asked again. A plugin whose files were changed by another program is disabled
+  at the next start with the reason; when the Passwords keyring is unlocked, plugins
+  added or changed outside the browser are turned off and named.
+- For plugin authors: `devkit new` writes a plugin project from a template (a JSX
+  widget, or Rust compiled to WebAssembly), `devkit build` builds it into a directory
+  ready to pack, and `devkit check` checks that directory and lists what only the
+  browser can check at install. The JavaScript SDK bundles a plugin's logic module in
+  the same build and has a test harness that runs that logic in Node.
 - Linux, for plugin developers: `--load-plugin=<dir>` loads a plugin with logic from a
   directory on a throwaway profile (it is refused on the real profile; at most eight
   directories). The plugin runs in a sandboxed plugin host, alone in a host of its own

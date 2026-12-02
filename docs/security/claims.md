@@ -257,6 +257,27 @@ throwaway profile).
 | The browser reads an unpacked plugin's files only inside its directory: a symbolic link anywhere below it, a file that is not a regular file and a file over the package limits are refused. | Verified | `unpacked::tests::symbolic_links_are_refused_at_every_step`, `unpacked::tests::files_over_the_package_limits_are_refused`, `unpacked::tests::a_directory_where_a_file_is_expected_is_refused` |
 | An unpacked plugin receives no event before it is granted the event's capability, then only the fields of its grade, none after the grant is revoked, and cannot be granted a sensitive capability. | Verified | End-to-end: "a plugin granted nothing receives no events and is not loaded", "a granted plugin is woken by tab.created and sees only its grade's fields", "revoking the grant stops the events" |
 
+## Installed plugins (`docs/plugins/packages.md`, `docs/plugins/permissions.md`)
+
+Plugins installed from a signed package file in Settings, Plugins (Linux). Unit tests:
+`cargo test -p plugins --lib` (`install::`, `consent::`) and `cargo test -p app --lib`
+(`installed::`, `passwords::keys::`); the end-to-end checks are in
+`tools/e2e/checks/install.mjs`.
+
+| Claim | Status | Tests |
+| --- | --- | --- |
+| A kept package loads only when it is signed by the key pinned in its record, has the recorded id, version and SHA-256 and a manifest the browser accepts; any changed byte, another key or another version disables the plugin with the reason. | Verified | `install::tests::*`; `installed::tests::an_installed_package_loads_with_its_logic_and_a_changed_one_is_disabled_with_the_reason`, `installed::tests::a_consistent_record_for_a_package_of_another_key_is_disabled`; end-to-end: "a package changed outside the browser is disabled at the next start with the reason" |
+| An update is accepted only from the pinned key or a rotation chain starting at it, only with a strictly higher version (a rollback once, with the key check), and anything it adds (capabilities, hosts, sites, pieces, memory) needs the install card again. | Verified | `install::update::tests::*`; `installed::tests::an_update_from_a_file_must_come_from_the_pinned_key_and_be_newer`, `installed::tests::rolling_back_reads_the_kept_package_only_when_it_is_unchanged` |
+| `installed.json` is read as hostile input: the outer shape strictly, each record alone; a bad record disables only its plugin, and a sensitive grant written in it is ignored and reported. | Verified | `install::records::tests::*`; `installed::tests::unreadable_records_load_nothing_and_say_why` |
+| The browser reads and writes plugin files only inside `<profile>/plugins`: links are not followed, ids and versions cannot name a path outside it, files over their limits are refused, and files are written readable by the user only. | Verified | `installed::tests::symbolic_links_are_not_followed`, `installed::tests::a_plugins_directory_that_is_a_link_is_refused`, `installed::tests::ids_and_versions_cannot_leave_the_plugins_directory`, `installed::tests::oversized_files_are_refused`, `installed::tests::records_and_packages_are_written_private_and_read_back` |
+| A sensitive grant is kept only sealed under the Passwords keyring, bound to the plugin's id and publisher key, and cannot be opened for another plugin or key or while the keyring is locked. | Verified | `install::seal::tests::grants_are_bound_to_the_plugin_and_its_key`, `passwords::keys::tests::plugin_grants_open_only_for_their_plugin_and_key_and_never_while_locked`; end-to-end: "a sensitive grant asks with a hold-to-confirm sheet and is sealed" |
+| Records changed outside the browser are found at the first unlock of a session, and the plugins added or changed since the browser last sealed are named and turned off. | Verified (logic and sealing; the turn-off path is not covered end to end) | `install::seal::tests::*`, `passwords::keys::tests::rotating_the_keys_keeps_plugin_files_even_with_unreadable_records` |
+| A hold-to-confirm sheet confirms only after its arming time and a hold of 2 s by the browser's clock, or the plugin's name typed after arming; a look-alike name is refused. | Verified | `consent::hold::tests::*`; end-to-end: "a sensitive grant asks with a hold-to-confirm sheet and is sealed" (look-alike refused, name accepted) |
+| The install card lists every capability a manifest lists in its grade, each host and site, the read-plus-network sentence, and a sentence and a hold for each trust piece it replaces. | Verified | `consent::card::tests::*` |
+| A theme-only package gets a card saying it cannot run code or read anything, and its themes must be its own (ids under the plugin's id). | Verified | `consent::card::tests::a_package_of_themes_gets_the_theme_card`, `installed::tests::a_theme_package_gets_the_theme_card_and_its_themes_must_be_its_own`, `installed::tests::theme_ids_belong_to_their_plugin` |
+| `plugin_grant` grants only listed, non-sensitive capabilities, and only to unpacked plugins. | Verified | `unpacked::tests::development_grants_go_only_to_unpacked_plugins_for_listed_non_sensitive_capabilities` |
+| Revoking a grant of an installed plugin stops its events; uninstalling deletes its directory and record. | Verified | end-to-end: "its grants show in Settings and revoking one stops its events", "uninstalling deletes the plugin's files and record"; `installed::tests::uninstalling_deletes_the_plugins_directory` |
+
 ## Privacy (`docs/privacy.md`, `docs/adr/0017-privacy-defaults.md`)
 
 | Claim | Status | Tests |
