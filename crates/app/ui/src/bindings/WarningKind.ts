@@ -3,4 +3,4 @@
 /**
  * What a warning is about; the UI page draws each kind's actions.
  */
-export type WarningKind = "password_typed" | "password_sent" | "clipboard_command" | "lookalike" | "threat_list";
+export type WarningKind = "password_typed" | "password_sent" | "clipboard_command" | "lookalike" | "threat_list" | "dialog_flood";

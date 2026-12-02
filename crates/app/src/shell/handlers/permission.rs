@@ -8,8 +8,9 @@ wrap_permission_handler! {
     pub(super) struct PromptPermissionHandler;
 
     impl PermissionHandler {
-        // Requests the UI can describe (`prompts`) are asked about; anything else, or a
-        // request from a browser that is not a tab, is denied without asking.
+        // Requests the UI can describe (`prompts`) are asked about; anything else, a
+        // request from a browser that is not a tab, or one the page presses on the user
+        // (`permission_pressed`), is denied without asking.
         fn on_request_media_access_permission(
             &self,
             browser: Option<&mut Browser>,
@@ -21,6 +22,9 @@ wrap_permission_handler! {
             let Some(callback) = callback else { return 1 };
             let origin = requesting_origin.map(|o| o.to_string()).unwrap_or_default();
             match (browser.and_then(|b| tab_of(b)), prompts::media_words(requested_permissions)) {
+                (Some(tab), Ok(words)) if permission_pressed(tab, &origin, &prompts::sentence(&words)) => {
+                    callback.cancel();
+                }
                 (Some(tab), Ok(words)) => queue_prompt(
                     tab,
                     PromptKind::Permission,
@@ -51,6 +55,9 @@ wrap_permission_handler! {
             let Some(callback) = callback else { return 1 };
             let origin = requesting_origin.map(|o| o.to_string()).unwrap_or_default();
             match (browser.and_then(|b| tab_of(b)), prompts::permission_words(requested_permissions)) {
+                (Some(tab), Ok(words)) if permission_pressed(tab, &origin, &prompts::sentence(&words)) => {
+                    callback.cont(PermissionRequestResult::DENY);
+                }
                 (Some(tab), Ok(words)) => queue_prompt(
                     tab,
                     PromptKind::Permission,

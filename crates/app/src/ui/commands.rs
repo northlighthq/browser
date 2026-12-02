@@ -77,6 +77,9 @@ pub enum Command {
     CloseTab {
         id: Option<TabId>,
     },
+    /// Closes the tab of the escape chord's lock card without running its page's
+    /// `beforeunload` handler.
+    CloseTabUnprompted,
     /// Shows a tab. With `focus` false the keyboard focus stays where it is: a press on
     /// a tab row activates it at once, and moving the focus to the page then would
     /// release the mouse capture of the press and cancel a drag that starts with it.
@@ -776,7 +779,7 @@ pub fn announced(command: &Command) -> Announced {
         Command::NewTab | Command::OpenTab { .. } | Command::ReopenClosedTab => {
             Emits(&[K::TabCreated, K::TabActivated])
         }
-        Command::CloseTab { .. } => Emits(&[K::TabClosed]),
+        Command::CloseTab { .. } | Command::CloseTabUnprompted => Emits(&[K::TabClosed]),
         Command::Activate { .. } | Command::NextTab | Command::PreviousTab => {
             Emits(&[K::TabActivated, K::WorkspaceSwitched, K::SplitClosed])
         }
@@ -1248,6 +1251,7 @@ mod tests {
                 url: "https://a.test/".into(),
             },
             Command::CloseTab { id: None },
+            Command::CloseTabUnprompted,
             Command::Activate { id: 1, focus: true },
             Command::MoveTab {
                 id: 1,

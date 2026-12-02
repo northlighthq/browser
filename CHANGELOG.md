@@ -26,6 +26,14 @@ All notable changes to this project are documented in this file. The format is b
   continue (for that tab until the browser closes) or go to the real site. Names that
   mix Latin with Cyrillic, Greek or Armenian letters are stopped too. It can be turned
   off in Settings › Privacy › Scam protection.
+- A page that shows dialog after dialog (more than 3 in 10 seconds) is stopped: its
+  further dialogs are not shown until the tab shows another site, and the sidebar says
+  so and offers to close the tab. A request to use the camera, microphone or screen
+  that the user refused, or that already waits, is denied without asking again. It
+  can be turned off in Settings › Privacy › Scam protection.
+- Ctrl+Shift+L also takes the page out of fullscreen, declines its waiting dialogs and
+  shows none of its later ones, and its lock card offers "Close this tab", which closes
+  the tab without asking the page.
 - Threat lists in Settings › Privacy: the Phishing URL Blocklist and the Malicious
   URL Blocklist (malware-filter) and HaGeZi's Threat Intelligence Feeds. They are off
   by default, and each switch says why (the terms of their sources). Turned on, a list

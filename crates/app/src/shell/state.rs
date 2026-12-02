@@ -130,6 +130,9 @@ pub(super) struct Shell {
     /// Tabs and what the user chose to continue to in them after the browser stopped it:
     /// a look-alike site, a host on a threat list; memory only.
     pub(super) continued: Vec<(TabId, String)>,
+    /// What each tab's page did to keep the user from leaving (see `flood`): its
+    /// dialogs and the permission requests the user refused; memory only.
+    pub(super) pressure: HashMap<TabId, crate::security::flood::Pressure>,
     /// Where interface preferences are saved; `None` until `open`.
     pub(super) settings_file: Option<std::path::PathBuf>,
     /// Pages visited in this session (memory only, see `history`).

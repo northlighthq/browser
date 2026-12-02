@@ -17,4 +17,9 @@ clipboard_commands: boolean,
 /**
  * Stop addresses that imitate a site the user uses (`lookalike`).
  */
-lookalikes: boolean, };
+lookalikes: boolean, 
+/**
+ * Stop pages that flood the user with dialogs or ask again for what the user
+ * refused (`flood`).
+ */
+dialog_floods: boolean, };

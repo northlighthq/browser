@@ -48,7 +48,7 @@ export const [ui, setUi] = createStore<UiState>({
       strip_campaign: true,
     },
     // The defaults of `scam::Choices`.
-    scam: { password_reuse: true, clipboard_commands: true, lookalikes: true },
+    scam: { password_reuse: true, clipboard_commands: true, lookalikes: true, dialog_floods: true },
     filters: { lists: [], updating: false, error: null },
     downloadDir: "",
     customDownloadDir: false,

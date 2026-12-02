@@ -196,3 +196,53 @@ export const memoryClosed = check("the browser process's memory is closed to oth
   }
   throw new Error("another process of the user could read the browser process's /proc files");
 });
+
+export const dialogFloodStopped = check("a page that shows dialog after dialog is stopped at the fourth in ten seconds, stays stopped when reloaded, and does not keep the user from closing its tab", async () => {
+  const url = `${origin}/one.html?flood`;
+  const before = (await uiState()).active;
+  await command({ cmd: "open_tab", url });
+  const tab = await waitFor("flood tab", async () => { const x = await uiState(); return x.tabs.find((t) => t.id === x.active && t.url === url && !x.loading); });
+  const target = await waitFor("flood tab target", async () => (await targets()).find((t) => t.url === url));
+  const page = new Session(target.webSocketDebuggerUrl);
+  const scam = (await uiState()).settings.scam;
+  try {
+    // Alerts block the page until answered, so they run after this call returns; the
+    // loop is bounded so that suppressed alerts do not spin forever.
+    await page.eval(`window.shown = 0; setTimeout(() => { for (let i = 0; i < 10; i++) { alert("Your computer is infected " + i); window.shown++; } window.done = true; }, 0); true`);
+    for (let i = 0; i < 3; i++) {
+      const prompt = await waitFor(`dialog ${i}`, async () => { const p = (await uiState()).prompt; return p?.message === `Your computer is infected ${i}` && p; });
+      await command({ cmd: "answer_prompt", id: prompt.id, accept: true, text: "" });
+    }
+    const warning = await waitFor("flood warning", async () => (await uiState()).warning);
+    if (warning.kind !== "dialog_flood" || warning.site !== "127.0.0.1" || warning.text !== "127.0.0.1 opened 4 dialogs in 10 seconds; its further dialogs are not shown." || warning.stopped) {
+      throw new Error(`warning: ${JSON.stringify(warning)}`);
+    }
+    await waitFor("the other dialogs not shown", () => page.eval("window.done === true"));
+    if ((await uiState()).prompt) throw new Error(`a dialog was shown after the page was stopped: ${JSON.stringify((await uiState()).prompt)}`);
+    await clickWarning("Dismiss");
+    await waitFor("warning gone", async () => !(await uiState()).warning);
+
+    // Reloaded, the page is still the same site: a confirm is declined without asking.
+    await command({ cmd: "reload" });
+    await waitFor("reloaded", async () => (await page.eval("window.done === undefined")) && !(await uiState()).loading);
+    await page.eval(`setTimeout(() => { window.answer = confirm("Call support now?"); }, 0); true`);
+    await waitFor("confirm declined unseen", () => page.eval("window.answer === false"));
+    if ((await uiState()).prompt) throw new Error("the confirm was shown");
+
+    // With the setting off, a new page of the same site shows its dialogs again only
+    // if the page was not stopped: stopped stays stopped.
+    await command({ cmd: "set_scam_protection", scam: { ...scam, dialog_floods: false } });
+    await page.eval(`setTimeout(() => { window.answer2 = confirm("Still there?"); }, 0); true`);
+    await waitFor("still declined unseen", () => page.eval("window.answer2 === false"));
+    await command({ cmd: "set_scam_protection", scam });
+
+    // "Leave this page?" is answered "Leave" for a stopped page: the tab closes at once.
+    await page.eval(`addEventListener("beforeunload", (e) => { e.preventDefault(); e.returnValue = ""; }); true`, true);
+  } finally {
+    page.close();
+    await command({ cmd: "set_scam_protection", scam });
+  }
+  await command({ cmd: "close_tab", id: tab.id });
+  await waitFor("flood tab closed without asking", async () => { const x = await uiState(); return !x.tabs.some((t) => t.id === tab.id) && !x.prompt; });
+  await command({ cmd: "activate", id: before, focus: true });
+});

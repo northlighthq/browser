@@ -61,6 +61,7 @@ pub(super) fn run(command: Command) {
             close_tab(id);
             Ok(())
         }
+        Command::CloseTabUnprompted => close_card_tab_unprompted(),
         Command::Activate { id, focus } => {
             activate(id, focus);
             Ok(())

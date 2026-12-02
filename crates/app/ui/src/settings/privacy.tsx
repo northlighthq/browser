@@ -106,6 +106,14 @@ registerCategory({
           value: () => ui.settings.scam.lookalikes,
           set: (lookalikes) => setScam({ lookalikes }),
         },
+        {
+          kind: "toggle",
+          id: "scam-dialog-floods",
+          label: "Stop pages that flood you with dialogs",
+          note: "After 3 dialogs in 10 seconds, or a request you refused asked again in the tab",
+          value: () => ui.settings.scam.dialog_floods,
+          set: (dialog_floods) => setScam({ dialog_floods }),
+        },
       ],
     },
     {

@@ -18,6 +18,9 @@ pub struct Choices {
     pub clipboard_commands: bool,
     /// Stop addresses that imitate a site the user uses (`lookalike`).
     pub lookalikes: bool,
+    /// Stop pages that flood the user with dialogs or ask again for what the user
+    /// refused (`flood`).
+    pub dialog_floods: bool,
 }
 
 /// What a warning is about; the UI page draws each kind's actions.
@@ -35,6 +38,8 @@ pub enum WarningKind {
     Lookalike,
     /// The browser stopped an address that a threat list the user turned on names.
     ThreatList,
+    /// A page showed too many dialogs in a short time; its further ones are not shown.
+    DialogFlood,
 }
 
 /// The user's answer to a warning.
@@ -63,6 +68,7 @@ impl Default for Choices {
             password_reuse: true,
             clipboard_commands: true,
             lookalikes: true,
+            dialog_floods: true,
         }
     }
 }

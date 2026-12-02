@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::security::clickfix::{self, inject as clipboard_guard};
+use crate::security::flood;
 use crate::security::lookalike::{self, Imitation};
 use crate::security::reuse;
 use crate::security::scam::{WarningAnswer, WarningKind};
@@ -478,5 +479,110 @@ wrap_task! {
                 Some(self.stopped.clone()),
             );
         }
+    }
+}
+
+/// The time `flood` counts in: a monotonic clock, from the first call.
+fn flood_clock() -> std::time::Duration {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed()
+}
+
+/// The site `flood` counts a tab's page as: the registrable domain of its address, or
+/// the address itself for a page without one.
+fn page_site(s: &Shell, tab: TabId) -> String {
+    s.entries
+        .get(&tab)
+        .map(|e| crate::security::sites::site_of(&e.url).unwrap_or_else(|| e.url.clone()))
+        .unwrap_or_default()
+}
+
+/// A page of `tab` asks to show a dialog: whether it is shown. Over the limit (see
+/// `flood`) it is not, nor any later one of that site in that tab, and the sidebar says
+/// so once. After the escape chord, none is shown, whatever the setting.
+pub(super) fn dialog_allowed(tab: TabId) -> bool {
+    let (verdict, site) = with_shell(|s| {
+        let site = page_site(s, tab);
+        let floods = s.scam.dialog_floods;
+        let pressure = s.pressure.entry(tab).or_default();
+        let verdict = if floods {
+            pressure.dialog(&site, flood_clock())
+        } else if pressure.stopped(&site) {
+            flood::Dialog::Suppress
+        } else {
+            flood::Dialog::Show
+        };
+        (verdict, site)
+    });
+    match verdict {
+        flood::Dialog::Show => true,
+        flood::Dialog::Suppress => false,
+        flood::Dialog::Stop { count } => {
+            let text = flood::warning_text(&site, count);
+            warn(
+                tab,
+                WarningKind::DialogFlood,
+                site,
+                text,
+                Vec::new(),
+                None,
+                None,
+            );
+            false
+        }
+    }
+}
+
+/// Whether a permission request for `what` from `origin` in `tab` is denied without
+/// asking: the same request already waits in that tab, or the user refused it on that
+/// site in that tab before (see `flood`).
+pub(super) fn permission_pressed(tab: TabId, origin: &str, what: &str) -> bool {
+    with_shell(|s| {
+        if !s.scam.dialog_floods {
+            return false;
+        }
+        let waiting = s.prompts.iter().any(|p| {
+            p.tab == tab
+                && p.kind == PromptKind::Permission
+                && p.origin == origin
+                && p.message == what
+        });
+        let site = page_site(s, tab);
+        waiting
+            || s.pressure
+                .get(&tab)
+                .is_some_and(|p| p.was_refused(&site, origin, what))
+    })
+}
+
+/// The user refused `what` to `origin` in `tab`; remembered for `permission_pressed`.
+pub(super) fn permission_refused(tab: TabId, origin: &str, what: &str) {
+    with_shell(|s| {
+        let site = page_site(s, tab);
+        s.pressure
+            .entry(tab)
+            .or_default()
+            .refused(&site, origin, what);
+    });
+}
+
+/// The escape chord: the active tab's page leaves fullscreen, its waiting dialogs are
+/// declined and its later ones are not shown (see `flood`), whatever the setting.
+pub(super) fn escape_page() {
+    let Some((tab, browser)) = with_shell(|s| {
+        let tab = s.tabs.active()?;
+        let site = page_site(s, tab);
+        s.pressure.entry(tab).or_default().stop(&site);
+        Some((tab, s.entries.get(&tab)?.browser.clone()))
+    }) else {
+        return;
+    };
+    drop_prompts(|p| p.tab == tab && p.kind != PromptKind::Permission);
+    if let Some(host) = browser
+        .and_then(|b| b.host())
+        .filter(|h| h.is_fullscreen() == 1)
+    {
+        // Page fullscreen does not resize the tab's view (`docs/adr/0033`).
+        host.exit_fullscreen(0);
     }
 }

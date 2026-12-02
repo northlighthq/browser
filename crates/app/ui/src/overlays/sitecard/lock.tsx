@@ -55,6 +55,12 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
             {ui.replacements ? "Turn off" : "Turn back on"}
           </button>
         </div>
+        <div class="card-escape">
+          <p>The page's dialogs are no longer shown. Closing the tab here does not ask the page.</p>
+          <button class="button" onClick={() => send({ cmd: "close_tab_unprompted" })}>
+            Close this tab
+          </button>
+        </div>
       </Show>
       <div class="card-stats">
         <StatText

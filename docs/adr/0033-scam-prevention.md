@@ -186,11 +186,17 @@ not made.
 - **Detects**: a page that shows more than 3 dialogs (`alert`, `confirm`, `prompt`,
   "Leave this page?") within 10 seconds; repeated permission requests.
 - **What happens**: after the limit, the page's further dialogs are suppressed
-  (`suppress_message` for `alert`, a declined answer otherwise; "Leave this page?" is
-  answered "Leave") until it navigates, and the warning sheet says "bad.example opened
-  4 dialogs in 10 seconds; its further dialogs are not shown", offering "Close tab".
-  A permission request is denied without asking while the same request from the same
-  site waits in that tab, and when the user blocked it on that page before.
+  (`suppress_message` for `alert`, `confirm` and `prompt`; "Leave this page?" is
+  answered "Leave") until the tab shows another site (a page that reloads itself, or
+  shows its dialogs from frames of other sites, stays stopped), and the warning sheet
+  says "bad.example opened 4 dialogs in 10 seconds; its further dialogs are not
+  shown", offering "Close tab". A permission request is denied without asking while
+  the same request from the same origin waits in that tab, and when the user refused
+  it on that site in that tab before. Chromium already remembers a refused request
+  that goes through its permission prompts (geolocation, asked again on the same page
+  with this rule off, was denied without a prompt); the rule matters for camera,
+  microphone and screen capture, which CEF asks for separately and Chromium does not
+  remember.
 - **Escape**: the escape chord, which the page never receives, also leaves page
   fullscreen, declines the active tab's waiting dialogs and suppresses further ones on
   that page, and its lock card offers "Close this tab", which closes it without running

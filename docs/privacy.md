@@ -250,6 +250,11 @@ note, then default). Notes are kept to one line, so each switch stays beside its
   the browser keeps the list of saved logins (origins and user names, no passwords) of
   the unlocked keyrings in memory, as it does while the settings show them; the sites
   the user continued to are remembered per tab until the browser closes.
+- *Stop pages that flood you with dialogs* — "After 3 dialogs in 10 seconds, or a
+  request you refused asked again in the tab". On. Per tab, in memory: the times of
+  the page's dialogs within the last 10 seconds, and the permission requests the user
+  refused there (origin and what was asked, at most 32), forgotten when the tab shows
+  another site or closes.
 
 **Threat lists** (after "Filter lists"; `docs/adr/0033-scam-prevention.md`)
 
