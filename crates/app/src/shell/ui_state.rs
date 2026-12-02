@@ -33,6 +33,9 @@ struct UiState<'a> {
     /// Zoom of the active tab in percent.
     zoom: u32,
     compact: bool,
+    /// The window as the layout in use arranges it: which region holds each piece,
+    /// and the regions' sizes and sides.
+    arrangement: Option<&'a theme::layout::Arrangement>,
     /// The oldest question waiting in the active tab.
     prompt: Option<UiPrompt<'a>>,
     light: bool,
@@ -484,6 +487,7 @@ pub(super) fn send_pending_state() {
             // Bounded by the largest zoom step (500 %).
             zoom: current.map_or(100, |e| zoom::percent(e.zoom).round() as u32),
             compact: s.compact,
+            arrangement: s.arrangement.as_ref(),
             light: LIGHT_THEME.load(Ordering::Relaxed),
             theme: UiTheme {
                 id: &s.theme,
@@ -512,7 +516,7 @@ pub(super) fn send_pending_state() {
                     .then_some(s.policy.budget_bytes / (1024 * 1024)),
                 address_bar: s.address_bar,
                 sidebar_side: s.sidebar_side,
-                dock_side: s.dock.side,
+                dock_side: s.dock.setting,
                 accent: appearance.accent,
                 density: appearance.density,
                 corners: appearance.corners,

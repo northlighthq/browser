@@ -3,6 +3,7 @@
 
 import { createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
+import type { Piece } from "../bindings/Piece";
 import type { UiState } from "../bindings/UiState";
 import { send } from "./bridge";
 
@@ -19,6 +20,7 @@ export const [ui, setUi] = createStore<UiState>({
   find: null,
   zoom: 100,
   compact: false,
+  arrangement: null,
   prompt: null,
   light: false,
   theme: { id: "builtin.default", properties: [], density: "regular", glass: true },
@@ -84,6 +86,12 @@ export const FAVICON_PREFIX = "data:image/png;base64,";
  * Tabs' favicons by tab id. They arrive apart from the state, and only when one changes
  * (`main.tsx`), since they are most of its size.
  */
+/** The layout in use puts `piece` in `region` (the arrangement the browser pushes). */
+export const placed = (region: "topBar" | "sidebar", piece: Piece) => ui.arrangement?.[region].pieces.includes(piece) ?? false;
+
+/** The sidebar is on the right of the pages, as the layout in use arranges it. */
+export const sidebarRight = () => ui.arrangement?.sidebarSide === "right";
+
 export const [favicons, setFavicons] = createStore<Record<number, string>>({});
 
 /** The favicon of tab `id`, if it has one the UI shows. */

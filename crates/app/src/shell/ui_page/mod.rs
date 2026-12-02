@@ -33,10 +33,7 @@ pub(super) fn data_url(html: &str) -> String {
 
 pub(super) fn focus_address_bar() {
     let (view, subscriber) = with_shell(|s| {
-        let top_bar = s
-            .top_bar
-            .clone()
-            .filter(|_| s.address_bar == AddressBar::Top);
+        let top_bar = s.top_bar.clone().filter(|_| omnibox_in_top_bar(s));
         (top_bar.or_else(|| s.ui_view.clone()), s.subscriber.clone())
     });
     if let Some(view) = view {

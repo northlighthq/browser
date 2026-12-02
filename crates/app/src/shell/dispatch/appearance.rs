@@ -49,17 +49,9 @@ pub(super) fn close_window() -> Result<(), String> {
 
 /// Shows the sidebar with icons only, or in full.
 pub(super) fn set_compact(compact: bool) -> Result<(), String> {
-    let (view, window) = with_shell(|s| {
-        s.compact = compact;
-        (s.ui_view.clone(), s.window.clone())
-    });
-    // The UI view's preferred width depends on `compact`; relayout to apply it.
-    if let Some(view) = view {
-        View::from(&view).invalidate_layout();
-    }
-    if let Some(window) = window {
-        window.layout();
-    }
+    with_shell(|s| s.compact = compact);
+    // The layout in use reads `compact` (the sidebar's width, at least).
+    apply_layout();
     push_state();
     save_settings();
     emit(EventKind::WindowCompactChanged, || {
@@ -187,6 +179,7 @@ pub(super) fn choose_theme(id: &str) -> Result<(), String> {
     }
     with_shell(|s| s.theme = id.to_string());
     apply_look();
+    rearrange();
     settings_changed(Setting::Appearance)
 }
 

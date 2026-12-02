@@ -96,7 +96,7 @@ pub(super) fn save_settings() {
                 sidebar_side: s.sidebar_side,
                 theme: s.theme.clone(),
                 theme_overrides: s.theme_overrides.clone(),
-                dock_side: s.dock.side,
+                dock_side: s.dock.setting,
                 dock_width: s.dock.share_right,
                 dock_height: s.dock.share_bottom,
                 rejected: Vec::new(),

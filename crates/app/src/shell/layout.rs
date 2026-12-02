@@ -1,11 +1,83 @@
-//! The page area: the pages shown (one, or two in split view), their margins, and where
-//! views are in the window.
+//! The window's arrangement and the page area: which region holds each piece by the
+//! layout in use, the pages shown (one, or two in split view), their margins, and
+//! where views are in the window.
+//!
+//! The layout in use (a theme's or the browser's own, ADR 0031) was checked when it was
+//! read, so it arranges every combination of the settings into one of the shapes the
+//! views draw (`theme::layout::Arrangement`); `apply_layout` (window.rs) applies it.
 //!
 //! Overlays (corner masks, the divider, the surface) are positioned in window coordinates
 //! and do not follow the views under them, so they are placed again whenever the page
 //! area's layout changes.
 
 use super::*;
+use theme::layout as rules;
+
+/// The values the layout in use reads now: the layout settings and the window's width
+/// class (before the window exists, that of the size it is created with).
+fn layout_settings(s: &Shell) -> rules::Settings {
+    let width = s.window.as_ref().map_or(WINDOW_SIZE.width, |w| {
+        w.client_area_bounds_in_screen().width
+    });
+    rules::Settings {
+        address_bar: match s.address_bar {
+            AddressBar::Sidebar => rules::AddressBar::Sidebar,
+            AddressBar::Top => rules::AddressBar::Top,
+        },
+        sidebar_side: match s.sidebar_side {
+            SidebarSide::Left => rules::SidebarSide::Left,
+            SidebarSide::Right => rules::SidebarSide::Right,
+        },
+        compact: s.compact,
+        dock_side: match s.dock.setting {
+            DockSide::Right => rules::DockSide::Right,
+            DockSide::Bottom => rules::DockSide::Bottom,
+        },
+        width: rules::WidthClass::of(width),
+    }
+}
+
+/// Arranges the window by the layout in use for the settings and the window's width
+/// now, and puts the dock on the side the arrangement gives it. Returns whether the
+/// arrangement changed. Nothing is arranged before `open` read the browser's own layout.
+pub(super) fn arrange(s: &mut Shell) -> bool {
+    let Some(own) = s.own_layout.as_ref() else {
+        return false;
+    };
+    let layout = looks::layout_in_use(&s.themes, &s.theme, own);
+    let arrangement = match layout.arrange(&layout_settings(s)) {
+        Ok(arrangement) => arrangement,
+        Err(e) => {
+            // Not expected: every combination passed the layout's checks when it was read.
+            eprintln!("error: the layout cannot arrange the window ({e}); it stays as it was");
+            return false;
+        }
+    };
+    s.dock.side = match arrangement.dock_side {
+        rules::DockSide::Right => DockSide::Right,
+        rules::DockSide::Bottom => DockSide::Bottom,
+    };
+    let changed = s.arrangement.as_ref() != Some(&arrangement);
+    s.arrangement = Some(arrangement);
+    changed
+}
+
+/// The side the sidebar is shown on: the arrangement's, or before the window is
+/// arranged, the setting.
+pub(super) fn sidebar_side_shown(s: &Shell) -> SidebarSide {
+    match s.arrangement.as_ref().map(|a| a.sidebar_side) {
+        Some(rules::SidebarSide::Left) => SidebarSide::Left,
+        Some(rules::SidebarSide::Right) => SidebarSide::Right,
+        None => s.sidebar_side,
+    }
+}
+
+/// The address field is in the top bar.
+pub(super) fn omnibox_in_top_bar(s: &Shell) -> bool {
+    s.arrangement
+        .as_ref()
+        .is_some_and(|a| a.holds(rules::Region::TopBar, rules::Piece::Omnibox))
+}
 
 /// Gap between the page and the window edges, so the page sits on the window background.
 pub(super) const PAGE_MARGIN: i32 = 8;
@@ -44,7 +116,7 @@ pub(super) fn page_layout(margins: surface::Margins) -> BoxLayoutSettings {
 
 /// The page area's margins without the dock.
 pub(super) fn base_margins(s: &Shell) -> surface::Margins {
-    page_margins(s.sidebar_side, s.top_bar.is_some())
+    page_margins(sidebar_side_shown(s), s.top_bar.is_some())
 }
 
 /// The page area's margins now: none on the side of the dock while it is in the

@@ -40,7 +40,11 @@ pub(in crate::shell) struct Dock {
     pub(in crate::shell) splitter: Option<BrowserView>,
     pub(in crate::shell) splitter_browser: Option<Browser>,
     pub(in crate::shell) splitter_request: Option<i32>,
+    /// Where the dock is shown: the `dock_side` setting as the layout in use places it
+    /// (see `arrange`).
     pub(in crate::shell) side: DockSide,
+    /// The `dock_side` setting.
+    pub(in crate::shell) setting: DockSide,
     /// The share of the room the dock takes on each side, in permille (see `dock`).
     pub(in crate::shell) share_right: u32,
     pub(in crate::shell) share_bottom: u32,
@@ -302,7 +306,7 @@ fn along_dock(s: &Shell, length: i32) -> Size {
 /// whether DevTools or the header fill the column: while the dock moves, DevTools are
 /// hidden and the header draws the whole dock, so that nothing but the header is laid
 /// out on a frame of the motion.
-pub(super) fn arrange_dock() {
+pub(in crate::shell) fn arrange_dock() {
     measure_dock();
     let (panel, header, devtools, column_layout, in_layout, moving) = with_shell(|s| {
         let in_layout = s.dock.open || s.dock.motion.is_some();
@@ -492,12 +496,10 @@ pub(in crate::shell) fn sync_dock(slide: bool) {
     arrange_dock();
 }
 
-/// Moves the dock to `side`.
+/// Moves the dock to where the layout in use places `side`.
 pub(in crate::shell) fn set_dock_side(side: DockSide) {
-    with_shell(|s| s.dock.side = side);
-    set_page_margins(false);
-    set_stage_layout();
-    arrange_dock();
+    with_shell(|s| s.dock.setting = side);
+    apply_layout();
 }
 
 /// Moves the splitter to the pointer's screen position, kept within the limits of

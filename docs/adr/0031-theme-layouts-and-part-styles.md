@@ -123,6 +123,16 @@ decision left open were settled as follows:
   is not accepted until it exists (L4).
 - **Placements**: only region-level ones are accepted: `titlebar.*` in the top bar,
   `sidebar.*`, `footer` and `status` in the sidebar.
+- **Interpreter**: the browser turns the layout in use into an arrangement for the
+  settings and width class now (the regions' sizes and sides, and what each region
+  holds); `shell/layout.rs` applies it to the views that exist, and the UI page reads it
+  from its state and draws only the pieces placed. The regions with views (top bar,
+  sidebar, page, dock) are required, so none is ever left empty. The width class is
+  recomputed when the window's bounds change, and the window is laid out again only
+  when the arrangement changed.
+- **Which layout is used**: the chosen theme's when it is a built-in theme, otherwise
+  the browser's own. An installed theme's layout is not used until accepting it
+  exists (with theme packages).
 
 ## Consequences
 

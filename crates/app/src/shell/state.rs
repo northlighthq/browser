@@ -53,6 +53,12 @@ pub(super) struct Shell {
     pub(super) veil_token: Option<u32>,
     pub(super) address_bar: AddressBar,
     pub(super) sidebar_side: SidebarSide,
+    /// The browser's own layout (`theme::builtin::default_layout`), read when the
+    /// browser starts.
+    pub(super) own_layout: Option<theme::layout::Layout>,
+    /// The window as the layout in use arranges it for the layout settings and the
+    /// window's width now (see `arrange`). Set before the window is created.
+    pub(super) arrangement: Option<theme::layout::Arrangement>,
     /// The chosen theme's id, the themes there are to choose from and the user's
     /// overrides (see `ui::theme`).
     pub(super) theme: String,

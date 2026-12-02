@@ -133,7 +133,12 @@ A theme may also arrange the window: `layout` in `theme.json` is a tree of regio
 holding the pieces the browser draws, chosen per layout setting
 ([ADR 0031](adr/0031-theme-layouts-and-part-styles.md)). A theme without a layout, the
 Default theme included, uses the browser's own (`crates/theme/layouts/default.json`),
-which arranges the window as it was before layouts existed.
+which arranges the window as it was before layouts existed. No built-in theme has a
+layout of its own yet, and an installed theme's layout will apply only once you accept
+it, so today the window always has the browser's own layout.
+
+The window follows the layout as the settings change and as the window's width moves
+from one class to another. Pieces the layout does not place are not drawn.
 
 ```json
 "layout": { "kind": "window", "children": [

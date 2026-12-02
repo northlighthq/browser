@@ -176,6 +176,15 @@ pub fn open(
     for warning in theme_warnings {
         eprintln!("warning: {warning}");
     }
+    // Checked by the theme crate's tests; a broken one leaves no way to draw the window.
+    let own_layout = match theme::builtin::default_layout() {
+        Ok(layout) => layout,
+        Err(e) => {
+            eprintln!("error: the browser's own layout is refused: {e}");
+            quit_message_loop();
+            return;
+        }
+    };
     with_shell(|s| {
         s.themes = themes;
         s.ui_url = ui_url;
@@ -188,7 +197,8 @@ pub fn open(
         s.theme = prefs.theme.clone();
         s.theme_overrides = prefs.theme_overrides.clone();
         // Validated by `Settings::sanitized`.
-        s.dock.side = prefs.dock_side;
+        s.dock.setting = prefs.dock_side;
+        s.own_layout = Some(own_layout);
         s.dock.share_right = prefs.dock_width;
         s.dock.share_bottom = prefs.dock_height;
         s.search = prefs.search;
@@ -219,6 +229,7 @@ pub fn open(
     });
     refresh_look();
     snap_ground();
+    with_shell(arrange);
     if prefs.download_dir.is_none() {
         find_default_download_dir();
     }

@@ -107,6 +107,7 @@ await runSuite([
   privacy.trackingParametersStripped,
   layout.compactSidebar,
   layout.topBarAndSidebarSide,
+  layout.everyOwnLayout,
   workspaces.keepOwnTabs,
   menus.tabMenuPins,
   menus.sidebarMenus,

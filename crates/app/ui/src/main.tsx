@@ -25,7 +25,7 @@ import "./settings/shortcuts";
 import { Sidebar } from "./sidebar/sidebar";
 import { CardLayer } from "./overlays/sitecard/layer";
 import { onSiteCard } from "./overlays/sitecard/state";
-import { applyLook, closeTab, setFavicons, setStatus, setUi, ui } from "./app/store";
+import { applyLook, closeTab, setFavicons, setStatus, setUi, sidebarRight, ui } from "./app/store";
 import "./styles/index.css";
 import { mountSurface, onSurface, current, playing, visible } from "./layout/surface";
 import { captureRows } from "./sidebar/tablist/glide";
@@ -125,7 +125,7 @@ createRoot(() =>
 
 // Layout classes for the styles; set here, as the settings follow the sidebar's side too.
 createRoot(() => {
-  bodyClass(document, "right", () => ui.settings.sidebarSide === "right");
+  bodyClass(document, "right", sidebarRight);
   bodyClass(document, "top-bar", topBarShown);
 });
 

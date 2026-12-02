@@ -12,6 +12,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
 use theme::builtin::{ACCENTS, DEFAULT_ID};
+use theme::layout::Layout;
 use theme::{Colour, Font, Look, Other, Refusal, Rgba, Theme, Token, Tokens, Value, Variant};
 
 /// The interface's main colour as the appearance settings name it: the theme's own, or
@@ -417,6 +418,17 @@ pub fn find<'a>(themes: &'a [Theme], id: &str) -> Option<&'a Theme> {
     themes.iter().find(|t| t.id == id)
 }
 
+/// The layout the window is drawn with: the chosen theme's (`chosen`, among `themes`)
+/// when it is one of the browser's own themes and has one, otherwise the browser's own
+/// layout `own`. An installed theme's layout applies only once the user accepted it
+/// (ADR 0031); nothing asks for that yet, so such a layout is never used.
+pub fn layout_in_use<'a>(themes: &'a [Theme], chosen: &str, own: &'a Layout) -> &'a Layout {
+    find(themes, chosen)
+        .filter(|t| t.id.starts_with(theme::theme::BUILTIN_PREFIX))
+        .and_then(|t| t.layout.as_ref())
+        .unwrap_or(own)
+}
+
 /// The look of `variant`: the built-in theme, then the theme `id`, then `overrides`.
 /// A theme that is not installed resolves as the default one, and overrides that break
 /// a rule over this theme are left out, each with a warning, so the interface is never
@@ -765,6 +777,45 @@ mod tests {
         match serde_json::from_str(json).unwrap() {
             Json::Object(map) => map,
             _ => panic!("not an object"),
+        }
+    }
+
+    /// A layout that differs from the browser's own: a 300 DIP sidebar.
+    fn wide_sidebar_layout() -> Layout {
+        let own = theme::builtin::default_layout().unwrap();
+        let text = serde_json::to_string(own.root()).unwrap();
+        // The browser's own layout has its full sidebar at 248 DIP, on either side.
+        assert_eq!(text.matches(r#""width":248"#).count(), 2, "{text}");
+        Layout::parse(&text.replace(r#""width":248"#, r#""width":300"#)).unwrap()
+    }
+
+    fn with_layout(id: &str, layout: Option<Layout>) -> Theme {
+        let mut theme = theme::builtin::default_theme();
+        theme.id = id.to_string();
+        theme.layout = layout;
+        theme
+    }
+
+    #[test]
+    fn a_built_in_themes_layout_is_used_when_it_is_chosen() {
+        let own = theme::builtin::default_layout().unwrap();
+        let wide = wide_sidebar_layout();
+        let themes = [with_layout("builtin.wide", Some(wide.clone()))];
+        assert_eq!(layout_in_use(&themes, "builtin.wide", &own), &wide);
+    }
+
+    #[test]
+    fn the_browsers_own_layout_is_used_without_a_built_in_themes_layout() {
+        let own = theme::builtin::default_layout().unwrap();
+        let wide = wide_sidebar_layout();
+        let themes = [
+            with_layout("builtin.plain", None),
+            // Not one of the browser's own: its layout waits for the user's acceptance.
+            with_layout("org.example.wide", Some(wide.clone())),
+            with_layout("builtin.wide", Some(wide)),
+        ];
+        for chosen in ["builtin.plain", "org.example.wide", "builtin.missing", ""] {
+            assert_eq!(layout_in_use(&themes, chosen, &own), &own, "{chosen}");
         }
     }
 

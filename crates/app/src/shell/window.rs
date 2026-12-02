@@ -1,17 +1,12 @@
 //! The main window: its views, its delegate, and what the desktop sees of it (title, icon,
 //! background).
 //!
-//! The window is a column: the top bar (when the address bar is at the top) above a row of
-//! the sidebar (the UI page's view) and the page column. Rearranging the layout only
-//! reorders or hides these views; the UI page's view is never recreated.
+//! The window is a column: the top bar above a row of the sidebar (the UI page's view)
+//! and the page column. The layout in use decides the regions' sizes, the sidebar's and
+//! the dock's sides and which region holds each piece (`arrange`); applying it only
+//! reorders and resizes these views, and the UI page's view is never recreated.
 
 use super::*;
-
-/// Width of the sidebar UI view (navigation, address bar and tabs), in DIP.
-pub(super) const SIDEBAR_WIDTH: i32 = 248;
-
-/// Width of the sidebar in compact mode (icons only), in DIP.
-pub(super) const COMPACT_SIDEBAR_WIDTH: i32 = 52;
 
 /// The window draws its own title bar (the top bar, with the window buttons) instead of
 /// the system's frame. Windows only: there CEF turns the top bar's draggable regions into
@@ -273,7 +268,7 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
     let mut panel_delegate = ContentPanelDelegate::new();
     let content =
         panel_create(Some(&mut panel_delegate)).ok_or("cannot create the content panel")?;
-    let side = with_shell(|s| s.sidebar_side);
+    let side = with_shell(|s| sidebar_side_shown(s));
     let margins = page_margins(side, false);
     let content_layout = content
         .set_to_box_layout(Some(&page_layout(margins)))
@@ -322,10 +317,21 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
     new_tab(start_url, Open::Normal, None)
 }
 
-/// Applies the layout settings: the sidebar's side, the top bar shown or hidden, and
-/// the page margins that go with them. The pages and their corners follow in the next
-/// layout (see `ContentPanelDelegate`).
+/// Arranges the window again by the layout in use (see `arrange`) and applies it.
 pub(super) fn apply_layout() {
+    let dock_before = with_shell(|s| {
+        let before = s.dock.side;
+        arrange(s);
+        before
+    });
+    lay_out_window(dock_before);
+}
+
+/// Applies the arrangement: the sidebar's side and width, the top bar's height, the
+/// dock's side, and the page margins that go with them. `dock_before` is the side the
+/// dock was on. The pages and their corners follow in the next layout (see
+/// `ContentPanelDelegate`).
+fn lay_out_window(dock_before: DockSide) {
     let (window, row, ui_view, content, top_bar, side) = with_shell(|s| {
         (
             s.window.clone(),
@@ -333,7 +339,7 @@ pub(super) fn apply_layout() {
             s.ui_view.clone(),
             s.content.clone(),
             s.top_bar.clone(),
-            s.sidebar_side,
+            sidebar_side_shown(s),
         )
     });
     let (Some(window), Some(row), Some(_)) = (window, row, content) else {
@@ -345,18 +351,52 @@ pub(super) fn apply_layout() {
             // -1: the last place.
             SidebarSide::Right => -1,
         };
-        row.reorder_child_view(Some(&mut View::from(&ui_view)), index);
+        let mut view = View::from(&ui_view);
+        row.reorder_child_view(Some(&mut view), index);
+        // Its preferred width is the arrangement's (see `UiViewDelegate`).
+        view.invalidate_layout();
     }
     // The top bar is the window's title bar: always shown, with the address field in it
-    // or in the sidebar (`AddressBar`).
+    // or in the sidebar as the arrangement has it. Its preferred height is the
+    // arrangement's (see `TopBarViewDelegate`).
     if let Some(bar) = &top_bar {
-        View::from(bar).set_visible(1);
+        let bar = View::from(bar);
+        bar.set_visible(1);
+        bar.invalidate_layout();
     }
     window.layout();
     set_page_margins(true);
-    if with_shell(|s| s.dock.panel.is_some()) {
+    let (dock, dock_now) = with_shell(|s| (s.dock.panel.is_some(), s.dock.side));
+    if dock {
         // The dock's margins follow the page area's.
         set_stage_layout();
+        if dock_now != dock_before {
+            arrange_dock();
+        }
+    }
+}
+
+/// Arranges the window again and applies the arrangement only when it changed: after
+/// the window's size changed (a layout that reads the window's width class) or another
+/// theme was chosen (a theme's own layout).
+pub(super) fn rearrange() {
+    let (changed, dock_before) = with_shell(|s| {
+        let before = s.dock.side;
+        (arrange(s), before)
+    });
+    if changed {
+        lay_out_window(dock_before);
+        push_state();
+    }
+}
+
+wrap_task! {
+    struct RearrangeTask {}
+
+    impl Task {
+        fn execute(&self) {
+            rearrange();
+        }
     }
 }
 
@@ -479,6 +519,15 @@ wrap_window_delegate! {
 
         fn is_frameless(&self, _window: Option<&mut Window>) -> i32 {
             i32::from(FRAMELESS)
+        }
+
+        // Posted: the layout it may cause changes the window's views, which is not done
+        // from inside CEF's own bounds notification.
+        fn on_window_bounds_changed(&self, _window: Option<&mut Window>, _new_bounds: Option<&Rect>) {
+            let mut task = RearrangeTask::new();
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot schedule arranging the window for its new size");
+            }
         }
 
         fn on_window_activation_changed(&self, _window: Option<&mut Window>, active: i32) {

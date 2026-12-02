@@ -7,10 +7,6 @@
 
 use super::*;
 
-/// Height of the top bar (navigation buttons and address bar) above the pages, in DIP,
-/// including the gap above the page.
-const TOP_BAR_HEIGHT: i32 = 40;
-
 /// Window name the UI page gives its top bar (`window.open`); see `on_before_popup`.
 pub(super) const TOP_BAR_NAME: &str = "browser-top-bar";
 
@@ -53,10 +49,13 @@ wrap_browser_view_delegate! {
     pub(super) struct TopBarViewDelegate {}
 
     impl ViewDelegate {
-        // Stretched across the page column. Address-bar suggestions do not fit in it;
-        // they are drawn on the surface over the page (`place_dropdown`).
+        // Stretched across the window, as high as the arrangement's top bar, including
+        // the gap above the page. Address-bar suggestions do not fit in it; they are
+        // drawn on the surface over the page (`place_dropdown`). The arrangement exists
+        // before the window (see `open`); without one, 0 asks for the view's own size.
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
-            Size { width: 1, height: TOP_BAR_HEIGHT }
+            let height = with_shell(|s| s.arrangement.as_ref().map_or(0, |a| i32::from(a.top_bar.size)));
+            Size { width: 1, height }
         }
     }
 

@@ -17,7 +17,7 @@ import { LockedSavesSheet, NoticeSheet, PromptSheet, RestoreSheet } from "../she
 import { createSheet } from "../sheets/sheet";
 import { WorkspacesSheet } from "../sheets/workspaces";
 import { deleteWorkspace, renameWorkspace } from "./spaces";
-import { status, ui } from "../app/store";
+import { placed, status, ui } from "../app/store";
 import { NewTabRow } from "./tablist/newtab";
 import { PinnedGrid } from "./tablist/pinned";
 import { TabRows } from "./tablist/rows";
@@ -28,7 +28,8 @@ import { Footer } from "./footer";
 export function Sidebar() {
   const downloads = createSheet();
   let panel: HTMLElement | undefined;
-  let downloadsButton!: HTMLButtonElement;
+  // Absent while the layout in use does not place the downloads button.
+  let downloadsButton: HTMLButtonElement | undefined;
   const setCompact = (compact: boolean) => send({ cmd: "set_compact", compact });
   const emptyClicks = emptySpaceClicks();
 
@@ -135,7 +136,7 @@ export function Sidebar() {
   // this document, but they take focus from it, which `blur` reports.
   const onPointerDown = (e: PointerEvent) => {
     const target = e.target as Element;
-    if (!(downloads.held() || panel?.contains(target) || downloadsButton.contains(target))) downloads.hide();
+    if (!(downloads.held() || panel?.contains(target) || downloadsButton?.contains(target))) downloads.hide();
     // A choice in a menu can open the workspaces sheet: the click that made it does
     // not count as a click outside.
     if (!(spaces.held() || spacesPanel?.contains(target) || spacesButton?.contains(target) || target.closest(".menu"))) spaces.hide();
@@ -160,7 +161,7 @@ export function Sidebar() {
 
   return (
     <>
-      <Show when={!topBarShown()}>
+      <Show when={placed("sidebar", "omnibox")}>
         <Omnibox />
         <button class="icon compact-only" title="Search or type a URL (Ctrl+L)" aria-label="Search or type a URL" onClick={requestAddressFocus}>
           <SearchIcon />

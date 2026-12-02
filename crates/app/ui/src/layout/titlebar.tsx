@@ -7,7 +7,7 @@ import { bodyClass } from "../app/childdoc";
 import { CloseIcon, MaximizeIcon, MinimizeIcon } from "../components/icons";
 import { Nav } from "./nav";
 import { Omnibox } from "../omnibox/omnibox";
-import { applyLook, ui } from "../app/store";
+import { applyLook, placed, sidebarRight, ui } from "../app/store";
 import { topBarShown } from "./topbar";
 
 /** Minimize, maximize and close, where the window has no frame of its own. */
@@ -29,18 +29,28 @@ function WindowButtons() {
 
 /**
  * The top bar: the window's title bar across its whole width. The navigation buttons at
- * the left, the address field in the middle when the settings put it there, and the
- * window buttons at the right where the window has no frame of its own. Its empty space
- * moves the window (`app-region: drag` in styles/topbar.css).
+ * the left and the address field in the middle where the layout in use puts them, and
+ * the window buttons at the right where the window has no frame of its own. Its empty
+ * space moves the window (`app-region: drag` in styles/topbar.css).
  */
 export function TopBar(props: { doc: Document }) {
   bodyClass(props.doc, "light", () => ui.light);
   createEffect(() => applyLook(props.doc));
-  bodyClass(props.doc, "right", () => ui.settings.sidebarSide === "right");
-  bodyClass(props.doc, "sidebar-compact", () => ui.compact);
+  bodyClass(props.doc, "right", sidebarRight);
+  // The bar's height and the sidebar's width, which the address field is centred
+  // beside, as the arrangement has them; set through the CSSOM like the look.
+  createEffect(() => {
+    const style = props.doc.body.style;
+    const arrangement = ui.arrangement;
+    if (!arrangement) return;
+    style.setProperty("--top-bar-height", `${arrangement.topBar.size}px`);
+    style.setProperty("--sidebar-width", `${arrangement.sidebar.size}px`);
+  });
   return (
     <div class="topbar-row">
-      <Nav />
+      <Show when={placed("topBar", "nav_buttons")}>
+        <Nav />
+      </Show>
       <div class="topbar-middle">
         <Show when={topBarShown() && !ui.settingsOpen}>
           <Omnibox bar />

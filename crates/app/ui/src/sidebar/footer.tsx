@@ -1,10 +1,11 @@
-// The sidebar's footer: the profile menu, the workspace switcher and the downloads.
+// The sidebar's footer: the profile menu, the workspace switcher and the downloads,
+// each where the layout in use places it (`footer`, `workspaces`, `downloads`).
 
 import { createEffect, Show } from "solid-js";
 import { DownloadIcon, UserIcon } from "../components/icons";
 import type { SheetState } from "../sheets/sheet";
 import { Switcher } from "./spaces";
-import { ui } from "../app/store";
+import { placed, ui } from "../app/store";
 
 /**
  * `downloads` and `spaces` are the sheets the footer's buttons open; `showSpaces` and
@@ -31,40 +32,48 @@ export function Footer(props: {
     return Math.round((received / total) * 100);
   };
   return (
-    <footer class="footer">
-      <button
-        class="icon profile"
-        title="Profile, settings and theme"
-        aria-label="Profile menu"
-        aria-haspopup="menu"
-        onClick={(e) => {
-          // The browser draws this menu like every other one, over the whole window.
-          const r = e.currentTarget.getBoundingClientRect();
-          e.currentTarget.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 4, clientY: r.top - 4 }));
-        }}
-      >
-        <span class="avatar">
-          <UserIcon />
-        </span>
-      </button>
-      <Switcher manageOpen={props.spaces.open()} manageRef={props.spacesRef} onManage={() => (props.spaces.open() ? props.spaces.hide() : props.showSpaces())} />
-      <button
-        ref={props.downloadsRef}
-        class="icon"
-        classList={{ open: props.downloads.open() }}
-        title="Downloads"
-        aria-label="Downloads"
-        aria-expanded={props.downloads.open()}
-        onClick={() => (props.downloads.open() ? props.downloads.hide() : props.showDownloads())}
-      >
-        <DownloadIcon />
-        <Show when={downloading()}>
-          <span
-            class="download-ring"
-            ref={(el) => createEffect(() => el.style.setProperty("--p", String(downloadProgress())))}
-          />
+    <Show when={placed("sidebar", "footer") || placed("sidebar", "workspaces") || placed("sidebar", "downloads")}>
+      <footer class="footer">
+        <Show when={placed("sidebar", "footer")}>
+          <button
+            class="icon profile"
+            title="Profile, settings and theme"
+            aria-label="Profile menu"
+            aria-haspopup="menu"
+            onClick={(e) => {
+              // The browser draws this menu like every other one, over the whole window.
+              const r = e.currentTarget.getBoundingClientRect();
+              e.currentTarget.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 4, clientY: r.top - 4 }));
+            }}
+          >
+            <span class="avatar">
+              <UserIcon />
+            </span>
+          </button>
         </Show>
-      </button>
-    </footer>
+        <Show when={placed("sidebar", "workspaces")}>
+          <Switcher manageOpen={props.spaces.open()} manageRef={props.spacesRef} onManage={() => (props.spaces.open() ? props.spaces.hide() : props.showSpaces())} />
+        </Show>
+        <Show when={placed("sidebar", "downloads")}>
+          <button
+            ref={props.downloadsRef}
+            class="icon"
+            classList={{ open: props.downloads.open() }}
+            title="Downloads"
+            aria-label="Downloads"
+            aria-expanded={props.downloads.open()}
+            onClick={() => (props.downloads.open() ? props.downloads.hide() : props.showDownloads())}
+          >
+            <DownloadIcon />
+            <Show when={downloading()}>
+              <span
+                class="download-ring"
+                ref={(el) => createEffect(() => el.style.setProperty("--p", String(downloadProgress())))}
+              />
+            </Show>
+          </button>
+        </Show>
+      </footer>
+    </Show>
   );
 }

@@ -1,14 +1,16 @@
-// Window layout: the compact sidebar, the top bar and the sidebar's side, and split
-// view.
+// Window layout: the compact sidebar, the top bar and the sidebar's side, every
+// combination of the layout settings under the browser's own layout, and split view.
 //
 // Order: "the address bar moves to a top bar" types "fixture" and needs suggestions
-// from fixture pages visited before. "split view" opens the two tabs it splits and closes
-// them. Each check puts the layout back.
+// from fixture pages visited before. "every combination" opens and closes the dock
+// (DevTools, throwaway profiles only). "split view" opens the two tabs it splits and
+// closes them. Each check puts the layout back.
 
+import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { origin } from "../lib/fixtures.mjs";
-import { sleep, profile, windows, child, targets, waitFor, Session, check, ui, surf, uiState, command } from "../lib/harness.mjs";
+import { sleep, profile, windows, child, display, findProgram, targets, waitFor, Session, check, ui, surf, uiState, command } from "../lib/harness.mjs";
 import { centerOf, rightClick, press } from "../lib/input.mjs";
 import { openMenu, drawnMenu, insideWindow, surfaceAway, chooseItem } from "../lib/surface.mjs";
 
@@ -45,7 +47,7 @@ export const topBarAndSidebarSide = check("the address bar moves to a top bar ab
   const page = new Session(pageTarget.webSocketDebuggerUrl);
   // Sizes are compared with the sidebar's height (the window's) and the top bar's width
   // read at the same moment, as a tiling compositor may resize the window at any time.
-  // The top bar is the window's title bar (TOP_BAR_HEIGHT, 40) across the whole width,
+  // The top bar is the window's title bar (40 high in the browser's own layout) across the whole width,
   // with the address field in it or in the sidebar. Below it the page sits under the
   // bar with a margin of 8 at the bottom and on the side away from the sidebar, the
   // same with the address field in either place, so its corners sit at its edges.
@@ -130,6 +132,116 @@ export const topBarAndSidebarSide = check("the address bar moves to a top bar ab
   await command({ cmd: "close_tab", id: tab.id });
   await waitFor("layout tab closed", async () => !(await uiState()).tabs.some((t) => t.id === tab.id));
 });
+
+// A colour no part of the browser's interface has.
+const PAGE_COLOUR = "#ff00ff";
+
+// The page's box on the browser's own display, found by its colour, as [x, y, width,
+// height]; null on the shared desktop or without ImageMagick's `import` and `magick`.
+const pageOnScreen = () => {
+  if (!display?.env.DISPLAY || !findProgram("import") || !findProgram("magick")) return null;
+  const file = join(profile, "layout.png");
+  execFileSync("import", ["-display", display.env.DISPLAY, "-window", "root", file]);
+  // Without the colour on screen (a frame in between) magick warns and reports a 1 by 1
+  // box at -1, -1, which matches no page.
+  const out = execFileSync("magick", [file, "-fill", "black", "+opaque", PAGE_COLOUR, "-trim", "-format", "%X %Y %w %h", "info:"], { stdio: ["ignore", "pipe", "ignore"] }).toString();
+  return out.trim().split(" ").map(Number);
+};
+
+// The browser's own layout (crates/theme/layouts/default.json) for one combination of
+// the settings, written out by hand: what `UiState.arrangement` must be.
+const ownArrangement = ({ addressBar, sidebarSide, compact, dockSide }) => ({
+  topBar: { size: 40, pieces: addressBar === "top" ? ["nav_buttons", "spacer", "omnibox", "spacer"] : ["nav_buttons", "spacer", "spacer"] },
+  sidebar: {
+    size: compact ? 52 : 248,
+    pieces: [...(addressBar === "sidebar" ? ["omnibox"] : []), "tab_list", "footer", "workspaces", "downloads"],
+  },
+  sidebarSide,
+  dockSide,
+});
+
+export const everyOwnLayout = check("every combination of the layout settings arranges the window as the browser's own layout", async () => {
+  const url = `${origin}/one.html?own-layouts`;
+  await command({ cmd: "open_tab", url });
+  const tab = await waitFor("layouts tab active", async () => { const x = await uiState(); return x.tabs.find((t) => t.id === x.active && t.url === url); });
+  const pageTarget = await waitFor("layouts tab target", async () => (await targets()).find((t) => t.url === url));
+  const page = new Session(pageTarget.webSocketDebuggerUrl);
+  const barTarget = await waitFor("top bar", async () => (await targets()).find((t) => t.title === "Browser top bar"));
+  const bar = new Session(barTarget.webSocketDebuggerUrl);
+  // The page in a colour of its own, to find it on screen.
+  await page.eval(`document.documentElement.style.background = "${PAGE_COLOUR}"`);
+  const size = "[innerWidth, innerHeight]";
+  // The regions' sizes, read at the same moment (a tiling compositor may resize the
+  // window at any time). The page's margin is 8 at the bottom and on the side away
+  // from the sidebar, none below the top bar; the dock takes room on its side and
+  // makes the gap there itself.
+  const sized = async (want, dock) => {
+    const [[bw, bh], [uw, uh], [pw, ph]] = await Promise.all([bar.eval(size), ui.eval(size), page.eval(size)]);
+    if (bh !== 40 || uw !== (want.compact ? 52 : 248)) return null;
+    const fullWidth = bw - uw - 8, fullHeight = uh - 8;
+    const fits = !dock ? pw === fullWidth && ph === fullHeight
+      : want.dockSide === "right" ? pw < fullWidth - 100 && ph === fullHeight : pw === fullWidth && ph < fullHeight - 100;
+    return fits ? [pw, ph] : null;
+  };
+  // Where the page is: below the top bar, beside the sidebar on its side, at the size
+  // it reports. The window is the only one on the browser's own display, at its origin
+  // (no frame). Read in one go, so a dock still sliding in is not taken for its end.
+  let sampled = true, miss = "";
+  const placed = (want, dock) => async () => {
+    const pageSize = await sized(want, dock);
+    if (!pageSize) return (miss = "sizes", false);
+    const box = pageOnScreen();
+    if (box === null) return (sampled = false, true);
+    const expected = [want.sidebarSide === "left" ? (want.compact ? 52 : 248) : 8, 40, ...pageSize].join();
+    return box.join() === expected || ((miss = `on screen at ${box.join()}, not ${expected}`), false);
+  };
+  const combinations = [];
+  for (const dockSide of ["right", "bottom"]) for (const addressBar of ["sidebar", "top"])
+    for (const sidebarSide of ["left", "right"]) for (const compact of [false, true]) combinations.push({ addressBar, sidebarSide, compact, dockSide });
+  const apply = async (want) => {
+    await command({ cmd: "set_address_bar", position: want.addressBar });
+    await command({ cmd: "set_sidebar_side", side: want.sidebarSide });
+    await command({ cmd: "set_compact", compact: want.compact });
+    await command({ cmd: "set_dock_side", side: want.dockSide });
+  };
+  const checkOne = async (want, dock) => {
+    const name = JSON.stringify(want);
+    const expected = JSON.stringify(ownArrangement(want));
+    await waitFor(`arrangement of ${name}`, async () => JSON.stringify((await uiState()).arrangement) === expected);
+    const what = `${name}${dock ? " with the dock" : ""}`;
+    try {
+      await waitFor(`the page of ${what}`, placed(want, dock));
+    } catch (e) {
+      throw new Error(`${e.message}: ${miss}`);
+    }
+    const [inBar, inSidebar] = [await bar.eval("!!document.querySelector('.topbar-row .omnibox')"), await ui.eval("!!document.querySelector('.omnibox')")];
+    if (inBar !== (want.addressBar === "top") || inSidebar !== (want.addressBar === "sidebar")) throw new Error(`${name}: the address field is in the top bar ${inBar}, in the sidebar ${inSidebar}`);
+    if ((await ui.eval("document.body.classList.contains('right')")) !== (want.sidebarSide === "right")) throw new Error(`${name}: the sidebar's side class`);
+  };
+  try {
+    // Without the dock, the dock's side changes nothing on screen.
+    for (const want of combinations.filter((c) => c.dockSide === "right")) {
+      await apply(want);
+      await checkOne(want, false);
+    }
+    await command({ cmd: "toggle_dev_tools" });
+    await waitFor("dock open", async () => (await uiState()).dockOpen);
+    for (const want of combinations) {
+      await apply(want);
+      await checkOne(want, true);
+    }
+  } finally {
+    // Back to the defaults the following checks expect.
+    if ((await uiState()).dockOpen) await command({ cmd: "toggle_dev_tools" });
+    await apply({ addressBar: "sidebar", sidebarSide: "left", compact: false, dockSide: "right" });
+    await waitFor("dock closed", async () => !(await uiState()).dockOpen);
+    bar.close();
+    page.close();
+  }
+  await command({ cmd: "close_tab", id: tab.id });
+  await waitFor("layouts tab closed", async () => !(await uiState()).tabs.some((t) => t.id === tab.id));
+  if (!sampled) console.log("note: no own display or no ImageMagick; the page's place on screen was not checked");
+}, 240000);
 
 export const splitView = check("split view shows a second tab and can be closed", async () => {
   // A page's width is read from the target with its address, so both pages are at

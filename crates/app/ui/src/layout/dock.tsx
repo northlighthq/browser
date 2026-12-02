@@ -51,7 +51,8 @@ export function mountDock() {
 function DockHeader(props: { doc: Document }) {
   bodyClass(props.doc, "light", () => ui.light);
   createEffect(() => applyLook(props.doc));
-  const right = () => ui.settings.dockSide === "right";
+  // Where the dock is shown; the button moves it by changing the setting.
+  const right = () => ui.arrangement?.dockSide === "right";
   const moveLabel = () => (right() ? "Move developer tools below the page" : "Move developer tools beside the page");
   return (
     <div class="dock">
@@ -71,7 +72,7 @@ function DockHeader(props: { doc: Document }) {
             class="icon small"
             title={moveLabel()}
             aria-label={moveLabel()}
-            onClick={() => send({ cmd: "set_dock_side", side: right() ? "bottom" : "right" })}
+            onClick={() => send({ cmd: "set_dock_side", side: ui.settings.dockSide === "right" ? "bottom" : "right" })}
           >
             {right() ? <PanelBottomIcon /> : <PanelRightIcon />}
           </button>
