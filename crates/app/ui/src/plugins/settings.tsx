@@ -1,20 +1,21 @@
-// Settings, Plugins: install a package file, the installed plugins with their page
-// (state, grants and events through `PluginConsent`, roll back, uninstall), what the
-// browser noticed about them, and the install card and hold-to-confirm sheets.
+// Settings, Plugins: install a package file, the installed plugins (state, updates,
+// roll back, uninstall, and a link to the plugin's own category, where its grants,
+// events and audit counts are) and what the browser noticed about them. The install
+// card and hold-to-confirm sheets are drawn by the settings view (`PluginSheets`).
 
 import { createSignal, For, onMount, Show } from "solid-js";
-import type { UiPlugin } from "../bindings/UiPlugin";
+import { ui } from "../app/store";
+import type { UiInstalledPlugin } from "../bindings/UiInstalledPlugin";
 import { BoxIcon } from "../components/icons";
 import { registerCategory, type SettingsSection } from "../settings/registry";
-import { PluginSheets } from "./card";
-import { PluginConsent } from "./consent";
+import { showSettingsCategory } from "../settings/view";
 import { plugins, refusal, runPlugin } from "./state";
 
 const [confirming, setConfirming] = createSignal<string | null>(null);
 
 const STATE_LABELS: Record<string, string> = { on: "On", off: "Off", disabled: "Disabled" };
 
-function PluginPage(props: { plugin: UiPlugin }) {
+function PluginPage(props: { plugin: UiInstalledPlugin }) {
   const p = () => props.plugin;
   return (
     <section class="plugin-page" data-plugin={p().id} data-state={p().state}>
@@ -42,8 +43,16 @@ function PluginPage(props: { plugin: UiPlugin }) {
           />
         </Show>
       </div>
-      <Show when={!p().theme_only}>
-        <PluginConsent plugin={p()} />
+      <Show when={ui.plugins.some((r) => r.id === p().id)}>
+        <div class="setting">
+          <span class="setting-text">
+            <span class="setting-label">Permissions and settings</span>
+            <span class="setting-note">What it may do, the events it gets and what it read this session</span>
+          </span>
+          <button class="button plugin-open-category" onClick={() => showSettingsCategory(`plugin:${p().id}`)}>
+            Open
+          </button>
+        </div>
       </Show>
       <label class="setting">
         <span class="setting-text">
@@ -121,7 +130,6 @@ function PluginsCategory() {
       <For each={plugins()?.plugins ?? []} fallback={<p class="setting-note">No plugin is installed.</p>}>
         {(plugin) => <PluginPage plugin={plugin} />}
       </For>
-      <PluginSheets />
     </div>
   );
 }

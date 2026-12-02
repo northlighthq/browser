@@ -68,6 +68,8 @@ export const [ui, setUi] = createStore<UiState>({
   split: null,
   containers: [],
   notice: null,
+  plugins: [],
+  pluginNotices: [],
   shortcuts: [],
   gestures: [],
   recording: null,

@@ -20,10 +20,11 @@ import "./overlays/passwords/settings";
 import { onPasswordCard } from "./overlays/passwords/state";
 import "./settings/builtin";
 import { performSetting } from "./settings/registry";
-import { SettingsView } from "./settings/view";
+import { SettingsView, showSettingsCategory } from "./settings/view";
 import "./settings/shortcuts";
 import "./plugins/settings";
 import { onPlugins } from "./plugins/state";
+import "./settings/plugins";
 import { Sidebar } from "./sidebar/sidebar";
 import { CardLayer } from "./overlays/sitecard/layer";
 import { onSiteCard } from "./overlays/sitecard/state";
@@ -76,6 +77,8 @@ subscribe((message) => {
     perform(message.action, message.target, message.value);
   } else if (message.type === "copy") {
     copyText(message.text);
+  } else if (message.type === "settingsCategory") {
+    showSettingsCategory(message.id);
   } else if (message.type === "focus-find") {
     requestFind();
   } else if (message.type === "escape") {

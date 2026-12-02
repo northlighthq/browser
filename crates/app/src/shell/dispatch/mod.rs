@@ -6,6 +6,8 @@ use super::*;
 mod appearance;
 mod navigation;
 mod options;
+#[cfg(target_os = "linux")]
+mod plugin;
 mod shortcut;
 mod space;
 mod tab;
@@ -13,6 +15,8 @@ use appearance::*;
 pub(super) use appearance::{overridden, theme_refusal};
 use navigation::*;
 use options::*;
+#[cfg(target_os = "linux")]
+pub(super) use plugin::carry;
 use shortcut::*;
 use space::*;
 pub(super) use tab::set_pinned;
@@ -195,8 +199,28 @@ pub(super) fn run(command: Command) {
             capability,
             granted,
         } => plugin_hosts::grant(&plugin, &capability, granted),
+        #[cfg(target_os = "linux")]
+        Command::PluginSetting { plugin, key, value } => {
+            plugin_hosts::set_setting(&plugin, &key, &value)
+        }
+        #[cfg(target_os = "linux")]
+        Command::PluginHost {
+            plugin,
+            host,
+            allow,
+        } => plugin_hosts::answer_host(&plugin, &host, allow),
+        #[cfg(target_os = "linux")]
+        Command::PluginEvent { plugin, kind, on } => plugin_hosts::switch_event(&plugin, &kind, on),
+        #[cfg(target_os = "linux")]
+        Command::PluginNotice { id, command } => {
+            plugin_hosts::answer_notice(id, command.as_deref())
+        }
         #[cfg(not(target_os = "linux"))]
-        Command::PluginGrant { .. } => Err(format!(
+        Command::PluginGrant { .. }
+        | Command::PluginSetting { .. }
+        | Command::PluginHost { .. }
+        | Command::PluginEvent { .. }
+        | Command::PluginNotice { .. } => Err(format!(
             "plugins are not supported on {}",
             std::env::consts::OS
         )),

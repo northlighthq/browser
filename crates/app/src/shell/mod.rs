@@ -131,6 +131,7 @@ mod inspector;
 mod plugin_hosts;
 #[cfg(target_os = "linux")]
 mod plugin_install;
+mod plugin_ui;
 mod preferences;
 mod privacy;
 mod shortcuts;
@@ -138,6 +139,7 @@ mod suggestions;
 use inspector::*;
 #[cfg(target_os = "linux")]
 pub use plugin_hosts::stop_plugins;
+use plugin_ui::*;
 pub use preferences::finish_settings;
 use preferences::*;
 use privacy::*;

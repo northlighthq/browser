@@ -1,0 +1,1092 @@
+//! Requests carried out by the supervisor or handed on: each granted, not granted,
+//! over its rate and over its quota, with an injected clock.
+
+use super::*;
+use crate::capabilities::Capability;
+use crate::gesture::token_from;
+use ipc::names::{Key, StorageKey, Token};
+use ipc::request::{Method, NotifyAction};
+use package::manifest::StorageMode;
+use serde_json::json;
+
+fn key(s: &str) -> Key {
+    Key::new(s).unwrap()
+}
+
+fn skey(s: &str) -> StorageKey {
+    StorageKey::new(s).unwrap()
+}
+
+fn value(v: serde_json::Value) -> Json {
+    Json::new(v).unwrap()
+}
+
+fn grant(w: &mut World, plugin: &str, capabilities: &[Capability], hosts: &[&str]) {
+    let grants = Grants {
+        capabilities: capabilities.iter().copied().collect(),
+        net_hosts: hosts.iter().map(|h| h.to_string()).collect(),
+    };
+    let out = w.sup.set_grants(plugin, grants, w.now);
+    w.run(out);
+}
+
+/// A loaded A and its host.
+fn loaded() -> (World, HostId, InstanceId) {
+    let mut w = World::new();
+    w.wake(A);
+    let host = w.sup.host_of(A).unwrap();
+    let instance = w.instance_of(A);
+    // Acknowledge the waking batch so the instance can go idle later.
+    let out = w.sup.message(
+        host,
+        HostMessage::Ack {
+            instance,
+            batch: w.batch,
+        },
+        w.now,
+    );
+    w.run(out);
+    (w, host, instance)
+}
+
+/// Sends `request` as call `call` and returns what followed.
+fn ask(
+    w: &mut World,
+    host: HostId,
+    instance: InstanceId,
+    call: u32,
+    request: PluginRequest,
+) -> Vec<Action> {
+    w.msg(
+        host,
+        HostMessage::Request {
+            instance,
+            call,
+            request,
+            attachment: None,
+        },
+    )
+}
+
+fn code(out: &[Action]) -> Option<ErrorCode> {
+    match reply(out) {
+        Some(CallResult::Err(e)) => Some(e.code),
+        _ => None,
+    }
+}
+
+fn carried(out: &[Action]) -> Option<(Carrier, PluginRequest)> {
+    out.iter().find_map(|a| match a {
+        Action::Carry {
+            carrier, request, ..
+        } => Some((*carrier, request.clone())),
+        _ => None,
+    })
+}
+
+/// Answers every carried request with `done`, so calls do not pile up.
+fn answer_carried(w: &mut World, instance: InstanceId, out: &[Action]) {
+    for a in out {
+        if let Action::Carry { call, .. } = a {
+            let next = w.sup.reply(
+                instance,
+                *call,
+                CallResult::Ok(Response::Done {}),
+                None,
+                w.now,
+            );
+            w.run(next);
+        }
+    }
+}
+
+fn deliveries(out: &[Action]) -> Vec<Delivery> {
+    out.iter()
+        .filter_map(|a| match a {
+            Action::Send {
+                message: BrowserMessage::Deliver { delivery, .. },
+                ..
+            } => Some(delivery.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn set(k: &str, v: serde_json::Value) -> PluginRequest {
+    PluginRequest::StorageSet {
+        key: skey(k),
+        value: value(v),
+    }
+}
+
+fn get(k: &str) -> PluginRequest {
+    PluginRequest::StorageGet { key: skey(k) }
+}
+
+#[test]
+fn storage_needs_no_grant_and_answers_with_values() {
+    let (mut w, host, instance) = loaded();
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 1, get("a"))),
+        Some(ErrorCode::NotFound)
+    );
+    let out = ask(&mut w, host, instance, 2, set("a", json!({"n": [1, 2]})));
+    assert_eq!(reply(&out), Some(CallResult::Ok(Response::Done {})));
+    let out = ask(&mut w, host, instance, 3, get("a"));
+    assert_eq!(
+        reply(&out),
+        Some(CallResult::Ok(Response::Value {
+            value: value(json!({"n": [1, 2]}))
+        }))
+    );
+    let out = ask(
+        &mut w,
+        host,
+        instance,
+        4,
+        PluginRequest::StorageList {
+            prefix: None,
+            after: None,
+            limit: 10,
+        },
+    );
+    assert!(
+        matches!(reply(&out), Some(CallResult::Ok(Response::Keys { ref keys, more: false })) if keys.len() == 1)
+    );
+    let out = ask(
+        &mut w,
+        host,
+        instance,
+        5,
+        PluginRequest::StorageDelete { key: skey("a") },
+    );
+    assert_eq!(reply(&out), Some(CallResult::Ok(Response::Done {})));
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 6, get("a"))),
+        Some(ErrorCode::NotFound)
+    );
+}
+
+#[test]
+fn the_store_outlives_the_instance_and_its_host() {
+    let (mut w, host, instance) = loaded();
+    ask(&mut w, host, instance, 1, set("count", json!(3)));
+    // Idle: unloaded, and the shared host exits once empty.
+    w.advance(Duration::from_secs(31));
+    assert_eq!(w.sup.state(A), Some(State::Unloaded));
+    w.advance(Duration::from_secs(11));
+    assert!(w.sup.host_of(A).is_none());
+    w.wake(A);
+    let host = w.sup.host_of(A).unwrap();
+    let instance = w.instance_of(A);
+    let out = ask(&mut w, host, instance, 1, get("count"));
+    assert_eq!(
+        reply(&out),
+        Some(CallResult::Ok(Response::Value {
+            value: value(json!(3))
+        }))
+    );
+}
+
+#[test]
+fn storage_over_the_quota_gets_507_and_over_its_rate_429() {
+    let (mut w, host, instance) = loaded();
+    // The test plugin's quota is 1 MiB: sixteen values of 62 KiB fit, a seventeenth does not.
+    let big = "x".repeat(62 * 1024);
+    let mut codes = Vec::new();
+    for i in 0..17 {
+        let out = ask(&mut w, host, instance, i, set(&format!("k{i}"), json!(big)));
+        codes.push(code(&out));
+    }
+    assert!(codes[..16].iter().all(Option::is_none), "{codes:?}");
+    assert_eq!(codes[16], Some(ErrorCode::Quota));
+    // 200 storage requests at once pass (their own bucket), the 201st is limited.
+    let (mut w, host, instance) = loaded();
+    for i in 0..STORAGE_PER_SECOND {
+        let out = ask(&mut w, host, instance, i, get("k"));
+        assert_eq!(code(&out), Some(ErrorCode::NotFound), "request {i}");
+    }
+    let out = ask(&mut w, host, instance, 999, get("k"));
+    assert_eq!(code(&out), Some(ErrorCode::RateLimited));
+    w.now += Duration::from_millis(5);
+    let out = ask(&mut w, host, instance, 1000, get("k"));
+    assert_eq!(
+        code(&out),
+        Some(ErrorCode::NotFound),
+        "a token came back after 5 ms"
+    );
+}
+
+#[test]
+fn every_other_request_draws_from_the_general_bucket() {
+    let (mut w, host, instance) = loaded();
+    for i in 0..REQUEST_BURST {
+        let out = ask(&mut w, host, instance, i, PluginRequest::ConfigGet {});
+        assert!(
+            matches!(reply(&out), Some(CallResult::Ok(Response::Config { .. }))),
+            "{i}"
+        );
+    }
+    let out = ask(&mut w, host, instance, 9999, PluginRequest::ConfigGet {});
+    assert_eq!(code(&out), Some(ErrorCode::RateLimited));
+    // Storage has its own bucket, untouched by the burst.
+    let out = ask(&mut w, host, instance, 10_000, get("k"));
+    assert_eq!(code(&out), Some(ErrorCode::NotFound));
+}
+
+#[test]
+fn a_sealed_store_is_locked_until_opened() {
+    let mut w = World::new();
+    let spec = PluginSpec {
+        storage: package::manifest::Storage {
+            mode: StorageMode::Sealed,
+            quota_mib: 1,
+        },
+        ..spec("org.example.sealed", HostKind::Shared)
+    };
+    w.sup.add_plugin(spec, Grants::default()).unwrap();
+    w.wake("org.example.sealed");
+    let host = w.sup.host_of("org.example.sealed").unwrap();
+    let instance = w.instance_of("org.example.sealed");
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 1, get("a"))),
+        Some(ErrorCode::Locked)
+    );
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 2, set("a", json!(1)))),
+        Some(ErrorCode::Locked)
+    );
+    let mut kept = crate::store::Store::new(1);
+    kept.set(&skey("a"), value(json!("kept"))).unwrap();
+    let bytes = kept.encode().unwrap();
+    w.sup.open_store("org.example.sealed", Some(&bytes));
+    let out = ask(&mut w, host, instance, 3, get("a"));
+    assert_eq!(
+        reply(&out),
+        Some(CallResult::Ok(Response::Value {
+            value: value(json!("kept"))
+        }))
+    );
+}
+
+#[test]
+fn stopping_a_plugin_writes_its_store_at_once_unless_it_was_uninstalled() {
+    use ipc::messages::UnloadReason;
+    let id = "org.example.local";
+    for reason in [
+        UnloadReason::Idle,
+        UnloadReason::Governor,
+        UnloadReason::Disabled,
+        UnloadReason::Revoked,
+        UnloadReason::Uninstalled,
+        UnloadReason::Failed,
+    ] {
+        let mut w = World::new();
+        let spec = PluginSpec {
+            storage: package::manifest::Storage {
+                mode: StorageMode::Local,
+                quota_mib: 1,
+            },
+            ..spec(id, HostKind::Shared)
+        };
+        w.sup.add_plugin(spec, Grants::default()).unwrap();
+        w.sup.open_store(id, None);
+        w.wake(id);
+        let host = w.sup.host_of(id).unwrap();
+        let instance = w.instance_of(id);
+        ask(&mut w, host, instance, 1, set("a", json!(1)));
+        let persisted = |out: &[Action]| {
+            out.iter()
+                .any(|a| matches!(a, Action::Persist { plugin, .. } if plugin == id))
+        };
+        let out = w.sup.stop_plugin(id, reason, w.now);
+        assert_eq!(
+            persisted(&out),
+            reason != UnloadReason::Uninstalled,
+            "{reason:?}: the change is written before the plugin can be added again"
+        );
+        w.run(out);
+        assert!(
+            !persisted(&w.advance(Duration::from_secs(10))),
+            "{reason:?}: written at most once"
+        );
+        assert!(
+            !persisted(&w.sup.flush_stores()),
+            "{reason:?}: nothing is left to write at exit"
+        );
+    }
+}
+
+#[test]
+fn kept_stores_are_written_two_seconds_after_the_last_change_and_session_ones_never() {
+    let mut w = World::new();
+    for (id, mode) in [
+        ("org.example.local", StorageMode::Local),
+        ("org.example.session", StorageMode::Session),
+    ] {
+        let spec = PluginSpec {
+            storage: package::manifest::Storage { mode, quota_mib: 1 },
+            ..spec(id, HostKind::Shared)
+        };
+        w.sup.add_plugin(spec, Grants::default()).unwrap();
+        w.sup.open_store(id, None);
+        w.wake(id);
+        let host = w.sup.host_of(id).unwrap();
+        let instance = w.instance_of(id);
+        ask(&mut w, host, instance, 1, set("a", json!(1)));
+        ask(&mut w, host, instance, 2, set("b", json!(2)));
+    }
+    let persisted = |out: &[Action]| -> Vec<(String, StorageMode)> {
+        out.iter()
+            .filter_map(|a| match a {
+                Action::Persist { plugin, mode, .. } => Some((plugin.clone(), *mode)),
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(persisted(&w.advance(Duration::from_millis(1999))).is_empty());
+    let out = w.advance(Duration::from_millis(1));
+    assert_eq!(
+        persisted(&out),
+        [("org.example.local".to_string(), StorageMode::Local)]
+    );
+    let Some(Action::Persist { bytes, .. }) =
+        out.iter().find(|a| matches!(a, Action::Persist { .. }))
+    else {
+        unreachable!()
+    };
+    let back = crate::store::Store::decode(bytes, 1024 * 1024).unwrap();
+    assert_eq!(
+        back.get(&skey("a")),
+        Ok(Response::Value {
+            value: value(json!(1))
+        })
+    );
+    assert_eq!(
+        back.get(&skey("b")),
+        Ok(Response::Value {
+            value: value(json!(2))
+        })
+    );
+    assert!(
+        persisted(&w.advance(Duration::from_secs(10))).is_empty(),
+        "written once"
+    );
+}
+
+#[test]
+fn config_get_answers_the_current_values_and_changes_reach_a_loaded_instance() {
+    let (mut w, host, instance) = loaded();
+    let out = ask(&mut w, host, instance, 1, PluginRequest::ConfigGet {});
+    assert_eq!(
+        reply(&out),
+        Some(CallResult::Ok(Response::Config {
+            config: value(json!({}))
+        }))
+    );
+    let out = w.sup.set_config(A, value(json!({"city": "Oslo"})), w.now);
+    assert_eq!(
+        deliveries(&out),
+        [Delivery::ConfigChanged {
+            config: value(json!({"city": "Oslo"}))
+        }]
+    );
+    let out = ask(&mut w, host, instance, 2, PluginRequest::ConfigGet {});
+    assert_eq!(
+        reply(&out),
+        Some(CallResult::Ok(Response::Config {
+            config: value(json!({"city": "Oslo"}))
+        }))
+    );
+    // The same values again change nothing.
+    assert!(
+        w.sup
+            .set_config(A, value(json!({"city": "Oslo"})), w.now)
+            .is_empty()
+    );
+}
+
+fn timer_set(name: &str, after_ms: u64, every_ms: Option<u64>) -> PluginRequest {
+    PluginRequest::TimerSet {
+        timer: key(name),
+        after_ms,
+        every_ms,
+    }
+}
+
+#[test]
+fn a_timer_fires_and_wakes_an_unloaded_plugin() {
+    let (mut w, host, instance) = loaded();
+    let out = ask(
+        &mut w,
+        host,
+        instance,
+        1,
+        timer_set("tick", 60_000, Some(60_000)),
+    );
+    assert_eq!(reply(&out), Some(CallResult::Ok(Response::Done {})));
+    // Idle for 30 s: unloaded; the timer is the browser's and keeps running.
+    w.advance(Duration::from_secs(31));
+    assert_eq!(w.sup.state(A), Some(State::Unloaded));
+    let out = w.advance(Duration::from_secs(29));
+    assert_eq!(w.sup.state(A), Some(State::Loaded), "the timer woke it");
+    assert!(deliveries(&out).contains(&Delivery::Timer { timer: key("tick") }));
+    assert!(out.iter().any(|a| matches!(
+        a,
+        Action::Send {
+            message: BrowserMessage::Load { start, .. },
+            ..
+        } if start.reason == WakeReason::Timer
+    )));
+    // And again a minute later.
+    let out = w.advance(Duration::from_secs(60));
+    assert!(deliveries(&out).contains(&Delivery::Timer { timer: key("tick") }));
+}
+
+#[test]
+fn timers_are_a_minute_at_least_unless_a_widget_is_visible() {
+    let (mut w, host, instance) = loaded();
+    let out = ask(
+        &mut w,
+        host,
+        instance,
+        1,
+        timer_set("fast", 1_000, Some(1_000)),
+    );
+    assert_eq!(code(&out), Some(ErrorCode::Invalid));
+    w.sup.set_visible(A, true);
+    let out = ask(
+        &mut w,
+        host,
+        instance,
+        2,
+        timer_set("fast", 1_000, Some(1_000)),
+    );
+    assert_eq!(reply(&out), Some(CallResult::Ok(Response::Done {})));
+    let out = w.advance(Duration::from_secs(1));
+    assert!(deliveries(&out).contains(&Delivery::Timer { timer: key("fast") }));
+    // Hidden: the next one comes a minute later, not a second.
+    w.sup.set_visible(A, false);
+    let out = w.advance(Duration::from_secs(1));
+    assert!(deliveries(&out).contains(&Delivery::Timer { timer: key("fast") }));
+    for _ in 0..59 {
+        let out = w.advance(Duration::from_secs(1));
+        assert!(!deliveries(&out).contains(&Delivery::Timer { timer: key("fast") }));
+    }
+}
+
+#[test]
+fn a_plugin_has_at_most_sixteen_timers_and_clearing_one_stops_it() {
+    let (mut w, host, instance) = loaded();
+    for i in 0..16 {
+        let out = ask(
+            &mut w,
+            host,
+            instance,
+            i,
+            timer_set(&format!("t{i}"), 60_000, None),
+        );
+        assert_eq!(reply(&out), Some(CallResult::Ok(Response::Done {})), "{i}");
+    }
+    let out = ask(&mut w, host, instance, 16, timer_set("t16", 60_000, None));
+    assert_eq!(code(&out), Some(ErrorCode::Quota));
+    for i in 0..16 {
+        ask(
+            &mut w,
+            host,
+            instance,
+            100 + i,
+            PluginRequest::TimerClear {
+                timer: key(&format!("t{i}")),
+            },
+        );
+    }
+    let out = w.advance(Duration::from_secs(61));
+    assert!(
+        !deliveries(&out)
+            .iter()
+            .any(|d| matches!(d, Delivery::Timer { .. }))
+    );
+}
+
+fn notify(text: &str, command: Option<&str>) -> PluginRequest {
+    PluginRequest::Notify {
+        text: Text::new(text).unwrap(),
+        actions: command.map(|c| {
+            List::new(vec![NotifyAction {
+                command: key(c),
+                title: Text::new("Open").unwrap(),
+            }])
+            .unwrap()
+        }),
+    }
+}
+
+#[test]
+fn notices_need_notify_one_per_ten_seconds_and_declared_commands() {
+    let (mut w, host, instance) = loaded();
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 1, notify("hi", None))),
+        Some(ErrorCode::Denied)
+    );
+    grant(&mut w, A, &[Capability::Notify], &[]);
+    let out = ask(&mut w, host, instance, 2, notify("hi", Some("open")));
+    assert!(matches!(
+        carried(&out),
+        Some((Carrier::Browser, PluginRequest::Notify { .. }))
+    ));
+    answer_carried(&mut w, instance, &out);
+    let out = ask(&mut w, host, instance, 3, notify("again", None));
+    assert_eq!(code(&out), Some(ErrorCode::RateLimited));
+    w.now += Duration::from_secs(10);
+    let out = ask(
+        &mut w,
+        host,
+        instance,
+        4,
+        notify("undeclared", Some("delete-all")),
+    );
+    assert_eq!(code(&out), Some(ErrorCode::Invalid));
+    let out = ask(&mut w, host, instance, 5, notify("later", None));
+    assert!(carried(&out).is_some());
+}
+
+#[test]
+fn tab_and_workspace_requests_need_their_grades_and_keep_their_rates() {
+    let (mut w, host, instance) = loaded();
+    let open = || PluginRequest::TabOpen {
+        url: Text::new("https://example.org/").unwrap(),
+        workspace: None,
+        background: true,
+    };
+    let reads = [
+        PluginRequest::TabsList {
+            workspace: None,
+            after: None,
+        },
+        PluginRequest::TabGet { tab: 1 },
+    ];
+    for request in reads
+        .iter()
+        .cloned()
+        .chain([open(), PluginRequest::TabClose { tab: 1 }])
+    {
+        assert_eq!(
+            code(&ask(&mut w, host, instance, 1, request)),
+            Some(ErrorCode::Denied)
+        );
+    }
+    assert_eq!(
+        code(&ask(
+            &mut w,
+            host,
+            instance,
+            1,
+            PluginRequest::WorkspacesList {}
+        )),
+        Some(ErrorCode::Denied)
+    );
+    grant(
+        &mut w,
+        A,
+        &[
+            Capability::TabsRead,
+            Capability::TabsWrite,
+            Capability::WorkspacesRead,
+            Capability::WorkspacesWrite,
+        ],
+        &[],
+    );
+    for request in reads {
+        let out = ask(&mut w, host, instance, 2, request);
+        assert!(matches!(carried(&out), Some((Carrier::Browser, _))));
+        answer_carried(&mut w, instance, &out);
+    }
+    // Ten tabs opened per minute.
+    for i in 0..10 {
+        let out = ask(&mut w, host, instance, 10 + i, open());
+        assert!(carried(&out).is_some(), "{i}");
+        answer_carried(&mut w, instance, &out);
+    }
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 30, open())),
+        Some(ErrorCode::RateLimited)
+    );
+    // Sixty tab changes per minute.
+    for i in 0..60 {
+        let out = ask(
+            &mut w,
+            host,
+            instance,
+            100 + i,
+            PluginRequest::TabPin {
+                tab: 1,
+                pinned: true,
+            },
+        );
+        assert!(carried(&out).is_some(), "{i}");
+        answer_carried(&mut w, instance, &out);
+    }
+    let out = ask(
+        &mut w,
+        host,
+        instance,
+        200,
+        PluginRequest::TabMute {
+            tab: 1,
+            muted: true,
+        },
+    );
+    assert_eq!(code(&out), Some(ErrorCode::RateLimited));
+    // Thirty workspace changes per minute.
+    for i in 0..30 {
+        let out = ask(
+            &mut w,
+            host,
+            instance,
+            300 + i,
+            PluginRequest::GroupCreate { tab: 1 },
+        );
+        assert!(carried(&out).is_some(), "{i}");
+        answer_carried(&mut w, instance, &out);
+    }
+    let out = ask(
+        &mut w,
+        host,
+        instance,
+        400,
+        PluginRequest::WorkspaceCreate {
+            name: Text::new("W").unwrap(),
+        },
+    );
+    assert_eq!(code(&out), Some(ErrorCode::RateLimited));
+    // A minute later each window has room again.
+    w.now += Duration::from_secs(60);
+    let out = ask(&mut w, host, instance, 500, open());
+    assert!(carried(&out).is_some());
+}
+
+fn gesture(n: u8) -> Token {
+    token_from([n; 18]).unwrap()
+}
+
+#[test]
+fn clipboard_writes_need_the_grant_and_a_fresh_gesture_of_the_plugins_own() {
+    let (mut w, host, instance) = loaded();
+    let write = |token: Token| PluginRequest::ClipboardWrite {
+        text: Text::new("copied").unwrap(),
+        gesture: token,
+    };
+    let out = w.sup.command(A, key("open"), gesture(1), w.now);
+    let out = w.run(out);
+    assert!(
+        deliveries(&out)
+            .iter()
+            .any(|d| matches!(d, Delivery::Command { gesture: g, .. } if *g == gesture(1)))
+    );
+    // Not granted: 403 before the gesture is looked at, and the token is not used up.
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 1, write(gesture(1)))),
+        Some(ErrorCode::Denied)
+    );
+    grant(&mut w, A, &[Capability::ClipboardWrite], &[]);
+    let out = ask(&mut w, host, instance, 2, write(gesture(1)));
+    assert!(matches!(
+        carried(&out),
+        Some((Carrier::Browser, PluginRequest::ClipboardWrite { .. }))
+    ));
+    answer_carried(&mut w, instance, &out);
+    // Used once.
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 3, write(gesture(1)))),
+        Some(ErrorCode::Denied)
+    );
+    // Another plugin's token, or one never minted.
+    let out = w.sup.command(B, key("open"), gesture(2), w.now);
+    w.run(out);
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 4, write(gesture(2)))),
+        Some(ErrorCode::Denied)
+    );
+    // Too old.
+    let out = w.sup.command(A, key("open"), gesture(3), w.now);
+    w.run(out);
+    w.now += Duration::from_secs(2);
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 5, write(gesture(3)))),
+        Some(ErrorCode::Denied)
+    );
+    // settings_open follows the same rule without a grant.
+    let out = w.sup.command(A, key("open"), gesture(4), w.now);
+    w.run(out);
+    let out = ask(
+        &mut w,
+        host,
+        instance,
+        6,
+        PluginRequest::SettingsOpen {
+            gesture: gesture(4),
+        },
+    );
+    assert!(matches!(
+        carried(&out),
+        Some((Carrier::Browser, PluginRequest::SettingsOpen { .. }))
+    ));
+    answer_carried(&mut w, instance, &out);
+    let out = ask(
+        &mut w,
+        host,
+        instance,
+        7,
+        PluginRequest::SettingsOpen {
+            gesture: gesture(4),
+        },
+    );
+    assert_eq!(code(&out), Some(ErrorCode::Denied));
+}
+
+#[test]
+fn a_command_the_plugin_does_not_declare_is_never_delivered() {
+    let (mut w, _, _) = loaded();
+    let out = w.sup.command(A, key("delete-all"), gesture(1), w.now);
+    assert!(deliveries(&out).is_empty());
+}
+
+#[test]
+fn a_command_wakes_an_unloaded_plugin() {
+    let mut w = World::new();
+    let out = w.sup.command(A, key("open"), gesture(1), w.now);
+    let out = w.run(out);
+    assert_eq!(w.sup.state(A), Some(State::Loaded));
+    assert!(
+        deliveries(&out)
+            .iter()
+            .any(|d| matches!(d, Delivery::Command { .. }))
+    );
+}
+
+fn fetch(url: &str) -> PluginRequest {
+    PluginRequest::NetFetch {
+        url: Text::new(url).unwrap(),
+        method: Method::Get,
+        headers: List::default(),
+        stream: false,
+    }
+}
+
+#[test]
+fn fetches_need_the_host_six_at_once_and_sixty_a_minute() {
+    let (mut w, host, instance) = loaded();
+    let url = "https://api.example.org/v1";
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 1, fetch(url))),
+        Some(ErrorCode::Denied)
+    );
+    grant(&mut w, A, &[], &["api.example.org"]);
+    assert_eq!(
+        code(&ask(
+            &mut w,
+            host,
+            instance,
+            1,
+            fetch("https://other.example.org/")
+        )),
+        Some(ErrorCode::Denied)
+    );
+    for call in 10..16 {
+        let out = ask(&mut w, host, instance, call, fetch(url));
+        assert!(
+            matches!(carried(&out), Some((Carrier::Network, _))),
+            "{call}"
+        );
+    }
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 16, fetch(url))),
+        Some(ErrorCode::RateLimited)
+    );
+    // One finishes: a seventh may start.
+    let out = w.sup.reply(
+        instance,
+        10,
+        CallResult::Ok(Response::NetResponse {
+            status: 200,
+            headers: List::default(),
+        }),
+        Some(Arc::from(&b"{}"[..])),
+        w.now,
+    );
+    assert!(matches!(
+        out.as_slice(),
+        [Action::Send {
+            message: BrowserMessage::Deliver {
+                attachment: Some(_),
+                ..
+            },
+            attachment: Some(_),
+            ..
+        }]
+    ));
+    assert!(carried(&ask(&mut w, host, instance, 17, fetch(url))).is_some());
+    // Sixty per minute in all.
+    for call in 11..18 {
+        w.sup.reply(
+            instance,
+            call,
+            CallResult::Ok(Response::Done {}),
+            None,
+            w.now,
+        );
+    }
+    let mut started = 7;
+    let mut call = 100;
+    while started < FETCHES_PER_MINUTE {
+        let out = ask(&mut w, host, instance, call, fetch(url));
+        assert!(carried(&out).is_some(), "fetch {started}");
+        w.sup.reply(
+            instance,
+            call,
+            CallResult::Ok(Response::Done {}),
+            None,
+            w.now,
+        );
+        started += 1;
+        call += 1;
+    }
+    assert_eq!(
+        code(&ask(&mut w, host, instance, call, fetch(url))),
+        Some(ErrorCode::RateLimited)
+    );
+}
+
+#[test]
+fn streamed_fetches_are_not_available_and_canceling_answers_499() {
+    let (mut w, host, instance) = loaded();
+    grant(&mut w, A, &[], &["api.example.org"]);
+    let streamed = PluginRequest::NetFetch {
+        url: Text::new("https://api.example.org/").unwrap(),
+        method: Method::Get,
+        headers: List::default(),
+        stream: true,
+    };
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 1, streamed)),
+        Some(ErrorCode::Unavailable)
+    );
+    ask(&mut w, host, instance, 2, fetch("https://api.example.org/"));
+    let out = ask(
+        &mut w,
+        host,
+        instance,
+        3,
+        PluginRequest::NetCancel { call: 2 },
+    );
+    assert!(
+        out.iter()
+            .any(|a| matches!(a, Action::CancelFetch { call: 2, .. }))
+    );
+    let replies: Vec<(u32, CallResult)> = deliveries(&out)
+        .into_iter()
+        .filter_map(|d| match d {
+            Delivery::Reply { call, result } => Some((call, result)),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        matches!(&replies[..], [(2, CallResult::Err(e)), (3, CallResult::Ok(Response::Done {}))] if e.code == ErrorCode::Canceled)
+    );
+    // The canceled fetch's late result is dropped.
+    let late = w
+        .sup
+        .reply(instance, 2, CallResult::Ok(Response::Done {}), None, w.now);
+    assert!(late.is_empty());
+}
+
+#[test]
+fn unloading_cancels_running_fetches_and_drops_late_results() {
+    let (mut w, host, instance) = loaded();
+    grant(&mut w, A, &[], &["api.example.org"]);
+    ask(&mut w, host, instance, 7, fetch("https://api.example.org/"));
+    let out = w
+        .sup
+        .unload_plugin(A, ipc::messages::UnloadReason::Disabled, w.now);
+    assert!(
+        out.iter()
+            .any(|a| matches!(a, Action::CancelFetch { call: 7, instance: i } if *i == instance))
+    );
+    let late = w
+        .sup
+        .reply(instance, 7, CallResult::Ok(Response::Done {}), None, w.now);
+    assert!(late.is_empty());
+}
+
+#[test]
+fn a_plugin_with_outstanding_calls_is_not_unloaded_as_idle() {
+    let (mut w, host, instance) = loaded();
+    grant(&mut w, A, &[Capability::TabsRead], &[]);
+    ask(&mut w, host, instance, 1, PluginRequest::TabGet { tab: 1 });
+    w.advance(Duration::from_secs(60));
+    assert_eq!(w.sup.state(A), Some(State::Loaded));
+    let out = w
+        .sup
+        .reply(instance, 1, CallResult::Ok(Response::Done {}), None, w.now);
+    w.run(out);
+    w.advance(Duration::from_secs(31));
+    assert_eq!(w.sup.state(A), Some(State::Unloaded));
+}
+
+#[test]
+fn requests_not_carried_out_yet_are_answered_503() {
+    let (mut w, host, instance) = loaded();
+    grant(
+        &mut w,
+        A,
+        &Capability::ALL
+            .iter()
+            .copied()
+            .filter(|c| c.grade() < crate::capabilities::Grade::Sensitive)
+            .collect::<Vec<_>>(),
+        &[],
+    );
+    for request in [
+        PluginRequest::DownloadsList {},
+        PluginRequest::HistoryQuery {
+            text: None,
+            limit: 5,
+        },
+        PluginRequest::EventsSet {
+            kinds: List::default(),
+        },
+    ] {
+        assert_eq!(
+            code(&ask(&mut w, host, instance, 1, request)),
+            Some(ErrorCode::Unavailable)
+        );
+    }
+}
+
+#[test]
+fn a_call_id_given_twice_or_a_33rd_outstanding_call_kills_the_host() {
+    let (mut w, host, instance) = loaded();
+    grant(&mut w, A, &[Capability::TabsRead], &[]);
+    ask(&mut w, host, instance, 1, PluginRequest::TabGet { tab: 1 });
+    let out = ask(&mut w, host, instance, 1, PluginRequest::TabGet { tab: 1 });
+    assert_eq!(killed(&out), [host]);
+
+    let (mut w, host, instance) = loaded();
+    grant(&mut w, A, &[Capability::TabsRead], &[]);
+    for call in 0..32 {
+        let out = ask(
+            &mut w,
+            host,
+            instance,
+            call,
+            PluginRequest::TabGet { tab: 1 },
+        );
+        assert!(killed(&out).is_empty());
+    }
+    let out = ask(&mut w, host, instance, 32, PluginRequest::TabGet { tab: 1 });
+    assert_eq!(killed(&out), [host]);
+}
+
+#[test]
+fn more_than_a_hundred_refused_requests_in_a_minute_fail_the_plugin() {
+    let (mut w, host, instance) = loaded();
+    for call in 0..MAX_REFUSED_PER_MINUTE as u32 {
+        let out = ask(&mut w, host, instance, call, notify("denied", None));
+        assert_eq!(code(&out), Some(ErrorCode::Denied));
+        assert_eq!(w.sup.state(A), Some(State::Loaded), "{call}");
+    }
+    ask(&mut w, host, instance, 999, notify("denied", None));
+    assert_eq!(w.sup.state(A), Some(State::Unloaded));
+    assert!(w.log.iter().any(
+        |a| matches!(a, Action::Report { text, .. } if text.contains("refused within a minute"))
+    ));
+}
+
+#[test]
+fn log_lines_are_limited_in_the_browser_and_the_drop_is_reported() {
+    let (mut w, host, instance) = loaded();
+    let line = |text: &str| HostMessage::Log {
+        instance,
+        level: LogLevel::Info,
+        text: Text::new(text).unwrap(),
+    };
+    let mut logged = 0;
+    for i in 0..60 {
+        let out = w.msg(host, line(&format!("line {i}")));
+        logged += out
+            .iter()
+            .filter(|a| matches!(a, Action::Log { .. }))
+            .count();
+    }
+    assert_eq!(logged, LOG_LINES_PER_SECOND as usize);
+    w.now += Duration::from_secs(1);
+    let out = w.msg(host, line("after"));
+    assert!(out.iter().any(
+        |a| matches!(a, Action::Report { text, .. } if text.starts_with("10 log lines dropped"))
+    ));
+    assert!(
+        out.iter()
+            .any(|a| matches!(a, Action::Log { text, .. } if text == "after"))
+    );
+}
+
+#[test]
+fn a_reply_too_late_for_its_instance_is_dropped() {
+    let (mut w, host, instance) = loaded();
+    grant(&mut w, A, &[Capability::TabsRead], &[]);
+    ask(&mut w, host, instance, 1, PluginRequest::TabGet { tab: 1 });
+    let out = w
+        .sup
+        .unload_plugin(A, ipc::messages::UnloadReason::Disabled, w.now);
+    w.run(out);
+    assert!(
+        w.sup
+            .reply(instance, 1, CallResult::Ok(Response::Done {}), None, w.now)
+            .is_empty()
+    );
+    // An instance that never existed.
+    assert!(
+        w.sup
+            .reply(12345, 1, CallResult::Ok(Response::Done {}), None, w.now)
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_local_store_is_locked_until_the_browser_read_its_file() {
+    let mut w = World::new();
+    let spec = PluginSpec {
+        storage: package::manifest::Storage {
+            mode: StorageMode::Local,
+            quota_mib: 1,
+        },
+        ..spec("org.example.local", HostKind::Shared)
+    };
+    w.sup.add_plugin(spec, Grants::default()).unwrap();
+    w.wake("org.example.local");
+    let host = w.sup.host_of("org.example.local").unwrap();
+    let instance = w.instance_of("org.example.local");
+    // Written now, it would replace the file with an empty store.
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 1, set("a", json!(1)))),
+        Some(ErrorCode::Locked)
+    );
+    // A file that is not a store keeps it locked, and says so.
+    let out = w
+        .sup
+        .open_store("org.example.local", Some(b"{\"version\":9,\"entries\":[]}"));
+    assert!(
+        out.iter()
+            .any(|a| matches!(a, Action::Report { text, .. } if text.contains("stays locked")))
+    );
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 2, get("a"))),
+        Some(ErrorCode::Locked)
+    );
+    w.sup.open_store("org.example.local", None);
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 3, get("a"))),
+        Some(ErrorCode::NotFound)
+    );
+}

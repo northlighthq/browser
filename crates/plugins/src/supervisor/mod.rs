@@ -30,8 +30,9 @@
 //!   per minute), unloaded after 30 s without activity, and its events with
 //!   `wake: false` are dropped while it is unloaded. A shared host exits 10 s after its
 //!   last instance unloaded.
-//! - Requests: every request goes through [`crate::broker`]; only `ack` is carried out
-//!   so far, anything else granted is answered 503.
+//! - Requests: every request goes through [`crate::broker`], then its rate limits, and
+//!   is carried out here (store, timers, configuration, batches) or handed to the
+//!   browser or the network worker ([`Action::Carry`]); see `requests.rs`.
 
 use crate::broker::{self, Grants};
 use crate::placement::HostKind;
@@ -47,13 +48,20 @@ use ipc::messages::{
 use ipc::names::{CapabilityName, Locale};
 use ipc::request::{CallResult, ErrorCode, PluginRequest, Response};
 use ipc::text::List;
+use package::manifest::Storage;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod requests;
 #[cfg(test)]
 mod tests;
+
+pub use requests::{
+    Carrier, FETCHES_AT_ONCE, FETCHES_PER_MINUTE, LOG_LINES_PER_SECOND, MAX_REFUSED_PER_MINUTE,
+    REQUEST_BURST, REQUESTS_PER_SECOND, STORAGE_PER_SECOND, STORE_DEBOUNCE,
+};
 
 /// Fuel per invocation: about 50 ms of a Rust module on the reference machine
 /// (process-model, section 6).
@@ -217,6 +225,10 @@ pub struct PluginSpec {
     pub wake: BTreeSet<EventKind>,
     /// Its configuration values.
     pub config: Json,
+    /// Where its store is kept and its quota.
+    pub storage: Storage,
+    /// The ids of the commands its manifest declares (what a notice button may run).
+    pub commands: BTreeSet<String>,
 }
 
 /// The browser's appearance, which `start` tells every instance.
@@ -279,6 +291,29 @@ pub enum Action {
         severity: Severity,
         text: String,
     },
+    /// Carry out a granted request; its result comes back through
+    /// [`Supervisor::reply`]. `grants` are the plugin's when it asked (what the answer
+    /// may reveal), `body` a fetch's request body.
+    Carry {
+        plugin: String,
+        instance: InstanceId,
+        call: ipc::CallId,
+        grants: Grants,
+        carrier: Carrier,
+        request: PluginRequest,
+        body: Option<Arc<[u8]>>,
+    },
+    /// Abort a fetch; its result, if one still comes, is dropped.
+    CancelFetch {
+        instance: InstanceId,
+        call: ipc::CallId,
+    },
+    /// Keep the plugin's store: write `bytes` (the kept format) as its mode says.
+    Persist {
+        plugin: String,
+        mode: package::manifest::StorageMode,
+        bytes: Vec<u8>,
+    },
 }
 
 /// A plugin's state, as the browser shows it.
@@ -325,6 +360,19 @@ struct Plugin {
     fuel_traps: u32,
     /// After its dedicated host misbehaved, not started before this.
     paused_until: Option<Instant>,
+    /// Its store, timers, gestures, rate limits and outstanding calls.
+    requests: requests::Requests,
+}
+
+impl Plugin {
+    /// Nothing keeps a loaded instance busy: no batch or held events, no outstanding
+    /// call and no delivery waiting.
+    fn idle(&self) -> bool {
+        self.in_flight.is_none()
+            && self.held.is_none()
+            && self.requests.calls.is_empty()
+            && self.requests.pending.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -441,9 +489,11 @@ impl Supervisor {
             .plugins
             .remove(&spec.id)
             .map_or(Run::Unloaded, |old| old.run);
+        let requests = requests::Requests::new(&spec);
         self.plugins.insert(
             spec.id.clone(),
             Plugin {
+                requests,
                 spec,
                 grants,
                 run,
@@ -494,6 +544,11 @@ impl Supervisor {
             });
         }
         out
+    }
+
+    /// The ids of the plugins added.
+    pub fn plugin_ids(&self) -> Vec<String> {
+        self.plugins.keys().cloned().collect()
     }
 
     /// The plugin's state, `None` for an unknown plugin.
@@ -556,12 +611,10 @@ impl Supervisor {
                 at
             });
         let plugins = self.plugins.values().filter_map(|p| match p.run {
-            Run::Loaded { last_active, .. } if p.in_flight.is_none() && p.held.is_none() => {
-                Some(last_active + t.idle_unload)
-            }
+            Run::Loaded { last_active, .. } if p.idle() => Some(last_active + t.idle_unload),
             _ => None,
         });
-        hosts.chain(plugins).min()
+        hosts.chain(plugins).chain(self.requests_deadline()).min()
     }
 
     /// A batch of events from the bus for `plugin`, already redacted for its grants.
@@ -670,6 +723,17 @@ impl Supervisor {
 
     /// A message from `host`.
     pub fn message(&mut self, host: HostId, message: HostMessage, now: Instant) -> Vec<Action> {
+        self.message_with(host, message, None, now)
+    }
+
+    /// A message from `host` with its attachment (a fetch's request body).
+    pub fn message_with(
+        &mut self,
+        host: HostId,
+        message: HostMessage,
+        attachment: Option<Vec<u8>>,
+        now: Instant,
+    ) -> Vec<Action> {
         let mut out = Vec::new();
         let Some(h) = self.hosts.get_mut(&host) else {
             return out;
@@ -791,6 +855,7 @@ impl Supervisor {
                 if let Some((batch, events)) = p.held.take() {
                     self.deliver_events(&plugin, batch, events, now, &mut out);
                 }
+                self.deliver_pending(&plugin, now, &mut out);
             }
             HostMessage::LoadFailed { instance, reason } => {
                 let plugin = self.plugin_of(instance);
@@ -827,36 +892,12 @@ impl Supervisor {
                     return out;
                 };
                 *last_active = now;
-                // Every request that is not a 32nd-call violation came through the
-                // host's own checks; the decisions are the browser's all the same.
+                // Every request came through the host's own checks; the decisions are
+                // the browser's all the same.
                 p.fuel_traps = 0;
-                let result = match broker::check(&request, &p.grants) {
-                    Err(e) => CallResult::Err(e),
-                    Ok(()) => match request {
-                        PluginRequest::Ack { batch } if p.in_flight == Some(batch) => {
-                            p.in_flight = None;
-                            out.push(Action::Release {
-                                plugin: plugin.clone(),
-                                batch,
-                            });
-                            CallResult::Ok(Response::Done {})
-                        }
-                        PluginRequest::Ack { .. } => CallResult::Err(broker::error(
-                            ErrorCode::Invalid,
-                            "no such batch is waiting for an acknowledgement",
-                        )),
-                        other => CallResult::Err(broker::not_available(&other)),
-                    },
-                };
-                out.push(Action::Send {
-                    host,
-                    message: BrowserMessage::Deliver {
-                        instance,
-                        delivery: Delivery::Reply { call, result },
-                        attachment: None,
-                    },
-                    attachment: None,
-                });
+                self.request(
+                    &plugin, host, instance, call, request, attachment, now, &mut out,
+                );
             }
             HostMessage::Ack { instance, batch } => {
                 let plugin = self.plugin_of(instance);
@@ -877,11 +918,7 @@ impl Supervisor {
             } => {
                 let plugin = self.plugin_of(instance);
                 self.touch(&plugin, now);
-                out.push(Action::Log {
-                    plugin,
-                    level,
-                    text: text.as_str().to_string(),
-                });
+                self.log_line(&plugin, level, text.as_str().to_string(), now, &mut out);
             }
             HostMessage::Trap {
                 instance,
@@ -1047,6 +1084,7 @@ impl Supervisor {
     /// Time passed: liveness checks, idle unloading and idle hosts.
     pub fn tick(&mut self, now: Instant) -> Vec<Action> {
         let mut out = Vec::new();
+        self.tick_requests(now, &mut out);
         let t = self.timings;
         let idle: Vec<(String, InstanceId, HostId)> = self
             .plugins
@@ -1056,10 +1094,7 @@ impl Supervisor {
                     instance,
                     host,
                     last_active,
-                } if p.in_flight.is_none()
-                    && p.held.is_none()
-                    && now >= last_active + t.idle_unload =>
-                {
+                } if p.idle() && now >= last_active + t.idle_unload => {
                     Some((id.clone(), instance, host))
                 }
                 _ => None,
@@ -1145,10 +1180,22 @@ impl Supervisor {
 
     /// Stops the plugin for this session: unloads its instance and loads it no more
     /// (the user turned it off or uninstalled it, or it was changed outside the
-    /// browser). Adding it again replaces it.
+    /// browser). Adding it again replaces it. Its store's pending write is made now, so
+    /// adding it again reads what it last had; an uninstalled plugin's is dropped, since
+    /// its data is deleted.
     pub fn stop_plugin(&mut self, plugin: &str, reason: UnloadReason, now: Instant) -> Vec<Action> {
-        let out = self.unload_plugin(plugin, reason, now);
+        let mut out = self.unload_plugin(plugin, reason, now);
         if let Some(p) = self.plugins.get_mut(plugin) {
+            if p.requests.persist_due.take().is_some()
+                && reason != UnloadReason::Uninstalled
+                && let Some(bytes) = p.requests.store.encode()
+            {
+                out.push(Action::Persist {
+                    plugin: plugin.to_string(),
+                    mode: p.spec.storage.mode,
+                    bytes,
+                });
+            }
             p.stopped = true;
             p.held = None;
             if p.disabled.is_none() {
@@ -1471,6 +1518,13 @@ impl Supervisor {
     }
 
     fn set_unloaded(&mut self, plugin: &str, out: &mut Vec<Action>) {
+        let live = self.plugins.get(plugin).and_then(|p| match p.run {
+            Run::Loading { instance, .. } | Run::Loaded { instance, .. } => Some(instance),
+            Run::Unloaded => None,
+        });
+        if let Some(instance) = live {
+            self.forget_instance(plugin, instance, out);
+        }
         let Some(p) = self.plugins.get_mut(plugin) else {
             return;
         };

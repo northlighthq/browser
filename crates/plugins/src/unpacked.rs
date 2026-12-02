@@ -10,6 +10,7 @@
 
 use crate::capabilities::{Capability, Grade};
 use crate::placement::host_for;
+use crate::settings::{MAX_SCHEMA_BYTES, Schema};
 use crate::supervisor::{PluginSpec, Program};
 use ipc::events::EventKind;
 use ipc::json::Json;
@@ -32,7 +33,11 @@ pub struct Unpacked {
     pub directory: PathBuf,
     pub manifest: Manifest,
     /// What the plugin hosts need to run its logic; `None` for a declarative plugin.
+    /// Its configuration is the settings' defaults; the caller replaces it with the
+    /// values kept for the plugin.
     pub spec: Option<PluginSpec>,
+    /// The settings schema, when the manifest declares one.
+    pub settings: Option<Schema>,
 }
 
 /// Reads the plugin in `directory`. Fails with a message naming the directory or the
@@ -50,26 +55,60 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
         // Read once to check it is there and within its size; the module is kept.
         read_inside(directory, file.as_str(), limit).map_err(|e| at(file.as_str(), e))?;
     }
+    let settings = settings_of(&manifest, |path, limit| read_inside(directory, path, limit))
+        .map_err(|(path, e)| at(&path, e))?;
     let spec = match &manifest.logic {
         None => None,
         Some(logic) => {
             let module = read_inside(directory, logic.module.as_str(), MAX_FILE)
                 .map_err(|e| at(logic.module.as_str(), e))?;
-            Some(spec_of(&manifest, module).map_err(|e| at(MANIFEST, e))?)
+            Some(spec_of(&manifest, module, settings.as_ref()).map_err(|e| at(MANIFEST, e))?)
         }
     };
     Ok(Unpacked {
         directory: directory.to_path_buf(),
         manifest,
         spec,
+        settings,
     })
 }
 
+/// The settings schema `manifest` declares, read with `read_file(path, limit)` from a
+/// plugin directory or a package, parsed and checked against the manifest (settings
+/// that grant hosts need `net:user`). Fails with the file's path and what is wrong.
+pub fn settings_of(
+    manifest: &Manifest,
+    read_file: impl FnOnce(&str, usize) -> Result<Vec<u8>, String>,
+) -> Result<Option<Schema>, (String, String)> {
+    let Some(declared) = &manifest.contributes.settings else {
+        return Ok(None);
+    };
+    let path = declared.schema.as_str();
+    let fail = |e: String| (path.to_string(), e);
+    let bytes = read_file(path, MAX_SCHEMA_BYTES).map_err(fail)?;
+    let schema = Schema::parse(&bytes, declared.version).map_err(|e| fail(e.to_string()))?;
+    let lists_net_user = manifest
+        .required
+        .iter()
+        .chain(&manifest.optional)
+        .any(|c| matches!(c, package::manifest::Capability::Named(name) if name == "net:user"));
+    if schema.grants_hosts() && !lists_net_user {
+        return Err(fail(
+            "has settings that grant hosts, but the manifest does not list net:user".to_string(),
+        ));
+    }
+    Ok(Some(schema))
+}
+
 /// What the plugin hosts need to run the logic of `manifest`, whose module's bytes are
-/// `module` (read from a package or a plugin directory and checked by the caller).
-/// Fails when the manifest has no logic or its module or events are not ones the
-/// hosts know.
-pub fn spec_of(manifest: &Manifest, module: Vec<u8>) -> Result<PluginSpec, String> {
+/// `module` (read from a package or a plugin directory and checked by the caller) and
+/// whose settings are `settings` (their defaults are its first configuration). Fails
+/// when the manifest has no logic or its module or events are not ones the hosts know.
+pub fn spec_of(
+    manifest: &Manifest,
+    module: Vec<u8>,
+    settings: Option<&Schema>,
+) -> Result<PluginSpec, String> {
     let logic = manifest
         .logic
         .as_ref()
@@ -88,7 +127,8 @@ pub fn spec_of(manifest: &Manifest, module: Vec<u8>) -> Result<PluginSpec, Strin
             .ok_or_else(|| format!("{} is not an event kind of the bus", event.kind))?;
         wake.insert(*kind);
     }
-    let config = Json::new(serde_json::json!({}))
+    let defaults = settings.map(Schema::defaults).unwrap_or_default();
+    let config = Json::new(serde_json::Value::Object(defaults))
         .map_err(|e| format!("cannot build its configuration: {e}"))?;
     Ok(PluginSpec {
         id: manifest.id.clone(),
@@ -99,6 +139,13 @@ pub fn spec_of(manifest: &Manifest, module: Vec<u8>) -> Result<PluginSpec, Strin
         api: manifest.api,
         wake,
         config,
+        storage: manifest.storage,
+        commands: manifest
+            .contributes
+            .commands
+            .iter()
+            .map(|c| c.id.clone())
+            .collect(),
     })
 }
 

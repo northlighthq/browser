@@ -27,6 +27,7 @@ use plugins::consent::hold::{self, Hold, Outcome};
 use plugins::events::KindRules;
 use plugins::install::records::{Record, Source};
 use plugins::install::update::{self, Kind};
+use plugins::settings::Schema;
 use plugins::supervisor::PluginSpec;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -51,6 +52,8 @@ struct Plugin {
     manifest: Option<Manifest>,
     state: EntryState,
     spec: Option<PluginSpec>,
+    /// Its settings schema, when it declares settings.
+    settings: Option<Schema>,
     themes: Vec<theme::Theme>,
     /// Sensitive grants, known once the Passwords keyring was unlocked.
     sensitive: BTreeSet<Capability>,
@@ -244,6 +247,7 @@ fn loaded_now(loaded: installed::Loaded) {
             manifest: entry.manifest,
             state: entry.state,
             spec: entry.spec,
+            settings: entry.settings,
             themes: entry.themes,
             sensitive: BTreeSet::new(),
         };
@@ -282,10 +286,11 @@ fn grants_of(record: &Record) -> (BTreeSet<Capability>, BTreeSet<String>) {
 
 /// Runs plugin `id`: its logic in the hosts with its grants, its themes in the gallery.
 fn activate(id: &str) {
-    let Some((spec, manifest, record, sensitive, themes)) = with_plugins(|p| {
+    let Some((spec, settings, manifest, record, sensitive, themes)) = with_plugins(|p| {
         let plugin = p.list.get(id)?;
         Some((
             plugin.spec.clone(),
+            plugin.settings.clone(),
             plugin.manifest.clone()?,
             plugin.record.clone(),
             plugin.sensitive.clone(),
@@ -307,7 +312,8 @@ fn activate(id: &str) {
                     .map(|k| (*k, *on))
             })
             .collect();
-        if let Err(e) = plugin_hosts::add_installed(spec, &manifest, capabilities, hosts, switches)
+        if let Err(e) =
+            plugin_hosts::add_installed(spec, &manifest, settings, capabilities, hosts, switches)
         {
             notice(format!("{} cannot run: {e}", manifest.name));
         }
@@ -706,6 +712,7 @@ fn install(candidate: Candidate, kind: Kind) {
         manifest,
         key,
         spec,
+        settings,
         themes,
         ..
     } = candidate;
@@ -718,6 +725,7 @@ fn install(candidate: Candidate, kind: Kind) {
                 manifest: Some(manifest),
                 state: EntryState::On,
                 spec,
+                settings,
                 themes,
                 sensitive: sensitive.clone(),
             },
@@ -902,7 +910,8 @@ fn refresh_grants(id: &str) {
     }
 }
 
-fn switch(id: &str, kind: &str, on: bool) -> Result<(), String> {
+/// Switches event kind `kind` of installed plugin `id`, kept in its record.
+pub(super) fn switch(id: &str, kind: &str, on: bool) -> Result<(), String> {
     let (manifest, _) = listed_by(id)?;
     let event = EventKind::ALL
         .iter()
@@ -912,7 +921,10 @@ fn switch(id: &str, kind: &str, on: bool) -> Result<(), String> {
     change(id, |r| {
         r.event_switches.insert(kind.to_string(), on);
     })?;
-    plugin_hosts::set_switch(id, event, on)
+    plugin_hosts::set_switch(id, event, on)?;
+    // Also reached through `plugin_event`, which does not send the installed plugins.
+    push();
+    Ok(())
 }
 
 fn enable(id: &str, on: bool) -> Result<(), String> {
@@ -976,6 +988,8 @@ fn uninstall(id: &str) -> Result<(), String> {
     if !with_plugins(|p| p.list.contains_key(id)) {
         return Err(format!("{id} is not installed"));
     }
+    // Before it stops: a store write already on its way must not bring its data back.
+    plugin_hosts::forget_files(id);
     deactivate(id, UnloadReason::Uninstalled);
     let removed = with_plugins(|p| {
         p.grants_dirty.remove(id);
@@ -985,7 +999,7 @@ fn uninstall(id: &str) -> Result<(), String> {
     let store = store();
     let owned = id.to_string();
     on_worker(Box::new(move || {
-        if let Err(e) = store.remove_plugin(&owned) {
+        if let Err(e) = plugin_hosts::while_no_writes(|| store.remove_plugin(&owned)) {
             to_ui(Box::new(move || {
                 notice(format!("Its files could not all be deleted: {e}"));
                 push();

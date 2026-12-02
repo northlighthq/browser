@@ -13,13 +13,19 @@ pub mod capabilities;
 pub mod components;
 pub mod consent;
 pub mod events;
+pub mod gesture;
 #[cfg(target_os = "linux")]
 pub mod hosts;
 pub mod install;
 pub mod layout;
+pub mod net;
 pub mod pieces;
 pub mod placement;
+pub mod rate;
+pub mod settings;
+pub mod store;
 pub mod supervisor;
+pub mod timers;
 #[cfg(target_os = "linux")]
 pub mod unpacked;
 

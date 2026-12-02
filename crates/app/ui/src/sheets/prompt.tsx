@@ -1,8 +1,9 @@
 // Sheets that ask or tell: a page's dialog or permission request, and the browser's
 // notices.
 
-import { onMount, Show } from "solid-js";
+import { For, onMount, Show } from "solid-js";
 import { shownAddress } from "../app/address";
+import type { UiPluginNotice } from "../bindings/UiPluginNotice";
 import type { UiPrompt } from "../bindings/UiPrompt";
 import type { UiLockedSaves } from "../bindings/UiLockedSaves";
 import type { UiRestoreOffer } from "../bindings/UiRestoreOffer";
@@ -167,6 +168,31 @@ export function LockedSavesSheet(props: { saves: UiLockedSaves }) {
           }}
         >
           Manage
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** A notice from a plugin, named after it; its text is the plugin's, shown as plain
+ * text. A button runs one of the plugin's commands. */
+export function PluginNoticeSheet(props: { notice: UiPluginNotice }) {
+  const answer = (command: string | null) => send({ cmd: "plugin_notice", id: props.notice.id, command });
+  return (
+    <section class="sheet prompt notice plugin-notice" role="status" data-plugin={props.notice.plugin}>
+      <span class="grabber" aria-hidden="true" />
+      <div class="prompt-site">{props.notice.name}</div>
+      <p class="prompt-message">{props.notice.text}</p>
+      <div class="prompt-actions">
+        <For each={props.notice.actions}>
+          {(a) => (
+            <button class="button" onClick={() => answer(a.command)}>
+              {a.title}
+            </button>
+          )}
+        </For>
+        <button class="button primary" onClick={() => answer(null)}>
+          OK
         </button>
       </div>
     </section>

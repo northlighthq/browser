@@ -10,6 +10,8 @@ import type { UiGesture } from "./UiGesture";
 import type { UiLockedSaves } from "./UiLockedSaves";
 import type { UiMenu } from "./UiMenu";
 import type { UiPasswords } from "./UiPasswords";
+import type { UiPlugin } from "./UiPlugin";
+import type { UiPluginNotice } from "./UiPluginNotice";
 import type { UiPrompt } from "./UiPrompt";
 import type { UiRestoreOffer } from "./UiRestoreOffer";
 import type { UiSettings } from "./UiSettings";
@@ -105,4 +107,12 @@ lockedSaves: UiLockedSaves | null,
  * The window has no frame of its own: the top bar draws minimize, maximize and
  * close (see `FRAMELESS`).
  */
-windowButtons: boolean, };
+windowButtons: boolean, 
+/**
+ * Plugins' settings categories (`plugin_ui`).
+ */
+plugins: Array<UiPlugin>, 
+/**
+ * Plugins' notices, each named after its plugin.
+ */
+pluginNotices: Array<UiPluginNotice>, };

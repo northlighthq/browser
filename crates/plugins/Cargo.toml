@@ -11,6 +11,9 @@ workspace = true
 # TypeScript types for the plugin SDK and the UI page. `app` turns it on for its tests,
 # whose UI types contain types of this crate; the browser itself is built without it.
 ts = ["dep:ts-rs", "ipc/ts"]
+# Lets the network client trust a test certificate authority and reach a local server,
+# for its integration tests. Never on in the browser's build.
+test-support = []
 
 [dependencies]
 ipc = { path = "../ipc" }
@@ -24,6 +27,10 @@ serde_json.workspace = true
 # implementation `package` already uses.
 sha2.workspace = true
 ts-rs = { workspace = true, optional = true }
+# The plugin network client (`net`), on worker threads: the HTTP client with rustls the
+# browser already uses for filter lists (ADR 0011), here with its own agent per fetch so
+# that nothing is shared with the browser's downloads or between plugins.
+ureq.workspace = true
 
 # Starting plugin host processes (`clone3`, process descriptors) and waiting on their
 # sockets (`poll`, `eventfd`).
@@ -35,3 +42,8 @@ ipc = { path = "../ipc", features = ["test-support"] }
 ts-rs.workspace = true
 # Compiles the fixture plugin's text-format module, to check the committed binary.
 wat.workspace = true
+# The network client's integration tests run against itself with `test-support`.
+plugins = { path = ".", features = ["test-support"] }
+# A local TLS server for the network client's integration tests; already built for
+# ureq, here with its ring provider only.
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }

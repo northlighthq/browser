@@ -10,24 +10,36 @@
 //! the other hosts' traffic, and never runs on a CEF thread.
 //!
 //! The thread never calls CEF: what concerns the browser (a batch the bus may follow
-//! with the next one) goes to the caller's sink, which posts it to the UI thread.
+//! with the next one, a request only the browser can carry out, a store to keep) goes
+//! to the caller's sink, which posts it to the UI thread. Fetches run on threads of
+//! their own (`plugin-net`), one per fetch, with the [`crate::net`] client.
 
 pub mod launch;
 
-use crate::broker::Grants;
+use crate::broker::{self, Grants};
+use crate::net;
 use crate::supervisor::{
-    Action, Appearance, Exit, HostId, HostSpec, PluginSpec, Severity, Supervisor, Timings,
+    Action, Appearance, Carrier, Exit, HostId, HostSpec, PluginSpec, Severity, State, Supervisor,
+    Timings,
 };
 use ipc::codec::{Decoder, encode};
+use ipc::delivery::Delivery;
 use ipc::events::Event;
+use ipc::json::Json;
 use ipc::limits::PROTOCOL;
+use ipc::messages::BrowserMessage;
 use ipc::messages::{HostMessage, LogLevel};
+use ipc::names::Key;
+use ipc::request::{CallResult, ErrorCode, PluginRequest};
+use ipc::{CallId, InstanceId};
 use launch::{Child, Placement};
+use package::manifest::StorageMode;
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
 use std::time::Instant;
@@ -56,12 +68,32 @@ pub enum Command {
         events: Vec<Event>,
     },
     Appearance(Appearance),
+    /// The result of a request the browser carried out ([`Output::Carry`]).
+    Reply {
+        instance: InstanceId,
+        call: CallId,
+        result: CallResult,
+    },
+    /// The user used one of the plugin's commands (a notice button).
+    RunCommand {
+        plugin: String,
+        command: Key,
+    },
+    /// Whether one of the plugin's widgets is visible.
+    SetVisible(String, bool),
+    /// The plugin's configuration values changed (validated by the caller).
+    SetConfig(String, Json),
+    /// The plugin's kept store, opened with what was kept (`None`: nothing yet): a local
+    /// store once its file was read, a sealed one once it was unsealed.
+    OpenStore(String, Option<Vec<u8>>),
+    /// "Clear data" on the plugin's page.
+    ClearStore(String),
     /// Shut every host down and end the thread.
     Shutdown,
 }
 
 /// What the `plugin-io` thread tells the browser.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Output {
     /// The plugin's batch is done (acknowledged or dropped): the bus may send the next.
     Release { plugin: String, batch: u64 },
@@ -83,6 +115,24 @@ pub enum Output {
         level: LogLevel,
         text: String,
     },
+    /// A granted request only the browser can carry out (notices, tabs, workspaces, the
+    /// clipboard, the settings); answer with [`Command::Reply`]. `grants` are the
+    /// plugin's when it asked.
+    Carry {
+        plugin: String,
+        instance: InstanceId,
+        call: CallId,
+        grants: Grants,
+        request: PluginRequest,
+    },
+    /// Keep the plugin's store as its mode says (the kept format of `store`).
+    Persist {
+        plugin: String,
+        mode: StorageMode,
+        bytes: Vec<u8>,
+    },
+    /// The plugin's state changed (loaded, unloaded, disabled).
+    State { plugin: String, state: State },
 }
 
 impl Output {
@@ -92,7 +142,11 @@ impl Output {
     /// has its control characters replaced, so it cannot forge other lines of the log.
     pub fn line(&self, logs: bool) -> Option<String> {
         match self {
-            Output::Release { .. } | Output::Started { .. } => None,
+            Output::Release { .. }
+            | Output::Started { .. }
+            | Output::Carry { .. }
+            | Output::Persist { .. }
+            | Output::State { .. } => None,
             Output::Report {
                 plugin,
                 severity,
@@ -139,11 +193,18 @@ pub struct Config {
     pub cgroups: Cgroups,
     pub timings: Timings,
     pub appearance: Appearance,
+    /// The client fetches are made with.
+    pub net: net::Client,
 }
 
 enum Input {
     Command(Command),
     Spawned(HostId, Result<Child, String>),
+    Fetched {
+        instance: InstanceId,
+        call: CallId,
+        fetched: net::Fetched,
+    },
 }
 
 /// The browser's handle on the `plugin-io` thread.
@@ -205,6 +266,8 @@ pub fn start(config: Config, sink: impl Fn(Output) + Send + 'static) -> Result<H
         planned: BTreeMap::new(),
         stopping: false,
         started: Vec::new(),
+        fetches: BTreeMap::new(),
+        states: BTreeMap::new(),
     };
     let thread = std::thread::Builder::new()
         .name("plugin-io".to_string())
@@ -246,6 +309,10 @@ struct Io {
     stopping: bool,
     /// Hosts started since the sink last heard of them.
     started: Vec<Output>,
+    /// Running fetches and the flag that cancels each.
+    fetches: BTreeMap<(InstanceId, CallId), Arc<AtomicBool>>,
+    /// The plugins' states as the sink last heard them.
+    states: BTreeMap<String, State>,
 }
 
 impl Io {
@@ -260,6 +327,7 @@ impl Io {
                             sink(output);
                         }
                         self.apply(actions, sink);
+                        self.report_states(sink);
                     }
                     Err(mpsc::TryRecvError::Empty) => break,
                     // Every handle is gone: the browser is exiting.
@@ -272,6 +340,7 @@ impl Io {
             self.flush_all(sink);
             let actions = self.supervisor.tick(Instant::now());
             self.apply(actions, sink);
+            self.report_states(sink);
             self.wait(sink);
         }
     }
@@ -304,9 +373,48 @@ impl Io {
                 self.supervisor.set_appearance(appearance);
                 Vec::new()
             }
+            Input::Command(Command::Reply {
+                instance,
+                call,
+                result,
+            }) => self.supervisor.reply(instance, call, result, None, now),
+            Input::Command(Command::RunCommand { plugin, command }) => match gesture_token() {
+                Some(token) => self.supervisor.command(&plugin, command, token, now),
+                None => vec![Action::Report {
+                    plugin: Some(plugin),
+                    severity: Severity::Error,
+                    text: "cannot make a gesture token: the system gave no random bytes"
+                        .to_string(),
+                }],
+            },
+            Input::Command(Command::SetVisible(plugin, visible)) => {
+                self.supervisor.set_visible(&plugin, visible);
+                Vec::new()
+            }
+            Input::Command(Command::SetConfig(plugin, config)) => {
+                self.supervisor.set_config(&plugin, config, now)
+            }
+            Input::Command(Command::OpenStore(plugin, kept)) => {
+                self.supervisor.open_store(&plugin, kept.as_deref())
+            }
+            Input::Command(Command::ClearStore(plugin)) => {
+                self.supervisor.clear_store(&plugin, now);
+                Vec::new()
+            }
             Input::Command(Command::Shutdown) => {
                 self.stopping = true;
-                self.supervisor.shutdown(now)
+                let mut actions = self.supervisor.flush_stores();
+                actions.extend(self.supervisor.shutdown(now));
+                actions
+            }
+            Input::Fetched {
+                instance,
+                call,
+                fetched,
+            } => {
+                self.fetches.remove(&(instance, call));
+                self.supervisor
+                    .reply(instance, call, fetched.result, fetched.body, now)
             }
             Input::Spawned(host, Ok(child)) => {
                 self.started.push(Output::Started {
@@ -362,7 +470,31 @@ impl Io {
                     if !process.socket_open {
                         continue;
                     }
-                    match encode(&message, attachment.as_deref()) {
+                    let encoded = encode(&message, attachment.as_deref()).or_else(|e| {
+                        // A reply that does not fit is answered with 413 instead, so the
+                        // plugin's call never waits forever.
+                        let BrowserMessage::Deliver {
+                            instance,
+                            delivery: Delivery::Reply { call, .. },
+                            ..
+                        } = &message
+                        else {
+                            return Err(e);
+                        };
+                        let refusal = BrowserMessage::Deliver {
+                            instance: *instance,
+                            delivery: Delivery::Reply {
+                                call: *call,
+                                result: CallResult::Err(broker::error(
+                                    ErrorCode::TooLarge,
+                                    "the answer is too large for one message",
+                                )),
+                            },
+                            attachment: None,
+                        };
+                        encode(&refusal, None)
+                    });
+                    match encoded {
                         Ok(frames) => {
                             process.queued += frames.len();
                             process.out.push_back(frames);
@@ -399,6 +531,123 @@ impl Io {
                     severity,
                     text,
                 }),
+                Action::Carry {
+                    plugin,
+                    instance,
+                    call,
+                    grants,
+                    carrier: Carrier::Browser,
+                    request,
+                    ..
+                } => sink(Output::Carry {
+                    plugin,
+                    instance,
+                    call,
+                    grants,
+                    request,
+                }),
+                Action::Carry {
+                    instance,
+                    call,
+                    grants,
+                    carrier: Carrier::Network,
+                    request,
+                    body,
+                    ..
+                } => queue.extend(self.fetch(instance, call, grants, request, body)),
+                Action::CancelFetch { instance, call } => {
+                    if let Some(canceled) = self.fetches.remove(&(instance, call)) {
+                        canceled.store(true, Ordering::Relaxed);
+                    }
+                }
+                Action::Persist {
+                    plugin,
+                    mode,
+                    bytes,
+                } => sink(Output::Persist {
+                    plugin,
+                    mode,
+                    bytes,
+                }),
+            }
+        }
+    }
+
+    /// Tells the sink about plugins whose state changed.
+    fn report_states(&mut self, sink: &dyn Fn(Output)) {
+        for plugin in self.supervisor.plugin_ids() {
+            let Some(state) = self.supervisor.state(&plugin) else {
+                continue;
+            };
+            if self.states.get(&plugin) != Some(&state) {
+                self.states.insert(plugin.clone(), state.clone());
+                sink(Output::State { plugin, state });
+            }
+        }
+    }
+
+    /// Starts a fetch on a thread of its own, which reports back through the channel.
+    fn fetch(
+        &mut self,
+        instance: InstanceId,
+        call: CallId,
+        grants: Grants,
+        request: PluginRequest,
+        body: Option<Arc<[u8]>>,
+    ) -> Vec<Action> {
+        let PluginRequest::NetFetch {
+            url,
+            method,
+            headers,
+            ..
+        } = request
+        else {
+            return self.supervisor.reply(
+                instance,
+                call,
+                CallResult::Err(broker::error(ErrorCode::Invalid, "not a fetch")),
+                None,
+                Instant::now(),
+            );
+        };
+        let fetch = net::Fetch {
+            url: url.as_str().to_string(),
+            method,
+            headers: headers.iter().cloned().collect(),
+            body,
+        };
+        let canceled = Arc::new(AtomicBool::new(false));
+        self.fetches.insert((instance, call), canceled.clone());
+        let client = self.config.net.clone();
+        let sender = self.sender.clone();
+        let wake = self.wake.clone();
+        let started = std::thread::Builder::new()
+            .name("plugin-net".to_string())
+            .spawn(move || {
+                let fetched = client.fetch(&fetch, &grants, &canceled);
+                let input = Input::Fetched {
+                    instance,
+                    call,
+                    fetched,
+                };
+                if sender.send(input).is_ok() {
+                    poke(&wake);
+                }
+            });
+        match started {
+            Ok(_) => Vec::new(),
+            Err(e) => {
+                self.fetches.remove(&(instance, call));
+                self.supervisor.reply(
+                    instance,
+                    call,
+                    CallResult::Err(broker::error(
+                        ErrorCode::Unavailable,
+                        &format!("cannot start a fetch: {e}"),
+                    )),
+                    None,
+                    Instant::now(),
+                )
             }
         }
     }
@@ -608,9 +857,10 @@ impl Io {
                     Ok((used, decoded)) => {
                         input = &input[used..];
                         if let Some(decoded) = decoded {
-                            actions.extend(self.supervisor.message(
+                            actions.extend(self.supervisor.message_with(
                                 host,
                                 decoded.message,
+                                decoded.attachment,
                                 Instant::now(),
                             ));
                         }
@@ -730,6 +980,17 @@ fn prepare_cgroup(base: Option<&PathBuf>, leaf: Option<&PathBuf>) -> Result<(), 
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(()),
         Err(e) => Err(format!("cannot create {}: {e}", leaf.display())),
     }
+}
+
+/// A gesture token from the operating system's random bytes.
+fn gesture_token() -> Option<ipc::names::Token> {
+    let mut bytes = [0u8; 18];
+    // SAFETY: filling a local buffer of `bytes.len()` bytes; the result is checked.
+    let n = unsafe { libc::getrandom(bytes.as_mut_ptr().cast(), bytes.len(), 0) };
+    if n != bytes.len() as isize {
+        return None;
+    }
+    crate::gesture::token_from(bytes)
 }
 
 fn kill(child: &Child) {

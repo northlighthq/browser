@@ -153,14 +153,7 @@ pub fn redact(event: &Event, receiver: &str, grants: &BTreeSet<Capability>) -> O
     }
     let mut event = event.clone();
     if let Some(location) = location_mut(&mut event) {
-        let urls = grants.contains(&Capability::TabsUrls);
-        if !urls {
-            location.url = None;
-            location.title = None;
-        }
-        if !urls && !grants.contains(&Capability::TabsOrigins) {
-            location.origin = None;
-        }
+        redact_location(location, grants);
     }
     Some(event)
 }
@@ -181,6 +174,20 @@ pub fn carried(event: &Event) -> Vec<Capability> {
         }
     }
     out
+}
+
+/// Leaves in a tab's location only what `grants` show: the address and title with
+/// `tabs.urls`, the origin with `tabs.origins` or `tabs.urls`. Events and the
+/// `tabs_*` answers use the same rule.
+pub fn redact_location(location: &mut Location, grants: &BTreeSet<Capability>) {
+    let urls = grants.contains(&Capability::TabsUrls);
+    if !urls {
+        location.url = None;
+        location.title = None;
+    }
+    if !urls && !grants.contains(&Capability::TabsOrigins) {
+        location.origin = None;
+    }
 }
 
 #[cfg(test)]

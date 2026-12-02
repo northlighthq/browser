@@ -1,6 +1,7 @@
 // The settings' registry. Categories are registered, not hard-coded: `registerCategory`
 // adds one with its sections and items, described as data (toggles, choices, ranges,
-// folders, or a custom element), so widgets and plugins can add their own. The built-in
+// folders, text, lists of text, or a custom element), so widgets and plugins can add
+// their own. The built-in
 // categories register themselves (builtin.ts).
 //
 // Only interface and browsing preferences belong here. Security settings (sandbox,
@@ -42,6 +43,21 @@ export type SettingItem =
       /** Whether the folder was chosen here (else it is the system's). */
       chosen: () => boolean;
       set: (path: string | null) => void;
+    })
+  | (Base & {
+      kind: "string";
+      value: () => string;
+      set: (value: string) => void;
+      maxLength: number;
+      /** `url` asks for an https address and checks it before saving. */
+      input: "text" | "url";
+    })
+  | (Base & {
+      kind: "list";
+      value: () => string[];
+      set: (value: string[]) => void;
+      maxItems: number;
+      input: "text" | "url";
     })
   | (Base & { kind: "custom"; render: () => JSX.Element });
 

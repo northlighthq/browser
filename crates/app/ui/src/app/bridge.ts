@@ -14,7 +14,7 @@ import type { UiPlugins } from "../bindings/UiPlugins";
 import type { UiSurface } from "../bindings/UiSurface";
 
 /** Messages the browser pushes through the subscription. */
-export type UiMessage = UiState | UiFavicons | UiStatus | UiSurface | UiPerform | UiCopy | UiSiteCard | UiPasswordCard | UiRevealed | UiPlugins | { type: "focus-address-bar" } | { type: "focus-find" } | { type: "escape" };
+export type UiMessage = UiState | UiFavicons | UiStatus | UiSurface | UiPerform | UiCopy | UiSiteCard | UiPasswordCard | UiRevealed | UiPlugins | { type: "settingsCategory"; id: string } | { type: "focus-address-bar" } | { type: "focus-find" } | { type: "escape" };
 
 interface QueryOptions {
   request: string;

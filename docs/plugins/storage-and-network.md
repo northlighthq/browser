@@ -46,6 +46,22 @@ The manifest declares `"storage": { "mode": "...", "quota_mib": n }`:
 - Uninstalling deletes everything ([packages](packages.md), section 8). There is no
   export.
 
+### 1.4 Implementation
+
+- The store lives in `plugins::store` on the `plugin-io` thread for the browser's
+  lifetime, so it outlives instances and hosts; the supervisor answers the storage
+  requests. Each store of a kept mode is handed to the browser 2 s after its last
+  change, and at exit, to be written.
+- A `local` store answers 423 until the browser has read `store.json` (on the
+  `plugin-load` thread, at most 64 MiB) and opened the store with it, so a plugin never
+  sees an empty store in place of its kept one. The browser writes it, and
+  `config.json`, on a `plugin-store` thread with a temporary file and a rename,
+  mode 0600.
+- `sealed` stores are not available yet: they answer 423 and nothing is written. The
+  plugins keyring, the unlock card and sealing through the vault are still to come.
+- An unpacked plugin (`--load-plugin`) keeps its files under
+  `<profile>/plugins/<id>/` like an installed one.
+
 ## 2. Networking
 
 Plugins have no network of their own: every plugin host runs in an empty network
@@ -59,8 +75,9 @@ below. The same client serves declarative data sources, package and index downlo
   network work touches the UI or IO thread. CEF's `URLRequest` was considered: it would
   share Chromium's proxy and TLS settings, but delivers its callbacks on a CEF thread
   (the UI thread in practice), which would put plugin network traffic on it.
-  Consequence: plugin traffic follows the proxy configuration that client honours, not
-  Chromium's (parity is UNVERIFIED and documented on the plugins page).
+  Consequence: plugin traffic does not follow Chromium's proxy settings. The client
+  uses no proxy at all, since a proxy would resolve the host itself and make the
+  address rules below meaningless (section 2.4).
 - A separate client for plugins (no shared connection pool with filter lists), with no
   cookie store, no HTTP cache and no stored credentials.
 
@@ -95,6 +112,21 @@ exception to the address rule and to the first sentence: for a host or device th
 confirmed, in a private, unique-local or link-local range, the same client allows HTTP,
 HTTPS with a pinned certificate, WebSocket and TCP or TLS streams. Everything else in
 this section stays as written for `net:<host>` and `net:user`.
+
+### 2.4 Implementation
+
+- `plugins::net` carries out `net_fetch` on a thread per fetch with its own `ureq`
+  agent (already a dependency for filter lists). The agent resolves only to the
+  addresses that were checked, follows no redirect itself (each one is checked against
+  every rule and the grant before it is followed), keeps no cookies and uses no
+  proxy: a proxy would make the address check meaningless, so plugin traffic does not
+  follow a system proxy. Certificates are verified against Mozilla's roots.
+- `stream` is not available yet: such a fetch answers 503. The loopback `http`
+  exception for development is not implemented; plugins fetch `https` only.
+- `net:user` hosts come from settings marked `grants_host` (events-and-contributions
+  section 4.4); each is fetched only once the user allowed it in the plugin's settings
+  category.
+- Declarative data sources (widgets section 5) are not implemented yet.
 
 ## 3. Tests
 

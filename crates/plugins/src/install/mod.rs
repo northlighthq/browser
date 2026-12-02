@@ -76,7 +76,10 @@ pub fn verify_installed<'a>(
 
 /// What the plugin hosts need to run the logic of a checked package; `None` for a
 /// package without logic (themes, declarative widgets).
-pub fn spec(checked: &Checked<'_>) -> Result<Option<crate::supervisor::PluginSpec>, String> {
+pub fn spec(
+    checked: &Checked<'_>,
+    settings: Option<&crate::settings::Schema>,
+) -> Result<Option<crate::supervisor::PluginSpec>, String> {
     let Some(logic) = &checked.manifest.logic else {
         return Ok(None);
     };
@@ -85,7 +88,23 @@ pub fn spec(checked: &Checked<'_>) -> Result<Option<crate::supervisor::PluginSpe
         .package
         .file(logic.module.as_str())
         .ok_or_else(|| format!("its module {} is missing", logic.module.as_str()))?;
-    crate::unpacked::spec_of(&checked.manifest, module.to_vec()).map(Some)
+    crate::unpacked::spec_of(&checked.manifest, module.to_vec(), settings).map(Some)
+}
+
+/// The settings schema a checked package declares, checked as for a plugin directory
+/// (`unpacked::settings_of`).
+pub fn settings(checked: &Checked<'_>) -> Result<Option<crate::settings::Schema>, String> {
+    crate::unpacked::settings_of(&checked.manifest, |path, limit| {
+        let bytes = checked
+            .package
+            .file(path)
+            .ok_or_else(|| "is missing from the package".to_string())?;
+        if bytes.len() > limit {
+            return Err(format!("is larger than {limit} bytes"));
+        }
+        Ok(bytes.to_vec())
+    })
+    .map_err(|(path, e)| format!("its settings schema {path}: {e}"))
 }
 
 #[cfg(test)]

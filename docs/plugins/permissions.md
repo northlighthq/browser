@@ -185,8 +185,14 @@ profile cannot grant a sensitive capability without unlocking the keyring.
   (optional capability prompts: gesture, rate) and `audit` (counts of High and
   Critical reads). The browser side is `shell/plugin_install/`, the UI page side
   `ui/src/plugins/`.
-- The card and the sheets are drawn over the settings view (Settings, Plugins), not
-  on the surface; Install and the hold control are armed by the browser's clock.
+- The card and the sheets are drawn over the settings view, not on the surface, and
+  outside any category (a category is drawn again whenever its state changes, which
+  would end a hold); Install and the hold control are armed by the browser's clock.
+- Settings, Plugins installs, lists, rolls back and uninstalls. Grants, event switches
+  and audit counts are in one place only: the browser's area of the plugin's own
+  settings category, which shows an installed plugin's consent (grades, the hold for a
+  sensitive grant, switches kept in its install record) and an unpacked plugin's
+  developer switches (`plugin_grant`, which refuses installed plugins).
 - The typed-name alternative is always shown under the hold control. A typed name
   matches when it equals the plugin's name ignoring ASCII case and surrounding white
   space; a non-ASCII letter must match exactly up to case (no look-alikes).

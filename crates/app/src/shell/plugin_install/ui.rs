@@ -13,7 +13,7 @@ pub(super) struct UiPlugins {
     #[serde(rename = "type")]
     #[cfg_attr(test, ts(type = "\"plugins\""))]
     kind: &'static str,
-    plugins: Vec<UiPlugin>,
+    plugins: Vec<UiInstalledPlugin>,
     /// The install card on screen.
     card: Option<UiInstallCard>,
     /// The hold-to-confirm sheet on screen.
@@ -29,7 +29,7 @@ pub(super) struct UiPlugins {
 /// One installed plugin, as its page shows it.
 #[derive(Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
-pub(super) struct UiPlugin {
+pub(super) struct UiInstalledPlugin {
     id: String,
     name: String,
     version: String,
@@ -40,7 +40,6 @@ pub(super) struct UiPlugin {
     state: &'static str,
     /// Why the browser disabled it.
     reason: Option<String>,
-    theme_only: bool,
     auto_update: bool,
     /// The version "Roll back" goes back to.
     previous: Option<String>,
@@ -150,7 +149,7 @@ pub(super) fn push() {
     send_to_ui(&message);
 }
 
-fn ui_plugin(i: &mut Plugin, audit: &mut Audit, now: Instant) -> UiPlugin {
+fn ui_plugin(i: &mut Plugin, audit: &mut Audit, now: Instant) -> UiInstalledPlugin {
     let (state, reason) = match &i.state {
         EntryState::On => ("on", None),
         EntryState::Off => ("off", None),
@@ -209,7 +208,7 @@ fn ui_plugin(i: &mut Plugin, audit: &mut Audit, now: Instant) -> UiPlugin {
             });
         }
     }
-    UiPlugin {
+    UiInstalledPlugin {
         id: i.record.id.clone(),
         name: manifest.map_or_else(|| i.record.id.clone(), |m| m.name.clone()),
         version: i.record.version.clone(),
@@ -217,7 +216,6 @@ fn ui_plugin(i: &mut Plugin, audit: &mut Audit, now: Instant) -> UiPlugin {
         fingerprint: i.key.fingerprint().to_string(),
         state,
         reason,
-        theme_only: manifest.is_some_and(|m| m.is_theme_only()),
         auto_update: i.record.auto_update,
         previous: i.record.previous.as_ref().map(|p| p.version.clone()),
         grants,

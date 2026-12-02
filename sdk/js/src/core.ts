@@ -328,8 +328,9 @@ export function useConfig<T = any>(): T {
   return active("useConfig").useConfig<T>();
 }
 /**
- * A value of the plugin's own storage. Not available yet: the protocol has no answer
- * that carries a stored value, so it throws.
+ * A value of the plugin's own storage: `undefined` until the browser answered, and
+ * when nothing is stored under `key`. Setting it renders the copy again and stores the
+ * value.
  */
 export function useStorage<T>(key: string): [T | undefined, (next: T) => void] {
   return active("useStorage").useStorage<T>(key);

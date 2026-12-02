@@ -53,10 +53,12 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       containers); inspector/ (DevTools; dock, bridge, theme),
                       suggestions.rs, shortcuts.rs, preferences.rs, privacy.rs;
                       plugin_hosts.rs (Linux: unpacked and installed plugins, their
-                      grants, event batches to and from `plugins::hosts`);
-                      plugin_install/ (Linux: installing, updating, uninstalling, the
-                      install card and hold sheets, grants, the plugin-set seal;
-                      ui.rs what the Plugins settings show)
+                      grants, event batches to and from `plugins::hosts`, kept settings
+                      and stores, notices), dispatch/plugin.rs (Linux: the plugin
+                      requests only the browser carries out), plugin_ui.rs (plugins as
+                      the UI page shows them); plugin_install/ (Linux: installing,
+                      updating, uninstalling, the install card and hold sheets, the
+                      plugin-set seal)
   src/system/         process setup: app.rs (CEF App shared by all processes; hands off
                       to `shell`), profile.rs (XDG profile location, pure, tested),
                       scope.rs (own systemd scope, one cgroup per renderer, Linux),
@@ -130,13 +132,16 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       reports right-clicks to the browser; actions.ts runs the page's own
                       actions), sitecard/ (shield and lock cards), passwords/ (vault
                       prompts, save card, login dropdown, "Passwords & keys" settings)
-  ui/src/plugins/     Settings, Plugins: the install card and hold-to-confirm sheets
-                      (card.tsx), each plugin's page, its grants, events and audit
-                      (consent.tsx, mountable), state.ts
+  ui/src/plugins/     Settings, Plugins (settings.tsx: install, the installed plugins,
+                      roll back, uninstall), the install card and hold-to-confirm
+                      sheets (card.tsx, drawn by the settings view), an installed
+                      plugin's grants, events and audit (consent.tsx, in its category's
+                      browser area), state.ts
   ui/src/settings/    settings view shown over the whole window: registry, items, view,
                       one file per built-in category, engines.tsx (search engines),
                       shortcuts.tsx ("Shortcuts" category), themes.tsx (theme gallery,
-                      accent swatches, the editor and export; docs/themes.md)
+                      accent swatches, the editor and export; docs/themes.md),
+                      plugins.tsx (one category per plugin and the browser's area)
   ui/src/styles/      the page's CSS, one file per area; index.css imports them in
                       cascade order (move a rule only where its order cannot matter);
                       appearance.css holds the accent, density and corner variables;
@@ -209,7 +214,16 @@ crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF 
   src/placement.rs    `host_for`: the shared host or one of its own (pure, tested)
   src/broker.rs       what each plugin request needs and the grant check (pure, tested)
   src/supervisor/     which host runs which instance, liveness, crashes, wake-ups and
-                      idle unloading, as actions for the caller (pure, injected clock)
+                      idle unloading, as actions for the caller (pure, injected clock);
+                      requests.rs answers requests (storage, timers, config, rate
+                      limits) and hands the rest to the caller
+  src/store.rs, timers.rs, gesture.rs, rate.rs
+                      a plugin's key-value store, timers, gesture tokens, rate limits
+                      (pure, tested)
+  src/settings.rs     settings schemas, value checks, declarative migrations (pure,
+                      tested; golden migrations in settings/tests.rs)
+  src/net.rs          Linux: `net_fetch` with `ureq` (address, host and redirect
+                      rules pure and tested; tests/net.rs against local TLS)
   src/hosts/          Linux: the `plugin-io` thread carrying the supervisor's actions out
                       (sockets, stderr, process descriptors); launch.rs starts a host
                       with `clone3` inside its cgroup
@@ -220,7 +234,9 @@ crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF 
   src/install/        install records, update decisions, the plugin-set seal and
                       sealed grants' plaintext, verifying a package (pure, tested)
   tests/              hosts.rs runs the real `plugin-host` and `plugin-host-js`;
-                      fixture_plugin.rs checks the end-to-end fixture plugin
+                      requests.rs a real plugin's requests; fixture_plugin.rs checks
+                      the end-to-end fixture plugins (tools/e2e/fixtures/plugin and
+                      plugin-requests)
   examples/           manual check: cgroup_check.rs (a host starts inside its cgroup)
 sdk/js/               JavaScript SDK (npm, MIT OR Apache-2.0): JSX components for widgets
                       and theme layouts (`src/layout.ts`), and bin/build.mjs, which compiles

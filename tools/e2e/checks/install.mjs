@@ -1,8 +1,9 @@
 // Installed plugins: a package signed with `devkit` (a copy of the event fixture under
-// another id) is installed through its card in Settings, Plugins; its grants show and
-// one is revoked; a sensitive grant asks with a hold-to-confirm sheet; its kept package
-// is changed while the browser is stopped and the plugin is disabled at the next
-// start; uninstalling deletes its files.
+// another id) is installed through its card in Settings, Plugins; its grants show in
+// its own settings category, where `plugin_grant` cannot change them, an optional one
+// is granted and counted in the audit, and one is revoked; a sensitive grant asks with
+// a hold-to-confirm sheet; its kept package is changed while the browser is stopped
+// and the plugin is disabled at the next start; uninstalling deletes its files.
 //
 // Order: after the Passwords keyring exists (installing may ask to unlock it) and
 // after the unpacked plugin's checks. `buildAndInstall`, `grantsAndRevoke` and
@@ -88,11 +89,33 @@ async function openPlugins() {
 
 const closeSettings = () => ok({ cmd: "set_settings_open", open: false });
 
-/** The plugin's page as drawn: its state, reason and grants. */
+/** The plugin's entry in the Plugins category as drawn: its state and reason. */
 const page = () =>
   ui.eval(`(() => { const p = document.querySelector('.plugin-page[data-plugin="${ID}"]'); if (!p) return null;
-    return { state: p.dataset.state, text: p.innerText,
-      grants: Object.fromEntries([...p.querySelectorAll(".plugin-grant")].map((g) => [g.dataset.capability, g.querySelector("input").checked])) }; })()`);
+    return { state: p.dataset.state, text: p.innerText }; })()`);
+
+/** Opens the plugin's own category from its entry in the Plugins category. */
+async function openCategory() {
+  await openPlugins();
+  await waitFor("the link to its category", () =>
+    ui.eval(`(() => { const b = document.querySelector('.plugin-page[data-plugin="${ID}"] .plugin-open-category');
+      if (!b) return false; b.click(); return true; })()`),
+  );
+  await waitFor("its consent in the browser's area", () =>
+    ui.eval(`!!document.querySelector('.plugin-area[data-plugin="${ID}"] .plugin-consent')`),
+  );
+}
+
+/** Its grants, its audit counts and the shown refusal, in its category. */
+const consent = () =>
+  ui.eval(`(() => { const a = document.querySelector('.plugin-area[data-plugin="${ID}"] .plugin-consent'); if (!a) return null;
+    return { grants: Object.fromEntries([...a.querySelectorAll(".plugin-grant")].map((g) => [g.dataset.capability, g.querySelector("input").checked])),
+      audit: Object.fromEntries([...a.querySelectorAll(".plugin-audit")].map((r) => [r.dataset.capability, r.innerText])),
+      refusal: a.querySelector(".plugin-refusal")?.innerText ?? null }; })()`);
+
+/** Clicks the switch of `capability` in its category. */
+const toggle = (capability) =>
+  ui.eval(`document.querySelector('.plugin-area[data-plugin="${ID}"] .plugin-grant[data-capability="${capability}"] input').click(), 1`);
 
 /** Closes a card or sheet a failed check left open, and the settings. */
 async function putBack() {
@@ -149,12 +172,31 @@ export const buildAndInstall = check("a signed package installs through its card
   await closeOpened();
 }));
 
-export const grantsAndRevoke = check("its grants show in Settings and revoking one stops its events", tidy(async () => {
-  await openPlugins();
-  const before = await waitFor("its grants", async () => (await page())?.grants);
+export const grantsAndRevoke = check("its grants show in its category, are audited, and revoking one stops its events", tidy(async () => {
+  await openCategory();
+  const before = await waitFor("its grants", async () => (await consent())?.grants);
   if (before["tabs.read"] !== true || before["tabs.origins"] !== false) throw new Error(`grants: ${JSON.stringify(before)}`);
-  await ui.eval(`document.querySelector('.plugin-page[data-plugin="${ID}"] .plugin-grant[data-capability="tabs.read"] input').click(), 1`);
-  await waitFor("tabs.read revoked", async () => (await page())?.grants["tabs.read"] === false);
+  // The developer's switch is for unpacked plugins only: an installed plugin's grants
+  // change by consent.
+  const refusedFrom = stderr.length;
+  await ok({ cmd: "plugin_grant", plugin: ID, capability: "tabs.origins", granted: true });
+  await waitFor("plugin_grant refused", () => stderr.slice(refusedFrom).includes(`plugin ${ID} is installed; its grants change only`));
+  if ((await consent()).grants["tabs.origins"] !== false) throw new Error("plugin_grant granted an installed plugin a capability");
+  // An optional High grant, given in its category: the origins it then reads are counted.
+  await toggle("tabs.origins");
+  await waitFor("tabs.origins granted", async () => (await consent())?.grants["tabs.origins"] === true);
+  await closeSettings();
+  const audited = stderr.length;
+  await openTab("/echo?audited-installed");
+  await waitFor("a tab.created delivery with its origin", () => createdSince(audited).some((e) => JSON.stringify(e).includes(origin)), 15000);
+  await closeOpened();
+  await openCategory();
+  const audit = await waitFor("the audit count", async () => (await consent())?.audit["tabs.origins"]);
+  if (!/[1-9]\d* this session/.test(audit)) throw new Error(`audit: ${audit}`);
+  await toggle("tabs.origins");
+  await waitFor("tabs.origins revoked", async () => (await consent())?.grants["tabs.origins"] === false);
+  await toggle("tabs.read");
+  await waitFor("tabs.read revoked", async () => (await consent())?.grants["tabs.read"] === false);
   const records = JSON.parse(readFileSync(join(profile, "plugins", "installed.json"), "utf8"));
   if (records.plugins.find((p) => p.id === ID).grants.includes("tabs.read")) throw new Error("the revoked grant is still recorded");
   await closeSettings();
@@ -166,12 +208,12 @@ export const grantsAndRevoke = check("its grants show in Settings and revoking o
 }));
 
 export const sensitiveGrantHolds = check("a sensitive grant asks with a hold-to-confirm sheet and is sealed", tidy(async () => {
-  await openPlugins();
-  await ui.eval(`document.querySelector('.plugin-page[data-plugin="${ID}"] .plugin-grant[data-capability="credentials.fill"] input').click(), 1`);
+  await openCategory();
+  await toggle("credentials.fill");
   // A sensitive grant is kept only in the Passwords keyring that the passwords checks
   // set up; without one the browser refuses, and the refusal says so.
   const sheet = await waitFor("the hold-to-confirm sheet", async () => {
-    const refused = await ui.eval(`document.querySelector(".plugins-category > .plugin-refusal")?.innerText ?? null`);
+    const refused = (await consent())?.refusal;
     if (refused) throw new Error(`refused: ${refused}`);
     return ui.eval(`document.querySelector(".plugin-hold")?.innerText ?? null`);
   });
@@ -197,11 +239,11 @@ export const sensitiveGrantHolds = check("a sensitive grant asks with a hold-to-
     const seen = await ui.eval(`(() => { const f = document.querySelector("#plugin-hold-name");
       return JSON.stringify({ field: f ? { disabled: f.disabled, value: f.value } : null,
         sheet: document.querySelector(".plugin-hold")?.innerText ?? null }); })()`);
-    throw new Error(`the look-alike was not refused for its name: ${why}; ${seen}; page ${JSON.stringify((await page())?.grants)}`);
+    throw new Error(`the look-alike was not refused for its name: ${why}; ${seen}; grants ${JSON.stringify((await consent())?.grants)}`);
   }
   if (!(await typeName(NAME))) throw new Error("the name field is not available");
-  await unlockIfAsked(async () => (await page())?.grants["credentials.fill"] === true);
-  await waitFor("credentials.fill granted", async () => (await page())?.grants["credentials.fill"] === true, 15000);
+  await unlockIfAsked(async () => (await consent())?.grants["credentials.fill"] === true);
+  await waitFor("credentials.fill granted", async () => (await consent())?.grants["credentials.fill"] === true, 15000);
   if (!existsSync(join(profile, "plugins", ID, "grants.sealed"))) throw new Error("the sensitive grant was not sealed");
   if (readFileSync(join(profile, "plugins", "installed.json"), "utf8").includes("credentials.fill")) {
     throw new Error("a sensitive grant was written in plain text");

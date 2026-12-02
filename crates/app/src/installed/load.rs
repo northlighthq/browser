@@ -11,6 +11,7 @@ use plugins::consent::card::{InstallCard, KeyFacts, card};
 use plugins::install::records::{Installed, Record};
 use plugins::install::update::{Decision, Kind, decide};
 use plugins::install::{self, Checked};
+use plugins::settings::Schema;
 use plugins::supervisor::PluginSpec;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -24,6 +25,8 @@ pub struct Entry {
     pub manifest: Option<Manifest>,
     /// What the hosts need to run its logic, when it has logic and is on.
     pub spec: Option<PluginSpec>,
+    /// Its settings schema, when it declares settings.
+    pub settings: Option<Schema>,
     /// The themes it contributes, checked.
     pub themes: Vec<theme::Theme>,
 }
@@ -77,15 +80,16 @@ pub fn load(store: &Store) -> Loaded {
         }
         let opened = open(store, &installed);
         let entry = match opened {
-            Ok((manifest, spec, themes)) => Entry {
+            Ok(opened) => Entry {
                 state: if installed.record.enabled {
                     State::On
                 } else {
                     State::Off
                 },
-                manifest: Some(manifest),
-                spec,
-                themes,
+                manifest: Some(opened.manifest),
+                spec: opened.spec,
+                settings: opened.settings,
+                themes: opened.themes,
                 installed,
             },
             Err(e) => Entry {
@@ -95,6 +99,7 @@ pub fn load(store: &Store) -> Loaded {
                 )),
                 manifest: None,
                 spec: None,
+                settings: None,
                 themes: Vec::new(),
                 installed,
             },
@@ -108,15 +113,27 @@ pub fn load(store: &Store) -> Loaded {
     }
 }
 
-type Opened = (Manifest, Option<PluginSpec>, Vec<theme::Theme>);
+/// What a verified package holds for the browser.
+struct Opened {
+    manifest: Manifest,
+    spec: Option<PluginSpec>,
+    settings: Option<Schema>,
+    themes: Vec<theme::Theme>,
+}
 
 /// Reads and verifies the package kept for `installed`.
 fn open(store: &Store, installed: &Installed) -> Result<Opened, String> {
     let bytes = store.read_package(&installed.record.id, &installed.record.version)?;
     let checked = install::verify_installed(&bytes, installed, &BrowserVocabulary)?;
-    let spec = install::spec(&checked)?;
+    let settings = install::settings(&checked)?;
+    let spec = install::spec(&checked, settings.as_ref())?;
     let themes = themes_of(&checked)?;
-    Ok((checked.manifest, spec, themes))
+    Ok(Opened {
+        manifest: checked.manifest,
+        spec,
+        settings,
+        themes,
+    })
 }
 
 /// The themes a checked package contributes, each parsed by the theme crate's rules.
@@ -165,6 +182,7 @@ pub struct Candidate {
     pub sha256: String,
     pub card: InstallCard,
     pub spec: Option<PluginSpec>,
+    pub settings: Option<Schema>,
     pub themes: Vec<theme::Theme>,
     /// When the plugin is installed already: what replacing it means.
     pub update: Option<Decision>,
@@ -213,7 +231,8 @@ pub fn candidate_of(
         None => None,
     };
     let key = *checked.package.key();
-    let spec = install::spec(&checked)?;
+    let settings = install::settings(&checked)?;
+    let spec = install::spec(&checked, settings.as_ref())?;
     let themes = themes_of(&checked)?;
     let facts = KeyFacts {
         fingerprint: key.fingerprint().to_string(),
@@ -230,6 +249,7 @@ pub fn candidate_of(
         sha256,
         card,
         spec,
+        settings,
         themes,
         update,
     })

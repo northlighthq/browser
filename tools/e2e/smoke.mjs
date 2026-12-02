@@ -39,6 +39,7 @@ import * as menus from "./checks/menus.mjs";
 import * as navigation from "./checks/navigation.mjs";
 import * as passwords from "./checks/passwords.mjs";
 import * as plugins from "./checks/plugins.mjs";
+import * as pluginRequests from "./checks/plugin-requests.mjs";
 import * as privacy from "./checks/privacy.mjs";
 import * as search from "./checks/search.mjs";
 import * as security from "./checks/security.mjs";
@@ -208,6 +209,11 @@ await runSuite([
     plugins.idleUnloadAndWake,
     plugins.hostCgroup,
     plugins.revokedStopsEvents,
+    pluginRequests.answeredByGrant,
+    pluginRequests.notifyAttributed,
+    pluginRequests.settingsCategory,
+    pluginRequests.revokedForbidden,
+    pluginRequests.timerOutlivesHost,
     install.buildAndInstall,
     install.grantsAndRevoke,
     install.sensitiveGrantHolds,

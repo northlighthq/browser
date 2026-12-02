@@ -1,18 +1,22 @@
 // What a plugin may do, on its page: its grants by capability (granting a sensitive
 // one opens its hold-to-confirm sheet), the event kinds it listens to with their
 // switches, and how much it read this session (audit counts of High and Critical
-// capabilities). A self-contained component, so the plugin's settings category can
-// mount it in its browser-owned area.
+// capabilities). Mounted in the browser-owned area of the plugin's settings category.
 
 import { For, Show } from "solid-js";
-import type { UiPlugin } from "../bindings/UiPlugin";
-import { runPlugin } from "./state";
+import type { UiInstalledPlugin } from "../bindings/UiInstalledPlugin";
+import { plugins, refusal, runPlugin } from "./state";
 
-export function PluginConsent(props: { plugin: UiPlugin }) {
+export function PluginConsent(props: { plugin: UiInstalledPlugin }) {
   const p = () => props.plugin;
   const live = () => p().state !== "disabled";
   return (
     <div class="plugin-consent" data-plugin={p().id}>
+      <Show when={refusal() && !plugins()?.card && !plugins()?.hold}>
+        <p class="plugin-refusal" role="alert">
+          {refusal()}
+        </p>
+      </Show>
       <Show when={p().grants.length > 0}>
         <h4 class="plugin-consent-title">What it may do</h4>
         <For each={p().grants}>
