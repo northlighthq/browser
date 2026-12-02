@@ -136,7 +136,7 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       roll back, uninstall), the install card and hold-to-confirm
                       sheets (card.tsx, drawn by the settings view), an installed
                       plugin's grants, events and audit (consent.tsx, in its category's
-                      browser area), state.ts
+                      browser area), installed.ts (their state)
   ui/src/settings/    settings view shown over the whole window: registry, items, view,
                       one file per built-in category, engines.tsx (search engines),
                       shortcuts.tsx ("Shortcuts" category), themes.tsx (theme gallery,

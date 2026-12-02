@@ -9,7 +9,7 @@ import type { UiInstalledPlugin } from "../bindings/UiInstalledPlugin";
 import { BoxIcon } from "../components/icons";
 import { registerCategory, type SettingsSection } from "../settings/registry";
 import { showSettingsCategory } from "../settings/view";
-import { plugins, refusal, runPlugin } from "./state";
+import { plugins, refusal, runPlugin } from "./installed";
 
 const [confirming, setConfirming] = createSignal<string | null>(null);
 

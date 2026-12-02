@@ -11,7 +11,7 @@ import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-j
 import type { HoldStep } from "../bindings/HoldStep";
 import type { UiHold } from "../bindings/UiHold";
 import type { UiInstallCard } from "../bindings/UiInstallCard";
-import { plugins, refusal, runPlugin } from "./state";
+import { plugins, refusal, runPlugin } from "./installed";
 
 /** Enables a control `ms` after it is shown. */
 function armedAfter(ms: number) {

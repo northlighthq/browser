@@ -5,7 +5,7 @@
 
 import { For, Show } from "solid-js";
 import type { UiInstalledPlugin } from "../bindings/UiInstalledPlugin";
-import { plugins, refusal, runPlugin } from "./state";
+import { plugins, refusal, runPlugin } from "./installed";
 
 export function PluginConsent(props: { plugin: UiInstalledPlugin }) {
   const p = () => props.plugin;

@@ -13,7 +13,7 @@ import type { UiPlugin } from "../bindings/UiPlugin";
 import type { UiPluginSetting } from "../bindings/UiPluginSetting";
 import { BoxIcon } from "../components/icons";
 import { PluginConsent } from "../plugins/consent";
-import { plugins, runPlugin } from "../plugins/state";
+import { plugins, runPlugin } from "../plugins/installed";
 import { registerCategory, type SettingItem, type SettingsSection } from "./registry";
 
 /** Plugins come after every built-in category (multiples of 10 below 1000). */

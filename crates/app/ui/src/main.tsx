@@ -23,7 +23,7 @@ import { performSetting } from "./settings/registry";
 import { SettingsView, showSettingsCategory } from "./settings/view";
 import "./settings/shortcuts";
 import "./plugins/settings";
-import { onPlugins } from "./plugins/state";
+import { onPlugins } from "./plugins/installed";
 import "./settings/plugins";
 import { Sidebar } from "./sidebar/sidebar";
 import { CardLayer } from "./overlays/sitecard/layer";
