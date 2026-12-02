@@ -255,6 +255,10 @@ note, then default). Notes are kept to one line, so each switch stays beside its
   the page's dialogs within the last 10 seconds, and the permission requests the user
   refused there (origin and what was asked, at most 32), forgotten when the tab shows
   another site or closes.
+- *Mark downloads that are programs in disguise* — "Judged from the file's name and
+  the site; the file is saved all the same and never opened". On. While it is on, the
+  browser keeps the list of saved logins of the unlocked keyrings in memory, as for
+  look-alike addresses, to tell whether the site is one the user uses.
 
 **Threat lists** (after "Filter lists"; `docs/adr/0033-scam-prevention.md`)
 

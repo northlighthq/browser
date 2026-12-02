@@ -745,6 +745,11 @@ mod tests {
         assert!(s.dialog_floods);
         let s = parse(r#"{"scam":{"dialog_floods":false}}"#).unwrap().scam;
         assert!(s.password_reuse && s.clipboard_commands && s.lookalikes && !s.dialog_floods);
+        assert!(s.disguised_downloads);
+        let s = parse(r#"{"scam":{"disguised_downloads":false}}"#)
+            .unwrap()
+            .scam;
+        assert!(s.dialog_floods && !s.disguised_downloads);
         assert!(parse(r#"{"scam":{"password_reuse":"no"}}"#).is_err());
         assert!(parse(r#"{"scam":{"password_reuse":true,"lookups":true}}"#).is_err());
     }
@@ -829,6 +834,7 @@ mod tests {
                 clipboard_commands: false,
                 lookalikes: false,
                 dialog_floods: false,
+                disguised_downloads: false,
             },
             replacements: false,
             replaced_pieces: [("org.example.tabs".to_string(), vec!["tab_list".to_string()])]

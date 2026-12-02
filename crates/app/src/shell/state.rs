@@ -107,6 +107,9 @@ pub(super) struct Shell {
     pub(super) downloads: Vec<DownloadEntry>,
     /// Downloads waiting for the downloads thread to choose their file, by download id.
     pub(super) naming: HashMap<u32, BeforeDownloadCallback>,
+    /// Why downloads that are still being named look like programs in disguise (see
+    /// `disguise`), until their entry is listed.
+    pub(super) download_warnings: HashMap<u32, String>,
     /// The sidebar shows icons only.
     pub(super) compact: bool,
     /// URLs of closed tabs and their sessions, most recent last, for Ctrl+Shift+T.

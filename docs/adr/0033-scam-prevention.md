@@ -223,7 +223,11 @@ not made.
   (Windows: `.exe`, `.msi`, `.bat`, `.cmd`, `.ps1`, `.vbs`, `.vbe`, `.js`, `.jse`,
   `.wsf`, `.jar`, `.iso`, `.img`, ...; Linux: `.sh`, `.run`, `.AppImage`, `.deb`,
   `.rpm`, `.bin`, `.jar`) from a site that is not bookmarked, has no saved login and
-  was not visited before in this session.
+  was not visited before in this session (fewer than two of its pages in the session
+  history: the page that offers the download is one). The site is the page's, where
+  the user clicked, not the download server's, which is often a CDN. A run of blanks is
+  two or more; invisible fillers (Braille blank, Hangul fillers, zero-width
+  characters) count as blanks.
 - **User sees**: the download is saved as usual and never deleted or opened; its entry
   in the downloads sheet says why ("invoice.pdf.exe is a program named like a PDF
   document"), and the sheet opens.

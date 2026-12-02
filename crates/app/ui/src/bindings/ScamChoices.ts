@@ -22,4 +22,8 @@ lookalikes: boolean,
  * Stop pages that flood the user with dialogs or ask again for what the user
  * refused (`flood`).
  */
-dialog_floods: boolean, };
+dialog_floods: boolean, 
+/**
+ * Mark downloads that are programs in disguise (`disguise`).
+ */
+disguised_downloads: boolean, };

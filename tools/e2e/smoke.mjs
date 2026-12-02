@@ -168,6 +168,7 @@ await runSuite([
   shield.threatListStops,
   security.dialogFloodStopped,
   sitecards.escapeChordFreesThePage,
+  downloads.disguisedPrograms,
   passwords.offerToSave,
   passwords.fillOnSite,
   passwords.manageFromDropdown,

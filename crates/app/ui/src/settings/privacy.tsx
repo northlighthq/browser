@@ -114,6 +114,14 @@ registerCategory({
           value: () => ui.settings.scam.dialog_floods,
           set: (dialog_floods) => setScam({ dialog_floods }),
         },
+        {
+          kind: "toggle",
+          id: "scam-disguised-downloads",
+          label: "Mark downloads that are programs in disguise",
+          note: "Judged from the file's name and the site; the file is saved all the same and never opened",
+          value: () => ui.settings.scam.disguised_downloads,
+          set: (disguised_downloads) => setScam({ disguised_downloads }),
+        },
       ],
     },
     {

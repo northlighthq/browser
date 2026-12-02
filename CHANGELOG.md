@@ -31,6 +31,13 @@ All notable changes to this project are documented in this file. The format is b
   so and offers to close the tab. A request to use the camera, microphone or screen
   that the user refused, or that already waits, is denied without asking again. It
   can be turned off in Settings › Privacy › Scam protection.
+- Downloads that are programs in disguise are marked in the downloads sheet, which
+  opens to say why: a program named like a document (`invoice.pdf.exe`), a name that
+  hides its type behind blanks or reverses with Unicode controls, a type that is
+  almost never a legitimate download (`.desktop` on Linux; `.lnk`, `.hta`, `.scr`,
+  `.pif`, `.cpl` on Windows), or a program from a site not used before in the session.
+  The file is saved all the same and never opened or deleted. It can be turned off in
+  Settings › Privacy › Scam protection.
 - Ctrl+Shift+L also takes the page out of fullscreen, declines its waiting dialogs and
   shows none of its later ones, and its lock card offers "Close this tab", which closes
   the tab without asking the page.

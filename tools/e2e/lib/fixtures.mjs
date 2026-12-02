@@ -323,6 +323,13 @@ export const server = createServer((req, res) => {
       <iframe src="http://localhost:${server.address().port}/cosmetic.html"></iframe>`);
     return;
   }
+  if (req.url.startsWith("/attachment?name=")) {
+    // A file saved under the name the address gives (scam checks of downloads).
+    const name = decodeURIComponent(req.url.slice("/attachment?name=".length));
+    res.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}` });
+    res.end("#!/bin/sh\necho downloaded\n");
+    return;
+  }
   if (req.url === "/report.txt") {
     res.writeHead(200, { "content-type": "text/plain", "content-disposition": 'attachment; filename="../report.txt"' });
     res.end("downloaded content");

@@ -35,6 +35,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Why the file looks like a program in disguise: wrapped, never cut. */
+.download .download-warning {
+  margin-top: 2px;
+  color: var(--bad);
+  font-size: 11.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
 .download progress {
   width: 100%;
   height: 3px;

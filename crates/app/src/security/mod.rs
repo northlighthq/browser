@@ -4,6 +4,7 @@ pub(crate) mod certificate;
 pub(crate) mod clickfix;
 pub(crate) mod confusables;
 pub(crate) mod cookies;
+pub(crate) mod disguise;
 pub(crate) mod flood;
 pub(crate) mod guard;
 pub(crate) mod lookalike;

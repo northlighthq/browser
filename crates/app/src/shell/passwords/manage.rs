@@ -126,10 +126,11 @@ pub(super) struct UiRevealed<'a> {
 }
 
 /// Asks for the saved logins of every unlocked store, while the settings show them or
-/// the look-alike check needs their sites (`warnings::lookalike_navigation`).
+/// the look-alike or download checks need their sites (`warnings::lookalike_navigation`,
+/// `handlers::download`).
 pub(in crate::shell) fn refresh_list() {
     let stores = with_shell(|s| {
-        if !s.passwords.logins_open && !s.scam.lookalikes {
+        if !s.passwords.logins_open && !s.scam.lookalikes && !s.scam.disguised_downloads {
             return Vec::new();
         }
         let mut stores = Vec::new();

@@ -122,6 +122,13 @@ export function Sidebar() {
     spaces.hide();
     downloads.show();
   };
+  // A download the browser warns about opens the sheet, once for each download.
+  const warned = new Set<number>();
+  createEffect(() => {
+    const fresh = ui.downloads.filter((d) => d.warning !== null && !warned.has(d.id));
+    for (const d of fresh) warned.add(d.id);
+    if (fresh.length > 0) showDownloads();
+  });
   // Menu entries that need the workspaces sheet open; it renders before the next task.
   onPerform("workspace.manage", showSpaces);
   onPerform("workspace.rename", (target) => {

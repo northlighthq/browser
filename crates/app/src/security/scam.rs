@@ -21,6 +21,8 @@ pub struct Choices {
     /// Stop pages that flood the user with dialogs or ask again for what the user
     /// refused (`flood`).
     pub dialog_floods: bool,
+    /// Mark downloads that are programs in disguise (`disguise`).
+    pub disguised_downloads: bool,
 }
 
 /// What a warning is about; the UI page draws each kind's actions.
@@ -69,6 +71,7 @@ impl Default for Choices {
             clipboard_commands: true,
             lookalikes: true,
             dialog_floods: true,
+            disguised_downloads: true,
         }
     }
 }

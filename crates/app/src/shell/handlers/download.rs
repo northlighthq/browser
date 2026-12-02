@@ -21,6 +21,9 @@ pub(in crate::shell) struct DownloadEntry {
     #[cfg_attr(test, ts(type = "number"))]
     total: i64,
     pub(in crate::shell) state: DownloadState,
+    /// Why the file looks like a program in disguise (see `disguise`); the file is
+    /// saved all the same and never opened.
+    pub(in crate::shell) warning: Option<String>,
     #[serde(skip)]
     pub(in crate::shell) cancel: Option<DownloadItemCallback>,
     /// Where the file is on disk, as CEF reports it.
@@ -303,6 +306,39 @@ wrap_task! {
     }
 }
 
+/// Why a download about to be saved as `name` (already sanitized) from `url`, started
+/// by `browser`'s page, looks like a program in disguise (see `disguise`); `None` when
+/// it does not, or when the user turned the check off. The site is the page's, where
+/// the user clicked, or else the download's own.
+fn disguised_download(browser: Option<&Browser>, url: &str, name: &str) -> Option<String> {
+    use crate::security::{disguise, sites};
+    let page = browser.and_then(tab_of);
+    with_shell(|s| {
+        if !s.scam.disguised_downloads {
+            return None;
+        }
+        let site = page
+            .and_then(|tab| s.entries.get(&tab))
+            .and_then(|e| sites::site_of(&e.url))
+            .or_else(|| sites::site_of(url));
+        let known = site.as_deref().is_some_and(|site| {
+            let saved = passwords::saved_origins(s);
+            disguise::known_site(
+                site,
+                saved.iter().map(String::as_str),
+                s.bookmarks.iter().map(|b| b.url.as_str()),
+                s.history.iter().map(|v| v.url.as_str()),
+            )
+        });
+        let risk = disguise::judge(name, disguise::Platform::current(), known)?;
+        Some(disguise::warning_text(
+            name,
+            site.as_deref().unwrap_or("an unknown site"),
+            risk,
+        ))
+    })
+}
+
 wrap_download_handler! {
     pub(super) struct SaveDownloadHandler;
 
@@ -315,7 +351,7 @@ wrap_download_handler! {
         // The file is chosen on the downloads thread; the download waits for it.
         fn on_before_download(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             download_item: Option<&mut DownloadItem>,
             suggested_name: Option<&CefString>,
             callback: Option<&mut BeforeDownloadCallback>,
@@ -326,13 +362,21 @@ wrap_download_handler! {
             };
             let id = item.id();
             let name = downloads::sanitize(&suggested_name.map(|n| n.to_string()).unwrap_or_default());
+            let download_url = CefString::from(&item.url()).to_string();
+            let warning = disguised_download(browser.as_deref(), &download_url, &name);
             let dir = with_shell(|s| {
                 s.naming.insert(id, callback.clone());
+                if let Some(warning) = warning {
+                    s.download_warnings.insert(id, warning);
+                }
                 s.download_dir.clone()
             });
             if let Err(e) = queue_file_job(FileJob::Name { id, dir, name }) {
                 // Dropping the callback without continuing cancels the download.
-                with_shell(|s| s.naming.remove(&id));
+                with_shell(|s| {
+                    s.naming.remove(&id);
+                    s.download_warnings.remove(&id);
+                });
                 eprintln!("error: download cancelled: {e}");
             }
             1
@@ -362,12 +406,13 @@ wrap_download_handler! {
             } else {
                 DownloadState::Running
             };
-            let entry = DownloadEntry {
+            let mut entry = DownloadEntry {
                 id: item.id(),
                 name,
                 received: item.received_bytes(),
                 total: item.total_bytes(),
                 state,
+                warning: None,
                 // Kept only while running: it is how the download is canceled.
                 cancel: (state == DownloadState::Running).then(|| callback.cloned()).flatten(),
                 path: full,
@@ -375,8 +420,12 @@ wrap_download_handler! {
             let (id, received, total) = (entry.id, entry.received, entry.total);
             let started = entry.name.clone();
             let previous = with_shell(|s| match s.downloads.iter_mut().find(|d| d.id == entry.id) {
-                Some(existing) => Some(std::mem::replace(existing, entry).state),
+                Some(existing) => {
+                    entry.warning = existing.warning.take();
+                    Some(std::mem::replace(existing, entry).state)
+                }
                 None => {
+                    entry.warning = s.download_warnings.remove(&entry.id);
                     s.downloads.push(entry);
                     None
                 }
