@@ -200,6 +200,34 @@ pub(super) fn run(command: Command) {
             "plugins are not supported on {}",
             std::env::consts::OS
         )),
+        Command::PlacePluginWidget {
+            plugin,
+            widget,
+            placement,
+            size,
+        } => plugin_ui::place(&plugin, &widget, &placement, &size),
+        Command::ChangePluginWidget {
+            instance_key,
+            placement,
+            size,
+        } => plugin_ui::change(&instance_key, &placement, &size),
+        Command::RemovePluginWidget { instance_key } => plugin_ui::remove(&instance_key),
+        Command::PluginAction {
+            instance_key,
+            modal,
+            key,
+            value,
+        } => plugin_ui::action(instance_key, modal, key, value),
+        Command::LayoutPluginModal { token, height } => plugin_ui::layout_modal(token, height),
+        Command::ClosePluginModal { token, refocus } => {
+            plugin_ui::close_modal(token, refocus);
+            Ok(())
+        }
+        Command::OpenPluginMenu {
+            token,
+            anchor,
+            top_bar,
+        } => plugin_ui::open_menu_at(token, anchor, top_bar),
         Command::CancelDownload { id } => cancel_download(id),
         Command::OpenDownload { id } => open_download(id),
         Command::DeleteDownload { id } => delete_download(id),

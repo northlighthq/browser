@@ -129,6 +129,7 @@ use warnings::*;
 mod inspector;
 #[cfg(target_os = "linux")]
 mod plugin_hosts;
+mod plugin_ui;
 mod preferences;
 mod privacy;
 mod shortcuts;
@@ -253,6 +254,7 @@ pub fn open(
         s.keymap = Keymap::restore(&prefs.shortcuts).0;
         s.consent = plugins::pieces::Consent::restore(prefs.replacements, &prefs.replaced_pieces).0;
         s.gestures = Gestures::restore(&prefs.gestures).0;
+        plugin_ui::restore_placements(&prefs.plugin_widgets);
         s.throwaway = throwaway;
         s.safe_mode = safe_mode;
     });

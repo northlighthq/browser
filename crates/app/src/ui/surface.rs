@@ -273,6 +273,43 @@ pub fn card_max_height(field: Area, window: (i32, i32)) -> i32 {
     (window.1 - EDGE - field.bottom() - CARD_GAP).max(CARD_MIN_HEIGHT)
 }
 
+/// Room a plugin modal leaves to each edge of the window, in DIP.
+pub const MODAL_MARGIN: i32 = 48;
+
+/// The largest a plugin modal of each size is, in DIP: width, and the height its
+/// content may grow to before it scrolls (components, section 6.1).
+pub fn modal_bounds(size: ipc::request::ModalSize) -> (i32, i32) {
+    use ipc::request::ModalSize;
+    match size {
+        ModalSize::Small => (320, 240),
+        ModalSize::Medium => (480, 480),
+        ModalSize::Large => (720, 640),
+    }
+}
+
+/// The width a plugin modal of `size` is drawn at in a window of `window`: its size's
+/// width, less what the window lacks for [`MODAL_MARGIN`] on both sides.
+pub fn modal_width(size: ipc::request::ModalSize, window: (i32, i32)) -> i32 {
+    modal_bounds(size).0.min(window.0 - 2 * MODAL_MARGIN).max(0)
+}
+
+/// A plugin modal's place: centred over the window, at [`modal_width`] and the height
+/// its content was measured at, at most its size's height and the window's less the
+/// margins (the content then scrolls).
+pub fn place_modal(size: ipc::request::ModalSize, measured: i32, window: (i32, i32)) -> Area {
+    let width = modal_width(size, window);
+    let height = measured
+        .min(modal_bounds(size).1)
+        .min(window.1 - 2 * MODAL_MARGIN)
+        .max(0);
+    Area {
+        x: (window.0 - width) / 2,
+        y: (window.1 - height) / 2,
+        width,
+        height,
+    }
+}
+
 /// The overlay that shows `panels`: their union, within the window. `None` without
 /// panels. Panels cast no shadow past their edges: a browser view is opaque, so every
 /// pixel of the overlay outside the panels had to be painted from snapshots of the views
@@ -704,5 +741,28 @@ mod tests {
             area(0, 0, 10, 10).intersect(&area(5, 5, 10, 10)),
             Some(area(5, 5, 5, 5))
         );
+    }
+
+    #[test]
+    fn a_plugin_modal_is_centred_at_its_size_and_clamped_to_the_window() {
+        use ipc::request::ModalSize;
+        // Room enough: the size's width, the measured height, centred.
+        assert_eq!(
+            place_modal(ModalSize::Small, 200, (1400, 900)),
+            area(540, 350, 320, 200)
+        );
+        // Taller content than the size allows scrolls inside.
+        assert_eq!(
+            place_modal(ModalSize::Medium, 900, (1400, 900)),
+            area(460, 210, 480, 480)
+        );
+        // A small window: 48 DIP stay free on each side.
+        assert_eq!(
+            place_modal(ModalSize::Large, 700, (600, 500)),
+            area(48, 48, 504, 404)
+        );
+        // A window smaller than the margins leaves nothing, never a negative size.
+        let tiny = place_modal(ModalSize::Large, 700, (80, 60));
+        assert_eq!((tiny.width, tiny.height), (0, 0));
     }
 }

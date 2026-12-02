@@ -10,6 +10,7 @@ import type { UiGesture } from "./UiGesture";
 import type { UiLockedSaves } from "./UiLockedSaves";
 import type { UiMenu } from "./UiMenu";
 import type { UiPasswords } from "./UiPasswords";
+import type { UiPlugins } from "./UiPlugins";
 import type { UiPrompt } from "./UiPrompt";
 import type { UiRestoreOffer } from "./UiRestoreOffer";
 import type { UiSettings } from "./UiSettings";
@@ -89,6 +90,10 @@ menu: UiMenu | null,
  * The site card on screen (its contents come in `UiSiteCard`).
  */
 card: UiCardRef | null, 
+/**
+ * Plugins' widgets and modal (their trees come in `UiPluginTree`).
+ */
+plugins: UiPlugins, 
 /**
  * The "Passwords & keys" settings.
  */

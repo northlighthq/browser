@@ -43,7 +43,7 @@ fn edit_frame(target: &MenuSubject) -> Option<Frame> {
             }
         })
         .and_then(|b| b.focused_frame()),
-        MenuSubject::Divider => None,
+        MenuSubject::Divider | MenuSubject::Plugin { .. } => None,
     }
 }
 
@@ -99,6 +99,19 @@ pub(super) fn perform(
             .ok_or_else(|| need("a page"))
     };
     match action {
+        MenuAction::PluginItem => {
+            let (
+                MenuSubject::Plugin {
+                    plugin,
+                    instance_key,
+                },
+                Param::Text(key),
+            ) = (target, param)
+            else {
+                return Err("a plugin's menu item without its plugin or key".to_string());
+            };
+            plugin_ui::menu_chosen(plugin, instance_key, key)?;
+        }
         MenuAction::TabNew => run(Command::NewTab),
         MenuAction::TabReopen => run(Command::ReopenClosedTab),
         MenuAction::TabNewPrivate => run(Command::NewPrivateTab),
@@ -198,6 +211,7 @@ pub(super) fn perform(
         | MenuAction::WorkspaceRename
         | MenuAction::WorkspaceManage
         | MenuAction::ContainerPicker
+        | MenuAction::WidgetsArrange
         | MenuAction::WorkspaceDelete
         | MenuAction::SettingToggle
         | MenuAction::SettingReset => perform_in_ui(action, ui, None),

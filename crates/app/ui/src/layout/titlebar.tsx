@@ -9,6 +9,7 @@ import { Nav } from "./nav";
 import { Omnibox } from "../omnibox/omnibox";
 import { applyLook, placed, sidebarRight, ui } from "../app/store";
 import { topBarShown } from "./topbar";
+import { PluginSlot } from "../plugins/slot";
 
 /** Minimize, maximize and close, where the window has no frame of its own. */
 function WindowButtons() {
@@ -51,11 +52,13 @@ export function TopBar(props: { doc: Document }) {
       <Show when={placed("topBar", "nav_buttons")}>
         <Nav />
       </Show>
+      <PluginSlot placement="titlebar.leading" />
       <div class="topbar-middle">
         <Show when={topBarShown() && !ui.settingsOpen}>
           <Omnibox bar />
         </Show>
       </div>
+      <PluginSlot placement="titlebar.trailing" />
       <Show when={ui.windowButtons}>
         <WindowButtons />
       </Show>

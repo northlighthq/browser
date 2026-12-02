@@ -88,7 +88,7 @@ pub(super) fn appearance_changed() {
 }
 
 /// Hands `command` to `plugin-io`; false when there is no such thread or it stopped.
-fn send(command: HostCommand) -> bool {
+pub(super) fn send(command: HostCommand) -> bool {
     HOSTS.with(|hosts| match hosts.borrow().as_ref() {
         Some(handle) => match handle.send(command) {
             Ok(()) => true,
@@ -104,19 +104,22 @@ fn send(command: HostCommand) -> bool {
 /// The plugins read from their directories, on the UI thread: starts `plugin-io` and
 /// adds each plugin with logic to it and to the bus.
 fn add_plugins(read: Vec<Unpacked>) {
-    let with_logic: Vec<Unpacked> = read
-        .into_iter()
-        .filter(|plugin| {
-            if plugin.spec.is_none() {
-                eprintln!(
-                    "warning: plugin {} in {} has no logic; only plugins with logic are loaded so far",
-                    plugin.manifest.id,
-                    plugin.directory.display()
-                );
-            }
-            plugin.spec.is_some()
-        })
-        .collect();
+    let (with_logic, declarative): (Vec<Unpacked>, Vec<Unpacked>) =
+        read.into_iter().partition(|plugin| plugin.spec.is_some());
+    // A declarative plugin draws only its widgets, from their files.
+    for plugin in declarative {
+        eprintln!(
+            "plugin {}: loaded unpacked from {}, declarative only",
+            plugin.manifest.id,
+            plugin.directory.display()
+        );
+        plugin_ui::plugin_loaded(
+            &plugin.manifest.id,
+            &plugin.manifest.name,
+            plugin.widgets,
+            true,
+        );
+    }
     if with_logic.is_empty() {
         return;
     }
@@ -170,7 +173,7 @@ fn add_plugins(read: Vec<Unpacked>) {
             directory,
             manifest,
             spec: Some(spec),
-            ..
+            widgets,
         } = plugin
         else {
             continue;
@@ -210,6 +213,8 @@ fn add_plugins(read: Vec<Unpacked>) {
                 directory.display()
             );
         }
+        // After `AddPlugin`: placing a copy of a logic widget loads the plugin to draw it.
+        plugin_ui::plugin_loaded(&id, &manifest.name, widgets, true);
     }
 }
 
@@ -285,14 +290,23 @@ pub fn stop_plugins() {
     }
 }
 
-/// On the `plugin-io` thread: what concerns the browser. Released batches go to the UI
-/// thread; everything else is printed.
+/// On the `plugin-io` thread: what concerns the browser. Released batches and what
+/// plugins draw go to the UI thread; everything else is printed.
 fn deliver_output(output: Output) {
     match output {
         Output::Release { plugin, batch } => {
             let mut task = ReleaseTask::new(plugin, batch);
             if post_task(ThreadId::UI, Some(&mut task)) != 1 {
                 eprintln!("error: cannot post a plugin's acknowledgement to the UI thread");
+            }
+        }
+        drawn @ (Output::Tree { .. }
+        | Output::Modal(_)
+        | Output::Menu { .. }
+        | Output::Disabled { .. }) => {
+            let mut task = InterfaceTask::new(Arc::new(Mutex::new(Some(drawn))));
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot post what a plugin draws to the UI thread");
             }
         }
         // Plugins are only ever unpacked ones under development so far: their log is
@@ -329,6 +343,35 @@ wrap_task! {
     impl Task {
         fn execute(&self) {
             release(&self.plugin, self.batch);
+        }
+    }
+}
+
+wrap_task! {
+    struct InterfaceTask {
+        output: Arc<Mutex<Option<Output>>>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let output = self.output.lock().ok().and_then(|mut o| o.take());
+            match output {
+                Some(Output::Tree {
+                    instance_key, tree, ..
+                }) => plugin_ui::tree_drawn(instance_key, tree),
+                Some(Output::Modal(action)) => plugin_ui::modal_changed(action),
+                Some(Output::Menu {
+                    plugin,
+                    instance_key,
+                    anchor,
+                    items,
+                    ..
+                }) => plugin_ui::menu_asked(plugin, instance_key, anchor, items),
+                Some(Output::Disabled { plugin, reason }) => {
+                    plugin_ui::plugin_disabled(plugin, reason)
+                }
+                _ => {}
+            }
         }
     }
 }

@@ -25,6 +25,8 @@ import "./settings/shortcuts";
 import { Sidebar } from "./sidebar/sidebar";
 import { CardLayer } from "./overlays/sitecard/layer";
 import { onSiteCard } from "./overlays/sitecard/state";
+import { PluginModalLayer, onPluginModal, onPluginModalClosed } from "./plugins/modal";
+import { onPluginMenu, onPluginTree } from "./plugins/state";
 import { applyLook, closeTab, setFavicons, setStatus, setUi, sidebarRight, ui } from "./app/store";
 import "./styles/index.css";
 import { mountSurface, onSurface, current, playing, visible } from "./layout/surface";
@@ -64,6 +66,14 @@ subscribe((message) => {
     void onSurface(message);
   } else if (message.type === "site_card") {
     onSiteCard(message);
+  } else if (message.type === "plugin_tree") {
+    onPluginTree(message);
+  } else if (message.type === "plugin_modal") {
+    onPluginModal(message);
+  } else if (message.type === "plugin_modal_closed") {
+    onPluginModalClosed(message.token);
+  } else if (message.type === "plugin_menu") {
+    onPluginMenu(message);
   } else if (message.type === "password_card") {
     onPasswordCard(message);
   } else if (message.type === "password_revealed") {
@@ -94,6 +104,7 @@ function Surface(props: { doc: Document }) {
     <>
       <MenuLayer doc={props.doc} />
       <CardLayer doc={props.doc} />
+      <PluginModalLayer doc={props.doc} />
       <PasswordLayer doc={props.doc} />
       <div class="dropdown-layer" id="dropdown-layer" />
     </>

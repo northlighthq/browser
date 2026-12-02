@@ -75,6 +75,7 @@ export const [ui, setUi] = createStore<UiState>({
   shield: { blocked: 0, applies: false, allowed: false },
   menu: null,
   card: null,
+  plugins: { widgets: [], library: [], modal: null },
   passwords: { available: false, created: false, keyrings: [], autoLockMinutes: 15, logins: null, review: [], message: null },
   restoreOffer: null,
   lockedSaves: null,

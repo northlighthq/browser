@@ -451,7 +451,8 @@ pub(super) fn show_surface(token: u32, veil: Option<&str>) {
         // A menu or card closed meanwhile (a navigation, a tab switch) is not shown at all.
         let menu_open = s.menu.as_ref().is_some_and(|m| m.token == token && m.open)
             || s.card.as_ref().is_some_and(|c| c.token == token && c.open)
-            || passwords::owns_surface(s, token);
+            || passwords::owns_surface(s, token)
+            || plugin_ui::owns_surface(token);
         let usage = s
             .surface_use
             .as_mut()
