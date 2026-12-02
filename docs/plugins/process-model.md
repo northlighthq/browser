@@ -91,27 +91,70 @@ input:
 
 | Step | Mechanism | Required | If unavailable |
 |---|---|---|---|
-| Non-dumpable | `prctl(PR_SET_DUMPABLE, 0)` | yes | host exits; logic disabled with the reason |
 | No new privileges | `prctl(PR_SET_NO_NEW_PRIVS, 1)` | yes | host exits |
-| Close inherited descriptors | everything but 0, 1, 2, 3 | yes | host exits |
-| Resource limits | `RLIMIT_CORE` 0, `RLIMIT_NOFILE` 16, `RLIMIT_FSIZE` 0 | yes | host exits |
-| Namespaces | `unshare(CLONE_NEWUSER \| CLONE_NEWNET \| CLONE_NEWIPC \| CLONE_NEWNS)` then an empty mount view | no (defence in depth) | runs; the plugins page says "plugin isolation is reduced: {reason}" |
+| Close inherited descriptors | everything but 0, 1, 2, 3 (`close_range`) | yes | host exits |
+| Namespaces | `unshare(CLONE_NEWUSER \| CLONE_NEWNET \| CLONE_NEWIPC \| CLONE_NEWNS)`, ID maps, then an empty read-only root (`pivot_root` onto an empty tmpfs) | no (defence in depth) | runs; the plugins page says "plugin isolation is reduced: {reason}" |
+| Non-dumpable | `prctl(PR_SET_DUMPABLE, 0)` | yes | host exits; logic disabled with the reason |
 | Filesystem | Landlock ruleset handling every access right with no rule (no path reachable) | no (defence in depth) | runs; same notice |
-| System calls | seccomp-bpf allowlist, `SECCOMP_RET_KILL_PROCESS` otherwise | yes | host exits; logic disabled |
+| Resource limits | `RLIMIT_CORE` 0, `RLIMIT_NOFILE` 16, `RLIMIT_FSIZE` 0 | yes | host exits |
+| Worker threads | started here, after every step above and before the filter | yes | host exits |
+| System calls | seccomp-bpf allowlist, `SECCOMP_RET_KILL_PROCESS` otherwise, installed with `SECCOMP_FILTER_FLAG_TSYNC` | yes | host exits; logic disabled |
 
-The seccomp allowlist is what the runtime and the Rust standard library need for an
-already-started process: `read`, `write`, `recvmsg`, `sendmsg` (only fd 3 and the stderr
-pipe), `mmap`, `munmap`, `mremap`, `madvise`, `brk`, `mprotect` (all three without
-`PROT_EXEC`), `futex`, `clock_gettime`, `clock_nanosleep`, `getrandom`, `sched_yield`,
-`rt_sigreturn`, `rt_sigprocmask`, `sigaltstack`, `exit`, `exit_group`, `clone` with
-thread flags only, `set_robust_list`, `rseq`. `clone3` takes its flags through a pointer,
-which seccomp cannot inspect, so it is answered with `ENOSYS` and the C library falls
-back to `clone`. The worker threads are created before the filter is installed, so even
-`clone` may be droppable if the start order allows (UNVERIFIED). No `socket`, `connect`, `open`, `openat`, `execve`, `ptrace`, `process_vm_*`,
-`bpf`, `io_uring_*`, `userfaultfd`, `perf_event_open`. The exact list is produced by the
-sandbox work package from `strace -f` of the host under the test plugins and kept as a
+The order follows from what the kernel refuses (`results/plugin-runtime-sandbox-2026-12-02/`,
+kernel 7.1):
+- Landlock (`EPERM`) and seccomp (`EACCES`) refuse to install without no-new-privileges,
+  so it comes first.
+- `unshare(CLONE_NEWUSER)` fails with `EINVAL` once the process has a second thread, so
+  the namespaces come before the worker threads.
+- A process that is already non-dumpable cannot write its own `setgroups` and `uid_map`
+  (`EACCES`), so non-dumpable comes after the namespaces. The window between start and
+  that step is the time to set up the namespaces, before any input is read.
+- Landlock applies to the calling thread and the threads it creates afterwards, so it
+  comes before the worker threads. The seccomp filter is installed last, with `TSYNC`,
+  so that the threads already started are covered and no `clone` is needed after it.
+
+The whole sequence took 1.4-1.9 ms in the spike (one sample per runtime option, a
+diagnostic). On the maintainers' machine (Arch, kernel 7.1) unprivileged user
+namespaces are enabled (`kernel.unprivileged_userns_clone` 1, no AppArmor restriction)
+and Landlock reports ABI 9; a ruleset that grants nothing makes reading `/etc/hostname`
+fail with `EACCES`. Other distributions were not checked (Ubuntu restricts
+unprivileged user namespaces through AppArmor by default, so there the host is expected
+to run with the reduced-isolation notice; UNVERIFIED).
+
+The seccomp allowlist is what wasmi and the Rust standard library need in an
+already-started process. Measured with `strace -f` of the spike's host after the sandbox
+point, under the widget, logic and agent test plugins and QuickJS compiled to
+WebAssembly (`results/plugin-runtime-sandbox-2026-12-02/`), wasmi made only `brk`,
+`mmap`, `munmap`, `mremap`, `rt_sigprocmask`, `getrandom`, `write` and `exit_group`.
+The list for the host adds what the spike did not exercise:
+
+| Calls | Why |
+|---|---|
+| `brk`, `mmap`, `munmap`, `mremap`, `mprotect` | allocator and linear memory; `mmap` and `mprotect` (and `pkey_mprotect`) refused when they ask for `PROT_EXEC` |
+| `madvise` | returning freed memory (heap trimming) |
+| `read`, `write`, `recvmsg`, `sendmsg` | the socket (fd 3) and the stderr pipe; which of these the framing needs is fixed by the host package |
+| `futex` | locks and the workers' queues |
+| `getrandom` | `nl_random`, hash seeds |
+| `clock_gettime` | the clocks when the vDSO falls back to the system call |
+| `rt_sigprocmask`, `rt_sigreturn`, `sigaltstack` | glibc's signal masking; the standard library's stack-overflow handler |
+| `exit`, `exit_group` | exit |
+
+No `clone`: every thread exists before the filter, and the spike's host had one thread
+after the sandbox point in every option. `clone3` takes its flags through a pointer,
+which seccomp cannot inspect, so it is answered with `ENOSYS`. The filter also checks the
+architecture and refuses x32 system calls. No `socket`, `connect`, `open`, `openat`,
+`execve`, `ptrace`, `process_vm_*`, `bpf`, `io_uring_*`, `userfaultfd`,
+`perf_event_open`. Under this filter with `SECCOMP_RET_KILL_PROCESS`, the spike's host
+completed five loads, 200 deliveries, memory growth past the limit, an out-of-bounds
+access and fuel exhaustion with every option. The host package keeps the list as a
 constant with a comment per entry; a test runs the host with each removed call and
-expects the kill.
+expects the kill. That the pre-started worker threads need nothing more, and the
+calls the socket framing needs, are verified there (UNVERIFIED until then: the spike
+was single-threaded).
+
+wasmtime would add `sigaltstack` per call, `memfd_create`, `fcntl` and `close` (the
+module's copy-on-write memory image) and `rt_sigreturn` for traps raised as `SIGSEGV`;
+the image is written to the memfd, so `RLIMIT_FSIZE` 0 kills it with `SIGXFSZ`.
 
 Because the runtime is an interpreter (`docs/adr/0018-wasm-plugin-host.md`), the host
 never needs writable-and-executable or newly executable memory, and the filter refuses
@@ -119,7 +162,12 @@ never needs writable-and-executable or newly executable memory, and the filter r
 
 Dependencies: `seccompiler` (Apache-2.0, from Firecracker) or a hand-written BPF
 program, and the `landlock` crate (MIT or Apache-2.0). Each is a dependency decision
-under the dependency policy, made in the sandbox work package.
+under the dependency policy, made in the sandbox work package. The spike's filter is a
+hand-written classic BPF program of 57 instructions (architecture check, the `clone`
+and `PROT_EXEC` argument checks, one rule per call), and Landlock was set up with raw
+system calls; `seccompiler`'s latest release is 0.5.0 of 2025-03-07, older than the
+dependency policy's 12 months, while `landlock` 0.4.8 was released on 2026-11-20
+(crates.io, checked 2026-12-02).
 
 Other platforms: no plugin host until a sandbox is designed for them. Declarative
 contributions work; plugins with logic show "plugin logic is not supported on {os}" and
