@@ -69,6 +69,8 @@ let snapshotsToken = -1;
 let received = 0;
 let snapshotsFrom = 0;
 let canvas: HTMLCanvasElement | undefined;
+/** The canvas the veil is drawn on (`veilImage`). */
+let veilCanvas: HTMLCanvasElement | undefined;
 
 function dropSnapshots() {
   for (const s of snapshots) s.bitmap?.close();
@@ -218,10 +220,14 @@ const PANEL_BOXES = ".menu-layer > .menu:not(.sub), .dropdown-layer .suggestions
  */
 function veilImage(doc: Document, message: UiSurface): string | null {
   if (!canvas) return null;
-  const veil = doc.createElement("canvas");
+  // One canvas kept for every veil, in memory rather than on the GPU, as it is only ever
+  // read back: a new one for each use cost 5-10 ms more on Wayland (GPU raster) for the
+  // first use after a launch.
+  veilCanvas ??= doc.createElement("canvas");
+  const veil = veilCanvas;
   veil.width = canvas.width;
   veil.height = canvas.height;
-  const ctx = veil.getContext("2d");
+  const ctx = veil.getContext("2d", { willReadFrequently: true });
   if (!ctx) return null;
   ctx.drawImage(canvas, 0, 0);
   const dpr = doc.defaultView?.devicePixelRatio ?? 1;
