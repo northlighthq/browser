@@ -194,7 +194,8 @@ Unit tests: `cargo test -p app keys:: logins:: guard:: tpm_access::`, `cargo tes
 
 ## Plugin host (`crates/host`, `docs/adr/0018-wasm-plugin-host.md`)
 
-The host is the process that will run plugin logic; the browser does not start it yet.
+The host is the process that runs plugin logic; how the browser starts it is in the
+next section.
 It has two executables, `plugin-host` (WebAssembly) and `plugin-host-js` (JavaScript,
 one process per plugin), with the same sandbox, described in
 `docs/plugins/process-model.md`, section 3. Run the tests with `cargo test -p host`:
@@ -232,6 +233,29 @@ to run elsewhere).
 | A JavaScript plugin cannot run past its deadline, also not by catching the interruption or by queueing promise jobs, and cannot allocate past its memory limit, also not by catching the error or inside promise jobs: each traps the invocation, reported with the delivery's kind, and the host keeps serving; a load that needs more fails. | Verified | `tests/js.rs`: `the_deadline_ends_a_loop_the_plugin_tries_to_catch`, `the_deadline_covers_promise_jobs`, `the_memory_limit_ends_a_runaway_allocation`, `the_memory_limit_covers_promise_jobs`, `a_memory_error_the_plugin_catches_is_still_a_memory_trap`, `a_promise_chain_that_only_grows_is_a_memory_trap`, `unbounded_recursion_is_a_stack_trap`, `a_stack_overflow_in_a_promise_job_is_a_stack_trap`, `a_start_that_runs_past_the_deadline_fails_the_load`, `top_level_code_past_the_memory_limit_fails_the_load`; `js::memory::tests::*` |
 | A JavaScript host runs one instance on one worker and refuses any other `init` limits. | Verified | `tests/js.rs`: `the_javascript_host_runs_one_instance_on_one_worker` |
 | The JavaScript host runs QuickJS (compiling, collecting, freeing an instance, local time, randomness) under its filter, which allows no call beyond the WebAssembly host's. | Verified | `tests/sandbox.rs`: `quickjs_runs_and_frees_an_instance_under_the_javascript_filter` and every filter check `_with_the_javascript_filter`; `tests/js.rs`: `an_unloaded_instance_frees_its_engine_and_the_host_keeps_serving`; measurement in `results/plugin-host-js-syscalls-2026-12-02/` |
+
+## Plugin hosts in the browser (`crates/plugins`, `docs/plugins/process-model.md`)
+
+How the browser starts, places and supervises the hosts. Unit tests: `cargo test -p
+plugins --lib`; `tests/hosts.rs` runs the real `plugin-host` and `plugin-host-js` (build
+them first, `cargo build -p host`); the end-to-end checks are in
+`tools/e2e/checks/plugins.mjs`. Plugins run only unpacked so far (`--load-plugin`, on a
+throwaway profile).
+
+| Claim | Status | Tests |
+| --- | --- | --- |
+| A plugin whose manifest lists a sensitive capability, required or optional, or a capability name outside the browser's catalog, never runs in a host with another plugin, and a host started for one plugin is never reused: whatever the order of loads and unloads. | Verified | `placement::tests::every_sensitive_capability_gets_a_dedicated_host_and_every_other_the_shared_one`, `placement::tests::an_unknown_name_is_treated_as_sensitive`, `supervisor::tests::load_sequences_in_every_order_never_mix_a_sensitive_plugin_with_another`; with real processes, `tests/hosts.rs`: `ordinary_plugins_share_one_process_and_each_sensitive_one_gets_its_own` |
+| A JavaScript plugin runs in `plugin-host-js`, alone in its process, whatever its capabilities. | Verified (manifests accept `.wasm` modules only so far) | `supervisor::tests::each_javascript_plugin_runs_alone_in_the_javascript_host`; `tests/hosts.rs`: `a_javascript_plugin_runs_in_a_javascript_host_of_its_own` |
+| A dedicated host given a second `load` exits with a failure status. | Verified | `tests/hosts.rs`: `a_dedicated_host_exits_with_an_error_on_a_second_load` |
+| A host that stops answering, or stops reading (its outgoing queue full), is killed; its plugins load again in a new host on their next wake-up. | Verified | `supervisor::tests::a_host_that_stops_answering_is_killed`, `supervisor::tests::a_host_that_stops_reading_is_killed_once_as_hung_and_its_plugins_reload_later`; `tests/hosts.rs`: `a_host_that_stops_answering_is_killed_and_its_plugin_comes_back_in_a_new_one` |
+| A host that breaks the protocol (a malformed frame, a message about another host's instance) is killed alone; its plugins are marked "plugin host misbehaved" and other hosts keep running. | Verified | `supervisor::tests::a_message_naming_another_hosts_instance_kills_only_the_sender`, `supervisor::tests::a_violation_marks_every_plugin_of_the_host_and_pauses_its_slot`; `tests/hosts.rs`: `a_protocol_violation_kills_only_that_host_and_marks_its_plugin` |
+| A host starts with exactly stdin and stdout on the null device, a stderr pipe and its socket, and an empty environment. | Verified | `hosts::launch::tests::the_child_gets_only_its_four_descriptors_and_an_empty_environment` |
+| A host is created inside its own cgroup, before it executes, so all of its memory is charged there. | Verified on one machine (manual check) | `target/debug/examples/cgroup_check` (built with `cargo build -p host -p plugins --examples`), run from a delegated cgroup; in the browser, the end-to-end check "the plugin host runs in a cgroup of its own, or the browser says why not" |
+| Text from a plugin or a host cannot add a line to the browser's log: control characters are replaced. | Verified | `hosts::tests::plugin_text_cannot_start_a_line_of_its_own` |
+| A plugin's request for something it was not granted is answered 403 and never carried out. | Verified | `broker::tests::a_request_without_its_capability_is_denied_and_with_it_passes`, `broker::tests::net_grants_are_per_exact_host`, `supervisor::tests::requests_without_the_grant_get_403_and_granted_ones_503` |
+| `--load-plugin` is refused on the real profile however it is written; a switch without a directory, or more than 8 different directories, stops the start. | Verified | `guard::tests::refuses_every_dangerous_switch_on_real_profile`, `guard::tests::loading_a_plugin_is_refused_on_the_real_profile_however_it_is_written`, `guard::tests::a_load_plugin_switch_without_a_directory_is_refused`, `guard::tests::at_most_eight_different_plugin_directories_are_loaded` |
+| The browser reads an unpacked plugin's files only inside its directory: a symbolic link anywhere below it, a file that is not a regular file and a file over the package limits are refused. | Verified | `unpacked::tests::symbolic_links_are_refused_at_every_step`, `unpacked::tests::files_over_the_package_limits_are_refused`, `unpacked::tests::a_directory_where_a_file_is_expected_is_refused` |
+| An unpacked plugin receives no event before it is granted the event's capability, then only the fields of its grade, none after the grant is revoked, and cannot be granted a sensitive capability. | Verified | End-to-end: "a plugin granted nothing receives no events and is not loaded", "a granted plugin is woken by tab.created and sees only its grade's fields", "revoking the grant stops the events" |
 
 ## Privacy (`docs/privacy.md`, `docs/adr/0017-privacy-defaults.md`)
 

@@ -48,7 +48,9 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       snapshots, veil, dropdown), menu/, site_cards/, prompt_queue.rs,
                       passwords/ (cards, autofill, vault card, settings section, sealed
                       containers); inspector/ (DevTools; dock, bridge, theme),
-                      suggestions.rs, shortcuts.rs, preferences.rs, privacy.rs
+                      suggestions.rs, shortcuts.rs, preferences.rs, privacy.rs;
+                      plugin_hosts.rs (Linux: unpacked plugins, their grants, event
+                      batches to and from `plugins::hosts`)
   src/system/         process setup: app.rs (CEF App shared by all processes; hands off
                       to `shell`), profile.rs (XDG profile location, pure, tested),
                       scope.rs (own systemd scope, one cgroup per renderer, Linux),
@@ -194,6 +196,18 @@ crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF 
                       tested)
   src/pieces.rs       pieces of the interface plugins may replace (ADR 0032), their
                       grades, and the user's consent per plugin and piece (pure, tested)
+  src/placement.rs    `host_for`: the shared host or one of its own (pure, tested)
+  src/broker.rs       what each plugin request needs and the grant check (pure, tested)
+  src/supervisor/     which host runs which instance, liveness, crashes, wake-ups and
+                      idle unloading, as actions for the caller (pure, injected clock)
+  src/hosts/          Linux: the `plugin-io` thread carrying the supervisor's actions out
+                      (sockets, stderr, process descriptors); launch.rs starts a host
+                      with `clone3` inside its cgroup
+  src/unpacked.rs     Linux: reads a plugin directory (`--load-plugin`) with the
+                      package's rules
+  tests/              hosts.rs runs the real `plugin-host` and `plugin-host-js`;
+                      fixture_plugin.rs checks the end-to-end fixture plugin
+  examples/           manual check: cgroup_check.rs (a host starts inside its cgroup)
 sdk/js/               JavaScript SDK (npm, MIT OR Apache-2.0): JSX components for widgets
                       and theme layouts (`src/layout.ts`), and bin/build.mjs, which compiles
                       static widgets into widget files and layouts into `theme.json`
@@ -207,6 +221,9 @@ tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: th
   lib/                its harness (launch, DevTools sessions, check runner), fixtures
                       (servers, test data, seeded profile) and input/menu/clipboard helpers
   checks/             the checks, one module per feature area
+  fixtures/plugin/    the plugin every launch loads (`--load-plugin`): logic.wat and the
+                      committed logic.wasm compiled from it (UPDATE_FIXTURES=1
+                      `cargo test -p plugins --test fixture_plugin` rewrites it)
 docs/adr/             architecture decision records, NNNN-title.md
 docs/security/        threat model and the register of public security claims
 results/              measurement runs: JSON plus a README per run
@@ -246,6 +263,7 @@ node tools/bench/ui-state.mjs --label <name> [--binary <path>]   # messages to t
 cargo run -p vault --example fido2_check [-- --two-keys]   # manual: real security key(s)
 cargo run -p sealer --example tpm_check [-- --wrong-pin]   # manual: this machine's TPM
 cargo run -p sealer --example tpm_check -- --swtpm         # manual: two swtpm simulators
+target/debug/examples/cgroup_check                 # manual: a plugin host starts in its cgroup (build it with `cargo build -p host -p plugins --examples`; run from a delegated cgroup)
 ```
 
 Building the workspace needs tpm2-tss (headers and `.pc` files; the Arch package has
