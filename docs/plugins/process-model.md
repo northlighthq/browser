@@ -96,7 +96,7 @@ input (implemented in `crates/host`, `host::sandbox`; tests in `crates/host/test
 | Namespaces | `unshare(CLONE_NEWUSER \| CLONE_NEWNET \| CLONE_NEWIPC \| CLONE_NEWUTS \| CLONE_NEWNS)`, ID maps, then an empty read-only root (`pivot_root` onto an empty tmpfs) | no (defence in depth) | runs; the plugins page says "plugin isolation is reduced: {reason}" |
 | Non-dumpable | `prctl(PR_SET_DUMPABLE, 0)` | yes | host exits; logic disabled with the reason |
 | Filesystem | Landlock ruleset handling every access right with no rule (no path reachable) | no (defence in depth) | runs; same notice |
-| Resource limits | `RLIMIT_CORE` 0, `RLIMIT_NOFILE` 16, `RLIMIT_FSIZE` 0 | yes | host exits |
+| Resource limits | `RLIMIT_CORE` 0, `RLIMIT_NOFILE` 16, `RLIMIT_FSIZE` 0; one malloc arena (`mallopt(M_ARENA_MAX, 1)`, see below) | yes | host exits |
 | Worker threads | started here, after every step above and before the filter | yes | host exits |
 | System calls | seccomp-bpf allowlist, `SECCOMP_RET_KILL_PROCESS` otherwise, installed with `SECCOMP_FILTER_FLAG_TSYNC` | yes | host exits; logic disabled |
 
@@ -121,36 +121,54 @@ fail with `EACCES`. Other distributions were not checked (Ubuntu restricts
 unprivileged user namespaces through AppArmor by default, so there the host is expected
 to run with the reduced-isolation notice; UNVERIFIED).
 
-The seccomp allowlist is what wasmi and the Rust standard library need in an
-already-started process. Measured with `strace -f` of the spike's host after the sandbox
-point, under the widget, logic and agent test plugins and QuickJS compiled to
-WebAssembly (`results/plugin-runtime-sandbox-2026-12-02/`), wasmi made only `brk`,
-`mmap`, `munmap`, `mremap`, `rt_sigprocmask`, `getrandom`, `write` and `exit_group`.
-The list for the host adds what the spike did not exercise:
+The seccomp allowlist is what wasmi, glibc and the Rust standard library need in a
+process whose threads all exist. It was measured with `strace -f` over every
+integration test of the real host, two workers included, from the filter on
+(`results/plugin-host-syscalls-2026-12-02/`); the spike's single-threaded host had
+made `brk`, `mmap`, `munmap`, `mremap`, `rt_sigprocmask`, `getrandom`, `write` and
+`exit_group` (`results/plugin-runtime-sandbox-2026-12-02/`). The list
+(`host::sandbox::filter::ALLOWED`, with a reason per entry):
 
 | Calls | Why |
 |---|---|
-| `brk`, `mmap`, `munmap`, `mremap`, `mprotect` | allocator and linear memory; `mmap` and `mprotect` (and `pkey_mprotect`) refused when they ask for `PROT_EXEC` |
-| `madvise` | returning freed memory (heap trimming) |
-| `read`, `write`, `recvmsg`, `sendmsg` | the socket (fd 3) and the stderr pipe; which of these the framing needs is fixed by the host package |
+| `read`, `write` | the socket (fd 3), and error lines on stderr |
+| `brk`, `mmap`, `munmap`, `mremap` | the allocator: the one heap, and large blocks (linear memories, modules, bodies); `mmap` refused when it asks for `PROT_EXEC` |
 | `futex` | locks and the workers' queues |
-| `getrandom` | `nl_random`, hash seeds |
-| `clock_gettime` | the clocks when the vDSO falls back to the system call |
-| `rt_sigprocmask`, `rt_sigreturn`, `sigaltstack` | glibc's signal masking; the standard library's stack-overflow handler |
-| `exit`, `exit_group` | exit |
+| `getrandom` | `nl_random`, as the system call itself |
+| `clock_gettime` | the clocks when the vDSO falls back to the system call (not reached on the measuring machine, clock source `tsc`) |
+| `exit_group` | exit |
 
-No `clone`: every thread exists before the filter, and the spike's host had one thread
-after the sandbox point in every option. `clone3` takes its flags through a pointer,
-which seccomp cannot inspect, so it is answered with `ENOSYS`. The filter also checks the
-architecture and refuses x32 system calls. No `socket`, `connect`, `open`, `openat`,
-`execve`, `ptrace`, `process_vm_*`, `bpf`, `io_uring_*`, `userfaultfd`,
-`perf_event_open`. Under this filter with `SECCOMP_RET_KILL_PROCESS`, the spike's host
-completed five loads, 200 deliveries, memory growth past the limit, an out-of-bounds
-access and fuel exhaustion with every option. The host package keeps the list as a
-constant with a comment per entry; a test runs the host with each removed call and
-expects the kill. That the pre-started worker threads need nothing more, and the
-calls the socket framing needs, are verified there (UNVERIFIED until then: the spike
-was single-threaded).
+Refused although processes usually need them, each with its reason:
+- `exit`, `rt_sigprocmask`, `sigaltstack`: worker threads never end. A thread that
+  panics and ends takes the host with it, which the browser handles as a crash.
+- `rt_sigreturn`: no signal handler returns.
+- `mprotect`, `pkey_mprotect`, `madvise`: protections never change, and glibc needs
+  the other two only for per-thread arenas.
+- `close`, `fcntl`: the socket is never closed.
+- `recvmsg`, `sendmsg`: frames carry their attachments in-band, and no descriptor
+  ever travels.
+
+Three glibc behaviours shaped the list, and the host avoids each before the filter:
+- A thread's first allocation and first hash map: every worker allocates and creates
+  hash seeds when it starts.
+- glibc 2.41's `getrandom` sets up vDSO state with `rt_sigprocmask`: `nl_random` makes
+  the system call directly.
+- glibc's per-thread arenas ask `sched_getaffinity` when created and read
+  `/proc/sys/vm/overcommit_memory` with `openat` the first time they shrink. A worker
+  freeing memory under the filter was killed with `SIGSYS`
+  (`tests/sandbox.rs`, `a_worker_can_free_memory_under_the_filter`). The host limits
+  malloc to one arena, so every thread allocates from the main heap (each thread still
+  caches small blocks in its tcache); the cost of the shared lock is not measured.
+
+No `clone`: every thread exists before the filter. `clone3` takes its flags through a
+pointer, which seccomp cannot inspect, so it is answered with `ENOSYS`. The filter also
+checks the architecture and refuses x32 system calls. A sweep over every other call
+number below 1024 (`tests/sandbox.rs`) expects the kill; the kernel exempts only
+`uretprobe` and `uprobe` from seccomp, which outside a probe trampoline raise `SIGILL`
+or return an error. Not done: a test that removes each allowed call in turn and
+expects the kill; the measurement above stands in for it, so an entry needed only on
+another machine (another libc, clock source or kernel) is a crash there, not a silent
+gap.
 
 wasmtime would add `sigaltstack` per call, `memfd_create`, `fcntl` and `close` (the
 module's copy-on-write memory image) and `rt_sigreturn` for traps raised as `SIGSEGV`;
@@ -160,14 +178,11 @@ Because the runtime is an interpreter (`docs/adr/0018-wasm-plugin-host.md`), the
 never needs writable-and-executable or newly executable memory, and the filter refuses
 `PROT_EXEC` outright.
 
-Dependencies: `seccompiler` (Apache-2.0, from Firecracker) or a hand-written BPF
-program, and the `landlock` crate (MIT or Apache-2.0). Each is a dependency decision
-under the dependency policy, made in the sandbox work package. The spike's filter is a
-hand-written classic BPF program of 57 instructions (architecture check, the `clone`
-and `PROT_EXEC` argument checks, one rule per call), and Landlock was set up with raw
-system calls; `seccompiler`'s latest release is 0.5.0 of 2025-03-07, older than the
-dependency policy's 12 months, while `landlock` 0.4.8 was released on 2026-11-20
-(crates.io, checked 2026-12-02).
+Dependencies: the filter is a hand-written classic BPF program
+(`host::sandbox::filter`, run over every call number by an interpreter in its unit
+tests), because `seccompiler`'s latest release, 0.5.0 of 2025-03-07, is older than the
+dependency policy's 12 months; Landlock goes through the `landlock` crate (MIT or
+Apache-2.0, 0.4.8 of 2026-11-20; crates.io, checked 2026-12-02).
 
 Other platforms: no plugin host until a sandbox is designed for them. Declarative
 contributions work; plugins with logic show "plugin logic is not supported on {os}" and
@@ -177,7 +192,18 @@ stay disabled. Never a silent no-op.
 
 - **Runtime**: wasmi (ADR 0018), one `Engine`, one `Store` per instance with `StoreLimits`
   (linear memory, tables, one instance per store, trap on failed growth) and fuel
-  metering.
+  metering (`host::wasm`). Details fixed by the implementation:
+  - `memory.grow` past the limit traps as `memory` instead of returning -1, so a
+    plugin that runs out of memory is reported, not left to handle a failure it
+    rarely checks.
+  - A table may hold 65,536 elements (one per function whose address is taken).
+  - Every invocation (`nl_start`, `nl_handle`, and the `nl_alloc` calls that copy
+    its input) gets the `load`'s fuel anew.
+  - `nl_start` returning non-zero ends the load as `load_failed` with `trap`, and
+    asking `nl_random` for more than 256 bytes traps as `other`.
+  - `usage` is sent at most once per second per instance, with the fuel used since
+    the last one; `memory_bytes` is the linear memory only, not the host's own
+    allocations for the instance (translated code, the store).
 - **Threads**: one thread reads and writes the socket; a fixed pool of worker threads
   runs instances, two in the shared host and one in a dedicated host (`init` sets it).
   An instance runs on one worker at a time; each invocation runs to completion (no
@@ -190,10 +216,31 @@ stay disabled. Never a silent no-op.
   validated once per load and translated lazily (each function on its first call).
   Against eager translation that lowered the widget template's module memory from 644
   to 264 KiB, and its cold load from 3.83 to 2.80 ms. It added nothing measurable per
-  delivery (`results/plugin-runtime-s1-2026-12-02/`).
+  delivery (`results/plugin-runtime-s1-2026-12-02/`). Those numbers are for wasmi's
+  `CompilationMode::Lazy`, which also validates each function on its first call; the
+  host uses `LazyTranslation`, which validates the whole module at load, so that an
+  invalid function fails the load instead of a later delivery. Its cost against
+  `Lazy` is UNVERIFIED.
 - **No WASI.** The host offers only the functions in [host-api](host-api.md). A module
   importing anything else fails to link and the plugin is shown as failed with the
   missing import's name.
+- **Code**: `host::sandbox` (section 3), `host::server` (the socket thread and the
+  protocol state), `host::scheduler` (workers, inboxes, the `Runtime` trait),
+  `host::abi` (per-instance guest bookkeeping: the 32 outstanding calls, guest
+  message checks, log rate, usage) and `host::wasm` (the wasmi `Runtime`). The
+  browser-side checks that answers arrive in order hold in the host too: `loaded` is
+  sent before any request the guest made in `nl_start`; a `reply` or `net_chunk` for a
+  call that is not outstanding is a protocol violation, found by the worker that runs
+  the instance (the host exits non-zero; if the browser closes the socket first, it
+  exits cleanly before the worker reaches it). Deliveries for an instance whose load
+  failed are dropped until the browser unloads it.
+- **A JavaScript engine** (QuickJS-ng through `rquickjs`, native, plan row J3) is a
+  separate executable: one host process per JavaScript plugin, never shared, built from
+  the same crate's `sandbox`, `scheduler` and `abi` and the `server` loop (today written
+  for wasmi; made generic over `scheduler::Runtime` when the second runtime arrives),
+  with a second implementation of `Runtime`, started with one worker and
+  `max_instances` 1. Its filter and measurement are its own: a native engine may need
+  calls wasmi does not.
 
 ## 5. Lifecycle
 
@@ -296,13 +343,13 @@ place.
 | `ipc` | library, pure | Message types for browser to host and host to guest, the event kinds and payloads, frame codec (incremental, and over `Read`/`Write`), protocol limits, validation, schema export for non-Rust SDKs (not yet) | `serde`, `serde_json`, `ring` (attachment digests) | `cef`, `app`, anything with I/O of its own |
 | `package` | library, pure | Manifest types and parser, package container reader and writer, Ed25519 signing and verification, marketplace index format, install URL parser, product-name constants (`URL_SCHEME`, `PACKAGE_EXTENSION`, signature domains) | `ipc`, `serde`, `serde_json`, `unicode-normalization`, `ed25519-dalek`, `sha2`, `argon2` and `chacha20poly1305` (publisher key files); the browser's catalogs are passed in (`manifest::Vocabulary`) | `cef`, `app`, `plugins` |
 | `plugins` | library | Browser-side plugin logic without CEF: contribution registry, grant store and consent text, broker table (`required_capability`), rate limits, audit log, lifecycle state machine, host placement (`host_for`), host supervisor for the shared and dedicated hosts (spawning through an injected launcher), handle tables, placement validation, data-source scheduler; moves in `events.rs`, `bus.rs` and `components.rs` from `app` | `ipc`, `package` | `cef` (CEF work is done by `app` through traits) |
-| `host` | executable `plugin-host` | Sandbox setup, wasmi runtime, scheduler, ABI glue | `ipc`, `wasmi`, sandbox crates | `cef`, `package` (it never sees packages, only module bytes) |
+| `host` | executable `plugin-host` and library | Sandbox setup, wasmi runtime, scheduler, ABI glue | `ipc`, `wasmi`, `landlock`, `libc`, `serde_json` | `cef`, `package` (it never sees packages, only module bytes) |
 | `sdk` | library for authors | Guest-side ABI glue, typed API, macros, test harness | `ipc` (guest feature) | everything browser-side |
 | `devkit` | executable (name provisional, from the product name) | Author and registry CLI: new, build, pack, sign, check, dev, port, registry | `package`, `ipc` | `cef` |
 
-`ipc`, `package`, `sdk` and `devkit` are licensed MIT or Apache-2.0 at the user's
-choice, so that authors and other tools can use them whatever the browser's licence.
-The licence of `plugins`, `host` and the rest of the browser is not decided yet
+`ipc`, `package`, `sdk`, `devkit` and `host` are licensed MIT or Apache-2.0 at the
+user's choice, so that authors and other tools can use them whatever the browser's
+licence. The licence of `plugins` and the rest of the browser is not decided yet
 (`README.md`).
 
 `plugins` holds one capability catalog (`capabilities.rs`), shared by events and

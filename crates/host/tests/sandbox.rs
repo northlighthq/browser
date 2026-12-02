@@ -122,8 +122,12 @@ mod linux {
                 // What the host does all the time: memory, randomness, writing.
                 let mut v = vec![0u8; 8 << 20];
                 let mut random = [0u8; 16];
+                // The system call, as `nl_random` makes it: glibc's wrapper first sets
+                // up vDSO state with calls the filter refuses.
                 // SAFETY: `random` is valid for 16 bytes.
-                let n = unsafe { libc::getrandom(random.as_mut_ptr().cast(), 16, 0) };
+                let n = unsafe {
+                    libc::syscall(libc::SYS_getrandom, random.as_mut_ptr(), 16usize, 0u32)
+                };
                 v[0] = random[0];
                 drop(v);
                 println!("alive {n}");
@@ -215,6 +219,8 @@ mod linux {
             }
             "mprotect_exec" | "pkey_mprotect_exec" | "mprotect_write" => {
                 enter_with_thread(None);
+                // The mapping without PROT_EXEC is allowed; changing its protection,
+                // with or without PROT_EXEC, kills.
                 // SAFETY: an anonymous read-write mapping of one page, then a change of
                 // its protection; the page is never used.
                 unsafe {
@@ -243,10 +249,7 @@ mod linux {
                             );
                         }
                         _ => {
-                            // The control: a protection change without PROT_EXEC is allowed.
-                            let rc = libc::mprotect(page, 4096, libc::PROT_READ);
-                            println!("mprotect {rc}");
-                            std::process::exit(0);
+                            libc::mprotect(page, 4096, libc::PROT_READ);
                         }
                     }
                 }
@@ -269,6 +272,39 @@ mod linux {
                 // The filter was installed with TSYNC by the main thread; the thread that
                 // already existed makes the forbidden call.
                 enter_with_thread(Some(libc::SYS_getpid));
+            }
+            "worker_heap" => {
+                // A worker allocates and frees more than glibc's trim threshold (128 KiB)
+                // in blocks under its mmap threshold, so glibc gives memory at the top of
+                // the worker's heap back, as a worker does after an instance is dropped.
+                let (go, wait) = std::sync::mpsc::channel::<()>();
+                let (done, finished) = std::sync::mpsc::channel::<usize>();
+                let (started, ready) = std::sync::mpsc::channel::<Vec<u8>>();
+                let (_, ()) = sandbox::enter(3, move || {
+                    std::thread::spawn(move || {
+                        let _ = started.send(vec![0; 64]);
+                        if wait.recv().is_ok() {
+                            let blocks: Vec<Vec<u8>> =
+                                (0..32).map(|i| vec![i as u8; 64 << 10]).collect();
+                            let total = blocks.iter().map(Vec::len).sum();
+                            drop(std::hint::black_box(blocks));
+                            let _ = done.send(total);
+                        }
+                        let _ = wait.recv();
+                    });
+                    ready
+                        .recv()
+                        .map(drop)
+                        .map_err(|_| "thread gone".to_string())
+                })
+                .unwrap_or_else(|e| fail(&e));
+                let go: &'static _ = Box::leak(Box::new(go));
+                go.send(()).unwrap_or_else(|_| fail("worker gone"));
+                let total = finished
+                    .recv()
+                    .unwrap_or_else(|_| fail("worker gone without an answer"));
+                println!("alive {total}");
+                std::process::exit(0);
             }
             "sweep" => sweep(),
             "namespaces" => namespaces_alone(),
@@ -557,6 +593,10 @@ mod linux {
             "the_filter_allows_what_the_host_needs",
             exits_with(env, "allowed", "alive 16"),
         );
+        check(
+            "a_worker_can_free_memory_under_the_filter",
+            exits_with(env, "worker_heap", &format!("alive {}", 32 * (64 << 10))),
+        );
         for (name, probe) in [
             ("opening_a_file_kills_the_host", "open_file"),
             ("creating_a_file_kills_the_host", "create_file"),
@@ -568,6 +608,10 @@ mod linux {
             ("executing_a_program_kills_the_host", "exec"),
             ("executable_mmap_kills_the_host", "mmap_exec"),
             ("making_memory_executable_kills_the_host", "mprotect_exec"),
+            (
+                "changing_memory_protection_kills_the_host",
+                "mprotect_write",
+            ),
             (
                 "making_memory_executable_with_a_key_kills_the_host",
                 "pkey_mprotect_exec",
@@ -581,10 +625,6 @@ mod linux {
         ] {
             check(name, killed_by_filter(env, probe));
         }
-        check(
-            "mprotect_without_exec_is_allowed",
-            exits_with(env, "mprotect_write", "mprotect 0"),
-        );
         check(
             "clone3_fails_with_enosys",
             exits_with(env, "clone3", &format!("clone3 -1 {}", libc::ENOSYS)),

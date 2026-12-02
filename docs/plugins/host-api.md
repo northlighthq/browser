@@ -41,6 +41,10 @@ Rules:
   host for every plugin.
 - Every invocation runs to completion within its fuel. No import blocks, so an
   instance never holds a worker while waiting for the browser.
+- `memory.grow` past the instance's memory limit traps as `memory`; it does not return
+  -1. `nl_random` asked for more than 256 bytes traps as `other`. A non-zero result of
+  `nl_start` fails the load (`load_failed` with `trap`), and the requests it made are
+  dropped with the instance.
 - The SDK hides the ABI: requests are `async` functions, and a small executor in the
   guest polls its futures on every delivery (`reply`, `events`, `timer`, ...).
 - Non-Rust authors implement the four exports and the JSON messages; the `ipc` crate

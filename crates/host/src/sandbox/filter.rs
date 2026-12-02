@@ -13,11 +13,11 @@
 //! - an x32 system call (number with bit 30 set) kills the process;
 //! - `clone3` fails with `ENOSYS`: it takes its flags through a pointer that seccomp
 //!   cannot read, and glibc falls back to `clone` on `ENOSYS`, which is refused;
-//! - `mmap` and `mprotect` are allowed only without `PROT_EXEC`: the runtime is an
-//!   interpreter and never needs executable memory;
+//! - `mmap` is allowed only without `PROT_EXEC`: the runtime is an interpreter and
+//!   never needs executable memory;
 //! - the calls in [`ALLOWED`] are allowed;
-//! - everything else (`clone`, `pkey_mprotect`, `open`, `socket`, `execve`, ...) kills
-//!   the process (`SECCOMP_RET_KILL_PROCESS`).
+//! - everything else (`clone`, `mprotect`, `pkey_mprotect`, `open`, `socket`,
+//!   `execve`, ...) kills the process (`SECCOMP_RET_KILL_PROCESS`).
 
 /// One classic BPF instruction (`struct sock_filter`).
 #[repr(C)]
@@ -29,9 +29,18 @@ pub struct Instruction {
     pub k: u32,
 }
 
-/// The system calls the host may make once the filter is installed, and why: what the
-/// plugin runtime spike measured for wasmi (`results/plugin-runtime-sandbox-2026-12-02/`)
-/// and what a socket and worker threads need.
+/// The system calls the host may make once the filter is installed, and why. Measured
+/// with `strace -f` over every integration test of the host
+/// (`results/plugin-host-syscalls-2026-12-02/`); the one entry no test reached,
+/// `clock_gettime`, depends on the machine's clock source and says so.
+///
+/// Not allowed, although a process usually needs them: `exit` (worker threads never
+/// end, and a thread that ends by panicking takes the host with it, which the browser
+/// sees as a crash), `rt_sigprocmask` and `sigaltstack` (thread exit and `abort`),
+/// `rt_sigreturn` (the host installs no signal handler that returns), `mprotect` and
+/// `madvise` (glibc needs them only for the per-thread arenas the host does without),
+/// `close` and `fcntl` (the socket is never closed), and `recvmsg`/`sendmsg` (frames
+/// carry their attachments in-band; no descriptor is ever passed).
 pub const ALLOWED: &[(i64, &str)] = &[
     (
         libc::SYS_read,
@@ -43,49 +52,32 @@ pub const ALLOWED: &[(i64, &str)] = &[
     ),
     (
         libc::SYS_mmap,
-        "glibc malloc for large blocks and new thread arenas; wasmi's linear memories \
-         (PROT_EXEC refused)",
+        "glibc malloc for large blocks (linear memories, module bytes, response bodies); \
+         PROT_EXEC refused",
     ),
     (
         libc::SYS_munmap,
-        "freeing large blocks, module translations and linear memories",
+        "freeing those large blocks when an instance, module or body is dropped",
     ),
     (
         libc::SYS_mremap,
-        "growing large allocations in place (vectors, linear memories)",
+        "glibc realloc of a large block: growing vectors and linear memories",
     ),
     (
-        libc::SYS_mprotect,
-        "glibc thread arenas grow by making reserved pages writable (PROT_EXEC refused)",
-    ),
-    (libc::SYS_brk, "glibc's main heap"),
-    (
-        libc::SYS_madvise,
-        "glibc returns freed pages of thread arenas with MADV_DONTNEED",
+        libc::SYS_brk,
+        "glibc's one heap, shared by every thread (`sandbox::one_arena`), grows and \
+         shrinks",
     ),
     (
         libc::SYS_futex,
         "locks and condition variables between the socket thread and the workers",
     ),
-    (
-        libc::SYS_getrandom,
-        "nl_random, and the hash seeds of the standard library's maps",
-    ),
+    (libc::SYS_getrandom, "nl_random"),
     (
         libc::SYS_clock_gettime,
-        "Instant and SystemTime when the vDSO falls back to the system call (clock \
-         sources the vDSO cannot read, as on some virtual machines)",
+        "not reached by the tests: Instant and SystemTime when the vDSO falls back to \
+         the system call (clock sources it cannot read, as on some virtual machines)",
     ),
-    (
-        libc::SYS_rt_sigprocmask,
-        "glibc blocks signals around thread exit and abort",
-    ),
-    (
-        libc::SYS_sigaltstack,
-        "the standard library removes a thread's stack-overflow signal stack when the \
-         thread exits",
-    ),
-    (libc::SYS_exit, "a worker thread that is not needed exits"),
     (libc::SYS_exit_group, "the host exits"),
 ];
 
@@ -112,8 +104,9 @@ pub const RET_KILL_PROCESS: u32 = 0x8000_0000;
 pub const RET_ERRNO: u32 = 0x0005_0000;
 pub const RET_ALLOW: u32 = 0x7fff_0000;
 
-/// Calls whose third argument (`prot`) is checked for `PROT_EXEC`.
-const PROT_CHECKED: [i64; 2] = [libc::SYS_mmap, libc::SYS_mprotect];
+/// Calls whose third argument (`prot`) is checked for `PROT_EXEC`. Each must also be in
+/// [`ALLOWED`]: the check allows the call when the bit is clear.
+const PROT_CHECKED: [i64; 1] = [libc::SYS_mmap];
 
 fn ins(code: u16, jt: u8, jf: u8, k: u32) -> Instruction {
     Instruction { code, jt, jf, k }
@@ -323,6 +316,7 @@ mod tests {
             libc::SYS_io_uring_setup,
             libc::SYS_userfaultfd,
             libc::SYS_perf_event_open,
+            libc::SYS_mprotect,
             libc::SYS_pkey_mprotect,
             libc::SYS_memfd_create,
             libc::SYS_prctl,
@@ -356,9 +350,12 @@ mod tests {
             data.args = [4, 4, libc::PROT_READ as u64, 4, 4, 4];
             assert_eq!(run(&p, &data), RET_ALLOW, "{nr}");
         }
-        let mut data = Data::call(libc::SYS_pkey_mprotect);
-        data.args[2] = libc::PROT_READ as u64;
-        assert_eq!(run(&p, &data), RET_KILL_PROCESS);
+        // Protections never change after the filter, with or without PROT_EXEC.
+        for nr in [libc::SYS_mprotect, libc::SYS_pkey_mprotect] {
+            let mut data = Data::call(nr);
+            data.args[2] = libc::PROT_READ as u64;
+            assert_eq!(run(&p, &data), RET_KILL_PROCESS, "{nr}");
+        }
     }
 
     #[test]

@@ -3,12 +3,16 @@
 //!
 //! One thread reads the socket. Every frame goes through `ipc`'s decoder, which checks
 //! frame limits, JSON and the message rules; anything it refuses, and any message the
-//! host's state forbids (anything before `init`, a second `init`), ends the host with a
-//! non-zero status and no answer. The browser treats the exit like any host crash.
+//! host's state forbids (anything before `init`, a second `init`, a delivery for an
+//! instance that is not loaded), ends the host with a non-zero status and no answer.
+//! The browser treats the exit like any host crash. Loads and deliveries go to the
+//! [`Scheduler`]'s workers, which run them and write what the guests send.
 
 use crate::args::Args;
 use crate::sandbox::{self, Layers};
-use ipc::codec::{self, Decoder, ReadError};
+use crate::scheduler::{self, Load, Outbox, Queued, Scheduler};
+use crate::wasm::{self, Wasm};
+use ipc::codec::{Decoder, ReadError};
 use ipc::limits::PROTOCOL;
 use ipc::messages::{BrowserMessage, HostMessage, Runtime, Sandbox};
 use ipc::text::{List, Text};
@@ -16,6 +20,9 @@ use std::fs::File;
 use std::io::Write;
 use std::os::fd::{FromRawFd, RawFd};
 use std::sync::Mutex;
+use std::time::Instant;
+
+const MIB: usize = 1024 * 1024;
 
 /// Runs the host on the socket `args.ipc_fd` until the browser shuts it down or closes
 /// the socket. `Err` says why the host must exit with a failure status: a sandbox layer
@@ -29,17 +36,22 @@ pub fn run(args: Args) -> Result<(), String> {
         ));
     }
     check_socket(args.ipc_fd)?;
-    let (layers, ()) = sandbox::enter(args.ipc_fd, || Ok(()))?;
-    warn_reduced(&layers);
+    // Before the sandbox: nothing about creating the engine needs the filter's leave.
+    let runtime = Wasm::new()?;
     // SAFETY: `check_socket` showed the descriptor is open, and nothing else in this
-    // process owns it: the sandbox closed every other inherited descriptor and the host
+    // process owns it: the sandbox closes every other inherited descriptor and the host
     // opens none.
-    let socket = unsafe { File::from_raw_fd(args.ipc_fd) };
-    // Never closed: the filter refuses `close` (and the `fcntl` with which debug builds
-    // check a descriptor before closing it), and the kernel closes it when the host
-    // exits.
-    let socket = std::mem::ManuallyDrop::new(socket);
-    serve(&socket, &layers)
+    let file = unsafe { File::from_raw_fd(args.ipc_fd) };
+    // Leaked, so never closed: the filter refuses `close` (and the `fcntl` with which
+    // debug builds check a descriptor before closing it), and the kernel closes it when
+    // the host exits. The workers write to it for as long as the process lives.
+    let socket: &'static Socket = Box::leak(Box::new(Socket {
+        file,
+        writing: Mutex::new(()),
+    }));
+    let (layers, scheduler) = sandbox::enter(args.ipc_fd, || Scheduler::start(runtime, socket))?;
+    warn_reduced(&layers);
+    serve(socket, &scheduler, &layers)
 }
 
 /// The browser hands the host one end of a Unix stream socket pair; anything else as
@@ -87,33 +99,38 @@ fn warn_reduced(layers: &Layers) {
 }
 
 /// Writes frames to the browser. One lock, so that the frames of one message (and its
-/// attachment) are never interleaved with another's.
-struct Outbox<'a> {
-    socket: Mutex<&'a File>,
+/// attachment) are never interleaved with another's, whichever thread sends them.
+struct Socket {
+    file: File,
+    writing: Mutex<()>,
 }
 
-impl Outbox<'_> {
-    fn send(&self, message: &HostMessage) -> Result<(), String> {
-        let frames = codec::encode(message, None)
-            .map_err(|e| format!("cannot send {}: {e}", message.kind().name()))?;
-        let mut socket = self
-            .socket
+impl Outbox for &'static Socket {
+    fn write(&self, frames: &[u8]) -> Result<(), String> {
+        let _writing = self
+            .writing
             .lock()
             .map_err(|_| "a thread failed while writing to the browser".to_string())?;
-        socket
-            .write_all(&frames)
+        (&self.file)
+            .write_all(frames)
             .map_err(|e| format!("cannot write to the browser: {e}"))
     }
 }
 
-fn serve(socket: &File, layers: &Layers) -> Result<(), String> {
-    let outbox = Outbox {
-        socket: Mutex::new(socket),
-    };
+fn send(socket: &'static Socket, message: &HostMessage) -> Result<(), String> {
+    socket.write(&scheduler::frames(message)?)
+}
+
+fn serve(
+    socket: &'static Socket,
+    scheduler: &Scheduler<Wasm, &'static Socket>,
+    layers: &Layers,
+) -> Result<(), String> {
     let mut decoder = Decoder::<BrowserMessage>::new();
     let mut initialized = false;
     loop {
-        let decoded = match decoder.read(&mut &*socket) {
+        // Reading needs no lock: workers only write.
+        let decoded = match decoder.read(&mut &socket.file) {
             Ok(Some(decoded)) => decoded,
             // The browser closed the socket between messages: it is gone or done.
             Ok(None) => return Ok(()),
@@ -121,39 +138,68 @@ fn serve(socket: &File, layers: &Layers) -> Result<(), String> {
             Err(ReadError::Violation(v)) => return Err(format!("protocol violation: {v}")),
         };
         let message = decoded.message;
-        match (&message, initialized) {
-            (BrowserMessage::Init { .. }, false) => {
+        let kind = message.kind().name();
+        match (message, initialized) {
+            (BrowserMessage::Init { limits, .. }, false) => {
                 initialized = true;
-                outbox.send(&ready(layers)?)?;
+                scheduler.configure(&limits)?;
+                send(socket, &ready(layers)?)?;
             }
-            (_, false) => {
-                return Err(format!(
-                    "protocol violation: {} before init",
-                    message.kind().name()
-                ));
-            }
+            (_, false) => return Err(format!("protocol violation: {kind} before init")),
             (BrowserMessage::Init { .. }, true) => {
                 return Err("protocol violation: a second init".into());
             }
             (BrowserMessage::Ping { seq }, true) => {
-                outbox.send(&HostMessage::Pong {
-                    seq: *seq,
-                    running: List::default(),
-                })?;
+                let running = List::new(scheduler.running(Instant::now())?)
+                    .map_err(|_| "more workers than a pong can list".to_string())?;
+                send(socket, &HostMessage::Pong { seq, running })?;
             }
             (BrowserMessage::Shutdown {}, true) => return Ok(()),
-            (BrowserMessage::Load { .. }, true) => {
-                return Err("this plugin host cannot load plugins: no runtime is linked".into());
-            }
             (
-                BrowserMessage::Deliver { instance, .. } | BrowserMessage::Unload { instance, .. },
+                BrowserMessage::Load {
+                    instance,
+                    memory_mib,
+                    fuel,
+                    start,
+                    ..
+                },
                 true,
             ) => {
-                return Err(format!(
-                    "protocol violation: {} names instance {instance}, which is not loaded",
-                    message.kind().name()
-                ));
+                // The decoder requires the module as the attachment of `load`.
+                let module = decoded.attachment.ok_or_else(|| {
+                    format!("protocol violation: load of {instance} without a module")
+                })?;
+                let load = Load {
+                    module,
+                    memory_bytes: memory_mib as usize * MIB,
+                    fuel,
+                    start,
+                };
+                scheduler
+                    .load(instance, load)
+                    .map_err(|e| format!("protocol violation: {e}"))?;
             }
+            (
+                BrowserMessage::Deliver {
+                    instance, delivery, ..
+                },
+                true,
+            ) => match scheduler
+                .deliver(instance, delivery, decoded.attachment)
+                .map_err(|e| format!("protocol violation: {e}"))?
+            {
+                Queued::Queued | Queued::Dropped => {}
+                Queued::Busy(delivery_kind) => send(
+                    socket,
+                    &HostMessage::Busy {
+                        instance,
+                        delivery_kind,
+                    },
+                )?,
+            },
+            (BrowserMessage::Unload { instance, .. }, true) => scheduler
+                .unload(instance)
+                .map_err(|e| format!("protocol violation: {e}"))?,
         }
     }
 }
@@ -162,10 +208,9 @@ fn ready(layers: &Layers) -> Result<HostMessage, String> {
     let text = |s: &str| Text::new(s).map_err(|_| format!("runtime text {s} is too long"));
     Ok(HostMessage::Ready {
         protocol: PROTOCOL,
-        // No plugin runtime is linked yet; `load` is refused.
         runtime: Runtime {
-            name: text("none")?,
-            version: text("0")?,
+            name: text(wasm::NAME)?,
+            version: text(wasm::VERSION)?,
         },
         sandbox: Sandbox {
             // `enter` fails without the filter, so a host that answers has it.

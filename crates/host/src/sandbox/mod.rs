@@ -13,7 +13,8 @@
 //! 4. `PR_SET_DUMPABLE` 0.
 //! 5. A Landlock ruleset that handles every access right and grants none. It applies to
 //!    the calling thread and the threads it creates later.
-//! 6. Resource limits.
+//! 6. Resource limits, and one malloc arena: glibc's arenas for other threads need
+//!    calls the filter refuses when they are created and when they shrink.
 //! 7. Worker threads: no thread can be created once the filter is in place.
 //! 8. The seccomp filter ([`filter`]), with `SECCOMP_FILTER_FLAG_TSYNC` so that it also
 //!    covers the threads of step 7.
@@ -67,6 +68,7 @@ pub fn prepare(keep: RawFd) -> Result<Prepared, String> {
     non_dumpable()?;
     let landlock = landlock();
     limits()?;
+    one_arena()?;
     Ok(Prepared {
         layers: Layers {
             namespaces,
@@ -294,5 +296,27 @@ fn limits() -> Result<(), String> {
             return Err(format!("cannot set {name} to {value}: {}", errno()));
         }
     }
+    Ok(())
+}
+
+/// Step 6: one malloc arena for every thread. glibc gives other threads arenas of their
+/// own, and the first time it shrinks one (`shrink_heap`) it reads
+/// `/proc/sys/vm/overcommit_memory` (`check_may_shrink_heap`): an `openat` the filter
+/// answers by killing the process. Creating an arena also asks `sched_getaffinity`.
+/// With one arena every thread allocates from the main heap, which grows and shrinks
+/// with `brk`; each thread still keeps small blocks in its own cache (tcache).
+#[cfg(target_env = "gnu")]
+fn one_arena() -> Result<(), String> {
+    // SAFETY: mallopt only sets a parameter of the allocator; the process has one
+    // thread, so no arena exists yet besides the main one.
+    if unsafe { libc::mallopt(libc::M_ARENA_MAX, 1) } != 1 {
+        return Err("cannot limit malloc to one arena".into());
+    }
+    Ok(())
+}
+
+/// musl's allocator has no per-thread arenas.
+#[cfg(not(target_env = "gnu"))]
+fn one_arena() -> Result<(), String> {
     Ok(())
 }

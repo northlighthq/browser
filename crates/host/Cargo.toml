@@ -27,6 +27,10 @@ harness = false
 [dependencies]
 ipc = { path = "../ipc" }
 serde_json.workspace = true
+wasmi.workspace = true
+
+[dev-dependencies]
+wat.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true

@@ -196,9 +196,10 @@ Unit tests: `cargo test -p app keys:: logins:: guard:: tpm_access::`, `cargo tes
 
 The host is the process that will run plugin logic; the browser does not start it yet.
 Its sandbox is described in `docs/plugins/process-model.md`, section 3. Run the tests
-with `cargo test -p host`: `tests/host.rs` drives the real `plugin-host` executable, and
-`tests/sandbox.rs` (its own `main`) runs each check in a child that enters the sandbox
-through the same `host::sandbox` functions the executable uses. Verified on one machine
+with `cargo test -p host`: `tests/host.rs` drives the real `plugin-host` executable,
+`tests/runtime.rs` runs test modules in it, and `tests/sandbox.rs` (its own `main`) runs
+each check in a child that enters the sandbox through the same `host::sandbox`
+functions the executable uses. Verified on one machine
 (Arch Linux, kernel 7.1.9, Landlock ABI 9, unprivileged user namespaces allowed); other
 distributions and kernels are UNVERIFIED, and only x86-64 has a filter (the host refuses
 to run elsewhere).
@@ -207,7 +208,8 @@ to run elsewhere).
 | --- | --- | --- |
 | Once its sandbox is in place, any system call outside the host's allowlist kills it, for every call number up to 1023, with two exceptions the kernel makes for everyone: `uretprobe` and `uprobe`, which it runs without asking seccomp and which fail outside the kernel's uprobe trampolines. `clone3` fails with `ENOSYS`. | Verified | `tests/sandbox.rs`: `every_forbidden_system_call_kills_the_host`, `clone3_fails_with_enosys`; the program itself: `sandbox::filter::tests::only_the_listed_calls_are_allowed_and_everything_else_kills` |
 | The sandboxed host cannot open or create a file, create a socket or socket pair, start a thread or process, or execute a program: each kills it. | Verified | `tests/sandbox.rs`: `opening_a_file_kills_the_host`, `creating_a_file_kills_the_host`, `a_unix_socket_kills_the_host`, `an_internet_socket_kills_the_host`, `a_socket_pair_kills_the_host`, `starting_a_thread_kills_the_host`, `forking_kills_the_host`, `executing_a_program_kills_the_host` |
-| The host can never make memory executable: `mmap`, `mprotect` and `pkey_mprotect` with `PROT_EXEC` kill it, while the same calls without it work. | Verified | `tests/sandbox.rs`: `executable_mmap_kills_the_host`, `making_memory_executable_kills_the_host`, `making_memory_executable_with_a_key_kills_the_host`, `mprotect_without_exec_is_allowed`; `sandbox::filter::tests::executable_memory_kills_whatever_else_the_protection_asks_for` |
+| The host can never make memory executable: `mmap` with `PROT_EXEC` kills it, while `mmap` without it works, and `mprotect` and `pkey_mprotect` kill it whatever they ask for. | Verified | `tests/sandbox.rs`: `executable_mmap_kills_the_host`, `making_memory_executable_kills_the_host`, `making_memory_executable_with_a_key_kills_the_host`, `changing_memory_protection_kills_the_host`, `the_filter_allows_what_the_host_needs`; `sandbox::filter::tests::executable_memory_kills_whatever_else_the_protection_asks_for` |
+| Under the filter, the host's worker threads can allocate and free memory without reaching a refused call (glibc's per-thread arenas would). | Verified | `tests/sandbox.rs`: `a_worker_can_free_memory_under_the_filter` |
 | x32 system calls and system calls through the i386 gate kill the host. | Verified | `tests/sandbox.rs`: `an_x32_system_call_kills_the_host`, `an_i386_system_call_kills_the_host`; `sandbox::filter::tests::x32_and_foreign_architectures_are_refused_for_every_call` |
 | The filter also covers threads that existed before it was installed. | Verified | `tests/sandbox.rs`: `a_thread_started_before_the_filter_is_covered_by_it` |
 | The host is not dumpable: its `/proc` files belong to root, and a process of the same user cannot read its memory or environment. | Verified | `tests/host.rs`: `is_non_dumpable_once_ready`; `tests/sandbox.rs`: `the_prepared_host_is_non_dumpable_limited_and_holds_no_inherited_descriptor` |
@@ -216,6 +218,11 @@ to run elsewhere).
 | The host refuses to run when the seccomp filter cannot be installed, and says why; without namespaces or Landlock it runs, reports the missing layers in `ready` and says why on stderr. | Verified | `tests/host.rs`: `refuses_to_run_when_seccomp_cannot_be_installed`, `reports_missing_namespaces_and_landlock_and_says_why`, `answers_init_with_ready_and_every_sandbox_layer` |
 | Malformed frames, messages before `init`, a second `init`, and messages about instances it does not run end the host with a failure status, before it answers anything further. | Verified | `tests/host.rs`: `malformed_frames_end_the_host_without_an_answer`, `malformed_frames_after_init_end_the_host` |
 | The host refuses a command line or a descriptor the browser never passes. | Verified | `tests/host.rs`: `refuses_a_command_line_the_browser_never_passes`, `refuses_a_descriptor_that_is_not_a_unix_stream_socket`; `args::tests::*` |
+| A plugin's pointer or length outside its linear memory, in any host function, traps the invocation; nothing is read or sent for it, and the host keeps running. | Verified | `tests/runtime.rs`: `pointers_outside_the_memory_trap_the_invocation_and_nothing_is_sent` |
+| A module that imports anything but the host's five functions with their exact types (WASI, other modules, memories, tables, globals) is not instantiated, and the browser is told the import's name. | Verified | `tests/runtime.rs`: `a_module_importing_anything_else_fails_to_load_with_the_import_name` |
+| A plugin cannot run longer than its fuel or grow its memory past its limit: either traps the invocation and is reported with the delivery's kind; a load that needs more fails. | Verified | `tests/runtime.rs`: `running_out_of_fuel_traps_and_is_reported_with_the_delivery_kind`, `growing_memory_past_the_limit_traps_as_memory`, `a_start_that_fails_or_traps_ends_the_load` |
+| A plugin cannot have more than 32 calls outstanding: the 33rd is refused with 429 and never reaches the browser; messages that do not parse, are too large, reuse an outstanding call's id or carry a body their request does not take are refused to the guest without reaching the browser. | Verified | `tests/runtime.rs`: `the_33rd_outstanding_call_is_refused_with_429`; `abi::tests::*` |
+| A host whose `init` limits it to one instance (a dedicated host) never loads a second one; an instance id is never reused; a reply to a call that is not outstanding ends the host. | Verified | `tests/runtime.rs`: `a_dedicated_host_refuses_a_second_load`, `an_unloaded_instance_is_gone_and_its_id_is_never_reused`, `loads_a_module_and_forwards_its_requests_after_loaded`; `scheduler::tests::*` |
 
 ## Privacy (`docs/privacy.md`, `docs/adr/0017-privacy-defaults.md`)
 

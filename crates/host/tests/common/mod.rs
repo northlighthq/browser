@@ -3,7 +3,8 @@
 //! the protocol to it.
 //!
 //! With `HOST_STRACE_DIR` set, every host runs under `strace -f` and leaves its trace
-//! there (`<dir>/<name>.trace`): the measurement of the system calls the filter allows.
+//! there (`<dir>/<name>-<n>.trace`): the measurement of the system calls the filter
+//! allows.
 #![allow(
     dead_code,
     clippy::unwrap_used,
@@ -29,6 +30,14 @@ pub const PATIENCE: Duration = Duration::from_secs(20);
 /// A seccomp filter installed in the child before it executes the host, to make one
 /// system call fail as it would on a kernel without the feature: `(call, errno)`.
 pub type Refusals = &'static [(i64, i32)];
+
+/// A number for each trace this test process writes, so that hosts started with the
+/// same name never share a file.
+fn next_trace() -> String {
+    static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("{}-{n}", std::process::id())
+}
 
 pub struct Host {
     pub child: Child,
@@ -107,7 +116,7 @@ impl Host {
                 c.arg("-f")
                     .arg("-qq")
                     .arg("-o")
-                    .arg(std::path::Path::new(&dir).join(format!("{name}.trace")))
+                    .arg(std::path::Path::new(&dir).join(format!("{name}-{}.trace", next_trace())))
                     .arg(exe);
                 c
             }

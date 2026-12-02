@@ -13,11 +13,15 @@
 //! with the same sandbox and framing) and tested without the binary; the binary is
 //! `plugin-host` (`src/main.rs`).
 
+pub mod abi;
 pub mod args;
 #[cfg(target_os = "linux")]
 pub mod sandbox;
+pub mod scheduler;
 #[cfg(target_os = "linux")]
 mod server;
+#[cfg(target_os = "linux")]
+pub mod wasm;
 
 #[cfg(target_os = "linux")]
 pub use server::run;
