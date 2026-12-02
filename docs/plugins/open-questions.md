@@ -113,22 +113,39 @@ their number, since other documents cite them by number.
     `org.freedesktop.host.portal.Registry` (which the portal project expects to
     deprecate), rename the scope (and lose the trick), or accept "Chromium" in system
     dialogs? Needed by Y1, Y3.
+    **Decided (2026-12-02)**: system dialogs must name northlight, not Chromium. How to
+    get there without losing the scope trick (Chromium's own scope attempt must keep
+    failing) is the subject of spike S7: the Registry portal, a renamed scope with
+    another way to stop Chromium's move, or both.
 26. **Kernel floor for declared programs**: ADR 0034 refuses programs without Landlock
     ABI 9, because older kernels cannot keep the session bus out of the ruleset. Accept
     that floor, or design a mount-namespace alternative for older kernels? Needed by Y5.
+    **Decided (2026-12-02)**: accept the floor. On older kernels declared programs are
+    unavailable and the browser says why; the isolation is never lowered.
 27. **Unlocking a provider plugin's vault**: plugin components have no password field.
     How does a Bitwarden client plugin ask for its master password: a browser-drawn
     field with fixed wording ("<plugin>'s own password"), which could be used to phish
     other passwords, or only through the provider's own unlock elsewhere (an API key in
     settings, a desktop application)? Needed by Y8.
+    **Decided (2026-12-02)**: a browser-drawn secret field (`SecretInput`), available
+    only to plugins holding `credentials.provide`, with fixed wording naming the plugin
+    and its service, so it cannot pass for the browser's or a site's password prompt.
 28. **Saving to a provider**: may the save card offer to save a new login to a provider
     plugin, which would send it the password? Proposed: no, the built-in store only, at
     first. Needed by Y8.
+    **Decided (2026-12-02)**: yes, as an option on the save card next to the built-in
+    store, for providers the user has granted `credentials.provide`.
 29. **Fills on pages with content scripts**: the dropdown says that a plugin's script
     runs on the site (ADR 0035). Should fills be refused there by default instead, at
     the cost of breaking password managers and page tools used together? Needed by W3.
+    **Decided (2026-12-02)**: fills there need an explicit confirmation that names the
+    plugin and says its script can read the filled password. The confirmation offers
+    "don't ask again" for that plugin's script on that site, and the settings can turn
+    the confirmation off entirely (on by default).
 30. **Content scripts in protected containers**: off per container and plugin until the
     user turns them on (proposed), or never? Needed by W3.
+    **Decided (2026-12-02)**: as proposed, off per container and plugin until the user
+    turns them on.
 31. **Response headers in request rules**: CEF's request handler changes request headers
     before the load; changing response headers needs another path (UNVERIFIED). Are
     response header rules wanted at all? Needed by W2.
@@ -136,6 +153,7 @@ their number, since other documents cite them by number.
     helper with a fixed set of operations (no plugin code in it), GPU access from a
     sandboxed helper (UNVERIFIED), or nothing until a plugin asks? Needed only if
     requested.
+    **Decided (2026-12-02)**: nothing until a plugin asks for it.
 33. **Audit persistence for system access**: question 6, extended to programs, D-Bus,
     capture, input and content-script counts. Needed by Y0.
 34. **Schema language for services**: the closed subset of ADR 0036, or a standard
@@ -147,3 +165,5 @@ their number, since other documents cite them by number.
     the FIDO Alliance's Credential Exchange Format (1.0 Proposed Standard) now, and
     the protocol (CXP, a Working Draft) later? Not a plugin capability; needs its own
     decision record.
+    **Decided (2026-12-02)**: later, as its own decision record, once CXP is past
+    Working Draft.
