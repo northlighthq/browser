@@ -361,6 +361,30 @@ pub enum Command {
         capability: String,
         granted: bool,
     },
+    /// Changes one of a plugin's settings to `value`, JSON text checked against the
+    /// plugin's schema.
+    PluginSetting {
+        plugin: String,
+        key: String,
+        value: String,
+    },
+    /// The user's answer for a host one of a plugin's settings names (`net:user`).
+    PluginHost {
+        plugin: String,
+        host: String,
+        allow: bool,
+    },
+    /// Turns one of the event kinds a plugin subscribed to on or off.
+    PluginEvent {
+        plugin: String,
+        kind: String,
+        on: bool,
+    },
+    /// Dismisses a plugin's notice, or chooses its button for `command`.
+    PluginNotice {
+        id: u32,
+        command: Option<String>,
+    },
     CancelDownload {
         id: u32,
     },
@@ -881,6 +905,18 @@ pub fn announced(command: &Command) -> Announced {
         Command::PluginGrant { .. } => Silent(
             "a development grant to an unpacked plugin; the plugin is told through its own delivery, grants_changed",
         ),
+        Command::PluginSetting { .. } => Silent(
+            "a plugin's own setting; the plugin is told through its own delivery, config_changed",
+        ),
+        Command::PluginHost { .. } => Silent(
+            "a host for a plugin's net:user grant; the plugin is told through grants_changed",
+        ),
+        Command::PluginEvent { .. } => {
+            Silent("which events a plugin receives; plugins are not told of other plugins")
+        }
+        Command::PluginNotice { .. } => {
+            Silent("a plugin's notice; a button runs the plugin's command, delivered to the plugin")
+        }
         Command::SetSettingsOpen { .. } => Emits(&[K::SettingsOpened, K::SettingsClosed]),
         Command::UpdateFilterLists => {
             Silent("starts a download of the filter lists; no list or setting changes yet")

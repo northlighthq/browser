@@ -1,0 +1,115 @@
+//! Plugins as the UI page shows them: each plugin's settings category (its own
+//! settings, then the browser's area with its grants, event switches, hosts and
+//! state) and the notices plugins show in the status area. Plugins run on Linux only
+//! so far; elsewhere both lists are empty.
+
+use super::*;
+
+/// A plugin's settings category.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+pub(super) struct UiPlugin {
+    pub(super) id: String,
+    pub(super) name: String,
+    /// `idle`, `starting`, `running` or `failed`.
+    pub(super) state: &'static str,
+    /// Why it failed.
+    pub(super) reason: Option<String>,
+    /// Its store's mode: `session`, `local` or `sealed`.
+    pub(super) storage: &'static str,
+    pub(super) settings: Vec<UiPluginSetting>,
+    /// Why its settings cannot be changed.
+    pub(super) settings_error: Option<String>,
+    /// Why the last change to its settings was refused.
+    pub(super) message: Option<String>,
+    /// Every capability and `net:<host>` its manifest lists.
+    pub(super) grants: Vec<UiPluginGrant>,
+    /// Every event kind it subscribed to, with the user's switch.
+    pub(super) events: Vec<UiPluginEvent>,
+    /// Hosts its settings name, and the user's answer (`null`: none yet).
+    pub(super) hosts: Vec<UiPluginHost>,
+}
+
+/// One of a plugin's settings, checked again in the browser when it changes.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+pub(super) struct UiPluginSetting {
+    pub(super) key: String,
+    pub(super) label: String,
+    pub(super) note: Option<String>,
+    pub(super) section: Option<String>,
+    /// `bool`, `enum`, `integer`, `string`, `url`, `hotkey` or `list`.
+    pub(super) kind: &'static str,
+    /// The value as JSON text.
+    pub(super) value: String,
+    pub(super) options: Vec<UiSettingOption>,
+    pub(super) min: Option<f64>,
+    pub(super) max: Option<f64>,
+    pub(super) step: Option<f64>,
+    pub(super) unit: Option<String>,
+    pub(super) max_length: Option<u32>,
+    pub(super) max_items: Option<u32>,
+    /// A list's items: `string` or `url`.
+    pub(super) item: Option<&'static str>,
+    /// Saving a host here asks the user whether the plugin may reach it.
+    pub(super) grants_host: bool,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub(super) struct UiSettingOption {
+    pub(super) value: String,
+    pub(super) label: String,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub(super) struct UiPluginGrant {
+    pub(super) capability: String,
+    pub(super) granted: bool,
+    /// Needs the consent of an installation: cannot be switched here.
+    pub(super) sensitive: bool,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub(super) struct UiPluginEvent {
+    pub(super) kind: String,
+    pub(super) on: bool,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub(super) struct UiPluginHost {
+    pub(super) host: String,
+    pub(super) allowed: Option<bool>,
+}
+
+/// A notice from a plugin, shown with its name; the text is the plugin's, shown as
+/// plain text.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub(super) struct UiPluginNotice {
+    pub(super) id: u32,
+    pub(super) plugin: String,
+    pub(super) name: String,
+    pub(super) text: String,
+    pub(super) actions: Vec<UiNoticeAction>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub(super) struct UiNoticeAction {
+    pub(super) command: String,
+    pub(super) title: String,
+}
+
+/// The plugins and their notices.
+pub(super) fn plugins_for_ui() -> (Vec<UiPlugin>, Vec<UiPluginNotice>) {
+    #[cfg(target_os = "linux")]
+    return plugin_hosts::ui_plugins();
+    #[cfg(not(target_os = "linux"))]
+    (Vec::new(), Vec::new())
+}

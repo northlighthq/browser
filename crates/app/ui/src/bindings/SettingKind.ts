@@ -3,4 +3,4 @@
 /**
  * The kinds of settings items (`SettingItem` in `ui/src/settings/registry.ts`).
  */
-export type SettingKind = "toggle" | "choice" | "range" | "folder" | "custom";
+export type SettingKind = "toggle" | "choice" | "range" | "folder" | "string" | "list" | "custom";

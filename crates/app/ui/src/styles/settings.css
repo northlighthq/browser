@@ -508,3 +508,20 @@ label.setting:hover {
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+
+/* Lists of text (`list` items) and the browser's area of a plugin's category. */
+.setting-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-subtitle {
+  margin: 14px 0 4px;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+}

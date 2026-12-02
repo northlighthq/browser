@@ -89,9 +89,11 @@ pub(super) struct Requests {
 
 impl Requests {
     pub(super) fn new(spec: &PluginSpec) -> Self {
+        // A kept store is locked until the browser read it (`open_store`): requests
+        // before then get 423 rather than an empty store that would overwrite it.
         let store = match spec.storage.mode {
-            StorageMode::Sealed => Store::locked(spec.storage.quota_mib),
-            StorageMode::Session | StorageMode::Local => Store::new(spec.storage.quota_mib),
+            StorageMode::Sealed | StorageMode::Local => Store::locked(spec.storage.quota_mib),
+            StorageMode::Session => Store::new(spec.storage.quota_mib),
         };
         Self {
             store,
@@ -543,8 +545,8 @@ impl Supervisor {
         out
     }
 
-    /// Opens the plugin's sealed store with what was kept (`None`: nothing yet), now
-    /// that the plugins keyring is unlocked.
+    /// Opens the plugin's kept store with what was kept (`None`: nothing yet): a local
+    /// store once its file was read, a sealed one once the plugins keyring unlocked it.
     pub fn open_store(&mut self, plugin: &str, kept: Option<&[u8]>) -> Vec<Action> {
         let mut out = Vec::new();
         let Some(p) = self.plugins.get_mut(plugin) else {

@@ -83,6 +83,10 @@ struct UiState<'a> {
     /// The window has no frame of its own: the top bar draws minimize, maximize and
     /// close (see `FRAMELESS`).
     window_buttons: bool,
+    /// Plugins' settings categories (`plugin_ui`).
+    plugins: Vec<UiPlugin>,
+    /// Plugins' notices, each named after its plugin.
+    plugin_notices: Vec<UiPluginNotice>,
 }
 
 /// Blocking in the active tab, as the address bar shows it.
@@ -460,8 +464,11 @@ pub(super) fn send_pending_state() {
         let appearance = s
             .theme_overrides
             .appearance(&looks::theme_look(&s.themes, &s.theme, variant), variant);
+        let (plugins, plugin_notices) = plugins_for_ui();
         let state = UiState {
             kind: "state",
+            plugins,
+            plugin_notices,
             tabs: s
                 .tabs
                 .ids()

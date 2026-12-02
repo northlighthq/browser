@@ -281,6 +281,7 @@ fn kept_stores_are_written_two_seconds_after_the_last_change_and_session_ones_ne
             ..spec(id, HostKind::Shared)
         };
         w.sup.add_plugin(spec, Grants::default()).unwrap();
+        w.sup.open_store(id, None);
         w.wake(id);
         let host = w.sup.host_of(id).unwrap();
         let instance = w.instance_of(id);
@@ -1001,5 +1002,43 @@ fn a_reply_too_late_for_its_instance_is_dropped() {
         w.sup
             .reply(12345, 1, CallResult::Ok(Response::Done {}), None, w.now)
             .is_empty()
+    );
+}
+
+#[test]
+fn a_local_store_is_locked_until_the_browser_read_its_file() {
+    let mut w = World::new();
+    let spec = PluginSpec {
+        storage: package::manifest::Storage {
+            mode: StorageMode::Local,
+            quota_mib: 1,
+        },
+        ..spec("org.example.local", HostKind::Shared)
+    };
+    w.sup.add_plugin(spec, Grants::default()).unwrap();
+    w.wake("org.example.local");
+    let host = w.sup.host_of("org.example.local").unwrap();
+    let instance = w.instance_of("org.example.local");
+    // Written now, it would replace the file with an empty store.
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 1, set("a", json!(1)))),
+        Some(ErrorCode::Locked)
+    );
+    // A file that is not a store keeps it locked, and says so.
+    let out = w
+        .sup
+        .open_store("org.example.local", Some(b"{\"version\":9,\"entries\":[]}"));
+    assert!(
+        out.iter()
+            .any(|a| matches!(a, Action::Report { text, .. } if text.contains("stays locked")))
+    );
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 2, get("a"))),
+        Some(ErrorCode::Locked)
+    );
+    w.sup.open_store("org.example.local", None);
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 3, get("a"))),
+        Some(ErrorCode::NotFound)
     );
 }

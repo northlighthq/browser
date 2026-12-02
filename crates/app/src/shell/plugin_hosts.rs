@@ -1,37 +1,105 @@
 //! Plugins with logic, from the UI thread (Linux): unpacked plugins read at startup
-//! (`--load-plugin`, throwaway profiles only), their grants, and the event batches the
-//! bus hands them through the `plugin-io` thread (`plugins::hosts`).
+//! (`--load-plugin`, throwaway profiles only), their grants, settings, stores and
+//! notices, and the event batches the bus hands them through the `plugin-io` thread
+//! (`plugins::hosts`).
 //!
-//! The UI thread never touches a host: it hands batches and grants to `plugin-io` and
-//! gets a batch back (`Output::Release`) when the plugin acknowledged or dropped it,
-//! through a posted task. Reading a plugin's files happens on a worker thread of its own.
+//! The UI thread never touches a host: it hands batches, grants and answers to
+//! `plugin-io` and gets back, through posted tasks, released batches, requests only
+//! the browser can carry out (`Output::Carry`, answered exactly once with
+//! `Command::Reply`) and plugins' state changes. Files (the plugin's own, its kept
+//! settings and store) are read on a worker thread of their own and written on another
+//! (`plugin-store`).
 //!
 //! An unpacked plugin is granted nothing when it loads. On a throwaway profile the
 //! developer grants it the capabilities its manifest lists with `plugin_grant`, one at a
 //! time; sensitive ones are refused, as they need the consent of an installation.
+//!
+//! Kept on disk, in `<profile>/plugins/<id>/`: `config.json` (settings values marked
+//! `persist: "plain"`, and every value of a plugin with a `local` store) and
+//! `store.json` (a `local` store), both mode 0600 and written through a temporary file.
 
 use super::*;
+use crate::passwords::logins::store::write_private;
 use crate::ui::manifests::BrowserVocabulary;
 use ipc::delivery::Theme;
-use ipc::names::Locale;
-use ipc::request::{CallResult, ErrorCode};
+use ipc::names::{Key, Locale};
+use ipc::request::{CallResult, ErrorCode, NotifyAction};
+use package::manifest::StorageMode;
 use plugins::broker::{self, Grants};
 use plugins::capabilities::Grade;
+use plugins::events::KindRules;
 use plugins::hosts::{self, Command as HostCommand, Config, Handle, Output};
 use plugins::net;
-use plugins::supervisor::{Appearance, Timings};
+use plugins::settings::{Kept, Kind, Schema};
+use plugins::supervisor::{Appearance, State, Timings};
 use plugins::unpacked::{self, Unpacked};
+use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+
+/// Not documented: plugin notices shown at once; the oldest goes first.
+const MAX_NOTICES: usize = 3;
 
 /// An unpacked plugin with logic, as the UI thread knows it.
 struct Plugin {
+    name: String,
     /// Every capability its manifest lists, required or optional: the ones it may be
     /// granted.
     listed: BTreeSet<Capability>,
-    /// The event kinds it subscribed to.
+    /// The `net:<host>` hosts its manifest lists.
+    listed_hosts: BTreeSet<String>,
+    /// The event kinds it subscribed to, and the user's switches.
     events: BTreeSet<EventKind>,
+    switches: BTreeMap<EventKind, bool>,
     grants: BTreeSet<Capability>,
+    /// Granted `net:<host>` hosts.
+    net_hosts: BTreeSet<String>,
+    /// Hosts its `grants_host` settings name, as the user answered: `true` allowed,
+    /// `false` refused; a host not here waits for an answer. Granted under `net:user`.
+    user_hosts: BTreeMap<String, bool>,
+    storage: StorageMode,
+    settings: Option<Schema>,
+    values: Map<String, Value>,
+    /// Why its settings cannot be changed (a failed migration, unreadable values); the
+    /// kept values are then left as they are.
+    settings_error: Option<String>,
+    state: Option<State>,
+    /// Why the last change to its settings was refused.
+    message: Option<String>,
+    /// Where its files are kept.
+    directory: PathBuf,
+}
+
+impl Plugin {
+    fn grants(&self) -> Grants {
+        let mut net_hosts = self.net_hosts.clone();
+        if self.grants.contains(&Capability::NetUser) {
+            let named = self
+                .settings
+                .as_ref()
+                .map(|s| s.hosts(&self.values))
+                .unwrap_or_default();
+            net_hosts.extend(
+                self.user_hosts
+                    .iter()
+                    .filter(|(host, allowed)| **allowed && named.contains(*host))
+                    .map(|(host, _)| host.clone()),
+            );
+        }
+        Grants {
+            capabilities: self.grants.clone(),
+            net_hosts,
+        }
+    }
+}
+
+/// A plugin's notice in the status area, attributed to it.
+struct Notice {
+    id: u32,
+    plugin: String,
+    text: String,
+    actions: Vec<NotifyAction>,
 }
 
 thread_local! {
@@ -39,6 +107,18 @@ thread_local! {
     static HOSTS: RefCell<Option<Handle>> = const { RefCell::new(None) };
     /// Plugins by id.
     static PLUGINS: RefCell<BTreeMap<String, Plugin>> = const { RefCell::new(BTreeMap::new()) };
+    /// Notices on screen, oldest first.
+    static NOTICES: RefCell<(u32, Vec<Notice>)> = const { RefCell::new((0, Vec::new())) };
+}
+
+/// A plugin read from its directory, with what was kept for it.
+struct Read {
+    plugin: Unpacked,
+    /// The kept settings values, or why they cannot be used.
+    config: Result<Option<Kept>, String>,
+    /// The kept `local` store, or why it cannot be read.
+    store: Result<Option<Vec<u8>>, String>,
+    directory: PathBuf,
 }
 
 /// Reads the plugins in `dirs` on a worker thread and loads those with logic. Nothing
@@ -47,13 +127,31 @@ pub(super) fn start(dirs: Vec<PathBuf>) {
     if dirs.is_empty() {
         return;
     }
+    let data_dir = with_shell(|s| s.data_dir.clone());
+    // Set once, before any plugin can have a store to keep.
+    let _ = PLUGINS_DIR.set(data_dir.join("plugins"));
     let started = std::thread::Builder::new()
         .name("plugin-load".to_string())
         .spawn(move || {
             let mut read = Vec::new();
             for dir in dirs {
                 match unpacked::read(&dir, &BrowserVocabulary) {
-                    Ok(plugin) => read.push(plugin),
+                    Ok(plugin) => {
+                        let directory = data_dir.join("plugins").join(&plugin.manifest.id);
+                        let config = read_kept(&directory.join("config.json"))
+                            .and_then(|b| b.map(|b| Kept::parse(&b)).transpose().map_err(|e| e.0));
+                        let store = if plugin.manifest.storage.mode == StorageMode::Local {
+                            read_kept(&directory.join("store.json"))
+                        } else {
+                            Ok(None)
+                        };
+                        read.push(Read {
+                            plugin,
+                            config,
+                            store,
+                            directory,
+                        });
+                    }
                     Err(e) => eprintln!("error: cannot load the plugin in {e}"),
                 }
             }
@@ -64,6 +162,63 @@ pub(super) fn start(dirs: Vec<PathBuf>) {
         });
     if let Err(e) = started {
         eprintln!("error: cannot start a thread to read the unpacked plugins: {e}");
+    }
+}
+
+/// Not documented: the largest kept file read (a store's quota is at most 16 MiB in
+/// the manifest; its JSON is larger than its values).
+const MAX_KEPT: u64 = 64 * 1024 * 1024;
+
+/// The file's bytes; `None` when there is none yet.
+fn read_kept(file: &Path) -> Result<Option<Vec<u8>>, String> {
+    use std::io::Read as _;
+    match std::fs::File::open(file) {
+        Ok(f) => {
+            let mut bytes = Vec::new();
+            f.take(MAX_KEPT + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+            if bytes.len() as u64 > MAX_KEPT {
+                return Err(format!(
+                    "{} is larger than {MAX_KEPT} bytes",
+                    file.display()
+                ));
+            }
+            Ok(Some(bytes))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("cannot read {}: {e}", file.display())),
+    }
+}
+
+/// A file to write and its bytes.
+type ToKeep = (PathBuf, Vec<u8>);
+
+/// Writes `bytes` to `file` on the `plugin-store` thread, in the order asked.
+fn keep(file: PathBuf, bytes: Vec<u8>) {
+    static WRITER: std::sync::OnceLock<Mutex<mpsc::Sender<ToKeep>>> = std::sync::OnceLock::new();
+    let writer = WRITER.get_or_init(|| {
+        let (sender, receiver) = mpsc::channel::<ToKeep>();
+        let started = std::thread::Builder::new()
+            .name("plugin-store".to_string())
+            .spawn(move || {
+                for (file, bytes) in receiver {
+                    if let Err(e) = write_private(&file, &bytes) {
+                        eprintln!("error: cannot write {}: {e}", file.display());
+                    }
+                }
+            });
+        if let Err(e) = started {
+            eprintln!("error: cannot start the thread that keeps plugins' files: {e}");
+        }
+        Mutex::new(sender)
+    });
+    let sent = writer
+        .lock()
+        .map_err(|_| "the writer's lock is poisoned".to_string())
+        .and_then(|w| w.send((file.clone(), bytes)).map_err(|e| e.to_string()));
+    if let Err(e) = sent {
+        eprintln!("error: cannot keep {}: {e}", file.display());
     }
 }
 
@@ -103,20 +258,42 @@ fn send(command: HostCommand) -> bool {
     })
 }
 
+/// The settings values to start with: the kept ones brought to the schema's version,
+/// or the defaults and the reason the kept ones cannot be used.
+fn starting_values(
+    schema: &Schema,
+    kept: Result<Option<Kept>, String>,
+) -> (Map<String, Value>, Option<String>) {
+    let kept = match kept {
+        Ok(Some(kept)) => kept,
+        Ok(None) => return (schema.defaults(), None),
+        Err(e) => return (schema.defaults(), Some(e)),
+    };
+    match schema.migrate(kept.version, &kept.values) {
+        Ok(values) => (values, None),
+        Err(e) => (
+            schema.defaults(),
+            Some(format!(
+                "its kept settings cannot be used, and are left as they are: {e}"
+            )),
+        ),
+    }
+}
+
 /// The plugins read from their directories, on the UI thread: starts `plugin-io` and
 /// adds each plugin with logic to it and to the bus.
-fn add_plugins(read: Vec<Unpacked>) {
-    let with_logic: Vec<Unpacked> = read
+fn add_plugins(read: Vec<Read>) {
+    let with_logic: Vec<Read> = read
         .into_iter()
-        .filter(|plugin| {
-            if plugin.spec.is_none() {
+        .filter(|r| {
+            if r.plugin.spec.is_none() {
                 eprintln!(
                     "warning: plugin {} in {} has no logic; only plugins with logic are loaded so far",
-                    plugin.manifest.id,
-                    plugin.directory.display()
+                    r.plugin.manifest.id,
+                    r.plugin.directory.display()
                 );
             }
-            plugin.spec.is_some()
+            r.plugin.spec.is_some()
         })
         .collect();
     if with_logic.is_empty() {
@@ -168,12 +345,19 @@ fn add_plugins(read: Vec<Unpacked>) {
         }
     };
     HOSTS.with(|hosts| *hosts.borrow_mut() = Some(handle));
-    for plugin in with_logic {
-        let Unpacked {
+    for read in with_logic {
+        let Read {
+            plugin:
+                Unpacked {
+                    directory: source,
+                    manifest,
+                    spec: Some(mut spec),
+                    settings,
+                },
+            config,
+            store,
             directory,
-            manifest,
-            spec: Some(spec),
-        } = plugin
+        } = read
         else {
             continue;
         };
@@ -181,7 +365,7 @@ fn add_plugins(read: Vec<Unpacked>) {
         if PLUGINS.with(|p| p.borrow().contains_key(&id)) {
             eprintln!(
                 "error: plugin {id} in {} is loaded already from another directory",
-                directory.display()
+                source.display()
             );
             continue;
         }
@@ -194,25 +378,68 @@ fn add_plugins(read: Vec<Unpacked>) {
                 package::manifest::Capability::Net(_) => None,
             })
             .collect();
+        let listed_hosts = manifest
+            .required
+            .iter()
+            .chain(&manifest.optional)
+            .filter_map(|c| match c {
+                package::manifest::Capability::Net(host) => Some(host.clone()),
+                package::manifest::Capability::Named(_) => None,
+            })
+            .collect();
         let events = manifest
             .events
             .iter()
             .filter_map(|e| EventKind::ALL.iter().copied().find(|k| k.name() == e.kind))
             .collect();
+        let (values, settings_error) = match &settings {
+            Some(schema) => starting_values(schema, config),
+            None => (Map::new(), None),
+        };
+        if let Some(e) = &settings_error {
+            eprintln!("warning: plugin {id}: {e}");
+        }
+        match ipc::json::Json::new(Value::Object(values.clone())) {
+            Ok(config) => spec.config = config,
+            Err(e) => eprintln!("error: plugin {id}: its settings cannot be passed on: {e}"),
+        }
         let plugin = Plugin {
+            name: manifest.name.clone(),
             listed,
+            listed_hosts,
             events,
+            switches: BTreeMap::new(),
             grants: BTreeSet::new(),
+            net_hosts: BTreeSet::new(),
+            user_hosts: BTreeMap::new(),
+            storage: manifest.storage.mode,
+            settings,
+            values,
+            settings_error,
+            state: None,
+            message: None,
+            directory,
         };
         BUS.with(|bus| bus.borrow_mut().subscribe(subscription(&id, &plugin)));
         PLUGINS.with(|p| p.borrow_mut().insert(id.clone(), plugin));
         if send(HostCommand::AddPlugin(spec, Grants::default())) {
             eprintln!(
                 "plugin {id}: loaded unpacked from {}, with no capability granted",
-                directory.display()
+                source.display()
             );
         }
+        if manifest.storage.mode == StorageMode::Local {
+            match store {
+                Ok(kept) => {
+                    send(HostCommand::OpenStore(id.clone(), kept));
+                }
+                // The store stays locked (its requests get 423) rather than start empty
+                // and replace what is kept.
+                Err(e) => eprintln!("error: plugin {id}: its store stays locked: {e}"),
+            }
+        }
     }
+    push_state();
 }
 
 fn subscription(id: &str, plugin: &Plugin) -> Subscription {
@@ -220,48 +447,178 @@ fn subscription(id: &str, plugin: &Plugin) -> Subscription {
         receiver: id.to_string(),
         grants: plugin.grants.clone(),
         events: plugin.events.clone(),
-        switches: Default::default(),
+        switches: plugin.switches.clone(),
     }
 }
 
-/// Grants or revokes one capability the unpacked plugin's manifest lists.
+/// Tells the bus and `plugin-io` about the plugin's grants.
+fn grants_changed(id: &str, plugin: &Plugin) {
+    BUS.with(|bus| bus.borrow_mut().subscribe(subscription(id, plugin)));
+    send(HostCommand::SetGrants(id.to_string(), plugin.grants()));
+}
+
+/// Grants or revokes one capability the unpacked plugin's manifest lists, or one of
+/// its `net:<host>` hosts.
 pub(super) fn grant(plugin: &str, capability: &str, granted: bool) -> Result<(), String> {
-    let capability = Capability::from_name(capability)
-        .ok_or_else(|| format!("{capability:?} is not a capability"))?;
-    if capability.grade() == Grade::Sensitive {
-        return Err(format!(
-            "{} is sensitive and needs the consent of an installation; unpacked plugins cannot have it",
-            capability.name()
-        ));
-    }
-    let grants = PLUGINS.with(|p| {
+    let host = capability
+        .strip_prefix("net:")
+        .filter(|h| *h != "user")
+        .map(str::to_string);
+    let named = match &host {
+        Some(_) => None,
+        None => {
+            let named = Capability::from_name(capability)
+                .ok_or_else(|| format!("{capability:?} is not a capability"))?;
+            if named.grade() == Grade::Sensitive {
+                return Err(format!(
+                    "{} is sensitive and needs the consent of an installation; unpacked plugins cannot have it",
+                    named.name()
+                ));
+            }
+            Some(named)
+        }
+    };
+    PLUGINS.with(|p| {
         let mut plugins = p.borrow_mut();
         let found = plugins
             .get_mut(plugin)
             .ok_or_else(|| format!("no unpacked plugin {plugin:?} is loaded"))?;
-        if !found.listed.contains(&capability) {
+        match (&host, named) {
+            (Some(host), _) => {
+                if !found.listed_hosts.contains(host) {
+                    return Err(format!(
+                        "plugin {plugin} does not list net:{host} in its manifest"
+                    ));
+                }
+                if granted {
+                    found.net_hosts.insert(host.clone());
+                } else {
+                    found.net_hosts.remove(host);
+                }
+            }
+            (None, Some(named)) => {
+                if !found.listed.contains(&named) {
+                    return Err(format!(
+                        "plugin {plugin} does not list {} in its manifest",
+                        named.name()
+                    ));
+                }
+                if granted {
+                    found.grants.insert(named);
+                } else {
+                    found.grants.remove(&named);
+                }
+            }
+            (None, None) => return Err(format!("{capability:?} is not a capability")),
+        }
+        grants_changed(plugin, found);
+        Ok::<_, String>(())
+    })?;
+    let verb = if granted { "granted" } else { "revoked" };
+    eprintln!("plugin {plugin}: {verb} {capability}");
+    push_state();
+    Ok(())
+}
+
+/// Turns one of the plugin's event kinds on or off.
+pub(super) fn switch_event(plugin: &str, kind: &str, on: bool) -> Result<(), String> {
+    let kind = EventKind::ALL
+        .iter()
+        .copied()
+        .find(|k| k.name() == kind)
+        .ok_or_else(|| format!("{kind:?} is not an event kind"))?;
+    PLUGINS.with(|p| {
+        let mut plugins = p.borrow_mut();
+        let found = plugins
+            .get_mut(plugin)
+            .ok_or_else(|| format!("no plugin {plugin:?} is loaded"))?;
+        if !found.events.contains(&kind) {
             return Err(format!(
-                "plugin {plugin} does not list {} in its manifest",
-                capability.name()
+                "plugin {plugin} does not subscribe to {}",
+                kind.name()
             ));
         }
-        if granted {
-            found.grants.insert(capability);
-        } else {
-            found.grants.remove(&capability);
-        }
+        found.switches.insert(kind, on);
         BUS.with(|bus| bus.borrow_mut().subscribe(subscription(plugin, found)));
-        Ok(found.grants.clone())
+        Ok(())
     })?;
-    send(HostCommand::SetGrants(
-        plugin.to_string(),
-        Grants {
-            capabilities: grants,
-            net_hosts: BTreeSet::new(),
-        },
-    ));
-    let verb = if granted { "granted" } else { "revoked" };
-    eprintln!("plugin {plugin}: {verb} {}", capability.name());
+    push_state();
+    Ok(())
+}
+
+/// Changes one of the plugin's settings to `value` (JSON text), checked against its
+/// schema; the plugin gets `config_changed`. A refusal is also shown in the plugin's
+/// category until the next change.
+pub(super) fn set_setting(plugin: &str, key: &str, value: &str) -> Result<(), String> {
+    let result = change_setting(plugin, key, value);
+    PLUGINS.with(|p| {
+        if let Some(found) = p.borrow_mut().get_mut(plugin) {
+            found.message = result.as_ref().err().cloned();
+        }
+    });
+    push_state();
+    result
+}
+
+fn change_setting(plugin: &str, key: &str, value: &str) -> Result<(), String> {
+    let value: Value =
+        serde_json::from_str(value).map_err(|e| format!("the value is not JSON: {e}"))?;
+    let (config, file, bytes) = PLUGINS.with(|p| {
+        let mut plugins = p.borrow_mut();
+        let found = plugins
+            .get_mut(plugin)
+            .ok_or_else(|| format!("no plugin {plugin:?} is loaded"))?;
+        if let Some(e) = &found.settings_error {
+            return Err(format!(
+                "the settings of plugin {plugin} cannot be changed: {e}"
+            ));
+        }
+        let schema = found
+            .settings
+            .as_ref()
+            .ok_or_else(|| format!("plugin {plugin} has no settings"))?;
+        let values = schema
+            .change(&found.values, key, value)
+            .map_err(|e| format!("plugin {plugin}: {e}"))?;
+        let kept = Kept::of(schema, &values, found.storage == StorageMode::Local);
+        let bytes = serde_json::to_vec_pretty(&kept)
+            .map_err(|e| format!("cannot serialize plugin {plugin}'s settings: {e}"))?;
+        found.values = values;
+        // Hosts no setting names any more lose their answer: a host is granted only
+        // while a setting names it.
+        let named = schema.hosts(&found.values);
+        found.user_hosts.retain(|host, _| named.contains(host));
+        let config = ipc::json::Json::new(Value::Object(found.values.clone()))
+            .map_err(|e| format!("plugin {plugin}'s settings cannot be passed on: {e}"))?;
+        grants_changed(plugin, found);
+        Ok::<_, String>((config, found.directory.join("config.json"), bytes))
+    })?;
+    keep(file, bytes);
+    send(HostCommand::SetConfig(plugin.to_string(), config));
+    push_state();
+    Ok(())
+}
+
+/// The user's answer for a host one of the plugin's settings names.
+pub(super) fn answer_host(plugin: &str, host: &str, allow: bool) -> Result<(), String> {
+    PLUGINS.with(|p| {
+        let mut plugins = p.borrow_mut();
+        let found = plugins
+            .get_mut(plugin)
+            .ok_or_else(|| format!("no plugin {plugin:?} is loaded"))?;
+        let named = found
+            .settings
+            .as_ref()
+            .map(|s| s.hosts(&found.values))
+            .unwrap_or_default();
+        if !named.contains(host) {
+            return Err(format!("no setting of plugin {plugin} names {host}"));
+        }
+        found.user_hosts.insert(host.to_string(), allow);
+        grants_changed(plugin, found);
+        Ok(())
+    })?;
+    push_state();
     Ok(())
 }
 
@@ -279,6 +636,64 @@ pub(super) fn deliver(receiver: &str, batch: u64, events: Vec<Event>) -> bool {
     })
 }
 
+/// Shows a notice from `plugin`, named after it.
+pub(super) fn notify(plugin: &str, text: &str, actions: Vec<NotifyAction>) {
+    NOTICES.with(|n| {
+        let (next, notices) = &mut *n.borrow_mut();
+        *next += 1;
+        notices.push(Notice {
+            id: *next,
+            plugin: plugin.to_string(),
+            text: text.to_string(),
+            actions,
+        });
+        if notices.len() > MAX_NOTICES {
+            notices.remove(0);
+        }
+    });
+    push_state();
+}
+
+/// The user dismissed notice `id`, or chose its button for `command`.
+pub(super) fn answer_notice(id: u32, command: Option<&str>) -> Result<(), String> {
+    let notice = NOTICES.with(|n| {
+        let notices = &mut n.borrow_mut().1;
+        let at = notices.iter().position(|n| n.id == id)?;
+        Some(notices.remove(at))
+    });
+    push_state();
+    let Some(notice) = notice else {
+        return Err(format!("no plugin notice {id}"));
+    };
+    let Some(command) = command else {
+        return Ok(());
+    };
+    if !notice.actions.iter().any(|a| a.command.as_str() == command) {
+        return Err(format!("notice {id} has no button for {command:?}"));
+    }
+    let command = Key::new(command).map_err(|e| format!("not a command: {e}"))?;
+    send(HostCommand::RunCommand {
+        plugin: notice.plugin,
+        command,
+    });
+    Ok(())
+}
+
+/// Asks the UI page to show the plugin's settings category.
+pub(super) fn show_category(plugin: &str) {
+    send_to_ui(&UiShowCategory {
+        kind: "settingsCategory",
+        id: format!("plugin:{plugin}"),
+    });
+}
+
+#[derive(Serialize)]
+struct UiShowCategory {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    id: String,
+}
+
 /// Shuts the plugin hosts down and waits for them (at most a few seconds: a host that
 /// does not exit is killed). Called once the message loop has ended.
 pub fn stop_plugins() {
@@ -287,8 +702,184 @@ pub fn stop_plugins() {
     }
 }
 
-/// On the `plugin-io` thread: what concerns the browser. Released batches go to the UI
-/// thread; everything else is printed.
+/// The plugins and their notices as the UI page shows them.
+pub(super) fn ui_plugins() -> (Vec<UiPlugin>, Vec<UiPluginNotice>) {
+    let plugins = PLUGINS.with(|p| {
+        p.borrow()
+            .iter()
+            .map(|(id, plugin)| ui_plugin(id, plugin))
+            .collect()
+    });
+    let notices = NOTICES.with(|n| {
+        n.borrow()
+            .1
+            .iter()
+            .map(|notice| UiPluginNotice {
+                id: notice.id,
+                plugin: notice.plugin.clone(),
+                name: PLUGINS
+                    .with(|p| p.borrow().get(&notice.plugin).map(|p| p.name.clone()))
+                    .unwrap_or_else(|| notice.plugin.clone()),
+                text: notice.text.clone(),
+                actions: notice
+                    .actions
+                    .iter()
+                    .map(|a| UiNoticeAction {
+                        command: a.command.as_str().to_string(),
+                        title: a.title.as_str().to_string(),
+                    })
+                    .collect(),
+            })
+            .collect()
+    });
+    (plugins, notices)
+}
+
+fn ui_plugin(id: &str, plugin: &Plugin) -> UiPlugin {
+    let (state, reason) = match &plugin.state {
+        None | Some(State::Unloaded) => ("idle", None),
+        Some(State::Loading) => ("starting", None),
+        Some(State::Loaded) => ("running", None),
+        Some(State::Disabled(reason)) => ("failed", Some(reason.clone())),
+    };
+    let named = plugin
+        .settings
+        .as_ref()
+        .map(|s| s.hosts(&plugin.values))
+        .unwrap_or_default();
+    UiPlugin {
+        id: id.to_string(),
+        name: plugin.name.clone(),
+        state,
+        reason,
+        storage: match plugin.storage {
+            StorageMode::Session => "session",
+            StorageMode::Local => "local",
+            StorageMode::Sealed => "sealed",
+        },
+        settings: plugin
+            .settings
+            .as_ref()
+            .map(|schema| {
+                schema
+                    .settings
+                    .iter()
+                    .map(|s| ui_setting(s, plugin.values.get(&s.key)))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        settings_error: plugin.settings_error.clone(),
+        message: plugin.message.clone(),
+        grants: plugin
+            .listed
+            .iter()
+            .map(|c| UiPluginGrant {
+                capability: c.name().to_string(),
+                granted: plugin.grants.contains(c),
+                sensitive: c.grade() == Grade::Sensitive,
+            })
+            .chain(plugin.listed_hosts.iter().map(|h| UiPluginGrant {
+                capability: format!("net:{h}"),
+                granted: plugin.net_hosts.contains(h),
+                sensitive: false,
+            }))
+            .collect(),
+        events: plugin
+            .events
+            .iter()
+            .map(|k| UiPluginEvent {
+                kind: k.name().to_string(),
+                on: plugin
+                    .switches
+                    .get(k)
+                    .copied()
+                    .unwrap_or_else(|| k.on_by_default()),
+            })
+            .collect(),
+        hosts: named
+            .iter()
+            .map(|h| UiPluginHost {
+                host: h.clone(),
+                allowed: plugin.user_hosts.get(h).copied(),
+            })
+            .collect(),
+    }
+}
+
+fn ui_setting(setting: &plugins::settings::Setting, value: Option<&Value>) -> UiPluginSetting {
+    let mut ui = UiPluginSetting {
+        key: setting.key.clone(),
+        label: setting.label.clone(),
+        note: setting.note.clone(),
+        section: setting.section.clone(),
+        kind: "",
+        value: value.map(Value::to_string).unwrap_or_default(),
+        options: Vec::new(),
+        min: None,
+        max: None,
+        step: None,
+        unit: None,
+        max_length: None,
+        max_items: None,
+        item: None,
+        grants_host: false,
+    };
+    match &setting.kind {
+        Kind::Bool { .. } => ui.kind = "bool",
+        Kind::Enum { options, .. } => {
+            ui.kind = "enum";
+            ui.options = options
+                .iter()
+                .map(|(value, label)| UiSettingOption {
+                    value: value.clone(),
+                    label: label.clone(),
+                })
+                .collect();
+        }
+        Kind::Integer {
+            min,
+            max,
+            step,
+            unit,
+            ..
+        } => {
+            ui.kind = "integer";
+            // Within +-(2^53 - 1) by the schema's rules, exact as a JavaScript number.
+            ui.min = Some(*min as f64);
+            ui.max = Some(*max as f64);
+            ui.step = Some(*step as f64);
+            ui.unit = unit.clone();
+        }
+        Kind::String { max_length, .. } => {
+            ui.kind = "string";
+            ui.max_length = Some(*max_length as u32);
+        }
+        Kind::Url { grants_host, .. } => {
+            ui.kind = "url";
+            ui.grants_host = *grants_host;
+        }
+        Kind::Hotkey { .. } => ui.kind = "hotkey",
+        Kind::List {
+            item,
+            max_items,
+            grants_host,
+            ..
+        } => {
+            ui.kind = "list";
+            ui.max_items = Some(*max_items as u32);
+            ui.item = Some(match item {
+                plugins::settings::Item::String => "string",
+                plugins::settings::Item::Url => "url",
+            });
+            ui.grants_host = *grants_host;
+        }
+    }
+    ui
+}
+
+/// On the `plugin-io` thread: what concerns the browser. Released batches, requests to
+/// carry out and state changes go to the UI thread; stores are written on the
+/// `plugin-store` thread; everything else is printed.
 fn deliver_output(output: Output) {
     match output {
         Output::Release { plugin, batch } => {
@@ -301,28 +892,45 @@ fn deliver_output(output: Output) {
             plugin,
             instance,
             call,
+            grants,
             request,
-            ..
         } => {
-            let result = CallResult::Err(broker::error(
-                ErrorCode::Unavailable,
-                &format!("{} is not available yet", request.kind().name()),
-            ));
-            let mut task = ReplyTask::new(Arc::new(Mutex::new(Some(HostCommand::Reply {
+            let carried = Carried {
+                plugin,
                 instance,
                 call,
-                result,
-            }))));
+                grants,
+                request,
+            };
+            let mut task = CarryTask::new(Arc::new(Mutex::new(Some(carried))));
             if post_task(ThreadId::UI, Some(&mut task)) != 1 {
-                eprintln!("error: cannot post plugin {plugin}'s request to the UI thread");
+                eprintln!("error: cannot post a plugin's request to the UI thread");
+            }
+        }
+        Output::Persist {
+            plugin,
+            mode: StorageMode::Local,
+            bytes,
+        } => {
+            let file = PLUGINS_DIR
+                .get()
+                .map(|dir| dir.join(&plugin).join("store.json"));
+            match file {
+                Some(file) => keep(file, bytes),
+                None => eprintln!("error: plugin {plugin}: no profile to keep its store in"),
             }
         }
         Output::Persist { plugin, mode, .. } => {
             eprintln!(
-                "warning: plugin {plugin}: its {mode:?} store is not kept on disk yet; it lasts until the browser exits"
+                "error: plugin {plugin}: its {mode:?} store cannot be kept: sealing plugin stores is not available yet"
             );
         }
-        Output::State { .. } => {}
+        Output::State { plugin, state } => {
+            let mut task = StateTask::new(Arc::new(Mutex::new(Some((plugin, state)))));
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot post a plugin's state to the UI thread");
+            }
+        }
         // Plugins are only ever unpacked ones under development so far: their log is
         // printed.
         other => {
@@ -333,9 +941,37 @@ fn deliver_output(output: Output) {
     }
 }
 
+/// `<profile>/plugins`, for `plugin-io`'s stores; set when plugins are added.
+static PLUGINS_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// A request carried out on the UI thread.
+struct Carried {
+    plugin: String,
+    instance: ipc::InstanceId,
+    call: ipc::CallId,
+    grants: Grants,
+    request: ipc::request::PluginRequest,
+}
+
+/// Carries out a request and answers it, exactly once: a plugin no longer loaded here
+/// still gets its answer, which `plugin-io` drops if the instance is gone.
+fn carry(carried: Carried) {
+    let known = PLUGINS.with(|p| p.borrow().contains_key(&carried.plugin));
+    let result = if known {
+        super::dispatch::carry(&carried.plugin, &carried.grants, carried.request)
+    } else {
+        CallResult::Err(broker::error(ErrorCode::NotFound, "no such plugin"))
+    };
+    send(HostCommand::Reply {
+        instance: carried.instance,
+        call: carried.call,
+        result,
+    });
+}
+
 wrap_task! {
     struct PluginsReadTask {
-        read: Arc<Mutex<Option<Vec<Unpacked>>>>,
+        read: Arc<Mutex<Option<Vec<Read>>>>,
     }
 
     impl Task {
@@ -349,16 +985,37 @@ wrap_task! {
 }
 
 wrap_task! {
-    struct ReplyTask {
+    struct CarryTask {
         // Taken when the task runs.
-        command: Arc<Mutex<Option<HostCommand>>>,
+        carried: Arc<Mutex<Option<Carried>>>,
     }
 
     impl Task {
         fn execute(&self) {
-            let command = self.command.lock().ok().and_then(|mut c| c.take());
-            if let Some(command) = command {
-                send(command);
+            let carried = self.carried.lock().ok().and_then(|mut c| c.take());
+            if let Some(carried) = carried {
+                carry(carried);
+            }
+        }
+    }
+}
+
+wrap_task! {
+    struct StateTask {
+        // Taken when the task runs.
+        state: Arc<Mutex<Option<(String, State)>>>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let changed = self.state.lock().ok().and_then(|mut s| s.take());
+            if let Some((plugin, state)) = changed {
+                PLUGINS.with(|p| {
+                    if let Some(found) = p.borrow_mut().get_mut(&plugin) {
+                        found.state = Some(state);
+                    }
+                });
+                push_state();
             }
         }
     }
