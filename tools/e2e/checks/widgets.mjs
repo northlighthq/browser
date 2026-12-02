@@ -183,7 +183,7 @@ const drawnModal = () => surf.call(() => {
   };
 });
 
-export const modalOpensFramed = check("a plugin's modal opens framed on the surface, takes its controls and closes on Escape", async () => {
+export const modalOpensFramed = check("a plugin's modal opens framed on the surface, takes its controls and closes on Escape and on a tab switch", async () => {
   mark = stderr.length;
   await clickControl("ask");
   const m = await waitFor("the modal drawn on the surface", drawnModal, 10000).catch((e) => {
@@ -199,6 +199,19 @@ export const modalOpensFramed = check("a plugin's modal opens framed on the surf
   await waitLogged("modal confirm closed: dismissed");
   await waitFor("no modal in the state", async () => (await uiState()).plugins.modal === null);
   await surfaceAway();
+
+  // A tab switch closes it as it closes a site card.
+  mark = stderr.length;
+  await clickControl("ask");
+  await waitFor("the modal drawn again", drawnModal, 10000);
+  const ids = new Set((await uiState()).tabs.map((t) => t.id));
+  await ok({ cmd: "open_tab", url: `${origin}/echo?widget-modal` });
+  const opened = (await waitFor("the new tab", async () => (await uiState()).tabs.find((t) => !ids.has(t.id)))).id;
+  await waitLogged("modal confirm closed: dismissed");
+  await waitFor("no modal in the state", async () => (await uiState()).plugins.modal === null);
+  await surfaceAway();
+  await ok({ cmd: "close_tab", id: opened });
+  await waitFor("the tab closed", async () => !(await uiState()).tabs.some((t) => t.id === opened));
 });
 
 export const menuChoiceReachesThePlugin = check("a plugin's menu is headed by its name and its choice reaches the plugin", async () => {

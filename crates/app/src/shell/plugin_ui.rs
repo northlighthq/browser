@@ -648,16 +648,16 @@ pub(super) fn modal_changed(action: ModalAction) {
 
 #[cfg(target_os = "linux")]
 fn open_modal(plugin: String, modal: String, size: ModalSize, tree: &WidgetNode) {
-    // A menu, the suggestions or a card make way; an earlier modal was replaced by the
-    // supervisor already.
+    // An earlier modal was replaced by the supervisor already: taken first, so that
+    // the menu, suggestions or card making way do not report it dismissed.
+    let old = MODAL.with(|m| m.borrow_mut().take());
+    if let Some(old) = old.filter(|m| m.open) {
+        surface_closing(old.token);
+    }
     dismiss_menu();
     dismiss_card();
     if with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.dropdown)) {
         end_surface();
-    }
-    let old = MODAL.with(|m| m.borrow_mut().take());
-    if let Some(old) = old.filter(|m| m.open) {
-        surface_closing(old.token);
     }
     let found = with_shell(|s| {
         s.next_menu = s.next_menu.wrapping_add(1);
@@ -778,6 +778,17 @@ pub(super) fn close_modal(token: u32, refocus: bool) {
     }
     #[cfg(not(target_os = "linux"))]
     drop(closed);
+}
+
+/// Closes the plugin modal on screen, if any, for the reasons a menu closes (a tab
+/// switch, a navigation, the pages moving under the surface) or because another use
+/// takes the surface; the plugin is told it was dismissed.
+pub(super) fn dismiss_modal() {
+    let token = MODAL.with(|m| m.borrow().as_ref().filter(|m| m.open).map(|m| m.token));
+    if let Some(token) = token {
+        close_modal(token, false);
+        send_to_ui(&serde_json::json!({ "type": "plugin_modal_closed", "token": token }));
+    }
 }
 
 /// Marks modal `token` closed and puts the surface away after its closing animation.

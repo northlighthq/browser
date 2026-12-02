@@ -27,9 +27,10 @@ pub(super) fn dismiss_menu() {
     if let Some(token) = token {
         close_menu(token, false);
     }
-    // A site card covers the same views from the same snapshots, so it closes for the
-    // same reasons.
+    // A site card or a plugin modal covers the same views from the same snapshots, so
+    // it closes for the same reasons.
     dismiss_card();
+    plugin_ui::dismiss_modal();
     passwords::page_changed();
 }
 

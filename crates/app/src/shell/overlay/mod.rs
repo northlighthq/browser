@@ -191,6 +191,8 @@ pub(super) fn begin_surface(
     // The same use takes new snapshots in place (the suggestions, while they show).
     let renew = with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.token == token));
     if !renew {
+        // A plugin modal on the surface is closed, and its plugin told.
+        plugin_ui::dismiss_modal();
         end_surface();
     }
     let scale = with_shell(|s| s.window.as_ref().and_then(|w| w.display()))
