@@ -15,6 +15,7 @@ fn main() -> ExitCode {
     let engine = host::Engine {
         name: host::wasm::NAME,
         version: host::wasm::VERSION,
+        profile: host::sandbox::Profile::Wasm,
         new: host::wasm::Wasm::new,
     };
     match host::run(args, engine) {

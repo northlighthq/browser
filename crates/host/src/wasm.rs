@@ -13,13 +13,13 @@
 //! before acting; a pointer or length outside the memory traps the invocation. Pointers
 //! and lengths are the guest's 32-bit values taken as unsigned, as wasm32 addresses are.
 
-use crate::abi::{Guest, MAX_LOG_BYTES};
+use crate::abi::{self, Guest, MAX_LOG_BYTES};
 use crate::scheduler::{self, Load, Runtime};
 use ipc::InstanceId;
 use ipc::delivery::{Delivery, DeliveryKind};
 use ipc::messages::{HostMessage, LoadFailure, TrapKind};
 use ipc::text::Text;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime};
 
 use wasmi::{
     Caller, CompilationMode, Config, Engine, Error, Extern, ExternType, Linker, Memory, Module,
@@ -120,42 +120,6 @@ fn offered(module: &str, name: &str, ty: &ExternType) -> bool {
         })
 }
 
-fn wall_ms() -> i64 {
-    // Rounded down to the second (host-api: coarse for timing attacks). A clock before
-    // 1970 reads as the epoch.
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| {
-        i64::try_from(d.as_secs()).unwrap_or(i64::MAX / 1000) * 1000
-    })
-}
-
-/// Fills `buf` from the kernel. The system call itself, not glibc's `getrandom`, which
-/// since glibc 2.41 first sets up a per-thread state for the vDSO with
-/// `rt_sigprocmask` and `mmap`, calls the filter otherwise has no use for.
-fn fill_random(buf: &mut [u8]) -> Result<(), Error> {
-    let mut filled = 0;
-    while filled < buf.len() {
-        let rest = &mut buf[filled..];
-        // SAFETY: the pointer and length describe `rest`, which getrandom writes at most.
-        let n = unsafe {
-            libc::syscall(
-                libc::SYS_getrandom,
-                rest.as_mut_ptr(),
-                rest.len(),
-                0 as libc::c_uint,
-            )
-        };
-        if n < 0 {
-            let e = std::io::Error::last_os_error();
-            if e.kind() == std::io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(Error::new(format!("nl_random: {e}")));
-        }
-        filled += n as usize;
-    }
-    Ok(())
-}
-
 impl Wasm {
     /// The engine with fuel metering and lazy translation, and the five host functions.
     /// `Err` says which function could not be defined, a bug of the host's.
@@ -202,7 +166,9 @@ impl Wasm {
                 caller.data().guest.monotonic_ms(Instant::now())
             })
             .map_err(e)?;
-        linker.func_wrap(MODULE, "nl_wall_ms", wall_ms).map_err(e)?;
+        linker
+            .func_wrap(MODULE, "nl_wall_ms", || abi::wall_ms(SystemTime::now()))
+            .map_err(e)?;
         linker
             .func_wrap(
                 MODULE,
@@ -219,7 +185,8 @@ impl Wasm {
                     let end = start
                         .checked_add(len as u32 as usize)
                         .ok_or_else(out_of_bounds)?;
-                    fill_random(bytes.get_mut(start..end).ok_or_else(out_of_bounds)?)
+                    abi::fill_random(bytes.get_mut(start..end).ok_or_else(out_of_bounds)?)
+                        .map_err(|e| Error::new(format!("nl_random: {e}")))
                 },
             )
             .map_err(e)?;

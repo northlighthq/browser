@@ -145,17 +145,22 @@ crates/vault/         keyrings with several unlock methods, sealed data (pure, i
 crates/sealer/        TPM helper process, the only executable linking tpm2-tss (tss-esapi);
                       one request on stdin, one response on stdout
   examples/           manual hardware check: tpm_check.rs
-crates/host/          plugin host process `plugin-host` (ADR 0018), never linked into the
-                      browser: args.rs (command line), sandbox/ (its own sandbox in the
-                      kernel's order: namespaces, Landlock, rlimits; filter.rs the
-                      hand-written seccomp filter and its allowlist), server.rs (the
-                      protocol loop on fd 3), scheduler.rs (worker threads, inboxes, the
-                      `Runtime` trait), abi.rs (per-instance guest bookkeeping:
-                      outstanding calls, log rate, usage), wasm.rs (wasmi and the plugin
-                      ABI); MIT OR Apache-2.0
-  tests/              host.rs drives the real executable; runtime.rs runs test modules
-                      (text format) in it; sandbox.rs (own `main`) makes every forbidden
-                      system call in a sandboxed child
+crates/host/          plugin host processes (ADR 0018), never linked into the browser:
+                      `plugin-host` (main.rs, WebAssembly) and `plugin-host-js`
+                      (main_js.rs, JavaScript, one process per plugin); args.rs (command
+                      line), sandbox/ (its own sandbox in the kernel's order: namespaces,
+                      Landlock, rlimits; filter.rs the hand-written seccomp filter and
+                      each executable's allowlist), server.rs (the protocol loop on fd
+                      3), scheduler.rs (worker threads, inboxes, the `Runtime` trait),
+                      abi.rs (per-instance guest bookkeeping: outstanding calls, log
+                      rate, usage), wasm.rs (wasmi and the plugin ABI), js/ (QuickJS-ng
+                      through rquickjs: the JavaScript ABI, deadline and traps in mod.rs,
+                      memory.rs the allocator with the memory limit, source.rs the
+                      source check); MIT OR Apache-2.0
+  tests/              host.rs drives both real executables; runtime.rs runs test modules
+                      (text format) in `plugin-host`; js.rs runs JavaScript modules in
+                      `plugin-host-js`; sandbox.rs (own `main`) makes every forbidden
+                      system call in a sandboxed child, with each executable's filter
 crates/ipc/           plugin protocol between browser, plugin host and plugins: frame
                       codec, messages, requests with `validate`, event wire types, limits
                       (`docs/plugins/ipc.md`); pure: no I/O of its own, no CEF; MIT OR

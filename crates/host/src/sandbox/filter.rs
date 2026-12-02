@@ -81,6 +81,21 @@ pub const ALLOWED: &[(i64, &str)] = &[
     (libc::SYS_exit_group, "the host exits"),
 ];
 
+/// What the JavaScript host needs beyond [`ALLOWED`], and why. Measured like
+/// [`ALLOWED`], with `strace -f` over every integration test of `plugin-host-js`
+/// (`results/plugin-host-js-syscalls-2026-12-02/`): it made no call outside
+/// [`ALLOWED`], so the list is empty. An entry needs a trace that shows the call.
+pub const ALLOWED_JS: &[(i64, &str)] = &[];
+
+/// The calls the filter of `profile` allows.
+pub fn allowed(profile: super::Profile) -> Vec<(i64, &'static str)> {
+    let mut calls = ALLOWED.to_vec();
+    if profile == super::Profile::JavaScript {
+        calls.extend_from_slice(ALLOWED_JS);
+    }
+    calls
+}
+
 /// `struct seccomp_data` offsets.
 const OFFSET_NR: u32 = 0;
 const OFFSET_ARCH: u32 = 4;
@@ -112,8 +127,14 @@ fn ins(code: u16, jt: u8, jf: u8, k: u32) -> Instruction {
     Instruction { code, jt, jf, k }
 }
 
-/// The filter program for [`ALLOWED`].
+/// The filter program for [`ALLOWED`], the WebAssembly host's calls.
 pub fn program() -> Vec<Instruction> {
+    program_for(ALLOWED)
+}
+
+/// The filter program that allows `allowed`. Each call listed in `PROT_CHECKED` is
+/// allowed only without `PROT_EXEC`, whether or not `allowed` lists it.
+pub fn program_for(allowed: &[(i64, &str)]) -> Vec<Instruction> {
     let mut p = vec![
         ins(BPF_LD_W_ABS, 0, 0, OFFSET_ARCH),
         ins(BPF_JMP_JEQ_K, 1, 0, AUDIT_ARCH_X86_64),
@@ -135,7 +156,7 @@ pub fn program() -> Vec<Instruction> {
             ins(BPF_RET_K, 0, 0, RET_ALLOW),
         ]);
     }
-    for (nr, _) in ALLOWED {
+    for (nr, _) in allowed {
         if PROT_CHECKED.contains(nr) {
             continue;
         }

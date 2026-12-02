@@ -13,7 +13,7 @@
 //! state (`docs/plugins/process-model.md`, section 4).
 
 use crate::args::Args;
-use crate::sandbox::{self, Layers};
+use crate::sandbox::{self, Layers, Profile};
 use crate::scheduler::{self, Load, Outbox, Queued, Runtime, Scheduler};
 use ipc::codec::{Decoder, ReadError};
 use ipc::limits::PROTOCOL;
@@ -33,6 +33,8 @@ pub struct Engine<R> {
     pub name: &'static str,
     /// The runtime's version in `ready`.
     pub version: &'static str,
+    /// The system calls the filter allows: the ones this runtime was measured to make.
+    pub profile: Profile,
     /// Creates the runtime. Called before the sandbox, so it may do what the filter
     /// would refuse; nothing it creates may need a call the filter refuses later.
     pub new: fn() -> Result<R, String>,
@@ -63,7 +65,9 @@ pub fn run<R: Runtime>(args: Args, engine: Engine<R>) -> Result<(), String> {
         file,
         writing: Mutex::new(()),
     }));
-    let (layers, scheduler) = sandbox::enter(args.ipc_fd, || Scheduler::start(runtime, socket))?;
+    let (layers, scheduler) = sandbox::enter_for(args.ipc_fd, engine.profile, || {
+        Scheduler::start(runtime, socket)
+    })?;
     warn_reduced(&layers);
     serve(socket, &scheduler, &layers, &engine)
 }
@@ -155,8 +159,19 @@ fn serve<R: Runtime>(
         let message = decoded.message;
         let kind = message.kind().name();
         match (message, initialized) {
-            (BrowserMessage::Init { limits, .. }, false) => {
+            (
+                BrowserMessage::Init {
+                    limits,
+                    fuel_per_ms_hint,
+                    ..
+                },
+                false,
+            ) => {
                 initialized = true;
+                scheduler
+                    .runtime()
+                    .init(&limits, fuel_per_ms_hint)
+                    .map_err(|e| format!("protocol violation: {e}"))?;
                 scheduler.configure(&limits)?;
                 send(socket, &ready(layers, engine)?)?;
             }

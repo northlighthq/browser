@@ -1,10 +1,10 @@
-//! Starts the real `plugin-host` executable the way the browser does (one Unix stream
-//! socket as fd 3, an empty environment, stdin and stdout on the null device) and speaks
-//! the protocol to it.
+//! Starts the real `plugin-host` (or `plugin-host-js`) executable the way the browser
+//! does (one Unix stream socket as fd 3, an empty environment, stdin and stdout on the
+//! null device) and speaks the protocol to it.
 //!
 //! With `HOST_STRACE_DIR` set, every host runs under `strace -f` and leaves its trace
-//! there (`<dir>/<name>-<n>.trace`): the measurement of the system calls the filter
-//! allows.
+//! there (`<dir>/<executable>/<name>-<n>.trace`): the measurement of the system calls
+//! each filter allows.
 #![allow(
     dead_code,
     clippy::unwrap_used,
@@ -26,6 +26,11 @@ use std::time::{Duration, Instant};
 /// How long any answer may take. Generous: the host answers in milliseconds, but tests
 /// run in parallel on a loaded machine.
 pub const PATIENCE: Duration = Duration::from_secs(20);
+
+/// The WebAssembly host.
+pub const WASM: &str = env!("CARGO_BIN_EXE_plugin-host");
+/// The JavaScript host.
+pub const JS: &str = env!("CARGO_BIN_EXE_plugin-host-js");
 
 /// A seccomp filter installed in the child before it executes the host, to make one
 /// system call fail as it would on a kernel without the feature: `(call, errno)`.
@@ -93,17 +98,32 @@ fn refusing(refusals: Refusals) -> Vec<Instruction> {
 }
 
 impl Host {
-    /// Starts the host with the arguments the browser passes.
+    /// Starts the WebAssembly host with the arguments the browser passes.
     pub fn start(name: &str) -> Host {
         Self::start_with(name, &[], &[], None)
     }
 
-    /// Starts the host with other arguments, a filter of refusals, or another
-    /// descriptor as fd 3 (instead of the socket).
+    /// Starts the JavaScript host with the arguments the browser passes.
+    pub fn start_js(name: &str) -> Host {
+        Self::start_exe(JS, name, &[], &[], None)
+    }
+
+    /// Starts the WebAssembly host with other arguments, a filter of refusals, or
+    /// another descriptor as fd 3 (instead of the socket).
     pub fn start_with(name: &str, args: &[&str], refusals: Refusals, fd3: Option<RawFd>) -> Host {
+        Self::start_exe(WASM, name, args, refusals, fd3)
+    }
+
+    /// Starts `exe` as [`Host::start_with`] starts the WebAssembly host.
+    pub fn start_exe(
+        exe: &str,
+        name: &str,
+        args: &[&str],
+        refusals: Refusals,
+        fd3: Option<RawFd>,
+    ) -> Host {
         let (ours, theirs) = UnixStream::pair().unwrap();
         ours.set_read_timeout(Some(PATIENCE)).unwrap();
-        let exe = env!("CARGO_BIN_EXE_plugin-host");
         let default_args = ["--ipc-fd=3".to_string(), format!("--protocol={PROTOCOL}")];
         let args: Vec<String> = if args.is_empty() {
             default_args.to_vec()
@@ -112,11 +132,14 @@ impl Host {
         };
         let mut command = match std::env::var_os("HOST_STRACE_DIR") {
             Some(dir) => {
+                let executable = std::path::Path::new(exe).file_name().unwrap();
+                let dir = std::path::Path::new(&dir).join(executable);
+                std::fs::create_dir_all(&dir).unwrap();
                 let mut c = Command::new("strace");
                 c.arg("-f")
                     .arg("-qq")
                     .arg("-o")
-                    .arg(std::path::Path::new(&dir).join(format!("{name}-{}.trace", next_trace())))
+                    .arg(dir.join(format!("{name}-{}.trace", next_trace())))
                     .arg(exe);
                 c
             }

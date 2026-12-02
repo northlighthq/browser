@@ -195,11 +195,15 @@ Unit tests: `cargo test -p app keys:: logins:: guard:: tpm_access::`, `cargo tes
 ## Plugin host (`crates/host`, `docs/adr/0018-wasm-plugin-host.md`)
 
 The host is the process that will run plugin logic; the browser does not start it yet.
-Its sandbox is described in `docs/plugins/process-model.md`, section 3. Run the tests
-with `cargo test -p host`: `tests/host.rs` drives the real `plugin-host` executable,
-`tests/runtime.rs` runs test modules in it, and `tests/sandbox.rs` (its own `main`) runs
-each check in a child that enters the sandbox through the same `host::sandbox`
-functions the executable uses. Verified on one machine
+It has two executables, `plugin-host` (WebAssembly) and `plugin-host-js` (JavaScript,
+one process per plugin), with the same sandbox, described in
+`docs/plugins/process-model.md`, section 3. Run the tests with `cargo test -p host`:
+`tests/host.rs` drives both real executables, `tests/runtime.rs` runs test modules in
+`plugin-host`, `tests/js.rs` runs JavaScript modules in `plugin-host-js`, and
+`tests/sandbox.rs` (its own `main`) runs each check in a child that enters the sandbox
+through the same `host::sandbox` functions the executables use; the checks of the
+filter run once with each executable's filter (the names of the JavaScript host's end
+in `_with_the_javascript_filter`). Claims about "the host" hold for both. Verified on one machine
 (Arch Linux, kernel 7.1.9, Landlock ABI 9, unprivileged user namespaces allowed); other
 distributions and kernels are UNVERIFIED, and only x86-64 has a filter (the host refuses
 to run elsewhere).
@@ -224,6 +228,10 @@ to run elsewhere).
 | A plugin cannot run longer than its fuel or grow its memory past its limit: either traps the invocation and is reported with the delivery's kind; a load that needs more fails. | Verified | `tests/runtime.rs`: `running_out_of_fuel_traps_and_is_reported_with_the_delivery_kind`, `growing_memory_past_the_limit_traps_as_memory`, `a_start_that_fails_or_traps_ends_the_load` |
 | A plugin cannot have more than 32 calls outstanding: the 33rd is refused with 429 and never reaches the browser; messages that do not parse, are too large, reuse an outstanding call's id or carry a body their request does not take are refused to the guest without reaching the browser. | Verified | `tests/runtime.rs`: `the_33rd_outstanding_call_is_refused_with_429`; `abi::tests::*` |
 | A host whose `init` limits it to one instance (a dedicated host) never loads a second one; an instance id is never reused; a reply to a call that is not outstanding ends the host. | Verified | `tests/runtime.rs`: `a_dedicated_host_refuses_a_second_load`, `an_unloaded_instance_is_gone_and_its_id_is_never_reused`, `loads_a_module_and_forwards_its_requests_after_loaded`; `scheduler::tests::*` |
+| A JavaScript plugin runs only the source text of its module: package bytecode, text with control characters and invalid UTF-8 fail the load; `eval`, `Function` and the async, generator and async generator function constructors throw; a static import fails the load with its name and `import()` rejects, even for the module's own name. | Verified | `tests/js.rs`: `bytecode_is_refused_as_an_invalid_module`, `hostile_sources_fail_the_load_and_leave_the_host_running`, `eval_and_every_function_constructor_throw`, `a_static_import_fails_the_load_with_its_name`, `dynamic_import_rejects_even_the_modules_own_name`; `js::source::tests::*` |
+| A JavaScript plugin cannot run past its deadline, also not by catching the interruption or by queueing promise jobs, and cannot allocate past its memory limit, also not by catching the error or inside promise jobs: each traps the invocation, reported with the delivery's kind, and the host keeps serving; a load that needs more fails. | Verified | `tests/js.rs`: `the_deadline_ends_a_loop_the_plugin_tries_to_catch`, `the_deadline_covers_promise_jobs`, `the_memory_limit_ends_a_runaway_allocation`, `the_memory_limit_covers_promise_jobs`, `a_memory_error_the_plugin_catches_is_still_a_memory_trap`, `a_promise_chain_that_only_grows_is_a_memory_trap`, `unbounded_recursion_is_a_stack_trap`, `a_stack_overflow_in_a_promise_job_is_a_stack_trap`, `a_start_that_runs_past_the_deadline_fails_the_load`, `top_level_code_past_the_memory_limit_fails_the_load`; `js::memory::tests::*` |
+| A JavaScript host runs one instance on one worker and refuses any other `init` limits. | Verified | `tests/js.rs`: `the_javascript_host_runs_one_instance_on_one_worker` |
+| The JavaScript host runs QuickJS (compiling, collecting, freeing an instance, local time, randomness) under its filter, which allows no call beyond the WebAssembly host's. | Verified | `tests/sandbox.rs`: `quickjs_runs_and_frees_an_instance_under_the_javascript_filter` and every filter check `_with_the_javascript_filter`; `tests/js.rs`: `an_unloaded_instance_frees_its_engine_and_the_host_keeps_serving`; measurement in `results/plugin-host-js-syscalls-2026-12-02/` |
 
 ## Privacy (`docs/privacy.md`, `docs/adr/0017-privacy-defaults.md`)
 

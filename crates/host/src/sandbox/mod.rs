@@ -29,7 +29,8 @@
 //!
 //! [`prepare`] takes steps 1 to 6 and [`Prepared::seal`] steps 7 and 8, so that tests can
 //! look at the layers before the filter makes that impossible. The host always takes
-//! both, through [`enter`].
+//! both, through [`enter`] (or [`enter_for`], which names the runtime whose system calls
+//! the filter allows: each host executable has its own list).
 
 #[cfg(target_arch = "x86_64")]
 pub mod filter;
@@ -45,6 +46,16 @@ pub struct Layers {
     pub namespaces: Result<(), String>,
     /// A Landlock ruleset that grants nothing, with the kernel's Landlock ABI.
     pub landlock: Result<i32, String>,
+}
+
+/// Which runtime the filter is for: each allows the calls its runtime was measured to
+/// make (`filter::allowed`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Profile {
+    /// wasmi, in `plugin-host`.
+    Wasm,
+    /// QuickJS-ng, in `plugin-host-js`.
+    JavaScript,
 }
 
 /// The process after steps 1 to 6 (see the module documentation).
@@ -83,38 +94,58 @@ pub fn prepare(keep: RawFd) -> Result<Prepared, String> {
 }
 
 impl Prepared {
-    /// Steps 7 and 8: runs `start_threads`, then installs the filter for every thread.
+    /// Steps 7 and 8 with the WebAssembly host's filter: runs `start_threads`, then
+    /// installs the filter for every thread.
     pub fn seal<T>(
         self,
         start_threads: impl FnOnce() -> Result<T, String>,
     ) -> Result<(Layers, T), String> {
+        self.seal_for(Profile::Wasm, start_threads)
+    }
+
+    /// Steps 7 and 8 with the filter of `profile`.
+    pub fn seal_for<T>(
+        self,
+        profile: Profile,
+        start_threads: impl FnOnce() -> Result<T, String>,
+    ) -> Result<(Layers, T), String> {
         let threads = start_threads()?;
-        install_filter()?;
+        install_filter(profile)?;
         Ok((self.layers, threads))
     }
 }
 
 #[cfg(target_arch = "x86_64")]
-fn install_filter() -> Result<(), String> {
-    filter::install(&filter::program())
+fn install_filter(profile: Profile) -> Result<(), String> {
+    filter::install(&filter::program_for(&filter::allowed(profile)))
 }
 
 /// The filter checks system call numbers and the architecture, both of which differ per
 /// architecture; none but x86-64 has a filter yet, so the host refuses to run.
 #[cfg(not(target_arch = "x86_64"))]
-fn install_filter() -> Result<(), String> {
+fn install_filter(_profile: Profile) -> Result<(), String> {
     Err(format!(
         "the plugin host has no seccomp filter for {}",
         std::env::consts::ARCH
     ))
 }
 
-/// Every step, in order (see the module documentation).
+/// Every step, in order, with the WebAssembly host's filter (see the module
+/// documentation).
 pub fn enter<T>(
     keep: RawFd,
     start_threads: impl FnOnce() -> Result<T, String>,
 ) -> Result<(Layers, T), String> {
-    prepare(keep)?.seal(start_threads)
+    enter_for(keep, Profile::Wasm, start_threads)
+}
+
+/// Every step, in order, with the filter of `profile`.
+pub fn enter_for<T>(
+    keep: RawFd,
+    profile: Profile,
+    start_threads: impl FnOnce() -> Result<T, String>,
+) -> Result<(Layers, T), String> {
+    prepare(keep)?.seal_for(profile, start_threads)
 }
 
 /// Step 1.

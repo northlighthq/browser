@@ -1,5 +1,6 @@
-//! The real `plugin-host` executable: what it reports, what it refuses, and how it ends
-//! (`docs/plugins/ipc.md`, sections 4 and 6; `docs/plugins/process-model.md`, section 3).
+//! The real host executables, `plugin-host` and `plugin-host-js`: what they report, what
+//! they refuse, and how they end (`docs/plugins/ipc.md`, sections 4 and 6;
+//! `docs/plugins/process-model.md`, sections 3 and 4). Every check runs against both.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #![allow(
     clippy::unwrap_used,
@@ -10,20 +11,43 @@
 
 mod common;
 
-use common::{Host, frame, message};
+use common::{Host, JS, WASM, frame, message};
 use ipc::limits::PROTOCOL;
 use ipc::messages::{BrowserMessage, HostMessage, Sandbox};
 use std::os::unix::fs::MetadataExt;
 
+/// Both host executables.
+const HOSTS: [&str; 2] = [WASM, JS];
+
+fn start(exe: &str, name: &str) -> Host {
+    Host::start_exe(exe, name, &[], &[], None)
+}
+
+/// `init` with limits `exe` accepts: the JavaScript host runs one instance on one
+/// worker, the WebAssembly host gets `workers`.
+fn init(host: &mut Host, exe: &str, workers: u32, inbox: u32) -> HostMessage {
+    if exe == JS {
+        host.init(1, inbox, Some(1))
+    } else {
+        host.init(workers, inbox, None)
+    }
+}
+
 #[test]
 fn answers_init_with_ready_and_every_sandbox_layer() {
-    let mut host = Host::start("ready");
-    let ready = host.init(2, 64, None);
+    for exe in HOSTS {
+        answers_init_with_ready_and_every_sandbox_layer_in(exe);
+    }
+}
+
+fn answers_init_with_ready_and_every_sandbox_layer_in(exe: &str) {
+    let mut host = start(exe, "ready");
+    let ready = init(&mut host, exe, 2, 64);
     let HostMessage::Ready {
         protocol, sandbox, ..
     } = ready
     else {
-        panic!("expected ready, got {ready:?}");
+        panic!("{exe}: expected ready, got {ready:?}");
     };
     assert_eq!(protocol, PROTOCOL);
     let (_, _, stderr) = host.finish();
@@ -43,7 +67,8 @@ fn answers_init_with_ready_and_every_sandbox_layer() {
             seccomp: true,
             namespaces: true,
             landlock: true
-        }
+        },
+        "{exe}"
     );
 }
 
@@ -55,17 +80,26 @@ fn is_non_dumpable_once_ready() {
         uid, 0,
         "run the tests as a regular user: root may read any process"
     );
-    let mut host = Host::start("dumpable");
-    assert!(matches!(host.init(1, 8, None), HostMessage::Ready { .. }));
-    // proc(5): the files of a process that is not dumpable belong to root, and another
-    // process of the same user cannot read its memory or environment.
-    let pid = host.child.id();
-    let status = std::fs::metadata(format!("/proc/{pid}/status")).unwrap();
-    assert_eq!(status.uid(), 0);
-    let environ = std::fs::read(format!("/proc/{pid}/environ")).unwrap_err();
-    assert_eq!(environ.kind(), std::io::ErrorKind::PermissionDenied);
-    let mem = std::fs::File::open(format!("/proc/{pid}/mem")).unwrap_err();
-    assert_eq!(mem.kind(), std::io::ErrorKind::PermissionDenied);
+    for exe in HOSTS {
+        let mut host = start(exe, "dumpable");
+        assert!(matches!(
+            init(&mut host, exe, 1, 8),
+            HostMessage::Ready { .. }
+        ));
+        // proc(5): the files of a process that is not dumpable belong to root, and
+        // another process of the same user cannot read its memory or environment.
+        let pid = host.child.id();
+        let status = std::fs::metadata(format!("/proc/{pid}/status")).unwrap();
+        assert_eq!(status.uid(), 0, "{exe}");
+        let environ = std::fs::read(format!("/proc/{pid}/environ")).unwrap_err();
+        assert_eq!(
+            environ.kind(),
+            std::io::ErrorKind::PermissionDenied,
+            "{exe}"
+        );
+        let mem = std::fs::File::open(format!("/proc/{pid}/mem")).unwrap_err();
+        assert_eq!(mem.kind(), std::io::ErrorKind::PermissionDenied, "{exe}");
+    }
 }
 
 fn init_json() -> String {
@@ -150,81 +184,103 @@ fn hostile_first_frames() -> Vec<(&'static str, Vec<u8>)> {
 
 #[test]
 fn malformed_frames_end_the_host_without_an_answer() {
-    for (case, bytes) in hostile_first_frames() {
-        let mut host = Host::start("hostile");
-        // The host may already have exited and closed its end.
-        let _ = host.send_raw(&bytes);
-        let (answer, status, stderr) = host.finish();
-        assert!(answer.is_empty(), "{case}: answered {answer:?}");
-        assert!(!status.success(), "{case}: exited with {status}");
-        assert!(stderr.contains("error:"), "{case}: stderr {stderr:?}");
+    for exe in HOSTS {
+        for (case, bytes) in hostile_first_frames() {
+            let mut host = start(exe, "hostile");
+            // The host may already have exited and closed its end.
+            let _ = host.send_raw(&bytes);
+            let (answer, status, stderr) = host.finish();
+            assert!(answer.is_empty(), "{exe} {case}: answered {answer:?}");
+            assert!(!status.success(), "{exe} {case}: exited with {status}");
+            assert!(stderr.contains("error:"), "{exe} {case}: stderr {stderr:?}");
+        }
     }
 }
 
 #[test]
 fn malformed_frames_after_init_end_the_host() {
-    for (case, bytes) in [
-        ("not JSON", message("[")),
-        ("a second init", message(&init_json())),
-        ("an unknown kind", frame(9, 0, [0, 0], b"{}")),
-        (
-            "a delivery for an instance that is not loaded",
-            message(r#"{"t":"deliver","instance":7,"delivery":{"d":"timer","timer":"tick"}}"#),
-        ),
-        (
-            "an unload of an instance that is not loaded",
-            message(r#"{"t":"unload","instance":7,"reason":"idle"}"#),
-        ),
-    ] {
-        let mut host = Host::start("hostile-after-init");
-        assert!(matches!(host.init(1, 8, None), HostMessage::Ready { .. }));
-        let _ = host.send_raw(&bytes);
-        let (answer, status, stderr) = host.finish();
-        assert!(answer.is_empty(), "{case}: answered {answer:?}");
-        assert!(!status.success(), "{case}: exited with {status}");
-        assert!(stderr.contains("protocol violation"), "{case}: {stderr:?}");
+    for exe in HOSTS {
+        for (case, bytes) in [
+            ("not JSON", message("[")),
+            ("a second init", message(&init_json())),
+            ("an unknown kind", frame(9, 0, [0, 0], b"{}")),
+            (
+                "a delivery for an instance that is not loaded",
+                message(r#"{"t":"deliver","instance":7,"delivery":{"d":"timer","timer":"tick"}}"#),
+            ),
+            (
+                "an unload of an instance that is not loaded",
+                message(r#"{"t":"unload","instance":7,"reason":"idle"}"#),
+            ),
+        ] {
+            let mut host = start(exe, "hostile-after-init");
+            assert!(matches!(
+                init(&mut host, exe, 1, 8),
+                HostMessage::Ready { .. }
+            ));
+            let _ = host.send_raw(&bytes);
+            let (answer, status, stderr) = host.finish();
+            assert!(answer.is_empty(), "{exe} {case}: answered {answer:?}");
+            assert!(!status.success(), "{exe} {case}: exited with {status}");
+            assert!(
+                stderr.contains("protocol violation"),
+                "{exe} {case}: {stderr:?}"
+            );
+        }
     }
 }
 
 #[test]
 fn answers_pings_and_exits_cleanly_on_shutdown() {
-    let mut host = Host::start("ping");
-    assert!(matches!(host.init(2, 8, None), HostMessage::Ready { .. }));
-    for seq in [1, 2, 9_007_199_254_740_991] {
-        host.send(&BrowserMessage::Ping { seq }, None);
-        let HostMessage::Pong { seq: answer, .. } = host.recv_message() else {
-            panic!("expected pong");
-        };
-        assert_eq!(answer, seq);
+    for exe in HOSTS {
+        let mut host = start(exe, "ping");
+        assert!(matches!(
+            init(&mut host, exe, 2, 8),
+            HostMessage::Ready { .. }
+        ));
+        for seq in [1, 2, 9_007_199_254_740_991] {
+            host.send(&BrowserMessage::Ping { seq }, None);
+            let HostMessage::Pong { seq: answer, .. } = host.recv_message() else {
+                panic!("{exe}: expected pong");
+            };
+            assert_eq!(answer, seq);
+        }
+        host.send(&BrowserMessage::Shutdown {}, None);
+        let (answer, status, stderr) = host.finish();
+        assert!(answer.is_empty(), "{exe}");
+        assert!(status.success(), "{exe} {status}: {stderr}");
     }
-    host.send(&BrowserMessage::Shutdown {}, None);
-    let (answer, status, stderr) = host.finish();
-    assert!(answer.is_empty());
-    assert!(status.success(), "{status}: {stderr}");
 }
 
 #[test]
 fn exits_when_the_browser_closes_the_socket() {
-    let mut host = Host::start("closed");
-    assert!(matches!(host.init(1, 8, None), HostMessage::Ready { .. }));
-    let (answer, status, stderr) = host.finish();
-    assert!(answer.is_empty());
-    assert!(status.success(), "{status}: {stderr}");
+    for exe in HOSTS {
+        let mut host = start(exe, "closed");
+        assert!(matches!(
+            init(&mut host, exe, 1, 8),
+            HostMessage::Ready { .. }
+        ));
+        let (answer, status, stderr) = host.finish();
+        assert!(answer.is_empty(), "{exe}");
+        assert!(status.success(), "{exe} {status}: {stderr}");
+    }
 }
 
 #[test]
 fn refuses_to_run_when_seccomp_cannot_be_installed() {
     // As on a kernel without seccomp filters: seccomp(2) fails.
     let refusals = &[(libc::SYS_seccomp, libc::EINVAL)];
-    let mut host = Host::start_with("no-seccomp", &[], refusals, None);
-    let _ = host.send_raw(&message(&init_json()));
-    let (answer, status, stderr) = host.finish();
-    assert!(answer.is_empty(), "answered {answer:?}");
-    assert!(!status.success());
-    assert!(
-        stderr.contains("cannot install the seccomp filter"),
-        "{stderr}"
-    );
+    for exe in HOSTS {
+        let mut host = Host::start_exe(exe, "no-seccomp", &[], refusals, None);
+        let _ = host.send_raw(&message(&init_json()));
+        let (answer, status, stderr) = host.finish();
+        assert!(answer.is_empty(), "{exe}: answered {answer:?}");
+        assert!(!status.success(), "{exe}");
+        assert!(
+            stderr.contains("cannot install the seccomp filter"),
+            "{exe}: {stderr}"
+        );
+    }
 }
 
 #[test]
@@ -234,29 +290,32 @@ fn reports_missing_namespaces_and_landlock_and_says_why() {
         (libc::SYS_unshare, libc::EPERM),
         (libc::SYS_landlock_create_ruleset, libc::ENOSYS),
     ];
-    let mut host = Host::start_with("reduced", &[], refusals, None);
-    let ready = host.init(1, 8, None);
-    let (_, status, stderr) = host.finish();
-    let HostMessage::Ready { sandbox, .. } = ready else {
-        panic!("expected ready, got {ready:?}");
-    };
-    assert_eq!(
-        sandbox,
-        Sandbox {
-            seccomp: true,
-            namespaces: false,
-            landlock: false
-        }
-    );
-    assert!(status.success(), "{status}: {stderr}");
-    assert!(
-        stderr.contains("warning: plugin isolation is reduced: cannot create namespaces"),
-        "{stderr}"
-    );
-    assert!(
-        stderr.contains("warning: plugin isolation is reduced: landlock"),
-        "{stderr}"
-    );
+    for exe in HOSTS {
+        let mut host = Host::start_exe(exe, "reduced", &[], refusals, None);
+        let ready = init(&mut host, exe, 1, 8);
+        let (_, status, stderr) = host.finish();
+        let HostMessage::Ready { sandbox, .. } = ready else {
+            panic!("{exe}: expected ready, got {ready:?}");
+        };
+        assert_eq!(
+            sandbox,
+            Sandbox {
+                seccomp: true,
+                namespaces: false,
+                landlock: false
+            },
+            "{exe}"
+        );
+        assert!(status.success(), "{exe} {status}: {stderr}");
+        assert!(
+            stderr.contains("warning: plugin isolation is reduced: cannot create namespaces"),
+            "{exe}: {stderr}"
+        );
+        assert!(
+            stderr.contains("warning: plugin isolation is reduced: landlock"),
+            "{exe}: {stderr}"
+        );
+    }
 }
 
 #[test]
@@ -269,11 +328,13 @@ fn refuses_a_command_line_the_browser_never_passes() {
         &["--ipc-fd=3", "--protocol=1", "--no-sandbox"],
         &["--ipc-fd=4", "--protocol=1"],
     ] {
-        let host = Host::start_with("args", args, &[], None);
-        let (answer, status, stderr) = host.finish();
-        assert!(answer.is_empty(), "{args:?}");
-        assert!(!status.success(), "{args:?}");
-        assert!(stderr.starts_with("error: "), "{args:?}: {stderr}");
+        for exe in HOSTS {
+            let host = Host::start_exe(exe, "args", args, &[], None);
+            let (answer, status, stderr) = host.finish();
+            assert!(answer.is_empty(), "{exe} {args:?}");
+            assert!(!status.success(), "{exe} {args:?}");
+            assert!(stderr.starts_with("error: "), "{exe} {args:?}: {stderr}");
+        }
     }
 }
 
@@ -282,10 +343,12 @@ fn refuses_a_descriptor_that_is_not_a_unix_stream_socket() {
     let null = std::fs::File::open("/dev/null").unwrap();
     let datagram = std::os::unix::net::UnixDatagram::pair().unwrap();
     use std::os::fd::AsRawFd;
-    for fd in [null.as_raw_fd(), datagram.0.as_raw_fd()] {
-        let host = Host::start_with("not-a-socket", &[], &[], Some(fd));
-        let (_, status, stderr) = host.finish();
-        assert!(!status.success());
-        assert!(stderr.contains("is not"), "{stderr}");
+    for exe in HOSTS {
+        for fd in [null.as_raw_fd(), datagram.0.as_raw_fd()] {
+            let host = Host::start_exe(exe, "not-a-socket", &[], &[], Some(fd));
+            let (_, status, stderr) = host.finish();
+            assert!(!status.success(), "{exe}");
+            assert!(stderr.contains("is not"), "{exe}: {stderr}");
+        }
     }
 }

@@ -10,11 +10,14 @@
 //!
 //! The crate is a library so that the sandbox and the protocol loop can be shared with
 //! other host executables (a JavaScript engine needs a process of its own per plugin,
-//! with the same sandbox and framing) and tested without the binary; the binary is
-//! `plugin-host` (`src/main.rs`).
+//! with the same sandbox and framing) and tested without the binary. The binaries are
+//! `plugin-host` (`src/main.rs`, WebAssembly through [`wasm`]) and `plugin-host-js`
+//! (`src/main_js.rs`, JavaScript through [`js`]).
 
 pub mod abi;
 pub mod args;
+#[cfg(target_os = "linux")]
+pub mod js;
 #[cfg(target_os = "linux")]
 pub mod sandbox;
 pub mod scheduler;

@@ -16,7 +16,7 @@ use ipc::request::{CallResult, ErrorCode, GuestCall, PluginRequest};
 use ipc::text::Text;
 use ipc::{CallId, InstanceId};
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Log lines an instance may send per second (ipc, section 4.2); the rest are dropped.
 pub const LOG_LINES_PER_SECOND: u32 = 50;
@@ -28,6 +28,43 @@ pub const USAGE_INTERVAL: Duration = Duration::from_secs(1);
 
 /// What `nl_send` returns (host-api, section 1).
 pub const SENT: i32 = 0;
+
+/// `nl_wall_ms` at `now`: milliseconds since the Unix epoch, rounded down to the second
+/// (host-api: coarse for timing attacks). A clock before 1970 reads as the epoch.
+pub fn wall_ms(now: SystemTime) -> i64 {
+    now.duration_since(UNIX_EPOCH).map_or(0, |d| {
+        i64::try_from(d.as_secs()).unwrap_or(i64::MAX / 1000) * 1000
+    })
+}
+
+/// `nl_random`: fills `buf` from the kernel. The system call itself, not glibc's
+/// `getrandom`, which since glibc 2.41 first sets up a per-thread state for the vDSO with
+/// `rt_sigprocmask` and `mmap`, calls the filter otherwise has no use for.
+#[cfg(target_os = "linux")]
+pub fn fill_random(buf: &mut [u8]) -> std::io::Result<()> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        let rest = &mut buf[filled..];
+        // SAFETY: the pointer and length describe `rest`, which getrandom writes at most.
+        let n = unsafe {
+            libc::syscall(
+                libc::SYS_getrandom,
+                rest.as_mut_ptr(),
+                rest.len(),
+                0 as libc::c_uint,
+            )
+        };
+        if n < 0 {
+            let e = std::io::Error::last_os_error();
+            if e.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(e);
+        }
+        filled += n as usize;
+    }
+    Ok(())
+}
 
 fn code(code: ErrorCode) -> i32 {
     i32::from(code.code())
