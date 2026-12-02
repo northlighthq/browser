@@ -25,6 +25,9 @@ export const windows = process.platform === "win32";
 /** The unpacked plugin every launch loads: logs its deliveries, acknowledges every batch. */
 export const pluginFixture = resolve(dirname(new URL(import.meta.url).pathname), "../fixtures/plugin");
 export const pluginId = "org.example.e2e.events";
+/** The unpacked plugin with one logic widget (checks/widgets.mjs), loaded on every launch. */
+export const widgetPluginFixture = resolve(dirname(new URL(import.meta.url).pathname), "../fixtures/widget-plugin");
+export const widgetPluginId = "org.example.e2e.widget";
 /** The throwaway profile, set by `launch`. */
 export let profile = null;
 // On Windows the browser saves to the user's Downloads known folder, which no environment
@@ -98,8 +101,9 @@ function spawnBrowser(url, extra = []) {
       // The TPM access card is checked against a simulated system: a user outside group
       // tss and a fake in place of pkexec, so no administrator command ever runs.
       "--simulate-missing-tpm-access",
-      // The fixture plugin (checks/plugins.mjs); plugin hosts exist on Linux only.
-      ...(windows ? [] : [`--load-plugin=${pluginFixture}`]),
+      // The fixture plugins (checks/plugins.mjs, checks/widgets.mjs); plugin hosts exist
+      // on Linux only.
+      ...(windows ? [] : [`--load-plugin=${pluginFixture}`, `--load-plugin=${widgetPluginFixture}`]),
       ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []),
       ...(display?.args ?? []),
       ...extra,
