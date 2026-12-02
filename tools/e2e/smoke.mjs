@@ -165,6 +165,7 @@ await runSuite([
   gestures.cleanUpGestures,
   security.memoryClosed,
   security.lookalikeStopped,
+  shield.threatListStops,
   passwords.offerToSave,
   passwords.fillOnSite,
   passwords.manageFromDropdown,

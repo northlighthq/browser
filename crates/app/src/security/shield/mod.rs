@@ -32,6 +32,16 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
 const CHECK_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
 static ENGINE: RwLock<Option<Arc<Engine>>> = RwLock::new(None);
+/// The enabled threat lists, each compiled on its own so that a match names its list,
+/// with when its stored copy was downloaded.
+static THREATS: RwLock<Vec<Threat>> = RwLock::new(Vec::new());
+
+/// A threat list ready to match addresses.
+struct Threat {
+    list: FilterList,
+    updated: SystemTime,
+    engine: Arc<Engine>,
+}
 /// Whether blocking is on (a setting); the engine stays loaded while it is off.
 static ENABLED: AtomicBool = AtomicBool::new(true);
 /// Sites (host names) where nothing is blocked or hidden, for this session.
@@ -79,6 +89,10 @@ pub struct ListStatus {
     pub updated: Option<u64>,
     /// Why the last download or read failed; the previous copy, if any, stays in use.
     pub error: Option<String>,
+    /// A threat list (see `lists::FilterList::is_threat`).
+    pub threat: bool,
+    /// A threat list's source and terms.
+    pub terms: Option<String>,
 }
 
 impl FilterStatus {
@@ -134,15 +148,56 @@ fn send(command: Control) {
     }
 }
 
-fn run(mut lists: Lists, rx: &Receiver<Control>, report: &dyn Fn(FilterStatus)) {
+/// Installs the engines of the stored copies of the enabled lists.
+fn install_all(lists: &mut Lists) {
     install(lists.load());
+    let threats = lists.load_threats();
+    match THREATS.write() {
+        Ok(mut guard) => *guard = threats,
+        Err(_) => eprintln!("error: the threat lists' lock is poisoned"),
+    }
+}
+
+/// The enabled threat list that names `url` and when its copy was downloaded: the
+/// address of a tab's top-level navigation. Threat lists apply whether ad blocking is
+/// on or off and whatever sites are allowed ads.
+pub fn threat_of(url: &str) -> Option<(FilterList, SystemTime)> {
+    matching_threat(&THREATS.read().ok()?, url)
+}
+
+/// `url` with its scheme and authority in lower case; the rest as written.
+fn with_lower_host(url: &str) -> String {
+    let Some(start) = url.find("://").map(|i| i + 3) else {
+        return url.to_string();
+    };
+    let end = url[start..]
+        .find(['/', '?', '#'])
+        .map_or(url.len(), |i| start + i);
+    format!("{}{}", url[..end].to_ascii_lowercase(), &url[end..])
+}
+
+/// The first of `threats` that names `url` as a document.
+fn matching_threat(threats: &[Threat], url: &str) -> Option<(FilterList, SystemTime)> {
+    // Addresses without a host (data:, blob:) are on no list. The engine compares host
+    // names as written; Chromium hands over canonical (lower-case) ones, and anything
+    // else is lower-cased here.
+    let url = with_lower_host(url);
+    let request = Request::new(&url, &url, "document", "GET").ok()?;
+    threats
+        .iter()
+        .find(|t| t.engine.check_network_request(&request).should_block())
+        .map(|t| (t.list, t.updated))
+}
+
+fn run(mut lists: Lists, rx: &Receiver<Control>, report: &dyn Fn(FilterStatus)) {
+    install_all(&mut lists);
     let mut force = false;
     loop {
         let now = SystemTime::now();
         if lists.due(now, force) {
             report(lists.status(true, is_installed()));
             if lists.refresh(&download, now, force) {
-                install(lists.load());
+                install_all(&mut lists);
                 // Compiling the lists leaves megabytes of freed memory in the heap.
                 crate::system::heap::trim();
             }
@@ -151,7 +206,7 @@ fn run(mut lists: Lists, rx: &Receiver<Control>, report: &dyn Fn(FilterStatus)) 
         force = match rx.recv_timeout(CHECK_INTERVAL) {
             Ok(Control::Configure(enabled)) => {
                 lists.set_enabled(enabled);
-                install(lists.load());
+                install_all(&mut lists);
                 false
             }
             Ok(Control::UpdateNow) => true,
@@ -191,7 +246,7 @@ impl Lists {
     fn load(&mut self) -> Option<Engine> {
         let mut texts = Vec::new();
         let mut present = Vec::new();
-        for &list in &self.enabled {
+        for list in self.enabled.clone().into_iter().filter(|l| !l.is_threat()) {
             match lists::read_list(&self.dir, list) {
                 Ok(Some((text, written))) => {
                     self.updated.insert(list, written);
@@ -221,6 +276,33 @@ impl Lists {
             eprintln!("warning: cannot cache the filter engine: {e}");
         }
         Some(engine)
+    }
+
+    /// The threat lists among the enabled ones that have a stored copy, each compiled
+    /// into an engine of its own (not cached: they are off by default and few).
+    fn load_threats(&mut self) -> Vec<Threat> {
+        let mut threats = Vec::new();
+        for list in self.enabled.clone().into_iter().filter(|l| l.is_threat()) {
+            match lists::read_list(&self.dir, list) {
+                Ok(Some((text, written))) => {
+                    self.updated.insert(list, written);
+                    threats.push(Threat {
+                        list,
+                        updated: written,
+                        engine: Arc::new(lists::compile([text])),
+                    });
+                }
+                Ok(None) => {
+                    self.updated.remove(&list);
+                }
+                Err(e) => {
+                    eprintln!("warning: {e}");
+                    self.updated.remove(&list);
+                    self.errors.insert(list, e);
+                }
+            }
+        }
+        threats
     }
 
     /// Whether [`Lists::refresh`] would download anything.
@@ -280,7 +362,8 @@ impl Lists {
     }
 
     fn status(&self, updating: bool, engine_ready: bool) -> FilterStatus {
-        let error = (!self.enabled.is_empty() && !engine_ready && !updating)
+        let ads = self.enabled.iter().any(|l| !l.is_threat());
+        let error = (ads && !engine_ready && !updating)
             .then(|| "no filter list could be loaded; nothing is blocked".to_string());
         FilterStatus {
             lists: FilterList::ALL
@@ -295,6 +378,8 @@ impl Lists {
                         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                         .map(|d| d.as_secs()),
                     error: self.errors.get(&list).cloned(),
+                    threat: list.is_threat(),
+                    terms: list.terms().map(str::to_string),
                 })
                 .collect(),
             updating,
@@ -605,7 +690,7 @@ pub fn active_lists(status: &FilterStatus) -> Vec<String> {
     status
         .lists
         .iter()
-        .filter(|l| l.enabled && l.updated.is_some())
+        .filter(|l| l.enabled && l.updated.is_some() && !l.threat)
         .map(|l| l.name.clone())
         .collect()
 }
@@ -691,6 +776,57 @@ mod tests {
             "https://site.test/",
             "script",
         )
+    }
+
+    #[test]
+    fn threat_lists_get_engines_of_their_own_that_name_them() {
+        let dir = temp_dir("threats");
+        lists::write_list(&dir, FilterList::EasyList, &list_blocking("ads.test")).unwrap();
+        lists::write_list(
+            &dir,
+            FilterList::PhishingFilter,
+            &list_blocking("phish.test"),
+        )
+        .unwrap();
+        lists::write_list(
+            &dir,
+            FilterList::UrlhausFilter,
+            &list_blocking("malware.test"),
+        )
+        .unwrap();
+        let mut lists = Lists::new(
+            dir.clone(),
+            vec![
+                FilterList::EasyList,
+                FilterList::PhishingFilter,
+                FilterList::UrlhausFilter,
+            ],
+        );
+        // The ad engine never holds a threat list's rules, and the other way round.
+        let engine = lists.load().unwrap();
+        assert!(blocks_host(&engine, "ads.test"));
+        assert!(!blocks_host(&engine, "phish.test"));
+        let threats = lists.load_threats();
+        assert_eq!(threats.len(), 2);
+        let named = |url: &str| matching_threat(&threats, url).map(|(list, _)| list);
+        assert_eq!(
+            named("https://login.phish.test/a?b"),
+            Some(FilterList::PhishingFilter)
+        );
+        assert_eq!(
+            named("http://MALWARE.test/x.exe"),
+            Some(FilterList::UrlhausFilter)
+        );
+        assert_eq!(named("https://ads.test/"), None);
+        assert_eq!(named("https://example.org/phish.test"), None);
+        assert_eq!(named("data:text/html,phish.test"), None);
+        // Only ad lists are named as active on a page, and only they make the "nothing
+        // is blocked" error.
+        let status = lists.status(false, true);
+        assert_eq!(active_lists(&status), [FilterList::EasyList.name()]);
+        let only_threats = Lists::new(dir.clone(), vec![FilterList::PhishingFilter]);
+        assert_eq!(only_threats.status(false, false).error, None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

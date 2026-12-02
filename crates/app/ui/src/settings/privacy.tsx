@@ -213,7 +213,7 @@ registerCategory({
     {
       title: "Filter lists",
       items: [
-        ...ui.settings.filters.lists.map(
+        ...ui.settings.filters.lists.filter((entry) => !entry.threat).map(
           (entry): SettingItem => ({
             kind: "toggle",
             id: `list-${entry.list}`,
@@ -225,6 +225,22 @@ registerCategory({
         ),
         { kind: "custom", id: "lists-update", label: "Update filter lists now", render: () => <ListsUpdate /> },
       ],
+    },
+    {
+      title: "Threat lists",
+      items: ui.settings.filters.lists
+        .filter((entry) => entry.threat)
+        .map(
+          (entry): SettingItem => ({
+            kind: "toggle",
+            id: `list-${entry.list}`,
+            label: entry.name,
+            // Off, the list's source and terms say why; on, its state.
+            note: () => (listState(entry.list)?.enabled ? listNote(entry.list) : (entry.terms ?? listNote(entry.list))),
+            value: () => listState(entry.list)?.enabled ?? false,
+            set: (enabled) => send({ cmd: "set_filter_list", list: entry.list, enabled }),
+          }),
+        ),
     },
   ],
 });

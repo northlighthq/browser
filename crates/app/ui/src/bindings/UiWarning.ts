@@ -8,4 +8,8 @@ export type UiWarning = { id: number, kind: WarningKind, site: string, text: str
 /**
  * The site the stopped address imitates, to offer going there.
  */
-goTo: string | null, };
+goTo: string | null, 
+/**
+ * The warning is about an address the browser stopped: it offers to go back or on.
+ */
+stopped: boolean, };

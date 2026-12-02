@@ -26,11 +26,16 @@ pub enum FilterList {
     EasyListSpanish,
     EasyListItalian,
     EasyListDutch,
+    /// Threat lists (`docs/adr/0033-scam-prevention.md`): checked against top-level
+    /// navigations only, in an engine of their own. Off by default; see `terms`.
+    PhishingFilter,
+    UrlhausFilter,
+    HageziThreats,
 }
 
 impl FilterList {
     /// Every list, in the order the settings show them.
-    pub const ALL: [FilterList; 8] = [
+    pub const ALL: [FilterList; 11] = [
         FilterList::EasyList,
         FilterList::EasyPrivacy,
         FilterList::UblockFilters,
@@ -39,6 +44,9 @@ impl FilterList {
         FilterList::EasyListSpanish,
         FilterList::EasyListItalian,
         FilterList::EasyListDutch,
+        FilterList::PhishingFilter,
+        FilterList::UrlhausFilter,
+        FilterList::HageziThreats,
     ];
 
     /// Lists enabled on a new profile: ads and trackers. The others are optional.
@@ -65,6 +73,66 @@ impl FilterList {
             FilterList::EasyListDutch => {
                 "https://easylist-downloads.adblockplus.org/easylistdutch.txt"
             }
+            FilterList::PhishingFilter => {
+                "https://malware-filter.gitlab.io/malware-filter/phishing-filter.txt"
+            }
+            FilterList::UrlhausFilter => {
+                "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-online.txt"
+            }
+            FilterList::HageziThreats => {
+                "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.medium.txt"
+            }
+        }
+    }
+
+    /// Whether this is a threat list: matched against the addresses tabs navigate to,
+    /// never against a page's requests, and shown as the browser's own page.
+    pub fn is_threat(self) -> bool {
+        matches!(
+            self,
+            FilterList::PhishingFilter | FilterList::UrlhausFilter | FilterList::HageziThreats
+        )
+    }
+
+    /// What a threat list says about the sites on it, for the browser's page.
+    pub fn threat(self) -> Option<&'static str> {
+        match self {
+            FilterList::PhishingFilter => Some("as a phishing site"),
+            FilterList::UrlhausFilter => Some("as a site that spreads malware"),
+            FilterList::HageziThreats => Some("as a malicious site"),
+            _ => None,
+        }
+    }
+
+    /// What the browser's page says about `host` when this threat list names it; the
+    /// list's copy was downloaded at `updated` (seconds since 1970). `None` for a list
+    /// that is not a threat list.
+    pub fn threat_text(self, host: &str, updated: i64) -> Option<String> {
+        let date = crate::security::certificate::format_utc(updated)?;
+        Some(format!(
+            "{host} is on the {}, updated {date}, {}.",
+            self.name(),
+            self.threat()?
+        ))
+    }
+
+    /// A threat list's source and terms, as the settings show them beside its switch:
+    /// why it is off unless the user turns it on.
+    pub fn terms(self) -> Option<&'static str> {
+        match self {
+            FilterList::PhishingFilter => Some(
+                "CC BY-SA 4.0, by curben (malware-filter), from OpenPhish, IPThreat and \
+                 PhishTank. Off by default: OpenPhish's terms forbid commercial use",
+            ),
+            FilterList::UrlhausFilter => Some(
+                "By curben (malware-filter), from abuse.ch URLhaus. Off by default: \
+                 abuse.ch's terms may require a paid subscription for commercial use",
+            ),
+            FilterList::HageziThreats => Some(
+                "GPL-3.0, by HaGeZi. Off by default: the terms of its upstream feeds are \
+                 not stated",
+            ),
+            _ => None,
         }
     }
 
@@ -79,6 +147,9 @@ impl FilterList {
             FilterList::EasyListSpanish => "EasyList Spanish",
             FilterList::EasyListItalian => "EasyList Italy",
             FilterList::EasyListDutch => "EasyList Dutch",
+            FilterList::PhishingFilter => "Phishing URL Blocklist (malware-filter)",
+            FilterList::UrlhausFilter => "Malicious URL Blocklist (malware-filter)",
+            FilterList::HageziThreats => "HaGeZi Threat Intelligence Feeds",
         }
     }
 
@@ -93,6 +164,9 @@ impl FilterList {
             FilterList::EasyListSpanish => "easylist-spanish.txt",
             FilterList::EasyListItalian => "easylist-italian.txt",
             FilterList::EasyListDutch => "easylist-dutch.txt",
+            FilterList::PhishingFilter => "phishing-filter.txt",
+            FilterList::UrlhausFilter => "urlhaus-filter.txt",
+            FilterList::HageziThreats => "hagezi-tif.txt",
         }
     }
 }
@@ -304,6 +378,38 @@ mod tests {
                 .iter()
                 .all(|l| FilterList::ALL.contains(l))
         );
+    }
+
+    #[test]
+    fn a_threat_page_names_the_host_the_list_its_date_and_what_it_says() {
+        assert_eq!(
+            FilterList::PhishingFilter
+                .threat_text("bad.example", 1_764_676_800)
+                .as_deref(),
+            Some(
+                "bad.example is on the Phishing URL Blocklist (malware-filter), updated \
+                 2025-12-02 12:00 UTC, as a phishing site."
+            )
+        );
+        assert_eq!(FilterList::EasyList.threat_text("bad.example", 0), None);
+    }
+
+    #[test]
+    fn threat_lists_are_off_by_default_and_say_why_and_what_they_name() {
+        for list in FilterList::ALL {
+            assert_eq!(list.terms().is_some(), list.is_threat(), "{list:?}");
+            assert_eq!(list.threat().is_some(), list.is_threat(), "{list:?}");
+            if list.is_threat() {
+                assert!(
+                    !FilterList::DEFAULT.contains(&list),
+                    "{list:?} is on by default"
+                );
+                assert!(
+                    list.terms().unwrap().contains("Off by default: "),
+                    "{list:?}"
+                );
+            }
+        }
     }
 
     #[test]

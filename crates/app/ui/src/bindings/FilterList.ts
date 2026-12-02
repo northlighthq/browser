@@ -3,4 +3,4 @@
 /**
  * A filter list from the catalog.
  */
-export type FilterList = "easy_list" | "easy_privacy" | "ublock_filters" | "easy_list_germany" | "liste_fr" | "easy_list_spanish" | "easy_list_italian" | "easy_list_dutch";
+export type FilterList = "easy_list" | "easy_privacy" | "ublock_filters" | "easy_list_germany" | "liste_fr" | "easy_list_spanish" | "easy_list_italian" | "easy_list_dutch" | "phishing_filter" | "urlhaus_filter" | "hagezi_threats";

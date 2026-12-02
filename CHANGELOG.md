@@ -26,6 +26,12 @@ All notable changes to this project are documented in this file. The format is b
   continue (for that tab until the browser closes) or go to the real site. Names that
   mix Latin with Cyrillic, Greek or Armenian letters are stopped too. It can be turned
   off in Settings › Privacy › Scam protection.
+- Threat lists in Settings › Privacy: the Phishing URL Blocklist and the Malicious
+  URL Blocklist (malware-filter) and HaGeZi's Threat Intelligence Feeds. They are off
+  by default, and each switch says why (the terms of their sources). Turned on, a list
+  is downloaded daily like the filter lists, and an address on it is not loaded: the
+  browser's page names the list and the date of its copy, and the sidebar offers to go
+  back or continue. Nothing is looked up online.
 - Ctrl+Shift+L shows the browser's own lock card for the page, whatever has the
   keyboard focus, below the browser's own address bar (a compact sidebar widens for it
   and the settings close), with a switch that turns plugins' replacements of the

@@ -29,7 +29,9 @@ wrap_request_handler! {
                 return 0;
             };
             let url = CefString::from(&request.url()).to_string();
-            i32::from(lookalike_navigation(browser, frame, &url))
+            i32::from(
+                threat_navigation(browser, frame, &url) || lookalike_navigation(browser, frame, &url),
+            )
         }
 
         // Called on the IO thread for every request of a tab.

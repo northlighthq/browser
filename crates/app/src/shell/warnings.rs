@@ -49,6 +49,8 @@ pub(super) struct UiWarning<'a> {
     pub(super) detail: Option<&'a str>,
     /// The site the stopped address imitates, to offer going there.
     pub(super) go_to: Option<&'a str>,
+    /// The warning is about an address the browser stopped: it offers to go back or on.
+    pub(super) stopped: bool,
 }
 
 /// Most warnings kept; a page that triggers more only replaces the oldest.
@@ -107,6 +109,7 @@ pub(super) fn ui_warning(s: &Shell, tab: Option<TabId>) -> Option<UiWarning<'_>>
             .as_ref()
             .and_then(|s| s.go_to.as_ref())
             .map(|(site, _)| site.as_str()),
+        stopped: w.stopped.is_some(),
     })
 }
 
@@ -171,10 +174,7 @@ pub(super) fn answer_warning(id: u32, answer: WarningAnswer) -> Result<(), Strin
                 // Nowhere to go back to (a tab opened for the address): it closes.
                 WarningAnswer::GoBack => close_tab(Some(warning.tab)),
                 WarningAnswer::Continue => {
-                    with_shell(|s| {
-                        s.lookalike_allowed
-                            .push((warning.tab, warning.site.clone()))
-                    });
+                    with_shell(|s| s.continued.push((warning.tab, warning.site.clone())));
                     load(&stopped.url)?;
                 }
                 _ => {
@@ -357,11 +357,7 @@ pub(super) fn lookalike_navigation(browser: &Browser, frame: &Frame, url: &str) 
         return false;
     };
     let found = with_shell(|s| {
-        if !s.scam.lookalikes
-            || s.lookalike_allowed
-                .iter()
-                .any(|(t, h)| *t == tab && *h == site)
-        {
+        if !s.scam.lookalikes || s.continued.iter().any(|(t, h)| *t == tab && *h == site) {
             return None;
         }
         let saved = passwords::saved_origins(s);
@@ -385,6 +381,8 @@ pub(super) fn lookalike_navigation(browser: &Browser, frame: &Frame, url: &str) 
     };
     let mut task = StopTask::new(
         tab,
+        WarningKind::Lookalike,
+        "This address imitates another site".to_string(),
         site,
         text,
         Stopped {
@@ -398,9 +396,57 @@ pub(super) fn lookalike_navigation(browser: &Browser, frame: &Frame, url: &str) 
     true
 }
 
+/// A tab's frame is about to load `url`: an address of the main frame that a threat
+/// list the user turned on names is not loaded (see `shield::threat_of`); the browser's
+/// own page names the list and its date, and the sidebar offers to go back or on.
+/// Returns whether the navigation is cancelled.
+pub(super) fn threat_navigation(browser: &Browser, frame: &Frame, url: &str) -> bool {
+    if frame.is_main() != 1 {
+        return false;
+    }
+    let host = crate::navigation::history::host_of(url).to_ascii_lowercase();
+    if host.is_empty() {
+        return false;
+    }
+    let Some(tab) = tab_of(browser) else {
+        return false;
+    };
+    if with_shell(|s| s.continued.iter().any(|(t, h)| *t == tab && *h == host)) {
+        return false;
+    }
+    let Some((list, updated)) = shield::threat_of(url) else {
+        return false;
+    };
+    let updated = updated
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let Some(text) = list.threat_text(&host, updated) else {
+        eprintln!("error: {list:?} named an address but is not a threat list");
+        return false;
+    };
+    let mut task = StopTask::new(
+        tab,
+        WarningKind::ThreatList,
+        "This site is on a threat list".to_string(),
+        host,
+        text,
+        Stopped {
+            url: url.to_string(),
+            go_to: None,
+        },
+    );
+    if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+        eprintln!("error: cannot post the threat-list warning to the UI thread");
+    }
+    true
+}
+
 wrap_task! {
     struct StopTask {
         tab: TabId,
+        kind: WarningKind,
+        heading: String,
         site: String,
         text: String,
         stopped: Stopped,
@@ -411,7 +457,7 @@ wrap_task! {
             let page = with_shell(|s| {
                 data_url(&error_page::stopped(
                     &self.stopped.url,
-                    "This address imitates another site",
+                    &self.heading,
                     &self.text,
                     &look_of(s),
                 ))
@@ -424,7 +470,7 @@ wrap_task! {
             }
             warn(
                 self.tab,
-                WarningKind::Lookalike,
+                self.kind,
                 self.site.clone(),
                 self.text.clone(),
                 Vec::new(),

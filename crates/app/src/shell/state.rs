@@ -127,8 +127,9 @@ pub(super) struct Shell {
     /// Pairs of page site and saved site whose password-reuse warning the user
     /// dismissed; memory only.
     pub(super) reuse_dismissed: Vec<(String, String)>,
-    /// Tabs and the look-alike sites the user chose to continue to in them; memory only.
-    pub(super) lookalike_allowed: Vec<(TabId, String)>,
+    /// Tabs and what the user chose to continue to in them after the browser stopped it:
+    /// a look-alike site, a host on a threat list; memory only.
+    pub(super) continued: Vec<(TabId, String)>,
     /// Where interface preferences are saved; `None` until `open`.
     pub(super) settings_file: Option<std::path::PathBuf>,
     /// Pages visited in this session (memory only, see `history`).

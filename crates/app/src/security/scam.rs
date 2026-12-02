@@ -33,6 +33,8 @@ pub enum WarningKind {
     ClipboardCommand,
     /// The browser stopped an address that imitates a site the user uses.
     Lookalike,
+    /// The browser stopped an address that a threat list the user turned on names.
+    ThreatList,
 }
 
 /// The user's answer to a warning.

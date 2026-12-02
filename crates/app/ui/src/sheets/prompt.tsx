@@ -81,7 +81,7 @@ export function WarningSheet(props: { warning: UiWarning }) {
       <p class="prompt-message">{props.warning.text}</p>
       <Show when={props.warning.detail}>{(detail) => <code class="warning-detail">{detail()}</code>}</Show>
       <Show
-        when={props.warning.kind === "lookalike"}
+        when={props.warning.stopped}
         fallback={
           <div class="prompt-actions">
             <button class="button" onClick={() => answer("dismiss")}>
