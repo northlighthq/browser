@@ -176,6 +176,9 @@ pub(super) struct Shell {
     /// Started with `--safe-mode`: nothing is replaced and the window has the browser's
     /// own layout, whatever the settings say.
     pub(super) safe_mode: bool,
+    /// The escape chord was pressed and the UI page was asked for the lock card; the
+    /// next card opened is marked as the escape chord's (`site_cards::escape`).
+    pub(super) escape_pending: bool,
     pub(super) gestures: Gestures,
     /// The action whose new shortcut the next key pressed in the UI becomes.
     pub(super) recording: Option<actions::Action>,

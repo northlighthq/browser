@@ -13,7 +13,7 @@ import type { UiStatus } from "../bindings/UiStatus";
 import type { UiSurface } from "../bindings/UiSurface";
 
 /** Messages the browser pushes through the subscription. */
-export type UiMessage = UiState | UiFavicons | UiStatus | UiSurface | UiPerform | UiCopy | UiSiteCard | UiPasswordCard | UiRevealed | { type: "focus-address-bar" } | { type: "focus-find" };
+export type UiMessage = UiState | UiFavicons | UiStatus | UiSurface | UiPerform | UiCopy | UiSiteCard | UiPasswordCard | UiRevealed | { type: "focus-address-bar" } | { type: "focus-find" } | { type: "escape" };
 
 interface QueryOptions {
   request: string;

@@ -11,6 +11,9 @@ export const [findOpen, setFindOpen] = createSignal(false);
 /** Bumped when the browser asks for the find bar (Ctrl+F). */
 export const [focusFind, setFocusFind] = createSignal(0);
 
+/** Bumped when the browser asks for its lock card after the escape chord (Ctrl+Shift+L). */
+export const [escapeRequest, setEscapeRequest] = createSignal(0);
+
 /** Asks the address bar to take the focus. */
 export const requestAddressFocus = () => setFocusAddress((n) => n + 1);
 

@@ -5,6 +5,7 @@ import { formatBytes } from "../../app/address";
 import type { LockCard } from "../../bindings/LockCard";
 import type { UiSiteCard } from "../../bindings/UiSiteCard";
 import { send } from "../../app/bridge";
+import { ui } from "../../app/store";
 import { CloseIcon, CopyIcon, InsecureIcon, SiteIcon, TrashIcon } from "../../components/icons";
 import { CountUp, failed, Fold, Hero, ready, sessionNote, Stat, StatText } from "./parts";
 
@@ -44,6 +45,17 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
         session={props.card.session}
       />
       <p class="card-summary">{l().connection.summary}</p>
+      <Show when={props.card.escape}>
+        <div class="card-escape">
+          <p>
+            <Show when={ui.safeMode}>Safe mode: no plugin draws any part of the interface now. </Show>
+            {ui.replacements ? "Plugins may draw the parts of the interface you accepted for them." : "Plugins draw no part of the interface."}
+          </p>
+          <button class="button" onClick={() => send({ cmd: "set_replacements", enabled: !ui.replacements })}>
+            {ui.replacements ? "Turn off" : "Turn back on"}
+          </button>
+        </div>
+      </Show>
       <div class="card-stats">
         <StatText
           value={l().connection.protocol ?? l().connection.scheme.toUpperCase()}

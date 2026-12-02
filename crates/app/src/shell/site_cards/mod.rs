@@ -51,6 +51,8 @@ pub(super) struct OpenCard {
     /// Shown: sent to the UI page once, complete or at its deadline; every change is
     /// sent from then on.
     shown: bool,
+    /// Opened by the escape chord: the lock card offers to turn replacements off.
+    escape: bool,
 }
 
 /// The open card as the state names it, so the UI page knows which card to draw.
@@ -83,6 +85,9 @@ struct UiSiteCard<'a> {
     max_height: i32,
     shield: Option<&'a ShieldCard>,
     lock: Option<&'a LockCard>,
+    /// Opened by the escape chord (`escape`): the card offers to turn plugins'
+    /// replacements of the interface off or back on.
+    escape: bool,
 }
 
 fn card_session(s: &Shell, session: Session) -> CardSession {
@@ -159,9 +164,12 @@ pub(super) fn open_site_card(
     };
     let address =
         sitecard::site_address(&url).ok_or("cannot open a site card: the page has no address")?;
-    let token = with_shell(|s| {
+    let (token, escape) = with_shell(|s| {
         s.next_menu = s.next_menu.wrapping_add(1);
-        s.next_menu
+        // Only the browser marks a card as the escape chord's; the next card opened
+        // after the chord is the one the UI page opens for it.
+        let escape = std::mem::take(&mut s.escape_pending) && kind == CardKind::Lock;
+        (s.next_menu, escape)
     });
     let reach = surface::Area {
         x: 0,
@@ -199,6 +207,7 @@ pub(super) fn open_site_card(
             listed_cookies: Vec::new(),
             pems: Vec::new(),
             shown: false,
+            escape,
         });
     });
     // The state names the card first: the UI page takes its contents only for the
@@ -219,6 +228,36 @@ pub(super) fn open_site_card(
             schedule(CardDeadlineTask::new(token), CARD_DATA_DEADLINE_MS);
         }
     }
+    Ok(())
+}
+
+/// The escape chord (`keymap::ESCAPE`) was pressed: asks the UI page to open the lock
+/// card of the active tab from the browser's own address bar, marked so that it offers
+/// to turn plugins' replacements of the interface off. The settings, which cover the
+/// address bar, close; the UI page widens a compact sidebar first, as for Ctrl+L, since
+/// the address bar needs the room.
+pub(super) fn escape() {
+    if with_shell(|s| s.settings_open) {
+        show_settings(false);
+    }
+    let subscriber = with_shell(|s| {
+        s.escape_pending = true;
+        s.subscriber.clone()
+    });
+    match subscriber {
+        Some(subscriber) => send(&subscriber, r#"{"type":"escape"}"#),
+        None => eprintln!(
+            "error: cannot show the lock card for the escape chord: the UI page is not connected"
+        ),
+    }
+}
+
+/// Turns plugins' replacements of the interface off or back on (the escape chord's
+/// lock card). Safe mode leaves the setting as it is and replaces nothing either way.
+pub(super) fn set_replacements(enabled: bool) -> Result<(), String> {
+    with_shell(|s| s.consent.set_enabled(enabled));
+    push_state();
+    save_settings();
     Ok(())
 }
 
@@ -283,6 +322,7 @@ pub(super) fn send_card(token: u32) {
             max_height: card.max_height,
             shield: card.shield.as_ref(),
             lock: card.lock.as_ref(),
+            escape: card.escape,
         }))
     });
     match message {

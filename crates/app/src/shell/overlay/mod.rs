@@ -729,6 +729,10 @@ wrap_client! {
         fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
             Some(UiContextMenuHandler::new())
         }
+
+        fn keyboard_handler(&self) -> Option<KeyboardHandler> {
+            Some(EscapeKeyHandler::new())
+        }
     }
 }
 

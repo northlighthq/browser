@@ -7,6 +7,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Ctrl+Shift+L shows the browser's own lock card for the page, whatever has the
+  keyboard focus, below the browser's own address bar (a compact sidebar widens for it
+  and the settings close), with a switch that turns plugins' replacements of the
+  interface off or back on. No plugin and no custom shortcut can take the chord, and
+  pages no longer receive it. Plugins cannot replace parts of the interface yet.
 - `--safe-mode` starts the browser with the whole interface its own: no plugin draws
   any part of it and no theme rearranges the window, whatever the settings say, and the
   browser prints a warning that it runs in safe mode. It is allowed on the real profile

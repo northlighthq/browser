@@ -9,7 +9,7 @@ import type { UiState } from "./bindings/UiState";
 import { send, subscribe } from "./app/bridge";
 import { bodyClass } from "./app/childdoc";
 import { mountDock } from "./layout/dock";
-import { requestAddressFocus, requestFind } from "./app/focus";
+import { requestAddressFocus, requestFind, setEscapeRequest } from "./app/focus";
 import { copyText } from "./app/clipboard";
 import { onPerform, perform } from "./overlays/menu/actions";
 import { MenuLayer } from "./overlays/menu/layer";
@@ -74,6 +74,8 @@ subscribe((message) => {
     copyText(message.text);
   } else if (message.type === "focus-find") {
     requestFind();
+  } else if (message.type === "escape") {
+    setEscapeRequest((n) => n + 1);
   } else {
     requestAddressFocus();
   }

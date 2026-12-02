@@ -86,8 +86,9 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       history, memory only), bookmarks.rs, error_page.rs (error and new
                       tab pages), downloads.rs
   src/input/          actions.rs (bindable actions by stable name), keymap.rs (hotkeys in
-                      layers, gestures), menus.rs (context menus of every surface,
-                      `when` predicates), menu_actions.rs (menu actions by stable id)
+                      layers, gestures, the escape chord), menus.rs (context menus of
+                      every surface, `when` predicates), menu_actions.rs (menu actions
+                      by stable id)
   src/ui/             commands.rs (browser commands from the UI and the events each
                       emits), surface.rs (menu and card placement), corners.rs (rounded
                       page corners), icon.rs (window icon), manifests.rs (the catalogs

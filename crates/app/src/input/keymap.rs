@@ -152,6 +152,17 @@ pub const CANCEL: Chord = Chord {
     mods: 0,
 };
 
+/// The escape chord, Ctrl+Shift+L: shows the browser's own lock card for the active
+/// tab and offers to turn plugins' replacements of the interface off (ADR 0032). The
+/// browser matches it in every view before anything else (shortcuts, a shortcut being
+/// recorded, pages, plugins), so it works whatever a plugin draws; neither plugins nor
+/// the user can bind it. Next to Ctrl+L, which focuses the address bar. Pages never
+/// see it: web applications that use it (Google Docs aligns text left with it) lose it.
+pub const ESCAPE: Chord = Chord {
+    key: VK_L,
+    mods: CONTROL | SHIFT,
+};
+
 /// Longest chord text accepted from the profile; longer values are refused unread.
 const MAX_CHORD_TEXT: usize = 64;
 
@@ -334,9 +345,15 @@ const DEFAULTS: &[(Action, i32, u32)] = &[
 
 /// Chords no plugin can bind, even with the user's confirmation, because a plugin
 /// holding them could take control of the interface away from the user or break what
-/// pages and the system do with them. The user can still bind them to built-in actions.
+/// pages and the system do with them. The user can still bind them to built-in actions,
+/// except [`ESCAPE`], which nothing can bind.
 pub const RESERVED: &[(i32, u32, &str)] = &[
     // Keep the user in control of security-relevant interface.
+    (
+        VK_L,
+        CONTROL | SHIFT,
+        "shows the browser's own lock card, whatever plugins draw",
+    ),
     (VK_L, CONTROL, "focuses the address bar"),
     (VK_W, CONTROL, "closes the tab"),
     (VK_T, CONTROL, "opens a tab"),
@@ -397,8 +414,14 @@ pub fn plugin_may_bind(chord: Chord) -> Result<(), String> {
 
 /// Whether the user may bind `chord` to a built-in action. A chord is matched before
 /// any text field sees it, so one that types a character would make every field in the
-/// browser and in pages unusable: it needs Ctrl or Alt, or is a function key.
+/// browser and in pages unusable: it needs Ctrl or Alt, or is a function key. The
+/// escape chord is never bindable: the browser takes it before any binding.
 pub fn user_may_bind(chord: Chord) -> Result<(), String> {
+    if chord == ESCAPE {
+        return Err(format!(
+            "{chord} is reserved: it shows the browser's own lock card, whatever plugins draw"
+        ));
+    }
     if chord.is_modifier_key() {
         return Err(format!("{chord} is a modifier, not a shortcut"));
     }
@@ -1136,6 +1159,47 @@ mod tests {
             keymap.bind(Action::OpenTabFromClipboard, chord("Ctrl+Alt+V"), false),
             Err(BindError::Refused(_))
         ));
+    }
+
+    #[test]
+    fn nobody_can_bind_the_escape_chord() {
+        let escape = chord("Ctrl+Shift+L");
+        assert_eq!(ESCAPE, escape);
+        assert!(plugin_may_bind(escape).is_err());
+        assert!(user_may_bind(escape).is_err());
+        assert!(
+            DEFAULTS
+                .iter()
+                .all(|&(_, key, mods)| Chord::new(key, mods) != escape)
+        );
+        let mut keymap = Keymap::default();
+        for action in [Action::Home, Action::FocusAddressBar, Action::NewTab] {
+            for replace in [false, true] {
+                assert!(
+                    matches!(
+                        keymap.bind(action, escape, replace),
+                        Err(BindError::Refused(_))
+                    ),
+                    "{action:?} {replace}"
+                );
+            }
+        }
+        assert_eq!(keymap.lookup(escape), None);
+        // A settings file that has it, however written, loses it with a warning each.
+        let saved: BTreeMap<String, Vec<String>> = [(
+            "home".to_string(),
+            vec![
+                "Ctrl+Shift+L".to_string(),
+                "shift+ctrl+l".to_string(),
+                "Alt+H".to_string(),
+            ],
+        )]
+        .into_iter()
+        .collect();
+        let (keymap, warnings) = Keymap::restore(&saved);
+        assert_eq!(warnings.len(), 2, "{warnings:#?}");
+        assert_eq!(keymap.chords(Action::Home), vec![chord("Alt+H")]);
+        assert_eq!(keymap.lookup(escape), None);
     }
 
     #[test]

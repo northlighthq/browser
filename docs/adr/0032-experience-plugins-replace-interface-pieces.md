@@ -63,6 +63,45 @@ only after the user accepted that piece by name; everything else stays the brows
   with `--safe-mode` loads no replacement. A replacement that crashes, hangs or fails
   the run-time guard (ADR 0031) falls back to the browser's piece and says so.
 
+### Decided while implementing
+
+The manifest field, the consent model, safe mode and the escape chord are built
+(`plugins::pieces`, `package::manifest`, `security::guard::safe_mode`,
+`input::keymap::ESCAPE`). Points this decision left open were settled as follows:
+
+- **`replaces`** is a top-level list of piece names, not a contribution: it takes
+  something from the browser rather than adding to it. It needs `logic` (a replaced
+  piece shows the browser's data and its actions reach the module), lists each piece
+  once and at most 32. The manifest checks names through `Vocabulary::is_piece`; the
+  catalog and the grades live in `plugins::pieces` (snake_case names such as
+  `tab_list`, `omnibox`), and the grade is applied by the browser when it asks, never
+  read from the manifest.
+- **Consent** is kept in the settings as text (`replacements`, on by default, and
+  `replaced_pieces`, the accepted pieces per plugin id) and read back through
+  `Consent::restore`, which drops unknown or repeated pieces and hostile ids with a
+  warning each and keeps at most 256 plugins. `Consent::replaced` is the only answer to
+  which pieces a plugin draws: accepted, still declared, replacements on and not in
+  safe mode.
+- **Safe mode** (`--safe-mode`) only takes power away, so it is allowed on the real
+  profile and read generously: any spelling the startup guard's parser accepts and any
+  value turn it on; after a bare `--` it is positional, as for Chromium. Besides
+  replacing nothing, it leaves themes' layouts out (the browser's own layout is used),
+  changes no setting and prints a warning. Only the browser process reads it.
+- **The escape chord** is Ctrl+Shift+L, next to Ctrl+L. Every keyboard handler of the
+  browser's views (pages, the UI page, the top bar, the surface, the dock's parts, the
+  DevTools frontend) matches it first, before shortcuts, a shortcut being recorded and
+  pages, so pages never receive it: web applications that use it (Google Docs aligns
+  text left with it) lose it. Neither plugins nor the user can bind it. It closes the
+  settings and opens the browser's own lock card for the active tab from the browser's
+  own address bar (a compact sidebar widens first), and the card offers to turn
+  replacements off, or back on, and says when safe mode is on. Only the browser marks
+  a card as the chord's. While no piece can be replaced the address bar is always the
+  browser's; drawing it over a plugin's replaced address bar comes with the first
+  replacement.
+- **Not built yet**: the install card listing the pieces and asking again after an
+  update (it needs package installation), the settings section per piece, and the
+  fallback when a replacement fails; no replacement runtime exists yet.
+
 ## Consequences
 
 - A plugin can turn the browser into a different product, piece by piece, with the user

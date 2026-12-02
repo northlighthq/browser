@@ -395,6 +395,9 @@ wrap_keyboard_handler! {
             let Some(event) = event.filter(|e| e.type_ == KeyEventType::RAWKEYDOWN) else {
                 return 0;
             };
+            if escape_chord(event) {
+                return 1;
+            }
             let chord = Chord::new(event.windows_key_code, event.modifiers);
             let toggle = with_shell(|s| {
                 matches!(s.keymap.lookup(chord), Some(Target::Action(actions::Action::ToggleDevTools)))

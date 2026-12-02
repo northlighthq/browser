@@ -5,15 +5,20 @@
 import { createEffect, createSignal, on, Show } from "solid-js";
 import { addressKind, shownAddress } from "../app/address";
 import { send } from "../app/bridge";
-import { focusAddress } from "../app/focus";
+import { escapeRequest, focusAddress } from "../app/focus";
 import { SearchIcon } from "../components/icons";
 import { onPerform } from "../overlays/menu/actions";
 import { fieldMenuOpen } from "../overlays/menu/state";
+import { openEscapeCard } from "../overlays/sitecard/state";
 import { ui } from "../app/store";
 import { surfaceDoc } from "../layout/surface";
 import { ShieldButton, SiteButton, ZoomButton } from "./controls";
 import { Dropdown } from "./dropdown";
 import { type Row, SuggestionList } from "./suggestions";
+
+/** How many frames the escape chord's card waits for the address bar to be laid out
+ * (a compact sidebar widening first) before it opens from wherever the bar is. */
+const ESCAPE_WAIT_FRAMES = 90;
 
 /** How long the address field may lose the focus to the suggestions on the surface
  * before it counts as lost, in ms: a click there moves the focus to the surface. */
@@ -78,6 +83,32 @@ export function Omnibox(props: { bar?: boolean }) {
         // once it is shown (a hidden field refuses it silently).
         if (address.checkVisibility()) address.focus();
         else focusWhenShown = true;
+      },
+      { defer: true },
+    ),
+  );
+  // The escape chord: the browser's own lock card, opened from this bar's lock (or its
+  // leading icon where the page has no lock, such as a new tab) once the bar is laid
+  // out in full: a compact sidebar widens first (sidebar.tsx).
+  createEffect(
+    on(
+      escapeRequest,
+      () => {
+        const view = wrap.ownerDocument.defaultView;
+        const laidOut = () => {
+          const field = wrap.querySelector(".omnibox")?.getBoundingClientRect();
+          return !!field && field.width > 0 && field.right <= (view?.innerWidth ?? 0) && (props.bar || !ui.compact);
+        };
+        let frames = 0;
+        const attempt = () => {
+          if (!laidOut() && ++frames < ESCAPE_WAIT_FRAMES) {
+            requestAnimationFrame(attempt);
+            return;
+          }
+          const icon = wrap.querySelector(".site-button .icon-face") ?? wrap.querySelector(".omnibox > :first-child") ?? wrap;
+          openEscapeCard(icon, !!props.bar);
+        };
+        attempt();
       },
       { defer: true },
     ),

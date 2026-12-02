@@ -67,6 +67,19 @@ export function openSiteCard(kind: CardKind, icon: HTMLElement, topBar: boolean)
     dismiss(false);
     return;
   }
+  requestCard(kind, icon, topBar);
+}
+
+/**
+ * Opens the lock card from `icon` for the escape chord: never a toggle, so the chord
+ * always ends with the card on screen. The browser marks it as the chord's.
+ */
+export function openEscapeCard(icon: Element, topBar: boolean) {
+  pressedOpen = null;
+  requestCard("lock", icon, topBar);
+}
+
+function requestCard(kind: CardKind, icon: Element, topBar: boolean) {
   send({
     cmd: "open_site_card",
     card: kind,

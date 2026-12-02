@@ -5,7 +5,7 @@
 import { createEffect, on, onCleanup, onMount, Show } from "solid-js";
 import { send } from "../app/bridge";
 import { FindBar } from "./findbar";
-import { findOpen, focusAddress, requestAddressFocus } from "../app/focus";
+import { escapeRequest, findOpen, focusAddress, requestAddressFocus } from "../app/focus";
 import { emptySpaceClicks, runGesture } from "../app/gestures";
 import { moveHighlight } from "../app/highlight";
 import { SearchIcon } from "../components/icons";
@@ -36,6 +36,8 @@ export function Sidebar() {
   // The compact sidebar is too narrow for the address bar, the find bar, sheets and
   // prompts: anything that needs them widens it first (the top bar has its own room).
   createEffect(on(focusAddress, () => ui.compact && !topBarShown() && setCompact(false), { defer: true }));
+  // The escape chord's lock card opens from the address bar, which needs the room too.
+  createEffect(on(escapeRequest, () => ui.compact && !topBarShown() && setCompact(false), { defer: true }));
   createEffect(() => {
     if (ui.compact && (findOpen() || ui.prompt)) setCompact(false);
   });

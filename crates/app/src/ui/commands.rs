@@ -230,6 +230,11 @@ pub enum Command {
     SetCompact {
         compact: bool,
     },
+    /// Lets plugins draw the pieces of the interface the user accepted for them, or
+    /// turns every replacement off (the escape chord's lock card).
+    SetReplacements {
+        enabled: bool,
+    },
     /// Minimizes the window (the top bar's own window buttons, where the window has no
     /// frame of its own).
     MinimizeWindow,
@@ -814,6 +819,9 @@ pub fn announced(command: &Command) -> Announced {
         }
         Command::SetMuted { .. } => Emits(&[K::TabMuted]),
         Command::SetCompact { .. } => Emits(&[K::WindowCompactChanged]),
+        Command::SetReplacements { .. } => Silent(
+            "the user's escape from plugins that replace pieces of the interface: no plugin is told, it only stops drawing them",
+        ),
         Command::MinimizeWindow | Command::ToggleMaximizeWindow | Command::CloseWindow => {
             Silent("the window's own buttons; a native frame's buttons produce no events either")
         }
@@ -1305,6 +1313,7 @@ mod tests {
             Command::ReopenClosedTab,
             Command::SetMuted { id: 1, muted: true },
             Command::SetCompact { compact: true },
+            Command::SetReplacements { enabled: false },
             Command::MinimizeWindow,
             Command::ToggleMaximizeWindow,
             Command::CloseWindow,

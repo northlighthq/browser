@@ -140,6 +140,7 @@ pub(super) fn run(command: Command) {
         Command::ToggleMaximizeWindow => toggle_maximize_window(),
         Command::CloseWindow => close_window(),
         Command::SetCompact { compact } => set_compact(compact),
+        Command::SetReplacements { enabled } => set_replacements(enabled),
         Command::SetAddressBar { position } => set_address_bar(position),
         Command::SetSidebarSide { side } => set_sidebar_side(side),
         Command::SetAppearance {

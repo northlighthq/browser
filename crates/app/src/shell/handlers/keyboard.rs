@@ -27,6 +27,9 @@ wrap_keyboard_handler! {
             if event.type_ != KeyEventType::RAWKEYDOWN {
                 return 0;
             }
+            if escape_chord(event) {
+                return 1;
+            }
             // The login dropdown's keys, while it is open over a page (see `passwords`).
             const SHIFT_CONTROL_ALT: u32 = (1 << 1) | (1 << 2) | (1 << 3);
             if !browser.as_deref().is_some_and(is_ui_browser) && event.modifiers & SHIFT_CONTROL_ALT == 0 {
@@ -83,6 +86,51 @@ wrap_keyboard_handler! {
                     0
                 }
             }
+        }
+    }
+}
+
+/// Whether `event` is the escape chord (`keymap::ESCAPE`); if it is, the browser's own
+/// lock card is asked for (`site_cards::escape`). Every keyboard handler of the
+/// browser's views calls this first, so nothing a view or plugin does can take the
+/// chord.
+pub(in crate::shell) fn escape_chord(event: &KeyEvent) -> bool {
+    if event.type_ != KeyEventType::RAWKEYDOWN
+        || Chord::new(event.windows_key_code, event.modifiers) != keymap::ESCAPE
+    {
+        return false;
+    }
+    let mut task = EscapeTask::new();
+    if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+        eprintln!("error: cannot post the escape chord to the UI thread");
+    }
+    true
+}
+
+wrap_task! {
+    struct EscapeTask {}
+
+    impl Task {
+        fn execute(&self) {
+            escape();
+        }
+    }
+}
+
+// The surface's keys: only the escape chord. Menus and cards on the surface handle
+// their other keys themselves, and shortcuts do not run while they have the focus.
+wrap_keyboard_handler! {
+    pub(in crate::shell) struct EscapeKeyHandler;
+
+    impl KeyboardHandler {
+        fn on_pre_key_event(
+            &self,
+            _browser: Option<&mut Browser>,
+            event: Option<&KeyEvent>,
+            _os_event: Option<&mut OsEvent>,
+            _is_keyboard_shortcut: Option<&mut i32>,
+        ) -> i32 {
+            i32::from(event.is_some_and(escape_chord))
         }
     }
 }

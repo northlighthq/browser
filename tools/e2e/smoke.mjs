@@ -89,6 +89,8 @@ await runSuite([
   sitecards.deleteCookieAndCopyPem,
   sitecards.certificateFingerprint,
   sitecards.cardsFromTopBar,
+  sitecards.escapeChordEverywhere,
+  sitecards.escapeChordCompact,
   settings.settingsOverWindow,
   settings.settingsTakeFocus,
   security.noFedCm,
@@ -213,4 +215,5 @@ await runSuite([
   shutdown.windowCloseExits,
   shutdown.restartInSafeMode,
   layout.safeModeOwnLayout,
+  sitecards.escapeChordInSafeMode,
 ]);
