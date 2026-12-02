@@ -136,14 +136,26 @@ mod tests {
     }
 
     #[test]
-    fn capabilities_outside_todays_catalog_are_refused() {
-        // Planned capabilities (permissions.md) are refused until the catalog has them.
+    fn every_capability_of_the_catalog_is_accepted() {
+        for capability in Capability::ALL {
+            let mut manifest = with("/capabilities/optional/0", json!(capability.name()));
+            if capability == Capability::Automation {
+                manifest["scopes"] = json!({ "automation": { "sites": ["example.org"] } });
+            }
+            let result = check(&manifest);
+            assert!(result.is_ok(), "{}: {result:?}", capability.name());
+        }
+    }
+
+    #[test]
+    fn names_outside_the_catalog_are_refused() {
         for name in [
-            "notify",
-            "tabs.write",
-            "automation",
-            "credentials.fill",
-            "net:user",
+            "tabs",
+            "Notify",
+            "automation.all",
+            "credentials",
+            "net:",
+            "history",
         ] {
             let error = check(&with("/capabilities/optional/0", json!(name))).unwrap_err();
             assert!(error.starts_with("capabilities.optional[0]"), "{error}");
@@ -152,6 +164,18 @@ mod tests {
 
     #[test]
     fn every_capability_name_is_known_and_graded() {
+        // Browsing data: addresses, history, downloads, blocked hosts, the pages a
+        // replaced piece draws, page snapshots, the clipboard, agent sessions and
+        // logins (High and above).
+        for capability in Capability::ALL {
+            let name = capability.name();
+            assert!(BrowserVocabulary.is_capability(name), "{name}");
+            assert_eq!(
+                BrowserVocabulary.reveals_browsing_data(name),
+                capability.grade() >= Grade::High,
+                "{name}"
+            );
+        }
         for (name, reveals) in [
             ("browser.events", false),
             ("tabs.read", false),
@@ -160,8 +184,8 @@ mod tests {
             ("tabs.urls", true),
             ("downloads.read", true),
             ("shield.read", true),
+            ("automation", true),
         ] {
-            assert!(BrowserVocabulary.is_capability(name), "{name}");
             assert_eq!(
                 BrowserVocabulary.reveals_browsing_data(name),
                 reveals,

@@ -174,18 +174,48 @@ mod tests {
         list.iter().copied().collect()
     }
 
-    /// Every subset of the capabilities, so rules are checked for every grant set.
+    /// The capabilities an event kind or one of its fields needs.
+    const EVENT_CAPABILITIES: [Capability; 7] = [
+        Capability::BrowserEvents,
+        Capability::TabsRead,
+        Capability::WorkspacesRead,
+        Capability::TabsOrigins,
+        Capability::TabsUrls,
+        Capability::DownloadsRead,
+        Capability::ShieldRead,
+    ];
+
+    /// Every subset of the event capabilities, each alone and together with every other
+    /// capability of the catalog, so rules are checked for every grant set that can
+    /// matter (every subset of the whole catalog would be 2^20 sets per event).
     fn every_grant_set() -> Vec<BTreeSet<Capability>> {
-        (0..1u32 << Capability::ALL.len())
-            .map(|mask| {
-                Capability::ALL
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, _)| mask & (1 << i) != 0)
-                    .map(|(_, c)| *c)
-                    .collect()
-            })
-            .collect()
+        let others: Vec<Capability> = Capability::ALL
+            .into_iter()
+            .filter(|c| !EVENT_CAPABILITIES.contains(c))
+            .collect();
+        let mut sets = Vec::new();
+        for mask in 0..1u32 << EVENT_CAPABILITIES.len() {
+            let set: BTreeSet<Capability> = EVENT_CAPABILITIES
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| mask & (1 << i) != 0)
+                .map(|(_, c)| *c)
+                .collect();
+            let mut with_others = set.clone();
+            with_others.extend(others.iter().copied());
+            sets.push(set);
+            sets.push(with_others);
+        }
+        sets
+    }
+
+    #[test]
+    fn every_event_requirement_is_one_of_the_event_capabilities() {
+        for &kind in EventKind::ALL {
+            if let Requirement::Capability(c) = kind.requirement() {
+                assert!(EVENT_CAPABILITIES.contains(&c), "{kind:?} needs {c:?}");
+            }
+        }
     }
 
     #[test]
