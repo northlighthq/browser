@@ -127,6 +127,10 @@ pub(super) fn open_site_card(
     field: (i32, i32, i32, i32),
     top_bar: bool,
 ) -> Result<(), String> {
+    // Only the browser marks a card as the escape chord's: the next card the UI page
+    // asks for after the chord, taken before anything can refuse it, so a refused open
+    // never leaves the mark for a later card.
+    let escape = with_shell(|s| std::mem::take(&mut s.escape_pending)) && kind == CardKind::Lock;
     let anchor = ui_area(anchor).map_err(|e| format!("cannot open a site card: {e}"))?;
     let field = ui_area(field).map_err(|e| format!("cannot open a site card: {e}"))?;
     // A menu, the suggestions or another card make way.
@@ -164,12 +168,9 @@ pub(super) fn open_site_card(
     };
     let address =
         sitecard::site_address(&url).ok_or("cannot open a site card: the page has no address")?;
-    let (token, escape) = with_shell(|s| {
+    let token = with_shell(|s| {
         s.next_menu = s.next_menu.wrapping_add(1);
-        // Only the browser marks a card as the escape chord's; the next card opened
-        // after the chord is the one the UI page opens for it.
-        let escape = std::mem::take(&mut s.escape_pending) && kind == CardKind::Lock;
-        (s.next_menu, escape)
+        s.next_menu
     });
     let reach = surface::Area {
         x: 0,
@@ -241,7 +242,7 @@ pub(super) fn escape() {
         show_settings(false);
     }
     let subscriber = with_shell(|s| {
-        s.escape_pending = true;
+        s.escape_pending = s.subscriber.is_some();
         s.subscriber.clone()
     });
     match subscriber {

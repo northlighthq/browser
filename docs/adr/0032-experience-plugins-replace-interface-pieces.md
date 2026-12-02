@@ -95,7 +95,8 @@ The manifest field, the consent model, safe mode and the escape chord are built
   settings and opens the browser's own lock card for the active tab from the browser's
   own address bar (a compact sidebar widens first), and the card offers to turn
   replacements off, or back on, and says when safe mode is on. Only the browser marks
-  a card as the chord's. While no piece can be replaced the address bar is always the
+  a card as the chord's: the next card the UI page asks for after it, even when that
+  open is refused; if the UI page never asks, the mark stays for its next card. While no piece can be replaced the address bar is always the
   browser's; drawing it over a plugin's replaced address bar comes with the first
   replacement.
 - **Not built yet**: the install card listing the pieces and asking again after an
