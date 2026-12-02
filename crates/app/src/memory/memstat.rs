@@ -46,6 +46,8 @@ struct Stats {
     reclaim_available: AtomicBool,
     /// Whether the zram swap devices are (almost) full, so compressing would fail.
     swap_full: AtomicBool,
+    /// Whether the system is low on available memory (see `memory_low`).
+    memory_low: AtomicBool,
 }
 
 /// Free swap below which compressing is paused: `memory.reclaim` cannot move memory
@@ -97,6 +99,14 @@ impl Monitor {
     pub fn reclaim_available(&self) -> bool {
         self.stats.reclaim_available.load(Ordering::Relaxed)
             && !self.stats.swap_full.load(Ordering::Relaxed)
+    }
+
+    /// Whether the whole system runs short of memory (see `memory_low`). The kernel's
+    /// out-of-memory killer is then near, and it would kill renderers (tabs crash and
+    /// lose their state). Full zram alone does not count: with memory still available,
+    /// background tabs only stop being compressed.
+    pub fn under_pressure(&self) -> bool {
+        self.stats.memory_low.load(Ordering::Relaxed)
     }
 }
 
@@ -159,6 +169,7 @@ fn run(root: u32, interval: Duration, stats: &Stats, requests: &Receiver<Request
         if stats.reclaim_available.load(Ordering::Relaxed) {
             update_swap_full(stats);
         }
+        update_memory_low(stats);
         match requests.recv_timeout(interval) {
             Ok((bytes, renderers, renderers_only)) => {
                 let scope = scope::current();
@@ -404,13 +415,57 @@ fn update_swap_full(stats: &Stats) {
     if stats.swap_full.swap(full, Ordering::Relaxed) != full {
         if full {
             eprintln!(
-                "warning: zram swap is full ({} MiB free); tabs are discarded instead of compressed",
+                "warning: zram swap is full ({} MiB free); compressing tabs pauses",
                 free / 1024 / 1024
             );
         } else {
             eprintln!("warning: zram swap has room again; compressing tabs resumes");
         }
     }
+}
+
+/// Records whether the system is low on available memory (see `memory_low`), and says
+/// so when that changes.
+#[cfg(target_os = "linux")]
+fn update_memory_low(stats: &Stats) {
+    let low = match std::fs::read_to_string("/proc/meminfo") {
+        Ok(meminfo) => memory_low(&meminfo),
+        Err(e) => {
+            eprintln!("warning: cannot read /proc/meminfo: {e}");
+            return;
+        }
+    };
+    let Some(low) = low else {
+        eprintln!("warning: /proc/meminfo has no MemTotal or MemAvailable");
+        return;
+    };
+    if stats.memory_low.swap(low, Ordering::Relaxed) != low {
+        if low {
+            eprintln!(
+                "warning: the system is low on memory; the least recently used tabs are discarded whatever their age"
+            );
+        } else {
+            eprintln!("warning: the system has memory available again");
+        }
+    }
+}
+
+/// Available memory below which the system counts as low on memory: 5 % of RAM, and
+/// at least this much. The kernel keeps its own reserves below that, and reclaim then
+/// stalls every program.
+const MIN_AVAILABLE: u64 = 256 * 1024 * 1024;
+
+/// Whether `MemAvailable` in `/proc/meminfo` is below 5 % of `MemTotal` or below
+/// `MIN_AVAILABLE`; `None` when either field is missing or malformed.
+fn memory_low(meminfo: &str) -> Option<bool> {
+    let field = |name: &str| -> Option<u64> {
+        let line = meminfo.lines().find(|l| l.starts_with(name))?;
+        let rest = line.strip_prefix(name)?.trim_start().strip_suffix("kB")?;
+        rest.trim().parse::<u64>().ok()?.checked_mul(1024)
+    };
+    let total = field("MemTotal:")?;
+    let available = field("MemAvailable:")?;
+    Some(available < (total / 20).max(MIN_AVAILABLE))
 }
 
 /// Free space on all swap devices, in bytes (`Size - Used` in `/proc/swaps`, KiB).
@@ -651,5 +706,44 @@ mod tests {
         );
         let none = "Filename Type Size Used Priority\n";
         assert!(zram_devices(none).is_err());
+    }
+
+    fn meminfo(total_kib: u64, available_kib: u64) -> String {
+        format!(
+            "MemTotal:       {total_kib} kB\nMemFree:          123456 kB\nMemAvailable:   {available_kib} kB\nBuffers:            1024 kB\n"
+        )
+    }
+
+    #[test]
+    fn memory_is_low_below_five_percent_of_ram() {
+        // About 8 GB: 5 % is 400 000 KiB (390 MiB), above the 256 MiB floor. The total
+        // is a multiple of 20 KiB so that the boundary is exact in bytes too.
+        let total = 8_000_000;
+        let five = total / 20;
+        assert_eq!(memory_low(&meminfo(total, five - 1)), Some(true));
+        assert_eq!(memory_low(&meminfo(total, five)), Some(false));
+        assert_eq!(memory_low(&meminfo(total, total / 2)), Some(false));
+    }
+
+    #[test]
+    fn memory_is_low_below_the_floor_on_small_machines() {
+        // 2 GiB: 5 % is 102 MiB, so the 256 MiB floor applies.
+        let total = 2 * 1024 * 1024;
+        assert_eq!(memory_low(&meminfo(total, 255 * 1024)), Some(true));
+        assert_eq!(memory_low(&meminfo(total, 256 * 1024)), Some(false));
+    }
+
+    #[test]
+    fn memory_low_needs_both_fields_well_formed() {
+        assert_eq!(memory_low("MemTotal: 8000000 kB\n"), None);
+        assert_eq!(memory_low("MemAvailable: 8000000 kB\n"), None);
+        assert_eq!(memory_low("MemTotal: lots kB\nMemAvailable: 1 kB\n"), None);
+        assert_eq!(memory_low("MemTotal: 8000000\nMemAvailable: 1 kB\n"), None);
+        assert_eq!(memory_low(""), None);
+        // A field name must match exactly: MemAvailableX is not MemAvailable.
+        assert_eq!(
+            memory_low("MemTotal: 8000000 kB\nMemAvailableX: 1 kB\nMemAvailable: 8000000 kB\n"),
+            Some(false)
+        );
     }
 }

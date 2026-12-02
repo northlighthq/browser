@@ -31,7 +31,9 @@ Chrome's or Google's user interface.
   into zram (Linux, zram swap only) and, if that is not enough, the least recently used
   tabs are discarded and reload when you return to them. Only tabs unused for 12 hours
   are discarded, and only while 100 or more tabs are open (`--discard-after-minutes`,
-  `--discard-min-tabs`). Tabs playing audio, loading or holding typed input are
+  `--discard-min-tabs`), unless the whole system runs low on memory (under 5 % of RAM
+  available): then the least recently used tabs go first, whatever their age, so the
+  kernel does not kill tabs instead. Tabs playing audio, loading or holding typed input are
   protected, pinned tabs are never discarded, and "Keep tab active" in a tab's menu
   (a bolt on its icon) keeps a tab from being frozen, compressed or discarded. A
   discarded tab's running service worker is stopped, so its process exits within

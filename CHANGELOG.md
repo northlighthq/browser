@@ -335,6 +335,9 @@ All notable changes to this project are documented in this file. The format is b
   hours, only while 100 or more tabs are open, and never pinned tabs. Until then
   background tabs stay frozen and compressed with their state. `--discard-after-minutes`
   and `--discard-min-tabs` change both limits.
+  When the whole system runs low on memory (under 5 % of RAM available), the least
+  recently used tabs are discarded whatever their age, so that the kernel does not kill
+  tabs instead; pinned tabs, tabs kept active and tabs with typed input still stay.
 
 - Background tabs use less memory on Linux with zram swap. A sleeping tab (frozen in
   the background) has its memory compressed 35 s after it was left, even while the

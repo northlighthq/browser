@@ -14,6 +14,9 @@
 //!   least recently used tab first, and only for tabs left unused for most of a day
 //!   while very many tabs are open: a reload loses what the page held, so freezing and
 //!   compressing carry the load until then. Pinned tabs are never discarded.
+//!   When the whole system runs low on memory, the least recently used tabs are
+//!   discarded whatever their age and the tab count: the kernel's out-of-memory killer
+//!   would otherwise kill renderers, and a crashed tab loses more than a reloaded one.
 //!
 //! A tab the user marked "keep active" is left alone by all three.
 //!
@@ -131,22 +134,36 @@ pub fn compress_after_freeze(
         .collect()
 }
 
-/// Returns the actions to take now. Over budget, compression is preferred when
+/// Returns the actions to take now. Over budget (or under system `pressure`, see
+/// below), compression is preferred when
 /// `can_compress` (zram available, frozen tabs present, the last compression helped
 /// and its cooldown passed); otherwise at most one discard is returned per call, none
 /// until `discard_cooldown` has passed since the last one (`since_last_discard`), and
 /// none while fewer than `discard_min_tabs` tabs are open (`tabs` holds every tab).
+///
+/// Under system `pressure` (the machine runs out of memory whatever the budget) the
+/// governor acts as if over budget, and may discard any tab left for
+/// `min_background_before_discard` whatever its unused time and the tab count: the
+/// kernel's out-of-memory killer would otherwise kill renderers, and a crashed tab loses
+/// more than a discarded one. Pinned tabs, tabs kept active and tabs with typed input
+/// stay protected.
 pub fn decide(
     policy: &Policy,
     tabs: &[TabFacts],
     used_bytes: Option<u64>,
     since_last_discard: Option<Duration>,
     can_compress: bool,
+    pressure: bool,
 ) -> Vec<Action> {
     // Act at 95 % of the budget: measurements lag the effect of compressing and
     // discarding, so acting only above the budget lets samples land over it.
     let threshold = policy.budget_bytes / 20 * 19;
-    let over = used_bytes.map_or(0, |used| used.saturating_sub(threshold));
+    let over_budget = used_bytes.map_or(0, |used| used.saturating_sub(threshold));
+    let over = if pressure {
+        over_budget.max(COMPRESS_MARGIN)
+    } else {
+        over_budget
+    };
     // Over budget, background tabs are frozen sooner so that their memory becomes cold
     // and can be compressed instead of being discarded.
     let freeze_after = if over > 0 {
@@ -168,10 +185,10 @@ pub fn decide(
     let cooled_down = since_last_discard.is_none_or(|d| d >= policy.discard_cooldown);
     if cooled_down
         && over > 0
-        && tabs.len() >= policy.discard_min_tabs
+        && (pressure || tabs.len() >= policy.discard_min_tabs)
         && let Some(victim) = tabs
             .iter()
-            .filter(|t| can_discard(policy, t))
+            .filter(|t| can_discard(policy, t, pressure))
             .max_by_key(|t| t.background_for)
     {
         actions.retain(|a| *a != Action::Freeze(victim.id));
@@ -242,14 +259,15 @@ fn can_freeze(t: &TabFacts, freeze_after: Duration) -> bool {
     sleeping_allowed(t) && !t.frozen && t.same_origin_tabs <= 1 && t.background_for >= freeze_after
 }
 
-fn can_discard(policy: &Policy, t: &TabFacts) -> bool {
-    sleeping_allowed(t)
-        && !t.user_input
-        && !t.pinned
-        && t.background_for
-            >= policy
-                .discard_unused_for
-                .max(policy.min_background_before_discard)
+fn can_discard(policy: &Policy, t: &TabFacts, pressure: bool) -> bool {
+    let unused_for = if pressure {
+        policy.min_background_before_discard
+    } else {
+        policy
+            .discard_unused_for
+            .max(policy.min_background_before_discard)
+    };
+    sleeping_allowed(t) && !t.user_input && !t.pinned && t.background_for >= unused_for
 }
 
 #[cfg(test)]
@@ -318,6 +336,7 @@ mod tests {
             Some(0),
             None,
             false,
+            false,
         );
         assert_eq!(actions, vec![Action::Freeze(2)]);
     }
@@ -348,7 +367,7 @@ mod tests {
                 ..tab(6, 99)
             },
         ];
-        assert_eq!(decide(&p, &tabs, Some(0), None, false), vec![]);
+        assert_eq!(decide(&p, &tabs, Some(0), None, false, false), vec![]);
     }
 
     #[test]
@@ -359,7 +378,7 @@ mod tests {
             ..tab(2, 99)
         }];
         assert_eq!(
-            decide(&p, &tabs, Some(0), None, false),
+            decide(&p, &tabs, Some(0), None, false, false),
             vec![Action::Freeze(2)]
         );
     }
@@ -368,7 +387,7 @@ mod tests {
     fn discards_least_recently_used_tab_over_budget() {
         let p = discarding();
         let tabs = [active(1), tab(2, 300), tab(3, 900), tab(4, 60)];
-        let actions = decide(&p, &tabs, Some(2 * GIB), None, false);
+        let actions = decide(&p, &tabs, Some(2 * GIB), None, false, false);
         assert!(actions.contains(&Action::Discard(3)), "{actions:?}");
         assert!(!actions.contains(&Action::Freeze(3)), "{actions:?}");
         assert_eq!(
@@ -385,12 +404,12 @@ mod tests {
         let p = discarding();
         let tabs = [active(1), tab(2, 900)];
         assert!(
-            !decide(&p, &tabs, Some(GIB / 2), None, false)
+            !decide(&p, &tabs, Some(GIB / 2), None, false, false)
                 .iter()
                 .any(|a| matches!(a, Action::Discard(_)))
         );
         assert!(
-            !decide(&p, &tabs, None, None, false)
+            !decide(&p, &tabs, None, None, false, false)
                 .iter()
                 .any(|a| matches!(a, Action::Discard(_)))
         );
@@ -408,7 +427,7 @@ mod tests {
             tab(3, 3),
         ];
         assert!(
-            !decide(&p, &tabs, Some(2 * GIB), None, false)
+            !decide(&p, &tabs, Some(2 * GIB), None, false, false)
                 .iter()
                 .any(|a| matches!(a, Action::Discard(_)))
         );
@@ -425,7 +444,7 @@ mod tests {
             },
         ];
         assert_eq!(
-            decide(&p, &tabs, Some(2 * GIB), None, false),
+            decide(&p, &tabs, Some(2 * GIB), None, false, false),
             vec![Action::Discard(2)]
         );
     }
@@ -434,8 +453,8 @@ mod tests {
     fn freezes_sooner_when_over_budget() {
         let p = Policy::default();
         let tabs = [active(1), tab(2, 12)];
-        assert!(decide(&p, &tabs, Some(0), None, false).is_empty());
-        let over = decide(&p, &tabs, Some(2 * GIB), Some(Duration::ZERO), false);
+        assert!(decide(&p, &tabs, Some(0), None, false, false).is_empty());
+        let over = decide(&p, &tabs, Some(2 * GIB), Some(Duration::ZERO), false, false);
         assert!(over.contains(&Action::Freeze(2)), "{over:?}");
     }
 
@@ -449,7 +468,7 @@ mod tests {
                 ..tab(2, 900)
             },
         ];
-        let actions = decide(&p, &tabs, Some(GIB + 100), None, true);
+        let actions = decide(&p, &tabs, Some(GIB + 100), None, true, false);
         assert_eq!(
             actions,
             vec![Action::Compress(
@@ -468,9 +487,9 @@ mod tests {
                 ..tab(2, 900)
             },
         ];
-        assert!(decide(&p, &tabs, Some(GIB / 20 * 19), None, true).is_empty());
+        assert!(decide(&p, &tabs, Some(GIB / 20 * 19), None, true, false).is_empty());
         assert_eq!(
-            decide(&p, &tabs, Some(GIB / 20 * 19 + 1), None, true),
+            decide(&p, &tabs, Some(GIB / 20 * 19 + 1), None, true, false),
             vec![Action::Compress(1 + COMPRESS_MARGIN)]
         );
     }
@@ -486,7 +505,7 @@ mod tests {
             },
         ];
         assert_eq!(
-            decide(&p, &tabs, Some(2 * GIB), None, false),
+            decide(&p, &tabs, Some(2 * GIB), None, false, false),
             vec![Action::Discard(2)]
         );
     }
@@ -501,7 +520,7 @@ mod tests {
                 ..tab(2, 900)
             },
         ];
-        assert!(decide(&p, &tabs, Some(GIB / 2), None, true).is_empty());
+        assert!(decide(&p, &tabs, Some(GIB / 2), None, true, false).is_empty());
     }
 
     #[test]
@@ -514,6 +533,7 @@ mod tests {
             Some(2 * GIB),
             Some(Duration::from_secs(2)),
             false,
+            false,
         );
         assert!(
             !soon.iter().any(|a| matches!(a, Action::Discard(_))),
@@ -524,6 +544,7 @@ mod tests {
             &tabs,
             Some(2 * GIB),
             Some(Duration::from_secs(5)),
+            false,
             false,
         );
         assert!(later.contains(&Action::Discard(2)), "{later:?}");
@@ -665,7 +686,7 @@ mod tests {
         // The shell allows compressing only while some tab is compressible.
         let can_compress = tabs.iter().any(|t| compressible(&p, t));
         assert!(!can_compress);
-        let actions = decide(&p, &tabs, Some(2 * GIB), None, can_compress);
+        let actions = decide(&p, &tabs, Some(2 * GIB), None, can_compress, false);
         assert!(actions.contains(&Action::Freeze(2)), "{actions:?}");
         assert!(actions.contains(&Action::Discard(3)), "{actions:?}");
         assert!(!actions.iter().any(|a| matches!(a, Action::Compress(_))));
@@ -712,7 +733,7 @@ mod tests {
             },
         ];
         assert_eq!(
-            decide(&p, &tabs, Some(2 * GIB), None, false),
+            decide(&p, &tabs, Some(2 * GIB), None, false, false),
             vec![Action::Discard(2)]
         );
     }
@@ -723,14 +744,14 @@ mod tests {
         let just_under = DISCARD_UNUSED_FOR.as_secs() - 1;
         let tabs = many(DISCARD_MIN_TABS, just_under);
         assert_eq!(
-            discards(&decide(&p, &tabs, Some(2 * GIB), None, false)),
+            discards(&decide(&p, &tabs, Some(2 * GIB), None, false, false)),
             Vec::<TabId>::new()
         );
         let mut tabs = tabs;
         tabs[5].background_for = DISCARD_UNUSED_FOR;
         let id = tabs[5].id;
         assert_eq!(
-            discards(&decide(&p, &tabs, Some(2 * GIB), None, false)),
+            discards(&decide(&p, &tabs, Some(2 * GIB), None, false, false)),
             vec![id]
         );
     }
@@ -743,12 +764,12 @@ mod tests {
         let few = many(DISCARD_MIN_TABS - 2, unused);
         assert_eq!(few.len(), DISCARD_MIN_TABS - 1);
         assert_eq!(
-            discards(&decide(&p, &few, Some(2 * GIB), None, false)),
+            discards(&decide(&p, &few, Some(2 * GIB), None, false, false)),
             Vec::<TabId>::new()
         );
         let enough = many(DISCARD_MIN_TABS - 1, unused);
         assert_eq!(
-            discards(&decide(&p, &enough, Some(2 * GIB), None, false)).len(),
+            discards(&decide(&p, &enough, Some(2 * GIB), None, false, false)).len(),
             1
         );
     }
@@ -766,7 +787,7 @@ mod tests {
         };
         let tabs = [active(1), tab(2, 900), gone(3), gone(4)];
         assert_eq!(
-            discards(&decide(&p, &tabs, Some(2 * GIB), None, false)),
+            discards(&decide(&p, &tabs, Some(2 * GIB), None, false, false)),
             vec![2]
         );
     }
@@ -779,7 +800,7 @@ mod tests {
             ..tab(2, 900)
         };
         let tabs = [active(1), pinned.clone()];
-        let actions = decide(&p, &tabs, Some(2 * GIB), None, false);
+        let actions = decide(&p, &tabs, Some(2 * GIB), None, false, false);
         assert_eq!(discards(&actions), Vec::<TabId>::new());
         assert!(actions.contains(&Action::Freeze(2)), "{actions:?}");
         assert!(compressible(&p, &pinned));
@@ -801,8 +822,8 @@ mod tests {
             ..tab(2, 900)
         };
         let tabs = [active(1), kept.clone()];
-        assert_eq!(decide(&p, &tabs, Some(0), None, false), vec![]);
-        assert_eq!(decide(&p, &tabs, Some(2 * GIB), None, false), vec![]);
+        assert_eq!(decide(&p, &tabs, Some(0), None, false, false), vec![]);
+        assert_eq!(decide(&p, &tabs, Some(2 * GIB), None, false, false), vec![]);
         assert!(!compressible(&p, &kept));
         let frozen = TabFacts {
             frozen: true,
@@ -810,6 +831,54 @@ mod tests {
         };
         assert_eq!(
             compress_after_freeze(&p, &[frozen], &HashSet::new()),
+            Vec::<TabId>::new()
+        );
+    }
+
+    #[test]
+    fn under_system_pressure_discards_whatever_the_age_and_tab_count() {
+        let p = Policy::default();
+        let tabs = [active(1), tab(2, 60), tab(3, 600), tab(4, 5)];
+        // Within budget and without pressure: nothing to discard.
+        assert_eq!(
+            discards(&decide(&p, &tabs, Some(0), None, false, false)),
+            Vec::<TabId>::new()
+        );
+        // Pressure acts even within the budget, on the tab left longest.
+        assert_eq!(
+            discards(&decide(&p, &tabs, Some(0), None, false, true)),
+            vec![3]
+        );
+        // Compression still comes first when it is possible.
+        let actions = decide(&p, &tabs, Some(0), None, true, true);
+        assert!(
+            actions.iter().any(|a| matches!(a, Action::Compress(_))),
+            "{actions:?}"
+        );
+        assert_eq!(discards(&actions), Vec::<TabId>::new());
+    }
+
+    #[test]
+    fn under_system_pressure_protected_tabs_stay() {
+        let p = Policy::default();
+        let tabs = [
+            active(1),
+            TabFacts {
+                pinned: true,
+                ..tab(2, 900)
+            },
+            TabFacts {
+                keep_active: true,
+                ..tab(3, 900)
+            },
+            TabFacts {
+                user_input: true,
+                ..tab(4, 900)
+            },
+            tab(5, 3),
+        ];
+        assert_eq!(
+            discards(&decide(&p, &tabs, Some(2 * GIB), None, false, true)),
             Vec::<TabId>::new()
         );
     }

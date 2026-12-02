@@ -314,6 +314,13 @@ const c = await serve("Page C");
       await br.command({ cmd: "set_keep_active", id: (await tab("Page B")).id, keep: false });
       await waitFor("Page B discarded", async () => (await tab("Page B"))?.sleeping && !(await live("Page B")), 60000);
     });
+
+    await check("keeping a discarded tab active reloads it in the background", async () => {
+      const active = (await br.state()).active;
+      await br.command({ cmd: "set_keep_active", id: (await tab("Page B")).id, keep: true });
+      await waitFor("Page B reloaded", async () => !(await tab("Page B"))?.sleeping && (await live("Page B")), 15000);
+      if ((await br.state()).active !== active) throw new Error("keeping the tab active switched to it");
+    });
   } finally {
     const errors = br.stderr().split("\n").filter((l) => /^error:/.test(l));
     if (errors.length) results.push(["no error output with pinned and kept-active tabs", `FAIL: ${errors.join(" | ")}`]);

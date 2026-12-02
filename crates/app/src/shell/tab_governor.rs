@@ -70,6 +70,10 @@ impl Monitor {
     fn reclaim_available(&self) -> bool {
         match *self {}
     }
+
+    fn under_pressure(&self) -> bool {
+        match *self {}
+    }
 }
 
 /// Moves a page to a Page Lifecycle state ("frozen" or "active") through DevTools.
@@ -180,7 +184,15 @@ fn govern() {
         let used = s.memory.as_ref().and_then(Monitor::governed);
         let since_last_discard = s.last_discard.map(|at| now.duration_since(at));
         let can_compress = can_compress(s, &facts, used, now);
-        let actions = governor::decide(&s.policy, &facts, used, since_last_discard, can_compress);
+        let pressure = s.memory.as_ref().is_some_and(Monitor::under_pressure);
+        let actions = governor::decide(
+            &s.policy,
+            &facts,
+            used,
+            since_last_discard,
+            can_compress,
+            pressure,
+        );
         // A tab compressed after it was frozen is compressed again only after its next
         // freeze; its frames are asked for once the state is no longer borrowed.
         s.compressed_frozen.retain(|id| {
