@@ -9,12 +9,13 @@
 // - memory steps (baseline, instances, processes) measure the host's own PSS and its
 //   scope's memory.stat, which another idle program does not change: external power and
 //   load1 < 4;
-// - timing steps (load, deliver, compute): external power, load1 < 1.0 and no `cargo`,
-//   `rustc` or end-to-end test (`tools/e2e/`) anywhere, nor any process whose command
-//   line matches the `NL_TIMING_BLOCK` pattern (another checkout's jobs). After
-//   `--max-wait-min` (default 120) without such a window the timing steps run anyway
-//   and are marked `gate: "timed out"`, with the load and processes seen.
-// Each step records the processes using the most CPU before and after it (names only).
+// - timing steps (load, deliver, compute): external power, load1 < 1.0 and no `cargo`
+//   or `rustc` running. After `--max-wait-min` (default 120) without such a window the
+//   timing steps run anyway and are marked `gate: "timed out"`, with the load and
+//   processes seen.
+// Each step records the processes using the most CPU before and after it (names only),
+// and the counts of browsers and end-to-end runs present; `run.json` is rewritten after
+// every step, so the memory steps are kept if the run stops later.
 //
 // Statistics: p50 and p95 by nearest rank over the samples listed with each figure
 // (sorted ascending, element ceil(q * n) - 1). Per-instance memory is the least-squares
@@ -74,9 +75,8 @@ function conditions() {
   const busy = {};
   for (const p of ["cargo", "rustc", "browser", "nldev"]) busy[p] = count(["-x", p]);
   busy.e2e = count(["-f", "tools/e2e/"]);
-  if (process.env.NL_TIMING_BLOCK) busy.blockPattern = count(["-f", process.env.NL_TIMING_BLOCK]);
   const memoryQuiet = ac && load[0] < 4;
-  const timingQuiet = ac && load[0] < 1.0 && busy.cargo === 0 && busy.rustc === 0 && busy.e2e === 0 && !busy.blockPattern;
+  const timingQuiet = ac && load[0] < 1.0 && busy.cargo === 0 && busy.rustc === 0;
   const top = (sh("ps", ["-eo", "pcpu=,comm=", "--sort=-pcpu"]) ?? "ps failed").split("\n").slice(0, 10).map((l) => l.trim());
   const online = read("/sys/devices/system/cpu/online");
   const maxFreqKHz = Number(read(`/sys/devices/system/cpu/cpu${cpu}/cpufreq/cpuinfo_max_freq`));
@@ -194,6 +194,8 @@ async function main() {
     const after = conditions();
     result.conditions.push({ step: label, kind, gate: before.gate, before,
       after: { load: after.load, busy: after.busy, ac: after.ac, top: after.top }, seconds: (Date.now() - t) / 1000 });
+    result[label] = value;
+    fs.writeFileSync(path.join(outDir, "run.json"), JSON.stringify(result, null, 1));
     console.error(`[${label}] done in ${(Date.now() - t) / 1000}s`);
     return value;
   };
