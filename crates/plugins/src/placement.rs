@@ -96,6 +96,15 @@ mod tests {
         );
     }
 
+    /// `page.scripts` runs alone although it is graded critical, not sensitive
+    /// (ADR 0035). It is not in the catalog yet, so the unknown-name rule places it; this
+    /// fails when it joins the catalog without being marked as running alone.
+    #[test]
+    fn page_scripts_get_a_dedicated_host() {
+        let listed = Listed::Named("page.scripts".into());
+        assert_eq!(host_for_capabilities([&listed]), HostKind::Dedicated);
+    }
+
     #[test]
     fn an_unknown_name_is_treated_as_sensitive() {
         for name in ["Automation", "agent", "credentials", ""] {

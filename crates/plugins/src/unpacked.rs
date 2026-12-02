@@ -54,6 +54,14 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
         Some(logic) => {
             let module = read_inside(directory, logic.module.as_str(), MAX_FILE)
                 .map_err(|e| at(logic.module.as_str(), e))?;
+            // The manifest parser takes `.wasm` modules only so far; a `.js` one runs in
+            // a JavaScript host of its own once packages may hold one.
+            let program = Program::for_module(logic.module.as_str()).ok_or_else(|| {
+                at(
+                    logic.module.as_str(),
+                    "is neither a .wasm nor a .js module".to_string(),
+                )
+            })?;
             let mut wake = BTreeSet::new();
             for event in manifest.events.iter().filter(|e| e.wake) {
                 let kind = EventKind::ALL
@@ -72,7 +80,7 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
             Some(PluginSpec {
                 id: manifest.id.clone(),
                 kind: host_for(&manifest),
-                program: Program::Wasm,
+                program,
                 module: Arc::from(module),
                 memory_mib: logic.memory_mib,
                 api: manifest.api,

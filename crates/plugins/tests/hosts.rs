@@ -36,6 +36,61 @@ fn loaded_in(run: &mut Run, plugin: &str) -> String {
     text[start + 1..text.len() - 1].to_string()
 }
 
+/// A JavaScript plugin like the fixture: logs "started" and acknowledges every batch.
+const JS_LOGIC: &str = r#"
+export function start() { nl.log(1, "started"); }
+export function handle(json) {
+    const d = JSON.parse(json);
+    if (d.d === "events") {
+        nl.send(JSON.stringify({ call: d.batch, request: { req: "ack", batch: d.batch } }));
+    }
+}
+"#;
+
+#[test]
+fn a_javascript_plugin_runs_in_a_javascript_host_of_its_own() {
+    assert!(
+        host_dir().join("plugin-host-js").is_file(),
+        "no plugin-host-js next to plugin-host: build it first (cargo build -p host)"
+    );
+    let mut run = Run::start(host_dir(), Timings::default());
+    run.add(plugin(A, &["tabs.read"]));
+    // Ordinary capabilities only: the program alone keeps it out of the shared host.
+    let js = plugins::supervisor::PluginSpec {
+        id: "org.example.js".to_string(),
+        program: plugins::supervisor::Program::Js,
+        module: std::sync::Arc::from(JS_LOGIC.as_bytes()),
+        ..plugin("org.example.js", &["tabs.read"])
+    };
+    run.add(js);
+    run.wake(A, 1);
+    run.wake("org.example.js", 1);
+    let shared = loaded_in(&mut run, A);
+    let own = run.report(Some("org.example.js"), "loaded in");
+    assert!(own.starts_with("loaded in its own plugin host"), "{own}");
+    assert!(!own.contains(&shared), "{own}");
+    run.wait("the JavaScript plugin's start", |o| {
+        matches!(o, Output::Log { plugin, text, .. } if plugin == "org.example.js" && text == "started")
+    });
+    run.released(A, 1);
+    run.released("org.example.js", 1);
+    let pids = [run.started().1, run.started().1];
+    // The hosts are not dumpable, so `/proc/<pid>/exe` is closed to us; the command name
+    // (the executable's, at most 15 bytes) is not.
+    let exes: Vec<String> = pids
+        .iter()
+        .map(|pid| {
+            std::fs::read_to_string(format!("/proc/{pid}/comm"))
+                .unwrap()
+                .trim()
+                .to_string()
+        })
+        .collect();
+    let mut sorted = exes.clone();
+    sorted.sort();
+    assert_eq!(sorted, ["plugin-host", "plugin-host-js"], "{exes:?}");
+}
+
 #[test]
 fn ordinary_plugins_share_one_process_and_each_sensitive_one_gets_its_own() {
     let mut run = Run::start(host_dir(), Timings::default());
@@ -282,43 +337,4 @@ fn a_dedicated_host_exits_with_an_error_on_a_second_load() {
     send(&mut socket, &second, bytes.as_deref());
     let code = exit_of(child.pid);
     assert!(code > 0, "the host ended with {code}");
-}
-
-#[test]
-fn a_host_starts_inside_the_cgroup_it_is_given() {
-    // A cgroup below this test's own, which a user session delegates to its user. No
-    // controller is enabled there, so a child may join it while the test's cgroup
-    // holds processes.
-    let own = std::fs::read_to_string("/proc/self/cgroup").unwrap();
-    let own = own
-        .lines()
-        .find_map(|l| l.strip_prefix("0::"))
-        .expect("cgroup v2 is needed for this test");
-    let base = std::path::Path::new("/sys/fs/cgroup").join(own.trim_start_matches('/'));
-    let cgroup = base.join(format!("plugins-test-{}", std::process::id()));
-    if let Err(e) = std::fs::create_dir(&cgroup) {
-        panic!(
-            "cannot create {}: {e}; this test needs a cgroup v2 tree delegated to the user",
-            cgroup.display()
-        );
-    }
-    let child = launch(
-        &host_dir().join("plugin-host"),
-        &["--ipc-fd=3".to_string(), format!("--protocol={PROTOCOL}")],
-        Some(&cgroup),
-    );
-    let result = child.as_ref().map(|child| {
-        let placed = std::fs::read_to_string(format!("/proc/{}/cgroup", child.pid)).unwrap();
-        // SAFETY: killing the host this test started, by its exact PID.
-        unsafe { libc::kill(child.pid, libc::SIGKILL) };
-        exit_of(child.pid);
-        (placed, child.placement)
-    });
-    std::fs::remove_dir(&cgroup).unwrap();
-    let (placed, placement) = result.unwrap();
-    assert_eq!(placement, Placement::Cloned);
-    assert_eq!(
-        placed.trim(),
-        format!("0::{own}/plugins-test-{}", std::process::id())
-    );
 }

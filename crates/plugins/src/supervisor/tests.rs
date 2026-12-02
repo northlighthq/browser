@@ -288,6 +288,53 @@ fn ordinary_plugins_share_one_host_and_each_sensitive_one_gets_its_own() {
     );
 }
 
+#[test]
+fn each_javascript_plugin_runs_alone_in_the_javascript_host() {
+    let mut w = World::new();
+    for id in ["org.example.js1", "org.example.js2"] {
+        // Ordinary capabilities only: the program alone sends it to a host of its own.
+        let spec = PluginSpec {
+            program: Program::Js,
+            ..spec(id, HostKind::Shared)
+        };
+        w.sup.add_plugin(spec, Grants::default()).unwrap();
+    }
+    for plugin in [A, "org.example.js1", B, "org.example.js2"] {
+        w.wake(plugin);
+    }
+    let shared = w.sup.host_of(A).unwrap();
+    assert_eq!(w.loads[&shared], [A, B]);
+    let js1 = w.sup.host_of("org.example.js1").unwrap();
+    let js2 = w.sup.host_of("org.example.js2").unwrap();
+    assert!(js1 != shared && js2 != shared && js1 != js2);
+    for host in [js1, js2] {
+        let spec = w.sup.host_spec(host).unwrap();
+        assert_eq!(spec.program, Program::Js);
+        assert_eq!(spec.program.executable(), "plugin-host-js");
+        assert_eq!(spec.kind, HostKind::Dedicated);
+        assert_eq!(spec.limits().max_instances, Some(1));
+        assert_eq!(spec.limits().workers, 1);
+        assert_eq!(w.loads[&host].len(), 1);
+    }
+    assert_eq!(w.sup.host_spec(shared).unwrap().program, Program::Wasm);
+}
+
+#[test]
+fn the_program_follows_the_modules_extension() {
+    assert_eq!(Program::for_module("logic.wasm"), Some(Program::Wasm));
+    assert_eq!(Program::for_module("a/b/logic.js"), Some(Program::Js));
+    for other in [
+        "logic",
+        "logic.mjs",
+        "logic.WASM",
+        "logic.js.txt",
+        "wasm",
+        "",
+    ] {
+        assert_eq!(Program::for_module(other), None, "{other}");
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 enum Op {
     Wake(&'static str),

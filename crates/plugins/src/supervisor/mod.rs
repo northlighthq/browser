@@ -126,20 +126,33 @@ impl fmt::Display for HostId {
 }
 
 /// The program a host runs plugin logic with: one executable each, found next to the
-/// browser's. A JavaScript engine is a separate executable with one plugin per process
-/// (ADR 0018); it becomes a variant whose [`Program::shares`] is `false`, so its plugins
-/// get dedicated hosts whatever their capabilities.
+/// browser's. The JavaScript engine runs one plugin per process (ADR 0018): its
+/// [`Program::shares`] is `false`, so its plugins get dedicated hosts whatever their
+/// capabilities.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Program {
     /// `plugin-host`: WebAssembly modules run by wasmi.
     Wasm,
+    /// `plugin-host-js`: JavaScript modules run by QuickJS-ng.
+    Js,
 }
 
 impl Program {
+    /// The program for a logic module, by its file name's extension (`.wasm`, `.js`);
+    /// `None` for any other.
+    pub fn for_module(path: &str) -> Option<Program> {
+        match path.rsplit_once('.').map(|(_, extension)| extension) {
+            Some("wasm") => Some(Program::Wasm),
+            Some("js") => Some(Program::Js),
+            _ => None,
+        }
+    }
+
     /// The executable's file name.
     pub fn executable(self) -> &'static str {
         match self {
             Program::Wasm => "plugin-host",
+            Program::Js => "plugin-host-js",
         }
     }
 
@@ -147,6 +160,7 @@ impl Program {
     pub fn shares(self) -> bool {
         match self {
             Program::Wasm => true,
+            Program::Js => false,
         }
     }
 }
