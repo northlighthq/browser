@@ -251,8 +251,12 @@ registerCategory({
             kind: "toggle",
             id: `list-${entry.list}`,
             label: entry.name,
-            // Off, the list's source and terms say why; on, its state.
-            note: () => (listState(entry.list)?.enabled ? listNote(entry.list) : (entry.terms ?? listNote(entry.list))),
+            // Off, the list's source and terms say why; on, its state, then its source
+            // and terms, which its licence asks to name.
+            note: () =>
+              listState(entry.list)?.enabled
+                ? [listNote(entry.list), entry.terms].filter(Boolean).join(". ")
+                : (entry.terms ?? listNote(entry.list)),
             value: () => listState(entry.list)?.enabled ?? false,
             set: (enabled) => send({ cmd: "set_filter_list", list: entry.list, enabled }),
           }),

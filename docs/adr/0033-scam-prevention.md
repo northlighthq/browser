@@ -77,7 +77,7 @@ Sources: `https://gitlab.com/malware-filter/phishing-filter` (README, licence se
 
 Six protections, each decided in the browser process from local data kept in memory,
 each with a setting in Settings, Privacy, "Scam protection" (on by default, except the
-threat lists named below). None sends anything anywhere, and none deletes anything.
+threat lists section 6 names as off). None sends anything anywhere, and none deletes anything.
 Warnings appear in one place, a warning sheet in the sidebar like the page-dialog
 sheet, naming the site and the fact; actions in it are the browser's own, never the
 page's. Where a protection cannot see something, this ADR says so and the claim is
@@ -248,23 +248,37 @@ not made.
   browser closes.
 - **Lists**: added to the filter-list catalog under "Threat lists", downloaded whole
   like the others (daily, the update request carrying no address the user visited),
-  each with its licence and attribution in the settings. **All off by default**, with
-  the reason shown, because none passed "enable only what its terms allow":
-  `phishing-filter` (OpenPhish's terms forbid commercial use; uBlock Origin enables it
-  by default, which settles nothing for this project), `urlhaus-filter` (abuse.ch's
-  terms), HaGeZi TIF (upstream terms unknown), and Phishing.Database (MIT, but 370 008
-  plain host names with no header, which the list validator refuses and the engine
-  would hold in memory at an unmeasured cost; not added until a host-list format and a
-  memory measurement exist). Turning one on is the user's choice, and turning one on by
-  default is a one-line change once the maintainers decide.
+  each with its licence and attribution in the settings, whether the list is on or off.
+  **`phishing-filter` is on by default; the others are off**, with the reason shown:
+  `urlhaus-filter` (abuse.ch's terms), HaGeZi TIF (upstream terms unknown), and
+  Phishing.Database (MIT, but 370 008 plain host names with no header, which the list
+  validator refuses and the engine would hold in memory at an unmeasured cost; not
+  added until a host-list format and a memory measurement exist). Turning one on is the
+  user's choice.
+- **Decided 2026-12-02 (product owner): `phishing-filter` on by default.** The list was
+  first proposed off because OpenPhish's terms forbid commercial use. The reading
+  adopted is that this browser, free and open source, with no paid tier, no
+  advertising and no sale of data, makes non-commercial use of OpenPhish's data when
+  it downloads the list for its users; the list's own licence (CC BY-SA 4.0) asks for
+  attribution, which the switch shows. This is the project's reading of the terms, not
+  legal advice, and no lawyer has reviewed it. It is revisited if the project gains a
+  commercial side (a paid edition, sponsorship tied to the feature, a company shipping
+  the browser), if OpenPhish's or PhishTank's terms change, or if OpenPhish objects.
+  `urlhaus-filter` and HaGeZi TIF stay off. The default applies to new profiles (and
+  to settings files that name no lists); a profile whose settings already name its
+  lists keeps them.
 - **Rare**: the lists exclude the most popular domains; a hit names the list and its
   date, so a false positive can be reported to the list.
 - **Setting**: each list's switch in Settings, Privacy, Threat lists (after Filter lists).
 
 ## Consequences
 
-- No protection adds a request the user did not cause; a threat list the user turns on
-  adds its daily download, as filter lists do (`docs/privacy.md` section 4).
+- No protection adds a request the user did not cause, except the phishing list's own
+  download, at first start and then daily, as the default ad and tracker lists do
+  (`docs/privacy.md` section 4); a threat list the user turns on adds its daily
+  download the same way. Every new profile also compiles and keeps the phishing list's
+  engine (about 40 000 rules) in the browser process; its memory is not measured
+  (UNVERIFIED).
 - The clipboard guard and the per-keystroke check add work on every typed character and
   every page: a buffer append, and a job to the keys worker per character once 8 are
   typed while the Passwords keyring is unlocked. Not measured (UNVERIFIED); the worker

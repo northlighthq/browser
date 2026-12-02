@@ -42,11 +42,12 @@ All notable changes to this project are documented in this file. The format is b
   shows none of its later ones, and its lock card offers "Close this tab", which closes
   the tab without asking the page.
 - Threat lists in Settings › Privacy: the Phishing URL Blocklist and the Malicious
-  URL Blocklist (malware-filter) and HaGeZi's Threat Intelligence Feeds. They are off
-  by default, and each switch says why (the terms of their sources). Turned on, a list
-  is downloaded daily like the filter lists, and an address on it is not loaded: the
-  browser's page names the list and the date of its copy, and the sidebar offers to go
-  back or continue. Nothing is looked up online.
+  URL Blocklist (malware-filter) and HaGeZi's Threat Intelligence Feeds. The Phishing
+  URL Blocklist is on by default in new profiles and is downloaded at first start and
+  then daily, like the ad and tracker lists; the other two are off, and each switch
+  shows the list's source and licence and why it is on or off. An address on a list
+  that is on is not loaded: the browser's page names the list and the date of its
+  copy, and the sidebar offers to go back or continue. Nothing is looked up online.
 - Ctrl+Shift+L shows the browser's own lock card for the page, whatever has the
   keyboard focus, below the browser's own address bar (a compact sidebar widens for it
   and the settings close), with a switch that turns plugins' replacements of the
