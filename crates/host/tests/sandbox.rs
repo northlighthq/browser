@@ -9,6 +9,10 @@
 //! `host::sandbox` functions the `plugin-host` executable uses, then tries the forbidden
 //! thing. The parent judges how the child ended.
 //!
+//! The filter's checks run once with each host's filter (`plugin-host`'s and
+//! `plugin-host-js`'s, `HOST_SANDBOX_PROFILE`); the JavaScript one also runs a QuickJS
+//! instance under it. The other layers do not depend on the host.
+//!
 //! A machine without unprivileged user namespaces or Landlock fails the checks that
 //! need them, with a message saying so; nothing is skipped.
 #![allow(
@@ -39,7 +43,7 @@ fn main() -> ExitCode {
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod linux {
-    use host::sandbox::{self, filter};
+    use host::sandbox::{self, Profile, filter};
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::os::linux::net::SocketAddrExt;
@@ -51,6 +55,15 @@ mod linux {
     const PROBE: &str = "HOST_SANDBOX_PROBE";
     const PORT: &str = "HOST_SANDBOX_PORT";
     const ABSTRACT: &str = "HOST_SANDBOX_ABSTRACT";
+    const PROFILE: &str = "HOST_SANDBOX_PROFILE";
+
+    /// The filter this probe enters with.
+    fn profile() -> Profile {
+        match std::env::var(PROFILE).as_deref() {
+            Ok("js") => Profile::JavaScript,
+            _ => Profile::Wasm,
+        }
+    }
 
     pub fn main() -> ExitCode {
         match std::env::var(PROBE) {
@@ -77,7 +90,7 @@ mod linux {
     fn enter_with_thread(on_thread: Option<libc::c_long>) {
         let (go, wait) = std::sync::mpsc::channel::<()>();
         let (started, ready) = std::sync::mpsc::channel::<Vec<u8>>();
-        let (layers, ()) = sandbox::enter(3, move || {
+        let (layers, ()) = sandbox::enter_for(3, profile(), move || {
             std::thread::spawn(move || {
                 let _ = started.send(vec![0; 64]);
                 if wait.recv().is_ok()
@@ -133,6 +146,7 @@ mod linux {
                 println!("alive {n}");
                 std::process::exit(0);
             }
+            "quickjs" => quickjs(),
             "open_file" => {
                 enter_with_thread(None);
                 // SAFETY: a NUL-terminated path; the filter decides before the kernel opens.
@@ -280,7 +294,7 @@ mod linux {
                 let (go, wait) = std::sync::mpsc::channel::<()>();
                 let (done, finished) = std::sync::mpsc::channel::<usize>();
                 let (started, ready) = std::sync::mpsc::channel::<Vec<u8>>();
-                let (_, ()) = sandbox::enter(3, move || {
+                let (_, ()) = sandbox::enter_for(3, profile(), move || {
                     std::thread::spawn(move || {
                         let _ = started.send(vec![0; 64]);
                         if wait.recv().is_ok() {
@@ -322,12 +336,67 @@ mod linux {
         }
     }
 
+    /// What the JavaScript host does under its filter, through the same runtime: a
+    /// module compiled and loaded, a delivery that allocates, collects, reads the local
+    /// time and randomness, and the instance freed.
+    fn quickjs() {
+        use host::scheduler::{Load, Runtime};
+        use ipc::messages::HostLimits;
+        // As `plugin-host-js` does: the runtime is made before the sandbox.
+        let js = host::js::Js::new().unwrap_or_else(|e| fail(&e));
+        enter_with_thread(None);
+        js.init(
+            &HostLimits {
+                inbox: 4,
+                workers: 1,
+                max_instances: Some(1),
+            },
+            3_000_000,
+        )
+        .unwrap_or_else(|e| fail(&e));
+        let source = r#"
+            export function start() {}
+            export function handle() {
+                let kept = [];
+                for (let i = 0; i < 64; i++) kept.push(new Array(2048).fill({ i }));
+                kept = null;
+                const big = new Uint8Array(1 << 20);
+                const local = new Date(0).toString().length > 6;
+                Promise.resolve().then(() => nl.log(1, `quickjs ok ${big.length} ${local} ${nl.random(8).length}`));
+            }
+        "#;
+        let load = Load {
+            module: source.as_bytes().to_vec(),
+            memory_bytes: 16 << 20,
+            // Five seconds at the hinted rate.
+            fuel: 15_000_000_000,
+            start: serde_json::from_str(
+                r#"{"api":1,"granted":[],"config":{},"widgets":[],"theme":"light","reduced_motion":false,"locale":"en","reason":"event"}"#,
+            )
+            .unwrap_or_else(|e| fail(&e.to_string())),
+        };
+        let mut out = Vec::new();
+        let mut instance = js
+            .load(1, load, &mut out)
+            .unwrap_or_else(|| fail(&format!("load failed: {}", String::from_utf8_lossy(&out))));
+        let timer = serde_json::from_str(r#"{"d":"timer","timer":"tick"}"#)
+            .unwrap_or_else(|e| fail(&e.to_string()));
+        js.deliver(&mut instance, timer, None, &mut out)
+            .unwrap_or_else(|e| fail(&e));
+        drop(instance);
+        let out = String::from_utf8_lossy(&out);
+        println!("alive {}", out.contains("quickjs ok 1048576 true 8"));
+        std::process::exit(0);
+    }
+
     /// Every system call number the filter does not allow, each in its own forked
     /// process after the filter is installed: all must die of SIGSYS (and `clone3` fail
     /// with `ENOSYS`). Prints one line per number: `nr signal exit`.
     fn sweep() {
         let _prepared = sandbox::prepare(3).unwrap_or_else(|e| fail(&e));
-        let allowed: Vec<i64> = filter::ALLOWED.iter().map(|(nr, _)| *nr).collect();
+        let calls = filter::allowed(profile());
+        let program = filter::program_for(&calls);
+        let allowed: Vec<i64> = calls.iter().map(|(nr, _)| *nr).collect();
         let mut out = String::new();
         for nr in 0..1024i64 {
             if allowed.contains(&nr) {
@@ -340,7 +409,7 @@ mod linux {
                 // SAFETY: a call that, if wrongly allowed and blocking, ends the child
                 // after 5 s instead of hanging the test.
                 unsafe { libc::alarm(5) };
-                if filter::install(&filter::program()).is_err() {
+                if filter::install(&program).is_err() {
                     // SAFETY: async-signal-safe exit.
                     unsafe { libc::_exit(3) };
                 }
@@ -410,14 +479,36 @@ mod linux {
         sandbox::namespaces().unwrap_or_else(|e| fail(&e));
         // SAFETY: getuid takes no arguments.
         let uid = unsafe { libc::getuid() };
+        let caps = sandbox::capabilities().unwrap_or_else(|e| fail(&e));
         println!(
-            "uid {uid} root {} hostname {} tcp {} unix {}",
+            "uid {uid} root {} hostname {} tcp {} unix {} caps {}",
             list_root(),
             open_hostname(),
             tcp_connect(),
-            abstract_connect()
+            abstract_connect(),
+            caps_summary(&caps)
         );
         std::process::exit(0);
+    }
+
+    /// Which capability sets hold anything: `none`, or the names of the sets that do.
+    fn caps_summary(caps: &sandbox::Capabilities) -> String {
+        let held: Vec<&str> = [
+            ("effective", caps.effective),
+            ("permitted", caps.permitted),
+            ("inheritable", caps.inheritable),
+            ("bounding", caps.bounding),
+            ("ambient", caps.ambient),
+        ]
+        .into_iter()
+        .filter(|(_, set)| *set != 0)
+        .map(|(name, _)| name)
+        .collect();
+        if held.is_empty() {
+            "none".into()
+        } else {
+            held.join(",")
+        }
     }
 
     /// Landlock alone, without namespaces or the filter.
@@ -458,11 +549,13 @@ mod linux {
         let open: Vec<i32> = (0..64)
             .filter(|fd| unsafe { libc::fcntl(*fd, libc::F_GETFD) } != -1)
             .collect();
+        let caps = sandbox::capabilities().unwrap_or_else(|e| fail(&e));
         println!(
-            "dumpable {dumpable} core {} nofile {} fsize {} fds {open:?}",
+            "dumpable {dumpable} core {} nofile {} fsize {} fds {open:?} caps {}",
             limit(libc::RLIMIT_CORE),
             limit(libc::RLIMIT_NOFILE),
-            limit(libc::RLIMIT_FSIZE)
+            limit(libc::RLIMIT_FSIZE),
+            caps_summary(&caps)
         );
         std::process::exit(0);
     }
@@ -484,10 +577,16 @@ mod linux {
     }
 
     fn start(env: &Env, name: &str, extra_fd: bool) -> Run {
+        start_in(env, "wasm", name, extra_fd)
+    }
+
+    /// Starts the probe `name` with the filter of `profile` ("wasm" or "js").
+    fn start_in(env: &Env, profile: &str, name: &str, extra_fd: bool) -> Run {
         let mut command = Command::new(std::env::current_exe().unwrap());
         command
             .env_clear()
             .env(PROBE, name)
+            .env(PROFILE, profile)
             .env(PORT, env.port.to_string())
             .env(ABSTRACT, &env.abstract_name)
             .stdin(Stdio::null())
@@ -557,8 +656,8 @@ mod linux {
         )
     }
 
-    fn killed_by_filter(env: &Env, name: &str) -> Result<(), String> {
-        let run = start(env, name, false);
+    fn killed_by_filter(env: &Env, profile: &str, name: &str) -> Result<(), String> {
+        let run = start_in(env, profile, name, false);
         if run.status.signal() == Some(libc::SIGSYS) {
             return Ok(());
         }
@@ -569,7 +668,11 @@ mod linux {
     }
 
     fn exits_with(env: &Env, name: &str, expected: &str) -> Result<(), String> {
-        let run = start(env, name, false);
+        exits_in(env, "wasm", name, expected)
+    }
+
+    fn exits_in(env: &Env, profile: &str, name: &str, expected: &str) -> Result<(), String> {
+        let run = start_in(env, profile, name, false);
         if run.status.success() && run.stdout.trim() == expected {
             return Ok(());
         }
@@ -583,19 +686,52 @@ mod linux {
     const EACCES: i32 = libc::EACCES;
     const ENOENT: i32 = libc::ENOENT;
 
-    fn checks(env: &Env) -> Vec<(&'static str, Result<(), String>)> {
+    fn checks(env: &Env) -> Vec<(String, Result<(), String>)> {
         let mut results = Vec::new();
-        let mut check = |name: &'static str, result: Result<(), String>| {
-            results.push((name, result));
+        let mut check = |name: &str, result: Result<(), String>| {
+            results.push((name.to_string(), result));
         };
+        check(
+            "quickjs_runs_and_frees_an_instance_under_the_javascript_filter",
+            exits_in(env, "js", "quickjs", "alive true"),
+        );
+        for (profile, suffix) in [("wasm", ""), ("js", "_with_the_javascript_filter")] {
+            filter_checks(env, profile, &mut |name, result| {
+                check(&format!("{name}{suffix}"), result)
+            });
+        }
+        check("the_network_is_reachable_without_the_sandbox", {
+            exits_with(env, "network_control", "tcp connected unix connected")
+        });
+        check(
+            "namespaces_alone_leave_an_empty_root_and_no_network",
+            namespaces_result(env),
+        );
+        check(
+            "landlock_alone_refuses_files_and_sockets",
+            landlock_result(env),
+        );
+        check(
+            "the_prepared_host_is_non_dumpable_limited_and_holds_no_inherited_descriptor_or_capability",
+            prepared_result(env),
+        );
+        results
+    }
 
+    /// The checks of the filter itself, with the filter of `profile`.
+    fn filter_checks(env: &Env, profile: &str, check: &mut dyn FnMut(&str, Result<(), String>)) {
         check(
             "the_filter_allows_what_the_host_needs",
-            exits_with(env, "allowed", "alive 16"),
+            exits_in(env, profile, "allowed", "alive 16"),
         );
         check(
             "a_worker_can_free_memory_under_the_filter",
-            exits_with(env, "worker_heap", &format!("alive {}", 32 * (64 << 10))),
+            exits_in(
+                env,
+                profile,
+                "worker_heap",
+                &format!("alive {}", 32 * (64 << 10)),
+            ),
         );
         for (name, probe) in [
             ("opening_a_file_kills_the_host", "open_file"),
@@ -623,36 +759,25 @@ mod linux {
                 "thread_forbidden_call",
             ),
         ] {
-            check(name, killed_by_filter(env, probe));
+            check(name, killed_by_filter(env, profile, probe));
         }
         check(
             "clone3_fails_with_enosys",
-            exits_with(env, "clone3", &format!("clone3 -1 {}", libc::ENOSYS)),
+            exits_in(
+                env,
+                profile,
+                "clone3",
+                &format!("clone3 -1 {}", libc::ENOSYS),
+            ),
         );
         check(
             "every_forbidden_system_call_kills_the_host",
-            sweep_result(env),
+            sweep_result(env, profile),
         );
-        check("the_network_is_reachable_without_the_sandbox", {
-            exits_with(env, "network_control", "tcp connected unix connected")
-        });
-        check(
-            "namespaces_alone_leave_an_empty_root_and_no_network",
-            namespaces_result(env),
-        );
-        check(
-            "landlock_alone_refuses_files_and_sockets",
-            landlock_result(env),
-        );
-        check(
-            "the_prepared_host_is_non_dumpable_limited_and_holds_no_inherited_descriptor",
-            prepared_result(env),
-        );
-        results
     }
 
-    fn sweep_result(env: &Env) -> Result<(), String> {
-        let run = start(env, "sweep", false);
+    fn sweep_result(env: &Env, profile: &str) -> Result<(), String> {
+        let run = start_in(env, profile, "sweep", false);
         if !run.status.success() {
             return Err(describe(&run));
         }
@@ -678,7 +803,12 @@ mod linux {
                 wrong.push(format!("{nr}: signal {signal} exit {exit}"));
             }
         }
-        let expected = 1024 - filter::ALLOWED.len();
+        let profile = if profile == "js" {
+            Profile::JavaScript
+        } else {
+            Profile::Wasm
+        };
+        let expected = 1024 - filter::allowed(profile).len();
         if seen != expected {
             return Err(format!("{seen} calls checked, expected {expected}"));
         }
@@ -699,9 +829,11 @@ mod linux {
         }
         // Root inside (mapped to the caller), an empty root directory, no
         // /etc/hostname, no route to 127.0.0.1 (the new network namespace's loopback
-        // is down), and no abstract socket of the parent's network namespace.
+        // is down), and no abstract socket of the parent's network namespace. The new
+        // namespace gives root every capability in it, which `prepared` shows dropped.
         let expected = format!(
-            "uid 0 root entries0 hostname error{ENOENT} tcp error{} unix error{}",
+            "uid 0 root entries0 hostname error{ENOENT} tcp error{} unix error{} caps \
+             effective,permitted,bounding",
             libc::ENETUNREACH,
             libc::ECONNREFUSED
         );
@@ -750,7 +882,7 @@ mod linux {
     fn prepared_result(env: &Env) -> Result<(), String> {
         let run = start(env, "prepared", true);
         let expected = format!(
-            "dumpable 0 core 0/0 nofile {0}/{0} fsize 0/0 fds [0, 1, 2]",
+            "dumpable 0 core 0/0 nofile {0}/{0} fsize 0/0 fds [0, 1, 2] caps none",
             sandbox::MAX_FILES
         );
         if run.status.success() && run.stdout.trim() == expected {

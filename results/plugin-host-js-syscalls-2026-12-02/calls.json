@@ -1,0 +1,698 @@
+{
+ "calls": {
+  "brk": {
+   "traces": 32,
+   "count": 562
+  },
+  "exit_group": {
+   "traces": 35,
+   "count": 35
+  },
+  "futex": {
+   "traces": 44,
+   "count": 225
+  },
+  "getrandom": {
+   "traces": 32,
+   "count": 124
+  },
+  "mmap": {
+   "traces": 4,
+   "count": 6
+  },
+  "mremap": {
+   "traces": 1,
+   "count": 9
+  },
+  "munmap": {
+   "traces": 4,
+   "count": 6
+  },
+  "read": {
+   "traces": 67,
+   "count": 419
+  },
+  "write": {
+   "traces": 68,
+   "count": 214
+  }
+ },
+ "killed": [],
+ "traces": [
+  {
+   "host": "abi",
+   "calls": {
+    "brk": 3,
+    "futex": 7,
+    "getrandom": 4,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "args",
+   "calls": {}
+  },
+  {
+   "host": "args",
+   "calls": {}
+  },
+  {
+   "host": "args",
+   "calls": {}
+  },
+  {
+   "host": "args",
+   "calls": {}
+  },
+  {
+   "host": "args",
+   "calls": {}
+  },
+  {
+   "host": "body",
+   "calls": {
+    "brk": 3,
+    "futex": 6,
+    "getrandom": 4,
+    "read": 10,
+    "write": 3
+   }
+  },
+  {
+   "host": "bom",
+   "calls": {
+    "brk": 4,
+    "futex": 4,
+    "getrandom": 4,
+    "read": 7,
+    "write": 2
+   }
+  },
+  {
+   "host": "caught-import",
+   "calls": {
+    "brk": 3,
+    "futex": 5,
+    "getrandom": 4,
+    "read": 7,
+    "write": 2
+   }
+  },
+  {
+   "host": "chain-jobs",
+   "calls": {
+    "brk": 47,
+    "futex": 6,
+    "getrandom": 4,
+    "read": 11,
+    "write": 4
+   }
+  },
+  {
+   "host": "clocks",
+   "calls": {
+    "brk": 3,
+    "futex": 7,
+    "getrandom": 5,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "close",
+   "calls": {
+    "brk": 102,
+    "exit_group": 1,
+    "futex": 8,
+    "getrandom": 4,
+    "mmap": 1,
+    "munmap": 1,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "closed",
+   "calls": {
+    "exit_group": 1,
+    "futex": 2,
+    "read": 3,
+    "write": 1
+   }
+  },
+  {
+   "host": "deadline",
+   "calls": {
+    "brk": 3,
+    "futex": 7,
+    "getrandom": 4,
+    "read": 11,
+    "write": 4
+   }
+  },
+  {
+   "host": "deadline-jobs",
+   "calls": {
+    "brk": 3,
+    "futex": 7,
+    "getrandom": 4,
+    "read": 11,
+    "write": 4
+   }
+  },
+  {
+   "host": "deep nesting",
+   "calls": {
+    "brk": 6,
+    "futex": 5,
+    "getrandom": 3,
+    "mmap": 1,
+    "munmap": 1,
+    "read": 10,
+    "write": 3
+   }
+  },
+  {
+   "host": "eval",
+   "calls": {
+    "brk": 3,
+    "futex": 7,
+    "getrandom": 4,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "exports that are not functions",
+   "calls": {
+    "brk": 2,
+    "futex": 5,
+    "getrandom": 4,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "globals",
+   "calls": {
+    "brk": 3,
+    "futex": 7,
+    "getrandom": 4,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 1,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 1,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 1,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 1,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 1,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 1,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 3,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 3,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile-after-init",
+   "calls": {
+    "exit_group": 1,
+    "futex": 2,
+    "read": 4,
+    "write": 4
+   }
+  },
+  {
+   "host": "hostile-after-init",
+   "calls": {
+    "exit_group": 1,
+    "futex": 2,
+    "read": 4,
+    "write": 4
+   }
+  },
+  {
+   "host": "hostile-after-init",
+   "calls": {
+    "exit_group": 1,
+    "futex": 2,
+    "read": 3,
+    "write": 4
+   }
+  },
+  {
+   "host": "hostile-after-init",
+   "calls": {
+    "exit_group": 1,
+    "futex": 2,
+    "read": 4,
+    "write": 4
+   }
+  },
+  {
+   "host": "hostile-after-init",
+   "calls": {
+    "exit_group": 1,
+    "futex": 2,
+    "read": 4,
+    "write": 4
+   }
+  },
+  {
+   "host": "import",
+   "calls": {
+    "brk": 3,
+    "futex": 7,
+    "getrandom": 4,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "jobs",
+   "calls": {
+    "brk": 3,
+    "futex": 7,
+    "getrandom": 4,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "limits",
+   "calls": {
+    "exit_group": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "limits",
+   "calls": {
+    "exit_group": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "brk": 2,
+    "futex": 4,
+    "getrandom": 3,
+    "read": 7,
+    "write": 2
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "futex": 3,
+    "read": 7,
+    "write": 2
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "brk": 60,
+    "futex": 5,
+    "getrandom": 4,
+    "read": 7,
+    "write": 2
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "brk": 7,
+    "futex": 5,
+    "getrandom": 4,
+    "read": 7,
+    "write": 2
+   }
+  },
+  {
+   "host": "long string",
+   "calls": {
+    "brk": 5,
+    "futex": 5,
+    "getrandom": 3,
+    "mmap": 3,
+    "mremap": 9,
+    "munmap": 3,
+    "read": 25,
+    "write": 3
+   }
+  },
+  {
+   "host": "memory",
+   "calls": {
+    "brk": 58,
+    "futex": 7,
+    "getrandom": 4,
+    "read": 11,
+    "write": 4
+   }
+  },
+  {
+   "host": "memory-caught",
+   "calls": {
+    "brk": 58,
+    "futex": 7,
+    "getrandom": 4,
+    "read": 10,
+    "write": 4
+   }
+  },
+  {
+   "host": "memory-jobs",
+   "calls": {
+    "brk": 56,
+    "futex": 7,
+    "getrandom": 4,
+    "read": 11,
+    "write": 4
+   }
+  },
+  {
+   "host": "missing handle",
+   "calls": {
+    "brk": 2,
+    "futex": 5,
+    "getrandom": 4,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "no exports",
+   "calls": {
+    "brk": 2,
+    "futex": 5,
+    "getrandom": 4,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "no-seccomp",
+   "calls": {
+    "exit_group": 1,
+    "write": 3
+   }
+  },
+  {
+   "host": "not utf-8",
+   "calls": {
+    "futex": 4,
+    "read": 8,
+    "write": 3
+   }
+  },
+  {
+   "host": "not-a-socket",
+   "calls": {}
+  },
+  {
+   "host": "not-a-socket",
+   "calls": {}
+  },
+  {
+   "host": "nul",
+   "calls": {
+    "futex": 4,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "ping",
+   "calls": {
+    "exit_group": 1,
+    "futex": 2,
+    "read": 10,
+    "write": 4
+   }
+  },
+  {
+   "host": "ready",
+   "calls": {
+    "exit_group": 1,
+    "futex": 2,
+    "read": 3,
+    "write": 1
+   }
+  },
+  {
+   "host": "reduced",
+   "calls": {
+    "exit_group": 1,
+    "futex": 2,
+    "read": 3,
+    "write": 7
+   }
+  },
+  {
+   "host": "refused",
+   "calls": {
+    "brk": 3,
+    "futex": 6,
+    "getrandom": 4,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "rejection",
+   "calls": {
+    "brk": 3,
+    "futex": 7,
+    "getrandom": 4,
+    "read": 10,
+    "write": 4
+   }
+  },
+  {
+   "host": "script, not module",
+   "calls": {
+    "brk": 2,
+    "futex": 5,
+    "getrandom": 3,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "stack",
+   "calls": {
+    "brk": 3,
+    "futex": 7,
+    "getrandom": 4,
+    "read": 11,
+    "write": 4
+   }
+  },
+  {
+   "host": "stack-jobs",
+   "calls": {
+    "brk": 3,
+    "futex": 7,
+    "getrandom": 4,
+    "read": 11,
+    "write": 4
+   }
+  },
+  {
+   "host": "syntax",
+   "calls": {
+    "brk": 2,
+    "futex": 5,
+    "getrandom": 3,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "throw",
+   "calls": {
+    "brk": 3,
+    "futex": 7,
+    "getrandom": 4,
+    "read": 8,
+    "write": 3
+   }
+  },
+  {
+   "host": "unload",
+   "calls": {
+    "brk": 102,
+    "exit_group": 1,
+    "futex": 7,
+    "getrandom": 4,
+    "mmap": 1,
+    "munmap": 1,
+    "read": 13,
+    "write": 4
+   }
+  }
+ ]
+}

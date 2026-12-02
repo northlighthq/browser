@@ -98,6 +98,7 @@ input (implemented in `crates/host`, `host::sandbox`; tests in `crates/host/test
 | No new privileges | `prctl(PR_SET_NO_NEW_PRIVS, 1)` | yes | host exits |
 | Close inherited descriptors | everything but 0, 1, 2, 3 (`close_range`) | yes | host exits |
 | Namespaces | `unshare(CLONE_NEWUSER \| CLONE_NEWNET \| CLONE_NEWIPC \| CLONE_NEWUTS \| CLONE_NEWNS)`, ID maps, then an empty read-only root (`pivot_root` onto an empty tmpfs) | no (defence in depth) | runs; the plugins page says "plugin isolation is reduced: {reason}" |
+| No capabilities | the ambient and bounding sets emptied (`PR_CAP_AMBIENT_CLEAR_ALL`, `PR_CAPBSET_DROP`), then the effective, permitted and inheritable sets (`capset`), and all five read back as empty | yes | host exits |
 | Non-dumpable | `prctl(PR_SET_DUMPABLE, 0)` | yes | host exits; logic disabled with the reason |
 | Filesystem | Landlock ruleset handling every access right with no rule (no path reachable) | no (defence in depth) | runs; same notice |
 | Resource limits | `RLIMIT_CORE` 0, `RLIMIT_NOFILE` 16, `RLIMIT_FSIZE` 0; one malloc arena (`mallopt(M_ARENA_MAX, 1)`, see below) | yes | host exits |
@@ -110,6 +111,12 @@ kernel 7.1):
   so it comes first.
 - `unshare(CLONE_NEWUSER)` fails with `EINVAL` once the process has a second thread, so
   the namespaces come before the worker threads.
+- The user namespace makes the host root inside it, with every capability over its own
+  namespaces, which mounting the empty root needs. Nothing after that does, so every
+  capability is dropped right after it. Emptying the bounding set needs `CAP_SETPCAP`;
+  without a user namespace the host is an ordinary user without it, and its bounding set
+  is left as inherited, which grants nothing under no-new-privileges (and `execve` is
+  refused by the filter anyway).
 - A process that is already non-dumpable cannot write its own `setgroups` and `uid_map`
   (`EACCES`), so non-dumpable comes after the namespaces. The window between start and
   that step is the time to set up the namespaces, before any input is read.
@@ -231,20 +238,61 @@ stay disabled. Never a silent no-op.
 - **Code**: `host::sandbox` (section 3), `host::server` (the socket thread and the
   protocol state), `host::scheduler` (workers, inboxes, the `Runtime` trait),
   `host::abi` (per-instance guest bookkeeping: the 32 outstanding calls, guest
-  message checks, log rate, usage) and `host::wasm` (the wasmi `Runtime`). The
+  message checks, log rate, usage), `host::wasm` (the wasmi `Runtime`) and `host::js`
+  (the QuickJS-ng `Runtime`). The
   browser-side checks that answers arrive in order hold in the host too: `loaded` is
   sent before any request the guest made in `nl_start`; a `reply` or `net_chunk` for a
   call that is not outstanding is a protocol violation, found by the worker that runs
   the instance (the host exits non-zero; if the browser closes the socket first, it
   exits cleanly before the worker reaches it). Deliveries for an instance whose load
   failed are dropped until the browser unloads it.
-- **A JavaScript engine** (QuickJS-ng through `rquickjs`, native, plan row J3) is a
-  separate executable: one host process per JavaScript plugin, never shared, built from
-  the same crate's `sandbox`, `scheduler` and `abi` and the `server` loop (today written
-  for wasmi; made generic over `scheduler::Runtime` when the second runtime arrives),
-  with a second implementation of `Runtime`, started with one worker and
-  `max_instances` 1. Its filter and measurement are its own: a native engine may need
-  calls wasmi does not.
+- **The JavaScript host** (`plugin-host-js`, QuickJS-ng 0.18.0 through `rquickjs`,
+  native, ADR 0018 Consequences and ADR 0030) is a second executable of the same crate
+  (`src/main_js.rs`): one host process per JavaScript plugin, never shared, with the
+  same `sandbox` steps in the same order, the same `server` loop and framing (generic
+  over `scheduler::Runtime`; each executable passes its runtime as a `server::Engine`),
+  and `host::js` as its `Runtime`. Its ABI is [host-api](host-api.md), section 1.1.
+  Details fixed by the implementation:
+  - **One instance on one worker.** The runtime starts one worker thread
+    (`Runtime::WORKERS`), and `init` with any limits but `workers` 1 and
+    `max_instances` 1 is a protocol violation (`Runtime::init`).
+  - **Filter.** Each executable names its filter (`sandbox::Profile`). The JavaScript
+    host's is measured on its own (`results/plugin-host-js-syscalls-2026-12-02/`) and
+    needed no call beyond the WebAssembly host's list, so the two allow the same calls.
+    glibc reads the time zone file on the first local-time conversion, which the filter
+    would answer by killing the host; the runtime calls `tzset` before the sandbox, so
+    every date uses the zone of the host's start.
+  - **Source only.** The module must be UTF-8 text without C0 control characters other
+    than tab, line feed, vertical tab, form feed and carriage return
+    (`js::source::check`); QuickJS bytecode starts with its version byte (a control
+    character), so a package's bytecode fails the load as `invalid_module`. The host
+    compiles the source in a context of its own, the only one with QuickJS's `eval`
+    intrinsic, and evaluates nothing there; the plugin's context gets that bytecode and
+    has no `eval` intrinsic, so `eval`, `Function` and the constructors of async and
+    generator functions throw. Every module name fails to resolve: a static import
+    fails the load as `missing_import` with its name (QuickJS resolves imports while
+    compiling), `import()` rejects.
+  - **Memory.** QuickJS allocates through the host's allocator (`js::memory::Limited`,
+    glibc's `malloc` under the load's `memory_mib`), not through QuickJS's own limit:
+    QuickJS throws `null` instead of its out-of-memory error when it cannot allocate the
+    error, and inside promise jobs it can lose the failure altogether. The allocator
+    records every refusal, and an invocation during which one happened is a `memory`
+    trap, even if the plugin caught the error. `usage.memory_bytes` is what the
+    allocator holds (glibc's usable sizes), engine included.
+  - **Time.** Fuel becomes a deadline: an invocation may run `fuel / fuel_per_ms_hint`
+    milliseconds (`init`'s hint, at least 1 ms; 50 ms at the initial values). QuickJS's
+    interrupt handler ends code past it with an exception the plugin cannot catch, and
+    the host checks it between promise jobs, which run after `start` or `handle`
+    returns, under the same deadline. Compiling the module is not under the deadline;
+    evaluating it is. `usage.fuel_used` is the invocations' wall time at the hinted
+    rate.
+  - **Traps.** `fuel` and `memory` as above; `stack` for QuickJS's stack overflow
+    (1 MiB of the worker's 2 MiB), including a promise rejected by one and never
+    handled; `other` for any other uncaught exception, whose name and message are
+    sent as an error log line. Other unhandled rejections are not traps. A load fails
+    with `invalid_module` (not source, a syntax error, no `start` or `handle` function
+    exported), `missing_import`, `memory`, `fuel` or `trap` (an exception while
+    evaluating the module or in `start`, or a top-level `await` that never settles).
 
 ## 5. Lifecycle
 

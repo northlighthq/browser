@@ -12,7 +12,13 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match host::run(args) {
+    let engine = host::Engine {
+        name: host::wasm::NAME,
+        version: host::wasm::VERSION,
+        profile: host::sandbox::Profile::Wasm,
+        new: host::wasm::Wasm::new,
+    };
+    match host::run(args, engine) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e}");

@@ -17,6 +17,14 @@ workspace = true
 name = "plugin-host"
 path = "src/main.rs"
 
+# The JavaScript plugin host: the same sandbox and protocol with QuickJS-ng, one process
+# per JavaScript plugin (`docs/plugins/process-model.md`, section 4). Its own executable,
+# so that each holds one engine: the linker drops the one its `main` never reaches
+# (`plugin-host` has no QuickJS symbol, `plugin-host-js` no wasmi symbol).
+[[bin]]
+name = "plugin-host-js"
+path = "src/main_js.rs"
+
 # Runs every forbidden system call in a sandboxed child process; its own `main`, because
 # the sandbox needs a single-threaded process and libtest runs tests on threads.
 [[test]]
@@ -28,9 +36,13 @@ harness = false
 ipc = { path = "../ipc" }
 serde_json.workspace = true
 wasmi.workspace = true
+rquickjs.workspace = true
 
 [dev-dependencies]
 wat.workspace = true
+# The trees the SDK's logic runtime renders in the JavaScript host are checked with the
+# browser's own widget validator.
+plugins = { path = "../plugins" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true

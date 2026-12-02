@@ -1,5 +1,6 @@
 // What JSX evaluates to at build time: elements, bindings that stand for values the
-// browser fills in later, the tests of <Show> and the errors of a build.
+// browser fills in later, the tests of <Show>, the errors of a build and the hooks of
+// logic widgets.
 //
 // A static widget is run once per size, at build time, with `data` and `config` as
 // proxies. Reading a field of a proxy gives another proxy that remembers the path; the
@@ -272,29 +273,72 @@ export function gt(value: BoundTo<number>, limit: number): Condition {
   return condition("gt", value, limit);
 }
 
-// Hooks belong to logic widgets, which run in the plugin host. A static build that
-// meets one reports the widget as a logic widget. Their types are provisional until the
-// host's JavaScript runtime exists.
+// Hooks belong to logic widgets, which run in the plugin host. While the logic runtime
+// renders a widget copy (`logic.ts`), the hooks are that copy's; anywhere else, as in
+// a static build, a hook reports the widget as a logic widget.
 
-function hook(name: string): never {
-  throw new NeedsLogic(name);
+/** The hooks of the widget copy the logic runtime is rendering. */
+export interface Hooks {
+  useState<T>(initial: T): [T, (next: T) => void];
+  useEffect(effect: () => void | (() => void), deps: readonly unknown[] | undefined): void;
+  useData<T>(source: string): T | undefined;
+  useConfig<T>(): T;
+  useStorage<T>(key: string): [T | undefined, (next: T) => void];
+  useInterval(callback: () => void, ms: number): void;
 }
 
-export function useState<T>(_initial: T): [T, (next: T) => void] {
-  return hook("useState");
+let hooks: Hooks | undefined;
+
+/** Runs `render` with `current` as the hooks, then restores the ones before. */
+export function withHooks<T>(current: Hooks, render: () => T): T {
+  const outer = hooks;
+  hooks = current;
+  try {
+    return render();
+  } finally {
+    hooks = outer;
+  }
 }
-export function useEffect(_effect: () => void | (() => void), _deps?: unknown[]): void {
-  hook("useEffect");
+
+function active(name: string): Hooks {
+  if (hooks === undefined) {
+    throw new NeedsLogic(name);
+  }
+  return hooks;
 }
-export function useData<T = any>(_source: string): T | undefined {
-  return hook("useData");
+
+/** A value kept across renders of the widget copy; setting it renders the copy again. */
+export function useState<T>(initial: T): [T, (next: T) => void] {
+  return active("useState").useState(initial);
 }
+/**
+ * Runs `effect` after the copy's tree was sent: after the first render, then whenever
+ * one of `deps` changed (after every render without `deps`). The function it returns
+ * runs before the next run and when the copy is removed.
+ */
+export function useEffect(effect: () => void | (() => void), deps?: readonly unknown[]): void {
+  active("useEffect").useEffect(effect, deps);
+}
+/** The body of the last successful delivery of the plugin's data source `source`. */
+export function useData<T = any>(source: string): T | undefined {
+  return active("useData").useData<T>(source);
+}
+/** The plugin's configuration values. */
 export function useConfig<T = any>(): T {
-  return hook("useConfig");
+  return active("useConfig").useConfig<T>();
 }
-export function useStorage<T>(_key: string): [T | undefined, (next: T) => void] {
-  return hook("useStorage");
+/**
+ * A value of the plugin's own storage. Not available yet: the protocol has no answer
+ * that carries a stored value, so it throws.
+ */
+export function useStorage<T>(key: string): [T | undefined, (next: T) => void] {
+  return active("useStorage").useStorage<T>(key);
 }
-export function useInterval(_callback: () => void, _ms: number): void {
-  hook("useInterval");
+/**
+ * Calls `callback` every `ms` milliseconds (at least 1,000) while the copy is shown,
+ * through a browser timer; the callback of the latest render is the one called.
+ */
+export function useInterval(callback: () => void, ms: number): void {
+  active("useInterval").useInterval(callback, ms);
 }
+
