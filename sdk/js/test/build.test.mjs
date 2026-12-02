@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { compileFile, main } from "../bin/build.mjs";
+import { bundleLogic, compileFile, main } from "../bin/build.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const fixtures = path.join(root, "test", "fixtures");
@@ -160,6 +160,16 @@ test("the command line writes widget files and tells errors from logic widgets",
 
     assert.equal(await main([fixture("fixtures", "weather.tsx")], { cwd: root, log }), 1);
     assert.match(lines.at(-1), /^usage: /);
+
+    // A logic module is bundled to the file given, the same text `bundleLogic` makes,
+    // and only with both options.
+    const logicOut = path.join(out, "plugin", "logic.js");
+    assert.equal(await main(["--logic", fixture("plugin", "counter.tsx"), "--logic-out", logicOut], { cwd: root, log }), 0);
+    assert.equal(await readFile(logicOut, "utf8"), await bundleLogic(fixture("plugin", "counter.tsx"), root));
+    assert.equal(await main(["--logic", fixture("plugin", "counter.tsx")], { cwd: root, log }), 1);
+    assert.match(lines.at(-1), /^usage: /);
+    assert.equal(await main(["--logic", fixture("plugin", "missing.tsx"), "--logic-out", logicOut], { cwd: root, log }), 1);
+    assert.match(lines.at(-1), /^error: .*missing\.tsx/);
   } finally {
     await rm(out, { recursive: true, force: true });
   }

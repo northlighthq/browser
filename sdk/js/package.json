@@ -9,7 +9,8 @@
     ".": "./src/index.ts",
     "./jsx-runtime": "./src/jsx-runtime.ts",
     "./jsx-dev-runtime": "./src/jsx-dev-runtime.ts",
-    "./layout": "./src/layout.ts"
+    "./layout": "./src/layout.ts",
+    "./testing": "./bin/testing.mjs"
   },
   "scripts": {
     "check": "tsc -p .",
