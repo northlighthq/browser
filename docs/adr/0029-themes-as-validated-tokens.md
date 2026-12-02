@@ -119,7 +119,7 @@ sheet. Themes ship in signed packages and apply to every surface the browser dra
 - **Web pages are not themed**: a theme never changes the content of sites (no forced
   dark mode); only the browser's own pages follow it.
 - **Distribution**: a theme package is a signed package (packages, sections 2 and 3)
-  whose manifest contributes `themes` and nothing that needs a capability or logic. Its
+  whose manifest contributes `themes` and nothing that needs a capability or logic (plugins may also contribute themes, ADR 0031). Its
   install card says that it changes how the browser looks and cannot run code or read
   anything. Theme packages never load in a plugin host, so they can install before the
   host exists, once signing, the install link and install records are in place

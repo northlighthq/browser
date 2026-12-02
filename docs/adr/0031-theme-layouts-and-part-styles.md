@@ -46,21 +46,47 @@ written as JSON, validated in Rust, and interpreted by the browser. Neither is C
   sheet, the hold-to-confirm sheet, the site cards, menus and the password UI stay on the
   surface above any layout. Validation evaluates the layout for every combination of the
   settings it reads.
-- **Part styles**: the UI exposes a closed catalog of named parts (`tab`, `tab-strip`,
-  `tab-list`, `group-header`, `omnibox`, `nav-button`, `sidebar`, `topbar`, `footer`,
-  `workspace`, `menu`, `menu-item`, `card`, `sheet`, ...) with states (`hover`,
-  `active`, `selected`, `pressed`, `focus`). A theme sets, per part and state, typed
-  properties from a whitelist: height, padding, gap, radius, border (width and colour
-  token), background and text (colour tokens or theme colours), shadow strength, font
-  size and weight within bounds, icon and label visibility where the part allows it,
-  alignment, and the transition (the browser's curves, bounded duration). The browser
-  serialises the result into rules on its own part classes with the CSSOM, as it does
-  for tokens; the CSP is unchanged.
-- **Refused in part styles**: `display`, `position`, `visibility`, `opacity` below a
-  floor, `transform`, `z-index`, `clip-path`, `filter`, `content`, `url()`, selectors,
-  and any property not in the part's whitelist. The lock, the shield, the prompt and
-  hold-to-confirm sheets, the plugin frame and the plugin input note accept no part
-  styles. Contrast rules apply to each part and state with the resolved background.
+- **Part styles, as fine as the browser can keep safe**: a theme may carry a style
+  sheet written in CSS syntax that the browser parses in Rust, checks against
+  allowlists and serialises again itself (the theme's text never reaches the page; the
+  result is applied with the CSSOM, and the CSP is unchanged).
+  - Selectors: only the catalog of parts and sub-parts the UI exposes (`tab`,
+    `tab::favicon`, `tab::title`, `tab::close`, `tab-strip`, `tab-list`,
+    `group-header`, `omnibox`, `omnibox::field`, `nav-button`, `sidebar`, `topbar`,
+    `footer`, `workspace`, `menu`, `menu-item`, `card`, `sheet`, `scrollbar`, ...), their
+    states (`:hover`, `:active`, `:selected`, `:pressed`, `:focus`, `:pinned`,
+    `:audible`, `:loading`, `:frozen`, `:private`, `:compact`), and descendant
+    combinations within the part tree. No type, class, id, attribute or universal
+    selectors, and no `:has`.
+  - Properties: colours (literals or tokens), gradients, backgrounds (colours,
+    gradients, and images from the package, re-encoded PNG), borders per side, radius
+    per corner, padding and margins, sizes within each part's bounds, gap and
+    alignment, fonts (installed families, size, weight, style, letter spacing, line
+    height, text transform), shadows, backdrop blur, small transforms (scale 0.9 to
+    1.1, translate up to 4 DIP) for hover and press effects, transitions, and keyframe
+    animations of these properties (at most 2 s, finite iterations, disabled with
+    reduced motion).
+  - Refused: `display`, `position`, `visibility`, `z-index`, `clip-path`, `mask`,
+    `content`, `url()` outside the package, `@import`, `@font-face`, `@media` other than
+    the browser's own variants, custom properties not in the token catalog, opacity
+    below 0.6 on any part, and any property not in a part's allowlist.
+  - The lock, the shield, the prompt and hold-to-confirm sheets, the site cards'
+    verdicts, the password UI, the plugin frame and the plugin input note are not parts:
+    no selector reaches them.
+  - Contrast rules apply to each part and state with its resolved background.
+  - **Run-time guard**: after applying a theme, the UI page measures the mandatory
+    pieces (the omnibox and its lock, the page area, the tab list or strip, the window
+    controls): visible size, computed opacity, contrast of their text. If one fails,
+    the browser reverts to the previous theme and names the rule, since a static check
+    cannot foresee every combination of properties.
+- **A theme never runs code or reaches the network**: it is data (tokens, layout, style
+  sheet, package images). Anything live (fetching a wallpaper, changing colours with the
+  time of day or the page, reacting to events) is a plugin's job. A plugin may
+  contribute themes in its package, and a plugin with logic may apply its own themes or
+  set token overrides at run time through a request (`theme_apply`, capability
+  `theme.apply`, grade Low), validated and guarded like any theme and rate-limited.
+  Images a plugin fetches reach a theme only re-encoded by the browser. A package that
+  contributes only themes still needs no capability and never loads in a plugin host.
 - **Variants**: pieces may offer variants the browser implements (for example `tab`:
   `row`, `pill`, `card`, `underline`), chosen by the theme, so shapes that need markup
   changes come from the browser, not from the theme.
@@ -73,8 +99,12 @@ written as JSON, validated in Rust, and interpreted by the browser. Neither is C
 
 ## Consequences
 
-- Themes can change the window's structure and the pieces' look without CSS and without
-  the ability to hide or imitate the browser's security surfaces.
+- Themes can change the window's structure and the pieces' look in detail, with CSS
+  syntax but not CSS's reach: they cannot select, hide or imitate the browser's security
+  surfaces, and the run-time guard catches combinations the static checks miss.
+- Parsing CSS is parsing hostile input: the parser is a dependency decision (Servo's
+  `cssparser` is the likely candidate, MPL-2.0 like `adblock`), fuzzed, and its output is
+  never passed through unchanged.
 - The part catalog, the regions and the pieces become public API: a refactor of the UI
   must keep them, or bump the theme `schema`. Every piece must work in every
   orientation and size the catalog allows, which is the largest cost.

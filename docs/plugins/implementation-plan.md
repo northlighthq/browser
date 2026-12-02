@@ -127,7 +127,8 @@ static-widget packages need no plugin host and run beside phases 3 to 6.
 |---|---|---|---|---|
 | L1 | Layout tree types, JSX compilation, validation with the invariants evaluated over every combination of the settings it reads | S (parser of external input) | T2, J2 | A layout without the omnibox, with two, or with the page under its minimum in any combination is refused; golden trees from JSX fixtures |
 | L2 | `shell/layout.rs` as the interpreter of a validated layout; today's arrangements as built-in layouts | | L1 | e2e: every current layout setting looks as before (screenshots); smoke passes |
-| L3 | Part catalog, typed part styles with the whitelist and contrast per state, applied with the CSSOM | S | T3 | Every refused property and part tested; e2e: a part style applies and the CSP is unchanged |
+| L3 | Part and sub-part catalog; theme style sheets parsed in Rust (CSS syntax, allowlisted selectors and properties, serialised by the browser), contrast per state, the run-time guard that reverts a theme hiding a mandatory piece | S (parser of external input) | T3 | Every refused selector, property and at-rule tested; fuzz target for the parser; e2e: a style applies, the CSP is unchanged, a theme that hides the lock is reverted and named |
+| L5 | `theme.apply` for plugins: apply own themes and token overrides at run time, validated, guarded and rate-limited | | L3, H4 | e2e with a fixture plugin; a plugin cannot apply another plugin's theme |
 | L4 | New pieces and variants: horizontal tab strip, tab variants | | L2, L3 | e2e per piece in each orientation; drag and drop works in the strip |
 
 ## Phase 8. Measurement and claims

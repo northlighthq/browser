@@ -59,7 +59,7 @@ file. Signature domain strings are product-independent and never change with a r
 | `scopes` | object keyed by capability: `automation: { "sites": [...] }` | Sites: exact hosts or `*.` suffixes, at most 64; "all sites" is `["*"]` |
 | `events` | list of `{kind, wake}`, kinds from the catalog | Unknown kinds refused |
 | `contributes` | see the linked documents | Every referenced file must exist in the package |
-| `contributes.themes` | list of `{id, file}`, at most 8, each a `theme.json` (ADR 0029) | A package that contributes themes contributes nothing else and declares no `logic` or capability: a theme package |
+| `contributes.themes` | list of `{id, file}`, at most 8, each a `theme.json` (ADR 0029) | A package that contributes only themes needs no capability and never loads in a plugin host (a theme package); plugins may contribute themes too, and apply them at run time with `theme.apply` (ADR 0031) |
 | `update.release_url` | optional, `https` | For plugins not installed from a marketplace (section 7) |
 
 Parsing rules (security-relevant; hostile-input tests in section 11):
