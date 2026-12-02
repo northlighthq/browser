@@ -49,6 +49,26 @@ published crate and binary names follow the product name (provisional).
   JSX runtime that compiles static widgets to layouts, hooks for logic widgets, and a
   test harness. `devkit build` runs it with Node when the plugin has a `package.json`;
   its exact-pinned dependencies run no install scripts.
+
+  The static half exists in `sdk/js/` ([widgets](widgets.md), section 1.2): the
+  components, the JSX runtime (`jsxImportSource` is the package's name, read from its
+  `package.json` by the build, so a rename changes that file and the `tsconfig.json` and
+  imports of the plugin), and `bin/build.mjs`, which writes widget files. The sources
+  are TypeScript that esbuild bundles into each widget at build time; the build script
+  is plain JavaScript so Node runs it from an installed package. Its types import the
+  generated `crates/ipc/bindings/`, which in turn import `Tone`, `Gap`, `Direction` and
+  `TextSize` from the UI page's bindings (`crates/app/ui/src/bindings/`, where
+  `components` exports them), so the package is not yet self-contained: packing it for
+  npm (J4) copies those files in. Dependencies: esbuild (bundling TSX with the
+  source position of each element) and, for development, TypeScript, both exact and
+  locked, with `ignore-scripts`. Commands:
+
+  ```sh
+  npm --prefix sdk/js ci          # dependencies (once, and after lockfile changes)
+  npm --prefix sdk/js run check   # type-check the SDK and its fixtures
+  npm --prefix sdk/js test        # golden and error tests of the build
+  cargo test -p plugins           # the browser's validator on the expected widget files
+  ```
 - **Other languages**: `ipc`'s types are exported as TypeScript with `ts-rs` (already used
   for the UI page's bindings) for AssemblyScript and for documentation; a JSON Schema
   export is a later dependency decision. Authors in other languages implement the ABI

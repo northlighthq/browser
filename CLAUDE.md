@@ -162,9 +162,14 @@ crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF 
   src/events.rs       capability each event kind needs, redaction (kinds and payloads
                       are `ipc::events`) (pure, tested)
   src/bus.rs          event subscriptions, per-receiver queues and batching (pure, tested)
+  src/layout.rs       widget layouts: the full vocabulary with bindings, `each` and
+                      `when`, validated (pure, tested)
   src/components.rs   declarative component model and the shield card's contribution
                       point (`shield.sections`): validation, required capabilities (pure,
                       tested)
+sdk/js/               JavaScript SDK (npm, MIT OR Apache-2.0): JSX components for widgets
+                      and bin/build.mjs, which compiles static widgets into widget files;
+                      test/ golden fixtures that `plugins` also validates
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: the list of
                       checks in run order
   lib/                its harness (launch, DevTools sessions, check runner), fixtures
@@ -196,6 +201,7 @@ cargo test                                    # all unit and integration tests
 cargo fmt --all -- --check                    # formatting
 cargo clippy --all-targets -- -D warnings     # lints, warnings are errors
 cargo test -p app guard::                     # one crate, filtered by test path
+npm --prefix sdk/js ci && npm --prefix sdk/js run check && npm --prefix sdk/js test   # JavaScript SDK
 node tools/e2e/smoke.mjs                      # end-to-end test (Node >= 22; on Xvfb if installed, which also needs xdotool)
 BROWSER_E2E_DISPLAY=shared node tools/e2e/smoke.mjs   # the same on the desktop's display
 BROWSER_E2E_ONLY='<regex>' node tools/e2e/smoke.mjs   # only the checks whose name matches
