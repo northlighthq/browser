@@ -460,6 +460,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- The settings page's scroll bar is visible in the light theme; it was white on white.
 - Menus, site cards, password cards and address suggestions open sooner, without waiting
   for a picture of what is under them. They no longer cast a shadow past their edges; a
   thin border sets them apart, and menus have smaller corners.

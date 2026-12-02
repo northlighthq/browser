@@ -207,6 +207,10 @@ body.right .settings-page {
   background: rgba(255, 255, 255, 0.12);
 }
 
+body.light .settings-page::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.16);
+}
+
 .settings-content {
   display: flex;
   flex-direction: column;
