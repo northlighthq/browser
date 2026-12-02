@@ -1,0 +1,172 @@
+#!/usr/bin/env node
+// Compiles widget files written in JSX into the browser's widget files.
+//
+//   node bin/build.mjs --out <dir> <widget.tsx>...
+//
+// Each source file is bundled with esbuild (the SDK resolved to this copy, JSX in its
+// development form so that every element knows where it was written), run once in
+// Node, and each widget it exports is written to <dir>/<id>.json. Exit status: 0 when
+// every widget compiled, 1 on errors, 2 when the only problem is that some widgets
+// need logic, which needs the plugin host (not available yet).
+//
+// Plain JavaScript, so that Node runs it from an installed package without a build.
+
+import { build } from "esbuild";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const src = path.join(root, "src");
+/** The package's name, which widget sources import and use as `jsxImportSource`. */
+const name = JSON.parse(await readFile(path.join(root, "package.json"), "utf8")).name;
+
+// Stack traces of the bundle then point into the widget's own source.
+process.setSourceMapsEnabled(true);
+
+/** Resolves the package's name to this copy's sources, whatever is installed. */
+const sdk = {
+  name: "sdk",
+  setup(b) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+    b.onResolve({ filter: new RegExp(`^${escaped}(/jsx-runtime|/jsx-dev-runtime)?$`) }, (args) => ({
+      path: path.join(src, `${args.path === name ? "index" : args.path.slice(name.length + 1)}.ts`),
+    }));
+  },
+};
+
+/** `file:line:column` relative to `cwd`, or the file alone. */
+function where(at, cwd) {
+  if (at === undefined) {
+    return undefined;
+  }
+  const file = path.relative(cwd, path.resolve(cwd, at.file));
+  return at.line === undefined ? file : `${file}:${at.line}:${at.column}`;
+}
+
+/**
+ * Compiles `file`. Returns its outcomes: `{ kind: "widget", id, file }`,
+ * `{ kind: "logic", id, what, at }` or `{ kind: "errors", id, problems: [{ message, at }] }`,
+ * with every `at` written as `file:line:column` relative to `cwd`.
+ */
+export async function compileFile(file, cwd = process.cwd()) {
+  const source = path.resolve(cwd, file);
+  const dir = await mkdtemp(path.join(tmpdir(), "widgets-"));
+  try {
+    let bundle;
+    try {
+      bundle = await build({
+        stdin: {
+          contents: [
+            `import * as widgets from ${JSON.stringify(source)};`,
+            `import { compileModule } from ${JSON.stringify(path.join(src, "compile.ts"))};`,
+            `export default compileModule(widgets, ${JSON.stringify([src + path.sep, dir + path.sep, path.join(root, "bin") + path.sep])});`,
+          ].join("\n"),
+          resolveDir: cwd,
+          sourcefile: "widgets-entry.js",
+        },
+        absWorkingDir: cwd,
+        bundle: true,
+        write: false,
+        // Source map paths are relative to the bundle, which is written here.
+        outfile: path.join(dir, "bundle.mjs"),
+        format: "esm",
+        platform: "node",
+        target: "node22",
+        jsx: "automatic",
+        jsxDev: true,
+        jsxImportSource: name,
+        sourcemap: "inline",
+        sourcesContent: false,
+        logLevel: "silent",
+        plugins: [sdk],
+      });
+    } catch (error) {
+      const problems = (error.errors ?? [{ text: String(error) }]).map((e) => ({
+        message: e.text,
+        at: e.location ? `${path.relative(cwd, path.resolve(cwd, e.location.file))}:${e.location.line}:${e.location.column + 1}` : undefined,
+      }));
+      return [{ kind: "errors", id: undefined, problems }];
+    }
+    const out = path.join(dir, "bundle.mjs");
+    await writeFile(out, bundle.outputFiles[0].text);
+    let outcomes;
+    try {
+      outcomes = (await import(pathToFileURL(out).href)).default;
+    } catch (error) {
+      // The module itself threw while it was evaluated, before any widget was compiled.
+      const frame = /\((?:file:\/\/)?(\/[^()]*?):(\d+):(\d+)\)/.exec(
+        (error.stack ?? "").split("\n").slice(1).find((l) => !l.includes(src) && !l.includes(dir)) ?? "",
+      );
+      const at = frame ? where({ file: decodeURIComponent(frame[1]), line: frame[2], column: frame[3] }, cwd) : undefined;
+      return [{ kind: "errors", id: undefined, problems: [{ message: error.message, at: at ?? path.relative(cwd, source) }] }];
+    }
+    return outcomes.map((o) =>
+      o.kind === "widget"
+        ? o
+        : o.kind === "logic"
+          ? { ...o, at: where(o.at, cwd) ?? path.relative(cwd, source) }
+          : { ...o, problems: o.problems.map((p) => ({ ...p, at: where(p.at, cwd) ?? path.relative(cwd, source) })) },
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** Compiles `files` and writes each widget to `<out>/<id>.json`. Returns the exit status. */
+export async function main(argv, { cwd = process.cwd(), log = console.error } = {}) {
+  const files = [];
+  let out;
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--out") {
+      out = argv[++i];
+    } else if (argv[i].startsWith("-")) {
+      log(`error: unknown option ${argv[i]}`);
+      return 1;
+    } else {
+      files.push(argv[i]);
+    }
+  }
+  if (out === undefined || files.length === 0) {
+    log("usage: build.mjs --out <dir> <widget.tsx>...");
+    return 1;
+  }
+  const widgets = new Map();
+  let errors = 0;
+  let logic = 0;
+  for (const file of files) {
+    for (const outcome of await compileFile(file, cwd)) {
+      if (outcome.kind === "errors") {
+        for (const p of outcome.problems) {
+          log(`error: ${p.at}: ${p.message}`);
+          errors++;
+        }
+      } else if (outcome.kind === "logic") {
+        log(
+          `logic: ${outcome.at}: widget ${outcome.id} uses ${outcome.what}, so it is a logic widget, ` +
+            "which needs the plugin host (not available yet)",
+        );
+        logic++;
+      } else if (widgets.has(outcome.id)) {
+        log(`error: ${file}: widget id ${outcome.id} is also used in ${widgets.get(outcome.id).from}`);
+        errors++;
+      } else {
+        widgets.set(outcome.id, { from: file, file: outcome.file });
+      }
+    }
+  }
+  if (errors > 0 || logic > 0) {
+    return errors > 0 ? 1 : 2;
+  }
+  const dir = path.resolve(cwd, out);
+  await mkdir(dir, { recursive: true });
+  for (const [id, { file }] of widgets) {
+    await writeFile(path.join(dir, `${id}.json`), `${JSON.stringify(file, null, 2)}\n`);
+  }
+  return 0;
+}
+
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exitCode = await main(process.argv.slice(2));
+}
