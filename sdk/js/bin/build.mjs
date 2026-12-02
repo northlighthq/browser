@@ -139,13 +139,21 @@ export async function bundleLogic(file, cwd = process.cwd()) {
   return result.outputFiles[0].text;
 }
 
-/** Compiles `files` and writes each widget to `<out>/<id>.json`. Returns the exit status. */
+/**
+ * Compiles `files` and writes each widget to `<out>/<id>.json`. With `--logic <module>`,
+ * also bundles the plugin's logic into `<out>/logic.js` and writes the files of logic
+ * widgets; without it a logic widget is reported and nothing is written. Returns the
+ * exit status: 0, 1 for errors, 2 for logic widgets without `--logic`.
+ */
 export async function main(argv, { cwd = process.cwd(), log = console.error } = {}) {
   const files = [];
   let out;
+  let module;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--out") {
       out = argv[++i];
+    } else if (argv[i] === "--logic") {
+      module = argv[++i];
     } else if (argv[i].startsWith("-")) {
       log(`error: unknown option ${argv[i]}`);
       return 1;
@@ -153,8 +161,8 @@ export async function main(argv, { cwd = process.cwd(), log = console.error } = 
       files.push(argv[i]);
     }
   }
-  if (out === undefined || files.length === 0) {
-    log("usage: build.mjs --out <dir> <widget.tsx>...");
+  if (out === undefined || files.length === 0 || (argv.includes("--logic") && module === undefined)) {
+    log("usage: build.mjs --out <dir> [--logic <logic.tsx>] <widget.tsx>...");
     return 1;
   }
   const widgets = new Map();
@@ -167,10 +175,10 @@ export async function main(argv, { cwd = process.cwd(), log = console.error } = 
           log(`error: ${p.at}: ${p.message}`);
           errors++;
         }
-      } else if (outcome.kind === "logic") {
+      } else if (outcome.kind === "logic" && module === undefined) {
         log(
           `logic: ${outcome.at}: widget ${outcome.id} uses ${outcome.what}, so it is a logic widget, ` +
-            "which needs the plugin host (not available yet)",
+            "which needs the plugin's logic: pass --logic <module>",
         );
         logic++;
       } else {
@@ -187,8 +195,23 @@ export async function main(argv, { cwd = process.cwd(), log = console.error } = 
   if (errors > 0 || logic > 0) {
     return errors > 0 ? 1 : 2;
   }
+  let bundle;
+  if (module !== undefined) {
+    try {
+      bundle = await bundleLogic(module, cwd);
+    } catch (error) {
+      for (const e of error.errors ?? [{ text: String(error) }]) {
+        const at = e.location ? `${path.relative(cwd, path.resolve(root, e.location.file))}:${e.location.line}:${e.location.column + 1}` : module;
+        log(`error: ${at}: ${e.text}`);
+      }
+      return 1;
+    }
+  }
   const dir = path.resolve(cwd, out);
   await mkdir(dir, { recursive: true });
+  if (bundle !== undefined) {
+    await writeFile(path.join(dir, "logic.js"), bundle);
+  }
   for (const [name, { file }] of widgets) {
     await writeFile(path.join(dir, name), `${JSON.stringify(file, null, 2)}\n`);
   }
