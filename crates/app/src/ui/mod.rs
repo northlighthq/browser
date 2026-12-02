@@ -5,8 +5,8 @@
 pub(crate) mod commands;
 pub(crate) mod corners;
 pub(crate) mod icon;
-// Only tests check manifests until plugin packages can be installed.
-#[cfg_attr(not(test), allow(dead_code))]
+// Used for unpacked plugins (Linux) until plugin packages can be installed.
+#[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
 pub(crate) mod manifests;
 pub(crate) mod surface;
 pub(crate) mod theme;

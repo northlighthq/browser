@@ -351,6 +351,13 @@ pub enum Command {
         #[cfg_attr(test, ts(type = "number | null"))]
         mib: Option<u64>,
     },
+    /// Grants or revokes a capability its manifest lists to an unpacked plugin
+    /// (`--load-plugin`, throwaway profiles only); sensitive capabilities are refused.
+    PluginGrant {
+        plugin: String,
+        capability: String,
+        granted: bool,
+    },
     CancelDownload {
         id: u32,
     },
@@ -858,6 +865,9 @@ pub fn announced(command: &Command) -> Announced {
         Command::RecordShortcut { .. } => {
             Silent("waits for a key; the binding it makes reports settings.changed")
         }
+        Command::PluginGrant { .. } => Silent(
+            "a development grant to an unpacked plugin; the plugin is told through its own delivery, grants_changed",
+        ),
         Command::SetSettingsOpen { .. } => Emits(&[K::SettingsOpened, K::SettingsClosed]),
         Command::UpdateFilterLists => {
             Silent("starts a download of the filter lists; no list or setting changes yet")
@@ -1046,6 +1056,29 @@ mod tests {
         assert!(parse(r#"{"cmd":"open_menu","target":{"kind":"page"},"x":0,"y":0}"#).is_err());
         assert!(parse(r#"{"cmd":"choose_menu_item","menu":3,"item":-1}"#).is_err());
         assert!(parse(r#"{"cmd":"open_menu","x":0,"y":0}"#).is_err());
+    }
+
+    #[test]
+    fn a_plugin_grant_needs_the_plugin_the_capability_and_a_boolean() {
+        assert_eq!(
+            parse(
+                r#"{"cmd":"plugin_grant","plugin":"org.example.a","capability":"tabs.read","granted":false}"#
+            ),
+            Ok(Command::PluginGrant {
+                plugin: "org.example.a".into(),
+                capability: "tabs.read".into(),
+                granted: false,
+            })
+        );
+        for malformed in [
+            r#"{"cmd":"plugin_grant","plugin":"org.example.a","capability":"tabs.read"}"#,
+            r#"{"cmd":"plugin_grant","plugin":"org.example.a","granted":true}"#,
+            r#"{"cmd":"plugin_grant","capability":"tabs.read","granted":true}"#,
+            r#"{"cmd":"plugin_grant","plugin":"org.example.a","capability":"tabs.read","granted":"yes"}"#,
+            r#"{"cmd":"plugin_grant","plugin":1,"capability":"tabs.read","granted":true}"#,
+        ] {
+            assert!(parse(malformed).is_err(), "{malformed}");
+        }
     }
 
     #[test]
@@ -1342,6 +1375,11 @@ mod tests {
             Command::SetSiteAllowed { allowed: true },
             Command::SetDownloadDir { path: None },
             Command::SetMemoryBudget { mib: None },
+            Command::PluginGrant {
+                plugin: "org.example.a".into(),
+                capability: "tabs.read".into(),
+                granted: true,
+            },
             Command::CancelDownload { id: 1 },
             Command::ShowDownloads,
             Command::OpenDownload { id: 1 },

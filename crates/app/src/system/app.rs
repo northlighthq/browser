@@ -57,7 +57,7 @@ wrap_app! {
                 self.data_dir.clone(),
                 self.settings.clone(),
                 self.reserved_containers.clone(),
-                self.launch,
+                self.launch.clone(),
             ))
         }
 
@@ -90,7 +90,7 @@ wrap_browser_process_handler! {
                 &self.data_dir,
                 self.settings.clone(),
                 &self.reserved_containers,
-                self.launch,
+                self.launch.clone(),
             );
         }
 

@@ -61,6 +61,18 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     } else {
         (None, false)
     };
+    // Refused on the real profile by the preflight's switch check.
+    let plugin_dirs = if is_browser_process {
+        match unpacked_plugin_dirs(&switches) {
+            Ok(dirs) => dirs,
+            Err(message) => {
+                eprintln!("{message}");
+                return FAILURE;
+            }
+        }
+    } else {
+        Vec::new()
+    };
 
     // Made non-dumpable once CEF has started its zygotes (`app`), not here: the zygote
     // sets up its user namespace in a child forked from this process, which cannot
@@ -184,6 +196,7 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         throwaway,
         // Subprocesses draw no interface; the switch is the browser process's.
         safe_mode: is_browser_process && security::guard::safe_mode(&switches),
+        plugin_dirs,
     };
     if launch.safe_mode {
         eprintln!(
@@ -246,6 +259,8 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     }
     // A change saved just before the window closed still reaches the disk.
     shell::finish_settings();
+    #[cfg(target_os = "linux")]
+    shell::stop_plugins();
     shutdown();
     remove_chromium_history(&paths.root, &containers);
     0
@@ -293,6 +308,25 @@ pub(crate) fn seed_preferences(
     let text = serde_json::to_string(prefs)
         .map_err(|e| format!("cannot serialize the first preferences: {e}"))?;
     std::fs::write(&file, text).map_err(|e| format!("cannot write {}: {e}", file.display()))
+}
+
+/// The absolute directories of the unpacked plugins to load (`--load-plugin`).
+fn unpacked_plugin_dirs(
+    switches: &[security::guard::Switch],
+) -> Result<Vec<std::path::PathBuf>, String> {
+    let dirs = security::guard::plugin_dirs(switches).map_err(|e| format!("error: {e}"))?;
+    if !dirs.is_empty() && !cfg!(target_os = "linux") {
+        return Err(format!(
+            "error: plugins are not supported on {}",
+            std::env::consts::OS
+        ));
+    }
+    dirs.into_iter()
+        .map(|dir| {
+            std::path::absolute(&dir)
+                .map_err(|e| format!("error: invalid --load-plugin {}: {e}", dir.display()))
+        })
+        .collect()
 }
 
 /// Profile resolution and startup checks for the browser process.
