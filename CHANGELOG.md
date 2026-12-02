@@ -15,6 +15,11 @@ All notable changes to this project are documented in this file. The format is b
   the rule. "Export" saves the theme with your changes as a `theme.json` in the
   download folder. The accent colours start with the theme's own, and Corners › Normal
   keeps the theme's radii. See `docs/themes.md`.
+- `devkit`, a command-line tool for plugin authors, with its first commands: `key new`,
+  `key show` and `key rotate` make, show and rotate publisher signing keys (kept in a
+  file sealed with a passphrase), `pack` writes a plugin directory into a package and
+  `sign` signs it (`docs/plugins/packages.md`). The browser does not install packages
+  yet.
 - Saved passwords: "Save new logins while locked" (on by default). A login saved while
   the saved passwords are locked is encrypted without unlocking them and added at the
   next unlock; it can be filled only after that. A notice says how many were added,

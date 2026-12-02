@@ -150,8 +150,13 @@ crates/ipc/           plugin protocol between browser, plugin host and plugins: 
                       Apache-2.0
   bindings/           plugin SDK types generated from the Rust types by `cargo test`
   fuzz/               `cargo +nightly fuzz` target for the decoders (own workspace)
-crates/package/       plugin packages: manifest and package checks (no types yet); pure:
-                      no I/O of its own, no CEF; MIT OR Apache-2.0
+crates/package/       plugin packages: manifest, container reader and writer, Ed25519
+                      signing and verification, key rotation chains, sealed publisher
+                      key files; pure: no I/O of its own, no CEF; MIT OR Apache-2.0
+  fuzz/               `cargo +nightly fuzz` targets for the manifest, container and
+                      rotation parsers (own workspace)
+crates/devkit/        plugin authors' CLI (`key new|show|rotate`, `pack`, `sign`): file
+                      and terminal I/O around `package`; MIT OR Apache-2.0
 crates/theme/         themes (ADR 0029): token catalog, `theme.json` parser, contrast and
                       hue rules, layering into a resolved look, the built-in themes
                       (`themes/*.json`) and accent swatches; pure: no I/O, no CEF; MIT OR

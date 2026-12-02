@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/app", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/theme", "crates/vault", "crates/winmain"]
+members = ["crates/app", "crates/devkit", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/theme", "crates/vault", "crates/winmain"]
 # The Windows DLL is built explicitly (`cargo xwin build -p winmain --target
 # x86_64-pc-windows-msvc`); everywhere else it would be an empty library.
-default-members = ["crates/app", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/theme", "crates/vault"]
+default-members = ["crates/app", "crates/devkit", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/theme", "crates/vault"]
 
 [workspace.package]
 edition = "2024"
@@ -55,6 +55,18 @@ getrandom = "0.4.3"
 # single-use ephemeral keys), so the dalek implementation is used, without its features
 # that draw randomness: keys come from the vault's injected `Random`.
 x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }
+# Ed25519 (RFC 8032) for plugin package signatures and key rotation statements
+# (`package`), from the same dalek family as `x25519-dalek` (BSD-3-Clause). Its
+# `verify_strict` refuses small-order keys and points and non-canonical scalars. Without
+# the features that draw randomness: `devkit` makes keys from the operating system's
+# CSPRNG through `getrandom`.
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["zeroize"] }
+# SHA-256 of package entries and publisher key fingerprints (`package`); the SHA-2
+# implementation `ed25519-dalek` already uses for SHA-512.
+sha2 = { version = "0.11.3", default-features = false }
+# Terminal attributes (`tcgetattr`, `tcsetattr`) so `devkit` reads passphrases without
+# echoing them.
+libc = "0.2.191"
 # Unicode Normalization Form C for vault passphrases (RFC 8265 OpaqueString practice), so
 # the same passphrase typed on keyboards or input methods that produce composed or
 # decomposed characters unlocks the same slot.
