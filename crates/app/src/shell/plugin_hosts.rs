@@ -170,6 +170,7 @@ fn add_plugins(read: Vec<Unpacked>) {
             directory,
             manifest,
             spec: Some(spec),
+            ..
         } = plugin
         else {
             continue;

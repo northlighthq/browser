@@ -10,6 +10,7 @@
 
 use crate::placement::host_for;
 use crate::supervisor::{PluginSpec, Program};
+use crate::widgets::{self, Declared, WidgetFile};
 use ipc::events::EventKind;
 use ipc::json::Json;
 use package::container::{MAX_FILE, MAX_ICON};
@@ -32,6 +33,8 @@ pub struct Unpacked {
     pub manifest: Manifest,
     /// What the plugin hosts need to run its logic; `None` for a declarative plugin.
     pub spec: Option<PluginSpec>,
+    /// Its widget files, read and checked, in the manifest's order.
+    pub widgets: Vec<WidgetFile>,
 }
 
 /// Reads the plugin in `directory`. Fails with a message naming the directory or the
@@ -48,6 +51,23 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
         };
         // Read once to check it is there and within its size; the module is kept.
         read_inside(directory, file.as_str(), limit).map_err(|e| at(file.as_str(), e))?;
+    }
+    let data_sources: Vec<String> = manifest
+        .contributes
+        .data_sources
+        .iter()
+        .map(|s| s.id.clone())
+        .collect();
+    let mut widget_files = Vec::new();
+    for widget in &manifest.contributes.widgets {
+        let path = widget.file.as_str();
+        let bytes = read_inside(directory, path, MAX_FILE).map_err(|e| at(path, e))?;
+        let declared = Declared {
+            id: &widget.id,
+            has_logic: manifest.logic.is_some(),
+            data_sources: &data_sources,
+        };
+        widget_files.push(widgets::parse(&bytes, &declared).map_err(|e| at(path, e))?);
     }
     let spec = match &manifest.logic {
         None => None,
@@ -86,6 +106,11 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
                 api: manifest.api,
                 wake,
                 config,
+                logic_widgets: widget_files
+                    .iter()
+                    .filter(|w| w.logic)
+                    .map(|w| w.id.clone())
+                    .collect(),
             })
         }
     };
@@ -93,6 +118,7 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
         directory: directory.to_path_buf(),
         manifest,
         spec,
+        widgets: widget_files,
     })
 }
 

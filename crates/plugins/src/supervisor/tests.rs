@@ -30,6 +30,7 @@ fn spec(id: &str, kind: HostKind) -> PluginSpec {
         api: 1,
         wake: [EventKind::TabCreated].into(),
         config: Json::new(serde_json::json!({})).unwrap(),
+        logic_widgets: ["counter".to_string()].into(),
     }
 }
 
@@ -1092,3 +1093,5 @@ fn the_deadline_follows_the_earliest_timer() {
     let ping = w.now + Duration::from_secs(5);
     assert_eq!(w.sup.next_deadline(), Some(ping));
 }
+
+mod widgets;

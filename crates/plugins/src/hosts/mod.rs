@@ -15,13 +15,18 @@
 pub mod launch;
 
 use crate::broker::Grants;
+use crate::layout::WidgetNode;
 use crate::supervisor::{
-    Action, Appearance, Exit, HostId, HostSpec, PluginSpec, Severity, Supervisor, Timings,
+    Action, ActionPlace, Appearance, Exit, HostId, HostSpec, ModalAction, PluginSpec, Severity,
+    Supervisor, Timings,
 };
 use ipc::codec::{Decoder, encode};
+use ipc::delivery::{ComponentValue, PlacedWidget};
 use ipc::events::Event;
 use ipc::limits::PROTOCOL;
 use ipc::messages::{HostMessage, LogLevel};
+use ipc::names::{Key, Token};
+use ipc::request::MenuItem;
 use launch::{Child, Placement};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{ErrorKind, Read, Write};
@@ -54,12 +59,29 @@ pub enum Command {
         events: Vec<Event>,
     },
     Appearance(Appearance),
+    /// The placed copies of the plugin's logic widgets now.
+    SetPlacements {
+        plugin: String,
+        placed: Vec<PlacedWidget>,
+    },
+    /// The user used a control in the plugin's interface.
+    Action {
+        plugin: String,
+        place: ActionPlace,
+        key: Key,
+        value: ComponentValue,
+    },
+    /// The user, or the browser, closed the plugin's modal.
+    ModalClosed {
+        plugin: String,
+        modal: String,
+    },
     /// Shut every host down and end the thread.
     Shutdown,
 }
 
 /// What the `plugin-io` thread tells the browser.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Output {
     /// The plugin's batch is done (acknowledged or dropped): the bus may send the next.
     Release { plugin: String, batch: u64 },
@@ -81,6 +103,25 @@ pub enum Output {
         level: LogLevel,
         text: String,
     },
+    /// A placed copy's new tree, validated.
+    Tree {
+        plugin: String,
+        widget: String,
+        instance_key: String,
+        tree: Arc<WidgetNode>,
+    },
+    /// The plugin's modal opens, changes or closes.
+    Modal(ModalAction),
+    /// The plugin opens a menu at control `anchor` of a placed copy.
+    Menu {
+        plugin: String,
+        widget: String,
+        instance_key: String,
+        anchor: String,
+        items: Vec<MenuItem>,
+    },
+    /// The plugin was disabled for this session: its interface shows why.
+    Disabled { plugin: String, reason: String },
 }
 
 impl Output {
@@ -90,7 +131,12 @@ impl Output {
     /// has its control characters replaced, so it cannot forge other lines of the log.
     pub fn line(&self, logs: bool) -> Option<String> {
         match self {
-            Output::Release { .. } | Output::Started { .. } => None,
+            Output::Release { .. }
+            | Output::Started { .. }
+            | Output::Tree { .. }
+            | Output::Modal(_)
+            | Output::Menu { .. }
+            | Output::Disabled { .. } => None,
             Output::Report {
                 plugin,
                 severity,
@@ -192,8 +238,10 @@ pub fn start(config: Config, sink: impl Fn(Output) + Send + 'static) -> Result<H
     // SAFETY: a fresh descriptor owned by nothing else.
     let wake = Arc::new(unsafe { OwnedFd::from_raw_fd(fd) });
     let (sender, receiver) = mpsc::channel();
+    let mut supervisor = Supervisor::new(config.timings, config.appearance.clone());
+    supervisor.set_token_source(Box::new(random_token));
     let io = Io {
-        supervisor: Supervisor::new(config.timings, config.appearance.clone()),
+        supervisor,
         config,
         hosts: BTreeMap::new(),
         pending_kills: Vec::new(),
@@ -299,6 +347,18 @@ impl Io {
                 self.supervisor.set_appearance(appearance);
                 Vec::new()
             }
+            Input::Command(Command::SetPlacements { plugin, placed }) => {
+                self.supervisor.set_placements(&plugin, placed, now)
+            }
+            Input::Command(Command::Action {
+                plugin,
+                place,
+                key,
+                value,
+            }) => self.supervisor.action(&plugin, place, key, value, now),
+            Input::Command(Command::ModalClosed { plugin, modal }) => {
+                self.supervisor.modal_closed(&plugin, &modal, now)
+            }
             Input::Command(Command::Shutdown) => {
                 self.stopping = true;
                 self.supervisor.shutdown(now)
@@ -394,6 +454,32 @@ impl Io {
                     severity,
                     text,
                 }),
+                Action::Tree {
+                    plugin,
+                    widget,
+                    instance_key,
+                    tree,
+                } => sink(Output::Tree {
+                    plugin,
+                    widget,
+                    instance_key,
+                    tree,
+                }),
+                Action::Modal(modal) => sink(Output::Modal(modal)),
+                Action::Menu {
+                    plugin,
+                    widget,
+                    instance_key,
+                    anchor,
+                    items,
+                } => sink(Output::Menu {
+                    plugin,
+                    widget,
+                    instance_key,
+                    anchor,
+                    items,
+                }),
+                Action::Disabled { plugin, reason } => sink(Output::Disabled { plugin, reason }),
             }
         }
     }
@@ -748,6 +834,34 @@ fn kill(child: &Child) {
     }
 }
 
+/// A gesture token: 144 random bits from the kernel, 24 base64url characters.
+fn random_token() -> Result<Token, String> {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut bytes = [0u8; 18];
+    let mut filled = 0;
+    while filled < bytes.len() {
+        let rest = &mut bytes[filled..];
+        // SAFETY: the pointer and length describe `rest`, which getrandom writes at most.
+        let n = unsafe { libc::getrandom(rest.as_mut_ptr().cast(), rest.len(), 0) };
+        if n < 0 {
+            let error = std::io::Error::last_os_error();
+            if error.kind() == ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(format!("getrandom failed: {error}"));
+        }
+        filled += n as usize;
+    }
+    let mut text = String::with_capacity(24);
+    for chunk in bytes.chunks(3) {
+        let n = (u32::from(chunk[0]) << 16) | (u32::from(chunk[1]) << 8) | u32::from(chunk[2]);
+        for shift in [18, 12, 6, 0] {
+            text.push(char::from(ALPHABET[((n >> shift) & 63) as usize]));
+        }
+    }
+    Token::new(text).map_err(|e| e.to_string())
+}
+
 /// Text from a plugin or a host, with control characters replaced, so that it cannot
 /// forge other lines of the browser's log.
 fn printable(text: &str) -> String {
@@ -817,6 +931,14 @@ mod tests {
             .line(false)
             .unwrap();
         assert!(!line.chars().any(char::is_control), "{line:?}");
+    }
+
+    #[test]
+    fn gesture_tokens_are_valid_and_differ() {
+        let a = random_token().unwrap();
+        let b = random_token().unwrap();
+        assert_eq!(a.as_str().len(), 24);
+        assert_ne!(a, b);
     }
 
     #[test]

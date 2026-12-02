@@ -30,14 +30,22 @@
 //!   per minute), unloaded after 30 s without activity, and its events with
 //!   `wake: false` are dropped while it is unloaded. A shared host exits 10 s after its
 //!   last instance unloaded.
-//! - Requests: every request goes through [`crate::broker`]; only `ack` is carried out
-//!   so far, anything else granted is answered 503.
+//! - Requests: every request goes through [`crate::broker`]. `ack`, widget trees and
+//!   patches, modals and menus are carried out (`widgets`); anything else granted is
+//!   answered 503.
+//! - Widgets: the browser holds the last tree of every placed copy of a logic widget and
+//!   accepts a new one, whole or patched, only when it passes `layout::validate`; a
+//!   refused update keeps the last tree and is answered 400. A placed copy without a
+//!   tree loads its plugin, which renders it. Controls reach the plugin as
+//!   `component_action` deliveries with a gesture token, which `modal_open` and
+//!   `menu_open` need within 2 s, once.
 
 use crate::broker::{self, Grants};
+use crate::layout::WidgetNode;
 use crate::placement::HostKind;
 use ipc::InstanceId;
 use ipc::codec::Attachment;
-use ipc::delivery::{Delivery, DeliveryKind, Start, Theme, WakeReason};
+use ipc::delivery::{Delivery, DeliveryKind, PlacedWidget, Start, Theme, WakeReason};
 use ipc::events::{Event, EventKind};
 use ipc::json::Json;
 use ipc::limits::PROTOCOL;
@@ -45,7 +53,7 @@ use ipc::messages::{
     BrowserMessage, HostLimits, HostMessage, LoadFailure, LogLevel, Running, TrapKind, UnloadReason,
 };
 use ipc::names::{CapabilityName, Locale};
-use ipc::request::{CallResult, ErrorCode, PluginRequest, Response};
+use ipc::request::{CallResult, ErrorCode, MenuItem, PluginRequest, Response};
 use ipc::text::List;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
@@ -54,6 +62,11 @@ use std::time::{Duration, Instant};
 
 #[cfg(test)]
 mod tests;
+mod widgets;
+
+pub use widgets::{
+    ActionPlace, GESTURE_LIFETIME, MAX_UPDATES_PER_SECOND, ModalAction, TokenSource,
+};
 
 /// Fuel per invocation: about 50 ms of a Rust module on the reference machine
 /// (process-model, section 6).
@@ -217,6 +230,8 @@ pub struct PluginSpec {
     pub wake: BTreeSet<EventKind>,
     /// Its configuration values.
     pub config: Json,
+    /// The ids of its widgets that its logic renders (`logic: true` in their files).
+    pub logic_widgets: BTreeSet<String>,
 }
 
 /// The browser's appearance, which `start` tells every instance.
@@ -279,6 +294,25 @@ pub enum Action {
         severity: Severity,
         text: String,
     },
+    /// A placed copy of a logic widget has a new tree, validated.
+    Tree {
+        plugin: String,
+        widget: String,
+        instance_key: String,
+        tree: Arc<WidgetNode>,
+    },
+    /// Show, change or take down the plugin's modal.
+    Modal(ModalAction),
+    /// Show a menu anchored to control `anchor` of a placed copy of a widget.
+    Menu {
+        plugin: String,
+        widget: String,
+        instance_key: String,
+        anchor: String,
+        items: Vec<MenuItem>,
+    },
+    /// The plugin was disabled; its widgets say so.
+    Disabled { plugin: String, reason: String },
 }
 
 /// A plugin's state, as the browser shows it.
@@ -322,6 +356,17 @@ struct Plugin {
     fuel_traps: u32,
     /// After its dedicated host misbehaved, not started before this.
     paused_until: Option<Instant>,
+    /// Its placed copies of logic widgets.
+    placed: Vec<PlacedWidget>,
+    /// Per placed copy (widget, instance key), the last tree the browser accepted, as
+    /// JSON, which patches apply to.
+    trees: BTreeMap<(String, String), serde_json::Value>,
+    /// Gesture tokens minted for it and when; each opens one modal or menu.
+    gestures: VecDeque<(String, Instant)>,
+    /// Deliveries waiting for its instance to load.
+    pending: Vec<Delivery>,
+    /// When its recent widget and modal updates came, for the rate limit.
+    updates: VecDeque<Instant>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -395,6 +440,10 @@ pub struct Supervisor {
     shared_ends: VecDeque<Instant>,
     shared_disabled: bool,
     shared_paused_until: Option<Instant>,
+    /// The plugin modal on screen: plugin and modal key. One at a time.
+    modal: Option<(String, String)>,
+    /// Where gesture tokens come from; without one, controls cannot reach plugins.
+    tokens: Option<TokenSource>,
 }
 
 impl Supervisor {
@@ -411,7 +460,15 @@ impl Supervisor {
             shared_ends: VecDeque::new(),
             shared_disabled: false,
             shared_paused_until: None,
+            modal: None,
+            tokens: None,
         }
+    }
+
+    /// Sets where gesture tokens come from: random, from the operating system, in the
+    /// browser (`hosts::start`); predictable in tests.
+    pub fn set_token_source(&mut self, tokens: TokenSource) {
+        self.tokens = Some(tokens);
     }
 
     /// Adds a plugin, unloaded. Refused when the id is taken or the module cannot be sent
@@ -443,6 +500,11 @@ impl Supervisor {
                 wake_limit_reported: false,
                 fuel_traps: 0,
                 paused_until: None,
+                placed: Vec::new(),
+                trees: BTreeMap::new(),
+                gestures: VecDeque::new(),
+                pending: Vec::new(),
+                updates: VecDeque::new(),
             },
         );
         Ok(())
@@ -479,6 +541,10 @@ impl Supervisor {
                 },
                 attachment: None,
             });
+        } else if matches!(p.run, Run::Unloaded) && !p.placed.is_empty() {
+            // Its widgets may show what the grants allow: it renders them again with the
+            // grants `start` gives it.
+            self.wake(plugin, WakeReason::Widget, now, &mut out);
         }
         out
     }
@@ -543,7 +609,12 @@ impl Supervisor {
                 at
             });
         let plugins = self.plugins.values().filter_map(|p| match p.run {
-            Run::Loaded { last_active, .. } if p.in_flight.is_none() && p.held.is_none() => {
+            Run::Loaded { last_active, .. }
+                if p.in_flight.is_none()
+                    && p.held.is_none()
+                    && p.pending.is_empty()
+                    && self.modal.as_ref().is_none_or(|(m, _)| *m != p.spec.id) =>
+            {
                 Some(last_active + t.idle_unload)
             }
             _ => None,
@@ -778,6 +849,7 @@ impl Supervisor {
                 if let Some((batch, events)) = p.held.take() {
                     self.deliver_events(&plugin, batch, events, now, &mut out);
                 }
+                self.deliver_pending(&plugin, &mut out);
             }
             HostMessage::LoadFailed { instance, reason } => {
                 let plugin = self.plugin_of(instance);
@@ -832,7 +904,7 @@ impl Supervisor {
                             ErrorCode::Invalid,
                             "no such batch is waiting for an acknowledgement",
                         )),
-                        other => CallResult::Err(broker::not_available(&other)),
+                        other => self.carry_out(&plugin, other, now, &mut out),
                     },
                 };
                 out.push(Action::Send {
@@ -1045,6 +1117,8 @@ impl Supervisor {
                     last_active,
                 } if p.in_flight.is_none()
                     && p.held.is_none()
+                    && p.pending.is_empty()
+                    && self.modal.as_ref().is_none_or(|(m, _)| m != id)
                     && now >= last_active + t.idle_unload =>
                 {
                     Some((id.clone(), instance, host))
@@ -1314,7 +1388,14 @@ impl Supervisor {
             api: p.spec.api,
             granted: granted_list(&p.grants),
             config: p.spec.config.clone(),
-            widgets: List::default(),
+            widgets: List::new(
+                p.placed
+                    .iter()
+                    .take(ipc::limits::MAX_PLACED_WIDGETS)
+                    .cloned()
+                    .collect(),
+            )
+            .unwrap_or_default(),
             theme: self.appearance.theme,
             reduced_motion: self.appearance.reduced_motion,
             locale: self.appearance.locale.clone(),
@@ -1460,6 +1541,15 @@ impl Supervisor {
                 batch,
             });
         }
+        // Their gestures were for the instance that is gone.
+        p.pending.clear();
+        p.gestures.clear();
+        if let Some((_, modal)) = self.modal.take_if(|(m, _)| m == plugin) {
+            out.push(Action::Modal(ModalAction::Close {
+                plugin: plugin.to_string(),
+                modal,
+            }));
+        }
     }
 
     /// Records a failure of the plugin: its instance is dropped (with `unload` when the
@@ -1519,6 +1609,10 @@ impl Supervisor {
             Severity::Error,
             format!("disabled: {reason}"),
         ));
+        out.push(Action::Disabled {
+            plugin: plugin.to_string(),
+            reason: reason.to_string(),
+        });
     }
 
     fn kill(&mut self, host: HostId, doom: Doom, out: &mut Vec<Action>) {
