@@ -102,6 +102,8 @@ pub(super) fn save_settings() {
                 rejected: Vec::new(),
                 shortcuts: s.keymap.saved(),
                 gestures: s.gestures.saved(),
+                replacements: s.consent.enabled(),
+                replaced_pieces: s.consent.saved(),
                 auto_lock_minutes: s.passwords.auto_lock_minutes(),
             },
         )

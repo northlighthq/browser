@@ -13,6 +13,7 @@ use crate::security::shield::lists::FilterList;
 use crate::ui::theme::{self as looks, Overrides};
 use crate::workspace::session::{Container, ContainerId, Containers, MAX_DELETED_CONTAINERS};
 use crate::workspace::spaces::SavedWorkspace;
+use plugins::pieces::Consent;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -86,6 +87,15 @@ pub struct Settings {
     /// Privacy signals, cookies, tracking parameters and the connections Chromium makes
     /// on its own (see `privacy`).
     pub privacy: crate::security::privacy::Choices,
+    /// Plugins may draw the pieces of the interface the user accepted for them (ADR
+    /// 0032). Turned off, every piece is the browser's; the accepted ones are kept.
+    pub replacements: bool,
+    /// The pieces of the interface the user accepted per plugin id
+    /// (`"org.example.tabs": ["tab_list"]`). Kept as text and validated by
+    /// `pieces::Consent::restore`, so one unknown piece is dropped instead of making the
+    /// whole file unreadable. Any program of the user can write this file: consent read
+    /// from it is no stronger than the profile's protection.
+    pub replaced_pieces: BTreeMap<String, Vec<String>>,
     /// Choices `parse` dropped because the file held unknown values, as warnings for
     /// `sanitized` to report; never written back.
     #[serde(skip)]
@@ -140,6 +150,8 @@ impl Default for Settings {
             dock_width: dock::DEFAULT_SHARE_RIGHT,
             dock_height: dock::DEFAULT_SHARE_BOTTOM,
             privacy: crate::security::privacy::Choices::default(),
+            replacements: true,
+            replaced_pieces: BTreeMap::new(),
             rejected: Vec::new(),
             shortcuts: BTreeMap::new(),
             gestures: BTreeMap::new(),
@@ -253,6 +265,10 @@ impl Settings {
         let (gestures, gesture_warnings) = Gestures::restore(&self.gestures);
         warnings.extend(gesture_warnings);
         self.gestures = gestures.saved();
+        let (consent, consent_warnings) =
+            Consent::restore(self.replacements, &self.replaced_pieces);
+        warnings.extend(consent_warnings);
+        self.replaced_pieces = consent.saved();
         for (share, what) in [
             (&mut self.dock_width, "width"),
             (&mut self.dock_height, "height"),
@@ -645,6 +661,32 @@ mod tests {
     }
 
     #[test]
+    fn replacements_are_on_with_nothing_accepted_by_default() {
+        let defaults = parse("{}").unwrap();
+        assert!(defaults.replacements);
+        assert!(defaults.replaced_pieces.is_empty());
+    }
+
+    #[test]
+    fn unknown_replaced_pieces_are_dropped_without_losing_the_rest() {
+        let text = r#"{"replacements":false,
+            "replaced_pieces":{"org.example.tabs":["tab_list","clipboard","tab_list"],"org.example.x":["Omnibox"]}}"#;
+        let (clean, warnings) = parse(text).unwrap().sanitized();
+        assert!(!clean.replacements);
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert_eq!(
+            clean.replaced_pieces,
+            BTreeMap::from([("org.example.tabs".to_string(), vec!["tab_list".to_string()])])
+        );
+        // Pieces are names, never anything else.
+        assert!(
+            parse(r#"{"replaced_pieces":{"org.example.tabs":[{"piece":"tab_list"}]}}"#).is_err()
+        );
+        assert!(parse(r#"{"replaced_pieces":["tab_list"]}"#).is_err());
+        assert!(parse(r#"{"replacements":"off"}"#).is_err());
+    }
+
+    #[test]
     fn rejects_unknown_fields_and_wrong_types() {
         assert!(parse(r#"{"light":true,"history":["https://x.test"]}"#).is_err());
         assert!(parse(r#"{"light":"yes"}"#).is_err());
@@ -756,6 +798,9 @@ mod tests {
                 strip_tracking: false,
                 strip_campaign: false,
             },
+            replacements: false,
+            replaced_pieces: [("org.example.tabs".to_string(), vec!["tab_list".to_string()])]
+                .into(),
             rejected: Vec::new(),
             shortcuts: [("reload".to_string(), vec!["Ctrl+R".to_string()])].into(),
             gestures: [("sidebar_empty_middle_click".to_string(), None)].into(),

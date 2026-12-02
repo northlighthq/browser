@@ -224,6 +224,7 @@ pub fn open(
         s.settings_file = Some(settings::path(data_dir));
         // Validated by `Settings::sanitized`, which reported what it dropped.
         s.keymap = Keymap::restore(&prefs.shortcuts).0;
+        s.consent = plugins::pieces::Consent::restore(prefs.replacements, &prefs.replaced_pieces).0;
         s.gestures = Gestures::restore(&prefs.gestures).0;
         s.throwaway = throwaway;
     });

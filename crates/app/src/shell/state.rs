@@ -170,6 +170,9 @@ pub(super) struct Shell {
     pub(super) throwaway: bool,
     /// Hotkeys and sidebar gestures (see `keymap`).
     pub(super) keymap: Keymap,
+    /// Whether plugins may replace pieces of the interface, and the pieces the user
+    /// accepted for each (see `pieces`).
+    pub(super) consent: plugins::pieces::Consent,
     pub(super) gestures: Gestures,
     /// The action whose new shortcut the next key pressed in the UI becomes.
     pub(super) recording: Option<actions::Action>,
