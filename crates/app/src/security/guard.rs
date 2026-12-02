@@ -210,10 +210,16 @@ pub fn safe_mode(switches: &[Switch]) -> bool {
     switches.iter().any(|s| s.name == "safe-mode")
 }
 
+/// How many different directories `--load-plugin` may name: each unpacked plugin can
+/// start a plugin host of its own, so a command line cannot start an unbounded number
+/// of processes (`docs/plugins/developer-experience.md`, section 3).
+pub const MAX_UNPACKED_PLUGINS: usize = 8;
+
 /// The directories of unpacked plugins to load (`--load-plugin=<dir>`, repeatable), in
 /// order, each once. [`check_switches`] refuses the switch on the real profile, so this
-/// is only asked on a throwaway one. A switch without a directory is refused rather
-/// than ignored, so a mistyped command line does not start without the plugin unnoticed.
+/// is only asked on a throwaway one. A switch without a directory, or more than
+/// [`MAX_UNPACKED_PLUGINS`] different directories, is refused rather than ignored, so a
+/// mistyped command line does not start without a plugin unnoticed.
 pub fn plugin_dirs(switches: &[Switch]) -> Result<Vec<PathBuf>, String> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     for switch in switches.iter().filter(|s| s.name == "load-plugin") {
@@ -226,6 +232,12 @@ pub fn plugin_dirs(switches: &[Switch]) -> Result<Vec<PathBuf>, String> {
         if !dirs.contains(&dir) {
             dirs.push(dir);
         }
+    }
+    if dirs.len() > MAX_UNPACKED_PLUGINS {
+        return Err(format!(
+            "--load-plugin names {} directories; at most {MAX_UNPACKED_PLUGINS} are allowed",
+            dirs.len()
+        ));
     }
     Ok(dirs)
 }
@@ -895,6 +907,28 @@ mod tests {
                 PathBuf::from("/tmp/a"),
                 PathBuf::from("relative/dir"),
             ])
+        );
+    }
+
+    #[test]
+    fn at_most_eight_different_plugin_directories_are_loaded() {
+        let args = |n: usize| {
+            let mut args = vec!["--user-data-dir=/tmp/x".to_string()];
+            args.extend((0..n).map(|i| format!("--load-plugin=/tmp/p{i}")));
+            args
+        };
+        assert_eq!(
+            plugin_dirs(&parse_switches(args(8))).map(|d| d.len()),
+            Ok(8)
+        );
+        let error = plugin_dirs(&parse_switches(args(9))).unwrap_err();
+        assert!(error.contains("9 directories; at most 8"), "{error}");
+        // The same directory named again does not count twice.
+        let mut repeated = args(8);
+        repeated.push("--load-plugin=/tmp/p0".to_string());
+        assert_eq!(
+            plugin_dirs(&parse_switches(repeated)).map(|d| d.len()),
+            Ok(8)
         );
     }
 
