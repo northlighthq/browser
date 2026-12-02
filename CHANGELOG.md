@@ -33,8 +33,12 @@ All notable changes to this project are documented in this file. The format is b
   that names the site the password was saved for and the site of the page, before the
   form is sent; sending it there warns too, and the browser does not offer to save it.
   "Close tab" closes the page; "Dismiss" stops the warning for those two sites until
-  the browser closes. The check works while saved passwords are unlocked, compares
-  in the browser only and can be turned off in Settings › Privacy › Scam protection.
+  the browser closes. While saved passwords are locked, leaving a password field or
+  sending a login checks what was typed against short tags of the saved passwords, and
+  a match warns that it may be a password saved for another site; one check in about
+  650 with 100 saved passwords warns about a password that is not one of them. The
+  check compares in the browser only and can be turned off in Settings › Privacy ›
+  Scam protection, which also deletes the tags.
 - When a page puts a command on the clipboard that hides what it does (a hidden
   window, encoded instructions, a download run by a Windows system tool, a fake
   "I am not a robot" comment, or spaces that push the command out of sight), the
@@ -60,15 +64,19 @@ All notable changes to this project are documented in this file. The format is b
   `.pif`, `.cpl` on Windows), or a program from a site not used before in the session.
   The file is saved all the same and never opened or deleted. It can be turned off in
   Settings › Privacy › Scam protection.
-- Ctrl+Shift+L also takes the page out of fullscreen, declines its waiting dialogs and
-  shows none of its later ones, and its lock card offers "Close this tab", which closes
-  the tab without asking the page.
+- Ctrl+Shift+L also frees a page that traps you: when the page is in fullscreen, has
+  a dialog open or waiting, or showed more than 3 dialogs in 10 seconds, it takes the
+  page out of fullscreen, declines its waiting dialogs and shows none of its later
+  ones. Pressed on any other page, it only shows the lock card and the page's dialogs
+  keep working. The lock card offers "Close this tab", which closes the tab without
+  asking the page.
 - Threat lists in Settings › Privacy: the Phishing URL Blocklist and the Malicious
-  URL Blocklist (malware-filter) and HaGeZi's Threat Intelligence Feeds. They are off
-  by default, and each switch says why (the terms of their sources). Turned on, a list
-  is downloaded daily like the filter lists, and an address on it is not loaded: the
-  browser's page names the list and the date of its copy, and the sidebar offers to go
-  back or continue. Nothing is looked up online.
+  URL Blocklist (malware-filter) and HaGeZi's Threat Intelligence Feeds. The Phishing
+  URL Blocklist is on by default in new profiles and is downloaded at first start and
+  then daily, like the ad and tracker lists; the other two are off, and each switch
+  shows the list's source and licence and why it is on or off. An address on a list
+  that is on is not loaded: the browser's page names the list and the date of its
+  copy, and the sidebar offers to go back or continue. Nothing is looked up online.
 - Ctrl+Shift+L shows the browser's own lock card for the page, whatever has the
   keyboard focus, below the browser's own address bar (a compact sidebar widens for it
   and the settings close), with a switch that turns plugins' replacements of the

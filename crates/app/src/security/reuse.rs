@@ -7,6 +7,12 @@
 //! sites whose password matched come back, and [`sites_to_warn`] decides whether that
 //! is worth a warning. No typed text leaves the browser process, and nothing is stored.
 //!
+//! While the saved passwords are locked, the text typed into a password field is
+//! compared once, when the field is left ([`Typed::leave_field`]), with short tags of
+//! the saved passwords (`passwords::logins::tags`); a match then only means the text
+//! "may be" a password saved for another site, which one is not known
+//! ([`maybe_warning_text`]).
+//!
 //! The page sees every key itself: the warning can stop the user, not the page.
 
 use vault::Zeroizing;
@@ -25,6 +31,11 @@ pub const MAX_TYPED: usize = 128;
 pub struct Typed {
     text: Zeroizing<String>,
     chars: usize,
+    /// The focused field is a password field the login script reported, and the text
+    /// was typed since it got the focus.
+    password_field: bool,
+    /// The text was handed out by `leave_field` and has not changed since.
+    taken: bool,
 }
 
 impl std::fmt::Debug for Typed {
@@ -48,18 +59,47 @@ impl Typed {
         }
         self.text.push(c);
         self.chars += 1;
+        self.taken = false;
     }
 
     /// Backspace: the field lost its last character.
     pub fn backspace(&mut self) {
         if self.text.pop().is_some() {
             self.chars -= 1;
+            self.taken = false;
         }
     }
 
     pub fn clear(&mut self) {
         self.text.clear();
         self.chars = 0;
+        self.taken = false;
+    }
+
+    /// A login field got the focus: what is typed next is that field's text from its
+    /// start. `password`: it is a password field.
+    pub fn focus_field(&mut self, password: bool) {
+        self.clear();
+        self.password_field = password;
+    }
+
+    /// The focus left the field (Tab, Enter, or a click elsewhere): no longer a password
+    /// field until the login script reports one again.
+    pub fn leave(&mut self) {
+        self.clear();
+        self.password_field = false;
+    }
+
+    /// The text typed into the focused password field since it got the focus, to be
+    /// compared once while the saved passwords are locked: `None` outside a password
+    /// field, under [`MIN_PASSWORD`] characters, or when this text was handed out
+    /// before. Changes nothing else.
+    pub fn leave_field(&mut self) -> Option<Zeroizing<String>> {
+        if !self.password_field || self.taken || self.chars < MIN_PASSWORD {
+            return None;
+        }
+        self.taken = true;
+        Some(self.text.clone())
     }
 
     /// The text to compare, once it is long enough to end in a saved password.
@@ -73,6 +113,12 @@ impl Typed {
 /// Down, Delete.
 pub fn key_clears(windows_key_code: i32) -> bool {
     matches!(windows_key_code, 0x09 | 0x0D | 0x1B | 0x21..=0x28 | 0x2E)
+}
+
+/// Whether a key (a Windows virtual key code) takes the focus out of the field or sends
+/// its form: Tab and Enter.
+pub fn key_leaves(windows_key_code: i32) -> bool {
+    matches!(windows_key_code, 0x09 | 0x0D)
 }
 
 /// Windows virtual key code of Backspace.
@@ -138,6 +184,23 @@ pub fn warning_text(saved_sites: &[String], page_site: &str, sent: bool) -> Stri
     } else {
         format!(
             "You typed the password you saved for {saved}. This page is {page_site}, not {saved}."
+        )
+    }
+}
+
+/// The warning while the saved passwords are locked, for a password typed (`sent`
+/// false) or submitted on `page_site` whose tag matched a login of another site. A
+/// different password has the same tag once in 65 536 times, and the tags do not say
+/// which site a login is for: the warning says "may be", never "is", and names only the
+/// page.
+pub fn maybe_warning_text(page_site: &str, sent: bool) -> String {
+    if sent {
+        format!(
+            "What you sent to {page_site} may be a password you saved for another site. If so, change it on that site now."
+        )
+    } else {
+        format!(
+            "What you typed may be a password you saved for another site. This page is {page_site}."
         )
     }
 }
@@ -259,6 +322,77 @@ mod tests {
             sites_to_warn("bbva-seguro.com", &matched, &dismissed),
             matched
         );
+    }
+
+    #[test]
+    fn a_password_field_is_compared_once_when_left_and_only_from_eight_characters() {
+        let mut t = Typed::default();
+        // Not a password field: never handed out.
+        for c in "Bank-pass-1".chars() {
+            t.push(c);
+        }
+        assert!(t.leave_field().is_none());
+        // The user name typed before the password field got the focus is not part of it.
+        t.focus_field(true);
+        for c in "Bank-pa".chars() {
+            t.push(c);
+        }
+        assert!(t.leave_field().is_none(), "7 characters are not compared");
+        for c in "ss-1".chars() {
+            t.push(c);
+        }
+        assert_eq!(
+            t.leave_field().as_deref().map(String::as_str),
+            Some("Bank-pass-1")
+        );
+        // Left again without a change (a blur after a scroll, then Tab): not again.
+        assert!(t.leave_field().is_none());
+        // Changed: compared again.
+        t.backspace();
+        t.push('2');
+        assert_eq!(
+            t.leave_field().as_deref().map(String::as_str),
+            Some("Bank-pass-2")
+        );
+        // Tab or Enter left the field.
+        t.leave();
+        for c in "Search-terms".chars() {
+            t.push(c);
+        }
+        assert!(t.leave_field().is_none());
+        t.focus_field(false);
+        for c in "alice@mail.test".chars() {
+            t.push(c);
+        }
+        assert!(t.leave_field().is_none(), "a user name field");
+    }
+
+    #[test]
+    fn only_tab_and_enter_leave_the_field() {
+        assert!(key_leaves(0x09));
+        assert!(key_leaves(0x0D));
+        for code in [0x1B, 0x25, 0x27, 0x2E, BACKSPACE, 0x41] {
+            assert!(!key_leaves(code), "{code:#x}");
+        }
+    }
+
+    #[test]
+    fn a_tag_match_while_locked_says_may_be_never_is() {
+        let typed = maybe_warning_text("bbva-seguro.com", false);
+        assert_eq!(
+            typed,
+            "What you typed may be a password you saved for another site. This page is bbva-seguro.com."
+        );
+        let sent = maybe_warning_text("bbva-seguro.com", true);
+        assert_eq!(
+            sent,
+            "What you sent to bbva-seguro.com may be a password you saved for another site. If so, change it on that site now."
+        );
+        for text in [typed, sent] {
+            assert!(text.contains(" may be "));
+            assert!(!text.contains("You typed the password"));
+            assert!(!text.contains("You sent the password"));
+        }
     }
 
     #[test]

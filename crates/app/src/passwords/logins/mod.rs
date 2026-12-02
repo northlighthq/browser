@@ -25,3 +25,4 @@ pub mod queue;
 pub mod record;
 pub mod review;
 pub mod store;
+pub mod tags;
