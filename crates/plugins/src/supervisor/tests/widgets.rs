@@ -596,3 +596,54 @@ fn a_refusal_never_repeats_the_plugins_text() {
         }
     }
 }
+
+#[test]
+fn a_menu_choice_reaches_the_plugin_once_and_only_for_its_items() {
+    let mut w = World::new();
+    counting_tokens(&mut w);
+    drawn(&mut w, A);
+    let item = MenuItem {
+        key: key("reset"),
+        title: ipc::text::Text::new("Reset").unwrap(),
+        icon: None,
+        checked: None,
+        disabled: None,
+        submenu: None,
+    };
+    let token = gesture(&click(&mut w, A));
+    request(
+        &mut w,
+        A,
+        PluginRequest::MenuOpen {
+            anchor: MenuAnchor {
+                widget: WidgetId::new("counter".to_string()).unwrap(),
+                instance_key: None,
+                key: key("inc"),
+            },
+            items: List::new(vec![item]).unwrap(),
+            gesture: token,
+        },
+    );
+    let choose = |w: &mut World, item: &str| {
+        let place = ActionPlace::Menu {
+            widget: WidgetId::new("counter".to_string()).unwrap(),
+            instance_key: InstanceKey::new("k1".to_string()).unwrap(),
+        };
+        let out = w
+            .sup
+            .action(A, place, key(item), ComponentValue::Press, w.now);
+        w.run(out)
+    };
+    let chosen = |out: &[Action]| {
+        deliveries(out).iter().any(|d| {
+            matches!(
+                d,
+                Delivery::ComponentAction { key, modal: None, .. } if key.as_str() == "reset"
+            )
+        })
+    };
+    assert!(deliveries(&choose(&mut w, "other")).is_empty());
+    let out = choose(&mut w, "reset");
+    assert!(chosen(&out), "{out:?}");
+    assert!(!chosen(&choose(&mut w, "reset")));
+}

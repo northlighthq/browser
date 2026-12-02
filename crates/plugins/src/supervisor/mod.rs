@@ -444,6 +444,8 @@ pub struct Supervisor {
     modal: Option<(String, String)>,
     /// The keys of the controls the modal on screen shows.
     modal_controls: HashSet<String>,
+    /// The plugin menu open last: plugin, widget, instance key and its items' keys.
+    menu: Option<(String, String, String, HashSet<String>)>,
     /// Where gesture tokens come from; without one, controls cannot reach plugins.
     tokens: Option<TokenSource>,
 }
@@ -464,6 +466,7 @@ impl Supervisor {
             shared_paused_until: None,
             modal: None,
             modal_controls: HashSet::new(),
+            menu: None,
             tokens: None,
         }
     }

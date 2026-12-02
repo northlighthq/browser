@@ -48,7 +48,8 @@ pub enum ModalAction {
     },
 }
 
-/// Where a control the user used is: a placed copy of a widget, or the plugin's modal.
+/// Where a control the user used is: a placed copy of a widget, the plugin's modal, or
+/// the menu the plugin opened from a copy (the key is the chosen item's).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActionPlace {
     Widget {
@@ -56,6 +57,10 @@ pub enum ActionPlace {
         instance_key: InstanceKey,
     },
     Modal(Key),
+    Menu {
+        widget: WidgetId,
+        instance_key: InstanceKey,
+    },
 }
 
 /// A tree the browser accepted: as JSON, which patches apply to, and the keys of its
@@ -168,6 +173,19 @@ impl Supervisor {
                     .is_some_and(|(p, m)| p == plugin && m == modal.as_str())
                     && self.modal_controls.contains(key.as_str())
             }
+            // A menu's choice is taken once.
+            ActionPlace::Menu {
+                widget,
+                instance_key,
+            } => self
+                .menu
+                .take_if(|(p, w, i, keys)| {
+                    p == plugin
+                        && w == widget.as_str()
+                        && i == instance_key.as_str()
+                        && keys.contains(key.as_str())
+                })
+                .is_some(),
         };
         if !shown {
             out.push(report(
@@ -213,6 +231,10 @@ impl Supervisor {
                 instance_key,
             } => (Some(widget), Some(instance_key), None),
             ActionPlace::Modal(modal) => (None, None, Some(modal)),
+            ActionPlace::Menu {
+                widget,
+                instance_key,
+            } => (Some(widget), Some(instance_key), None),
         };
         let delivery = Delivery::ComponentAction {
             widget,
@@ -500,6 +522,19 @@ impl Supervisor {
         }
         let (widget, instance_key) = (copy.widget.to_string(), copy.instance_key.to_string());
         self.use_gesture(plugin, gesture, now)?;
+        let mut keys = HashSet::new();
+        for item in &items {
+            keys.insert(item.key.to_string());
+            for sub in item.submenu.iter().flat_map(|s| s.iter()) {
+                keys.insert(sub.key.to_string());
+            }
+        }
+        self.menu = Some((
+            plugin.to_string(),
+            widget.clone(),
+            instance_key.clone(),
+            keys,
+        ));
         out.push(Action::Menu {
             plugin: plugin.to_string(),
             widget,
