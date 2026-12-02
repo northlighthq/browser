@@ -98,6 +98,9 @@ pub(super) fn answer_prompt(id: u32, accept: bool, text: &str) -> Result<(), Str
     .ok_or_else(|| format!("cannot answer prompt {id}: no such prompt"))?;
     if prompt.kind == PromptKind::Permission {
         remember_permission(prompt.tab, &prompt.origin, &prompt.message, accept, false);
+        if !accept {
+            permission_refused(prompt.tab, &prompt.origin, &prompt.message);
+        }
     }
     reply(prompt.reply, accept, text);
     push_state();

@@ -713,6 +713,16 @@ pub(super) fn activate(id: TabId, focus: bool) {
 /// `do_close`, where the view is detached (see `detach_tab`). A discarded tab has no
 /// browser and is removed directly.
 pub(super) fn close_tab(id: Option<TabId>) {
+    close(id, false);
+}
+
+/// Closes a tab at once, without running its page's `beforeunload` handler.
+pub(super) fn close_tab_unprompted(id: TabId) {
+    close(Some(id), true);
+}
+
+/// Closes tab `id` (the active tab if `None`); with `force`, without asking its page.
+fn close(id: Option<TabId>, force: bool) {
     dismiss_menu();
     if let Some(id) = id.or_else(|| with_shell(|s| s.tabs.active())) {
         passwords::tab_closed(id);
@@ -725,7 +735,7 @@ pub(super) fn close_tab(id: Option<TabId>) {
     match target {
         Some((_, Some(browser))) => {
             if let Some(host) = browser.host() {
-                host.close_browser(0);
+                host.close_browser(i32::from(force));
             }
         }
         Some((id, None)) => remove_tab(id),
@@ -774,8 +784,10 @@ fn detach_tab(browser_id: i32) {
 
 /// Removes a tab entry and selects the next tab; closes the window after the last tab.
 fn remove_tab(id: TabId) {
-    // Questions from the closing tab are declined.
+    // Questions from the closing tab are declined; its warnings go with it.
     drop_prompts(|p| p.tab == id);
+    drop_warnings(id);
+    with_shell(|s| s.pressure.remove(&id));
     let removed = with_shell(|s| {
         let entry = s.entries.remove(&id)?;
         if !s.closing && records_history(s, entry.session) {

@@ -7,6 +7,46 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Typing a saved password on a page of another site shows a warning in the sidebar
+  that names the site the password was saved for and the site of the page, before the
+  form is sent; sending it there warns too, and the browser does not offer to save it.
+  "Close tab" closes the page; "Dismiss" stops the warning for those two sites until
+  the browser closes. The check works while saved passwords are unlocked, compares
+  in the browser only and can be turned off in Settings › Privacy › Scam protection.
+- When a page puts a command on the clipboard that hides what it does (a hidden
+  window, encoded instructions, a download run by a Windows system tool, a fake
+  "I am not a robot" comment, or spaces that push the command out of sight), the
+  browser empties the clipboard and the sidebar shows the command and why it was
+  removed. Install commands such as rustup's or Scoop's stay. It can be turned off in
+  Settings › Privacy › Scam protection.
+- Addresses that imitate a site you use (a bookmark, a site with a saved password, or a
+  site you visited several pages of in this session) are not loaded: `paypa1.com` or
+  a Cyrillic `раураl.com` for `paypal.com`, or a name one character away. The
+  browser's own page says what it imitates and how, and the sidebar offers to go back,
+  continue (for that tab until the browser closes) or go to the real site. Names that
+  mix Latin with Cyrillic, Greek or Armenian letters are stopped too. It can be turned
+  off in Settings › Privacy › Scam protection.
+- A page that shows dialog after dialog (more than 3 in 10 seconds) is stopped: its
+  further dialogs are not shown until the tab shows another site, and the sidebar says
+  so and offers to close the tab. A request to use the camera, microphone or screen
+  that the user refused, or that already waits, is denied without asking again. It
+  can be turned off in Settings › Privacy › Scam protection.
+- Downloads that are programs in disguise are marked in the downloads sheet, which
+  opens to say why: a program named like a document (`invoice.pdf.exe`), a name that
+  hides its type behind blanks or reverses with Unicode controls, a type that is
+  almost never a legitimate download (`.desktop` on Linux; `.lnk`, `.hta`, `.scr`,
+  `.pif`, `.cpl` on Windows), or a program from a site not used before in the session.
+  The file is saved all the same and never opened or deleted. It can be turned off in
+  Settings › Privacy › Scam protection.
+- Ctrl+Shift+L also takes the page out of fullscreen, declines its waiting dialogs and
+  shows none of its later ones, and its lock card offers "Close this tab", which closes
+  the tab without asking the page.
+- Threat lists in Settings › Privacy: the Phishing URL Blocklist and the Malicious
+  URL Blocklist (malware-filter) and HaGeZi's Threat Intelligence Feeds. They are off
+  by default, and each switch says why (the terms of their sources). Turned on, a list
+  is downloaded daily like the filter lists, and an address on it is not loaded: the
+  browser's page names the list and the date of its copy, and the sidebar offers to go
+  back or continue. Nothing is looked up online.
 - Ctrl+Shift+L shows the browser's own lock card for the page, whatever has the
   keyboard focus, below the browser's own address bar (a compact sidebar widens for it
   and the settings close), with a switch that turns plugins' replacements of the

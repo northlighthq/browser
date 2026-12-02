@@ -24,11 +24,15 @@ wrap_keyboard_handler! {
             let Some(event) = event else {
                 return 0;
             };
-            if event.type_ != KeyEventType::RAWKEYDOWN {
-                return 0;
-            }
             if escape_chord(event) {
                 return 1;
+            }
+            // What is typed into a page is compared with the saved passwords.
+            if !browser.as_deref().is_some_and(is_ui_browser) {
+                typed_key(browser.as_deref(), event);
+            }
+            if event.type_ != KeyEventType::RAWKEYDOWN {
+                return 0;
             }
             // The login dropdown's keys, while it is open over a page (see `passwords`).
             const SHIFT_CONTROL_ALT: u32 = (1 << 1) | (1 << 2) | (1 << 3);

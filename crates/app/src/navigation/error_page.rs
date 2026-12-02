@@ -41,6 +41,28 @@ pub fn render(failed_url: &str, error_text: &str, error_code: i32, look: &Look) 
     )
 }
 
+/// The browser's own page in place of an address it stopped: the address and why. What
+/// to do (go back, continue) is offered in the sidebar, never as a link here, so the
+/// page has nothing a script or a stray click could follow.
+pub fn stopped(blocked_url: &str, heading: &str, text: &str, look: &Look) -> String {
+    let url = escape(blocked_url);
+    let heading = escape(heading);
+    let text = escape(text);
+    let style = page_style(look);
+    format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\
+         <title>{heading}</title><style>{style}\
+         main{{max-width:480px;padding:32px;border-radius:16px;background:var(--card);\
+         box-shadow:inset 0 0 0 1px var(--line)}}\
+         h1{{margin:0 0 12px;font-size:20px;font-weight:600}}\
+         code{{display:block;margin:0 0 16px;color:var(--text-3);font-size:12.5px;word-break:break-all}}\
+         p{{margin:0 0 12px;color:var(--text-2)}}\
+         </style></head><body><main><h1>{heading}</h1>\
+         <code>{url}</code><p>{text}</p><p>The sidebar offers to go back or to continue.</p></main></body></html>"
+    )
+}
+
 /// A site as the new tab page links it: a pinned tab or a recent site.
 pub struct Pinned<'a> {
     pub title: &'a str,
@@ -364,6 +386,21 @@ mod tests {
         assert!(
             render("https://x.test", "ERR_NAME_NOT_RESOLVED", -105, &dark()).contains("(-105)")
         );
+    }
+
+    #[test]
+    fn a_stopped_page_escapes_everything_and_has_no_link_or_script() {
+        let html = stopped(
+            "https://x.test/<b>?a=\"1\"",
+            "<i>Heading</i>",
+            "a & b",
+            &dark(),
+        );
+        assert!(html.contains("<code>https://x.test/&lt;b&gt;?a=&quot;1&quot;</code>"));
+        assert!(html.contains("<h1>&lt;i&gt;Heading&lt;/i&gt;</h1>"));
+        assert!(html.contains("<p>a &amp; b</p>"));
+        assert!(!html.contains("<a ") && !html.contains("href"));
+        assert!(html.contains("default-src 'none'") && !html.contains("script-src"));
     }
 
     #[test]

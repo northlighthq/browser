@@ -1,0 +1,588 @@
+//! Scam warnings (`docs/adr/0033-scam-prevention.md`): what the browser found about a
+//! tab's page, shown in the sidebar while the tab is active, each naming the site and
+//! the fact. Their actions are the browser's own; the page never sees or answers them.
+//!
+//! Warnings live in memory only and go with their tab. What the user dismissed is
+//! remembered until the browser closes, never written to the profile (which sites the
+//! user uses is browsing data, ADR 0003).
+
+use super::*;
+use crate::security::clickfix::{self, inject as clipboard_guard};
+use crate::security::flood;
+use crate::security::lookalike::{self, Imitation};
+use crate::security::reuse;
+use crate::security::scam::{WarningAnswer, WarningKind};
+
+/// A warning waiting for the user.
+pub(super) struct Warning {
+    pub(super) id: u32,
+    pub(super) tab: TabId,
+    pub(super) kind: WarningKind,
+    /// The site of the page the warning is about.
+    pub(super) site: String,
+    pub(super) text: String,
+    /// The other sites the warning names (the sites a typed password was saved for).
+    related: Vec<String>,
+    /// What the warning is about, shown as written (a command a page copied).
+    detail: Option<String>,
+    /// The address the browser stopped, and where the user may go instead.
+    stopped: Option<Stopped>,
+}
+
+/// An address the browser stopped in a tab (see `lookalike_navigation`).
+#[derive(Clone)]
+pub(super) struct Stopped {
+    /// The address that was not loaded; continuing loads it.
+    pub(super) url: String,
+    /// The site it imitates and an address of that site.
+    pub(super) go_to: Option<(String, String)>,
+}
+
+/// The warning shown for the active tab.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+pub(super) struct UiWarning<'a> {
+    pub(super) id: u32,
+    pub(super) kind: WarningKind,
+    pub(super) site: &'a str,
+    pub(super) text: &'a str,
+    pub(super) detail: Option<&'a str>,
+    /// The site the stopped address imitates, to offer going there.
+    pub(super) go_to: Option<&'a str>,
+    /// The warning is about an address the browser stopped: it offers to go back or on.
+    pub(super) stopped: bool,
+}
+
+/// Most warnings kept; a page that triggers more only replaces the oldest.
+const MAX_WARNINGS: usize = 32;
+
+/// Shows a warning for `tab` unless the same one is already waiting.
+pub(super) fn warn(
+    tab: TabId,
+    kind: WarningKind,
+    site: String,
+    text: String,
+    related: Vec<String>,
+    detail: Option<String>,
+    stopped: Option<Stopped>,
+) {
+    let added = with_shell(|s| {
+        if s.warnings
+            .iter()
+            .any(|w| w.tab == tab && w.kind == kind && w.text == text)
+        {
+            return false;
+        }
+        if s.warnings.len() >= MAX_WARNINGS {
+            s.warnings.remove(0);
+        }
+        s.next_warning = s.next_warning.wrapping_add(1).max(1);
+        let id = s.next_warning;
+        s.warnings.push(Warning {
+            id,
+            tab,
+            kind,
+            site,
+            text,
+            related,
+            detail,
+            stopped,
+        });
+        true
+    });
+    if added {
+        push_state();
+    }
+}
+
+/// The warning to show while `tab` is active: the oldest one waiting.
+pub(super) fn ui_warning(s: &Shell, tab: Option<TabId>) -> Option<UiWarning<'_>> {
+    let w = s.warnings.iter().find(|w| Some(w.tab) == tab)?;
+    Some(UiWarning {
+        id: w.id,
+        kind: w.kind,
+        site: &w.site,
+        text: &w.text,
+        detail: w.detail.as_deref(),
+        go_to: w
+            .stopped
+            .as_ref()
+            .and_then(|s| s.go_to.as_ref())
+            .map(|(site, _)| site.as_str()),
+        stopped: w.stopped.is_some(),
+    })
+}
+
+/// Drops the warnings of a tab that closed.
+pub(super) fn drop_warnings(tab: TabId) {
+    with_shell(|s| s.warnings.retain(|w| w.tab != tab));
+}
+
+/// Answers warning `id`.
+pub(super) fn answer_warning(id: u32, answer: WarningAnswer) -> Result<(), String> {
+    let warning = with_shell(|s| {
+        let index = s.warnings.iter().position(|w| w.id == id)?;
+        Some(s.warnings.remove(index))
+    })
+    .ok_or_else(|| format!("cannot answer warning {id}: no such warning"))?;
+    match answer {
+        WarningAnswer::Dismiss => {
+            if matches!(
+                warning.kind,
+                WarningKind::PasswordTyped | WarningKind::PasswordSent
+            ) {
+                with_shell(|s| {
+                    for saved in &warning.related {
+                        s.reuse_dismissed
+                            .push((warning.site.clone(), saved.clone()));
+                    }
+                    // The same pair's other warnings go too.
+                    s.warnings.retain(|w| {
+                        !(w.site == warning.site
+                            && matches!(
+                                w.kind,
+                                WarningKind::PasswordTyped | WarningKind::PasswordSent
+                            ))
+                    });
+                });
+            }
+            push_state();
+        }
+        WarningAnswer::CloseTab => {
+            push_state();
+            close_tab(Some(warning.tab));
+        }
+        WarningAnswer::GoBack | WarningAnswer::Continue | WarningAnswer::GoTo => {
+            push_state();
+            let stopped = warning
+                .stopped
+                .ok_or_else(|| format!("cannot answer warning {id} so: it stopped no address"))?;
+            let browser =
+                with_shell(|s| s.entries.get(&warning.tab).and_then(|e| e.browser.clone()))
+                    .ok_or_else(|| format!("cannot answer warning {id}: its tab has no page"))?;
+            let load = |url: &str| match browser.main_frame() {
+                Some(frame) => {
+                    frame.load_url(Some(&CefString::from(url)));
+                    Ok(())
+                }
+                None => Err(format!(
+                    "cannot answer warning {id}: its tab has no main frame"
+                )),
+            };
+            match answer {
+                WarningAnswer::GoBack if browser.can_go_back() == 1 => browser.go_back(),
+                // Nowhere to go back to (a tab opened for the address): it closes.
+                WarningAnswer::GoBack => close_tab(Some(warning.tab)),
+                WarningAnswer::Continue => {
+                    with_shell(|s| s.continued.push((warning.tab, warning.site.clone())));
+                    load(&stopped.url)?;
+                }
+                _ => {
+                    let (_, url) = stopped.go_to.ok_or_else(|| {
+                        format!("cannot answer warning {id}: it names no site to go to")
+                    })?;
+                    load(&url)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Replaces the scam-protection choices.
+pub(super) fn set_scam_protection(choices: crate::security::scam::Choices) -> Result<(), String> {
+    with_shell(|s| s.scam = choices);
+    passwords::refresh_list();
+    settings_changed(Setting::Privacy)
+}
+
+/// Handles a key of a tab's page for the password-reuse check (see `reuse`): typed
+/// characters are kept per tab, and once enough are there their end is compared with
+/// the saved passwords. Called from the tab's keyboard handler for every key event.
+pub(super) fn typed_key(browser: Option<&Browser>, event: &KeyEvent) {
+    let Some(browser) = browser else { return };
+    if !with_shell(|s| s.scam.password_reuse) {
+        return;
+    }
+    const CONTROL_ALT: u32 = (1 << 2) | (1 << 3);
+    let Some(tab) = tab_of(browser) else { return };
+    let check = with_shell(|s| {
+        let entry = s.entries.get_mut(&tab)?;
+        match event.type_ {
+            KeyEventType::CHAR
+                if event.focus_on_editable_field == 1 && event.modifiers & CONTROL_ALT == 0 =>
+            {
+                let c = char::from_u32(u32::from(event.character))?;
+                entry.typed.push(c);
+                let typed = entry.typed.checkable()?;
+                Some((
+                    crate::passwords::keys::Secret::new(typed.to_string()),
+                    entry.session,
+                    entry.url.clone(),
+                ))
+            }
+            KeyEventType::RAWKEYDOWN if event.windows_key_code == reuse::BACKSPACE => {
+                entry.typed.backspace();
+                None
+            }
+            KeyEventType::RAWKEYDOWN if reuse::key_clears(event.windows_key_code) => {
+                entry.typed.clear();
+                None
+            }
+            _ => None,
+        }
+    });
+    if let Some((typed, session, url)) = check {
+        passwords::check_reuse(tab, session, &url, typed, false);
+    }
+}
+
+/// The keys worker named the sites that saved the password typed (`sent` false) or
+/// submitted on `url` in `tab`: warns if that is worth it (see `reuse::sites_to_warn`).
+/// Returns whether it warned.
+pub(super) fn reuse_found(tab: TabId, url: &str, sent: bool, matched: &[String]) -> bool {
+    let Some(page_site) = crate::security::sites::site_of(url) else {
+        return false;
+    };
+    let current = with_shell(|s| s.entries.get(&tab).map(|e| e.url.clone()));
+    // The tab went elsewhere since: the answer is about another page.
+    if !sent
+        && current
+            .as_deref()
+            .and_then(crate::security::sites::site_of)
+            .as_deref()
+            != Some(&page_site)
+    {
+        return false;
+    }
+    let dismissed = with_shell(|s| s.reuse_dismissed.clone());
+    let sites = reuse::sites_to_warn(&page_site, matched, &dismissed);
+    if sites.is_empty() {
+        return false;
+    }
+    let kind = if sent {
+        WarningKind::PasswordSent
+    } else {
+        WarningKind::PasswordTyped
+    };
+    let text = reuse::warning_text(&sites, &page_site, sent);
+    warn(tab, kind, page_site, text, sites, None, None);
+    true
+}
+
+/// How long after a page's write the clipboard is emptied a second time, in ms: the
+/// write reaches Chromium's clipboard host on a channel of its own, which is not
+/// ordered with the report.
+const CLEAR_AGAIN_MS: i64 = 500;
+
+/// A tab's page put text on the clipboard (`clickfix::inject`): a disguised command is
+/// removed from the clipboard and explained (see `clickfix`). Returns whether the
+/// message was this one. The renderer is not trusted: the text is judged here, bounded
+/// again, and only for a tab.
+pub(super) fn clipboard_written(
+    browser: &Browser,
+    frame: &Frame,
+    message: &ProcessMessage,
+) -> bool {
+    if CefString::from(&message.name()).to_string() != clipboard_guard::MSG_WRITE {
+        return false;
+    }
+    if !with_shell(|s| s.scam.clipboard_commands) {
+        return true;
+    }
+    let Some(args) = message.argument_list() else {
+        return true;
+    };
+    let how = CefString::from(&args.string(0)).to_string();
+    if !clipboard_guard::WAYS.contains(&how.as_str()) {
+        return true;
+    }
+    let text = CefString::from(&args.string(1)).to_string();
+    let Some(verdict) = clickfix::judge(clipboard_guard::bounded(&text)) else {
+        return true;
+    };
+    let Some(tab) = tab_of(browser) else {
+        return true;
+    };
+    clear_clipboard_now_and_later();
+    // The frame that wrote is named; a frame without a site of its own (`about:blank`,
+    // `data:`) by its tab's page.
+    let top = with_shell(|s| s.entries.get(&tab).map(|e| e.url.clone()));
+    let site = crate::security::sites::site_of(&CefString::from(&frame.url()).to_string())
+        .or_else(|| top.as_deref().and_then(crate::security::sites::site_of))
+        .unwrap_or_else(|| "This page".to_string());
+    let text = clickfix::warning_text(&site, &verdict);
+    warn(
+        tab,
+        WarningKind::ClipboardCommand,
+        site,
+        text,
+        Vec::new(),
+        Some(verdict.command),
+        None,
+    );
+    true
+}
+
+/// Empties the clipboard in a task of its own (not inside the CEF handler that found the
+/// command), and once more a little later.
+fn clear_clipboard_now_and_later() {
+    schedule(ClearClipboardTask::new(), 0);
+    schedule(ClearClipboardTask::new(), CLEAR_AGAIN_MS);
+}
+
+wrap_task! {
+    struct ClearClipboardTask {}
+
+    impl Task {
+        fn execute(&self) {
+            passwords::clear_clipboard();
+        }
+    }
+}
+
+/// A tab's frame is about to load `url` (`on_before_browse`, redirects included): an
+/// address of the main frame that imitates a site the user uses (see `lookalike`) is not
+/// loaded; the browser's own page and a warning take its place. Returns whether the
+/// navigation is cancelled. Nothing is looked up: the known sites are the bookmarks, the
+/// saved logins' sites while they are unlocked, and this session's history.
+pub(super) fn lookalike_navigation(browser: &Browser, frame: &Frame, url: &str) -> bool {
+    if frame.is_main() != 1 {
+        return false;
+    }
+    let Some(site) = crate::security::sites::site_of(url) else {
+        return false;
+    };
+    let Some(tab) = tab_of(browser) else {
+        return false;
+    };
+    let found = with_shell(|s| {
+        if !s.scam.lookalikes || s.continued.iter().any(|(t, h)| *t == tab && *h == site) {
+            return None;
+        }
+        let saved = passwords::saved_origins(s);
+        let known = lookalike::known_sites(
+            saved.iter().map(String::as_str),
+            s.bookmarks.iter().map(|b| b.url.as_str()),
+            s.history.iter().map(|v| v.url.as_str()),
+        );
+        let imitation = lookalike::imitation(&site, &known)?;
+        let go_to = match &imitation {
+            Imitation::LooksLike { known: k, .. } | Imitation::OneEdit { known: k, .. } => known
+                .iter()
+                .find(|x| x.site == *k)
+                .map(|x| (x.site.clone(), x.url.clone())),
+            _ => None,
+        };
+        Some((lookalike::warning_text(&site, &imitation), go_to))
+    });
+    let Some((text, go_to)) = found else {
+        return false;
+    };
+    let mut task = StopTask::new(
+        tab,
+        WarningKind::Lookalike,
+        "This address imitates another site".to_string(),
+        site,
+        text,
+        Stopped {
+            url: url.to_string(),
+            go_to,
+        },
+    );
+    if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+        eprintln!("error: cannot post the look-alike warning to the UI thread");
+    }
+    true
+}
+
+/// A tab's frame is about to load `url`: an address of the main frame that a threat
+/// list the user turned on names is not loaded (see `shield::threat_of`); the browser's
+/// own page names the list and its date, and the sidebar offers to go back or on.
+/// Returns whether the navigation is cancelled.
+pub(super) fn threat_navigation(browser: &Browser, frame: &Frame, url: &str) -> bool {
+    if frame.is_main() != 1 {
+        return false;
+    }
+    let host = crate::navigation::history::host_of(url).to_ascii_lowercase();
+    if host.is_empty() {
+        return false;
+    }
+    let Some(tab) = tab_of(browser) else {
+        return false;
+    };
+    if with_shell(|s| s.continued.iter().any(|(t, h)| *t == tab && *h == host)) {
+        return false;
+    }
+    let Some((list, updated)) = shield::threat_of(url) else {
+        return false;
+    };
+    let updated = updated
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let Some(text) = list.threat_text(&host, updated) else {
+        eprintln!("error: {list:?} named an address but is not a threat list");
+        return false;
+    };
+    let mut task = StopTask::new(
+        tab,
+        WarningKind::ThreatList,
+        "This site is on a threat list".to_string(),
+        host,
+        text,
+        Stopped {
+            url: url.to_string(),
+            go_to: None,
+        },
+    );
+    if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+        eprintln!("error: cannot post the threat-list warning to the UI thread");
+    }
+    true
+}
+
+wrap_task! {
+    struct StopTask {
+        tab: TabId,
+        kind: WarningKind,
+        heading: String,
+        site: String,
+        text: String,
+        stopped: Stopped,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let page = with_shell(|s| {
+                data_url(&error_page::stopped(
+                    &self.stopped.url,
+                    &self.heading,
+                    &self.text,
+                    &look_of(s),
+                ))
+            });
+            let frame = with_shell(|s| s.entries.get(&self.tab).and_then(|e| e.browser.clone()))
+                .and_then(|b| b.main_frame());
+            match frame {
+                Some(frame) => frame.load_url(Some(&CefString::from(page.as_str()))),
+                None => eprintln!("warning: the tab of a stopped look-alike address is gone"),
+            }
+            warn(
+                self.tab,
+                self.kind,
+                self.site.clone(),
+                self.text.clone(),
+                Vec::new(),
+                None,
+                Some(self.stopped.clone()),
+            );
+        }
+    }
+}
+
+/// The time `flood` counts in: a monotonic clock, from the first call.
+fn flood_clock() -> std::time::Duration {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed()
+}
+
+/// The site `flood` counts a tab's page as: the registrable domain of its address, or
+/// the address itself for a page without one.
+fn page_site(s: &Shell, tab: TabId) -> String {
+    s.entries
+        .get(&tab)
+        .map(|e| crate::security::sites::site_of(&e.url).unwrap_or_else(|| e.url.clone()))
+        .unwrap_or_default()
+}
+
+/// A page of `tab` asks to show a dialog: whether it is shown. Over the limit (see
+/// `flood`) it is not, nor any later one of that site in that tab, and the sidebar says
+/// so once. After the escape chord, none is shown, whatever the setting.
+pub(super) fn dialog_allowed(tab: TabId) -> bool {
+    let (verdict, site) = with_shell(|s| {
+        let site = page_site(s, tab);
+        let floods = s.scam.dialog_floods;
+        let pressure = s.pressure.entry(tab).or_default();
+        let verdict = if floods {
+            pressure.dialog(&site, flood_clock())
+        } else if pressure.stopped(&site) {
+            flood::Dialog::Suppress
+        } else {
+            flood::Dialog::Show
+        };
+        (verdict, site)
+    });
+    match verdict {
+        flood::Dialog::Show => true,
+        flood::Dialog::Suppress => false,
+        flood::Dialog::Stop { count } => {
+            let text = flood::warning_text(&site, count);
+            warn(
+                tab,
+                WarningKind::DialogFlood,
+                site,
+                text,
+                Vec::new(),
+                None,
+                None,
+            );
+            false
+        }
+    }
+}
+
+/// Whether a permission request for `what` from `origin` in `tab` is denied without
+/// asking: the same request already waits in that tab, or the user refused it on that
+/// site in that tab before (see `flood`).
+pub(super) fn permission_pressed(tab: TabId, origin: &str, what: &str) -> bool {
+    with_shell(|s| {
+        if !s.scam.dialog_floods {
+            return false;
+        }
+        let waiting = s.prompts.iter().any(|p| {
+            p.tab == tab
+                && p.kind == PromptKind::Permission
+                && p.origin == origin
+                && p.message == what
+        });
+        let site = page_site(s, tab);
+        waiting
+            || s.pressure
+                .get(&tab)
+                .is_some_and(|p| p.was_refused(&site, origin, what))
+    })
+}
+
+/// The user refused `what` to `origin` in `tab`; remembered for `permission_pressed`.
+pub(super) fn permission_refused(tab: TabId, origin: &str, what: &str) {
+    with_shell(|s| {
+        let site = page_site(s, tab);
+        s.pressure
+            .entry(tab)
+            .or_default()
+            .refused(&site, origin, what);
+    });
+}
+
+/// The escape chord: the active tab's page leaves fullscreen, its waiting dialogs are
+/// declined and its later ones are not shown (see `flood`), whatever the setting.
+pub(super) fn escape_page() {
+    let Some((tab, browser)) = with_shell(|s| {
+        let tab = s.tabs.active()?;
+        let site = page_site(s, tab);
+        s.pressure.entry(tab).or_default().stop(&site);
+        Some((tab, s.entries.get(&tab)?.browser.clone()))
+    }) else {
+        return;
+    };
+    drop_prompts(|p| p.tab == tab && p.kind != PromptKind::Permission);
+    if let Some(host) = browser
+        .and_then(|b| b.host())
+        .filter(|h| h.is_fullscreen() == 1)
+    {
+        // Page fullscreen does not resize the tab's view (`docs/adr/0033`).
+        host.exit_fullscreen(0);
+    }
+}

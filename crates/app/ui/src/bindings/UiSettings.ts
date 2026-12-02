@@ -8,12 +8,17 @@ import type { Density } from "./Density";
 import type { DockSide } from "./DockSide";
 import type { EngineId } from "./EngineId";
 import type { FilterStatus } from "./FilterStatus";
+import type { ScamChoices } from "./ScamChoices";
 import type { SidebarSide } from "./SidebarSide";
 
 /**
  * The settings as the UI shows them.
  */
 export type UiSettings = { search: EngineId, customEngines: Array<CustomEngine>, remoteSuggestions: boolean, followSystem: boolean, adBlocking: boolean, privacy: Choices, 
+/**
+ * Which scam protections are on.
+ */
+scam: ScamChoices, 
 /**
  * The filter lists and their state.
  */

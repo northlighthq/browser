@@ -259,6 +259,12 @@ pub enum LoginJob {
         filled: Option<i64>,
         origin: Option<Origin>,
     },
+    /// The sites whose saved password `typed` ends with (`whole`: equals); see
+    /// `security::reuse`. Only the sites are answered, never a password.
+    Reused {
+        typed: Secret,
+        whole: bool,
+    },
     /// Every login, without passwords.
     List,
     Edit {
@@ -398,6 +404,11 @@ pub enum Event {
     Check {
         op: u32,
         outcome: CheckOutcome,
+    },
+    /// The sites (registrable domains) that saved the password a `Reused` job named.
+    Reused {
+        op: u32,
+        sites: Vec<String>,
     },
     Password {
         op: u32,
@@ -1586,6 +1597,25 @@ impl Keys {
                     }
                 };
                 out(Event::Check { op, outcome });
+            }
+            LoginJob::Reused { typed, whole } => {
+                let logins = self.open_store(store)?;
+                let saved: Vec<(String, &str)> = logins
+                    .logins
+                    .iter()
+                    .filter_map(|l| {
+                        let site = crate::security::sites::site_of(&l.origin.to_string())?;
+                        Some((site, l.password.as_str()))
+                    })
+                    .collect();
+                let sites = crate::security::reuse::matching_sites(
+                    typed.as_str(),
+                    whole,
+                    saved
+                        .iter()
+                        .map(|(site, password)| (site.as_str(), *password)),
+                );
+                out(Event::Reused { op, sites });
             }
             LoginJob::Save {
                 origin,

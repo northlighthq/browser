@@ -77,6 +77,9 @@ pub enum Command {
     CloseTab {
         id: Option<TabId>,
     },
+    /// Closes the tab of the escape chord's lock card without running its page's
+    /// `beforeunload` handler.
+    CloseTabUnprompted,
     /// Shows a tab. With `focus` false the keyboard focus stays where it is: a press on
     /// a tab row activates it at once, and moving the focus to the page then would
     /// release the mouse capture of the press and cancel a drag that starts with it.
@@ -370,6 +373,15 @@ pub enum Command {
         id: u32,
         accept: bool,
         text: String,
+    },
+    /// Answers a scam warning (`docs/adr/0033-scam-prevention.md`).
+    AnswerWarning {
+        id: u32,
+        answer: crate::security::scam::WarningAnswer,
+    },
+    /// Replaces the scam-protection choices (Settings, Privacy); they apply at once.
+    SetScamProtection {
+        scam: crate::security::scam::Choices,
     },
     /// Runs a bindable action, as a hotkey or a menu entry bound to it does. Actions
     /// that need data only a gesture supplies (the clipboard) are refused.
@@ -767,7 +779,7 @@ pub fn announced(command: &Command) -> Announced {
         Command::NewTab | Command::OpenTab { .. } | Command::ReopenClosedTab => {
             Emits(&[K::TabCreated, K::TabActivated])
         }
-        Command::CloseTab { .. } => Emits(&[K::TabClosed]),
+        Command::CloseTab { .. } | Command::CloseTabUnprompted => Emits(&[K::TabClosed]),
         Command::Activate { .. } | Command::NextTab | Command::PreviousTab => {
             Emits(&[K::TabActivated, K::WorkspaceSwitched, K::SplitClosed])
         }
@@ -848,6 +860,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetAppearance { .. }
         | Command::SetAdBlocking { .. }
         | Command::SetPrivacy { .. }
+        | Command::SetScamProtection { .. }
         | Command::SetFilterList { .. }
         | Command::SetDownloadDir { .. }
         | Command::SetMemoryBudget { .. }
@@ -873,6 +886,9 @@ pub fn announced(command: &Command) -> Announced {
         }
         Command::AnswerPrompt { .. } => {
             Silent("page dialogs and permission requests would reveal what sites ask for")
+        }
+        Command::AnswerWarning { .. } => {
+            Silent("scam warnings would reveal which sites the user uses and was warned about")
         }
         Command::RunAction { .. } => {
             Silent("runs the action's own command, which reports its events")
@@ -1235,6 +1251,7 @@ mod tests {
                 url: "https://a.test/".into(),
             },
             Command::CloseTab { id: None },
+            Command::CloseTabUnprompted,
             Command::Activate { id: 1, focus: true },
             Command::MoveTab {
                 id: 1,
@@ -1350,6 +1367,13 @@ mod tests {
                 id: 1,
                 accept: true,
                 text: String::new(),
+            },
+            Command::AnswerWarning {
+                id: 1,
+                answer: crate::security::scam::WarningAnswer::Dismiss,
+            },
+            Command::SetScamProtection {
+                scam: crate::security::scam::Choices::default(),
             },
             Command::RunAction {
                 action: Action::Reload,

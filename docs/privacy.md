@@ -31,6 +31,7 @@ network stack. Details, the raw counts and the protocol are in the run's README.
 | `www.google.com` (connections only) | Preconnections to the default search engine (Google, Chromium's default; our address bar does not use it) | At start, after each navigation, at close | Pref `net.network_prediction_options` = 2 | Stops it |
 | `safebrowsing.googleapis.com` | Safe Browsing list update (`safe_browsing_v4_update`); Google answers **HTTP 400**; the request carries the placeholder key `dummytoken` (response body not captured) | Minutes after start (298 s in `baseline`) | Pref `safebrowsing.enabled`; `--disable-background-networking` | Both together stop it over 7 minutes; the pref alone stopped it over 4 minutes, shorter than the latest update seen (UNVERIFIED alone) |
 | `easylist.to` | Our own filter-list download (ADR 0011), outside Chromium's network stack: invisible in the NetLog, seen in `strace` | First start, then daily | Settings, Privacy, filter lists | Ours |
+| `malware-filter.gitlab.io`, `cdn.jsdelivr.net` | Our own threat-list download (ADR 0033), like the filter lists; not in these runs, since every threat list is off by default | Daily, only once the user turns a threat list on | Settings, Privacy, threat lists | Ours |
 
 Not observed in these runs, with their control (from Chromium's source at the 158 tag;
 see section 3): variations seed (off in unbranded builds unless
@@ -199,7 +200,10 @@ Exceptions, each justified:
 
 1. **Filter lists** (`easylist.to` and the others the user enabled), daily. The user
    sees and controls them in Settings, Privacy; they carry no identifier but the IP
-   address and a fixed User-Agent.
+   address and a fixed User-Agent. The threat lists (`malware-filter.gitlab.io`,
+   `cdn.jsdelivr.net` for HaGeZi's) are off by default and downloaded the same way only
+   once the user turns one on; addresses are matched against the downloaded copy, never
+   sent anywhere (`docs/adr/0033-scam-prevention.md`).
 2. **Search suggestions**, only when the user turns them on (ADR 0010).
 3. **Component updates: off by default (pending confirmation).** They are the only
    source of the CRLSet, Chromium's revocation list for a small set of high-value
@@ -228,6 +232,43 @@ removed, component updates off, spell checking off.
 
 Below "Blocking" and before "Filter lists" (`ui/src/settings/privacy.tsx`; label, then
 note, then default). Notes are kept to one line, so each switch stays beside its label:
+
+**Scam protection** (`docs/adr/0033-scam-prevention.md`)
+
+- *Warn when a saved password is typed on another site* — "Compared in this browser
+  while saved passwords are unlocked; nothing is sent". On. Typed characters are kept
+  in memory per tab (at most 128) and compared with the saved passwords in the
+  passwords' worker thread; dismissals last until the browser closes and are never
+  written to the profile.
+- *Remove commands that pages copy to run* — "Only commands that hide what they do;
+  the sidebar says what was removed". On. A script in every page of a tab reports text
+  the page writes to the clipboard to the browser process, which judges it there; the
+  script is installed whether the setting is on or off, and its wrapped functions can
+  tell a page that this browser is in use.
+- *Warn about addresses that imitate sites you use* — "Compared with your bookmarks,
+  saved passwords and this session's history; nothing is sent". On. While it is on,
+  the browser keeps the list of saved logins (origins and user names, no passwords) of
+  the unlocked keyrings in memory, as it does while the settings show them; the sites
+  the user continued to are remembered per tab until the browser closes.
+- *Stop pages that flood you with dialogs* — "After 3 dialogs in 10 seconds, or a
+  request you refused asked again in the tab". On. Per tab, in memory: the times of
+  the page's dialogs within the last 10 seconds, and the permission requests the user
+  refused there (origin and what was asked, at most 32), forgotten when the tab shows
+  another site or closes.
+- *Mark downloads that are programs in disguise* — "Judged from the file's name and
+  the site; the file is saved all the same and never opened". On. While it is on, the
+  browser keeps the list of saved logins of the unlocked keyrings in memory, as for
+  look-alike addresses, to tell whether the site is one the user uses.
+
+**Threat lists** (after "Filter lists"; `docs/adr/0033-scam-prevention.md`)
+
+- One switch per list: *Phishing URL Blocklist (malware-filter)*, *Malicious URL
+  Blocklist (malware-filter)*, *HaGeZi Threat Intelligence Feeds*. Off. While off, the
+  note names the list's source and licence and why it is off (the terms of its
+  sources); once on, the list's state, as for filter lists. A list that is on is
+  downloaded daily from its fixed address and checked in this browser against
+  top-level navigations only; the hosts the user continued to are remembered per tab
+  until the browser closes.
 
 **Signals to sites**
 

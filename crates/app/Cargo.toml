@@ -16,6 +16,7 @@ cef.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 adblock.workspace = true
+idna.workspace = true
 ureq.workspace = true
 getrandom.workspace = true
 ring.workspace = true

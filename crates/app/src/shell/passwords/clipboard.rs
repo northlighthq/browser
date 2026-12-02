@@ -42,6 +42,13 @@ pub(super) fn copy_recovery_code(code: &str) {
     schedule(ClipboardTask::new(token), CLIPBOARD_MS);
 }
 
+/// Empties the clipboard from the UI page (a command a page copied, see `warnings`). A
+/// copied password it replaces needs no clearing later.
+pub(in crate::shell) fn clear_clipboard() {
+    with_shell(|s| s.passwords.clipboard = None);
+    copy_secret("");
+}
+
 /// Puts `text` on the clipboard from the UI page, as a user gesture: Chromium lets a
 /// page write the clipboard only during one, and the click that asked for the copy was
 /// on the surface, a document of its own. The text crosses in the evaluated expression,

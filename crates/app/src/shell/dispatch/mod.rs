@@ -61,6 +61,7 @@ pub(super) fn run(command: Command) {
             close_tab(id);
             Ok(())
         }
+        Command::CloseTabUnprompted => close_card_tab_unprompted(),
         Command::Activate { id, focus } => {
             activate(id, focus);
             Ok(())
@@ -178,6 +179,8 @@ pub(super) fn run(command: Command) {
         Command::SetRemoteSuggestions { enabled } => set_remote_suggestions(enabled),
         Command::SetAdBlocking { enabled } => set_ad_blocking(enabled),
         Command::SetPrivacy { privacy } => set_privacy(privacy),
+        Command::SetScamProtection { scam } => set_scam_protection(scam),
+        Command::AnswerWarning { id, answer } => answer_warning(id, answer),
         Command::SetFilterList { list, enabled } => set_filter_list(list, enabled),
         Command::UpdateFilterLists => {
             shield::update_now();

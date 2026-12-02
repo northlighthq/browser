@@ -6,6 +6,8 @@ import { shownAddress } from "../app/address";
 import type { UiPrompt } from "../bindings/UiPrompt";
 import type { UiLockedSaves } from "../bindings/UiLockedSaves";
 import type { UiRestoreOffer } from "../bindings/UiRestoreOffer";
+import type { UiWarning } from "../bindings/UiWarning";
+import type { WarningAnswer } from "../bindings/WarningAnswer";
 import { send } from "../app/bridge";
 import { showSettingsCategory } from "../settings/view";
 
@@ -62,6 +64,51 @@ export function PromptSheet(props: { prompt: UiPrompt }) {
           {labels().accept}
         </button>
       </div>
+    </section>
+  );
+}
+
+/**
+ * A scam warning about the active tab's page: the site and the fact the browser found.
+ * Its buttons are the browser's own; the page never sees them.
+ */
+export function WarningSheet(props: { warning: UiWarning }) {
+  const answer = (answer: WarningAnswer) => send({ cmd: "answer_warning", id: props.warning.id, answer });
+  return (
+    <section class="sheet prompt warning" role="alertdialog" aria-label={`Warning about ${props.warning.site}`}>
+      <span class="grabber" aria-hidden="true" />
+      <div class="prompt-site warning-site">{props.warning.site}</div>
+      <p class="prompt-message">{props.warning.text}</p>
+      <Show when={props.warning.detail}>{(detail) => <code class="warning-detail">{detail()}</code>}</Show>
+      <Show
+        when={props.warning.stopped}
+        fallback={
+          <div class="prompt-actions">
+            <button class="button" onClick={() => answer("dismiss")}>
+              Dismiss
+            </button>
+            <button class="button primary" onClick={() => answer("close_tab")}>
+              Close tab
+            </button>
+          </div>
+        }
+      >
+        <div class="prompt-actions stacked">
+          <button class="button" onClick={() => answer("continue")}>
+            Continue to {props.warning.site}
+          </button>
+          <Show when={props.warning.goTo}>
+            {(site) => (
+              <button class="button" onClick={() => answer("go_to")}>
+                Go to {site()}
+              </button>
+            )}
+          </Show>
+          <button class="button primary" onClick={() => answer("go_back")}>
+            Go back
+          </button>
+        </div>
+      </Show>
     </section>
   );
 }

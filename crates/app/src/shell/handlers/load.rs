@@ -16,6 +16,7 @@ wrap_load_handler! {
                 mark_tab(browser, |e| {
                     e.user_input = false;
                     e.played_audio = false;
+                    e.typed.clear();
                 });
             }
         }
