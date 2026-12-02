@@ -1,13 +1,14 @@
-// The surface menus are drawn on: shown at its final size and soon after the click, never
-// leaving the sidebar or the top bar without clicks, and drawn over the page from the
-// compact sidebar.
+// The surface menus are drawn on: shown at its final size and soon after the click,
+// opened under a veil of its own size, never leaving the sidebar or the top bar without
+// clicks, and drawn over the page from the compact sidebar.
 //
 // Order: none. "the sidebar and the top bar take clicks" needs the isolated display and
-// xdotool (native clicks), and puts the address field back in the sidebar.
+// xdotool (native clicks), and puts the address field back in the sidebar, as "the
+// address suggestions open under a veil" does.
 
 import { execFileSync } from "node:child_process";
 import { origin } from "../lib/fixtures.mjs";
-import { sleep, findProgram, display, targets, waitFor, Session, check, ui, surf, uiState, command } from "../lib/harness.mjs";
+import { sleep, findProgram, display, targets, waitFor, Session, check, ui, surf, uiState, command, stderr } from "../lib/harness.mjs";
 import { centerOf, rightClick, press } from "../lib/input.mjs";
 import { openMenu, menuClosed, drawnMenu, insideWindow, surfaceAway, clickRow } from "../lib/surface.mjs";
 
@@ -95,6 +96,39 @@ export const warmMenuOnScreen = check(`a menu opened again is on screen within $
   } finally {
     await ui.eval(`(() => { document.removeEventListener("contextmenu", __menuPress, true);
       JSON.stringify = __stringify; return true; })()`);
+  }
+});
+
+export const suggestionsOpenUnderTheirVeil = check("the address suggestions open under a veil of their own size", async () => {
+  // The suggestions grow as rows arrive, so the browser may have the surface's next size
+  // while the UI page still draws the veil for the one before. That veil is refused
+  // ("cannot show the menu surface's veil"), and the surface used to move onto the
+  // window without one, showing its first frames bare; the newer size now brings its own.
+  await command({ cmd: "set_address_bar", position: "top" });
+  const t = await waitFor("top bar", async () => (await targets()).find((t) => t.title === "Browser top bar"));
+  const bar = new Session(t.webSocketDebuggerUrl);
+  const clear = () => bar.eval(`(() => { const i = document.querySelector(".omnibox input");
+    i.value = ""; i.dispatchEvent(new Event("input", { bubbles: true })); i.blur(); return true; })()`);
+  try {
+    await waitFor("address bar in the top bar", () => bar.eval("!!document.querySelector('.topbar-row .omnibox input')"));
+    const from = stderr.length;
+    for (let n = 0; n < 3; n++) {
+      await command({ cmd: "focus_address_bar" });
+      await waitFor("address bar focused", () => bar.eval("document.activeElement?.matches('.omnibox input') ?? false"));
+      await bar.send("Input.dispatchKeyEvent", { type: "keyDown", key: "f", text: "f", code: "KeyF" });
+      await bar.send("Input.dispatchKeyEvent", { type: "keyUp", key: "f", code: "KeyF" });
+      await waitFor("suggestions shown", () => surf.eval(`document.body.classList.contains("shown") && !!document.querySelector(".dropdown-layer .suggestions")`));
+      await sleep(300);
+      await clear();
+      await surfaceAway();
+    }
+    const refused = stderr.slice(from).split("\n").filter((l) => l.includes("cannot show the menu surface's veil"));
+    if (refused.length) throw new Error(refused.join("; "));
+  } finally {
+    await clear().catch(() => {});
+    bar.close();
+    await command({ cmd: "set_address_bar", position: "sidebar" });
+    await waitFor("address bar in the sidebar", () => ui.eval("!!document.querySelector('.omnibox input')"));
   }
 });
 
