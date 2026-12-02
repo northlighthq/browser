@@ -147,6 +147,7 @@ pub(super) fn schedule_governor() {
 /// Collects tab facts, asks the policy what to do and applies it.
 fn govern() {
     let now = Instant::now();
+    expire_lock_probes(now);
     let decided = with_shell(|s| {
         if s.closing {
             return None;
@@ -162,23 +163,31 @@ fn govern() {
         let facts: Vec<TabFacts> = s
             .entries
             .iter()
-            .map(|(&id, e)| TabFacts {
-                id,
-                // The tab shown in split view is on screen too.
-                active: active == Some(id) || s.split == Some(id),
-                frozen: e.frozen,
-                discarded: e.discarded() || e.discarding,
-                audible: e.played_audio,
-                loading: e.loading || e.browser.is_none(),
-                user_input: e.user_input,
-                pinned: e.pinned,
-                keep_active: e.keep_active,
-                same_origin_tabs: governor::origin(&e.url)
-                    .and_then(|o| origins.get(&(e.session, o)).copied())
-                    .unwrap_or(1),
-                background_for: e
-                    .background_since
-                    .map_or(Duration::ZERO, |since| now.duration_since(since)),
+            .map(|(&id, e)| {
+                let (since_probe, probe_free) = e
+                    .lock_probe
+                    .as_ref()
+                    .map_or((None, false), |p| p.facts(now));
+                TabFacts {
+                    id,
+                    // The tab shown in split view is on screen too.
+                    active: active == Some(id) || s.split == Some(id),
+                    frozen: e.frozen,
+                    discarded: e.discarded() || e.discarding,
+                    audible: e.played_audio,
+                    loading: e.loading || e.browser.is_none(),
+                    user_input: e.user_input,
+                    pinned: e.pinned,
+                    keep_active: e.keep_active,
+                    same_origin_tabs: governor::origin(&e.url)
+                        .and_then(|o| origins.get(&(e.session, o)).copied())
+                        .unwrap_or(1),
+                    since_probe,
+                    probe_free,
+                    background_for: e
+                        .background_since
+                        .map_or(Duration::ZERO, |since| now.duration_since(since)),
+                }
             })
             .collect();
         let used = s.memory.as_ref().and_then(Monitor::governed);
@@ -253,7 +262,7 @@ fn govern() {
         let mut compress = None;
         for action in actions {
             let id = match action {
-                Action::Freeze(id) | Action::Discard(id) => id,
+                Action::Freeze(id) | Action::Discard(id) | Action::Probe(id) => id,
                 Action::Compress(bytes) => {
                     if s.memory.is_some() {
                         // Their frames are asked for once the state is no longer borrowed.
@@ -292,7 +301,7 @@ fn govern() {
                         s.worker_stops.push(id);
                     }
                 }
-                Action::Compress(_) => {}
+                Action::Compress(_) | Action::Probe(_) => {}
             }
             work.push((action, browser));
         }
@@ -332,7 +341,7 @@ fn govern() {
                 }
             });
         }
-        let changed = !work.is_empty();
+        let changed = work.iter().any(|(a, _)| !matches!(a, Action::Probe(_)));
         for (action, browser) in work {
             match action {
                 Action::Freeze(tab) => {
@@ -347,6 +356,7 @@ fn govern() {
                     }
                     emit(EventKind::TabDiscarded, || Event::TabDiscarded { tab });
                 }
+                Action::Probe(tab) => start_lock_probe(tab, &browser, now),
                 Action::Compress(_) => {}
             }
         }

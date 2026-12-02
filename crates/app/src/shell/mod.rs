@@ -103,10 +103,12 @@ use ui_state::*;
 
 // Tabs: their views, their CEF handlers, workspaces, and what keeps them small.
 mod handlers;
+mod lock_probe;
 mod tab_governor;
 mod tab_views;
 mod workspaces;
 use handlers::*;
+use lock_probe::*;
 use tab_governor::*;
 use tab_views::*;
 use workspaces::*;

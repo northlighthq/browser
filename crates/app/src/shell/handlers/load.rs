@@ -12,10 +12,11 @@ wrap_load_handler! {
                 if browser.as_deref().and_then(tab_of).is_some_and(is_shown_tab) {
                     dismiss_menu();
                 }
-                // A new document: typed input and audio belonged to the previous one.
+                // A new document: typed input, audio and locks belonged to the previous one.
                 mark_tab(browser, |e| {
                     e.user_input = false;
                     e.played_audio = false;
+                    e.lock_probe = None;
                 });
             }
         }

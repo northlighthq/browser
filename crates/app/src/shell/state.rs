@@ -147,6 +147,8 @@ pub(super) struct Shell {
     /// The open context menu, or the last one (see `OpenMenu`).
     pub(super) menu: Option<OpenMenu>,
     pub(super) next_menu: u32,
+    /// Id of the next DevTools message of a tab's lock question (see `lock_probe`).
+    pub(super) next_probe_message: i32,
     /// The open site card, or the last one (see `OpenCard`).
     pub(super) card: Option<OpenCard>,
     /// Answers to permission requests while the browser runs, for the lock card.
@@ -225,6 +227,9 @@ pub(super) struct TabEntry {
     pub(super) group: Option<GroupId>,
     /// The user typed into an editable field since the page last navigated.
     pub(super) user_input: bool,
+    /// The last question to the page about its locks (see `lock_probe`), since it
+    /// last navigated.
+    pub(super) lock_probe: Option<LockProbe>,
     pub(super) background_since: Option<Instant>,
     /// Cookie jar and storage of the tab, fixed for its life (see `session`).
     pub(super) session: Session,
@@ -261,6 +266,7 @@ impl TabEntry {
             workspace: 0,
             group: None,
             user_input: false,
+            lock_probe: None,
             background_since: None,
             devtools: None,
             devtools_browser: None,

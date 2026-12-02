@@ -33,11 +33,13 @@ Chrome's or Google's user interface.
   are discarded, and only while 100 or more tabs are open (`--discard-after-minutes`,
   `--discard-min-tabs`), unless the whole system runs out of memory (under 5 % of RAM
   available and under 10 % of swap free): then the least recently used tabs go first,
-  whatever their age, so the kernel does not kill tabs instead. Tabs playing audio, loading or holding typed input are
-  protected, pinned tabs are never discarded, and "Keep tab active" in a tab's menu
-  (a bolt on its icon) keeps a tab from being frozen, compressed or discarded. A
-  discarded tab's running service worker is stopped, so its process exits within
-  seconds; it restarts when the site is used again.
+  whatever their age, so the kernel does not kill tabs instead. Tabs playing audio,
+  loading or holding typed input are protected, pinned tabs are never discarded, tabs of
+  a site open in several tabs are frozen only while the site holds no Web Lock or
+  IndexedDB database, and "Keep tab active" in a tab's menu (a bolt on its icon) keeps a
+  tab from being frozen, compressed or discarded. A discarded tab's running service
+  worker is stopped, so its process exits within seconds; it restarts when the site is
+  used again.
 - Keyboard shortcuts: `Ctrl+T`, `Ctrl+Shift+N`, `Ctrl+W`, `Ctrl+L`, `Ctrl+Tab`,
   `Ctrl+Shift+Tab`, `Ctrl+R`/`F5`, `Alt+Left`, `Alt+Right`.
 - Private tabs and private groups: cookies, storage and cache kept in memory, apart

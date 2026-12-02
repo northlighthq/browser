@@ -1,8 +1,9 @@
 // End-to-end test for the tab governor: freezing of background tabs, compressing a frozen
 // tab only once Chromium's background purge is over, discarding under a memory budget
 // (also once another program moved the browser's processes out of its scope), pinned
-// tabs never discarded and tabs kept active never put to sleep, and stopping the service
-// worker of a discarded tab.
+// tabs never discarded and tabs kept active never put to sleep, freezing tabs of a site
+// open in several tabs only while the site holds no lock, and stopping the service worker
+// of a discarded tab.
 //
 // Usage: node tools/e2e/governor.mjs [path/to/browser]
 // Requires Node.js >= 22, zram as the only swap, and per-renderer cgroups: a process
@@ -38,6 +39,16 @@ async function serve(name, withWorker = false) {
     if (withWorker && req.url === "/sw.js") { res.writeHead(200, { "content-type": "text/javascript" }); res.end(workerScript); return; }
     if (req.url === "/ping") { res.writeHead(200, { "content-type": "text/plain" }); res.end("from network"); return; }
     res.writeHead(200, { "content-type": "text/html" }); res.end(withWorker ? workerPage(name) : page(name));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  return { server, url: `http://127.0.0.1:${server.address().port}/` };
+}
+
+// A site whose pages are titled "<name> <path>" and run `script`, for tabs of one origin.
+async function serveSite(name, script) {
+  const server = createServer((req, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(`<!doctype html><title>${name} ${req.url}</title><p>${name}</p><script>${script}</script>`);
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   return { server, url: `http://127.0.0.1:${server.address().port}/` };
@@ -325,6 +336,45 @@ const c = await serve("Page C");
     const errors = br.stderr().split("\n").filter((l) => /^error:/.test(l));
     if (errors.length) results.push(["no error output with pinned and kept-active tabs", `FAIL: ${errors.join(" | ")}`]);
     await br.stop();
+  }
+}
+
+// ------------------------------------------------------------ sites open in several tabs
+// A frozen page keeps its Web Locks and IndexedDB connections, which can stall another tab
+// of its site; such tabs are frozen only after their page reported holding none.
+{
+  const plain = await serveSite("Plain", "");
+  // Holds a Web Lock for good, and hides it from scripts of its own world: the question
+  // runs in an isolated world the page cannot change.
+  const locked = await serveSite("Locked", `navigator.locks.request("held", () => new Promise(() => {}));
+navigator.locks.query = async () => ({ held: [], pending: [] });`);
+  const stored = await serveSite("Stored", `indexedDB.open("notes", 1);`);
+  const br = await launch([], `${plain.url}1`);
+  try {
+    const tab = async (title) => (await br.state()).tabs.find((t) => t.title === title);
+    await waitFor("first tab", async () => (await tab("Plain /1")) !== undefined);
+    for (const url of [`${plain.url}2`, `${locked.url}1`, `${locked.url}2`, `${stored.url}1`, `${stored.url}2`, a.url]) {
+      await br.command({ cmd: "open_tab", url });
+    }
+    await waitFor("every tab loaded", async () => (await tab("Page A")) && (await br.state()).tabs.every((t) => !t.loading), 30000);
+    const leftAt = Date.now();
+
+    await check("tabs of a site holding no lock are frozen though the site is open in several tabs", async () => {
+      await waitFor("both plain tabs frozen", async () => (await tab("Plain /1"))?.sleeping && (await tab("Plain /2"))?.sleeping, 60000);
+    });
+
+    await check("tabs of a site holding a Web Lock or an IndexedDB database stay awake", async () => {
+      // The plain tabs froze; give the others as long again before looking.
+      await sleep(Date.now() - leftAt + 4000);
+      for (const title of ["Locked /1", "Locked /2", "Stored /1", "Stored /2"]) {
+        if ((await tab(title))?.sleeping) throw new Error(`${title} was put to sleep`);
+      }
+    });
+  } finally {
+    const errors = br.stderr().split("\n").filter((l) => /^error:/.test(l));
+    if (errors.length) results.push(["no error output with sites open in several tabs", `FAIL: ${errors.join(" | ")}`]);
+    await br.stop();
+    for (const site of [plain, locked, stored]) site.server.close();
   }
 }
 

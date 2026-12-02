@@ -762,6 +762,7 @@ fn detach_tab(browser_id: i32) {
             entry.frozen = false;
             entry.user_input = false;
             entry.played_audio = false;
+            entry.lock_probe = None;
             entry.loading = false;
             entry.browser = None;
             entry.view.take()

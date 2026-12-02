@@ -336,8 +336,15 @@ All notable changes to this project are documented in this file. The format is b
   background tabs stay frozen and compressed with their state. `--discard-after-minutes`
   and `--discard-min-tabs` change both limits.
   When the whole system runs out of memory (under 5 % of RAM available and under 10 %
-  of swap free), the least recently used tabs are discarded whatever their age, so that the kernel does not kill
-  tabs instead; pinned tabs, tabs kept active and tabs with typed input still stay.
+  of swap free), the least recently used tabs are discarded whatever their age, so
+  that the kernel does not kill tabs instead; pinned tabs, tabs kept active and tabs
+  with typed input still stay.
+- Background tabs of a site open in several tabs (articles, papers, wiki pages) are
+  frozen and compressed like any other, instead of staying awake: just before, the
+  page is asked whether it holds a Web Lock or has an IndexedDB database, which a
+  frozen page would keep from its other tabs. Sites that do stay awake and are asked
+  again every 10 minutes. The question runs where the page's scripts can neither see
+  nor change it, and only two counts come back.
 
 - Background tabs use less memory on Linux with zram swap. A sleeping tab (frozen in
   the background) has its memory compressed 35 s after it was left, even while the

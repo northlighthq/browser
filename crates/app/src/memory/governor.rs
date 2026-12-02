@@ -21,9 +21,12 @@
 //! A tab the user marked "keep active" is left alone by all three.
 //!
 //! A frozen page keeps holding Web Locks and IndexedDB locks, which can stall another
-//! tab of the same origin that waits for them. Without a signal for held locks, tabs
-//! whose origin is open in more than one tab are never frozen; discarding is safe
-//! because it releases the locks.
+//! tab of the same origin that waits for them. A tab whose origin is open in more than
+//! one tab is therefore frozen only right after its page reported holding none
+//! (`Action::Probe`, see `locks`); a page that holds one is asked again only after
+//! `Policy::probe_retry`. Between the answer and the freeze (one governor tick) the
+//! page can still take a lock; that window is accepted. Discarding is safe because it
+//! releases the locks.
 
 use crate::workspace::tabs::TabId;
 use std::collections::HashSet;
@@ -46,6 +49,12 @@ pub struct TabFacts {
     pub keep_active: bool,
     /// Number of open tabs (including this one) showing the same origin.
     pub same_origin_tabs: usize,
+    /// Time since the page was last asked whether it holds locks (`Action::Probe`),
+    /// `None` if never since it was loaded.
+    pub since_probe: Option<Duration>,
+    /// The page answered that last question: it holds no Web Lock and no IndexedDB
+    /// database. `false` while the answer is pending, and when it never came.
+    pub probe_free: bool,
     /// How long the tab has been in the background (zero for the active tab).
     pub background_for: Duration,
 }
@@ -56,6 +65,9 @@ pub enum Action {
     /// Compress this many bytes of cold memory.
     Compress(u64),
     Discard(TabId),
+    /// Ask the page whether it holds locks other tabs of its site may wait for (see
+    /// `locks`).
+    Probe(TabId),
 }
 
 /// Latest time after a tab was hidden at which Chromium's background purge starts: the
@@ -94,6 +106,10 @@ pub struct Policy {
     pub discard_unused_for: Duration,
     /// Open tabs (discarded ones included) below which no tab is discarded.
     pub discard_min_tabs: usize,
+    /// How long a page's answer that it holds no lock allows freezing it.
+    pub probe_fresh: Duration,
+    /// Time before a page that held a lock (or did not answer) is asked again.
+    pub probe_retry: Duration,
 }
 
 /// Default for `Policy::discard_unused_for`: a tab left alone since the previous working
@@ -114,6 +130,11 @@ impl Default for Policy {
             discard_cooldown: Duration::from_secs(4),
             discard_unused_for: DISCARD_UNUSED_FOR,
             discard_min_tabs: DISCARD_MIN_TABS,
+            // Two governor ticks: the answer is used by the next decision.
+            probe_fresh: Duration::from_secs(5),
+            // Asking runs a little script in the page, which wakes it and reads some of
+            // its compressed memory back.
+            probe_retry: Duration::from_secs(10 * 60),
         }
     }
 }
@@ -173,9 +194,14 @@ pub fn decide(
     };
     let mut actions: Vec<Action> = tabs
         .iter()
-        .filter(|t| can_freeze(t, freeze_after))
+        .filter(|t| can_freeze(policy, t, freeze_after))
         .map(|t| Action::Freeze(t.id))
         .collect();
+    actions.extend(
+        tabs.iter()
+            .filter(|t| needs_probe(policy, t, freeze_after))
+            .map(|t| Action::Probe(t.id)),
+    );
 
     if over > 0 && can_compress {
         actions.push(Action::Compress(over + COMPRESS_MARGIN));
@@ -191,7 +217,7 @@ pub fn decide(
             .filter(|t| can_discard(policy, t, pressure))
             .max_by_key(|t| t.background_for)
     {
-        actions.retain(|a| *a != Action::Freeze(victim.id));
+        actions.retain(|a| *a != Action::Freeze(victim.id) && *a != Action::Probe(victim.id));
         actions.push(Action::Discard(victim.id));
     }
     actions
@@ -255,8 +281,32 @@ fn sleeping_allowed(t: &TabFacts) -> bool {
     !t.active && !t.discarded && !t.audible && !t.loading && !t.keep_active
 }
 
-fn can_freeze(t: &TabFacts, freeze_after: Duration) -> bool {
-    sleeping_allowed(t) && !t.frozen && t.same_origin_tabs <= 1 && t.background_for >= freeze_after
+fn can_freeze(policy: &Policy, t: &TabFacts, freeze_after: Duration) -> bool {
+    sleeping_allowed(t)
+        && !t.frozen
+        && t.background_for >= freeze_after
+        && (t.same_origin_tabs <= 1 || answered_free(policy, t))
+}
+
+/// The page answered, moments ago, that it holds no lock.
+fn answered_free(policy: &Policy, t: &TabFacts) -> bool {
+    t.probe_free && t.since_probe.is_some_and(|d| d <= policy.probe_fresh)
+}
+
+/// A tab that would be frozen if its origin were not open in other tabs, and that may
+/// be asked about its locks now: never asked, its "no lock" answer too old to use, or
+/// its last "busy" (or missing) answer older than `probe_retry`.
+fn needs_probe(policy: &Policy, t: &TabFacts, freeze_after: Duration) -> bool {
+    let due = match t.since_probe {
+        None => true,
+        Some(d) if t.probe_free => d > policy.probe_fresh,
+        Some(d) => d >= policy.probe_retry,
+    };
+    sleeping_allowed(t)
+        && !t.frozen
+        && t.background_for >= freeze_after
+        && t.same_origin_tabs > 1
+        && due
 }
 
 fn can_discard(policy: &Policy, t: &TabFacts, pressure: bool) -> bool {
@@ -288,6 +338,8 @@ mod tests {
             pinned: false,
             keep_active: false,
             same_origin_tabs: 1,
+            since_probe: None,
+            probe_free: false,
             background_for: Duration::from_secs(background_secs),
         }
     }
@@ -363,11 +415,72 @@ mod tests {
                 ..tab(5, 99)
             },
             TabFacts {
-                same_origin_tabs: 2,
+                keep_active: true,
                 ..tab(6, 99)
             },
         ];
         assert_eq!(decide(&p, &tabs, Some(0), None, false, false), vec![]);
+        // Nor are they asked about locks when their site is open in other tabs.
+        let shared = tabs.map(|t| TabFacts {
+            same_origin_tabs: 2,
+            ..t
+        });
+        assert_eq!(decide(&p, &shared, Some(0), None, false, false), vec![]);
+    }
+
+    /// A background tab left 99 s whose site is open in another tab, last asked about
+    /// its locks `since` seconds ago (`None`: never), with answer `free`.
+    fn shared(id: TabId, since: Option<u64>, free: bool) -> TabFacts {
+        TabFacts {
+            same_origin_tabs: 2,
+            since_probe: since.map(Duration::from_secs),
+            probe_free: free,
+            ..tab(id, 99)
+        }
+    }
+
+    #[test]
+    fn a_tab_whose_site_is_open_elsewhere_is_asked_about_locks_before_it_is_frozen() {
+        let p = Policy::default();
+        let decide_one = |t: TabFacts| decide(&p, &[active(1), t], Some(0), None, false, false);
+        assert_eq!(decide_one(shared(2, None, false)), vec![Action::Probe(2)]);
+        // Holding nothing, a moment ago: frozen.
+        assert_eq!(
+            decide_one(shared(2, Some(2), true)),
+            vec![Action::Freeze(2)]
+        );
+        assert_eq!(
+            decide_one(shared(2, Some(5), true)),
+            vec![Action::Freeze(2)]
+        );
+        // That answer is too old to rely on: asked again.
+        assert_eq!(decide_one(shared(2, Some(6), true)), vec![Action::Probe(2)]);
+        // Not before the freeze delay.
+        let young = TabFacts {
+            background_for: Duration::from_secs(29),
+            ..shared(2, None, false)
+        };
+        assert_eq!(decide_one(young), vec![]);
+    }
+
+    #[test]
+    fn a_tab_holding_locks_is_asked_again_only_after_the_retry_time() {
+        let p = Policy::default();
+        let decide_one = |t: TabFacts| decide(&p, &[active(1), t], Some(0), None, false, false);
+        // Busy, or still waiting for the answer: left alone.
+        assert_eq!(decide_one(shared(2, Some(1), false)), vec![]);
+        assert_eq!(decide_one(shared(2, Some(9 * 60 + 59), false)), vec![]);
+        assert_eq!(
+            decide_one(shared(2, Some(10 * 60), false)),
+            vec![Action::Probe(2)]
+        );
+    }
+
+    #[test]
+    fn a_tab_alone_on_its_site_is_frozen_without_asking() {
+        let p = Policy::default();
+        let actions = decide(&p, &[active(1), tab(2, 99)], Some(0), None, false, false);
+        assert_eq!(actions, vec![Action::Freeze(2)]);
     }
 
     #[test]
