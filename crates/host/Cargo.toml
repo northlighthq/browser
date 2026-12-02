@@ -1,0 +1,33 @@
+[package]
+name = "host"
+version = "0.0.1"
+edition.workspace = true
+publish.workspace = true
+# The plugin host speaks the plugin protocol (`ipc`) and runs plugin code; like the
+# protocol, it can be reused by other tools whatever the browser's own licence.
+license = "MIT OR Apache-2.0"
+
+[lints]
+workspace = true
+
+# The plugin host process (`docs/plugins/process-model.md`): started by the browser,
+# never by hand. A separate executable so that no plugin runtime is linked into the
+# browser's.
+[[bin]]
+name = "plugin-host"
+path = "src/main.rs"
+
+# Runs every forbidden system call in a sandboxed child process; its own `main`, because
+# the sandbox needs a single-threaded process and libtest runs tests on threads.
+[[test]]
+name = "sandbox"
+path = "tests/sandbox.rs"
+harness = false
+
+[dependencies]
+ipc = { path = "../ipc" }
+serde_json.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+landlock.workspace = true

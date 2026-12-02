@@ -1,0 +1,298 @@
+//! The plugin host's sandbox (`docs/plugins/process-model.md`, section 3).
+//!
+//! Chromium's sandbox covers only the processes Chromium launches, so the host builds its
+//! own from kernel facilities, before it reads a byte from the browser. The order is
+//! forced by what the kernel refuses (`results/plugin-runtime-sandbox-2026-12-02/`):
+//!
+//! 1. `PR_SET_NO_NEW_PRIVS`: Landlock (`EPERM`) and seccomp (`EACCES`) refuse to
+//!    install without it.
+//! 2. Close every inherited descriptor but stdin, stdout, stderr and the socket.
+//! 3. User, network, IPC, UTS and mount namespaces and an empty read-only root.
+//!    `unshare(CLONE_NEWUSER)` fails with `EINVAL` once a second thread exists, and a
+//!    process that is already non-dumpable cannot write its own ID maps (`EACCES`).
+//! 4. `PR_SET_DUMPABLE` 0.
+//! 5. A Landlock ruleset that handles every access right and grants none. It applies to
+//!    the calling thread and the threads it creates later.
+//! 6. Resource limits.
+//! 7. Worker threads: no thread can be created once the filter is in place.
+//! 8. The seccomp filter ([`filter`]), with `SECCOMP_FILTER_FLAG_TSYNC` so that it also
+//!    covers the threads of step 7.
+//!
+//! Steps 1, 2, 4, 6, 7 and 8 are required: [`enter`] fails without them and the host
+//! exits. Namespaces and Landlock are defence in depth: without them the host runs, says
+//! why on stderr and reports the missing layer in `ready`.
+//!
+//! [`prepare`] takes steps 1 to 6 and [`Prepared::seal`] steps 7 and 8, so that tests can
+//! look at the layers before the filter makes that impossible. The host always takes
+//! both, through [`enter`].
+
+#[cfg(target_arch = "x86_64")]
+pub mod filter;
+
+use std::ffi::CStr;
+use std::io;
+use std::os::fd::RawFd;
+
+/// The defence-in-depth layers that are in place, and why the others are not.
+#[derive(Debug)]
+pub struct Layers {
+    /// User, network, IPC, UTS and mount namespaces with an empty read-only root.
+    pub namespaces: Result<(), String>,
+    /// A Landlock ruleset that grants nothing, with the kernel's Landlock ABI.
+    pub landlock: Result<i32, String>,
+}
+
+/// The process after steps 1 to 6 (see the module documentation).
+#[derive(Debug)]
+#[must_use = "the sandbox is not complete until `seal` installs the filter"]
+pub struct Prepared {
+    pub layers: Layers,
+}
+
+/// `RLIMIT_NOFILE`: the host holds stdin, stdout, stderr and the socket, and opens
+/// nothing. A few spare descriptors cover nothing the host does today but keep the
+/// limit from being the first thing a future change trips over.
+pub const MAX_FILES: u64 = 16;
+
+fn errno() -> io::Error {
+    io::Error::last_os_error()
+}
+
+/// Steps 1 to 6. `keep` is the socket to the browser; every other descriptor above
+/// stderr is closed. Must run while the process has one thread.
+pub fn prepare(keep: RawFd) -> Result<Prepared, String> {
+    no_new_privs()?;
+    close_inherited(keep)?;
+    let namespaces = namespaces();
+    non_dumpable()?;
+    let landlock = landlock();
+    limits()?;
+    Ok(Prepared {
+        layers: Layers {
+            namespaces,
+            landlock,
+        },
+    })
+}
+
+impl Prepared {
+    /// Steps 7 and 8: runs `start_threads`, then installs the filter for every thread.
+    pub fn seal<T>(
+        self,
+        start_threads: impl FnOnce() -> Result<T, String>,
+    ) -> Result<(Layers, T), String> {
+        let threads = start_threads()?;
+        install_filter()?;
+        Ok((self.layers, threads))
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+fn install_filter() -> Result<(), String> {
+    filter::install(&filter::program())
+}
+
+/// The filter checks system call numbers and the architecture, both of which differ per
+/// architecture; none but x86-64 has a filter yet, so the host refuses to run.
+#[cfg(not(target_arch = "x86_64"))]
+fn install_filter() -> Result<(), String> {
+    Err(format!(
+        "the plugin host has no seccomp filter for {}",
+        std::env::consts::ARCH
+    ))
+}
+
+/// Every step, in order (see the module documentation).
+pub fn enter<T>(
+    keep: RawFd,
+    start_threads: impl FnOnce() -> Result<T, String>,
+) -> Result<(Layers, T), String> {
+    prepare(keep)?.seal(start_threads)
+}
+
+/// Step 1.
+pub fn no_new_privs() -> Result<(), String> {
+    // SAFETY: prctl with integer arguments only; touches no memory of ours.
+    if unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) } != 0 {
+        return Err(format!("cannot set no_new_privs: {}", errno()));
+    }
+    Ok(())
+}
+
+/// Step 2: closes every descriptor above 2 except `keep`.
+fn close_inherited(keep: RawFd) -> Result<(), String> {
+    let keep = u32::try_from(keep).map_err(|_| format!("invalid descriptor {keep}"))?;
+    let close = |first: u32, last: u32| -> Result<(), String> {
+        if first > last {
+            return Ok(());
+        }
+        // SAFETY: close_range on descriptors of this process; nothing in this process
+        // uses them (the host has not opened anything but `keep`).
+        if unsafe { libc::syscall(libc::SYS_close_range, first, last, 0u32) } != 0 {
+            return Err(format!("cannot close inherited descriptors: {}", errno()));
+        }
+        Ok(())
+    };
+    if keep > 2 {
+        close(3, keep - 1)?;
+    }
+    close(keep.max(2) + 1, u32::MAX)
+}
+
+fn path(s: &'static CStr) -> *const libc::c_char {
+    s.as_ptr()
+}
+
+/// Step 3: new user, network, IPC, UTS and mount namespaces, the caller's user and
+/// group mapped to root inside, and an empty read-only tmpfs as the root directory.
+/// Public, like the other steps, so that tests can check each layer on its own; the host
+/// takes every step through [`enter`].
+pub fn namespaces() -> Result<(), String> {
+    // SAFETY: getuid and getgid cannot fail and take no arguments.
+    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+    // SAFETY: unshare with constant flags.
+    if unsafe {
+        libc::unshare(
+            libc::CLONE_NEWUSER
+                | libc::CLONE_NEWNET
+                | libc::CLONE_NEWIPC
+                | libc::CLONE_NEWUTS
+                | libc::CLONE_NEWNS,
+        )
+    } != 0
+    {
+        return Err(format!("cannot create namespaces: {}", errno()));
+    }
+    let write = |file: &str, text: String| {
+        std::fs::write(file, text).map_err(|e| format!("cannot write {file}: {e}"))
+    };
+    write("/proc/self/setgroups", "deny".to_string())?;
+    write("/proc/self/uid_map", format!("0 {uid} 1"))?;
+    write("/proc/self/gid_map", format!("0 {gid} 1"))?;
+    empty_root()
+}
+
+/// Replaces the root directory with an empty tmpfs, mounted read-only, and drops every
+/// other mount from this mount namespace.
+fn empty_root() -> Result<(), String> {
+    let step = |what: &str, rc: libc::c_int| {
+        if rc != 0 {
+            Err(format!("cannot {what}: {}", errno()))
+        } else {
+            Ok(())
+        }
+    };
+    // SAFETY: for every call below, the paths are NUL-terminated constants, the data
+    // argument is null or a NUL-terminated constant, and the calls change only this
+    // process's private mount namespace and working directory.
+    unsafe {
+        step(
+            "make mounts private",
+            libc::mount(
+                std::ptr::null(),
+                path(c"/"),
+                std::ptr::null(),
+                libc::MS_REC | libc::MS_PRIVATE,
+                std::ptr::null(),
+            ),
+        )?;
+        // Any directory that exists will do as the mount point; the tmpfs hides it.
+        step(
+            "mount the empty root",
+            libc::mount(
+                path(c"none"),
+                path(c"/tmp"),
+                path(c"tmpfs"),
+                libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC,
+                path(c"size=4k,mode=0555").cast(),
+            ),
+        )?;
+        step("enter the empty root", libc::chdir(path(c"/tmp")))?;
+        // pivot_root(".", ".") stacks the old root on top of the new one at "/"; the
+        // detaching unmount then removes the old root, leaving the tmpfs.
+        step(
+            "pivot to the empty root",
+            libc::syscall(libc::SYS_pivot_root, path(c"."), path(c".")) as libc::c_int,
+        )?;
+        step(
+            "detach the old root",
+            libc::umount2(path(c"."), libc::MNT_DETACH),
+        )?;
+        step("enter the new root", libc::chdir(path(c"/")))?;
+        step(
+            "make the root read-only",
+            libc::mount(
+                std::ptr::null(),
+                path(c"/"),
+                std::ptr::null(),
+                libc::MS_REMOUNT | libc::MS_BIND | libc::MS_RDONLY,
+                std::ptr::null(),
+            ),
+        )?;
+    }
+    Ok(())
+}
+
+/// Step 4.
+pub fn non_dumpable() -> Result<(), String> {
+    // SAFETY: prctl with integer arguments only.
+    if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
+        return Err(format!("cannot make the host non-dumpable: {}", errno()));
+    }
+    Ok(())
+}
+
+/// Step 5: a ruleset that handles every file system and network access right and both
+/// scopes the `landlock` crate knows, with no rule, so nothing is reachable. Rights the
+/// kernel does not know are left out (the crate's best-effort mode); the result is the
+/// kernel's ABI. `Err` when Landlock is unavailable or the ruleset is not enforced.
+pub fn landlock() -> Result<i32, String> {
+    use landlock::{ABI, Access, AccessFs, AccessNet, RulesetAttr, RulesetStatus, Scope};
+    // The newest ABI the crate knows: every right it can name.
+    let all = ABI::V10;
+    let status = landlock::Ruleset::default()
+        .handle_access(AccessFs::from_all(all))
+        .and_then(|r| r.handle_access(AccessNet::from_all(all)))
+        .and_then(|r| r.scope(Scope::from_all(all)))
+        .and_then(|r| r.create())
+        .and_then(|r| r.restrict_self())
+        .map_err(|e| format!("cannot apply the landlock ruleset: {e}"))?;
+    match status.ruleset {
+        RulesetStatus::NotEnforced => Err("landlock is not available in this kernel".into()),
+        RulesetStatus::FullyEnforced | RulesetStatus::PartiallyEnforced => Ok(landlock_abi()),
+    }
+}
+
+/// The kernel's Landlock ABI version, 0 or less when Landlock is unavailable.
+fn landlock_abi() -> i32 {
+    // SAFETY: LANDLOCK_CREATE_RULESET_VERSION with a null attribute and size 0 only
+    // returns the ABI version.
+    let abi = unsafe {
+        libc::syscall(
+            libc::SYS_landlock_create_ruleset,
+            std::ptr::null::<u8>(),
+            0usize,
+            1u32, // LANDLOCK_CREATE_RULESET_VERSION
+        )
+    };
+    i32::try_from(abi).unwrap_or(0)
+}
+
+/// Step 6: no core files, at most [`MAX_FILES`] descriptors, no file may grow.
+fn limits() -> Result<(), String> {
+    for (resource, name, value) in [
+        (libc::RLIMIT_CORE, "RLIMIT_CORE", 0),
+        (libc::RLIMIT_NOFILE, "RLIMIT_NOFILE", MAX_FILES),
+        (libc::RLIMIT_FSIZE, "RLIMIT_FSIZE", 0),
+    ] {
+        let limit = libc::rlimit {
+            rlim_cur: value,
+            rlim_max: value,
+        };
+        // SAFETY: `limit` is a valid rlimit for the duration of the call.
+        if unsafe { libc::setrlimit(resource, &limit) } != 0 {
+            return Err(format!("cannot set {name} to {value}: {}", errno()));
+        }
+    }
+    Ok(())
+}

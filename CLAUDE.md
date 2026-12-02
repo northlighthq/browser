@@ -145,6 +145,13 @@ crates/vault/         keyrings with several unlock methods, sealed data (pure, i
 crates/sealer/        TPM helper process, the only executable linking tpm2-tss (tss-esapi);
                       one request on stdin, one response on stdout
   examples/           manual hardware check: tpm_check.rs
+crates/host/          plugin host process `plugin-host` (ADR 0018), never linked into the
+                      browser: args.rs (command line), sandbox/ (its own sandbox in the
+                      kernel's order: namespaces, Landlock, rlimits; filter.rs the
+                      hand-written seccomp filter and its allowlist), server.rs (the
+                      protocol loop on fd 3); MIT OR Apache-2.0
+  tests/              host.rs drives the real executable; sandbox.rs (own `main`) makes
+                      every forbidden system call in a sandboxed child
 crates/ipc/           plugin protocol between browser, plugin host and plugins: frame
                       codec, messages, requests with `validate`, event wire types, limits
                       (`docs/plugins/ipc.md`); pure: no I/O of its own, no CEF; MIT OR

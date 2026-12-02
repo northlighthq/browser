@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/app", "crates/devkit", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/theme", "crates/vault", "crates/winmain"]
+members = ["crates/app", "crates/devkit", "crates/host", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/theme", "crates/vault", "crates/winmain"]
 # The Windows DLL is built explicitly (`cargo xwin build -p winmain --target
 # x86_64-pc-windows-msvc`); everywhere else it would be an empty library.
-default-members = ["crates/app", "crates/devkit", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/theme", "crates/vault"]
+default-members = ["crates/app", "crates/devkit", "crates/host", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/theme", "crates/vault"]
 
 [workspace.package]
 edition = "2024"
@@ -75,6 +75,10 @@ unicode-normalization = "0.1.26"
 # system's tpm2-tss (ESYS) libraries through pkg-config. Only the TPM helper process
 # (`sealer`) depends on it, never the browser's executable.
 tss-esapi = "7.7.0"
+# Landlock rulesets for the plugin host's sandbox (MIT OR Apache-2.0), maintained by the
+# Landlock kernel maintainers; it knows every access right up to ABI 10, so a ruleset
+# that handles all of them stays complete as kernels add rights.
+landlock = "0.4.8"
 
 [profile.dev.package.adblock]
 # The adblock engine checks every subresource request on CEF's IO thread. Unoptimized and

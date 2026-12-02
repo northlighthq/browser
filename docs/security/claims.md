@@ -192,6 +192,31 @@ Unit tests: `cargo test -p app keys:: logins:: guard:: tpm_access::`, `cargo tes
 | The chord shows the browser's own address over a plugin's replaced address bar. | UNVERIFIED | Plugins cannot replace pieces yet; the address bar is always the browser's. |
 | In safe mode the window is arranged by the browser's own layout whatever theme is chosen, and no plugin's piece is replaced whatever the user accepted; the settings are not changed. | Verified for the layout; the pieces in the model only (no plugin runtime yet) | `ui::theme::tests::safe_mode_uses_the_browsers_own_layout_whatever_the_theme`, `pieces::tests::safe_mode_and_turning_replacements_off_replace_nothing`; `tools/e2e/smoke.mjs`: "safe mode is announced and the window has the browser's own layout", "in safe mode the escape chord's lock card says so" |
 
+## Plugin host (`crates/host`, `docs/adr/0018-wasm-plugin-host.md`)
+
+The host is the process that will run plugin logic; the browser does not start it yet.
+Its sandbox is described in `docs/plugins/process-model.md`, section 3. Run the tests
+with `cargo test -p host`: `tests/host.rs` drives the real `plugin-host` executable, and
+`tests/sandbox.rs` (its own `main`) runs each check in a child that enters the sandbox
+through the same `host::sandbox` functions the executable uses. Verified on one machine
+(Arch Linux, kernel 7.1.9, Landlock ABI 9, unprivileged user namespaces allowed); other
+distributions and kernels are UNVERIFIED, and only x86-64 has a filter (the host refuses
+to run elsewhere).
+
+| Claim | Status | Tests |
+| --- | --- | --- |
+| Once its sandbox is in place, any system call outside the host's allowlist kills it, for every call number up to 1023, with two exceptions the kernel makes for everyone: `uretprobe` and `uprobe`, which it runs without asking seccomp and which fail outside the kernel's uprobe trampolines. `clone3` fails with `ENOSYS`. | Verified | `tests/sandbox.rs`: `every_forbidden_system_call_kills_the_host`, `clone3_fails_with_enosys`; the program itself: `sandbox::filter::tests::only_the_listed_calls_are_allowed_and_everything_else_kills` |
+| The sandboxed host cannot open or create a file, create a socket or socket pair, start a thread or process, or execute a program: each kills it. | Verified | `tests/sandbox.rs`: `opening_a_file_kills_the_host`, `creating_a_file_kills_the_host`, `a_unix_socket_kills_the_host`, `an_internet_socket_kills_the_host`, `a_socket_pair_kills_the_host`, `starting_a_thread_kills_the_host`, `forking_kills_the_host`, `executing_a_program_kills_the_host` |
+| The host can never make memory executable: `mmap`, `mprotect` and `pkey_mprotect` with `PROT_EXEC` kill it, while the same calls without it work. | Verified | `tests/sandbox.rs`: `executable_mmap_kills_the_host`, `making_memory_executable_kills_the_host`, `making_memory_executable_with_a_key_kills_the_host`, `mprotect_without_exec_is_allowed`; `sandbox::filter::tests::executable_memory_kills_whatever_else_the_protection_asks_for` |
+| x32 system calls and system calls through the i386 gate kill the host. | Verified | `tests/sandbox.rs`: `an_x32_system_call_kills_the_host`, `an_i386_system_call_kills_the_host`; `sandbox::filter::tests::x32_and_foreign_architectures_are_refused_for_every_call` |
+| The filter also covers threads that existed before it was installed. | Verified | `tests/sandbox.rs`: `a_thread_started_before_the_filter_is_covered_by_it` |
+| The host is not dumpable: its `/proc` files belong to root, and a process of the same user cannot read its memory or environment. | Verified | `tests/host.rs`: `is_non_dumpable_once_ready`; `tests/sandbox.rs`: `the_prepared_host_is_non_dumpable_limited_and_holds_no_inherited_descriptor` |
+| The host keeps no inherited descriptor but stdin, stdout, stderr and its socket, cannot write core files or grow files, and holds at most 16 descriptors. | Verified | `tests/sandbox.rs`: `the_prepared_host_is_non_dumpable_limited_and_holds_no_inherited_descriptor` |
+| Even without the filter, the host's namespaces leave it an empty read-only root and no network (no route to 127.0.0.1, no abstract socket of the user's session), and its Landlock ruleset alone refuses reading and listing files, TCP connections and abstract sockets. | Verified (Landlock with ABI 6 or later) | `tests/sandbox.rs`: `namespaces_alone_leave_an_empty_root_and_no_network`, `landlock_alone_refuses_files_and_sockets`, with `the_network_is_reachable_without_the_sandbox` as the control |
+| The host refuses to run when the seccomp filter cannot be installed, and says why; without namespaces or Landlock it runs, reports the missing layers in `ready` and says why on stderr. | Verified | `tests/host.rs`: `refuses_to_run_when_seccomp_cannot_be_installed`, `reports_missing_namespaces_and_landlock_and_says_why`, `answers_init_with_ready_and_every_sandbox_layer` |
+| Malformed frames, messages before `init`, a second `init`, and messages about instances it does not run end the host with a failure status, before it answers anything further. | Verified | `tests/host.rs`: `malformed_frames_end_the_host_without_an_answer`, `malformed_frames_after_init_end_the_host` |
+| The host refuses a command line or a descriptor the browser never passes. | Verified | `tests/host.rs`: `refuses_a_command_line_the_browser_never_passes`, `refuses_a_descriptor_that_is_not_a_unix_stream_socket`; `args::tests::*` |
+
 ## Privacy (`docs/privacy.md`, `docs/adr/0017-privacy-defaults.md`)
 
 | Claim | Status | Tests |
