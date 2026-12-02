@@ -187,6 +187,8 @@ pub(super) fn choose_theme(id: &str) -> Result<(), String> {
 /// window's ground then switches with the theme at once instead of fading.
 pub(super) fn set_reduced_motion(reduced: bool) -> Result<(), String> {
     REDUCED_MOTION.store(reduced, Ordering::Relaxed);
+    #[cfg(target_os = "linux")]
+    super::plugin_hosts::appearance_changed();
     Ok(())
 }
 
@@ -194,6 +196,8 @@ pub(super) fn set_reduced_motion(reduced: bool) -> Result<(), String> {
 /// the masks, the UI page and DevTools follow.
 pub(super) fn set_theme(light: bool) -> Result<(), String> {
     LIGHT_THEME.store(light, Ordering::Relaxed);
+    #[cfg(target_os = "linux")]
+    super::plugin_hosts::appearance_changed();
     apply_look();
     push_state();
     save_settings();

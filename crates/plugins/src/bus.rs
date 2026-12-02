@@ -24,8 +24,9 @@ use std::time::{Duration, Instant};
 
 /// Events a receiver can have queued; beyond that, events are dropped and counted.
 pub const QUEUE_CAPACITY: usize = 256;
-/// Events in one batch, not counting the dropped-events notice.
-pub const BATCH_SIZE: usize = 64;
+/// Events in one batch, the dropped-events notice included: one `events` delivery of
+/// the plugin protocol carries at most this many.
+pub const BATCH_SIZE: usize = ipc::limits::MAX_EVENTS;
 /// Shortest time between two batches to the same receiver.
 pub const FLUSH_INTERVAL: Duration = Duration::from_millis(16);
 
@@ -235,14 +236,14 @@ impl Bus {
                 flush.next = Some(flush.next.map_or(at, |n| n.min(at)));
                 continue;
             }
-            let mut events = Vec::with_capacity(BATCH_SIZE + 1);
+            let mut events = Vec::with_capacity(BATCH_SIZE);
             if receiver.dropped > 0 {
                 events.push(Event::EventsDropped {
                     count: receiver.dropped,
                 });
                 receiver.dropped = 0;
             }
-            let take = receiver.queue.len().min(BATCH_SIZE);
+            let take = receiver.queue.len().min(BATCH_SIZE - events.len());
             events.extend(receiver.queue.drain(..take));
             let id = receiver.next_batch;
             receiver.next_batch += 1;
@@ -464,6 +465,24 @@ mod tests {
             })
             .collect();
         assert_eq!(tabs, (0..QUEUE_CAPACITY as u32).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_batch_with_the_dropped_notice_still_fits_one_delivery() {
+        let mut bus = Bus::new();
+        bus.subscribe(subscription(
+            "a",
+            &[Capability::TabsRead],
+            &[EventKind::TabClosed],
+        ));
+        for tab in 0..(QUEUE_CAPACITY + 3) as u32 {
+            bus.emit(EventKind::TabClosed, || Event::TabClosed { tab });
+        }
+        let first = deliver(&mut bus, Instant::now());
+        let events = &first[0].events;
+        assert_eq!(events.len(), ipc::limits::MAX_EVENTS);
+        assert_eq!(events[0], Event::EventsDropped { count: 3 });
+        assert_eq!(events[1], Event::TabClosed { tab: 0 });
     }
 
     #[test]

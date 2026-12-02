@@ -127,11 +127,15 @@ use warnings::*;
 
 // Features behind the address bar, the settings and the hotkeys.
 mod inspector;
+#[cfg(target_os = "linux")]
+mod plugin_hosts;
 mod preferences;
 mod privacy;
 mod shortcuts;
 mod suggestions;
 use inspector::*;
+#[cfg(target_os = "linux")]
+pub use plugin_hosts::stop_plugins;
 pub use preferences::finish_settings;
 use preferences::*;
 use privacy::*;
@@ -139,7 +143,7 @@ use shortcuts::*;
 use suggestions::*;
 
 /// How the browser was started, from its switches.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Launch {
     /// Print events to stderr (`--log-events`, throwaway profiles only; see
     /// `log_subscription`).
@@ -149,6 +153,9 @@ pub struct Launch {
     /// No plugin replaces a piece of the interface and no theme's layout is used
     /// (`guard::safe_mode`).
     pub safe_mode: bool,
+    /// Absolute directories of unpacked plugins to load (`guard::plugin_dirs`, throwaway
+    /// profiles only).
+    pub plugin_dirs: Vec<std::path::PathBuf>,
 }
 
 /// Creates the main window with one tab. Must run on the UI thread.
@@ -165,6 +172,7 @@ pub fn open(
         log_events,
         throwaway,
         safe_mode,
+        plugin_dirs,
     } = launch;
     if log_events {
         BUS.with(|bus| bus.borrow_mut().subscribe(log_subscription()));
@@ -257,6 +265,11 @@ pub fn open(
     // Before the first tab: its browser takes the default session's preferences.
     apply_privacy_everywhere(&prefs.privacy);
     schedule_governor();
+    // Refused before CEF starts on other platforms (`lib.rs`).
+    #[cfg(target_os = "linux")]
+    plugin_hosts::start(plugin_dirs);
+    #[cfg(not(target_os = "linux"))]
+    drop(plugin_dirs);
     // Before the window, whose first tab reports itself.
     emit(EventKind::BrowserStarted, || Event::BrowserStarted {});
     let mut delegate = MainWindowDelegate::new(start_url.to_string());

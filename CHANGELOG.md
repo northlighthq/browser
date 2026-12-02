@@ -7,6 +7,15 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Linux, for plugin developers: `--load-plugin=<dir>` loads a plugin with logic from a
+  directory on a throwaway profile (it is refused on the real profile; at most eight
+  directories). The plugin runs in a sandboxed plugin host, alone in a host of its own
+  when it lists a sensitive capability; it is granted nothing until the UI page's
+  `plugin_grant` command grants a capability its manifest lists, and receives the events
+  it subscribed to with only the fields its grants allow. It is loaded when an event
+  marked as waking it arrives and unloaded after 30 seconds without activity; its log
+  lines are printed to the browser's standard error. A plugin host that hangs, crashes
+  or breaks the protocol is stopped without affecting the others.
 - Typing a saved password on a page of another site shows a warning in the sidebar
   that names the site the password was saved for and the site of the page, before the
   form is sent; sending it there warns too, and the browser does not offer to save it.

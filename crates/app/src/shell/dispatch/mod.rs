@@ -189,6 +189,17 @@ pub(super) fn run(command: Command) {
         Command::SetSiteAllowed { allowed } => set_site_allowed(allowed),
         Command::SetDownloadDir { path } => set_download_dir(path),
         Command::SetMemoryBudget { mib } => set_memory_budget(mib),
+        #[cfg(target_os = "linux")]
+        Command::PluginGrant {
+            plugin,
+            capability,
+            granted,
+        } => plugin_hosts::grant(&plugin, &capability, granted),
+        #[cfg(not(target_os = "linux"))]
+        Command::PluginGrant { .. } => Err(format!(
+            "plugins are not supported on {}",
+            std::env::consts::OS
+        )),
         Command::CancelDownload { id } => cancel_download(id),
         Command::OpenDownload { id } => open_download(id),
         Command::DeleteDownload { id } => delete_download(id),

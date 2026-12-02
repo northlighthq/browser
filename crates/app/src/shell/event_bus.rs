@@ -56,8 +56,9 @@ fn flush_events() {
                     }
                 }
             }
-            // Plugin hosts, which receive batches through their own subscription, do
-            // not exist yet; the bus has no other receivers.
+            // A plugin acknowledges its batch itself, through `release`.
+            #[cfg(target_os = "linux")]
+            plugin if plugin_hosts::deliver(plugin, batch.id, batch.events.clone()) => continue,
             other => eprintln!("error: no delivery path for event receiver {other}"),
         }
         match BUS.with(|bus| bus.borrow_mut().ack(&batch.receiver, batch.id)) {
@@ -71,6 +72,17 @@ fn flush_events() {
         .or(more.then_some(bus::FLUSH_INTERVAL));
     if let Some(delay) = next {
         post_flush(i64::try_from(delay.as_millis()).unwrap_or(i64::MAX).max(1));
+    }
+}
+
+/// A plugin is done with its batch `id` (acknowledged, or dropped by its host): the bus
+/// may send it the next one.
+#[cfg(target_os = "linux")]
+pub(super) fn release(receiver: &str, id: u64) {
+    match BUS.with(|bus| bus.borrow_mut().ack(receiver, id)) {
+        Ok(true) => post_flush(0),
+        Ok(false) => {}
+        Err(e) => eprintln!("error: {e}"),
     }
 }
 

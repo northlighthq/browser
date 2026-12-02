@@ -1416,10 +1416,12 @@ name = "plugins"
 version = "0.0.1"
 dependencies = [
  "ipc",
+ "libc",
  "package",
  "serde",
  "serde_json",
  "ts-rs",
+ "wat",
 ]
 
 [[package]]
