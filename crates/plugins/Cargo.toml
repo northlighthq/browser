@@ -20,6 +20,9 @@ package = { path = "../package" }
 serde.workspace = true
 # The serialized size of a widget layout is one of its limits.
 serde_json.workspace = true
+# SHA-256 of installed packages and install records (the plugin-set seal); the
+# implementation `package` already uses.
+sha2.workspace = true
 ts-rs = { workspace = true, optional = true }
 
 # Starting plugin host processes (`clone3`, process descriptors) and waiting on their
