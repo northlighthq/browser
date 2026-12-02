@@ -1,0 +1,8 @@
+# The six tabs that stayed alive in mixed-20 under the default governor (YouTube active;
+# BBC News was the sixth with --compress-frozen-tabs), for diagnosing frozen renderers.
+https://www.youtube.com/
+https://www.bbc.com/news
+https://www.figma.com/
+https://discord.com/
+https://medium.com/
+https://www.reddit.com/r/programming/

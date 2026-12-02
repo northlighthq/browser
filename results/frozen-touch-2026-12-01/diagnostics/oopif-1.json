@@ -1,0 +1,382 @@
+{
+ "date": "2026-12-01T21:13:22.385Z",
+ "rtc": true,
+ "extraSwitches": [],
+ "windowSec": 60,
+ "secondsUntilFrozen": 30.711,
+ "hiddenBeforeFreeze": {
+  "frame-visibility-hidden": 1,
+  "frame-worker": 31,
+  "frame-rtc-bytes": 31,
+  "frame-timer": 30,
+  "top-timer": 30,
+  "frame-freeze-event": 1
+ },
+ "renderers": {
+  "top": 1309375,
+  "frame": 1309413,
+  "sameProcess": false,
+  "all": [
+   1309363,
+   1309375,
+   1309413,
+   1309457
+  ]
+ },
+ "frozenWindow": {
+  "ticks": {},
+  "threads": {
+   "top": {
+    "nlprobe": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 125,
+     "majflt": 0
+    },
+    "PerfettoTrace": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "ThreadPoolServi": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "ThreadPoolForeg": {
+     "threads": 15,
+     "cpuMs": 0,
+     "minflt": 105,
+     "majflt": 0
+    },
+    "ThreadPoolPrese": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "ThreadPoolAudio": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "Chrome_ChildIOT": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "Compositor": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 2,
+     "majflt": 0
+    },
+    "ThreadPoolSingl": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "heap-trim": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "HangWatcher": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "MemoryInfra": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 15,
+     "majflt": 0
+    }
+   },
+   "frame": {
+    "nlprobe": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "PerfettoTrace": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "ThreadPoolServi": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "ThreadPoolForeg": {
+     "threads": 3,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "ThreadPoolPrese": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "ThreadPoolAudio": {
+     "threads": 2,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "Chrome_ChildIOT": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "Compositor": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "ThreadPoolSingl": {
+     "threads": 2,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "heap-trim": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "HangWatcher": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "WebRTC_Signalin": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "WebRTC_W_and_N": {
+     "threads": 1,
+     "cpuMs": 80,
+     "minflt": 0,
+     "majflt": 1
+    },
+    "Media": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "VideoFrameCompo": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    },
+    "DedicatedWorker": {
+     "threads": 1,
+     "cpuMs": 0,
+     "minflt": 0,
+     "majflt": 0
+    }
+   }
+  }
+ },
+ "afterResume": {
+  "ticks": {
+   "frame-worker": 6,
+   "frame-resume": 1,
+   "top-timer": 5,
+   "frame-visibility-visible": 1,
+   "frame-timer": 6,
+   "frame-rtc-bytes": 6
+  },
+  "lastFrameBefore": {
+   "at": 1796159634234,
+   "src": "frame-timer",
+   "audio": "0.00",
+   "t": "31.31",
+   "bytes": null
+  },
+  "firstFrameAfter": {
+   "at": 1796159704861,
+   "src": "frame-timer",
+   "audio": "0.00",
+   "t": "101.93",
+   "bytes": null
+  },
+  "wallSecondsBetween": 70.627
+ },
+ "rtcBytes": [
+  [
+   -41,
+   0
+  ],
+  [
+   -40,
+   0
+  ],
+  [
+   -39,
+   0
+  ],
+  [
+   -38,
+   0
+  ],
+  [
+   -37,
+   0
+  ],
+  [
+   -36,
+   0
+  ],
+  [
+   -35,
+   0
+  ],
+  [
+   -34,
+   0
+  ],
+  [
+   -33,
+   0
+  ],
+  [
+   -32,
+   0
+  ],
+  [
+   -31,
+   0
+  ],
+  [
+   -30,
+   0
+  ],
+  [
+   -29,
+   0
+  ],
+  [
+   -28,
+   0
+  ],
+  [
+   -27,
+   0
+  ],
+  [
+   -26,
+   0
+  ],
+  [
+   -25,
+   0
+  ],
+  [
+   -24,
+   0
+  ],
+  [
+   -23,
+   0
+  ],
+  [
+   -22,
+   0
+  ],
+  [
+   -21,
+   0
+  ],
+  [
+   -20,
+   0
+  ],
+  [
+   -19,
+   0
+  ],
+  [
+   -18,
+   0
+  ],
+  [
+   -17,
+   0
+  ],
+  [
+   -16,
+   0
+  ],
+  [
+   -15,
+   0
+  ],
+  [
+   -14,
+   0
+  ],
+  [
+   -13,
+   0
+  ],
+  [
+   -12,
+   0
+  ],
+  [
+   -11,
+   0
+  ],
+  [
+   60,
+   0
+  ],
+  [
+   60,
+   0
+  ],
+  [
+   61,
+   0
+  ],
+  [
+   62,
+   0
+  ],
+  [
+   63,
+   0
+  ],
+  [
+   64,
+   0
+  ]
+ ],
+ "stderrErrors": [
+  "warning: --allow-ptrace: other programs of this user can read the browser's memory, including unlocked keyrings; use it only for debugging",
+  "warning: the key vault runs although other programs can read the browser's memory: --allow-ptrace was given"
+ ]
+}

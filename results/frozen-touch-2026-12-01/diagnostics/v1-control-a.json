@@ -1,0 +1,6597 @@
+{
+ "date": "2026-12-01T21:11:25.569Z",
+ "tabset": "results/frozen-touch-2026-12-01/scripts/live-6.txt",
+ "extraSwitches": [
+  "--memory-budget-mb=100000"
+ ],
+ "waitSec": 75,
+ "windowSec": 60,
+ "loadBefore": [
+  3.51,
+  4.04,
+  2.93
+ ],
+ "tabs": [
+  {
+   "page": "https://www.youtube.com/",
+   "active": true,
+   "sleeping": false
+  },
+  {
+   "page": "https://www.bbc.com/news",
+   "active": false,
+   "sleeping": true
+  },
+  {
+   "page": "https://www.figma.com/",
+   "active": false,
+   "sleeping": true
+  },
+  {
+   "page": "https://discord.com/",
+   "active": false,
+   "sleeping": true
+  },
+  {
+   "page": "https://medium.com/",
+   "active": false,
+   "sleeping": true
+  },
+  {
+   "page": "https://www.reddit.com/r/programming/",
+   "active": false,
+   "sleeping": true
+  }
+ ],
+ "processes": [
+  {
+   "pid": 1306705,
+   "type": "browser",
+   "clientId": null,
+   "role": "browser",
+   "cgroup": "app-org.chromium.Chromium-1306705.scope/browser",
+   "pages": null
+  },
+  {
+   "pid": 1306716,
+   "type": "zygote",
+   "clientId": null,
+   "role": "zygote",
+   "cgroup": "app-org.chromium.Chromium-1306705.scope/browser",
+   "pages": null
+  },
+  {
+   "pid": 1306717,
+   "type": "zygote",
+   "clientId": null,
+   "role": "zygote",
+   "cgroup": "app-org.chromium.Chromium-1306705.scope/browser",
+   "pages": null
+  },
+  {
+   "pid": 1306719,
+   "type": "zygote",
+   "clientId": null,
+   "role": "zygote",
+   "cgroup": "app-org.chromium.Chromium-1306705.scope/browser",
+   "pages": null
+  },
+  {
+   "pid": 1306751,
+   "type": "gpu-process",
+   "clientId": null,
+   "role": "gpu-process",
+   "cgroup": "app-org.chromium.Chromium-1306705.scope/browser",
+   "pages": null
+  },
+  {
+   "pid": 1306753,
+   "type": "utility",
+   "clientId": null,
+   "role": "utility:network",
+   "cgroup": "app-org.chromium.Chromium-1306705.scope/browser",
+   "pages": null
+  },
+  {
+   "pid": 1306798,
+   "type": "utility",
+   "clientId": null,
+   "role": "utility:storage",
+   "cgroup": "app-org.chromium.Chromium-1306705.scope/browser",
+   "pages": null
+  },
+  {
+   "pid": 1306986,
+   "type": "renderer",
+   "clientId": 5,
+   "role": "renderer:ui",
+   "cgroup": "renderers/1306986",
+   "pages": [
+    "UI"
+   ]
+  },
+  {
+   "pid": 1307033,
+   "type": "renderer",
+   "clientId": 7,
+   "role": "renderer:active tab",
+   "cgroup": "renderers/1307033",
+   "pages": [
+    "https://www.youtube.com/",
+    "https://www.youtube.com/ > about:blank"
+   ]
+  },
+  {
+   "pid": 1307049,
+   "type": "renderer",
+   "clientId": 8,
+   "role": "renderer:active subframes only",
+   "cgroup": "renderers/1307049",
+   "pages": [
+    "https://www.youtube.com/ > https://accounts.google.com/ServiceLogin"
+   ]
+  },
+  {
+   "pid": 1307061,
+   "type": "renderer",
+   "clientId": 9,
+   "role": "renderer:frozen tab",
+   "cgroup": "renderers/1307061",
+   "pages": [
+    "https://www.bbc.com/news",
+    "https://www.bbc.com/news > about:blank"
+   ]
+  },
+  {
+   "pid": 1307126,
+   "type": "renderer",
+   "clientId": 10,
+   "role": "renderer:frozen subframes only",
+   "cgroup": "renderers/1307126",
+   "pages": [
+    "https://www.bbc.com/news > https://cdn.privacy-mgmt.com/index.html"
+   ]
+  },
+  {
+   "pid": 1307151,
+   "type": "renderer",
+   "clientId": 11,
+   "role": "renderer:frozen tab",
+   "cgroup": "renderers/1307151",
+   "pages": [
+    "https://www.figma.com/"
+   ]
+  },
+  {
+   "pid": 1307185,
+   "type": "utility",
+   "clientId": null,
+   "role": "utility:audio",
+   "cgroup": "app-org.chromium.Chromium-1306705.scope/browser",
+   "pages": null
+  },
+  {
+   "pid": 1307211,
+   "type": "renderer",
+   "clientId": 16,
+   "role": "renderer:frozen subframes only",
+   "cgroup": "renderers/1307211",
+   "pages": [
+    "https://www.figma.com/ > https://player.vimeo.com/video/1202195324",
+    "https://www.figma.com/ > https://player.vimeo.com/video/1202195955",
+    "https://www.figma.com/ > https://player.vimeo.com/video/1202189219",
+    "https://www.figma.com/ > https://player.vimeo.com/video/1202189216",
+    "https://www.figma.com/ > https://player.vimeo.com/video/1202189217",
+    "https://www.figma.com/ > https://player.vimeo.com/video/1202189218"
+   ]
+  },
+  {
+   "pid": 1307289,
+   "type": "renderer",
+   "clientId": 17,
+   "role": "renderer:frozen tab",
+   "cgroup": "renderers/1307289",
+   "pages": [
+    "https://discord.com/",
+    "https://discord.com/ > about:blank"
+   ]
+  },
+  {
+   "pid": 1307372,
+   "type": "renderer",
+   "clientId": 18,
+   "role": "renderer:frozen tab",
+   "cgroup": "renderers/1307372",
+   "pages": [
+    "https://medium.com/",
+    "https://medium.com/ > about:blank"
+   ]
+  },
+  {
+   "pid": 1307412,
+   "type": "renderer",
+   "clientId": 20,
+   "role": "renderer:frozen subframes only",
+   "cgroup": "renderers/1307412",
+   "pages": [
+    "https://www.reddit.com/r/programming/ > https://www.google.com/recaptcha/enterprise/anchor",
+    "https://www.reddit.com/r/programming/ > about:blank",
+    "https://medium.com/ > https://www.google.com/recaptcha/enterprise/anchor",
+    "https://medium.com/ > about:blank"
+   ]
+  },
+  {
+   "pid": 1307478,
+   "type": "renderer",
+   "clientId": 21,
+   "role": "renderer:frozen tab",
+   "cgroup": "renderers/1307478",
+   "pages": [
+    "https://www.reddit.com/r/programming/",
+    "https://www.reddit.com/r/programming/ > about:blank"
+   ]
+  },
+  {
+   "pid": 1308554,
+   "type": "utility",
+   "clientId": null,
+   "role": "utility:tracing",
+   "cgroup": "app-org.chromium.Chromium-1306705.scope/browser",
+   "pages": null
+  }
+ ],
+ "windowA": [
+  {
+   "pid": 1306705,
+   "role": "browser",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 2,
+      "cpuMs": 0,
+      "minflt": 39,
+      "majflt": 0
+     },
+     "sandbox_ipc_thr": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 13,
+      "cpuMs": 0,
+      "minflt": 83,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "D-Bus thread": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_IOThread": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 4,
+      "majflt": 0
+     },
+     "MemoryInfra": {
+      "threads": 1,
+      "cpuMs": 10,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "[pango] fontcon": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "pool-spawner": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "gmain": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "gdbus": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 4,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "CrShutdownDetec": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "inotify_reader": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "CompositorTileW": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "VideoCaptureThr": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_DevTools": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "vault": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "filter-lists": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "cgroups": {
+      "threads": 1,
+      "cpuMs": 10,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "memory": {
+      "threads": 1,
+      "cpuMs": 120,
+      "minflt": 3,
+      "majflt": 0
+     },
+     "downloads": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "gly-global-exec": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "async-io": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "CacheThread_Blo": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   }
+  },
+  {
+   "pid": 1306716,
+   "role": "zygote",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   }
+  },
+  {
+   "pid": 1306717,
+   "role": "zygote",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   }
+  },
+  {
+   "pid": 1306719,
+   "role": "zygote",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   }
+  },
+  {
+   "pid": 1306751,
+   "role": "gpu-process",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 1,
+      "majflt": 0
+     },
+     "nlprobe:csN": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "nlprobe:disk$N": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "nlprobe:shN": {
+      "threads": 2,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "nlprob:sh_optN": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "nlprob:traceqN": {
+      "threads": 3,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "nlprobe:gdrvN": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "nlprobe:glN": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "GpuWatchdog": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 2,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 10,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "VizCompositorTh": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 2,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   }
+  },
+  {
+   "pid": 1306753,
+   "role": "utility:network",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 5,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 7,
+      "majflt": 0
+     },
+     "inotify_reader": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   }
+  },
+  {
+   "pid": 1306798,
+   "role": "utility:storage",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 3,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   }
+  },
+  {
+   "pid": 1306986,
+   "role": "renderer:ui",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "MemoryInfra": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": 0,
+    "workingset_refault_anon": 0,
+    "pswpin": 0,
+    "pswpout": 0,
+    "pgfault": 0,
+    "pgmajfault": 0
+   },
+   "smaps": {
+    "anon:[anon:v8]": {
+     "rss": 5709824,
+     "referenced": 122880,
+     "anonymous": 5709824,
+     "swap": 0
+    },
+    "anon:[anon:partition_alloc]": {
+     "rss": 5734400,
+     "referenced": 40960,
+     "anonymous": 5734400,
+     "swap": 0
+    },
+    "anon:[anon:v8-sandbox]": {
+     "rss": 2457600,
+     "referenced": 0,
+     "anonymous": 2457600,
+     "swap": 0
+    },
+    "file:read-only": {
+     "rss": 127586304,
+     "referenced": 4460544,
+     "anonymous": 13672448,
+     "swap": 0
+    },
+    "file:writable": {
+     "rss": 1425408,
+     "referenced": 40960,
+     "anonymous": 1413120,
+     "swap": 0
+    },
+    "anon:[heap]": {
+     "rss": 3710976,
+     "referenced": 651264,
+     "anonymous": 3710976,
+     "swap": 0
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 1806336,
+     "referenced": 348160,
+     "anonymous": 1806336,
+     "swap": 0
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "referenced": 0,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 552960,
+     "referenced": 24576,
+     "anonymous": 552960,
+     "swap": 0
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 720896,
+     "referenced": 0,
+     "anonymous": 720896,
+     "swap": 0
+    },
+    "shmem": {
+     "rss": 1134592,
+     "referenced": 49152,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:other": {
+     "rss": 4313088,
+     "referenced": 24576,
+     "anonymous": 4313088,
+     "swap": 0
+    },
+    "anon:[anon:absl]": {
+     "rss": 8192,
+     "referenced": 0,
+     "anonymous": 8192,
+     "swap": 0
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "referenced": 0,
+     "anonymous": 32768,
+     "swap": 0
+    },
+    "anon:bss": {
+     "rss": 413696,
+     "referenced": 61440,
+     "anonymous": 413696,
+     "swap": 0
+    },
+    "kernel": {
+     "rss": 16384,
+     "referenced": 16384,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:[stack]": {
+     "rss": 167936,
+     "referenced": 16384,
+     "anonymous": 167936,
+     "swap": 0
+    }
+   }
+  },
+  {
+   "pid": 1307033,
+   "role": "renderer:active tab",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 520,
+      "minflt": 6097,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 10,
+      "minflt": 798,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Media": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "MemoryInfra": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": 5427200,
+    "workingset_refault_anon": 0,
+    "pswpin": 0,
+    "pswpout": 0,
+    "pgfault": 6895,
+    "pgmajfault": 0
+   },
+   "smaps": {
+    "anon:[anon:v8]": {
+     "rss": 31690752,
+     "referenced": 2744320,
+     "anonymous": 31690752,
+     "swap": 0
+    },
+    "anon:[anon:partition_alloc]": {
+     "rss": 42070016,
+     "referenced": 4489216,
+     "anonymous": 42070016,
+     "swap": 0
+    },
+    "anon:[anon:v8-sandbox]": {
+     "rss": 42938368,
+     "referenced": 18763776,
+     "anonymous": 42938368,
+     "swap": 0
+    },
+    "shmem": {
+     "rss": 1441792,
+     "referenced": 229376,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "file:read-only": {
+     "rss": 154939392,
+     "referenced": 15507456,
+     "anonymous": 13676544,
+     "swap": 0
+    },
+    "file:writable": {
+     "rss": 1429504,
+     "referenced": 131072,
+     "anonymous": 1421312,
+     "swap": 0
+    },
+    "anon:[heap]": {
+     "rss": 8667136,
+     "referenced": 5312512,
+     "anonymous": 8667136,
+     "swap": 0
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 5824512,
+     "referenced": 3592192,
+     "anonymous": 5824512,
+     "swap": 0
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "referenced": 0,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 720896,
+     "referenced": 204800,
+     "anonymous": 720896,
+     "swap": 0
+    },
+    "anon:other": {
+     "rss": 1220608,
+     "referenced": 618496,
+     "anonymous": 1220608,
+     "swap": 0
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 3801088,
+     "referenced": 765952,
+     "anonymous": 3801088,
+     "swap": 0
+    },
+    "anon:[anon:absl]": {
+     "rss": 16384,
+     "referenced": 4096,
+     "anonymous": 16384,
+     "swap": 0
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "referenced": 0,
+     "anonymous": 32768,
+     "swap": 0
+    },
+    "anon:bss": {
+     "rss": 483328,
+     "referenced": 200704,
+     "anonymous": 483328,
+     "swap": 0
+    },
+    "kernel": {
+     "rss": 16384,
+     "referenced": 16384,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:[stack]": {
+     "rss": 167936,
+     "referenced": 36864,
+     "anonymous": 167936,
+     "swap": 0
+    }
+   }
+  },
+  {
+   "pid": 1307049,
+   "role": "renderer:active subframes only",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 58,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 0,
+      "minflt": 112,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": 110592,
+    "workingset_refault_anon": 0,
+    "pswpin": 0,
+    "pswpout": 0,
+    "pgfault": 170,
+    "pgmajfault": 0
+   },
+   "smaps": {
+    "anon:[anon:v8]": {
+     "rss": 491520,
+     "referenced": 491520,
+     "anonymous": 491520,
+     "swap": 0
+    },
+    "anon:[anon:v8-sandbox]": {
+     "rss": 1122304,
+     "referenced": 827392,
+     "anonymous": 1122304,
+     "swap": 0
+    },
+    "anon:[anon:partition_alloc]": {
+     "rss": 995328,
+     "referenced": 348160,
+     "anonymous": 995328,
+     "swap": 0
+    },
+    "file:read-only": {
+     "rss": 106987520,
+     "referenced": 11231232,
+     "anonymous": 13672448,
+     "swap": 0
+    },
+    "file:writable": {
+     "rss": 1425408,
+     "referenced": 241664,
+     "anonymous": 1409024,
+     "swap": 0
+    },
+    "anon:[heap]": {
+     "rss": 2203648,
+     "referenced": 1470464,
+     "anonymous": 2203648,
+     "swap": 0
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 692224,
+     "referenced": 479232,
+     "anonymous": 692224,
+     "swap": 0
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "referenced": 0,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 479232,
+     "referenced": 344064,
+     "anonymous": 479232,
+     "swap": 0
+    },
+    "shmem": {
+     "rss": 610304,
+     "referenced": 49152,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 655360,
+     "referenced": 458752,
+     "anonymous": 655360,
+     "swap": 0
+    },
+    "anon:other": {
+     "rss": 286720,
+     "referenced": 81920,
+     "anonymous": 286720,
+     "swap": 0
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "referenced": 0,
+     "anonymous": 32768,
+     "swap": 0
+    },
+    "anon:bss": {
+     "rss": 380928,
+     "referenced": 204800,
+     "anonymous": 380928,
+     "swap": 0
+    },
+    "kernel": {
+     "rss": 16384,
+     "referenced": 16384,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:[stack]": {
+     "rss": 167936,
+     "referenced": 20480,
+     "anonymous": 167936,
+     "swap": 0
+    }
+   }
+  },
+  {
+   "pid": 1307061,
+   "role": "renderer:frozen tab",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "MemoryInfra": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": 0,
+    "workingset_refault_anon": 0,
+    "pswpin": 0,
+    "pswpout": 0,
+    "pgfault": 0,
+    "pgmajfault": 0
+   },
+   "smaps": {
+    "anon:[anon:v8]": {
+     "rss": 12496896,
+     "referenced": 53248,
+     "anonymous": 12496896,
+     "swap": 0
+    },
+    "anon:[anon:partition_alloc]": {
+     "rss": 2924544,
+     "referenced": 32768,
+     "anonymous": 2924544,
+     "swap": 0
+    },
+    "file:read-only": {
+     "rss": 152088576,
+     "referenced": 4046848,
+     "anonymous": 13672448,
+     "swap": 0
+    },
+    "file:writable": {
+     "rss": 1429504,
+     "referenced": 40960,
+     "anonymous": 1417216,
+     "swap": 0
+    },
+    "anon:[heap]": {
+     "rss": 7249920,
+     "referenced": 643072,
+     "anonymous": 7249920,
+     "swap": 0
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "referenced": 0,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 733184,
+     "referenced": 24576,
+     "anonymous": 733184,
+     "swap": 0
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 4145152,
+     "referenced": 782336,
+     "anonymous": 4145152,
+     "swap": 0
+    },
+    "shmem": {
+     "rss": 1130496,
+     "referenced": 45056,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 1376256,
+     "referenced": 0,
+     "anonymous": 1376256,
+     "swap": 0
+    },
+    "anon:[anon:v8-sandbox]": {
+     "rss": 10891264,
+     "referenced": 0,
+     "anonymous": 10891264,
+     "swap": 0
+    },
+    "anon:other": {
+     "rss": 2232320,
+     "referenced": 24576,
+     "anonymous": 2232320,
+     "swap": 0
+    },
+    "anon:[anon:absl]": {
+     "rss": 8192,
+     "referenced": 0,
+     "anonymous": 8192,
+     "swap": 0
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "referenced": 0,
+     "anonymous": 32768,
+     "swap": 0
+    },
+    "anon:bss": {
+     "rss": 483328,
+     "referenced": 61440,
+     "anonymous": 483328,
+     "swap": 0
+    },
+    "kernel": {
+     "rss": 16384,
+     "referenced": 16384,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:[stack]": {
+     "rss": 167936,
+     "referenced": 16384,
+     "anonymous": 167936,
+     "swap": 0
+    }
+   }
+  },
+  {
+   "pid": 1307126,
+   "role": "renderer:frozen subframes only",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 10,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 0,
+      "minflt": 29,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": -77824,
+    "workingset_refault_anon": 0,
+    "pswpin": 0,
+    "pswpout": 0,
+    "pgfault": 39,
+    "pgmajfault": 0
+   },
+   "smaps": {
+    "anon:[anon:v8-sandbox]": {
+     "rss": 1843200,
+     "referenced": 1540096,
+     "anonymous": 1843200,
+     "swap": 0
+    },
+    "anon:[anon:v8]": {
+     "rss": 1630208,
+     "referenced": 1593344,
+     "anonymous": 1630208,
+     "swap": 0
+    },
+    "anon:[anon:partition_alloc]": {
+     "rss": 1286144,
+     "referenced": 430080,
+     "anonymous": 1286144,
+     "swap": 0
+    },
+    "file:read-only": {
+     "rss": 126423040,
+     "referenced": 9777152,
+     "anonymous": 13676544,
+     "swap": 0
+    },
+    "file:writable": {
+     "rss": 1429504,
+     "referenced": 237568,
+     "anonymous": 1413120,
+     "swap": 0
+    },
+    "anon:[heap]": {
+     "rss": 2834432,
+     "referenced": 1724416,
+     "anonymous": 2834432,
+     "swap": 0
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "referenced": 0,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 544768,
+     "referenced": 286720,
+     "anonymous": 544768,
+     "swap": 0
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 1474560,
+     "referenced": 786432,
+     "anonymous": 1474560,
+     "swap": 0
+    },
+    "shmem": {
+     "rss": 925696,
+     "referenced": 114688,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 589824,
+     "referenced": 397312,
+     "anonymous": 589824,
+     "swap": 0
+    },
+    "anon:other": {
+     "rss": 663552,
+     "referenced": 94208,
+     "anonymous": 663552,
+     "swap": 0
+    },
+    "anon:[anon:absl]": {
+     "rss": 8192,
+     "referenced": 4096,
+     "anonymous": 8192,
+     "swap": 0
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "referenced": 0,
+     "anonymous": 32768,
+     "swap": 0
+    },
+    "anon:bss": {
+     "rss": 397312,
+     "referenced": 204800,
+     "anonymous": 397312,
+     "swap": 0
+    },
+    "kernel": {
+     "rss": 16384,
+     "referenced": 16384,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:[stack]": {
+     "rss": 167936,
+     "referenced": 20480,
+     "anonymous": 167936,
+     "swap": 0
+    }
+   }
+  },
+  {
+   "pid": 1307151,
+   "role": "renderer:frozen tab",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 20,
+      "minflt": 134,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 80,
+      "minflt": 90,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "MemoryInfra": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": -1748992,
+    "workingset_refault_anon": 0,
+    "pswpin": 0,
+    "pswpout": 0,
+    "pgfault": 224,
+    "pgmajfault": 0
+   },
+   "smaps": {
+    "anon:[anon:v8-sandbox]": {
+     "rss": 17526784,
+     "referenced": 16883712,
+     "anonymous": 17526784,
+     "swap": 0
+    },
+    "anon:[anon:v8]": {
+     "rss": 17080320,
+     "referenced": 15540224,
+     "anonymous": 17080320,
+     "swap": 0
+    },
+    "anon:[anon:partition_alloc]": {
+     "rss": 5988352,
+     "referenced": 2519040,
+     "anonymous": 5988352,
+     "swap": 0
+    },
+    "file:read-only": {
+     "rss": 143802368,
+     "referenced": 11558912,
+     "anonymous": 13676544,
+     "swap": 0
+    },
+    "file:writable": {
+     "rss": 1429504,
+     "referenced": 262144,
+     "anonymous": 1421312,
+     "swap": 0
+    },
+    "anon:[heap]": {
+     "rss": 9404416,
+     "referenced": 6537216,
+     "anonymous": 9404416,
+     "swap": 0
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "referenced": 0,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 1019904,
+     "referenced": 311296,
+     "anonymous": 1019904,
+     "swap": 0
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 5414912,
+     "referenced": 2977792,
+     "anonymous": 5414912,
+     "swap": 0
+    },
+    "shmem": {
+     "rss": 1167360,
+     "referenced": 143360,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:other": {
+     "rss": 1576960,
+     "referenced": 626688,
+     "anonymous": 1576960,
+     "swap": 0
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 1441792,
+     "referenced": 1253376,
+     "anonymous": 1441792,
+     "swap": 0
+    },
+    "anon:[anon:absl]": {
+     "rss": 12288,
+     "referenced": 8192,
+     "anonymous": 12288,
+     "swap": 0
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "referenced": 0,
+     "anonymous": 32768,
+     "swap": 0
+    },
+    "anon:bss": {
+     "rss": 483328,
+     "referenced": 167936,
+     "anonymous": 483328,
+     "swap": 0
+    },
+    "kernel": {
+     "rss": 16384,
+     "referenced": 16384,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:[stack]": {
+     "rss": 172032,
+     "referenced": 20480,
+     "anonymous": 172032,
+     "swap": 0
+    }
+   }
+  },
+  {
+   "pid": 1307185,
+   "role": "utility:audio",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 2,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "threaded-ml": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   }
+  },
+  {
+   "pid": 1307211,
+   "role": "renderer:frozen subframes only",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 30,
+      "minflt": 12,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 160,
+      "minflt": 180,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Media": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "VideoFrameCompo": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": -1847296,
+    "workingset_refault_anon": 0,
+    "pswpin": 0,
+    "pswpout": 0,
+    "pgfault": 192,
+    "pgmajfault": 0
+   },
+   "smaps": {
+    "anon:[anon:v8-sandbox]": {
+     "rss": 52998144,
+     "referenced": 52711424,
+     "anonymous": 52998144,
+     "swap": 0
+    },
+    "anon:[anon:v8]": {
+     "rss": 22474752,
+     "referenced": 22310912,
+     "anonymous": 22474752,
+     "swap": 0
+    },
+    "anon:[anon:partition_alloc]": {
+     "rss": 14401536,
+     "referenced": 3297280,
+     "anonymous": 14401536,
+     "swap": 0
+    },
+    "file:read-only": {
+     "rss": 147054592,
+     "referenced": 10899456,
+     "anonymous": 13676544,
+     "swap": 0
+    },
+    "file:writable": {
+     "rss": 1429504,
+     "referenced": 270336,
+     "anonymous": 1421312,
+     "swap": 0
+    },
+    "anon:[heap]": {
+     "rss": 17317888,
+     "referenced": 10878976,
+     "anonymous": 17317888,
+     "swap": 0
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "referenced": 0,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 1036288,
+     "referenced": 282624,
+     "anonymous": 1036288,
+     "swap": 0
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 8237056,
+     "referenced": 4517888,
+     "anonymous": 8237056,
+     "swap": 0
+    },
+    "shmem": {
+     "rss": 1323008,
+     "referenced": 147456,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 9109504,
+     "referenced": 8921088,
+     "anonymous": 9109504,
+     "swap": 0
+    },
+    "anon:other": {
+     "rss": 688128,
+     "referenced": 94208,
+     "anonymous": 688128,
+     "swap": 0
+    },
+    "anon:[anon:absl]": {
+     "rss": 16384,
+     "referenced": 16384,
+     "anonymous": 16384,
+     "swap": 0
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "referenced": 0,
+     "anonymous": 32768,
+     "swap": 0
+    },
+    "anon:bss": {
+     "rss": 622592,
+     "referenced": 159744,
+     "anonymous": 622592,
+     "swap": 0
+    },
+    "kernel": {
+     "rss": 16384,
+     "referenced": 16384,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:[stack]": {
+     "rss": 167936,
+     "referenced": 20480,
+     "anonymous": 167936,
+     "swap": 0
+    }
+   }
+  },
+  {
+   "pid": 1307289,
+   "role": "renderer:frozen tab",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 20,
+      "minflt": 37,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 100,
+      "minflt": 277,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 3,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Media": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "VideoFrameCompo": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "MemoryInfra": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": -3526656,
+    "workingset_refault_anon": 0,
+    "pswpin": 0,
+    "pswpout": 0,
+    "pgfault": 314,
+    "pgmajfault": 0
+   },
+   "smaps": {
+    "anon:[anon:partition_alloc]": {
+     "rss": 11026432,
+     "referenced": 1646592,
+     "anonymous": 11026432,
+     "swap": 0
+    },
+    "anon:[anon:v8]": {
+     "rss": 14123008,
+     "referenced": 14065664,
+     "anonymous": 14123008,
+     "swap": 0
+    },
+    "anon:[anon:v8-sandbox]": {
+     "rss": 17489920,
+     "referenced": 17027072,
+     "anonymous": 17489920,
+     "swap": 0
+    },
+    "file:read-only": {
+     "rss": 155385856,
+     "referenced": 11767808,
+     "anonymous": 13676544,
+     "swap": 0
+    },
+    "file:writable": {
+     "rss": 1429504,
+     "referenced": 266240,
+     "anonymous": 1421312,
+     "swap": 0
+    },
+    "anon:[heap]": {
+     "rss": 24387584,
+     "referenced": 5705728,
+     "anonymous": 24387584,
+     "swap": 0
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "referenced": 0,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 712704,
+     "referenced": 323584,
+     "anonymous": 712704,
+     "swap": 0
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 12742656,
+     "referenced": 3575808,
+     "anonymous": 12742656,
+     "swap": 0
+    },
+    "shmem": {
+     "rss": 3280896,
+     "referenced": 139264,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:other": {
+     "rss": 2453504,
+     "referenced": 94208,
+     "anonymous": 2453504,
+     "swap": 0
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 1441792,
+     "referenced": 1253376,
+     "anonymous": 1441792,
+     "swap": 0
+    },
+    "anon:[anon:absl]": {
+     "rss": 12288,
+     "referenced": 12288,
+     "anonymous": 12288,
+     "swap": 0
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "referenced": 0,
+     "anonymous": 32768,
+     "swap": 0
+    },
+    "anon:bss": {
+     "rss": 495616,
+     "referenced": 176128,
+     "anonymous": 495616,
+     "swap": 0
+    },
+    "kernel": {
+     "rss": 16384,
+     "referenced": 16384,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:[stack]": {
+     "rss": 167936,
+     "referenced": 20480,
+     "anonymous": 167936,
+     "swap": 0
+    }
+   }
+  },
+  {
+   "pid": 1307372,
+   "role": "renderer:frozen tab",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "MemoryInfra": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": -2043904,
+    "workingset_refault_anon": 0,
+    "pswpin": 0,
+    "pswpout": 0,
+    "pgfault": 0,
+    "pgmajfault": 0
+   },
+   "smaps": {
+    "anon:[anon:v8]": {
+     "rss": 8577024,
+     "referenced": 53248,
+     "anonymous": 8577024,
+     "swap": 0
+    },
+    "anon:[anon:v8-sandbox]": {
+     "rss": 14397440,
+     "referenced": 0,
+     "anonymous": 14397440,
+     "swap": 0
+    },
+    "anon:[anon:partition_alloc]": {
+     "rss": 2920448,
+     "referenced": 409600,
+     "anonymous": 2920448,
+     "swap": 0
+    },
+    "file:read-only": {
+     "rss": 145977344,
+     "referenced": 4259840,
+     "anonymous": 13676544,
+     "swap": 0
+    },
+    "file:writable": {
+     "rss": 1429504,
+     "referenced": 40960,
+     "anonymous": 1417216,
+     "swap": 0
+    },
+    "anon:[heap]": {
+     "rss": 4468736,
+     "referenced": 1646592,
+     "anonymous": 4468736,
+     "swap": 0
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "referenced": 0,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 946176,
+     "referenced": 286720,
+     "anonymous": 946176,
+     "swap": 0
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 4378624,
+     "referenced": 1421312,
+     "anonymous": 4378624,
+     "swap": 0
+    },
+    "shmem": {
+     "rss": 1282048,
+     "referenced": 40960,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 1572864,
+     "referenced": 0,
+     "anonymous": 1572864,
+     "swap": 0
+    },
+    "anon:other": {
+     "rss": 593920,
+     "referenced": 24576,
+     "anonymous": 593920,
+     "swap": 0
+    },
+    "anon:[anon:absl]": {
+     "rss": 16384,
+     "referenced": 0,
+     "anonymous": 16384,
+     "swap": 0
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "referenced": 0,
+     "anonymous": 32768,
+     "swap": 0
+    },
+    "anon:bss": {
+     "rss": 487424,
+     "referenced": 90112,
+     "anonymous": 487424,
+     "swap": 0
+    },
+    "kernel": {
+     "rss": 16384,
+     "referenced": 16384,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:[stack]": {
+     "rss": 167936,
+     "referenced": 16384,
+     "anonymous": 167936,
+     "swap": 0
+    }
+   }
+  },
+  {
+   "pid": 1307412,
+   "role": "renderer:frozen subframes only",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 10,
+      "minflt": 6,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 0,
+      "minflt": 150,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 2,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "DedicatedWorker": {
+      "threads": 2,
+      "cpuMs": 0,
+      "minflt": 74,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": -2277376,
+    "workingset_refault_anon": 0,
+    "pswpin": 0,
+    "pswpout": 0,
+    "pgfault": 230,
+    "pgmajfault": 0
+   },
+   "smaps": {
+    "anon:[anon:v8]": {
+     "rss": 8089600,
+     "referenced": 7245824,
+     "anonymous": 8089600,
+     "swap": 0
+    },
+    "anon:[anon:partition_alloc]": {
+     "rss": 5562368,
+     "referenced": 532480,
+     "anonymous": 5562368,
+     "swap": 0
+    },
+    "anon:[anon:v8-sandbox]": {
+     "rss": 7770112,
+     "referenced": 7352320,
+     "anonymous": 7770112,
+     "swap": 0
+    },
+    "file:read-only": {
+     "rss": 124256256,
+     "referenced": 9744384,
+     "anonymous": 13676544,
+     "swap": 0
+    },
+    "file:writable": {
+     "rss": 1429504,
+     "referenced": 233472,
+     "anonymous": 1421312,
+     "swap": 0
+    },
+    "anon:[heap]": {
+     "rss": 3846144,
+     "referenced": 2560000,
+     "anonymous": 3846144,
+     "swap": 0
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "referenced": 0,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 991232,
+     "referenced": 319488,
+     "anonymous": 991232,
+     "swap": 0
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 2162688,
+     "referenced": 1589248,
+     "anonymous": 2162688,
+     "swap": 0
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 3977216,
+     "referenced": 3047424,
+     "anonymous": 3977216,
+     "swap": 0
+    },
+    "shmem": {
+     "rss": 1208320,
+     "referenced": 118784,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:other": {
+     "rss": 299008,
+     "referenced": 90112,
+     "anonymous": 299008,
+     "swap": 0
+    },
+    "anon:[anon:absl]": {
+     "rss": 12288,
+     "referenced": 12288,
+     "anonymous": 12288,
+     "swap": 0
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "referenced": 0,
+     "anonymous": 32768,
+     "swap": 0
+    },
+    "anon:bss": {
+     "rss": 385024,
+     "referenced": 167936,
+     "anonymous": 385024,
+     "swap": 0
+    },
+    "kernel": {
+     "rss": 16384,
+     "referenced": 16384,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:[stack]": {
+     "rss": 167936,
+     "referenced": 20480,
+     "anonymous": 167936,
+     "swap": 0
+    }
+   }
+  },
+  {
+   "pid": 1307478,
+   "role": "renderer:frozen tab",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 20,
+      "minflt": 175,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 110,
+      "minflt": 318,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "MemoryInfra": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": -2375680,
+    "workingset_refault_anon": 0,
+    "pswpin": 0,
+    "pswpout": 0,
+    "pgfault": 493,
+    "pgmajfault": 0
+   },
+   "smaps": {
+    "anon:[anon:v8]": {
+     "rss": 29257728,
+     "referenced": 28909568,
+     "anonymous": 29257728,
+     "swap": 0
+    },
+    "anon:[anon:partition_alloc]": {
+     "rss": 5431296,
+     "referenced": 2654208,
+     "anonymous": 5431296,
+     "swap": 0
+    },
+    "anon:[anon:v8-sandbox]": {
+     "rss": 13205504,
+     "referenced": 12771328,
+     "anonymous": 13205504,
+     "swap": 0
+    },
+    "file:read-only": {
+     "rss": 153006080,
+     "referenced": 12247040,
+     "anonymous": 13676544,
+     "swap": 0
+    },
+    "file:writable": {
+     "rss": 1429504,
+     "referenced": 290816,
+     "anonymous": 1421312,
+     "swap": 0
+    },
+    "anon:[heap]": {
+     "rss": 8273920,
+     "referenced": 5316608,
+     "anonymous": 8273920,
+     "swap": 0
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "referenced": 0,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 753664,
+     "referenced": 294912,
+     "anonymous": 753664,
+     "swap": 0
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 3543040,
+     "referenced": 2682880,
+     "anonymous": 3543040,
+     "swap": 0
+    },
+    "shmem": {
+     "rss": 1462272,
+     "referenced": 151552,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 1900544,
+     "referenced": 1712128,
+     "anonymous": 1900544,
+     "swap": 0
+    },
+    "anon:other": {
+     "rss": 487424,
+     "referenced": 98304,
+     "anonymous": 487424,
+     "swap": 0
+    },
+    "anon:[anon:absl]": {
+     "rss": 8192,
+     "referenced": 8192,
+     "anonymous": 8192,
+     "swap": 0
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "referenced": 0,
+     "anonymous": 32768,
+     "swap": 0
+    },
+    "anon:bss": {
+     "rss": 487424,
+     "referenced": 172032,
+     "anonymous": 487424,
+     "swap": 0
+    },
+    "kernel": {
+     "rss": 16384,
+     "referenced": 16384,
+     "anonymous": 0,
+     "swap": 0
+    },
+    "anon:[stack]": {
+     "rss": 233472,
+     "referenced": 20480,
+     "anonymous": 233472,
+     "swap": 0
+    }
+   }
+  },
+  {
+   "pid": 1308554,
+   "role": "utility:tracing",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 2,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   }
+  }
+ ],
+ "reclaim": {
+  "1307061": {
+   "anon": 40448000,
+   "ms": 157
+  },
+  "1307126": {
+   "anon": 8380416,
+   "ms": 36
+  },
+  "1307151": {
+   "anon": 57495552,
+   "ms": 274
+  },
+  "1307211": {
+   "anon": 124440576,
+   "ms": 573
+  },
+  "1307289": {
+   "anon": 81297408,
+   "ms": 322
+  },
+  "1307372": {
+   "anon": 34168832,
+   "ms": 155
+  },
+  "1307412": {
+   "anon": 30216192,
+   "ms": 145
+  },
+  "1307478": {
+   "anon": 60653568,
+   "ms": 269
+  }
+ },
+ "windowB": [
+  {
+   "pid": 1306705,
+   "role": "browser",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 2,
+      "cpuMs": 10,
+      "minflt": 24,
+      "majflt": 0
+     },
+     "sandbox_ipc_thr": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 13,
+      "cpuMs": 0,
+      "minflt": 7,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "D-Bus thread": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_IOThread": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 32,
+      "majflt": 0
+     },
+     "MemoryInfra": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "[pango] fontcon": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "pool-spawner": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "gmain": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "gdbus": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 4,
+      "cpuMs": 10,
+      "minflt": 32,
+      "majflt": 0
+     },
+     "CrShutdownDetec": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "inotify_reader": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "CompositorTileW": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "VideoCaptureThr": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_DevTools": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "vault": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "filter-lists": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "cgroups": {
+      "threads": 1,
+      "cpuMs": 10,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "memory": {
+      "threads": 1,
+      "cpuMs": 130,
+      "minflt": 3,
+      "majflt": 0
+     },
+     "downloads": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "gly-global-exec": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "async-io": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "CacheThread_Blo": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "smaps": null
+  },
+  {
+   "pid": 1306716,
+   "role": "zygote",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 70,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "smaps": null
+  },
+  {
+   "pid": 1306717,
+   "role": "zygote",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "smaps": null
+  },
+  {
+   "pid": 1306719,
+   "role": "zygote",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "smaps": null
+  },
+  {
+   "pid": 1306751,
+   "role": "gpu-process",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "nlprobe:csN": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "nlprobe:disk$N": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "nlprobe:shN": {
+      "threads": 2,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "nlprob:sh_optN": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "nlprob:traceqN": {
+      "threads": 3,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "nlprobe:gdrvN": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "nlprobe:glN": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "GpuWatchdog": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 2,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "VizCompositorTh": {
+      "threads": 1,
+      "cpuMs": 10,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 2,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "smaps": null
+  },
+  {
+   "pid": 1306753,
+   "role": "utility:network",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 5,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "inotify_reader": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "smaps": null
+  },
+  {
+   "pid": 1306798,
+   "role": "utility:storage",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 3,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "smaps": null
+  },
+  {
+   "pid": 1306986,
+   "role": "renderer:ui",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "MemoryInfra": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": 0,
+    "workingset_refault_anon": 0,
+    "pswpin": 0,
+    "pswpout": 0,
+    "pgfault": 0,
+    "pgmajfault": 0
+   },
+   "smaps": {
+    "anon:[anon:v8]": {
+     "rss": 5709824,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[anon:partition_alloc]": {
+     "rss": 5734400,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[anon:v8-sandbox]": {
+     "rss": 2457600,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "file:read-only": {
+     "rss": 127586304,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "file:writable": {
+     "rss": 1425408,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[heap]": {
+     "rss": 3710976,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 1806336,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 552960,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 720896,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "shmem": {
+     "rss": 1134592,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:other": {
+     "rss": 4313088,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[anon:absl]": {
+     "rss": 8192,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:bss": {
+     "rss": 413696,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "kernel": {
+     "rss": 16384,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[stack]": {
+     "rss": 167936,
+     "swapBefore": 0,
+     "swapAfter": 0
+    }
+   }
+  },
+  {
+   "pid": 1307033,
+   "role": "renderer:active tab",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 560,
+      "minflt": 5335,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 140,
+      "minflt": 1007,
+      "majflt": 2
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 10,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Media": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "MemoryInfra": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": 2252800,
+    "workingset_refault_anon": 0,
+    "pswpin": 0,
+    "pswpout": 0,
+    "pgfault": 6344,
+    "pgmajfault": 2
+   },
+   "smaps": {
+    "anon:[anon:v8]": {
+     "rss": 31772672,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[anon:partition_alloc]": {
+     "rss": 41811968,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[anon:v8-sandbox]": {
+     "rss": 46051328,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "shmem": {
+     "rss": 1441792,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "file:read-only": {
+     "rss": 154513408,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "file:writable": {
+     "rss": 1429504,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[heap]": {
+     "rss": 7942144,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 5799936,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 720896,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:other": {
+     "rss": 1220608,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 3866624,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[anon:absl]": {
+     "rss": 16384,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:bss": {
+     "rss": 483328,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "kernel": {
+     "rss": 16384,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[stack]": {
+     "rss": 167936,
+     "swapBefore": 0,
+     "swapAfter": 0
+    }
+   }
+  },
+  {
+   "pid": 1307049,
+   "role": "renderer:active subframes only",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": 0,
+    "workingset_refault_anon": 0,
+    "pswpin": 0,
+    "pswpout": 0,
+    "pgfault": 0,
+    "pgmajfault": 0
+   },
+   "smaps": {
+    "anon:[anon:v8]": {
+     "rss": 491520,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[anon:v8-sandbox]": {
+     "rss": 1122304,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[anon:partition_alloc]": {
+     "rss": 995328,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "file:read-only": {
+     "rss": 106987520,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "file:writable": {
+     "rss": 1425408,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[heap]": {
+     "rss": 2203648,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 692224,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 479232,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "shmem": {
+     "rss": 610304,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 655360,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:other": {
+     "rss": 286720,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:bss": {
+     "rss": 380928,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "kernel": {
+     "rss": 16384,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[stack]": {
+     "rss": 167936,
+     "swapBefore": 0,
+     "swapAfter": 0
+    }
+   }
+  },
+  {
+   "pid": 1307061,
+   "role": "renderer:frozen tab",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 40,
+      "minflt": 199,
+      "majflt": 2074
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 90,
+      "minflt": 432,
+      "majflt": 4161
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 6
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 9
+     },
+     "MemoryInfra": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": 24399872,
+    "workingset_refault_anon": 6228,
+    "pswpin": 6150,
+    "pswpout": 0,
+    "pgfault": 6881,
+    "pgmajfault": 6249
+   },
+   "smaps": {
+    "anon:[anon:v8]": {
+     "rss": 11849728,
+     "swapBefore": 11452416,
+     "swapAfter": 69632
+    },
+    "anon:[anon:partition_alloc]": {
+     "rss": 1884160,
+     "swapBefore": 1871872,
+     "swapAfter": 667648
+    },
+    "file:read-only": {
+     "rss": 147472384,
+     "swapBefore": 4096,
+     "swapAfter": 0
+    },
+    "file:writable": {
+     "rss": 1282048,
+     "swapBefore": 155648,
+     "swapAfter": 147456
+    },
+    "anon:[heap]": {
+     "rss": 4820992,
+     "swapBefore": 5636096,
+     "swapAfter": 2129920
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 438272,
+     "swapBefore": 421888,
+     "swapAfter": 294912
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 3166208,
+     "swapBefore": 2846720,
+     "swapAfter": 1011712
+    },
+    "shmem": {
+     "rss": 987136,
+     "swapBefore": 221184,
+     "swapAfter": 192512
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 1187840,
+     "swapBefore": 1245184,
+     "swapAfter": 188416
+    },
+    "anon:[anon:v8-sandbox]": {
+     "rss": 10305536,
+     "swapBefore": 6746112,
+     "swapAfter": 475136
+    },
+    "anon:other": {
+     "rss": 901120,
+     "swapBefore": 1626112,
+     "swapAfter": 1331200
+    },
+    "anon:[anon:absl]": {
+     "rss": 8192,
+     "swapBefore": 8192,
+     "swapAfter": 0
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:bss": {
+     "rss": 352256,
+     "swapBefore": 159744,
+     "swapAfter": 131072
+    },
+    "kernel": {
+     "rss": 16384,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[stack]": {
+     "rss": 94208,
+     "swapBefore": 73728,
+     "swapAfter": 73728
+    }
+   }
+  },
+  {
+   "pid": 1307126,
+   "role": "renderer:frozen subframes only",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 62
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 5
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 9
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": 487424,
+    "workingset_refault_anon": 122,
+    "pswpin": 122,
+    "pswpout": 0,
+    "pgfault": 122,
+    "pgmajfault": 122
+   },
+   "smaps": {
+    "anon:[anon:v8-sandbox]": {
+     "rss": 4096,
+     "swapBefore": 1839104,
+     "swapAfter": 1839104
+    },
+    "anon:[anon:v8]": {
+     "rss": 331776,
+     "swapBefore": 1314816,
+     "swapAfter": 1298432
+    },
+    "anon:[anon:partition_alloc]": {
+     "rss": 782336,
+     "swapBefore": 503808,
+     "swapAfter": 503808
+    },
+    "file:read-only": {
+     "rss": 126156800,
+     "swapBefore": 4096,
+     "swapAfter": 4096
+    },
+    "file:writable": {
+     "rss": 1384448,
+     "swapBefore": 45056,
+     "swapAfter": 45056
+    },
+    "anon:[heap]": {
+     "rss": 1277952,
+     "swapBefore": 1794048,
+     "swapAfter": 1556480
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 299008,
+     "swapBefore": 253952,
+     "swapAfter": 245760
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 585728,
+     "swapBefore": 925696,
+     "swapAfter": 888832
+    },
+    "shmem": {
+     "rss": 815104,
+     "swapBefore": 122880,
+     "swapAfter": 110592
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 0,
+     "swapBefore": 589824,
+     "swapAfter": 589824
+    },
+    "anon:other": {
+     "rss": 278528,
+     "swapBefore": 385024,
+     "swapAfter": 385024
+    },
+    "anon:[anon:absl]": {
+     "rss": 4096,
+     "swapBefore": 4096,
+     "swapAfter": 4096
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:bss": {
+     "rss": 352256,
+     "swapBefore": 45056,
+     "swapAfter": 45056
+    },
+    "kernel": {
+     "rss": 16384,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[stack]": {
+     "rss": 114688,
+     "swapBefore": 53248,
+     "swapAfter": 53248
+    }
+   }
+  },
+  {
+   "pid": 1307151,
+   "role": "renderer:frozen tab",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 10,
+      "minflt": 0,
+      "majflt": 318
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 11
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 10,
+      "minflt": 0,
+      "majflt": 410
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 16
+     },
+     "MemoryInfra": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": 3072000,
+    "workingset_refault_anon": 755,
+    "pswpin": 755,
+    "pswpout": 0,
+    "pgfault": 755,
+    "pgmajfault": 755
+   },
+   "smaps": {
+    "anon:[anon:v8-sandbox]": {
+     "rss": 61440,
+     "swapBefore": 17465344,
+     "swapAfter": 17465344
+    },
+    "anon:[anon:v8]": {
+     "rss": 921600,
+     "swapBefore": 16408576,
+     "swapAfter": 16158720
+    },
+    "anon:[anon:partition_alloc]": {
+     "rss": 765952,
+     "swapBefore": 5246976,
+     "swapAfter": 5222400
+    },
+    "file:read-only": {
+     "rss": 141144064,
+     "swapBefore": 4096,
+     "swapAfter": 4096
+    },
+    "file:writable": {
+     "rss": 1273856,
+     "swapBefore": 155648,
+     "swapAfter": 155648
+    },
+    "anon:[heap]": {
+     "rss": 2457600,
+     "swapBefore": 8687616,
+     "swapAfter": 6946816
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 315392,
+     "swapBefore": 716800,
+     "swapAfter": 704512
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 1421312,
+     "swapBefore": 5038080,
+     "swapAfter": 3993600
+    },
+    "shmem": {
+     "rss": 937984,
+     "swapBefore": 249856,
+     "swapAfter": 229376
+    },
+    "anon:other": {
+     "rss": 262144,
+     "swapBefore": 1314816,
+     "swapAfter": 1314816
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 0,
+     "swapBefore": 1441792,
+     "swapAfter": 1441792
+    },
+    "anon:[anon:absl]": {
+     "rss": 4096,
+     "swapBefore": 8192,
+     "swapAfter": 8192
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:bss": {
+     "rss": 344064,
+     "swapBefore": 139264,
+     "swapAfter": 139264
+    },
+    "kernel": {
+     "rss": 16384,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[stack]": {
+     "rss": 114688,
+     "swapBefore": 57344,
+     "swapAfter": 57344
+    }
+   }
+  },
+  {
+   "pid": 1307185,
+   "role": "utility:audio",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 1,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 2,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "threaded-ml": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "smaps": null
+  },
+  {
+   "pid": 1307211,
+   "role": "renderer:frozen subframes only",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 10,
+      "minflt": 0,
+      "majflt": 903
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 8
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 20,
+      "minflt": 0,
+      "majflt": 784
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 13
+     },
+     "Media": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "VideoFrameCompo": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": 6983680,
+    "workingset_refault_anon": 1708,
+    "pswpin": 1708,
+    "pswpout": 0,
+    "pgfault": 1708,
+    "pgmajfault": 1708
+   },
+   "smaps": {
+    "anon:[anon:v8-sandbox]": {
+     "rss": 229376,
+     "swapBefore": 52768768,
+     "swapAfter": 52768768
+    },
+    "anon:[anon:v8]": {
+     "rss": 647168,
+     "swapBefore": 21917696,
+     "swapAfter": 21827584
+    },
+    "anon:[anon:partition_alloc]": {
+     "rss": 884736,
+     "swapBefore": 13524992,
+     "swapAfter": 13516800
+    },
+    "file:read-only": {
+     "rss": 143507456,
+     "swapBefore": 4096,
+     "swapAfter": 4096
+    },
+    "file:writable": {
+     "rss": 1290240,
+     "swapBefore": 139264,
+     "swapAfter": 139264
+    },
+    "anon:[heap]": {
+     "rss": 5967872,
+     "swapBefore": 16535552,
+     "swapAfter": 11350016
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 307200,
+     "swapBefore": 733184,
+     "swapAfter": 729088
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 2822144,
+     "swapBefore": 7110656,
+     "swapAfter": 5414912
+    },
+    "shmem": {
+     "rss": 913408,
+     "swapBefore": 421888,
+     "swapAfter": 409600
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 57344,
+     "swapBefore": 9052160,
+     "swapAfter": 9052160
+    },
+    "anon:other": {
+     "rss": 253952,
+     "swapBefore": 434176,
+     "swapAfter": 434176
+    },
+    "anon:[anon:absl]": {
+     "rss": 4096,
+     "swapBefore": 12288,
+     "swapAfter": 12288
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:bss": {
+     "rss": 323584,
+     "swapBefore": 299008,
+     "swapAfter": 299008
+    },
+    "kernel": {
+     "rss": 16384,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[stack]": {
+     "rss": 114688,
+     "swapBefore": 53248,
+     "swapAfter": 53248
+    }
+   }
+  },
+  {
+   "pid": 1307289,
+   "role": "renderer:frozen tab",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 327
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 3,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 8
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 355
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 9
+     },
+     "Media": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "VideoFrameCompo": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "MemoryInfra": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": 2859008,
+    "workingset_refault_anon": 699,
+    "pswpin": 699,
+    "pswpout": 0,
+    "pgfault": 699,
+    "pgmajfault": 699
+   },
+   "smaps": {
+    "anon:[anon:partition_alloc]": {
+     "rss": 1179648,
+     "swapBefore": 9867264,
+     "swapAfter": 9846784
+    },
+    "anon:[anon:v8]": {
+     "rss": 1085440,
+     "swapBefore": 13250560,
+     "swapAfter": 13037568
+    },
+    "anon:[anon:v8-sandbox]": {
+     "rss": 1277952,
+     "swapBefore": 16211968,
+     "swapAfter": 16211968
+    },
+    "file:read-only": {
+     "rss": 152670208,
+     "swapBefore": 4096,
+     "swapAfter": 4096
+    },
+    "file:writable": {
+     "rss": 1372160,
+     "swapBefore": 57344,
+     "swapAfter": 57344
+    },
+    "anon:[heap]": {
+     "rss": 3289088,
+     "swapBefore": 22757376,
+     "swapAfter": 21098496
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 335872,
+     "swapBefore": 380928,
+     "swapAfter": 376832
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 1835008,
+     "swapBefore": 11870208,
+     "swapAfter": 10907648
+    },
+    "shmem": {
+     "rss": 954368,
+     "swapBefore": 2330624,
+     "swapAfter": 2326528
+    },
+    "anon:other": {
+     "rss": 290816,
+     "swapBefore": 2162688,
+     "swapAfter": 2162688
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 188416,
+     "swapBefore": 1253376,
+     "swapAfter": 1253376
+    },
+    "anon:[anon:absl]": {
+     "rss": 4096,
+     "swapBefore": 8192,
+     "swapAfter": 8192
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:bss": {
+     "rss": 352256,
+     "swapBefore": 143360,
+     "swapAfter": 143360
+    },
+    "kernel": {
+     "rss": 16384,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[stack]": {
+     "rss": 118784,
+     "swapBefore": 49152,
+     "swapAfter": 49152
+    }
+   }
+  },
+  {
+   "pid": 1307372,
+   "role": "renderer:frozen tab",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 120
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 10
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 263
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 15
+     },
+     "MemoryInfra": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": 1662976,
+    "workingset_refault_anon": 408,
+    "pswpin": 408,
+    "pswpout": 0,
+    "pgfault": 408,
+    "pgmajfault": 408
+   },
+   "smaps": {
+    "anon:[anon:v8]": {
+     "rss": 311296,
+     "swapBefore": 8310784,
+     "swapAfter": 8265728
+    },
+    "anon:[anon:v8-sandbox]": {
+     "rss": 536576,
+     "swapBefore": 13860864,
+     "swapAfter": 13860864
+    },
+    "anon:[anon:partition_alloc]": {
+     "rss": 843776,
+     "swapBefore": 2084864,
+     "swapAfter": 2076672
+    },
+    "file:read-only": {
+     "rss": 143265792,
+     "swapBefore": 4096,
+     "swapAfter": 4096
+    },
+    "file:writable": {
+     "rss": 1368064,
+     "swapBefore": 61440,
+     "swapAfter": 61440
+    },
+    "anon:[heap]": {
+     "rss": 2125824,
+     "swapBefore": 3088384,
+     "swapAfter": 2342912
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 335872,
+     "swapBefore": 618496,
+     "swapAfter": 610304
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 1200128,
+     "swapBefore": 4034560,
+     "swapAfter": 3178496
+    },
+    "shmem": {
+     "rss": 946176,
+     "swapBefore": 344064,
+     "swapAfter": 335872
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 327680,
+     "swapBefore": 1245184,
+     "swapAfter": 1245184
+    },
+    "anon:other": {
+     "rss": 274432,
+     "swapBefore": 319488,
+     "swapAfter": 319488
+    },
+    "anon:[anon:absl]": {
+     "rss": 0,
+     "swapBefore": 16384,
+     "swapAfter": 16384
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:bss": {
+     "rss": 352256,
+     "swapBefore": 135168,
+     "swapAfter": 135168
+    },
+    "kernel": {
+     "rss": 16384,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[stack]": {
+     "rss": 110592,
+     "swapBefore": 57344,
+     "swapAfter": 57344
+    }
+   }
+  },
+  {
+   "pid": 1307412,
+   "role": "renderer:frozen subframes only",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 135
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 8
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 2,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 129
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 13
+     },
+     "DedicatedWorker": {
+      "threads": 2,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": 1159168,
+    "workingset_refault_anon": 285,
+    "pswpin": 285,
+    "pswpout": 0,
+    "pgfault": 285,
+    "pgmajfault": 285
+   },
+   "smaps": {
+    "anon:[anon:v8]": {
+     "rss": 647168,
+     "swapBefore": 7479296,
+     "swapAfter": 7442432
+    },
+    "anon:[anon:partition_alloc]": {
+     "rss": 745472,
+     "swapBefore": 4825088,
+     "swapAfter": 4816896
+    },
+    "anon:[anon:v8-sandbox]": {
+     "rss": 20480,
+     "swapBefore": 7749632,
+     "swapAfter": 7749632
+    },
+    "file:read-only": {
+     "rss": 123924480,
+     "swapBefore": 4096,
+     "swapAfter": 4096
+    },
+    "file:writable": {
+     "rss": 1376256,
+     "swapBefore": 53248,
+     "swapAfter": 53248
+    },
+    "anon:[heap]": {
+     "rss": 1630208,
+     "swapBefore": 2883584,
+     "swapAfter": 2215936
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 348160,
+     "swapBefore": 655360,
+     "swapAfter": 643072
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 0,
+     "swapBefore": 2162688,
+     "swapAfter": 2162688
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 1069056,
+     "swapBefore": 3342336,
+     "swapAfter": 2908160
+    },
+    "shmem": {
+     "rss": 995328,
+     "swapBefore": 221184,
+     "swapAfter": 212992
+    },
+    "anon:other": {
+     "rss": 282624,
+     "swapBefore": 16384,
+     "swapAfter": 16384
+    },
+    "anon:[anon:absl]": {
+     "rss": 8192,
+     "swapBefore": 4096,
+     "swapAfter": 4096
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:bss": {
+     "rss": 352256,
+     "swapBefore": 32768,
+     "swapAfter": 32768
+    },
+    "kernel": {
+     "rss": 16384,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[stack]": {
+     "rss": 98304,
+     "swapBefore": 69632,
+     "swapAfter": 69632
+    }
+   }
+  },
+  {
+   "pid": 1307478,
+   "role": "renderer:frozen tab",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 162
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 15,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 11
+     },
+     "Compositor": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolSingl": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "heap-trim": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 323
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 19
+     },
+     "MemoryInfra": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "cgroup": {
+    "anon": 2097152,
+    "workingset_refault_anon": 515,
+    "pswpin": 515,
+    "pswpout": 0,
+    "pgfault": 515,
+    "pgmajfault": 515
+   },
+   "smaps": {
+    "anon:[anon:v8]": {
+     "rss": 1359872,
+     "swapBefore": 27959296,
+     "swapAfter": 27897856
+    },
+    "anon:[anon:partition_alloc]": {
+     "rss": 774144,
+     "swapBefore": 4665344,
+     "swapAfter": 4657152
+    },
+    "anon:[anon:v8-sandbox]": {
+     "rss": 49152,
+     "swapBefore": 13156352,
+     "swapAfter": 13156352
+    },
+    "file:read-only": {
+     "rss": 150265856,
+     "swapBefore": 4096,
+     "swapAfter": 4096
+    },
+    "file:writable": {
+     "rss": 1363968,
+     "swapBefore": 65536,
+     "swapAfter": 65536
+    },
+    "anon:[heap]": {
+     "rss": 2269184,
+     "swapBefore": 7307264,
+     "swapAfter": 6004736
+    },
+    "anon:reserved": {
+     "rss": 0,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:after a guard (stacks, PartitionAlloc, V8)": {
+     "rss": 299008,
+     "swapBefore": 462848,
+     "swapAfter": 454656
+    },
+    "anon:malloc arena (64 MiB-aligned)": {
+     "rss": 1409024,
+     "swapBefore": 2850816,
+     "swapAfter": 2134016
+    },
+    "shmem": {
+     "rss": 1019904,
+     "swapBefore": 454656,
+     "swapAfter": 442368
+    },
+    "anon:[anon:v8-pointer-table]": {
+     "rss": 0,
+     "swapBefore": 1900544,
+     "swapAfter": 1900544
+    },
+    "anon:other": {
+     "rss": 282624,
+     "swapBefore": 204800,
+     "swapAfter": 204800
+    },
+    "anon:[anon:absl]": {
+     "rss": 4096,
+     "swapBefore": 4096,
+     "swapAfter": 4096
+    },
+    "anon:[anon:tls-mmap-allocator]": {
+     "rss": 32768,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:bss": {
+     "rss": 348160,
+     "swapBefore": 139264,
+     "swapAfter": 139264
+    },
+    "kernel": {
+     "rss": 16384,
+     "swapBefore": 0,
+     "swapAfter": 0
+    },
+    "anon:[stack]": {
+     "rss": 98304,
+     "swapBefore": 135168,
+     "swapAfter": 135168
+    }
+   }
+  },
+  {
+   "pid": 1308554,
+   "role": "utility:tracing",
+   "threads": {
+    "kinds": {
+     "nlprobe": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "PerfettoTrace": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "HangWatcher": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolServi": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolForeg": {
+      "threads": 2,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolPrese": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "ThreadPoolAudio": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 0,
+      "majflt": 0
+     },
+     "Chrome_ChildIOT": {
+      "threads": 1,
+      "cpuMs": 0,
+      "minflt": 3,
+      "majflt": 0
+     }
+    },
+    "exited": 0
+   },
+   "smaps": null
+  }
+ ],
+ "trace": {
+  "1307061 renderer:frozen tab | PerfettoTrace": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 71,
+    "durMs": 3
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 57,
+    "durMs": 0
+   },
+   "SimpleWatcher::OnHandleReady": {
+    "count": 52,
+    "durMs": 2
+   },
+   "Receive mojo message": {
+    "count": 41,
+    "durMs": 1
+   },
+   "Receive mojo reply": {
+    "count": 11,
+    "durMs": 0
+   },
+   "SequenceManagerImpl::MaybeReclaimMemory": {
+    "count": 1,
+    "durMs": 0
+   }
+  },
+  "1307061 renderer:frozen tab | CrRendererMain": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 2,
+    "durMs": 0
+   },
+   "BlinkScheduler_OnTaskCompleted": {
+    "count": 2,
+    "durMs": 0
+   },
+   "BlinkScheduler_PerformMicrotaskCheckpoint": {
+    "count": 2,
+    "durMs": 0
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 1,
+    "durMs": 0
+   },
+   "SequenceManagerImpl::MaybeReclaimMemory": {
+    "count": 1,
+    "durMs": 0
+   }
+  },
+  "1307061 renderer:frozen tab | Chrome_ChildIOThread": {
+   "EpollEvent": {
+    "count": 52,
+    "durMs": 2
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 52,
+    "durMs": 0
+   }
+  },
+  "1307126 renderer:frozen subframes only | PerfettoTrace": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 63,
+    "durMs": 3
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 52,
+    "durMs": 0
+   },
+   "SimpleWatcher::OnHandleReady": {
+    "count": 49,
+    "durMs": 2
+   },
+   "Receive mojo message": {
+    "count": 41,
+    "durMs": 1
+   },
+   "Receive mojo reply": {
+    "count": 8,
+    "durMs": 0
+   },
+   "SequenceManagerImpl::MaybeReclaimMemory": {
+    "count": 1,
+    "durMs": 0
+   }
+  },
+  "1307372 renderer:frozen tab | PerfettoTrace": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 93,
+    "durMs": 3
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 61,
+    "durMs": 0
+   },
+   "SimpleWatcher::OnHandleReady": {
+    "count": 53,
+    "durMs": 2
+   },
+   "Receive mojo message": {
+    "count": 41,
+    "durMs": 1
+   },
+   "Receive mojo reply": {
+    "count": 13,
+    "durMs": 0
+   },
+   "SequenceManagerImpl::MaybeReclaimMemory": {
+    "count": 1,
+    "durMs": 0
+   }
+  },
+  "1307372 renderer:frozen tab | CrRendererMain": {
+   "BlinkScheduler_OnTaskCompleted": {
+    "count": 266,
+    "durMs": 0
+   },
+   "ThreadControllerImpl::RunTask": {
+    "count": 197,
+    "durMs": 41
+   },
+   "BlinkScheduler_PerformMicrotaskCheckpoint": {
+    "count": 94,
+    "durMs": 0
+   },
+   "RememberedSetUpdatingItem::Process": {
+    "count": 28,
+    "durMs": 0
+   },
+   "V8.GCMarkTransitiveClosureFixpoint": {
+    "count": 11,
+    "durMs": 20
+   },
+   "V8.GC_MC_MARK_WEAK_CLOSURE_EPHEMERON_MARKING": {
+    "count": 11,
+    "durMs": 20
+   },
+   "V8.GCReachTransitiveClosureWithEmbedder": {
+    "count": 11,
+    "durMs": 20
+   },
+   "V8.GC_MC_MARK_EMBEDDER_TRACING": {
+    "count": 10,
+    "durMs": 2
+   },
+   "ClearStringTableJob started": {
+    "count": 10,
+    "durMs": 0
+   },
+   "V8.GC_MC_SWEEP": {
+    "count": 9,
+    "durMs": 3
+   },
+   "Major concurrent marking rescheduled": {
+    "count": 8,
+    "durMs": 0
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 4,
+    "durMs": 0
+   },
+   "V8.GC_MC_MARK_EMBEDDER_PROLOGUE": {
+    "count": 4,
+    "durMs": 1
+   },
+   "Major concurrent marking started": {
+    "count": 4,
+    "durMs": 0
+   },
+   "V8.GC_MC_MARK_ROOTS": {
+    "count": 4,
+    "durMs": 0
+   },
+   "V8.GC_MC_EVACUATE": {
+    "count": 4,
+    "durMs": 6
+   },
+   "Evacuator::EvacuatePage": {
+    "count": 4,
+    "durMs": 3
+   },
+   "FullEvacuator::RawEvacuatePage": {
+    "count": 4,
+    "durMs": 3
+   },
+   "LiveObjectVisitor::VisitMarkedObjects": {
+    "count": 3,
+    "durMs": 3
+   },
+   "V8.GC_HEAP_EXTERNAL_PROLOGUE": {
+    "count": 2,
+    "durMs": 0
+   },
+   "MajorGC": {
+    "count": 2,
+    "durMs": 36
+   },
+   "V8.GC_HEAP_PROLOGUE": {
+    "count": 2,
+    "durMs": 0
+   },
+   "V8.GCCompactor": {
+    "count": 2,
+    "durMs": 36
+   },
+   "V8.GC_HEAP_ENSURE_SWEEPING_COMPLETED": {
+    "count": 2,
+    "durMs": 3
+   },
+   "V8.GC_MC_COMPLETE_SWEEPING": {
+    "count": 2,
+    "durMs": 1
+   }
+  },
+  "1307126 renderer:frozen subframes only | CrRendererMain": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 2,
+    "durMs": 0
+   },
+   "BlinkScheduler_OnTaskCompleted": {
+    "count": 2,
+    "durMs": 0
+   },
+   "BlinkScheduler_PerformMicrotaskCheckpoint": {
+    "count": 2,
+    "durMs": 0
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 1,
+    "durMs": 0
+   },
+   "SequenceManagerImpl::MaybeReclaimMemory": {
+    "count": 1,
+    "durMs": 0
+   }
+  },
+  "1307033 renderer:active tab | CrRendererMain": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 1961,
+    "durMs": 171
+   },
+   "BlinkScheduler_OnTaskCompleted": {
+    "count": 1959,
+    "durMs": 26
+   },
+   "AsyncTask Run": {
+    "count": 1914,
+    "durMs": 104
+   },
+   "v8.callFunction": {
+    "count": 1914,
+    "durMs": 81
+   },
+   "TimerBase::run": {
+    "count": 1909,
+    "durMs": 126
+   },
+   "BlinkScheduler_PerformMicrotaskCheckpoint": {
+    "count": 1830,
+    "durMs": 10
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 1653,
+    "durMs": 3
+   },
+   "AsyncTask Scheduled": {
+    "count": 112,
+    "durMs": 0
+   },
+   "TextResourceDecoder::Decode": {
+    "count": 16,
+    "durMs": 0
+   },
+   "LocalFrameView::UpdateStyleAndLayout": {
+    "count": 8,
+    "durMs": 0
+   },
+   "IntersectionObserverController::computeIntersections": {
+    "count": 8,
+    "durMs": 0
+   },
+   "FrameRequestCallbackCollection::ExecuteFrameCallbacks": {
+    "count": 7,
+    "durMs": 20
+   },
+   "LayoutView::commitPendingSelection": {
+    "count": 6,
+    "durMs": 0
+   },
+   "LocalFrameView::NotifyResizeObservers": {
+    "count": 6,
+    "durMs": 0
+   },
+   "V8.GC_SCAVENGER_SCAVENGE_PARALLEL": {
+    "count": 6,
+    "durMs": 0
+   },
+   "AnimationTimeline::serviceAnimations": {
+    "count": 5,
+    "durMs": 0
+   },
+   "LocalFrameView::ScheduleAnimation": {
+    "count": 4,
+    "durMs": 0
+   },
+   "ProxyMain::BeginMainFrame": {
+    "count": 4,
+    "durMs": 21
+   },
+   "LayerTreeHost::ApplyCompositorChanges": {
+    "count": 4,
+    "durMs": 0
+   },
+   "WidgetBase::WillBeginMainFrame": {
+    "count": 4,
+    "durMs": 0
+   },
+   "WebFrameWidgetImpl::BeginMainFrame": {
+    "count": 4,
+    "durMs": 20
+   },
+   "Blink.Animate.UpdateTime": {
+    "count": 4,
+    "durMs": 20
+   },
+   "PageAnimator::serviceScriptedAnimations": {
+    "count": 4,
+    "durMs": 20
+   },
+   "V8.DeoptimizeCode": {
+    "count": 4,
+    "durMs": 0
+   },
+   "AnimationHost::TickAnimations": {
+    "count": 4,
+    "durMs": 0
+   }
+  },
+  "1307033 renderer:active tab | PerfettoTrace": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 112,
+    "durMs": 5
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 95,
+    "durMs": 0
+   },
+   "SimpleWatcher::OnHandleReady": {
+    "count": 62,
+    "durMs": 2
+   },
+   "Receive mojo message": {
+    "count": 41,
+    "durMs": 1
+   },
+   "Receive mojo reply": {
+    "count": 22,
+    "durMs": 0
+   }
+  },
+  "1307049 renderer:active subframes only | CrRendererMain": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 2,
+    "durMs": 0
+   },
+   "BlinkScheduler_OnTaskCompleted": {
+    "count": 2,
+    "durMs": 0
+   },
+   "BlinkScheduler_PerformMicrotaskCheckpoint": {
+    "count": 2,
+    "durMs": 0
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 1,
+    "durMs": 0
+   },
+   "SequenceManagerImpl::MaybeReclaimMemory": {
+    "count": 1,
+    "durMs": 0
+   }
+  },
+  "1307049 renderer:active subframes only | PerfettoTrace": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 63,
+    "durMs": 4
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 51,
+    "durMs": 0
+   },
+   "SimpleWatcher::OnHandleReady": {
+    "count": 49,
+    "durMs": 3
+   },
+   "Receive mojo message": {
+    "count": 41,
+    "durMs": 1
+   },
+   "Receive mojo reply": {
+    "count": 8,
+    "durMs": 0
+   },
+   "SequenceManagerImpl::MaybeReclaimMemory": {
+    "count": 1,
+    "durMs": 0
+   }
+  },
+  "1306986 renderer:ui | PerfettoTrace": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 69,
+    "durMs": 3
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 56,
+    "durMs": 0
+   },
+   "SimpleWatcher::OnHandleReady": {
+    "count": 51,
+    "durMs": 2
+   },
+   "Receive mojo message": {
+    "count": 41,
+    "durMs": 1
+   },
+   "Receive mojo reply": {
+    "count": 10,
+    "durMs": 0
+   }
+  },
+  "1306986 renderer:ui | CrRendererMain": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 2,
+    "durMs": 0
+   },
+   "BlinkScheduler_OnTaskCompleted": {
+    "count": 2,
+    "durMs": 0
+   },
+   "BlinkScheduler_PerformMicrotaskCheckpoint": {
+    "count": 2,
+    "durMs": 0
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 1,
+    "durMs": 0
+   },
+   "SequenceManagerImpl::MaybeReclaimMemory": {
+    "count": 1,
+    "durMs": 0
+   }
+  },
+  "1307211 renderer:frozen subframes only | CrRendererMain": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 2,
+    "durMs": 1
+   },
+   "BlinkScheduler_OnTaskCompleted": {
+    "count": 2,
+    "durMs": 0
+   },
+   "BlinkScheduler_PerformMicrotaskCheckpoint": {
+    "count": 2,
+    "durMs": 0
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 1,
+    "durMs": 1
+   },
+   "SequenceManagerImpl::MaybeReclaimMemory": {
+    "count": 1,
+    "durMs": 1
+   }
+  },
+  "1307151 renderer:frozen tab | PerfettoTrace": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 69,
+    "durMs": 2
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 54,
+    "durMs": 0
+   },
+   "SimpleWatcher::OnHandleReady": {
+    "count": 51,
+    "durMs": 2
+   },
+   "Receive mojo message": {
+    "count": 41,
+    "durMs": 1
+   },
+   "Receive mojo reply": {
+    "count": 10,
+    "durMs": 0
+   }
+  },
+  "1307211 renderer:frozen subframes only | PerfettoTrace": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 77,
+    "durMs": 3
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 60,
+    "durMs": 0
+   },
+   "SimpleWatcher::OnHandleReady": {
+    "count": 54,
+    "durMs": 2
+   },
+   "Receive mojo message": {
+    "count": 41,
+    "durMs": 1
+   },
+   "Receive mojo reply": {
+    "count": 13,
+    "durMs": 0
+   },
+   "SequenceManagerImpl::MaybeReclaimMemory": {
+    "count": 1,
+    "durMs": 0
+   }
+  },
+  "1307289 renderer:frozen tab | PerfettoTrace": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 69,
+    "durMs": 2
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 56,
+    "durMs": 0
+   },
+   "SimpleWatcher::OnHandleReady": {
+    "count": 51,
+    "durMs": 2
+   },
+   "Receive mojo message": {
+    "count": 41,
+    "durMs": 1
+   },
+   "Receive mojo reply": {
+    "count": 10,
+    "durMs": 0
+   }
+  },
+  "1307151 renderer:frozen tab | CrRendererMain": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 2,
+    "durMs": 2
+   },
+   "BlinkScheduler_OnTaskCompleted": {
+    "count": 2,
+    "durMs": 0
+   },
+   "BlinkScheduler_PerformMicrotaskCheckpoint": {
+    "count": 2,
+    "durMs": 0
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 1,
+    "durMs": 0
+   },
+   "SequenceManagerImpl::MaybeReclaimMemory": {
+    "count": 1,
+    "durMs": 0
+   }
+  },
+  "1306986 renderer:ui | Chrome_ChildIOThread": {
+   "EpollEvent": {
+    "count": 51,
+    "durMs": 3
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 51,
+    "durMs": 0
+   }
+  },
+  "1307289 renderer:frozen tab | Chrome_ChildIOThread": {
+   "EpollEvent": {
+    "count": 51,
+    "durMs": 3
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 51,
+    "durMs": 0
+   }
+  },
+  "1307289 renderer:frozen tab | CrRendererMain": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 2,
+    "durMs": 1
+   },
+   "BlinkScheduler_OnTaskCompleted": {
+    "count": 2,
+    "durMs": 0
+   },
+   "BlinkScheduler_PerformMicrotaskCheckpoint": {
+    "count": 2,
+    "durMs": 0
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 1,
+    "durMs": 0
+   },
+   "SequenceManagerImpl::MaybeReclaimMemory": {
+    "count": 1,
+    "durMs": 0
+   }
+  },
+  "1307478 renderer:frozen tab | PerfettoTrace": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 73,
+    "durMs": 3
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 53,
+    "durMs": 0
+   },
+   "SimpleWatcher::OnHandleReady": {
+    "count": 52,
+    "durMs": 2
+   },
+   "Receive mojo message": {
+    "count": 41,
+    "durMs": 1
+   },
+   "Receive mojo reply": {
+    "count": 12,
+    "durMs": 0
+   },
+   "SequenceManagerImpl::MaybeReclaimMemory": {
+    "count": 1,
+    "durMs": 0
+   }
+  },
+  "1307412 renderer:frozen subframes only | PerfettoTrace": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 68,
+    "durMs": 2
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 55,
+    "durMs": 0
+   },
+   "SimpleWatcher::OnHandleReady": {
+    "count": 50,
+    "durMs": 2
+   },
+   "Receive mojo message": {
+    "count": 41,
+    "durMs": 1
+   },
+   "Receive mojo reply": {
+    "count": 9,
+    "durMs": 0
+   },
+   "SequenceManagerImpl::MaybeReclaimMemory": {
+    "count": 1,
+    "durMs": 0
+   }
+  },
+  "1307478 renderer:frozen tab | CrRendererMain": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 2,
+    "durMs": 1
+   },
+   "BlinkScheduler_OnTaskCompleted": {
+    "count": 2,
+    "durMs": 0
+   },
+   "BlinkScheduler_PerformMicrotaskCheckpoint": {
+    "count": 2,
+    "durMs": 0
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 1,
+    "durMs": 0
+   },
+   "SequenceManagerImpl::MaybeReclaimMemory": {
+    "count": 1,
+    "durMs": 0
+   }
+  },
+  "1307412 renderer:frozen subframes only | CrRendererMain": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 2,
+    "durMs": 0
+   },
+   "BlinkScheduler_OnTaskCompleted": {
+    "count": 2,
+    "durMs": 0
+   },
+   "BlinkScheduler_PerformMicrotaskCheckpoint": {
+    "count": 1,
+    "durMs": 0
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 1,
+    "durMs": 0
+   },
+   "SequenceManagerImpl::MaybeReclaimMemory": {
+    "count": 1,
+    "durMs": 0
+   }
+  },
+  "1307412 renderer:frozen subframes only | DedicatedWorker thread": {
+   "ThreadControllerImpl::RunTask": {
+    "count": 2,
+    "durMs": 0
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 2,
+    "durMs": 0
+   },
+   "SequenceManagerImpl::MaybeReclaimMemory": {
+    "count": 2,
+    "durMs": 0
+   }
+  },
+  "1307151 renderer:frozen tab | Chrome_ChildIOThread": {
+   "EpollEvent": {
+    "count": 51,
+    "durMs": 3
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 50,
+    "durMs": 0
+   }
+  },
+  "1307033 renderer:active tab | Chrome_ChildIOThread": {
+   "SequenceManager::DoIdleWork": {
+    "count": 63,
+    "durMs": 0
+   },
+   "EpollEvent": {
+    "count": 61,
+    "durMs": 3
+   },
+   "ThreadControllerImpl::RunTask": {
+    "count": 2,
+    "durMs": 0
+   }
+  },
+  "1307478 renderer:frozen tab | Chrome_ChildIOThread": {
+   "EpollEvent": {
+    "count": 52,
+    "durMs": 3
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 52,
+    "durMs": 0
+   }
+  },
+  "1307372 renderer:frozen tab | Chrome_ChildIOThread": {
+   "EpollEvent": {
+    "count": 53,
+    "durMs": 3
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 52,
+    "durMs": 0
+   }
+  },
+  "1307049 renderer:active subframes only | Chrome_ChildIOThread": {
+   "EpollEvent": {
+    "count": 49,
+    "durMs": 3
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 47,
+    "durMs": 0
+   }
+  },
+  "1307211 renderer:frozen subframes only | Chrome_ChildIOThread": {
+   "EpollEvent": {
+    "count": 54,
+    "durMs": 5
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 54,
+    "durMs": 0
+   }
+  },
+  "1307412 renderer:frozen subframes only | Chrome_ChildIOThread": {
+   "EpollEvent": {
+    "count": 50,
+    "durMs": 3
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 50,
+    "durMs": 0
+   }
+  },
+  "1307126 renderer:frozen subframes only | Chrome_ChildIOThread": {
+   "EpollEvent": {
+    "count": 49,
+    "durMs": 4
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 49,
+    "durMs": 0
+   }
+  },
+  "1307033 renderer:active tab | Compositor": {
+   "Graphics.Pipeline": {
+    "count": 38,
+    "durMs": 1
+   },
+   "ThreadControllerImpl::RunTask": {
+    "count": 30,
+    "durMs": 1
+   },
+   "auto cc::Scheduler::SendDidNotProduceFrame(const viz::BeginFrameArgs &, FrameSkippedReason)::(lambda)::operator()()::(lambda)::operator()(uint32_t) const": {
+    "count": 27,
+    "durMs": 0
+   },
+   "LayerTreeHostImpl::DidNotProduceFrame": {
+    "count": 23,
+    "durMs": 0
+   },
+   "SequenceManager::DoIdleWork": {
+    "count": 21,
+    "durMs": 0
+   },
+   "Scheduler::BeginFrame": {
+    "count": 19,
+    "durMs": 0
+   },
+   "EpollEvent": {
+    "count": 19,
+    "durMs": 1
+   },
+   "SimpleWatcher::OnHandleReady": {
+    "count": 19,
+    "durMs": 1
+   },
+   "Receive mojo message": {
+    "count": 19,
+    "durMs": 1
+   },
+   "ExternalBeginFrameSource::OnBeginFrame": {
+    "count": 15,
+    "durMs": 0
+   },
+   "Scheduler::BeginImplFrame": {
+    "count": 11,
+    "durMs": 1
+   },
+   "Scheduler::ScheduleBeginImplFrameDeadline": {
+    "count": 11,
+    "durMs": 0
+   },
+   "Scheduler::OnBeginImplFrameDeadline": {
+    "count": 11,
+    "durMs": 0
+   },
+   "auto cc::Scheduler::FinishImplFrame()::(lambda)::operator()()::(lambda)::operator()(uint32_t) const": {
+    "count": 11,
+    "durMs": 0
+   },
+   "DidNotSubmitInLastFrame": {
+    "count": 11,
+    "durMs": 0
+   },
+   "AnimationHost::TickAnimations": {
+    "count": 10,
+    "durMs": 0
+   },
+   "ProxyImpl::SetNeedsCommitOnImplThread": {
+    "count": 4,
+    "durMs": 0
+   },
+   "auto cc::SchedulerStateMachine::SetNeedsBeginMainFrame(bool, bool)::(lambda)::operator()()::(lambda)::operator()(uint32_t) const": {
+    "count": 4,
+    "durMs": 0
+   },
+   "ProxyImpl::ScheduledActionSendBeginMainFrame": {
+    "count": 4,
+    "durMs": 0
+   },
+   "ScrollTree::CollectScrollDeltas": {
+    "count": 4,
+    "durMs": 0
+   },
+   "ProxyImpl::BeginMainFrameAbortedOnImplThread": {
+    "count": 4,
+    "durMs": 0
+   },
+   "Scheduler::NotifyBeginMainFrameStarted": {
+    "count": 4,
+    "durMs": 0
+   },
+   "Scheduler::BeginMainFrameAborted": {
+    "count": 4,
+    "durMs": 0
+   }
+  },
+  "1307033 renderer:active tab | ThreadPoolForegroundWorker": {
+   "ThreadPool_RunTask": {
+    "count": 39,
+    "durMs": 5
+   },
+   "V8.GC_SCAVENGER_BACKGROUND_SCAVENGE_PARALLEL": {
+    "count": 29,
+    "durMs": 1
+   },
+   "V8.GC_BACKGROUND_SAFEPOINT": {
+    "count": 2,
+    "durMs": 1
+   },
+   "V8.GC_MINOR_MS_BACKGROUND_SWEEPING": {
+    "count": 1,
+    "durMs": 0
+   },
+   "V8.GC_BACKGROUND_YOUNG_ARRAY_BUFFER_SWEEP": {
+    "count": 1,
+    "durMs": 0
+   },
+   "ArrayBufferSweeper Finished": {
+    "count": 1,
+    "durMs": 0
+   }
+  },
+  "1307372 renderer:frozen tab | ThreadPoolForegroundWorker": {
+   "ThreadPool_RunTask": {
+    "count": 152,
+    "durMs": 154
+   },
+   "RememberedSetUpdatingItem::Process": {
+    "count": 109,
+    "durMs": 3
+   },
+   "V8.GC_MC_BACKGROUND_MARKING": {
+    "count": 52,
+    "durMs": 122
+   },
+   "ConcurrentMarking::RunMajor Finished": {
+    "count": 41,
+    "durMs": 0
+   },
+   "Sweeper::ConcurrentMajorSweeper Finished": {
+    "count": 33,
+    "durMs": 0
+   },
+   "V8.GC_MC_CLEAR_STRING_TABLE": {
+    "count": 15,
+    "durMs": 2
+   },
+   "V8.GC_MC_BACKGROUND_SWEEPING": {
+    "count": 15,
+    "durMs": 12
+   },
+   "V8.GC_MC_BACKGROUND_EVACUATE_UPDATE_POINTERS": {
+    "count": 14,
+    "durMs": 3
+   },
+   "Evacuator::EvacuatePage": {
+    "count": 11,
+    "durMs": 3
+   },
+   "FullEvacuator::RawEvacuatePage": {
+    "count": 11,
+    "durMs": 3
+   },
+   "LiveObjectVisitor::VisitMarkedObjects": {
+    "count": 11,
+    "durMs": 3
+   },
+   "ConcurrentMarking::RunMajor Preempted": {
+    "count": 6,
+    "durMs": 0
+   },
+   "V8.GC_MC_BACKGROUND_EVACUATE_COPY": {
+    "count": 3,
+    "durMs": 3
+   },
+   "V8.GC_MC_CLEAR_SWEEP_WASM_CODE_POINTER_TABLE": {
+    "count": 2,
+    "durMs": 0
+   },
+   "V8.GC_MC_CLEAR_MAPS": {
+    "count": 2,
+    "durMs": 0
+   },
+   "V8.GC_MC_CLEAR_WEAK_LISTS": {
+    "count": 2,
+    "durMs": 0
+   },
+   "V8.GC_MC_CLEAR_FLUSHED_JS_FUNCTIONS": {
+    "count": 2,
+    "durMs": 1
+   },
+   "V8.GC_MC_CLEAR_WEAK_GLOBAL_HANDLES": {
+    "count": 2,
+    "durMs": 0
+   },
+   "V8.GC_MC_CLEAR_EXTERNAL_STRING_TABLE": {
+    "count": 2,
+    "durMs": 1
+   },
+   "V8.GC_MC_CLEAR_FLUSHABLE_BYTECODE": {
+    "count": 2,
+    "durMs": 1
+   },
+   "V8.GC_MC_CLEAR_JS_WEAK_REFERENCES": {
+    "count": 2,
+    "durMs": 0
+   },
+   "V8.GC_MC_CLEAR_WEAK_REFERENCES_NON_TRIVIAL": {
+    "count": 2,
+    "durMs": 0
+   },
+   "V8.GC_MC_CLEAR_WEAK_REFERENCES_TRUSTED": {
+    "count": 2,
+    "durMs": 0
+   },
+   "V8.GC_MC_CLEAR_WEAK_REFERENCES_TRIVIAL": {
+    "count": 2,
+    "durMs": 1
+   },
+   "V8.GC_MC_CLEAR_SWEEP_EXTERNAL_POINTER_TABLE": {
+    "count": 1,
+    "durMs": 0
+   }
+  }
+ },
+ "tracePids": [
+  0,
+  1308554,
+  1306751,
+  1307061,
+  1306705,
+  1307126,
+  1307372,
+  1306753,
+  1307033,
+  1307049,
+  1306986,
+  1307211,
+  1307151,
+  1307185,
+  1306798,
+  1307289,
+  1307478,
+  1307412
+ ],
+ "loadAfter": [
+  2.85,
+  3.6,
+  3.04
+ ],
+ "stderrErrors": [
+  "warning: --allow-ptrace: other programs of this user can read the browser's memory, including unlocked keyrings; use it only for debugging",
+  "warning: the key vault runs although other programs can read the browser's memory: --allow-ptrace was given"
+ ]
+}
