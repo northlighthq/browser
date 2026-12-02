@@ -37,6 +37,8 @@ function tree() {
       button("more", "More"),
       text(tabsLine()),
       { kind: "text_input", key: "name", placeholder: "Name", max: 40 },
+      // Markup in a plugin's text is text.
+      text('<b id="pwned">bold</b><img src=x>', "accent"),
     ],
   };
 }

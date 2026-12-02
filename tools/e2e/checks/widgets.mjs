@@ -80,6 +80,33 @@ export const widgetRendersFramed = check("a plugin's widget renders in a frame t
   if (!inSlot) throw new Error("the copy is not in the sidebar's top slot");
 });
 
+export const textIsTextAndFollowsTheTheme = check("a plugin's markup is drawn as text and its frame follows the theme", async () => {
+  const look = () => ui.call((selector) => {
+    const f = document.querySelector(selector);
+    const t = [...f.querySelectorAll(".plugin-body .cm-text")].at(-1);
+    return {
+      text: t.textContent,
+      markup: !!f.querySelector("#pwned, .plugin-body b, .plugin-body img"),
+      frame: getComputedStyle(f).backgroundColor,
+      tone: getComputedStyle(t).color,
+      light: document.body.classList.contains("light"),
+    };
+  }, frame());
+  const before = await look();
+  if (before.text !== '<b id="pwned">bold</b><img src=x>' || before.markup) throw new Error(`markup: ${JSON.stringify(before)}`);
+  await ok({ cmd: "set_theme", light: !before.light });
+  try {
+    const after = await waitFor("the other theme", async () => { const l = await look(); return l.light !== before.light && l; });
+    await sleep(600); // the colour tokens fade
+    const settled = await look();
+    if (settled.frame === before.frame || settled.tone === before.tone) {
+      throw new Error(`the frame did not follow the theme: ${JSON.stringify(before)} -> ${JSON.stringify(settled)} (${after.light})`);
+    }
+  } finally {
+    await ok({ cmd: "set_theme", light: before.light });
+  }
+});
+
 export const clickPatchesTheTree = check("a click on a widget's control reaches the plugin, whose patch is drawn", async () => {
   const before = await countShown();
   mark = stderr.length;

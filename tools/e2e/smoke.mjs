@@ -209,6 +209,7 @@ await runSuite([
     plugins.hostCgroup,
     plugins.revokedStopsEvents,
     widgets.widgetRendersFramed,
+    widgets.textIsTextAndFollowsTheTheme,
     widgets.clickPatchesTheTree,
     widgets.textFieldNamesThePlugin,
     widgets.refusedPatchKeepsTheTree,
