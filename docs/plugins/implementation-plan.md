@@ -121,6 +121,15 @@ static-widget packages need no plugin host and run beside phases 3 to 6.
 | J3 | JavaScript engine in the plugin host (chosen by the runtime spike), `eval` and dynamic import removed, hooks runtime with keyed patches | S | H2, J2, spike | Integration: a fixture logic widget renders, handles a click and patches; `eval` and `new Function` throw; memory and time limits trap as for WASM plugins |
 | J4 | `devkit build` for JavaScript plugins (Node, bundler pinned and locked, no install scripts), `devkit check` on the output, templates and test harness | | J2, X1 | Template tests as [developer-experience](developer-experience.md) section 8 |
 
+### Theme layouts and part styles (ADR 0031)
+
+| Id | Package | S | Depends | Acceptance and tests |
+|---|---|---|---|---|
+| L1 | Layout tree types, JSX compilation, validation with the invariants evaluated over every combination of the settings it reads | S (parser of external input) | T2, J2 | A layout without the omnibox, with two, or with the page under its minimum in any combination is refused; golden trees from JSX fixtures |
+| L2 | `shell/layout.rs` as the interpreter of a validated layout; today's arrangements as built-in layouts | | L1 | e2e: every current layout setting looks as before (screenshots); smoke passes |
+| L3 | Part catalog, typed part styles with the whitelist and contrast per state, applied with the CSSOM | S | T3 | Every refused property and part tested; e2e: a part style applies and the CSP is unchanged |
+| L4 | New pieces and variants: horizontal tab strip, tab variants | | L2, L3 | e2e per piece in each orientation; drag and drop works in the strip |
+
 ## Phase 8. Measurement and claims
 
 | Id | Package | Depends | Acceptance |
