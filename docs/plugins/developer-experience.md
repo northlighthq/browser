@@ -65,6 +65,23 @@ published crate and binary names follow the product name (provisional).
 | `port analyse`, `port scaffold` | [porting-chrome-extensions](porting-chrome-extensions.md) |
 | `registry check`, `registry build-index`, `registry sign` | [marketplaces](marketplaces.md) |
 
+Implemented so far (crate `devkit`): `key new <key-file>`, `key show <key-file>`,
+`key rotate --old <key-file> --new <key-file> --id <id> --out <file>`,
+`pack <dir> [--out <file>]` and `sign --key <key-file> <package>`.
+
+- Passphrases are typed at the terminal without echo, or read from a file given with
+  `--passphrase-file` (for scripts); never from the command line. Key files are written
+  readable by their owner only and never overwritten.
+- `key rotate` writes a chain ([packages](packages.md), section 3.2): if the `--out`
+  file exists, the new statement is appended to its chain, which must end at the old
+  key.
+- `pack` packs every regular file of the directory and refuses, naming it, anything a
+  package cannot hold (links, special files, other extensions, uppercase names), so a
+  Rust plugin is packed from a directory holding only its built files. It reads only the
+  manifest's id and version (to name the package) until `check` exists; the browser
+  checks the whole manifest at install. The package is written unsigned; `sign` signs
+  it in place.
+
 ## 3. Local development install
 
 - `--load-plugin=<dir>` (repeatable, at most 8) loads unpacked, unsigned plugins on

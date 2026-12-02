@@ -1,7 +1,8 @@
 # Plugins: manifest, packages, signing, install, update and uninstall
 
-Status: section 1 (the manifest) is implemented as section 1.1 describes; the rest is
-proposed design. Decision records: `docs/adr/0019-plugin-signing-and-trust.md`,
+Status: section 1 (the manifest) is implemented as section 1.1 describes, sections 2
+and 3 (the package container, signing and key rotation) as sections 2.1 and 3.3
+describe; the rest is proposed design. Decision records: `docs/adr/0019-plugin-signing-and-trust.md`,
 `docs/adr/0020-install-scheme-and-marketplaces.md`. Types and parsers: crate `package`.
 Sections 1 to 3 (manifest, package format, signing) are part of the protocol and
 manifest specification, licensed MIT or Apache-2.0 at the user's choice.
@@ -148,10 +149,10 @@ Where the table above is silent or ambiguous, the stricter reading was taken:
 
 Not implemented here:
 
-- Whether each named file exists in the package with that type is checked with the
-  container (work package P3). The contents of widget files, data source files and
-  settings schemas are checked by their own validators (U3, U6, U8), which installing a
-  package must call before it is accepted.
+- Whether each named file exists in the package is checked against the container by
+  `package::container::Package::check_manifest` (section 2.1). The contents of widget
+  files, data source files and settings schemas are checked by their own validators
+  (U3, U6, U8), which installing a package must call before it is accepted.
 - No field declares the `omnibox.keyword` keyword, gesture binding suggestions or shield
   card sections yet; until one is specified, a manifest containing them is refused for an
   unknown field.
@@ -188,11 +189,46 @@ package
 - Contents are checked against their digests when the package is installed and when it
   is loaded; the browser reads files only through the verified container.
 
+### 2.1 Implementation
+
+`package::container` reads and writes the container: `read` checks the layout,
+`Container::verify` the signature, every digest and the key rotation chain (in the
+order of section 4.3), and `Package::check_manifest` the files against the parsed
+manifest. `write` makes an unsigned package and `sign` signs it; both run the reader's
+checks on what they produce. Fuzz targets for the reader and the rotation file are in
+`crates/package/fuzz/` (`cargo +nightly fuzz run container`, `... run rotation`).
+
+Where the format above is silent or ambiguous, the stricter reading was taken:
+
+- **One encoding**: the entries after `plugin.json` are sorted by the bytes of their
+  paths; the writer sorts them and the reader refuses any other order (which also
+  refuses a path listed twice). With the other rules, every accepted package has exactly
+  one layout, and writing the files that were read gives back the same bytes (the fuzz
+  target checks this).
+- **Size**: the 16 MiB limit is on the whole file, header included.
+- **Paths**: container paths follow the same rules as the manifest's paths
+  (`package::path`). Only lowercase ASCII is allowed, so two paths cannot be equal after
+  case folding; no separate check exists. A path may not also be the directory of
+  another path (`a.json` beside `a.json/b.json`), so a package can always be unpacked
+  into a directory.
+- **Extensions**: `container::EXTENSIONS` lists them in one place. Files the manifest
+  does not name are allowed (licences, a key rotation chain, files a widget refers to).
+  "At most one `.wasm`" is a layout rule; that it is the module `logic.module` names is
+  checked against the parsed manifest, and a declarative plugin may not carry one.
+- **Unsigned packages**: `devkit pack` writes the key and signature as zeros and
+  `devkit sign` fills them in. Verification refuses such a package as unsigned before it
+  looks at anything else.
+- **Against the manifest** (`check_manifest`): every file the manifest names
+  (`Manifest::files`) must be in the package; the manifest's path rules already fix
+  each file's extension. The icon is at most 256 KiB; its contents are not inspected
+  here (the browser decodes and re-encodes it). The manifest's own 64 KiB limit is
+  applied by `manifest::parse`. A key rotation chain must be about the manifest's id.
+- **Errors** name the entry and quote paths escaped to printable ASCII.
+
 ## 3. Signing
 
-- Algorithm: Ed25519 (RFC 8032), through `ring` (already a dependency of the browser:
-  `ring::signature::ED25519` to verify, `Ed25519KeyPair` to sign in `devkit`). No new
-  cryptographic dependency.
+- Algorithm: Ed25519 (RFC 8032), through `ed25519-dalek` with strict verification
+  (section 3.3).
 - Signed message: the domain string `plugin package v1` followed by a zero byte, then
   every byte of the package from `magic` up to and including `key`. Since each entry
   carries its file's SHA-256, the signature covers every file, the manifest included.
@@ -201,11 +237,11 @@ package
   of its base32 encoding in groups of four (`K7QF-2M4D-...`), and in full on the
   plugin's page.
 - Publisher keys are generated and kept by authors (`devkit key new`,
-  [developer-experience](developer-experience.md)). `ring` reads only unencrypted
-  PKCS#8, so the key file is the PKCS#8 document sealed with a passphrase the way the
-  vault seals data: Argon2id (the vault's password costs) and XChaCha20-Poly1305, with
-  the `argon2` and `chacha20poly1305` crates the workspace already uses. The unencrypted
-  document exists only in memory while signing.
+  [developer-experience](developer-experience.md)). The key file is the key's PKCS#8
+  document sealed with a passphrase the way the vault seals data: Argon2id (the vault's
+  password costs) and XChaCha20-Poly1305, with the `argon2` and `chacha20poly1305`
+  crates the workspace already uses. The unencrypted document exists only in memory
+  while signing.
 
 ### 3.1 Key pinning (trust on first use)
 
@@ -213,7 +249,7 @@ package
   The install card says whether this key is new to the browser or already signs other
   installed plugins.
 - Every later package for that id must be signed by the pinned key, or carry a valid
-  rotation statement from it (section 3.2). Anything else is refused as an update; the
+  rotation chain from it (section 3.2). Anything else is refused as an update; the
   user can only uninstall and install it as a new plugin, with a warning that the
   publisher's identity changed.
 - A marketplace index states each entry's key fingerprint, but it never overrides a
@@ -224,12 +260,63 @@ package
 Rotation refines the rule that updates are signed by the same key: without it, a
 publisher who must replace a key loses every user's pin.
 
-A package may contain `key-rotation.json`:
-`{ "id", "old_key", "new_key", "signature" }`, where `signature` is the old key's
-Ed25519 signature over `plugin key rotation v1`, a zero byte, the id's bytes, a zero
-byte, the old key and the new key. An update signed by the new key with a valid
-statement from the pinned key replaces the pin; the browser shows "the publisher of
-Weather changed its signing key". A lost key cannot be rotated; that is a new identity.
+A package may contain `key-rotation.json`, a chain of statements, oldest first: a JSON
+array of `{ "id", "old_key", "new_key", "signature" }`, where `signature` is the old
+key's Ed25519 signature over `plugin key rotation v1`, a zero byte, the id's bytes, a
+zero byte, the old key and the new key. Each statement starts at the key the previous
+one ends at, and the last ends at the key that signs the package. An update whose chain
+passes through the pinned key replaces the pin with the package's key; the browser
+shows "the publisher of Weather changed its signing key". A chain lets a user who
+skipped the versions signed by an intermediate key follow the publisher. A lost key
+cannot be rotated; that is a new identity.
+
+### 3.3 Implementation
+
+`package::key` holds public keys, signing keys and fingerprints; `package::rotation` the
+chain (`Rotation`) and the pinning decision (`accept_key`); `package::keyfile` the
+sealed key file. `devkit key new`, `key show`, `key rotate`, `pack` and `sign` use them
+and do only the file and terminal I/O.
+
+- **Library**: `ed25519-dalek` 3 rather than `ring`, which this section named before
+  it was implemented. Its `verify_strict` refuses signatures whose scalar is not
+  canonical (S at or above the group order) or whose commitment R has small order, and
+  `VerifyingKey::is_weak` refuses small-order public keys, which would verify forged
+  signatures; with `ring` these checks would have to be written by hand. It is pure
+  Rust, so the MIT or Apache-2.0 crate stays free of C and assembly, and it shares
+  `curve25519-dalek` with the `x25519-dalek` the vault already uses. New crates in the
+  build: `ed25519-dalek` (BSD-3-Clause), `ed25519`, `signature` and `sha2` (MIT or
+  Apache-2.0); SHA-256 comes from `sha2`.
+- **Public keys** are refused when their encoding is not canonical (a y coordinate at
+  or above 2^255 - 19, a second spelling of a valid point), when they are not a curve
+  point, or when the point has small order. A key is pinned and fingerprinted by its
+  32 bytes, so each key has one spelling.
+- **Fingerprint**: base32 as RFC 4648 defines it (uppercase, no padding). The short
+  form is the first 20 characters in groups of four (`EH7D-DX5B-KSRG-CYTL-7BKA`), the
+  full one all 52 characters in groups of four.
+- **Key file** (`keyfile`, 158 bytes): magic `PLUGKEY\0`, version 1, the Argon2id
+  costs, salt (16 bytes), XChaCha20-Poly1305 nonce (24), the public key in the clear
+  (so `key show` needs no passphrase) and the sealed 48-byte PKCS#8 document with its
+  tag; everything before the sealed document is associated data. New files use the
+  vault's costs (64 MiB, 3 passes, 4 lanes); costs below the vault's minimum or above
+  its maximum are refused before Argon2id runs. Passphrases are normalized to NFC, as
+  the vault does. The PKCS#8 document is the RFC 8410 version 1 form OpenSSL writes;
+  other forms are refused.
+- **Rotation chain**: section 3.2 described one statement; the file holds a chain so
+  that a user two rotations behind is not stranded. At most 16 statements and 16 KiB.
+  Keys and signatures are lowercase hex (uppercase is a second spelling and is
+  refused); unknown, duplicate, missing and `null` fields are refused, and so is a
+  statement written as an array. Every statement must be signed by its old key, name a
+  valid plugin id (the same in every statement), and hand over to a different key; no
+  key may appear twice in a chain (no cycles). The chain is checked whenever a package
+  carries one, whatever is pinned, and must end at the package's key; it must be about
+  the manifest's id. A package signed by the pinned key is accepted whatever its chain
+  says, so publishers can keep shipping the chain for users who have not updated.
+- **Pinning decision** (`accept_key(pinned, id, package)`): `Same` when the pinned key
+  signed the package; `Rotated` when the pinned key is the old key of a statement in the
+  package's chain; refused otherwise. Version and permission checks of updates are not
+  part of it (work package D3).
+
+## 4. Install sources
 
 ## 4. Install sources
 

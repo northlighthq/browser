@@ -17,13 +17,17 @@ per plugin, and that the install card lists every permission.
 Facts:
 
 - `ring` 0.17.14 is already a direct dependency (SHA-256 for certificate fingerprints,
-  ADR 0012) and provides Ed25519 signing (`Ed25519KeyPair`) and verification
-  (`signature::ED25519`).
+  ADR 0012) and provides Ed25519 signing and verification, but leaves refusing
+  small-order public keys to the caller. `x25519-dalek` (ADR 0027) brings
+  `curve25519-dalek` into the build; `ed25519-dalek` 3.0.0 (BSD-3-Clause, released
+  2026-07, pure Rust) builds on it and adds only `ed25519`, `signature` and `sha2`. Its
+  `verify_strict` refuses non-canonical scalars and small-order commitments, and
+  `VerifyingKey::is_weak` small-order keys.
 - Ed25519 (RFC 8032) signatures are deterministic (no per-signature randomness to get
-  wrong), 64 bytes, with 32-byte public keys, and verification is not malleable in
-  `ring`. ECDSA P-256 needs a good nonce per signature and has malleable signatures; RSA
-  keys and signatures are large. Minisign and signify use Ed25519 too, but their file
-  formats would add a parser for little gain.
+  wrong), 64 bytes, with 32-byte public keys, and strict verification makes them not
+  malleable. ECDSA P-256 needs a good nonce per signature and has malleable signatures;
+  RSA keys and signatures are large. Minisign and signify use Ed25519 too, but their
+  file formats would add a parser for little gain.
 - There is no project-run certificate authority, and the decisions rule out a server.
 - Same-user malware can write the profile, so anything stored there in plain form can
   be rewritten consistently (ADR 0008's adversary table).
@@ -34,7 +38,9 @@ Every distributed package is a single container whose header lists each file wit
 SHA-256 and ends with the publisher's Ed25519 public key and a signature over the header
 (domain-separated, raw bytes, never re-serialized). The browser pins the key per plugin
 id at the first install and accepts an update only when it is signed by that key, or by
-a successor key the pinned key signed a rotation statement for.
+a successor key the pinned key handed the plugin to through a chain of signed rotation
+statements. Signatures are made and verified with `ed25519-dalek`, strictly: public keys
+of small order or in a non-canonical encoding are refused.
 
 - Fingerprint shown to users: SHA-256 of the public key, base32, grouped.
 - No project key and no certificate authority for packages. Marketplace review is a
@@ -53,9 +59,10 @@ a successor key the pinned key signed a rotation statement for.
 
 ## Consequences
 
-- No new cryptographic dependency; `devkit` signs with the same library the browser
-  verifies with, and protects key files with the Argon2id and XChaCha20-Poly1305 crates
-  the vault already uses (`ring` reads only unencrypted PKCS#8).
+- One new cryptographic crate, `ed25519-dalek`, from the family the vault already uses
+  for X25519; `devkit` signs with the same code the browser verifies with (`package`),
+  and protects key files with the Argon2id and XChaCha20-Poly1305 crates the vault
+  already uses.
 - Trust on first use: the first install trusts whatever key the package carries. The
   install card shows the fingerprint and whether the key is known; marketplace indexes
   give a second opinion but never override a pin.
