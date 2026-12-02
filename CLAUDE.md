@@ -175,6 +175,8 @@ crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF 
   src/components.rs   declarative component model and the shield card's contribution
                       point (`shield.sections`): validation, required capabilities (pure,
                       tested)
+  src/pieces.rs       pieces of the interface plugins may replace (ADR 0032), their
+                      grades, and the user's consent per plugin and piece (pure, tested)
 sdk/js/               JavaScript SDK (npm, MIT OR Apache-2.0): JSX components for widgets
                       and theme layouts (`src/layout.ts`), and bin/build.mjs, which compiles
                       static widgets into widget files and layouts into `theme.json`

@@ -12,6 +12,7 @@ use crate::input::menus::{self, Context};
 use package::manifest::Vocabulary;
 use plugins::capabilities::{Capability, Grade};
 use plugins::events::{EventKind, KindRules, Requirement};
+use plugins::pieces::Piece;
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
 use serde::de::value::{Error as ValueError, StrDeserializer};
@@ -69,6 +70,11 @@ impl Vocabulary for BrowserVocabulary {
             return Err(format!("is not written as the browser writes it: {chord}"));
         }
         keymap::plugin_may_bind(chord)
+    }
+
+    /// A piece of `plugins::pieces`' catalog, written as it writes it.
+    fn is_piece(&self, name: &str) -> bool {
+        Piece::from_name(name).is_some()
     }
 }
 
@@ -249,6 +255,44 @@ mod tests {
                 error.starts_with("contributes.hotkeys[0].suggested"),
                 "{bad}: {error}"
             );
+        }
+    }
+
+    fn replacing(pieces: Value) -> Value {
+        let mut manifest = example();
+        manifest["replaces"] = pieces;
+        manifest
+    }
+
+    #[test]
+    fn every_piece_of_the_catalog_may_be_replaced() {
+        // ADR 0032's catalog, written out by hand.
+        let all = [
+            "tab_list",
+            "groups",
+            "workspaces",
+            "sidebar_panels",
+            "footer",
+            "new_tab_page",
+            "downloads",
+            "menus",
+            "find_bar",
+            "settings_sections",
+            "window_controls",
+            "error_pages",
+            "omnibox",
+            "site_cards",
+            "prompts",
+            "passwords",
+            "hold_to_confirm",
+            "agent_indicator",
+        ];
+        assert_eq!(all.len(), Piece::ALL.len());
+        let manifest = check(&replacing(json!(all))).unwrap();
+        assert_eq!(manifest.replaces, all);
+        for bad in ["Omnibox", "address_bar", "lock", "tab-list", "tabs", ""] {
+            let error = check(&replacing(json!([bad]))).unwrap_err();
+            assert!(error.starts_with("replaces[0]: "), "{bad}: {error}");
         }
     }
 }

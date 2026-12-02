@@ -59,6 +59,7 @@ file. Signature domain strings are product-independent and never change with a r
 | `capabilities.required`, `.optional` | lists of capability names, at most 64 in total, no duplicates across both | `net:<host>`: a lowercase ASCII DNS name (IDN in punycode), no wildcard, no IP address, no port other than 443 |
 | `scopes` | object keyed by capability: `automation: { "sites": [...] }` | Sites: exact hosts or `*.` suffixes, at most 64; "all sites" is `["*"]` |
 | `events` | list of `{kind, wake}`, kinds from the catalog | Unknown kinds refused |
+| `replaces` | list of piece names from the catalog of ADR 0032, each once | Pieces of the interface the plugin draws instead of the browser; each is replaced only once the user accepted it |
 | `contributes` | see the linked documents | Every referenced file must exist in the package |
 | `contributes.themes` | list of `{id, file}`, at most 8, each a `theme.json` (ADR 0029) | A package that contributes only themes needs no capability and never loads in a plugin host (a theme package); plugins may contribute themes too, and apply them at run time with `theme.apply` (ADR 0031) |
 | `update.release_url` | optional, `https` | For plugins not installed from a marketplace (section 7) |
@@ -89,8 +90,8 @@ Cargo workspace; `cargo +nightly fuzz run manifest` there).
 Where the table above is silent or ambiguous, the stricter reading was taken:
 
 - **Presence**: `description` (1 to 280 characters) and `icon` are required; `homepage`,
-  `publisher.url`, `logic`, `capabilities`, `scopes`, `storage`, `events`, `contributes`
-  and `update` are optional. An explicit `null` is refused for every field, and so is
+  `publisher.url`, `logic`, `capabilities`, `scopes`, `storage`, `events`, `replaces`,
+  `contributes` and `update` are optional. An explicit `null` is refused for every field, and so is
   an array anywhere but as the value of a list field (serde would otherwise read an
   object written as an array of its values).
 - **Plain text** (`name`, `description`, `publisher.name`, command and menu titles):
@@ -130,6 +131,15 @@ Where the table above is silent or ambiguous, the stricter reading was taken:
   reveals browsing data (the browser's: High grade and above; `omnibox.keyword` must be
   added when the catalog gets it) or a menu entry that `receives` fields. Gestures, controls and
   `page_snapshot` cannot be declared in a manifest yet, so they are not checked.
+- **`replaces`**: a top-level list, not a contribution: it takes something away from
+  the browser rather than adding to it. It needs `logic` (a replaced piece shows the
+  browser's data, and actions on it reach the module); each piece once; at most 32,
+  more than the catalog has. Names are those of `plugins::pieces` written exactly
+  (`tab_list`, `omnibox`), checked through `Vocabulary::is_piece`; the grade of each
+  (ordinary or trust) is the browser's to apply when it asks for consent, not the
+  manifest's. Consent per plugin and piece is kept in the settings
+  (`replaced_pieces`), and `Consent::replaced` is the only answer to which pieces a
+  plugin draws.
 - **`events`**: need `logic` (events are deliveries to the module); each kind once; at
   most 128. The browser refuses kinds a plugin gets without subscribing
   (`contribution.hotkey_pressed`, `plugin.events_dropped`). Whether the manifest lists
