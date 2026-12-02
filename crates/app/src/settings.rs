@@ -10,6 +10,7 @@ use crate::input::keymap::{Gestures, Keymap};
 use crate::navigation::bookmarks::{self, Bookmark};
 use crate::navigation::search::{self, CustomEngine, CustomRef, EngineId};
 use crate::security::shield::lists::FilterList;
+use crate::ui::theme::{self as looks, Overrides};
 use crate::workspace::session::{Container, ContainerId, Containers, MAX_DELETED_CONTAINERS};
 use crate::workspace::spaces::SavedWorkspace;
 use serde::de::DeserializeOwned;
@@ -20,7 +21,7 @@ use std::path::{Path, PathBuf};
 /// File name of the preferences, inside the profile root.
 pub const FILE_NAME: &str = "settings.json";
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     /// Light theme instead of the dark one.
@@ -68,14 +69,12 @@ pub struct Settings {
     pub address_bar: AddressBar,
     /// Which side of the window the sidebar is on.
     pub sidebar_side: SidebarSide,
-    /// The interface's main colour.
-    pub accent: Accent,
-    /// Text size and row heights.
-    pub density: Density,
-    /// How round corners are.
-    pub corners: Corners,
-    /// Frosted glass behind floating surfaces (suggestions, cards); off: opaque.
-    pub glass: bool,
+    /// The chosen theme's id (see `ui::theme`). A theme that is not installed shows as
+    /// the default one, with a warning, and is kept so that it returns once installed.
+    pub theme: String,
+    /// The user's overrides of the theme's tokens, per variant: the accent swatch,
+    /// density, corners and glass of the appearance settings, and the theme editor's.
+    pub theme_overrides: Overrides,
     /// Minutes without use after which unlocked keyrings lock (`keys::AUTO_LOCK_MINUTES`).
     pub auto_lock_minutes: u32,
     /// Which side of the pages the developer tools' dock is on (see `dock`).
@@ -103,42 +102,6 @@ pub enum AddressBar {
     Sidebar,
     /// In a bar above the pages.
     Top,
-}
-
-/// The interface's main colour: selections, switches and highlights.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
-#[serde(rename_all = "snake_case")]
-pub enum Accent {
-    #[default]
-    Blue,
-    Green,
-    Purple,
-    Orange,
-    Pink,
-    Graphite,
-}
-
-/// How much room the interface takes: text size and row heights.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
-#[serde(rename_all = "snake_case")]
-pub enum Density {
-    Compact,
-    #[default]
-    Normal,
-    Spacious,
-}
-
-/// How round the interface's corners are.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
-#[serde(rename_all = "snake_case")]
-pub enum Corners {
-    Square,
-    #[default]
-    Normal,
-    Round,
 }
 
 /// Which side of the window the sidebar is on.
@@ -170,10 +133,8 @@ impl Default for Settings {
             deleted_containers: Vec::new(),
             address_bar: AddressBar::default(),
             sidebar_side: SidebarSide::default(),
-            accent: Accent::default(),
-            density: Density::default(),
-            corners: Corners::default(),
-            glass: true,
+            theme: looks::default_id(),
+            theme_overrides: Overrides::default(),
             auto_lock_minutes: crate::passwords::keys::DEFAULT_AUTO_LOCK_MINUTES,
             dock_side: DockSide::default(),
             dock_width: dock::DEFAULT_SHARE_RIGHT,
@@ -329,12 +290,13 @@ pub fn parse(text: &str) -> Result<Settings, String> {
     let invalid = |e: serde_json::Error| format!("invalid settings: {e}");
     let mut value: serde_json::Value = serde_json::from_str(text).map_err(invalid)?;
     let mut rejected = Vec::new();
+    let mut migrated = false;
     if let Some(fields) = value.as_object_mut() {
         drop_unknown::<AddressBar>(fields, "address_bar", "address bar position", &mut rejected);
         drop_unknown::<SidebarSide>(fields, "sidebar_side", "sidebar side", &mut rejected);
-        drop_unknown::<Accent>(fields, "accent", "accent colour", &mut rejected);
-        drop_unknown::<Density>(fields, "density", "density", &mut rejected);
-        drop_unknown::<Corners>(fields, "corners", "corners", &mut rejected);
+        // Settings written before themes held the look in four fields of their own.
+        migrated = looks::migrate(fields, &mut rejected)?;
+        migrated |= looks::drop_invalid_overrides(fields, &mut rejected);
         drop_unknown::<DockSide>(fields, "dock_side", "developer tools' side", &mut rejected);
         if let Some(privacy) = fields.get_mut("privacy").and_then(|p| p.as_object_mut()) {
             drop_unknown::<crate::security::privacy::WebRtc>(
@@ -345,7 +307,7 @@ pub fn parse(text: &str) -> Result<Settings, String> {
             );
         }
     }
-    let mut settings: Settings = if rejected.is_empty() {
+    let mut settings: Settings = if rejected.is_empty() && !migrated {
         // From the text, so errors keep their line and column.
         serde_json::from_str(text)
     } else {
@@ -737,10 +699,15 @@ mod tests {
         let saved = Settings {
             light: true,
             compact: true,
-            accent: Accent::Pink,
-            density: Density::Spacious,
-            corners: Corners::Square,
-            glass: false,
+            theme: "builtin.fjord".to_string(),
+            theme_overrides: Overrides::default()
+                .with_appearance(
+                    looks::Accent::Pink,
+                    looks::Density::Spacious,
+                    looks::Corners::Square,
+                    false,
+                )
+                .unwrap(),
             bookmarks: vec![Bookmark {
                 url: "https://docs.test/".to_string(),
                 title: "Docs".to_string(),
@@ -803,20 +770,58 @@ mod tests {
         let defaults = parse("{}").unwrap();
         assert_eq!(defaults.address_bar, AddressBar::Sidebar);
         assert_eq!(defaults.sidebar_side, SidebarSide::Left);
-        let looks =
-            parse(r#"{"accent":"green","density":"compact","corners":"round","glass":false}"#)
-                .unwrap();
-        assert_eq!(
-            (looks.accent, looks.density, looks.corners, looks.glass),
-            (Accent::Green, Density::Compact, Corners::Round, false)
-        );
-        // An unknown look is dropped with a warning; the rest of the file is kept.
-        let odd = parse(r#"{"accent":"neon","light":true}"#).unwrap();
-        assert_eq!((odd.accent, odd.light), (Accent::Blue, true));
+        assert_eq!(defaults.theme, "builtin.default");
+        assert_eq!(defaults.theme_overrides, Overrides::default());
         let chosen = parse(r#"{"address_bar":"top","sidebar_side":"right"}"#).unwrap();
         assert_eq!(chosen.address_bar, AddressBar::Top);
         assert_eq!(chosen.sidebar_side, SidebarSide::Right);
         assert!(chosen.rejected.is_empty());
+    }
+
+    #[test]
+    fn appearance_settings_from_before_themes_load_as_overrides_and_save_without_them() {
+        let old = parse(r#"{"accent":"green","density":"compact","corners":"round","glass":false,"light":true}"#)
+            .unwrap();
+        assert!(old.light);
+        assert_eq!(old.theme, "builtin.default");
+        assert!(old.rejected.is_empty(), "{:?}", old.rejected);
+        assert_eq!(
+            old.theme_overrides.appearance(),
+            (
+                looks::Accent::Green,
+                looks::Density::Compact,
+                looks::Corners::Round,
+                false
+            )
+        );
+        // Golden: green is #3f9b6f in both variants (appearance.css).
+        let json = serde_json::to_value(&old).unwrap();
+        assert_eq!(json["theme_overrides"]["light"]["accent"], "#3f9b6f");
+        assert_eq!(json["theme_overrides"]["dark"]["radius-m"], 14.0);
+        for field in ["accent", "density", "corners", "glass"] {
+            assert!(json.get(field).is_none(), "{field} written back");
+        }
+        // Written back and read again, it is the same.
+        assert_eq!(parse(&json.to_string()).unwrap(), old);
+        // An unknown look is dropped with a warning; the rest of the file is kept.
+        let (odd, warnings) = parse(r#"{"accent":"neon","light":true}"#)
+            .unwrap()
+            .sanitized();
+        assert_eq!(
+            (odd.theme_overrides.appearance().0, odd.light),
+            (looks::Accent::Blue, true)
+        );
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        // So is an override that is not a value of its token.
+        let (bad, warnings) =
+            parse(r##"{"theme_overrides":{"dark":{"accent":"red","shadow":0.5}}}"##)
+                .unwrap()
+                .sanitized();
+        assert_eq!(bad.theme_overrides.dark.iter().count(), 1);
+        assert!(warnings[0].contains("accent"), "{warnings:?}");
+        // Overrides of an unknown shape are an error, as any mistyped field.
+        assert!(parse(r#"{"theme_overrides":{"dusk":{}}}"#).is_err());
+        assert!(parse(r#"{"theme_overrides":"dark"}"#).is_err());
     }
 
     #[test]

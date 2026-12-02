@@ -43,29 +43,55 @@ sheet. Themes ship in signed packages and apply to every surface the browser dra
 
 - **Format** (`theme.json`, `schema: 1`): an `id`, a `name`, and one or both variants
   `dark` and `light`, each a map of tokens. A missing variant uses the built-in one.
-  Unknown tokens and unknown `schema` values are refused.
-- **Tokens** (the catalog is a Rust type, `ui::theme`, exported to the UI page through
-  `ts-rs`):
+  Unknown tokens and unknown `schema` values are refused, and so are unknown or
+  repeated fields, a variant written as `null` and files over 64 KiB. The `id` is a
+  reverse-DNS name with the rules of plugin package ids; `builtin.` is reserved for the
+  themes that ship with the browser. The `name` follows the rules of package names
+  (plain text, 1 to 48 characters, NFC).
+- **Where the code lives**: the catalog, the parser and the rules are a crate of their
+  own, `theme` (no I/O, no CEF, MIT OR Apache-2.0), so the browser, the `package`
+  checks of theme packages and `devkit` run the same code. The browser's side
+  (`ui::theme` in `app`) holds the user's overrides, the settings migration and the
+  serialisation of a look into custom properties.
+- **Tokens** (the catalog is a Rust type, exported to the UI page through `ts-rs`):
   - colours: `ground`, `surface`, `fill`, `fill-hover`, `fill-active`, `hairline`,
     `text`, `text-2` to `text-4`, `text-off`, `focus`, `accent`, `good`, `warn`, `bad`,
     `bar`, and the eight workspace and group tints; written `#rrggbb` or `#rrggbbaa`
     only (no names, functions or variables); `ground` and `surface` opaque;
-  - shape: a radius scale (`radius-s`, `radius-m`, `radius-l`, each 0 to 24 DIP);
+  - shape: a radius scale (`radius-s`, `radius-m`, `radius-l`, each 0 to 24 DIP). A
+    radius a look leaves unset keeps each element's own radius: the interface uses
+    more radii than three, and the built-in theme sets none;
   - density: `compact`, `regular` or `spacious` (today's setting);
-  - glass: blur (0 to 40 DIP) and surface opacity (0.6 to 1);
+  - glass: blur (0 to 40 DIP) and surface opacity (0.6 to 1); a blur of 0 turns the
+    glass off, and floating surfaces are drawn opaque in `surface`;
   - shadow strength (0 to 1);
-  - motion: the spring curve (a cubic Bézier with bounded control points) and a duration
-    scale (0.5 to 1.5); `prefers-reduced-motion` still wins;
+  - motion: the spring curve (a cubic Bézier, x in 0 to 1, y in -0.5 to 1.5);
+    `prefers-reduced-motion` still wins. A duration scale is not part of schema 1:
+    durations are written per element in the style files, and a token that changes
+    only some of them would promise more than it does;
   - font: `system-ui`, `sans-serif`, `serif`, or an installed family name (1 to 64
     characters of letters, digits, spaces and `-`), falling back to `system-ui`. Font
     files are not part of a theme: fonts are parsed by the renderer, and shipping them is
     a separate decision.
 - **Validation refuses, never adjusts**: every value is parsed into its type; text
   tokens must reach a minimum contrast against `ground` and `surface` (4.5:1 for `text`
-  and `text-2`, 3:1 for the others), `accent`, `good`, `warn`, `bad` and `bar` 3:1
-  against `surface`; `bad`, `warn` and `good` must stay within red, amber and green hue
-  ranges so their meaning cannot be swapped. A refused theme is not applied and the
-  interface names the token and the rule.
+  and `text-2`, 3:1 for `text-3` and `text-4`), `accent`, `good`, `warn`, `bad` and
+  `bar` 3:1 against `surface`; `bad`, `warn` and `good` must stay within red, amber and
+  green hue ranges so their meaning cannot be swapped. A refused theme is not applied
+  and the interface names the variant, the token and the rule. In detail:
+  - contrast is WCAG 2.2's; a colour with alpha is measured as it shows, composited
+    over the background it is measured against;
+  - `text-off` colours only disabled controls, which WCAG 1.4.3 exempts; it must still
+    reach 1.5:1 (the built-in theme's is 2.9:1 in the dark variant and 2.1:1 in the
+    light one, below 3:1);
+  - `ground` and `surface` are opaque, and keep their variant's polarity (relative
+    luminance at most 0.18 in `dark`, at least 0.4 in `light`): hover and pressed
+    states are white overlays in the dark variant and black ones in the light one;
+  - hues are measured over `surface`: `bad` 345° to 20°, `warn` 25° to 55°, `good`
+    85° to 170°, each with HSL saturation of at least 30 %;
+  - the rules run on the resolved variant (built-in, theme, overrides). An override
+    that breaks one is refused when it is set; overrides read from the settings that
+    break one over the chosen theme are left out with a warning.
 - **Fixed surfaces**: the prompt sheet, the hold-to-confirm sheet, the lock and shield
   verdicts, the plugin attribution frame and the plugin input note use the theme's
   neutral tokens (which passed the contrast rules) but keep the browser's own danger and
@@ -73,7 +99,15 @@ sheet. Themes ship in signed packages and apply to every surface the browser dra
 - **Layers**: the built-in theme, then the selected theme, then the user's overrides.
   Today's appearance settings (accent, density, corners, glass) become overrides on top
   of the theme, and the settings gain per-token overrides from a theme editor. There is
-  one system, not two.
+  one system, not two. The light or dark choice and following the system stay settings
+  of their own: they choose which variant of the theme is shown, and are not tokens.
+  Settings written before themes are migrated when read: each accent swatch becomes
+  an `accent` override with the swatch's colour in each variant, compact and spacious
+  a `density` override, square corners `radius-s` 4, `radius-m` 4 and `radius-l` 6,
+  round corners `radius-m` 14 and `radius-l` 22, and glass off `glass-blur` 0. The
+  light variant's orange swatch is darker than before (`#cf7a26` for `#d9822b`, 2.93:1
+  against white) so that every swatch passes the accent rule over every built-in
+  theme.
 - **Delivery**: the browser resolves the effective tokens and pushes them in `UiState`;
   the UI page sets them as custom properties with the CSSOM (`style.setProperty`) on
   every document `applyLook` already handles (the window's page, the top bar popup, the
@@ -95,6 +129,8 @@ sheet. Themes ship in signed packages and apply to every surface the browser dra
   `theme.json` that `devkit pack` and `devkit sign` turn into a package.
 - **Keeping it whole**: after the colour literals move into tokens, the UI build fails
   when a style file outside `tokens.css` and `appearance.css` contains a colour literal.
+  The split view's divider (`divider.html`) is a page of its own with two greys of its
+  own; it is outside the check and does not follow a theme.
 
 ## Consequences
 

@@ -26,6 +26,8 @@ vault = { path = "../vault" }
 plugins = { path = "../plugins" }
 # Plugin manifests, checked against the catalogs of `plugins` and of this crate.
 package = { path = "../package" }
+# Themes: the token catalog, the `theme.json` parser and the contrast and hue rules.
+theme = { path = "../theme" }
 # The plugin protocol's value types, which events are built from.
 ipc = { path = "../ipc" }
 

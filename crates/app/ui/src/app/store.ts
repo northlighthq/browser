@@ -21,6 +21,7 @@ export const [ui, setUi] = createStore<UiState>({
   compact: false,
   prompt: null,
   light: false,
+  theme: { id: "builtin.default", properties: [] },
   suggestions: [],
   workspaces: [],
   groups: [],

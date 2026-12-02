@@ -42,6 +42,24 @@ pub(super) fn background() -> u32 {
     }
 }
 
+/// Resolves the look of the current variant from the chosen theme and the overrides,
+/// keeps it in the shell state and reports what could not be used.
+pub(super) fn refresh_look() {
+    let variant = if LIGHT_THEME.load(Ordering::Relaxed) {
+        theme::Variant::Light
+    } else {
+        theme::Variant::Dark
+    };
+    let warnings = with_shell(|s| {
+        let (look, warnings) = looks::resolve(&s.themes, &s.theme, &s.theme_overrides, variant);
+        s.look = Some(look);
+        warnings
+    });
+    for warning in warnings {
+        eprintln!("warning: {warning}");
+    }
+}
+
 /// Lays out the window: the sidebar UI view on one side, and the page column (the top
 /// bar when shown, above the content panel with the pages) filling the rest. The top
 /// bar spans the page column rather than the whole window: the sidebar keeps its full

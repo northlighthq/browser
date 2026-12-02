@@ -36,6 +36,8 @@ struct UiState<'a> {
     /// The oldest question waiting in the active tab.
     prompt: Option<UiPrompt<'a>>,
     light: bool,
+    /// The resolved look of the current variant.
+    theme: UiTheme<'a>,
     suggestions: &'a [UiSuggestion],
     workspaces: &'a [Workspace],
     groups: &'a [Group],
@@ -111,6 +113,18 @@ struct UiSettings<'a> {
     density: Density,
     corners: Corners,
     glass: bool,
+}
+
+/// The theme as the UI page applies it.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiTheme<'a> {
+    /// The chosen theme's id.
+    id: &'a str,
+    /// Custom properties to set on every document's body, `[name, value]`, written by
+    /// the browser from typed values (`ui::theme::properties`).
+    properties: Vec<(String, String)>,
 }
 
 /// Matches of the current search in the active tab.
@@ -292,6 +306,7 @@ pub(super) fn send_pending_state() {
         let subscriber = s.subscriber.clone()?;
         let active = s.tabs.active();
         let current = active.and_then(|id| s.entries.get(&id));
+        let (accent, density, corners, glass) = s.theme_overrides.appearance();
         let state = UiState {
             kind: "state",
             tabs: s
@@ -328,6 +343,10 @@ pub(super) fn send_pending_state() {
             zoom: current.map_or(100, |e| zoom::percent(e.zoom).round() as u32),
             compact: s.compact,
             light: LIGHT_THEME.load(Ordering::Relaxed),
+            theme: UiTheme {
+                id: &s.theme,
+                properties: s.look.as_ref().map(looks::properties).unwrap_or_default(),
+            },
             suggestions: &s.suggestions,
             workspaces: s.spaces.workspaces(),
             groups: s.spaces.groups(),
@@ -350,10 +369,10 @@ pub(super) fn send_pending_state() {
                 address_bar: s.address_bar,
                 sidebar_side: s.sidebar_side,
                 dock_side: s.dock.side,
-                accent: s.accent,
-                density: s.density,
-                corners: s.corners,
-                glass: s.glass,
+                accent,
+                density,
+                corners,
+                glass,
             },
             settings_open: s.settings_open,
             dock_open: s.dock.open,

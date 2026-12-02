@@ -53,11 +53,14 @@ pub(super) struct Shell {
     pub(super) veil_token: Option<u32>,
     pub(super) address_bar: AddressBar,
     pub(super) sidebar_side: SidebarSide,
-    /// The interface's look (see `settings::Accent` and the others).
-    pub(super) accent: Accent,
-    pub(super) density: Density,
-    pub(super) corners: Corners,
-    pub(super) glass: bool,
+    /// The chosen theme's id, the themes there are to choose from and the user's
+    /// overrides (see `ui::theme`).
+    pub(super) theme: String,
+    pub(super) themes: Vec<theme::Theme>,
+    pub(super) theme_overrides: Overrides,
+    /// The look they resolve to in the current variant (see `refresh_look`); `None`
+    /// until the settings are read.
+    pub(super) look: Option<theme::Look>,
     /// Corner masks, one set per page (two in split view).
     pub(super) corner_masks: Vec<CornerMask>,
     /// Share of the page area the left page takes in split view; `None`: half.

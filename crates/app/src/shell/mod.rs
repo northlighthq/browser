@@ -43,13 +43,14 @@ use crate::security::sitecard::{
     self, CardKind, CardSession, CertFacts, LockCard, Pending, PermissionAnswer, ShieldCard,
     SiteAddress, SslFacts, StorageUse,
 };
-use crate::settings::{self, Accent, AddressBar, Corners, Density, Settings, SidebarSide};
+use crate::settings::{self, AddressBar, Settings, SidebarSide};
 #[cfg(target_os = "linux")]
 use crate::system::scope;
 use crate::ui::commands::{self, Command};
 use crate::ui::corners::{self, Corner};
 use crate::ui::icon;
 use crate::ui::surface;
+use crate::ui::theme::{self as looks, Accent, Corners, Density, Overrides};
 use crate::workspace::session::{
     self, Container, ContainerId, Containers, Open, PrivateId, Session,
 };
@@ -171,7 +172,12 @@ pub fn open(
     let ui_url = data_url(UI_HTML);
     let memory = memory_monitor();
     shield::set_enabled(prefs.ad_blocking);
+    let (themes, theme_warnings) = looks::installed();
+    for warning in theme_warnings {
+        eprintln!("warning: {warning}");
+    }
     with_shell(|s| {
+        s.themes = themes;
         s.ui_url = ui_url;
         s.policy = policy;
         s.memory = memory;
@@ -179,10 +185,8 @@ pub fn open(
         s.compact = prefs.compact;
         s.address_bar = prefs.address_bar;
         s.sidebar_side = prefs.sidebar_side;
-        s.accent = prefs.accent;
-        s.density = prefs.density;
-        s.corners = prefs.corners;
-        s.glass = prefs.glass;
+        s.theme = prefs.theme.clone();
+        s.theme_overrides = prefs.theme_overrides.clone();
         // Validated by `Settings::sanitized`.
         s.dock.side = prefs.dock_side;
         s.dock.share_right = prefs.dock_width;
@@ -213,6 +217,7 @@ pub fn open(
         s.gestures = Gestures::restore(&prefs.gestures).0;
         s.throwaway = throwaway;
     });
+    refresh_look();
     if prefs.download_dir.is_none() {
         find_default_download_dir();
     }

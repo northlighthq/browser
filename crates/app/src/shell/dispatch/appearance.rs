@@ -91,11 +91,15 @@ pub(super) fn set_appearance(
     glass: bool,
 ) -> Result<(), String> {
     with_shell(|s| {
-        s.accent = accent;
-        s.density = density;
-        s.corners = corners;
-        s.glass = glass;
-    });
+        let overrides = s
+            .theme_overrides
+            .clone()
+            .with_appearance(accent, density, corners, glass)?;
+        looks::check(&s.themes, &s.theme, &overrides).map_err(|e| e.to_string())?;
+        s.theme_overrides = overrides;
+        Ok::<(), String>(())
+    })?;
+    refresh_look();
     settings_changed(Setting::Appearance)
 }
 
@@ -103,6 +107,7 @@ pub(super) fn set_appearance(
 /// DevTools follow.
 pub(super) fn set_theme(light: bool) -> Result<(), String> {
     LIGHT_THEME.store(light, Ordering::Relaxed);
+    refresh_look();
     let (window, content, masks) =
         with_shell(|s| (s.window.clone(), s.content.clone(), s.corner_masks.clone()));
     if let Some(window) = window {

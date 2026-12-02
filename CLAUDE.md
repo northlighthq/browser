@@ -91,7 +91,9 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
   src/ui/             commands.rs (browser commands from the UI and the events each
                       emits), surface.rs (menu and card placement), corners.rs (rounded
                       page corners), icon.rs (window icon), manifests.rs (the catalogs
-                      plugin manifests are checked against); pure, tested
+                      plugin manifests are checked against), theme.rs (the user's theme
+                      overrides, their settings migration, a look as CSS custom
+                      properties); pure, tested
   src/developer/      devtools.rs (DevTools' connection rules), dock.rs (dock size,
                       splitter and motion math); pure, tested
   build.rs            refuses a missing or stale UI build
@@ -149,6 +151,10 @@ crates/ipc/           plugin protocol between browser, plugin host and plugins: 
   fuzz/               `cargo +nightly fuzz` target for the decoders (own workspace)
 crates/package/       plugin packages: manifest and package checks (no types yet); pure:
                       no I/O of its own, no CEF; MIT OR Apache-2.0
+crates/theme/         themes (ADR 0029): token catalog, `theme.json` parser, contrast and
+                      hue rules, layering into a resolved look, the built-in themes
+                      (`themes/*.json`) and accent swatches; pure: no I/O, no CEF; MIT OR
+                      Apache-2.0
 crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF work):
   src/capabilities.rs one capability catalog for events and contributions, grades (pure,
                       tested)

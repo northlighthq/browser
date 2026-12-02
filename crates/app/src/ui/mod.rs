@@ -9,3 +9,4 @@ pub(crate) mod icon;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod manifests;
 pub(crate) mod surface;
+pub(crate) mod theme;

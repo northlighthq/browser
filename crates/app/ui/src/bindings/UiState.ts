@@ -17,6 +17,7 @@ import type { UiShortcut } from "./UiShortcut";
 import type { UiShortcutNotice } from "./UiShortcutNotice";
 import type { UiSuggestion } from "./UiSuggestion";
 import type { UiTab } from "./UiTab";
+import type { UiTheme } from "./UiTheme";
 import type { Workspace } from "./Workspace";
 
 /**
@@ -30,7 +31,11 @@ zoom: number, compact: boolean,
 /**
  * The oldest question waiting in the active tab.
  */
-prompt: UiPrompt | null, light: boolean, suggestions: Array<UiSuggestion>, workspaces: Array<Workspace>, groups: Array<Group>, settings: UiSettings, settingsOpen: boolean, 
+prompt: UiPrompt | null, light: boolean, 
+/**
+ * The resolved look of the current variant.
+ */
+theme: UiTheme, suggestions: Array<UiSuggestion>, workspaces: Array<Workspace>, groups: Array<Group>, settings: UiSettings, settingsOpen: boolean, 
 /**
  * The dock shows the active tab's DevTools (see `dock`).
  */
