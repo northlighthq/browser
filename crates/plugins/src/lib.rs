@@ -20,6 +20,7 @@ pub mod net;
 pub mod pieces;
 pub mod placement;
 pub mod rate;
+pub mod settings;
 pub mod store;
 pub mod supervisor;
 pub mod timers;
