@@ -62,6 +62,27 @@ Referenced from the manifest's `contributes.widgets`:
 | `multiple` | Whether the user may place several copies (each with its own configuration) |
 | `pause_when_hidden` | Data refreshes and `widget` deliveries (`shown`, `hidden`) follow visibility |
 
+### 1.2 Writing widgets in JSX
+
+Widgets can be written as JSX function components (ADR 0030). `devkit build` compiles a
+widget that uses only literals, bindings (`data.*`, `config.*`), `<For>`, `<Show>` and
+actions named by string into the layouts of section 1.1, so it stays static or
+data-bound. A widget that uses state, effects or handlers becomes logic, run by the
+JavaScript engine in the plugin host, and renders through `widget_render` and
+`widget_patch` like a WASM plugin.
+
+```tsx
+export const now = widget({ id: "now", title: "Weather now", data: "current" },
+  ({ data }) => (
+    <Stack gap="s">
+      <Text tone="accent">{format(data.temp, "decimal:0")} °C</Text>
+      <For each={data.forecast}>{(d) => <Text>{d.day}: {d.max}</Text>}</For>
+      <Show when={data.alert}><Badge tone="warning">{data.alert}</Badge></Show>
+      <Button action="refresh">Refresh</Button>
+    </Stack>
+  ));
+```
+
 ## 2. Size classes
 
 All sizes in DIP. Content is laid out by the browser inside the size; trees never set

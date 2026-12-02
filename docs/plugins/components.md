@@ -40,6 +40,7 @@ a placement or a data-bound widget:
 | `number`, `time` | `value`, `format` (`integer`, `decimal:2`, `percent`, `bytes`, `relative`, `clock`, `date`) | Formatted by the browser in the interface's locale |
 | `select` | `key`, `options` (at most 50), `value` | |
 | `text_input` | `key`, `placeholder`, `max` (at most 1,000) | Single line; never a password field, no autofill; the "typed text goes to <plugin>" note (section 2) |
+| `when` | `test` (`{"bind": <pointer>, "op": "exists" \| "eq" \| "ne" \| "lt" \| "gt", "value"?: <literal>}`), `then`, `else`? (trees) | Compiled from `<Show>` in static JSX widgets (ADR 0030); the untaken branch is not rendered and counts toward the node limit |
 
 Data binding (for declarative widgets with data sources, [widgets](widgets.md),
 section 5): any text, number, value or list field may be `{"bind": "<JSON pointer>",

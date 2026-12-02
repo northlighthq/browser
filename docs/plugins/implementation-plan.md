@@ -104,6 +104,23 @@ benchmark protocol requires.
 | X2 | `devkit dev`, hot reload, logs, plugin inspector panel in the dock | | X1, H4 | Hot reload e2e; inspector shows traffic after redaction |
 | X3 | `devkit port` analyse and scaffold | S (parses hostile archives) | P2 | [porting-chrome-extensions](porting-chrome-extensions.md) section 5 |
 
+## Phase 7b. Themes and JSX widgets
+
+From ADR 0029 (themes) and ADR 0030 (JSX widgets with JavaScript logic). The theme and
+static-widget packages need no plugin host and run beside phases 3 to 6.
+
+| Id | Package | S | Depends | Acceptance and tests |
+|---|---|---|---|---|
+| T1 | Move the colour literals of the UI's style files into tokens (no visual change); the UI build fails on a colour literal outside `tokens.css` and `appearance.css` | | | Screenshots of the main surfaces identical before and after on Xvfb; the build check fails on a planted literal |
+| T2 | `ui::theme`: token catalog, `theme.json` parser, contrast and hue rules, layering (built-in, theme, overrides), resolved values in `UiState` | S (parser of external input) | | Hostile-input tests (every token, odd casing, duplicates, out-of-range values, names and functions refused); contrast rule iterated over every text token; golden resolution from hand-computed values |
+| T3 | Apply resolved tokens in every UI document and every Rust-drawn surface (window background, corner masks, veil, menus, error and new tab pages, DevTools sheet), with the cross-fade | | T2 | e2e: switching theme changes every surface in the same frame (no old colour in the next captured frame); the UI page's CSP unchanged |
+| T4 | Settings: theme gallery with previews, editor with live rule checks, export of `theme.json`; accent, density, corners and glass as overrides | | T3 | e2e: an override refused by the contrast rule is named and not applied; settings migrate from today's appearance fields |
+| T5 | `themes` contribution in `package`; theme packages installed through D2 and D3 with their own install card | S | T2, P3, D2, D3 | Package tests: a theme package with any capability, logic or other contribution is refused; e2e: installing a signed theme package from a fixture link |
+| J1 | `when` node and the remaining vocabulary additions in `plugins::components` (with U2) | | | [components](components.md) section 7 plus `when` operators and bindings |
+| J2 | JavaScript SDK package: components' types, build-time JSX runtime with binding proxies, static compilation to the widget layout, build errors for refused properties | | J1 | Golden layouts from hand-written JSX fixtures; every refused property and pattern a build error |
+| J3 | JavaScript engine in the plugin host (chosen by the runtime spike), `eval` and dynamic import removed, hooks runtime with keyed patches | S | H2, J2, spike | Integration: a fixture logic widget renders, handles a click and patches; `eval` and `new Function` throw; memory and time limits trap as for WASM plugins |
+| J4 | `devkit build` for JavaScript plugins (Node, bundler pinned and locked, no install scripts), `devkit check` on the output, templates and test harness | | J2, X1 | Template tests as [developer-experience](developer-experience.md) section 8 |
+
 ## Phase 8. Measurement and claims
 
 | Id | Package | Depends | Acceptance |

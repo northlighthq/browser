@@ -44,6 +44,11 @@ published crate and binary names follow the product name (provisional).
   simulated browser that uses the real validation from `ipc` and `package`: grants,
   rate limits, component limits, fake tabs and pages, a scripted network. Plugins can be
   unit-tested and debugged with ordinary Rust tools.
+- **JavaScript and JSX**: an npm package (name provisional) for widgets and plugin
+  logic written in JSX and TypeScript (ADR 0030): the components' types, a build-time
+  JSX runtime that compiles static widgets to layouts, hooks for logic widgets, and a
+  test harness. `devkit build` runs it with Node when the plugin has a `package.json`;
+  its exact-pinned dependencies run no install scripts.
 - **Other languages**: `ipc`'s types are exported as TypeScript with `ts-rs` (already used
   for the UI page's bindings) for AssemblyScript and for documentation; a JSON Schema
   export is a later dependency decision. Authors in other languages implement the ABI

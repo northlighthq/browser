@@ -54,11 +54,12 @@ file. Signature domain strings are product-independent and never change with a r
 | `publisher.name` | 1 to 64 characters, plain text | Self-declared; the interface shows it as such next to the key fingerprint |
 | `publisher.url`, `homepage` | optional, `https`, at most 2,048 bytes | Shown, never fetched by the browser |
 | `icon` | path to a PNG in the package, at most 256 KiB | Decoded and re-encoded by the browser at 64 and 128 px |
-| `logic` | optional: `module` (path to the one `.wasm` file), `memory_mib` (1 to 64, default 16) | Without `logic` the plugin is declarative only and never loads in a plugin host |
+| `logic` | optional: `module` (path to the one `.wasm` file, or one `.js` module built by the JavaScript SDK, ADR 0030), `memory_mib` (1 to 64, default 16) | Without `logic` the plugin is declarative only and never loads in a plugin host |
 | `capabilities.required`, `.optional` | lists of capability names, at most 64 in total, no duplicates across both | `net:<host>`: a lowercase ASCII DNS name (IDN in punycode), no wildcard, no IP address, no port other than 443 |
 | `scopes` | object keyed by capability: `automation: { "sites": [...] }` | Sites: exact hosts or `*.` suffixes, at most 64; "all sites" is `["*"]` |
 | `events` | list of `{kind, wake}`, kinds from the catalog | Unknown kinds refused |
 | `contributes` | see the linked documents | Every referenced file must exist in the package |
+| `contributes.themes` | list of `{id, file}`, at most 8, each a `theme.json` (ADR 0029) | A package that contributes themes contributes nothing else and declares no `logic` or capability: a theme package |
 | `update.release_url` | optional, `https` | For plugins not installed from a marketplace (section 7) |
 
 Parsing rules (security-relevant; hostile-input tests in section 11):
