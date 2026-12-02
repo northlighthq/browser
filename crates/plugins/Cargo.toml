@@ -14,10 +14,14 @@ ts = ["dep:ts-rs", "ipc/ts"]
 
 [dependencies]
 ipc = { path = "../ipc" }
+# Widget layouts name package files (icons, images) and plugin commands, checked with
+# the package's own rules.
+package = { path = "../package" }
 serde.workspace = true
+# The serialized size of a widget layout is one of its limits.
+serde_json.workspace = true
 ts-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
 ipc = { path = "../ipc", features = ["test-support"] }
-serde_json.workspace = true
 ts-rs.workspace = true

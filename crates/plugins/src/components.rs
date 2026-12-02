@@ -171,7 +171,7 @@ impl fmt::Display for ComponentError {
 
 /// Whether `text` may be shown as is: no control, bidi or zero-width characters, which
 /// could hide or reorder what the user reads.
-fn safe_text(text: &str) -> bool {
+pub(crate) fn safe_text(text: &str) -> bool {
     !text.chars().any(|c| {
         c.is_control()
             || matches!(c,
@@ -191,7 +191,7 @@ fn check_text(text: &str) -> Result<(), ComponentError> {
 }
 
 /// Keys and ids: 1 to 64 of `a-z`, `0-9`, `_`, `-` and `.`.
-fn valid_key(key: &str) -> bool {
+pub(crate) fn valid_key(key: &str) -> bool {
     !key.is_empty()
         && key.len() <= MAX_KEY
         && key.bytes().all(|b| {

@@ -11,6 +11,7 @@ pub mod bus;
 pub mod capabilities;
 pub mod components;
 pub mod events;
+pub mod layout;
 
 pub use ipc::{GroupId, TabId, WorkspaceId};
 
