@@ -9,6 +9,7 @@
 
 use package::container;
 use package::keyfile;
+use package::names::PACKAGE_EXTENSION;
 use package::rotation::{KeyDecision, accept_key};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -369,4 +370,277 @@ fn without_a_terminal_or_passphrase_file_nothing_is_asked() {
     let error = failed(devkit(&dir, &["key", "new", "k.key"]), 1);
     assert!(error.contains("--passphrase-file"), "{error}");
     assert!(!dir.path("k.key").exists());
+}
+
+/// The repository's JavaScript SDK, with its dependencies installed.
+fn sdk() -> PathBuf {
+    let sdk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/js");
+    assert!(
+        sdk.join("node_modules/esbuild").is_dir(),
+        "the JavaScript SDK's dependencies are not installed: run npm --prefix sdk/js ci"
+    );
+    sdk
+}
+
+/// Checks, packs and signs the build of `project`, verifies the signed package with
+/// the `package` crate and returns its file paths, sorted.
+fn ship(dir: &Scratch, project: &str, id: &str) -> Vec<String> {
+    ok(devkit(dir, &["check", &format!("{project}/dist")]));
+    let key = new_key(dir, &format!("{project}.key"));
+    ok(devkit(dir, &["pack", &format!("{project}/dist")]));
+    let file = format!("{id}-0.1.0.{PACKAGE_EXTENSION}");
+    ok(devkit(
+        dir,
+        &[
+            "sign",
+            "--key",
+            key.to_str().unwrap(),
+            &file,
+            "--passphrase-file",
+            "passphrase",
+        ],
+    ));
+    let signed = fs::read(dir.path(&file)).unwrap();
+    let package = container::read(&signed).unwrap().verify().unwrap();
+    assert_eq!(package.key(), &public_key(&key));
+    let mut paths: Vec<String> = package
+        .entries()
+        .iter()
+        .map(|e| e.path().to_string())
+        .collect();
+    paths.sort();
+    paths
+}
+
+#[test]
+fn the_wasm_rust_template_builds_checks_packs_and_signs() {
+    let dir = Scratch::new("template-rust");
+    ok(devkit(
+        &dir,
+        &[
+            "new",
+            "rs",
+            "--id",
+            "org.example.rusty",
+            "--template",
+            "wasm-rust",
+            "--name",
+            "Rusty",
+        ],
+    ));
+    let manifest = fs::read_to_string(dir.path("rs/plugin.json")).unwrap();
+    assert!(
+        manifest.contains(r#""id": "org.example.rusty""#),
+        "{manifest}"
+    );
+    assert!(manifest.contains(r#""name": "Rusty""#), "{manifest}");
+    let built = ok(devkit(&dir, &["build", "rs"]));
+    assert!(built.contains("logic logic.wasm"), "{built}");
+    let module = fs::read(dir.path("rs/dist/logic.wasm")).unwrap();
+    assert!(module.starts_with(b"\0asm\x01\0\0\0"));
+    assert_eq!(
+        ship(&dir, "rs", "org.example.rusty"),
+        ["icon.png", "logic.wasm", "plugin.json"]
+    );
+}
+
+#[test]
+fn the_js_widget_template_builds_checks_packs_and_signs() {
+    let dir = Scratch::new("template-js");
+    ok(devkit(
+        &dir,
+        &[
+            "new",
+            "js",
+            "--id",
+            "org.example.hello",
+            "--template",
+            "js-widget",
+        ],
+    ));
+    assert!(
+        fs::read_to_string(dir.path("js/.npmrc"))
+            .unwrap()
+            .contains("ignore-scripts=true")
+    );
+    // Without the SDK installed in the project, nothing runs and the error says why.
+    let error = failed(devkit(&dir, &["build", "js"]), 1);
+    assert!(error.contains("@northlight/widgets"), "{error}");
+    let sdk = sdk();
+    ok(devkit(
+        &dir,
+        &["build", "js", "--sdk", sdk.to_str().unwrap()],
+    ));
+    let widget = fs::read_to_string(dir.path("js/dist/widgets/hello.json")).unwrap();
+    assert!(widget.contains(r#""kind": "stack""#), "{widget}");
+    assert!(widget.contains(r#""logic": false"#), "{widget}");
+    assert_eq!(
+        ship(&dir, "js", "org.example.hello"),
+        ["icon.png", "plugin.json", "widgets/hello.json"]
+    );
+}
+
+#[test]
+fn a_javascript_logic_module_is_bundled_under_the_name_the_manifest_gives() {
+    let dir = Scratch::new("logic-js");
+    let manifest = MANIFEST.replace(
+        r#""icon": "icon.png""#,
+        r#""icon": "icon.png", "logic": { "module": "main.js" }"#,
+    );
+    dir.write("p/plugin.json", manifest.as_bytes());
+    dir.write("p/icon.png", b"PNG");
+    dir.write("p/package.json", b"{}");
+    let sdk = sdk();
+    // The SDK's own logic fixture, as a project's logic entry.
+    let counter = fs::read(sdk.join("test/plugin/counter.tsx")).unwrap();
+    dir.write("p/src/logic.tsx", &counter);
+    ok(devkit(
+        &dir,
+        &["build", "p", "--sdk", sdk.to_str().unwrap()],
+    ));
+    let bundle = fs::read_to_string(dir.path("p/dist/main.js")).unwrap();
+    assert!(bundle.contains("widget_render"), "not the logic runtime");
+    assert!(bundle.contains("export"), "not an ES module");
+    // A .wasm module is not what a JavaScript project builds.
+    let wasm = MANIFEST.replace(
+        r#""icon": "icon.png""#,
+        r#""icon": "icon.png", "logic": { "module": "main.wasm" }"#,
+    );
+    dir.write("p/plugin.json", wasm.as_bytes());
+    let error = failed(
+        devkit(&dir, &["build", "p", "--sdk", sdk.to_str().unwrap()]),
+        1,
+    );
+    assert!(error.contains("main.wasm is not a .js module"), "{error}");
+}
+
+#[test]
+fn new_refuses_bad_ids_names_templates_and_existing_directories() {
+    let dir = Scratch::new("new-refusals");
+    let new = |args: &[&str]| devkit(&dir, &[&["new"][..], args].concat());
+    for args in [
+        &["p", "--id", "Org.Example.Caps", "--template", "js-widget"][..],
+        &["p", "--id", "example", "--template", "js-widget"],
+        &["p", "--id", "org.example.p", "--template", "react"],
+        &[
+            "p",
+            "--id",
+            "org.example.p",
+            "--template",
+            "js-widget",
+            "--name",
+            "A \"quoted\" name",
+        ],
+        &[
+            "p",
+            "--id",
+            "org.example.p",
+            "--template",
+            "js-widget",
+            "--name",
+            "Back\\slash",
+        ],
+        &[
+            "p",
+            "--id",
+            "org.example.p",
+            "--template",
+            "js-widget",
+            "--name",
+            "",
+        ],
+        &["p", "--id", "org.example.p"],
+        &["p", "--template", "js-widget"],
+    ] {
+        failed(new(args), 2);
+        assert!(!dir.path("p").exists(), "{args:?}");
+    }
+    let taken = dir.write("taken/keep.txt", b"mine");
+    let error = failed(
+        new(&["taken", "--id", "org.example.p", "--template", "wasm-rust"]),
+        1,
+    );
+    assert!(error.contains("cannot create"), "{error}");
+    assert_eq!(fs::read(&taken).unwrap(), b"mine");
+}
+
+#[test]
+fn build_replaces_only_an_earlier_build() {
+    let dir = Scratch::new("build-dist");
+    ok(devkit(
+        &dir,
+        &[
+            "new",
+            "rs",
+            "--id",
+            "org.example.rs",
+            "--template",
+            "wasm-rust",
+        ],
+    ));
+    let notes = dir.write("rs/dist/notes.txt", b"not a build");
+    let error = failed(devkit(&dir, &["build", "rs"]), 1);
+    assert!(error.contains("is not an earlier build"), "{error}");
+    assert_eq!(fs::read(&notes).unwrap(), b"not a build");
+}
+
+/// A WebAssembly module importing only `from.field`, a function of type 0.
+fn module_importing(from: &str, field: &str) -> Vec<u8> {
+    let mut section = vec![1, u8::try_from(from.len()).unwrap()];
+    section.extend_from_slice(from.as_bytes());
+    section.push(u8::try_from(field.len()).unwrap());
+    section.extend_from_slice(field.as_bytes());
+    section.extend_from_slice(&[0, 0]);
+    let mut module = b"\0asm\x01\0\0\0".to_vec();
+    module.push(2);
+    module.push(u8::try_from(section.len()).unwrap());
+    module.extend(section);
+    module
+}
+
+#[test]
+fn check_refuses_missing_files_and_foreign_imports_and_lists_what_the_browser_decides() {
+    let dir = Scratch::new("check");
+    let manifest = MANIFEST.replace(
+        r#""icon": "icon.png""#,
+        r#""icon": "icon.png", "logic": { "module": "logic.wasm" },
+  "capabilities": { "required": ["tabs.read"], "optional": ["tabs.origins"] },
+  "events": [{ "kind": "tab.created", "wake": true }]"#,
+    );
+    dir.write("p/plugin.json", manifest.as_bytes());
+    dir.write("p/icon.png", b"PNG");
+    let error = failed(devkit(&dir, &["check", "p"]), 1);
+    assert!(error.contains("names logic.wasm"), "{error}");
+
+    for (from, field) in [
+        ("env", "abort"),
+        ("nl", "nl_exec"),
+        ("wasi_snapshot_preview1", "fd_write"),
+    ] {
+        dir.write("p/logic.wasm", &module_importing(from, field));
+        let error = failed(devkit(&dir, &["check", "p"]), 1);
+        assert!(
+            error.contains(&format!("imports {from}.{field}")),
+            "{error}"
+        );
+    }
+    dir.write("p/logic.wasm", b"not a module");
+    let error = failed(devkit(&dir, &["check", "p"]), 1);
+    assert!(error.contains("not a WebAssembly module"), "{error}");
+
+    dir.write("p/logic.wasm", &module_importing("nl", "nl_log"));
+    let out = ok(devkit(&dir, &["check", "p"]));
+    for decided in [
+        "capability tabs.read",
+        "capability tabs.origins",
+        "event kind tab.created",
+    ] {
+        assert!(out.contains(decided), "{decided}: {out}");
+    }
+    assert!(out.contains("org.example.weather 1.2.0: 3 files"), "{out}");
+
+    // A manifest the package format refuses is refused here too.
+    dir.write("p/plugin.json", MANIFEST.replace("1.2.0", "one").as_bytes());
+    let error = failed(devkit(&dir, &["check", "p"]), 1);
+    assert!(error.contains("version"), "{error}");
 }

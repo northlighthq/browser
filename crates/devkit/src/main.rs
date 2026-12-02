@@ -1,16 +1,18 @@
-//! `devkit`: the plugin author's tool for publisher keys and packages.
+//! `devkit`: the plugin author's tool for projects, publisher keys and packages.
 //!
-//! It makes and rotates publisher keys, packs a plugin directory into a package and
-//! signs it. Every format, signature and check lives in the `package` crate, which the
-//! browser uses to verify what this tool writes; this binary only reads and writes
-//! files, asks for passphrases and draws randomness from the operating system.
+//! It writes a project from a template, builds and checks it, makes and rotates
+//! publisher keys, packs a plugin directory into a package and signs it. Every format,
+//! signature and check lives in the `package` crate, which the browser uses to verify
+//! what this tool writes; this binary only reads and writes files, runs the builds
+//! (Node, cargo), asks for passphrases and draws randomness from the operating system.
 //!
-//! The full manifest check (`devkit check`) needs the browser's catalogs and is not
-//! part of this tool yet: `pack` checks the container's rules and reads only the
-//! manifest's id and version, and the browser checks the whole manifest when the
-//! package is installed.
+//! The names the browser's catalogs decide (capabilities, event kinds, menu contexts,
+//! hotkeys, pieces) and widget layouts are not part of this tool: `check` lists them,
+//! and the browser checks them when the package is installed.
 
 mod passphrase;
+mod project;
+mod wasm;
 
 use package::container::{self, MANIFEST_PATH, MAX_ENTRIES, MAX_FILE, MAX_PACKAGE};
 use package::key::{PublicKey, SEED_LEN, SigningKey};
@@ -29,6 +31,9 @@ use zeroize::Zeroizing;
 
 const USAGE: &str = "\
 usage:
+  devkit new <dir> --id <plugin-id> --template js-widget|wasm-rust [--name <name>]
+  devkit build <dir> [--sdk <javascript-sdk-dir>]
+  devkit check <package-dir>
   devkit key new <key-file> [--passphrase-file <file>]
   devkit key show <key-file>
   devkit key rotate --old <key-file> --new <key-file> --id <plugin-id> --out <key-rotation.json>
@@ -36,7 +41,8 @@ usage:
   devkit pack <plugin-dir> [--out <package-file>]
   devkit sign --key <key-file> <package-file> [--passphrase-file <file>]
 
-A passphrase file holds the passphrase, optionally followed by one line break. Without
+`build` writes <dir>/dist, the directory to check, pack and sign; it replaces an
+earlier build there. A passphrase file holds the passphrase, optionally followed by one line break. Without
 one, the passphrase is asked for on the terminal.";
 
 /// How a command failed.
@@ -104,6 +110,24 @@ fn run(args: &[String]) -> Result<(), Failure> {
                 &args.required("--out")?,
                 args.path("--passphrase-file"),
             )
+        }
+        ["new", rest @ ..] => {
+            let args = Args::parse(rest, &["--id", "--name", "--template"], 1)?;
+            project::new(
+                Path::new(&args.positional[0]),
+                args.value("--id").ok_or_else(|| missing("--id"))?,
+                args.value("--name").unwrap_or("New plugin"),
+                args.value("--template")
+                    .ok_or_else(|| missing("--template"))?,
+            )
+        }
+        ["build", rest @ ..] => {
+            let args = Args::parse(rest, &["--sdk"], 1)?;
+            project::build(Path::new(&args.positional[0]), args.path("--sdk"))
+        }
+        ["check", rest @ ..] => {
+            let args = Args::parse(rest, &[], 1)?;
+            project::check(Path::new(&args.positional[0]))
         }
         ["pack", rest @ ..] => {
             let args = Args::parse(rest, &["--out"], 1)?;
