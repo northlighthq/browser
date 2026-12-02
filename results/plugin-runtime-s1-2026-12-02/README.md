@@ -42,8 +42,9 @@ Further results:
 - **Lazy translation.** In wasmi it costs nothing per delivery. It cuts module memory
   and load time, and moves part of the module's cost to the first instance (intercept
   of the slope: Rust widget 275 KiB lazy against 50 eager; JavaScript 1,649 against
-  62). For one Rust widget the module plus its first instance take about 539 KiB lazy
-  against 694 eager. For the QuickJS module they take about 3,077 KiB against 4,598.
+  62). The module plus its first instance (module + intercept + slope) take, for one
+  Rust widget, about 668 KiB lazy against 823 eager. For the QuickJS module they take
+  about 3,629 KiB against 5,150.
 - **Precompiled bytecode and a Wizer snapshot.** Neither changes the per-instance cost
   in wasmi. Bytecode (`js-bc`) saves 3-6 ms of load. The snapshot (`js-wizer`) saves
   5-10 ms but costs more memory per instance in wasmi (723 against 552 KiB): its
@@ -53,9 +54,11 @@ Further results:
   million per ms for a click (2,943,030 fuel in 0.97 ms) and 3.7 million on compute
   (92,035,953 in 24.77 ms). It is not stable for QuickJS in wasmi: 25.7 million per ms
   on a click (640,394,621 in 24.87 ms) and 393 million per ms on compute
-  (208,127,650,818 in 529.16 ms). wasmi charges bulk memory operations per byte, and
-  QuickJS uses them heavily. A fuel budget therefore bounds a QuickJS guest's time only
-  loosely.
+  (208,127,650,818 in 529.16 ms). wasmi 2.0.5 charges `memory.copy`, `memory.fill`,
+  `memory.init` and `memory.grow` by the number of bytes (`wasmi_core` `fuel.rs`,
+  `fuel_for_copying_bytes`). The C code of QuickJS copies and clears memory much more
+  than the Rust guests do, which is the likely cause; it was not profiled. A fuel
+  budget therefore bounds a QuickJS guest's time only loosely.
 
 ## Method
 
@@ -138,6 +141,8 @@ a fresh process unless stated otherwise.
     load1 < 1.0 and no `cargo` or `rustc` running.
 
   All six steps passed their gate (`conditions[].gate` is `quiet`); none timed out.
+  The gate is checked only when a step starts. The load during each step, below,
+  rose above the gate's limit during the load and deliver steps.
 
 Other programs running during the measurements (`conditions[].before.top` and
 `after.top`, names only):
