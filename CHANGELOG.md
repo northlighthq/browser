@@ -7,6 +7,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Typing a saved password on a page of another site shows a warning in the sidebar
+  that names the site the password was saved for and the site of the page, before the
+  form is sent; sending it there warns too, and the browser does not offer to save it.
+  "Close tab" closes the page; "Dismiss" stops the warning for those two sites until
+  the browser closes. The check works while saved passwords are unlocked, compares
+  in the browser only and can be turned off in Settings › Privacy › Scam protection.
 - Ctrl+Shift+L shows the browser's own lock card for the page, whatever has the
   keyboard focus, below the browser's own address bar (a compact sidebar widens for it
   and the settings close), with a switch that turns plugins' replacements of the

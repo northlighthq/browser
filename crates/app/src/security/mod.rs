@@ -5,5 +5,8 @@ pub(crate) mod cookies;
 pub(crate) mod guard;
 pub(crate) mod privacy;
 pub(crate) mod prompts;
+pub(crate) mod reuse;
+pub(crate) mod scam;
 pub(crate) mod shield;
 pub(crate) mod sitecard;
+pub(crate) mod sites;

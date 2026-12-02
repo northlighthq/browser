@@ -5,6 +5,7 @@
 import { Show } from "solid-js";
 import type { Choices } from "../bindings/Choices";
 import type { FilterList } from "../bindings/FilterList";
+import type { ScamChoices } from "../bindings/ScamChoices";
 import type { WebRtc } from "../bindings/WebRtc";
 import { send } from "../app/bridge";
 import { LockIcon } from "../components/icons";
@@ -55,6 +56,8 @@ function ListsUpdate() {
 /** Changes some privacy choices; the browser gets them all at once. */
 const setPrivacy = (change: Partial<Choices>) => send({ cmd: "set_privacy", privacy: { ...ui.settings.privacy, ...change } });
 const privacy = () => ui.settings.privacy;
+/** Changes one scam protection; the browser gets them all at once. */
+const setScam = (change: Partial<ScamChoices>) => send({ cmd: "set_scam_protection", scam: { ...ui.settings.scam, ...change } });
 
 registerCategory({
   id: "privacy",
@@ -73,6 +76,19 @@ registerCategory({
           note: "Requests and page elements that the filter lists below match. The shield in the address bar allows ads on a site until the browser closes",
           value: () => ui.settings.adBlocking,
           set: (enabled) => send({ cmd: "set_ad_blocking", enabled }),
+        },
+      ],
+    },
+    {
+      title: "Scam protection",
+      items: [
+        {
+          kind: "toggle",
+          id: "scam-password-reuse",
+          label: "Warn when a saved password is typed on another site",
+          note: "Compared in this browser while saved passwords are unlocked; nothing is sent",
+          value: () => ui.settings.scam.password_reuse,
+          set: (password_reuse) => setScam({ password_reuse }),
         },
       ],
     },

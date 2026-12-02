@@ -1,0 +1,206 @@
+//! Scam warnings (`docs/adr/0033-scam-prevention.md`): what the browser found about a
+//! tab's page, shown in the sidebar while the tab is active, each naming the site and
+//! the fact. Their actions are the browser's own; the page never sees or answers them.
+//!
+//! Warnings live in memory only and go with their tab. What the user dismissed is
+//! remembered until the browser closes, never written to the profile (which sites the
+//! user uses is browsing data, ADR 0003).
+
+use super::*;
+use crate::security::reuse;
+use crate::security::scam::{WarningAnswer, WarningKind};
+
+/// A warning waiting for the user.
+pub(super) struct Warning {
+    pub(super) id: u32,
+    pub(super) tab: TabId,
+    pub(super) kind: WarningKind,
+    /// The site of the page the warning is about.
+    pub(super) site: String,
+    pub(super) text: String,
+    /// The other sites the warning names (the sites a typed password was saved for).
+    related: Vec<String>,
+}
+
+/// The warning shown for the active tab.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+pub(super) struct UiWarning<'a> {
+    pub(super) id: u32,
+    pub(super) kind: WarningKind,
+    pub(super) site: &'a str,
+    pub(super) text: &'a str,
+}
+
+/// Most warnings kept; a page that triggers more only replaces the oldest.
+const MAX_WARNINGS: usize = 32;
+
+/// Shows a warning for `tab` unless the same one is already waiting.
+pub(super) fn warn(
+    tab: TabId,
+    kind: WarningKind,
+    site: String,
+    text: String,
+    related: Vec<String>,
+) {
+    let added = with_shell(|s| {
+        if s.warnings
+            .iter()
+            .any(|w| w.tab == tab && w.kind == kind && w.text == text)
+        {
+            return false;
+        }
+        if s.warnings.len() >= MAX_WARNINGS {
+            s.warnings.remove(0);
+        }
+        s.next_warning = s.next_warning.wrapping_add(1).max(1);
+        let id = s.next_warning;
+        s.warnings.push(Warning {
+            id,
+            tab,
+            kind,
+            site,
+            text,
+            related,
+        });
+        true
+    });
+    if added {
+        push_state();
+    }
+}
+
+/// The warning to show while `tab` is active: the oldest one waiting.
+pub(super) fn ui_warning(s: &Shell, tab: Option<TabId>) -> Option<UiWarning<'_>> {
+    let w = s.warnings.iter().find(|w| Some(w.tab) == tab)?;
+    Some(UiWarning {
+        id: w.id,
+        kind: w.kind,
+        site: &w.site,
+        text: &w.text,
+    })
+}
+
+/// Drops the warnings of a tab that closed.
+pub(super) fn drop_warnings(tab: TabId) {
+    with_shell(|s| s.warnings.retain(|w| w.tab != tab));
+}
+
+/// Answers warning `id`.
+pub(super) fn answer_warning(id: u32, answer: WarningAnswer) -> Result<(), String> {
+    let warning = with_shell(|s| {
+        let index = s.warnings.iter().position(|w| w.id == id)?;
+        Some(s.warnings.remove(index))
+    })
+    .ok_or_else(|| format!("cannot answer warning {id}: no such warning"))?;
+    match answer {
+        WarningAnswer::Dismiss => {
+            if matches!(
+                warning.kind,
+                WarningKind::PasswordTyped | WarningKind::PasswordSent
+            ) {
+                with_shell(|s| {
+                    for saved in &warning.related {
+                        s.reuse_dismissed
+                            .push((warning.site.clone(), saved.clone()));
+                    }
+                    // The same pair's other warnings go too.
+                    s.warnings.retain(|w| {
+                        !(w.site == warning.site
+                            && matches!(
+                                w.kind,
+                                WarningKind::PasswordTyped | WarningKind::PasswordSent
+                            ))
+                    });
+                });
+            }
+            push_state();
+        }
+        WarningAnswer::CloseTab => {
+            push_state();
+            close_tab(Some(warning.tab));
+        }
+    }
+    Ok(())
+}
+
+/// Replaces the scam-protection choices.
+pub(super) fn set_scam_protection(choices: crate::security::scam::Choices) -> Result<(), String> {
+    with_shell(|s| s.scam = choices);
+    settings_changed(Setting::Privacy)
+}
+
+/// Handles a key of a tab's page for the password-reuse check (see `reuse`): typed
+/// characters are kept per tab, and once enough are there their end is compared with
+/// the saved passwords. Called from the tab's keyboard handler for every key event.
+pub(super) fn typed_key(browser: Option<&Browser>, event: &KeyEvent) {
+    let Some(browser) = browser else { return };
+    if !with_shell(|s| s.scam.password_reuse) {
+        return;
+    }
+    const CONTROL_ALT: u32 = (1 << 2) | (1 << 3);
+    let Some(tab) = tab_of(browser) else { return };
+    let check = with_shell(|s| {
+        let entry = s.entries.get_mut(&tab)?;
+        match event.type_ {
+            KeyEventType::CHAR
+                if event.focus_on_editable_field == 1 && event.modifiers & CONTROL_ALT == 0 =>
+            {
+                let c = char::from_u32(u32::from(event.character))?;
+                entry.typed.push(c);
+                let typed = entry.typed.checkable()?;
+                Some((
+                    crate::passwords::keys::Secret::new(typed.to_string()),
+                    entry.session,
+                    entry.url.clone(),
+                ))
+            }
+            KeyEventType::RAWKEYDOWN if event.windows_key_code == reuse::BACKSPACE => {
+                entry.typed.backspace();
+                None
+            }
+            KeyEventType::RAWKEYDOWN if reuse::key_clears(event.windows_key_code) => {
+                entry.typed.clear();
+                None
+            }
+            _ => None,
+        }
+    });
+    if let Some((typed, session, url)) = check {
+        passwords::check_reuse(tab, session, &url, typed, false);
+    }
+}
+
+/// The keys worker named the sites that saved the password typed (`sent` false) or
+/// submitted on `url` in `tab`: warns if that is worth it (see `reuse::sites_to_warn`).
+/// Returns whether it warned.
+pub(super) fn reuse_found(tab: TabId, url: &str, sent: bool, matched: &[String]) -> bool {
+    let Some(page_site) = crate::security::sites::site_of(url) else {
+        return false;
+    };
+    let current = with_shell(|s| s.entries.get(&tab).map(|e| e.url.clone()));
+    // The tab went elsewhere since: the answer is about another page.
+    if !sent
+        && current
+            .as_deref()
+            .and_then(crate::security::sites::site_of)
+            .as_deref()
+            != Some(&page_site)
+    {
+        return false;
+    }
+    let dismissed = with_shell(|s| s.reuse_dismissed.clone());
+    let sites = reuse::sites_to_warn(&page_site, matched, &dismissed);
+    if sites.is_empty() {
+        return false;
+    }
+    let kind = if sent {
+        WarningKind::PasswordSent
+    } else {
+        WarningKind::PasswordTyped
+    };
+    let text = reuse::warning_text(&sites, &page_site, sent);
+    warn(tab, kind, page_site, text, sites);
+    true
+}

@@ -19,7 +19,7 @@ export const nativeKeyboard = () => {
   const [window] = xdo("search", "--onlyvisible", "--pid", child.pid).trim().split("\n");
   if (!window) throw new Error("no window of the browser on its display");
   xdo("windowfocus", "--sync", window);
-  return { press: (key) => xdo("key", key) };
+  return { press: (key) => xdo("key", key), type: (text) => xdo("type", "--delay", 20, text) };
 };
 
 /**

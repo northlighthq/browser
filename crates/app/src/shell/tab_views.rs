@@ -774,8 +774,9 @@ fn detach_tab(browser_id: i32) {
 
 /// Removes a tab entry and selects the next tab; closes the window after the last tab.
 fn remove_tab(id: TabId) {
-    // Questions from the closing tab are declined.
+    // Questions from the closing tab are declined; its warnings go with it.
     drop_prompts(|p| p.tab == id);
+    drop_warnings(id);
     let removed = with_shell(|s| {
         let entry = s.entries.remove(&id)?;
         if !s.closing && records_history(s, entry.session) {

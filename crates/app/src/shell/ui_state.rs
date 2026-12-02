@@ -42,6 +42,8 @@ struct UiState<'a> {
     replacements: bool,
     /// The oldest question waiting in the active tab.
     prompt: Option<UiPrompt<'a>>,
+    /// The oldest scam warning about the active tab's page.
+    warning: Option<UiWarning<'a>>,
     light: bool,
     /// The resolved look of the current variant.
     theme: UiTheme<'a>,
@@ -107,6 +109,8 @@ struct UiSettings<'a> {
     follow_system: bool,
     ad_blocking: bool,
     privacy: crate::security::privacy::Choices,
+    /// Which scam protections are on.
+    scam: crate::security::scam::Choices,
     /// The filter lists and their state.
     filters: &'a shield::FilterStatus,
     /// The folder downloads go to, and whether it was chosen in the settings.
@@ -511,6 +515,7 @@ pub(super) fn send_pending_state() {
                 follow_system: s.follow_system,
                 ad_blocking: s.ad_blocking,
                 privacy: s.privacy,
+                scam: s.scam,
                 filters: &s.filters,
                 download_dir: s
                     .download_dir
@@ -590,6 +595,7 @@ pub(super) fn send_pending_state() {
                 token: c.token,
                 card: c.kind,
             }),
+            warning: ui_warning(s, active),
             prompt: s
                 .prompts
                 .iter()

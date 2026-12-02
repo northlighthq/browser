@@ -87,6 +87,8 @@ pub struct Settings {
     /// Privacy signals, cookies, tracking parameters and the connections Chromium makes
     /// on its own (see `privacy`).
     pub privacy: crate::security::privacy::Choices,
+    /// Which scam protections are on (see `scam`).
+    pub scam: crate::security::scam::Choices,
     /// Plugins may draw the pieces of the interface the user accepted for them (ADR
     /// 0032). Turned off, every piece is the browser's; the accepted ones are kept.
     pub replacements: bool,
@@ -150,6 +152,7 @@ impl Default for Settings {
             dock_width: dock::DEFAULT_SHARE_RIGHT,
             dock_height: dock::DEFAULT_SHARE_BOTTOM,
             privacy: crate::security::privacy::Choices::default(),
+            scam: crate::security::scam::Choices::default(),
             replacements: true,
             replaced_pieces: BTreeMap::new(),
             rejected: Vec::new(),
@@ -724,6 +727,16 @@ mod tests {
     }
 
     #[test]
+    fn scam_protections_are_on_unless_turned_off_and_strictly_parsed() {
+        let s = parse("{}").unwrap().scam;
+        assert!(s.password_reuse);
+        let s = parse(r#"{"scam":{"password_reuse":false}}"#).unwrap().scam;
+        assert!(!s.password_reuse);
+        assert!(parse(r#"{"scam":{"password_reuse":"no"}}"#).is_err());
+        assert!(parse(r#"{"scam":{"password_reuse":true,"lookups":true}}"#).is_err());
+    }
+
+    #[test]
     fn unknown_or_mistyped_privacy_fields_are_refused() {
         assert!(parse(r#"{"privacy":{"gpc":true,"telemetry":true}}"#).is_err());
         assert!(parse(r#"{"privacy":{"gpc":"yes"}}"#).is_err());
@@ -797,6 +810,9 @@ mod tests {
                 spellcheck: true,
                 strip_tracking: false,
                 strip_campaign: false,
+            },
+            scam: crate::security::scam::Choices {
+                password_reuse: false,
             },
             replacements: false,
             replaced_pieces: [("org.example.tabs".to_string(), vec!["tab_list".to_string()])]

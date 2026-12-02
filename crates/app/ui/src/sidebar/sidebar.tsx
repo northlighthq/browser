@@ -13,7 +13,7 @@ import { onPerform } from "../overlays/menu/actions";
 import { menuOpen } from "../overlays/menu/state";
 import { Omnibox } from "../omnibox/omnibox";
 import { DownloadsSheet } from "../sheets/downloads";
-import { LockedSavesSheet, NoticeSheet, PromptSheet, RestoreSheet } from "../sheets/prompt";
+import { LockedSavesSheet, NoticeSheet, PromptSheet, RestoreSheet, WarningSheet } from "../sheets/prompt";
 import { createSheet } from "../sheets/sheet";
 import { WorkspacesSheet } from "../sheets/workspaces";
 import { deleteWorkspace, renameWorkspace } from "./spaces";
@@ -193,11 +193,14 @@ export function Sidebar() {
       <Show when={ui.prompt} keyed>
         {(prompt) => <PromptSheet prompt={prompt} />}
       </Show>
-      <Show when={!ui.prompt && ui.notice}>{(notice) => <NoticeSheet notice={notice()} />}</Show>
-      <Show when={!ui.prompt && !ui.notice && ui.restoreOffer} keyed>
+      <Show when={!ui.prompt && ui.warning} keyed>
+        {(warning) => <WarningSheet warning={warning} />}
+      </Show>
+      <Show when={!ui.prompt && !ui.warning && ui.notice}>{(notice) => <NoticeSheet notice={notice()} />}</Show>
+      <Show when={!ui.prompt && !ui.warning && !ui.notice && ui.restoreOffer} keyed>
         {(offer) => <RestoreSheet offer={offer} />}
       </Show>
-      <Show when={!ui.prompt && !ui.notice && !ui.restoreOffer && ui.lockedSaves} keyed>
+      <Show when={!ui.prompt && !ui.warning && !ui.notice && !ui.restoreOffer && ui.lockedSaves} keyed>
         {(saves) => <LockedSavesSheet saves={saves} />}
       </Show>
       <Show when={ui.split !== null}>

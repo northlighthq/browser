@@ -480,6 +480,75 @@ fn usernames(h: &mut Harness, id: KeyringId, site: &str) -> Vec<(LoginId, String
         .unwrap()
 }
 
+fn reused(
+    h: &mut Harness,
+    id: KeyringId,
+    typed: &str,
+    whole: bool,
+) -> Result<Vec<String>, Failure> {
+    h.take();
+    h.run(Job::Logins {
+        op: 23,
+        store: store(id),
+        job: LoginJob::Reused {
+            typed: Secret::new(typed.into()),
+            whole,
+        },
+    })?;
+    Ok(h.take()
+        .into_iter()
+        .find_map(|e| match e {
+            Event::Reused { sites, .. } => Some(sites),
+            _ => None,
+        })
+        .unwrap())
+}
+
+#[test]
+fn a_typed_password_names_only_the_sites_that_saved_it_and_never_while_locked() {
+    let mut h = Harness::new("reused");
+    let id = create_with_password(&mut h, "pw");
+    save(
+        &mut h,
+        id,
+        "https://login.bank.test/",
+        "alice",
+        "Bank-pass-1",
+    );
+    save(
+        &mut h,
+        id,
+        "https://www.bank.test/",
+        "alice2",
+        "Bank-pass-1",
+    );
+    save(&mut h, id, "https://mail.test/", "alice", "Mail-pass-22");
+    // Two origins of one site are one site; the answer holds sites, never a password.
+    assert_eq!(
+        reused(&mut h, id, "hello Bank-pass-1", false).unwrap(),
+        ["bank.test"]
+    );
+    assert!(
+        reused(&mut h, id, "hello Bank-pass-1", true)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        reused(&mut h, id, "Mail-pass-22", true).unwrap(),
+        ["mail.test"]
+    );
+    assert!(
+        reused(&mut h, id, "nothing saved here", false)
+            .unwrap()
+            .is_empty()
+    );
+    h.run(Job::Lock { keyring: None }).unwrap();
+    assert_eq!(
+        reused(&mut h, id, "Bank-pass-1", false),
+        Err(Failure::Locked)
+    );
+}
+
 fn check(h: &mut Harness, id: KeyringId, site: &str, user: &str, password: &str) -> CheckOutcome {
     h.take();
     h.run(Job::Logins {

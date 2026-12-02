@@ -141,7 +141,7 @@ pub(in crate::shell) fn on_tab_message(
         let action = CefString::from(&args.string(3)).to_string();
         // Refusals (sizes, a navigation in between) are expected and not logged.
         if let Ok(submitted) = capture::submitted(&facts, &claimed, &action, username, password) {
-            offer(tab, store, session, submitted);
+            submitted_login(tab, top_url.clone(), store, session, submitted);
         }
         return true;
     }

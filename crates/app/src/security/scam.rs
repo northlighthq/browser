@@ -1,0 +1,47 @@
+//! The scam protections the user can turn off (Settings, Privacy, "Scam protection";
+//! `docs/adr/0033-scam-prevention.md`). Each is decided in the browser process from
+//! local data; none sends anything anywhere. The threat lists are filter lists of their
+//! own and have their switches there.
+
+use serde::{Deserialize, Serialize};
+
+/// The user's scam-protection choices, kept in `settings.json` as `scam`. All on unless
+/// the user turns one off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS, rename = "ScamChoices"))]
+#[serde(default, deny_unknown_fields)]
+pub struct Choices {
+    /// Warn when a saved password is typed or sent on another site (`reuse`).
+    pub password_reuse: bool,
+}
+
+/// What a warning is about; the UI page draws each kind's actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum WarningKind {
+    /// A saved password was typed on another site.
+    PasswordTyped,
+    /// A saved password was submitted to another site.
+    PasswordSent,
+}
+
+/// The user's answer to a warning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum WarningAnswer {
+    /// The user knows; for a password, the pair of sites does not warn again this
+    /// session.
+    Dismiss,
+    /// Close the tab the warning is about.
+    CloseTab,
+}
+
+impl Default for Choices {
+    fn default() -> Self {
+        Self {
+            password_reuse: true,
+        }
+    }
+}

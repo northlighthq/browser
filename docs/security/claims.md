@@ -205,3 +205,15 @@ Unit tests: `cargo test -p app keys:: logins:: guard:: tpm_access::`, `cargo tes
 | `--log-net-log`, `--net-log-capture-mode` and `--net-log-max-size-mb` are refused on the real profile, however written. | Verified | `guard::tests::refuses_every_dangerous_switch_on_real_profile`, `guard::tests::refuses_network_logging_on_the_real_profile_however_it_is_written` |
 | The browser checks certificate revocation with Chromium's CRLSet. | Not claimed | With component updates off (the default) no CRLSet is ever downloaded. |
 | The browser is hard to fingerprint. | Not claimed | See `docs/privacy.md`, section 8. |
+
+## Scam prevention (`docs/adr/0033-scam-prevention.md`)
+
+Every protection decides from data in the browser process; none sends anything.
+
+| Claim | Status | Tests |
+| --- | --- | --- |
+| Typing a saved password (8 characters or more) into any field of a page of another site warns in the sidebar before the form is sent, naming the site it was saved for and the page's site; a password saved for the page's site too never warns. | Verified for keys typed on the keyboard | `reuse::tests::*`, `sites::tests::*`, `keys::tests::a_typed_password_names_only_the_sites_that_saved_it_and_never_while_locked`; "a saved password typed or sent on another site is warned about in the sidebar, and nothing offers to save it" |
+| Submitting a saved password to another site warns, and the browser does not offer to save it there. | Verified | same tests and check |
+| A pasted password, one filled by another program, and text entered through an input method are compared only when the form is submitted. | UNVERIFIED for input methods | Pasting and filling send no characters to the browser's key handler; a submit is compared whole. |
+| Nothing is compared while the saved passwords are locked, and no password, hash or typed text is written anywhere for the check: the typed characters are kept per tab in memory, at most 128, wiped by Tab, Enter, Escape and the keys that move the caret, when the page changes and when the tab closes. | Verified (locked; buffer) | `keys::tests::a_typed_password_names_only_the_sites_that_saved_it_and_never_while_locked`, `reuse::tests::the_buffer_keeps_the_last_characters_of_long_input`, `reuse::tests::the_buffer_never_prints_what_was_typed`, `reuse::tests::keys_that_move_the_caret_or_leave_the_field_clear_it` |
+| A dismissed warning does not come back for the same two sites until the browser closes; the dismissal is not written to the profile. | Verified | `reuse::tests::a_dismissed_pair_does_not_warn_again_on_that_site`; same check |

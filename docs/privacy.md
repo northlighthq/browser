@@ -229,6 +229,14 @@ removed, component updates off, spell checking off.
 Below "Blocking" and before "Filter lists" (`ui/src/settings/privacy.tsx`; label, then
 note, then default). Notes are kept to one line, so each switch stays beside its label:
 
+**Scam protection** (`docs/adr/0033-scam-prevention.md`)
+
+- *Warn when a saved password is typed on another site* — "Compared in this browser
+  while saved passwords are unlocked; nothing is sent". On. Typed characters are kept
+  in memory per tab (at most 128) and compared with the saved passwords in the
+  passwords' worker thread; dismissals last until the browser closes and are never
+  written to the profile.
+
 **Signals to sites**
 
 - *Ask sites not to sell or share my data* — "Global Privacy Control: a legal opt-out

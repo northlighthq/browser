@@ -20,6 +20,7 @@ import type { UiSuggestion } from "./UiSuggestion";
 import type { UiTab } from "./UiTab";
 import type { UiTheme } from "./UiTheme";
 import type { UiThemes } from "./UiThemes";
+import type { UiWarning } from "./UiWarning";
 import type { Workspace } from "./Workspace";
 
 /**
@@ -46,7 +47,11 @@ replacements: boolean,
 /**
  * The oldest question waiting in the active tab.
  */
-prompt: UiPrompt | null, light: boolean, 
+prompt: UiPrompt | null, 
+/**
+ * The oldest scam warning about the active tab's page.
+ */
+warning: UiWarning | null, light: boolean, 
 /**
  * The resolved look of the current variant.
  */

@@ -371,6 +371,15 @@ pub enum Command {
         accept: bool,
         text: String,
     },
+    /// Answers a scam warning (`docs/adr/0033-scam-prevention.md`).
+    AnswerWarning {
+        id: u32,
+        answer: crate::security::scam::WarningAnswer,
+    },
+    /// Replaces the scam-protection choices (Settings, Privacy); they apply at once.
+    SetScamProtection {
+        scam: crate::security::scam::Choices,
+    },
     /// Runs a bindable action, as a hotkey or a menu entry bound to it does. Actions
     /// that need data only a gesture supplies (the clipboard) are refused.
     RunAction {
@@ -848,6 +857,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetAppearance { .. }
         | Command::SetAdBlocking { .. }
         | Command::SetPrivacy { .. }
+        | Command::SetScamProtection { .. }
         | Command::SetFilterList { .. }
         | Command::SetDownloadDir { .. }
         | Command::SetMemoryBudget { .. }
@@ -873,6 +883,9 @@ pub fn announced(command: &Command) -> Announced {
         }
         Command::AnswerPrompt { .. } => {
             Silent("page dialogs and permission requests would reveal what sites ask for")
+        }
+        Command::AnswerWarning { .. } => {
+            Silent("scam warnings would reveal which sites the user uses and was warned about")
         }
         Command::RunAction { .. } => {
             Silent("runs the action's own command, which reports its events")
@@ -1350,6 +1363,13 @@ mod tests {
                 id: 1,
                 accept: true,
                 text: String::new(),
+            },
+            Command::AnswerWarning {
+                id: 1,
+                answer: crate::security::scam::WarningAnswer::Dismiss,
+            },
+            Command::SetScamProtection {
+                scam: crate::security::scam::Choices::default(),
             },
             Command::RunAction {
                 action: Action::Reload,

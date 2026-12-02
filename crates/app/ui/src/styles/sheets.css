@@ -143,6 +143,11 @@
   user-select: text;
 }
 
+/* A scam warning names the site in the danger colour. */
+.warning-site {
+  color: var(--danger);
+}
+
 .prompt-input {
   height: 32px;
   padding: 0 10px;
