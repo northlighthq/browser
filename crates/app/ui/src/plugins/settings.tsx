@@ -48,7 +48,9 @@ function PluginPage(props: { plugin: UiPlugin }) {
       <label class="setting">
         <span class="setting-text">
           <span class="setting-label">Check for updates</span>
-          <span class="setting-note">Off by default; updates must be signed by the same publisher key</span>
+          <span class="setting-note">
+            Off by default. The browser does not check for updates yet: choose a newer package file to update
+          </span>
         </span>
         <input
           type="checkbox"
