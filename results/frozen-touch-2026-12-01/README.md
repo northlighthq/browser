@@ -25,9 +25,10 @@ memory within 150 s, and 10-13 % once Blink's 5-minute timers had run, against 7
 without. The purge timing does nearly all of that; the trim switch removes a one-time
 read-back of a few MiB of heap metadata and cannot be separated from it at n = 1.
 **Series.** `tools/bench/memory.mjs` on mixed-20 (`runs/`, section "Series" below). The
-machine was rarely quiet that night: of ten runs, four overlapped a compile in another
-worktree, four ran before compiles were logged, and one is excluded, so these are
-indicative, not a settled before/after. Without a memory budget (all 20 tabs alive,
+machine was rarely quiet that night: of ten runs, one is excluded, two ran before
+compiles were logged and one partly before, four overlapped a compile in another
+worktree, and two are clean (both `fix-nobudget`), so these are indicative, not a
+settled before/after. Without a memory budget (all 20 tabs alive,
 `--compress-frozen-tabs`), the fix lowered the honest total from 1504 MiB [1459-1550]
 to 1201 [1172-1230] and anonymous refaults from about 229 000 to 84 000 pages
 (n = 2 each). With the default budget it changed nothing measurable (938 against
@@ -268,7 +269,7 @@ about 23:21, so earlier runs are unmonitored. All runs used a release build of
 | `off-mixed20-1` | 23:01-23:05 | excluded: its end overlapped a short compile in another worktree, before the watcher ran; its replacement never ran |
 | `on-mixed20-1` | 23:05-23:09 | unmonitored |
 | `fix-mixed20-1` | 23:14-23:18 | unmonitored |
-| `on-nobudget-mixed20-1` | 23:20-23:23 | unmonitored for about its first minute, then clean |
+| `on-nobudget-mixed20-1` | 23:20-23:23 | unmonitored until the watcher started, between 23:21 and 23:23; nothing logged after |
 | `fix-nobudget-mixed20-1` | 23:24-23:28 | clean |
 | `off-mixed20-2` | 00:03-00:07 | **overlapped** a compile (3 samples, 00:03:54-00:05:56); load 13 the minute before |
 | `on-mixed20-2` | 00:56-01:00 | **overlapped** a compile for about 30 s (00:58:31-00:58:59, during the samples) |
@@ -276,8 +277,8 @@ about 23:21, so earlier runs are unmonitored. All runs used a release build of
 | `on-nobudget-mixed20-2` | 02:04-02:08 | **overlapped** a compile for about 16 s (02:05:06-02:05:16, 02:07:38-02:07:40) |
 | `fix-nobudget-mixed20-2` | 02:12-02:16 | clean |
 
-No group has two clean runs; the tables below include every run except
-`off-mixed20-1` and are indicative only.
+Only `fix-nobudget` has clean runs (both); the other groups have none. The tables
+below include every run except `off-mixed20-1` and are indicative only.
 
 ### Results
 

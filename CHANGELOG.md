@@ -328,9 +328,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
-- Background tabs use less memory on Linux with zram swap. A tab left in the background
-  for 35 s now has its memory compressed even while the browser is within its memory
-  budget, and Chromium's own clean-up of hidden tabs runs 15-20 s after a tab is hidden
+- Background tabs use less memory on Linux with zram swap. A sleeping tab (frozen in
+  the background) has its memory compressed 35 s after it was left, even while the
+  browser is within its memory budget; this needs the browser's own cgroup per page
+  process, which it sets up unless another program moves its processes elsewhere.
+  Chromium's own clean-up of hidden tabs runs 15-20 s after a tab is hidden
   instead of 1-4 minutes later, so it no longer undoes the compression. With 20 tabs
   and the default budget, nine tabs stay loaded instead of five, in 15 % less memory;
   with all 20 kept loaded, the browser uses 41 % less memory

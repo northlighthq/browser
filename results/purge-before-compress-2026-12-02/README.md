@@ -15,8 +15,8 @@ against 50 MiB per run; 75168 against none without), and showing a compressed ta
 read 2-36 MiB back (`main`: 0-22 MiB). Sampled at 330 s, after every tab's purge in
 both builds and after Blink's 5-minute timers, the difference held (1938 against
 1183 MiB, n = 1 each) and `new` had read back no more than at 120 s. Trimming heaps
-only after frees (`--trim-only-after-frees` from that experiment) made no measurable
-difference and is not adopted.
+only after frees (`--trim-only-after-frees` from that experiment) was neutral, with no
+heap growth, and is adopted as the default without a switch.
 
 ## Method
 
@@ -25,10 +25,11 @@ difference and is not adopted.
   (`main-nobudget-late-mixed20-1`, `new-nobudget-late-mixed20-1`) and two runs of `new`
   plus the trim switch without budget (`trim-nobudget-mixed20-1`, `-2`: a release build
   of `2b4f21b` with the switch of the earlier experiment ported but not committed, run
-  as `target/release/nltrim`):
+  as `target/release/nltrim`; the switch made the browser and every renderer trim only
+  after frees, which is what the branch now does without it):
   - `main`: release build of `9ba0a26` (origin/main), run as `target/release/nlmain`;
-  - `new`: release build of `2b4f21b` (this branch's code; no switches), run as
-    `target/release/nlmeasure`;
+  - `new`: release build of `2b4f21b` (this branch before trimming only after frees;
+    no switches), run as `target/release/nlmeasure`;
   - `-nobudget` groups add `--memory-budget-mb=100000`, so nothing is discarded and
     only `new` compresses (frozen tabs, under budget).
 - `tools/bench/memory.mjs`, protocol of `../README.md`: mixed-20, settle 120 s, idle
@@ -244,13 +245,15 @@ node scripts/compare.mjs main-nobudget-late=runs:main-nobudget-late-mixed20 \
   120 s runs (74494-75867): nothing measurable was read back between about 3 and
   7 minutes after loading, Blink's 5-minute timers included.
   n = 1 per group.
-- **Trim switch, not adopted.** With `--trim-only-after-frees` the honest total
-  (1168 [1162-1174] MiB), the read-back (74272 [74171-74372] pages) and the heaps of
-  every process (in use, resident, arena count) stayed within the spread of `new`
-  without it (n = 2 against 3). The few hundred faults per renderer it removed in the
-  diagnostics do not show in these totals, and it would also skip the browser
-  process's trims after frees that bypass libcef, whose effect over a long session was
-  not measured. The default stays a trim every 5 s.
+- **Trimming only after frees, adopted.** With `--trim-only-after-frees` the honest
+  total (1168 [1162-1174] MiB), the read-back (74272 [74171-74372] pages) and the heaps
+  of every process (in use, resident, arena count) stayed within the spread of `new`
+  without it (n = 2 against 3): neutral, and no heap grew. It is now the default, with
+  no switch. The few hundred faults per renderer it removed in the diagnostics do not
+  show in these totals. A trim now also waits for frees through libcef in the browser
+  process, which frees through libcef all the time; frees that bypass libcef (Rust
+  code, system libraries) do not count, and a session longer than these runs was not
+  measured.
 
 ## Contents
 

@@ -682,11 +682,14 @@ let a human decide (for example a separate `style:` commit).
   (`governor::COMPRESS_AFTER`); change both together. `MemoryPurgeOnFreeze` cannot move
   the purge: a freeze asks for one through `RequestMemoryPurgeWithDelay`, which does
   nothing while the background purge's timer is pending, and that timer runs from the
-  moment the tab is hidden. Blink also runs one-shot timers 5 minutes after a page
-  loaded that read some compressed memory back; nothing avoids those yet.
+  moment the tab is hidden. Blink's one-shot timers 5 minutes after a page loaded also
+  read some compressed memory back in the diagnostics, but not measurably in mixed-20
+  (`results/purge-before-compress-2026-12-02`).
 - **Allocator:** `libcef.so` does not route `malloc` to PartitionAlloc as Chrome does,
   so every process uses glibc malloc, which keeps freed memory. `heap.rs` sets a fixed
-  `mmap` threshold in `main` and trims the heaps on a timer. Never start a thread
+  `mmap` threshold in `main` and trims the heaps on a timer, skipping a trim while
+  nothing was freed through libcef (a trim reads every free chunk's header, which
+  brings compressed pages back from zram). Never start a thread
   before `execute_process` returns in a zygote: it must stay single-threaded to fork
   renderers; renderers start their trimming thread in `on_web_kit_initialized`. The
   other processes (GPU, network, storage, audio) trim from inside `free`: the
