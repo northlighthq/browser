@@ -5,6 +5,17 @@
 //
 //   node spikes/plugin-runtime/run.mjs --name plugin-runtime-s1 [--cpu 6] [--quick]
 //
+// Two gates, checked before each step and recorded with it (`conditions`):
+// - memory steps (baseline, instances, processes) measure the host's own PSS and its
+//   scope's memory.stat, which another idle program does not change: external power and
+//   load1 < 4;
+// - timing steps (load, deliver, compute): external power, load1 < 1.0 and no `cargo`,
+//   `rustc` or end-to-end test (`tools/e2e/`) anywhere, nor any process whose command
+//   line matches the `NL_TIMING_BLOCK` pattern (another checkout's jobs). After
+//   `--max-wait-min` (default 120) without such a window the timing steps run anyway
+//   and are marked `gate: "timed out"`, with the load and processes seen.
+// Each step records the processes using the most CPU before and after it (names only).
+//
 // Statistics: p50 and p95 by nearest rank over the samples listed with each figure
 // (sorted ascending, element ceil(q * n) - 1). Per-instance memory is the least-squares
 // slope of the governed memory added by N instances (N = 1, 10, 50; several processes
@@ -56,28 +67,36 @@ function conditions() {
   // External power: the mains adapter or a USB-C power source.
   const ac = supplies.some((s) => (s.type === "Mains" || s.type === "USB") && s.online === "1");
   const load = read("/proc/loadavg").split(" ").slice(0, 3).map(Number);
+  const count = (argv) => {
+    const r = spawnSync("pgrep", argv, { encoding: "utf8" });
+    return r.stdout.trim() ? r.stdout.trim().split("\n").length : 0;
+  };
   const busy = {};
-  for (const p of ["cargo", "rustc", "browser", "nldev"]) {
-    const r = spawnSync("pgrep", ["-x", p], { encoding: "utf8" });
-    busy[p] = r.stdout.trim() ? r.stdout.trim().split("\n").length : 0;
-  }
-  const e2e = spawnSync("pgrep", ["-f", "tools/e2e/"], { encoding: "utf8" });
-  busy.e2e = e2e.stdout.trim() ? e2e.stdout.trim().split("\n").length : 0;
-  const quiet = ac && load[0] < 4 && Object.values(busy).every((n) => n === 0);
+  for (const p of ["cargo", "rustc", "browser", "nldev"]) busy[p] = count(["-x", p]);
+  busy.e2e = count(["-f", "tools/e2e/"]);
+  if (process.env.NL_TIMING_BLOCK) busy.blockPattern = count(["-f", process.env.NL_TIMING_BLOCK]);
+  const memoryQuiet = ac && load[0] < 4;
+  const timingQuiet = ac && load[0] < 1.0 && busy.cargo === 0 && busy.rustc === 0 && busy.e2e === 0 && !busy.blockPattern;
+  const top = (sh("ps", ["-eo", "pcpu=,comm=", "--sort=-pcpu"]) ?? "ps failed").split("\n").slice(0, 10).map((l) => l.trim());
   const online = read("/sys/devices/system/cpu/online");
   const maxFreqKHz = Number(read(`/sys/devices/system/cpu/cpu${cpu}/cpufreq/cpuinfo_max_freq`));
-  return { time: new Date().toISOString(), ac, supplies, load, busy, online, maxFreqKHz, quiet };
+  return { time: new Date().toISOString(), ac, supplies, load, busy, top, online, maxFreqKHz, memoryQuiet, timingQuiet };
 }
 
-async function waitQuiet(label) {
-  if (smoke) return conditions();
-  const deadline = Date.now() + Number(args["max-wait-min"] ?? 240) * 60_000;
+const startedAt = Date.now();
+async function waitQuiet(label, kind) {
+  if (smoke) return { ...conditions(), gate: "smoke" };
+  const deadline = startedAt + Number(args["max-wait-min"] ?? 120) * 60_000;
   for (;;) {
     const c = conditions();
-    if (c.quiet) return c;
-    console.error(`[${label}] not quiet: load ${c.load[0]}, ac ${c.ac}, busy ${JSON.stringify(c.busy)}; waiting`);
-    if (Date.now() > deadline) throw new Error(`machine never became quiet for ${label}`);
-    await new Promise((r) => setTimeout(r, 180_000));
+    if (kind === "memory" ? c.memoryQuiet : c.timingQuiet) return { ...c, gate: "quiet" };
+    console.error(`[${label}] not quiet for ${kind}: load ${c.load[0]}, ac ${c.ac}, busy ${JSON.stringify(c.busy)}; waiting`);
+    if (Date.now() > deadline) {
+      if (kind === "memory") throw new Error(`machine never became quiet for ${label}`);
+      console.error(`[${label}] gave up waiting; measuring anyway, marked "timed out"`);
+      return { ...c, gate: "timed out" };
+    }
+    await new Promise((r) => setTimeout(r, 120_000));
   }
 }
 
@@ -168,11 +187,13 @@ async function main() {
   const result = { name, date, environment: environment(), conditions: [], sizes: sizes() };
   const step = async (label, fn) => {
     if (typeof args.steps === "string" && !args.steps.split(",").includes(label)) return undefined;
-    const before = await waitQuiet(label);
+    const kind = ["baseline", "instances", "processes"].includes(label) ? "memory" : "timing";
+    const before = await waitQuiet(label, kind);
     const t = Date.now();
     const value = fn();
     const after = conditions();
-    result.conditions.push({ step: label, before, after: { load: after.load, busy: after.busy, ac: after.ac }, seconds: (Date.now() - t) / 1000 });
+    result.conditions.push({ step: label, kind, gate: before.gate, before,
+      after: { load: after.load, busy: after.busy, ac: after.ac, top: after.top }, seconds: (Date.now() - t) / 1000 });
     console.error(`[${label}] done in ${(Date.now() - t) / 1000}s`);
     return value;
   };
@@ -216,6 +237,43 @@ async function main() {
       out[`${rt}/${guest}`] = { ...slope(pts), moduleGovernedBytes: stats(raw.map((r) => r.moduleGovernedBytes)),
         linearBytesPerInstance: raw.find((r) => r.n === 50).linearBytesTotal / 50,
         maxSwapPss: Math.max(...raw.map((r) => r.swapPss)), runs: raw };
+    }
+    return out;
+  });
+
+  // Process cost: N sandboxed hosts with one loaded instance each, idle, in a transient
+  // systemd scope; the scope's memory.stat includes kernel memory (stacks, page tables)
+  // that smaps does not show. Slope over N = cost of one more host process.
+  result.processes = await step("processes", () => {
+    const out = {};
+    const plan = [["qjs", "native", "js"], ["wasmi", "wasmi-lazy", "js"], ["wasmi", "wasmi-lazy", "widget"], ["wasmi", "wasmi", "widget"]];
+    for (const [variant, rt, guest] of plan) {
+      const pts = {};
+      const raw = [];
+      for (const n of quick ? [1, 4] : [1, 8, 24]) {
+        for (let rep = 0; rep < (quick ? 1 : 2); rep++) {
+          const script = `set -e
+f=$(mktemp -u); mkfifo "$f"; exec 3<>"$f"; rm "$f"
+i=0; while [ $i -lt ${n} ]; do "${bin(variant)}" idle --rt ${rt} --guest ${guest} --n 1 --sandbox kill --root "${here}" <&3 >/dev/null & i=$((i+1)); done
+sleep ${Math.ceil(n / 4) + 4}
+alive=0; for p in $(jobs -p); do kill -0 $p 2>/dev/null && alive=$((alive+1)); done
+cg=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
+echo "alive $alive"; echo "current $(cat $cg/memory.current)"; cat $cg/memory.stat
+kill $(jobs -p)`;
+          const r = spawnSync("systemd-run", ["--user", "--scope", "--quiet", `--unit=nl-spike-proc-${process.pid}-${variant}-${rt}-${guest}-${n}-${rep}`,
+            "taskset", "-c", cpu, "sh", "-c", script], { encoding: "utf8" });
+          const stat = Object.fromEntries(r.stdout.trim().split("\n").map((l) => l.split(" ")).map(([k, v]) => [k, Number(v)]));
+          if (stat.alive !== n) throw new Error(`processes ${rt}/${guest} n=${n}: ${stat.alive} alive: ${r.stderr}`);
+          raw.push({ n, stat });
+          for (const k of ["current", "anon", "file", "kernel", "kernel_stack", "pagetables", "percpu", "sock", "shmem", "slab"]) {
+            (pts[k] ??= []).push([n, stat[k]]);
+          }
+        }
+      }
+      out[`${rt}/${guest}`] = {
+        perProcessBytes: Object.fromEntries(Object.entries(pts).map(([k, p]) => [k, slope(p).perInstanceBytes])),
+        runs: raw.map(({ n, stat }) => ({ n, current: stat.current, anon: stat.anon, file: stat.file, kernel: stat.kernel })),
+      };
     }
     return out;
   });
@@ -288,43 +346,6 @@ async function main() {
     for (const [rt, guest] of plan) {
       const r = run(variantOf(rt), ["compute", "--rt", rt, "--guest", guest, "--n", n, "--iters", String(quick ? 2 : 6)]);
       out[`${rt}/${guest === "widget" ? "rust" : "js"}`] = { ms: stats(r.ms.slice(1)), fuel: r.fuel[1], checksum: r.checksum, n: Number(n) };
-    }
-    return out;
-  });
-
-  // Process cost: N sandboxed hosts with one loaded instance each, idle, in a transient
-  // systemd scope; the scope's memory.stat includes kernel memory (stacks, page tables)
-  // that smaps does not show. Slope over N = cost of one more host process.
-  result.processes = await step("processes", () => {
-    const out = {};
-    const plan = [["qjs", "native", "js"], ["wasmi", "wasmi-lazy", "js"], ["wasmi", "wasmi-lazy", "widget"], ["wasmi", "wasmi", "widget"]];
-    for (const [variant, rt, guest] of plan) {
-      const pts = {};
-      const raw = [];
-      for (const n of quick ? [1, 4] : [1, 8, 24]) {
-        for (let rep = 0; rep < (quick ? 1 : 2); rep++) {
-          const script = `set -e
-f=$(mktemp -u); mkfifo "$f"; exec 3<>"$f"; rm "$f"
-i=0; while [ $i -lt ${n} ]; do "${bin(variant)}" idle --rt ${rt} --guest ${guest} --n 1 --sandbox kill --root "${here}" <&3 >/dev/null & i=$((i+1)); done
-sleep ${Math.ceil(n / 4) + 4}
-alive=0; for p in $(jobs -p); do kill -0 $p 2>/dev/null && alive=$((alive+1)); done
-cg=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
-echo "alive $alive"; echo "current $(cat $cg/memory.current)"; cat $cg/memory.stat
-kill $(jobs -p)`;
-          const r = spawnSync("systemd-run", ["--user", "--scope", "--quiet", `--unit=nl-spike-proc-${process.pid}-${variant}-${rt}-${guest}-${n}-${rep}`,
-            "taskset", "-c", cpu, "sh", "-c", script], { encoding: "utf8" });
-          const stat = Object.fromEntries(r.stdout.trim().split("\n").map((l) => l.split(" ")).map(([k, v]) => [k, Number(v)]));
-          if (stat.alive !== n) throw new Error(`processes ${rt}/${guest} n=${n}: ${stat.alive} alive: ${r.stderr}`);
-          raw.push({ n, stat });
-          for (const k of ["current", "anon", "file", "kernel", "kernel_stack", "pagetables", "percpu", "sock", "shmem", "slab"]) {
-            (pts[k] ??= []).push([n, stat[k]]);
-          }
-        }
-      }
-      out[`${rt}/${guest}`] = {
-        perProcessBytes: Object.fromEntries(Object.entries(pts).map(([k, p]) => [k, slope(p).perInstanceBytes])),
-        runs: raw.map(({ n, stat }) => ({ n, current: stat.current, anon: stat.anon, file: stat.file, kernel: stat.kernel })),
-      };
     }
     return out;
   });
