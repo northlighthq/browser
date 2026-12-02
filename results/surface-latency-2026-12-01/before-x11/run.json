@@ -1,0 +1,4376 @@
+{
+ "label": "before",
+ "mode": "x11",
+ "samplesPerKind": 10,
+ "kinds": [
+  "menu",
+  "omnibox",
+  "password",
+  "shield",
+  "lock"
+ ],
+ "environment": {
+  "before": {
+   "kernel": "7.1.9-arch1-2",
+   "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M",
+   "cpus": 16,
+   "ramGiB": 30,
+   "loadavg": [
+    5.33,
+    3.77,
+    4.89
+   ],
+   "commit": "fe1d91ead803f2c7e0ddcbd77baa627dbda407cf",
+   "dirty": false,
+   "binary": "target/debug/browser",
+   "display": {
+    "mode": "x11",
+    "server": "Xvfb :133"
+   },
+   "node": "v26.8.0"
+  },
+  "after": {
+   "loadavg": [
+    1.12,
+    1.55,
+    3.3
+   ]
+  }
+ },
+ "rects": {
+  "menu": {
+   "x": 48,
+   "y": 146,
+   "width": 184,
+   "height": 178
+  },
+  "omnibox": {
+   "x": 440,
+   "y": 40,
+   "width": 640,
+   "height": 123.75
+  },
+  "password": {
+   "x": 445,
+   "y": 73,
+   "width": 240,
+   "height": 44
+  },
+  "shield": {
+   "x": 204,
+   "y": 90,
+   "width": 356,
+   "height": 515.109375
+  },
+  "lock": {
+   "x": 8,
+   "y": 90,
+   "width": 356,
+   "height": 435.03125
+  }
+ },
+ "summary": {
+  "menu warm": {
+   "inputInUi": {
+    "median": 1.2,
+    "p90": 1.3,
+    "min": 0.7,
+    "max": 1.6,
+    "n": 10
+   },
+   "opened": {
+    "median": 2.6,
+    "p90": 3,
+    "min": 1.8,
+    "max": 4.3,
+    "n": 10
+   },
+   "cardIn": {
+    "median": null,
+    "p90": null,
+    "min": null,
+    "max": null,
+    "n": 0
+   },
+   "stateIn": {
+    "median": 5.3,
+    "p90": 6.9,
+    "min": 3.9,
+    "max": 6.9,
+    "n": 8
+   },
+   "layoutOut": {
+    "median": 7,
+    "p90": 8.5,
+    "min": 5.3,
+    "max": 8.5,
+    "n": 8
+   },
+   "surfaceIn": {
+    "median": 8,
+    "p90": 9.7,
+    "min": 6.3,
+    "max": 9.7,
+    "n": 8
+   },
+   "showSurfaceOut": {
+    "median": 8.6,
+    "p90": 10.6,
+    "min": 7,
+    "max": 10.6,
+    "n": 8
+   },
+   "shown": {
+    "median": 17.2,
+    "p90": 24.5,
+    "min": 15,
+    "max": 24.5,
+    "n": 8
+   },
+   "surfaceDrawnOut": {
+    "median": 32.3,
+    "p90": 40.4,
+    "min": 30.4,
+    "max": 40.4,
+    "n": 8
+   },
+   "visibleTrace": {
+    "median": 51.6,
+    "p90": 60.1,
+    "min": 48.6,
+    "max": 60.1,
+    "n": 8
+   },
+   "animEnd": {
+    "median": 98.7,
+    "p90": 107.3,
+    "min": 95.9,
+    "max": 107.3,
+    "n": 9
+   },
+   "px.firstChange": {
+    "median": 52.6,
+    "p90": 59.6,
+    "min": 48.7,
+    "max": 60.1,
+    "n": 10
+   },
+   "px.visible": {
+    "median": 52.6,
+    "p90": 59.6,
+    "min": 48.7,
+    "max": 60.1,
+    "n": 10
+   },
+   "px.end": {
+    "median": 102.4,
+    "p90": 109.2,
+    "min": 99.5,
+    "max": 111,
+    "n": 10
+   },
+   "px.flash": {
+    "median": 0,
+    "p90": 0,
+    "min": 0,
+    "max": 0,
+    "n": 10
+   },
+   "px.stepBack": {
+    "median": 0,
+    "p90": 0,
+    "min": 0,
+    "max": 0,
+    "n": 10
+   },
+   "surfaceBytes": 439,
+   "warnings": 0
+  },
+  "menu cold": {
+   "inputInUi": {
+    "median": 2.3,
+    "p90": 2.4,
+    "min": 1.7,
+    "max": 2.7,
+    "n": 10
+   },
+   "opened": {
+    "median": 5.1,
+    "p90": 5.7,
+    "min": 4.3,
+    "max": 5.8,
+    "n": 10
+   },
+   "cardIn": {
+    "median": null,
+    "p90": null,
+    "min": null,
+    "max": null,
+    "n": 0
+   },
+   "stateIn": {
+    "median": 7.9,
+    "p90": 8.5,
+    "min": 6.4,
+    "max": 9.1,
+    "n": 10
+   },
+   "layoutOut": {
+    "median": 10.4,
+    "p90": 11.5,
+    "min": 8.9,
+    "max": 11.8,
+    "n": 10
+   },
+   "surfaceIn": {
+    "median": 11.5,
+    "p90": 12.7,
+    "min": 9.8,
+    "max": 13,
+    "n": 10
+   },
+   "showSurfaceOut": {
+    "median": 13.3,
+    "p90": 14.4,
+    "min": 11.7,
+    "max": 14.9,
+    "n": 10
+   },
+   "shown": {
+    "median": 25.8,
+    "p90": 30.7,
+    "min": 16.6,
+    "max": 31.9,
+    "n": 10
+   },
+   "surfaceDrawnOut": {
+    "median": 41.2,
+    "p90": 45.6,
+    "min": 32.6,
+    "max": 47.9,
+    "n": 10
+   },
+   "visibleTrace": {
+    "median": 59.9,
+    "p90": 63.3,
+    "min": 51.8,
+    "max": 65.2,
+    "n": 10
+   },
+   "animEnd": {
+    "median": 108.1,
+    "p90": 111.7,
+    "min": 98.9,
+    "max": 114,
+    "n": 10
+   },
+   "px.firstChange": {
+    "median": 60.1,
+    "p90": 64.7,
+    "min": 53.4,
+    "max": 67.2,
+    "n": 10
+   },
+   "px.visible": {
+    "median": 60.1,
+    "p90": 64.7,
+    "min": 53.4,
+    "max": 67.2,
+    "n": 10
+   },
+   "px.end": {
+    "median": 110.9,
+    "p90": 128.1,
+    "min": 102,
+    "max": 128.8,
+    "n": 10
+   },
+   "px.flash": {
+    "median": 0,
+    "p90": 0,
+    "min": 0,
+    "max": 0,
+    "n": 10
+   },
+   "px.stepBack": {
+    "median": 0,
+    "p90": 0,
+    "min": 0,
+    "max": 0,
+    "n": 10
+   },
+   "surfaceBytes": 439,
+   "warnings": 0
+  },
+  "omnibox warm": {
+   "inputInUi": {
+    "median": 1.6,
+    "p90": 1.8,
+    "min": 1.1,
+    "max": 2.6,
+    "n": 10
+   },
+   "opened": {
+    "median": 4.1,
+    "p90": 4.3,
+    "min": 2.9,
+    "max": 4.4,
+    "n": 10
+   },
+   "cardIn": {
+    "median": null,
+    "p90": null,
+    "min": null,
+    "max": null,
+    "n": 0
+   },
+   "stateIn": {
+    "median": 7.1,
+    "p90": 7.8,
+    "min": 5.3,
+    "max": 8.3,
+    "n": 10
+   },
+   "layoutOut": {
+    "median": 5,
+    "p90": 5.3,
+    "min": 3.5,
+    "max": 5.4,
+    "n": 10
+   },
+   "surfaceIn": {
+    "median": 9.2,
+    "p90": 9.9,
+    "min": 7.2,
+    "max": 10.2,
+    "n": 10
+   },
+   "showSurfaceOut": {
+    "median": 9.7,
+    "p90": 10.4,
+    "min": 7.7,
+    "max": 10.7,
+    "n": 10
+   },
+   "shown": {
+    "median": 19.5,
+    "p90": 23.9,
+    "min": 14.6,
+    "max": 24,
+    "n": 10
+   },
+   "surfaceDrawnOut": {
+    "median": 35.8,
+    "p90": 40.5,
+    "min": 31,
+    "max": 40.7,
+    "n": 10
+   },
+   "visibleTrace": {
+    "median": 56.6,
+    "p90": 61.5,
+    "min": 51.6,
+    "max": 61.7,
+    "n": 10
+   },
+   "animEnd": {
+    "median": 185.7,
+    "p90": 190,
+    "min": 180.5,
+    "max": 191.1,
+    "n": 10
+   },
+   "px.firstChange": {
+    "median": 27.2,
+    "p90": 32.7,
+    "min": 22.1,
+    "max": 32.7,
+    "n": 10
+   },
+   "px.visible": {
+    "median": 58.4,
+    "p90": 63.6,
+    "min": 53.7,
+    "max": 78.9,
+    "n": 10
+   },
+   "px.end": {
+    "median": 192,
+    "p90": 197.6,
+    "min": 185.3,
+    "max": 211.7,
+    "n": 10
+   },
+   "px.flash": {
+    "median": 1,
+    "p90": 1,
+    "min": 1,
+    "max": 1,
+    "n": 10
+   },
+   "px.stepBack": {
+    "median": 145.2,
+    "p90": 145.2,
+    "min": 126.4,
+    "max": 145.2,
+    "n": 10
+   },
+   "surfaceBytes": 300,
+   "warnings": 10
+  },
+  "omnibox cold": {
+   "inputInUi": {
+    "median": 4.6,
+    "p90": 5.2,
+    "min": 3.3,
+    "max": 5.4,
+    "n": 10
+   },
+   "opened": {
+    "median": 8.4,
+    "p90": 9.1,
+    "min": 7.1,
+    "max": 9.9,
+    "n": 10
+   },
+   "cardIn": {
+    "median": null,
+    "p90": null,
+    "min": null,
+    "max": null,
+    "n": 0
+   },
+   "stateIn": {
+    "median": 12.2,
+    "p90": 13.2,
+    "min": 11,
+    "max": 14.2,
+    "n": 10
+   },
+   "layoutOut": {
+    "median": 10.3,
+    "p90": 11,
+    "min": 9.1,
+    "max": 11.9,
+    "n": 10
+   },
+   "surfaceIn": {
+    "median": 16.2,
+    "p90": 17.3,
+    "min": 15.2,
+    "max": 18.1,
+    "n": 10
+   },
+   "showSurfaceOut": {
+    "median": 17.2,
+    "p90": 18.3,
+    "min": 16.2,
+    "max": 19.1,
+    "n": 10
+   },
+   "shown": {
+    "median": 27.5,
+    "p90": 30.1,
+    "min": 21,
+    "max": 30.4,
+    "n": 10
+   },
+   "surfaceDrawnOut": {
+    "median": 38.3,
+    "p90": 46.5,
+    "min": 31.8,
+    "max": 46.7,
+    "n": 10
+   },
+   "visibleTrace": {
+    "median": 59.4,
+    "p90": 67,
+    "min": 52.8,
+    "max": 67.4,
+    "n": 10
+   },
+   "animEnd": {
+    "median": 194.5,
+    "p90": 199.7,
+    "min": 186.5,
+    "max": 200.2,
+    "n": 10
+   },
+   "px.firstChange": {
+    "median": 37.7,
+    "p90": 58.5,
+    "min": 27.6,
+    "max": 58.6,
+    "n": 10
+   },
+   "px.visible": {
+    "median": 68.4,
+    "p90": 74.3,
+    "min": 58.4,
+    "max": 84.5,
+    "n": 10
+   },
+   "px.end": {
+    "median": 203.1,
+    "p90": 208,
+    "min": 192.3,
+    "max": 218.9,
+    "n": 10
+   },
+   "px.flash": {
+    "median": 1,
+    "p90": 1,
+    "min": 0,
+    "max": 1,
+    "n": 10
+   },
+   "px.stepBack": {
+    "median": 145.2,
+    "p90": 145.2,
+    "min": 0,
+    "max": 145.2,
+    "n": 10
+   },
+   "surfaceBytes": 299,
+   "warnings": 10
+  },
+  "password warm": {
+   "inputInUi": {
+    "median": 1.5,
+    "p90": 2.1,
+    "min": 1.1,
+    "max": 2.2,
+    "n": 10
+   },
+   "opened": {
+    "median": null,
+    "p90": null,
+    "min": null,
+    "max": null,
+    "n": 0
+   },
+   "cardIn": {
+    "median": 4.2,
+    "p90": 4.8,
+    "min": 2.6,
+    "max": 5,
+    "n": 10
+   },
+   "stateIn": {
+    "median": null,
+    "p90": null,
+    "min": null,
+    "max": null,
+    "n": 0
+   },
+   "layoutOut": {
+    "median": 6.6,
+    "p90": 7.2,
+    "min": 4.1,
+    "max": 7.3,
+    "n": 10
+   },
+   "surfaceIn": {
+    "median": 8,
+    "p90": 8.9,
+    "min": 5.4,
+    "max": 9.4,
+    "n": 10
+   },
+   "showSurfaceOut": {
+    "median": 8.3,
+    "p90": 9.2,
+    "min": 5.7,
+    "max": 9.6,
+    "n": 10
+   },
+   "shown": {
+    "median": 16.7,
+    "p90": 23.2,
+    "min": 11.5,
+    "max": 25.9,
+    "n": 10
+   },
+   "surfaceDrawnOut": {
+    "median": 33.4,
+    "p90": 39.7,
+    "min": 27.4,
+    "max": 42.9,
+    "n": 10
+   },
+   "visibleTrace": {
+    "median": 51.2,
+    "p90": 57.7,
+    "min": 44.6,
+    "max": 60,
+    "n": 10
+   },
+   "animEnd": {
+    "median": 230.8,
+    "p90": 239.3,
+    "min": 210.7,
+    "max": 242,
+    "n": 10
+   },
+   "px.firstChange": {
+    "median": 20.7,
+    "p90": 26.7,
+    "min": 15.1,
+    "max": 28.1,
+    "n": 10
+   },
+   "px.visible": {
+    "median": 51.5,
+    "p90": 57.7,
+    "min": 44.5,
+    "max": 76.3,
+    "n": 10
+   },
+   "px.end": {
+    "median": 652.8,
+    "p90": 664.2,
+    "min": 635.2,
+    "max": 677.2,
+    "n": 10
+   },
+   "px.flash": {
+    "median": 1,
+    "p90": 1,
+    "min": 1,
+    "max": 1,
+    "n": 10
+   },
+   "px.stepBack": {
+    "median": 28.6,
+    "p90": 28.6,
+    "min": 28.6,
+    "max": 28.6,
+    "n": 10
+   },
+   "surfaceBytes": 438,
+   "warnings": 0
+  },
+  "password cold": {
+   "inputInUi": {
+    "median": 1.9,
+    "p90": 2.1,
+    "min": 1.4,
+    "max": 2.2,
+    "n": 10
+   },
+   "opened": {
+    "median": null,
+    "p90": null,
+    "min": null,
+    "max": null,
+    "n": 0
+   },
+   "cardIn": {
+    "median": 5.1,
+    "p90": 5.6,
+    "min": 3.6,
+    "max": 5.7,
+    "n": 10
+   },
+   "stateIn": {
+    "median": null,
+    "p90": null,
+    "min": null,
+    "max": null,
+    "n": 0
+   },
+   "layoutOut": {
+    "median": 9.2,
+    "p90": 9.7,
+    "min": 7.8,
+    "max": 10.4,
+    "n": 10
+   },
+   "surfaceIn": {
+    "median": 11.2,
+    "p90": 11.7,
+    "min": 9.4,
+    "max": 12.3,
+    "n": 10
+   },
+   "showSurfaceOut": {
+    "median": 12.1,
+    "p90": 12.6,
+    "min": 10.2,
+    "max": 13.2,
+    "n": 10
+   },
+   "shown": {
+    "median": 18,
+    "p90": 29.1,
+    "min": 14.6,
+    "max": 29.7,
+    "n": 10
+   },
+   "surfaceDrawnOut": {
+    "median": 34.3,
+    "p90": 45.2,
+    "min": 29.9,
+    "max": 46,
+    "n": 10
+   },
+   "visibleTrace": {
+    "median": 52.3,
+    "p90": 62.6,
+    "min": 48.2,
+    "max": 63.2,
+    "n": 10
+   },
+   "animEnd": {
+    "median": 220.7,
+    "p90": 230.7,
+    "min": 214,
+    "max": 246,
+    "n": 10
+   },
+   "px.firstChange": {
+    "median": 35.4,
+    "p90": 40.4,
+    "min": 21.1,
+    "max": 44.2,
+    "n": 10
+   },
+   "px.visible": {
+    "median": 52.6,
+    "p90": 63,
+    "min": 48.4,
+    "max": 63.5,
+    "n": 10
+   },
+   "px.end": {
+    "median": 659.6,
+    "p90": 666.1,
+    "min": 650.3,
+    "max": 674.4,
+    "n": 10
+   },
+   "px.flash": {
+    "median": 1,
+    "p90": 1,
+    "min": 1,
+    "max": 1,
+    "n": 10
+   },
+   "px.stepBack": {
+    "median": 28.6,
+    "p90": 28.6,
+    "min": 28.6,
+    "max": 28.6,
+    "n": 10
+   },
+   "surfaceBytes": 437,
+   "warnings": 0
+  },
+  "shield warm": {
+   "inputInUi": {
+    "median": 1.3,
+    "p90": 1.5,
+    "min": 1.1,
+    "max": 1.6,
+    "n": 10
+   },
+   "opened": {
+    "median": 3.6,
+    "p90": 4.1,
+    "min": 2.7,
+    "max": 4.6,
+    "n": 10
+   },
+   "cardIn": {
+    "median": 6.2,
+    "p90": 7.1,
+    "min": 5.5,
+    "max": 7.8,
+    "n": 10
+   },
+   "stateIn": {
+    "median": 5.4,
+    "p90": 6.4,
+    "min": 4.7,
+    "max": 6.9,
+    "n": 10
+   },
+   "layoutOut": {
+    "median": 8.8,
+    "p90": 9.6,
+    "min": 8,
+    "max": 10.4,
+    "n": 10
+   },
+   "surfaceIn": {
+    "median": 10,
+    "p90": 10.8,
+    "min": 9.2,
+    "max": 11.4,
+    "n": 10
+   },
+   "showSurfaceOut": {
+    "median": 10.9,
+    "p90": 11.7,
+    "min": 10.3,
+    "max": 12.3,
+    "n": 10
+   },
+   "shown": {
+    "median": 23.3,
+    "p90": 27.5,
+    "min": 16.2,
+    "max": 27.9,
+    "n": 10
+   },
+   "surfaceDrawnOut": {
+    "median": 39.4,
+    "p90": 43.3,
+    "min": 31.1,
+    "max": 43.4,
+    "n": 10
+   },
+   "visibleTrace": {
+    "median": 59.3,
+    "p90": 62.3,
+    "min": 51.9,
+    "max": 63.4,
+    "n": 10
+   },
+   "animEnd": {
+    "median": 557.2,
+    "p90": 559.9,
+    "min": 547.9,
+    "max": 559.9,
+    "n": 8
+   },
+   "px.firstChange": {
+    "median": 36.6,
+    "p90": 37,
+    "min": 24.8,
+    "max": 37.2,
+    "n": 10
+   },
+   "px.visible": {
+    "median": 61.3,
+    "p90": 73.6,
+    "min": 59.7,
+    "max": 83.8,
+    "n": 10
+   },
+   "px.end": {
+    "median": 562.8,
+    "p90": 566.3,
+    "min": 552.3,
+    "max": 566.9,
+    "n": 10
+   },
+   "px.flash": {
+    "median": 0.9,
+    "p90": 0.9,
+    "min": 0.9,
+    "max": 0.9,
+    "n": 10
+   },
+   "px.stepBack": {
+    "median": 58.3,
+    "p90": 58.3,
+    "min": 35.8,
+    "max": 58.3,
+    "n": 10
+   },
+   "surfaceBytes": 440,
+   "warnings": 0
+  },
+  "shield cold": {
+   "inputInUi": {
+    "median": 2.3,
+    "p90": 2.6,
+    "min": 1.4,
+    "max": 2.6,
+    "n": 10
+   },
+   "opened": {
+    "median": 5.4,
+    "p90": 6.3,
+    "min": 4.1,
+    "max": 6.3,
+    "n": 10
+   },
+   "cardIn": {
+    "median": 8.8,
+    "p90": 9.7,
+    "min": 7,
+    "max": 10.7,
+    "n": 10
+   },
+   "stateIn": {
+    "median": 7.4,
+    "p90": 8.8,
+    "min": 6,
+    "max": 9.4,
+    "n": 10
+   },
+   "layoutOut": {
+    "median": 23.6,
+    "p90": 24.6,
+    "min": 22.4,
+    "max": 25.1,
+    "n": 10
+   },
+   "surfaceIn": {
+    "median": 25.6,
+    "p90": 27,
+    "min": 23.9,
+    "max": 27.3,
+    "n": 10
+   },
+   "showSurfaceOut": {
+    "median": 27.7,
+    "p90": 28.9,
+    "min": 26,
+    "max": 29.4,
+    "n": 10
+   },
+   "shown": {
+    "median": 43.8,
+    "p90": 46.8,
+    "min": 32.7,
+    "max": 47.4,
+    "n": 10
+   },
+   "surfaceDrawnOut": {
+    "median": 58.7,
+    "p90": 61.6,
+    "min": 46.1,
+    "max": 63.2,
+    "n": 10
+   },
+   "visibleTrace": {
+    "median": 78.4,
+    "p90": 80.1,
+    "min": 66,
+    "max": 81.5,
+    "n": 10
+   },
+   "animEnd": {
+    "median": 575.5,
+    "p90": 579.7,
+    "min": 563.5,
+    "max": 580.3,
+    "n": 10
+   },
+   "px.firstChange": {
+    "median": 55.1,
+    "p90": 62.6,
+    "min": 36.1,
+    "max": 72.2,
+    "n": 10
+   },
+   "px.visible": {
+    "median": 85.6,
+    "p90": 86.2,
+    "min": 84,
+    "max": 97.7,
+    "n": 10
+   },
+   "px.end": {
+    "median": 588.8,
+    "p90": 595,
+    "min": 566.4,
+    "max": 602.1,
+    "n": 10
+   },
+   "px.flash": {
+    "median": 0.9,
+    "p90": 0.9,
+    "min": 0.9,
+    "max": 0.9,
+    "n": 10
+   },
+   "px.stepBack": {
+    "median": 58.3,
+    "p90": 58.3,
+    "min": 35.8,
+    "max": 58.3,
+    "n": 10
+   },
+   "surfaceBytes": 439,
+   "warnings": 0
+  },
+  "lock warm": {
+   "inputInUi": {
+    "median": 1.5,
+    "p90": 1.6,
+    "min": 1.2,
+    "max": 1.7,
+    "n": 10
+   },
+   "opened": {
+    "median": 3.8,
+    "p90": 4.3,
+    "min": 3.1,
+    "max": 4.4,
+    "n": 10
+   },
+   "cardIn": {
+    "median": 6.9,
+    "p90": 7.9,
+    "min": 5.5,
+    "max": 8,
+    "n": 10
+   },
+   "stateIn": {
+    "median": 6.1,
+    "p90": 7.1,
+    "min": 4.8,
+    "max": 7.1,
+    "n": 10
+   },
+   "layoutOut": {
+    "median": 9.3,
+    "p90": 10.3,
+    "min": 8,
+    "max": 10.4,
+    "n": 10
+   },
+   "surfaceIn": {
+    "median": 10.3,
+    "p90": 11.5,
+    "min": 9.1,
+    "max": 11.5,
+    "n": 10
+   },
+   "showSurfaceOut": {
+    "median": 11.1,
+    "p90": 12.3,
+    "min": 9.9,
+    "max": 12.5,
+    "n": 10
+   },
+   "shown": {
+    "median": 18.6,
+    "p90": 25.8,
+    "min": 15.8,
+    "max": 26.3,
+    "n": 10
+   },
+   "surfaceDrawnOut": {
+    "median": 35,
+    "p90": 41.2,
+    "min": 30.8,
+    "max": 42,
+    "n": 10
+   },
+   "visibleTrace": {
+    "median": 52.9,
+    "p90": 60.5,
+    "min": 49.1,
+    "max": 60.8,
+    "n": 10
+   },
+   "animEnd": {
+    "median": 551.3,
+    "p90": 558.2,
+    "min": 547.4,
+    "max": 558.6,
+    "n": 10
+   },
+   "px.firstChange": {
+    "median": 32.1,
+    "p90": 41.5,
+    "min": 30.6,
+    "max": 41.9,
+    "n": 10
+   },
+   "px.visible": {
+    "median": 61.3,
+    "p90": 62.5,
+    "min": 51.1,
+    "max": 62.6,
+    "n": 10
+   },
+   "px.end": {
+    "median": 559,
+    "p90": 568.8,
+    "min": 556.1,
+    "max": 571.5,
+    "n": 10
+   },
+   "px.flash": {
+    "median": 0.4,
+    "p90": 0.4,
+    "min": 0.4,
+    "max": 0.4,
+    "n": 10
+   },
+   "px.stepBack": {
+    "median": 40.2,
+    "p90": 40.2,
+    "min": 40.2,
+    "max": 40.2,
+    "n": 10
+   },
+   "surfaceBytes": 438,
+   "warnings": 0
+  },
+  "lock cold": {
+   "inputInUi": {
+    "median": 2.3,
+    "p90": 2.5,
+    "min": 2.2,
+    "max": 2.5,
+    "n": 10
+   },
+   "opened": {
+    "median": 6.1,
+    "p90": 6.4,
+    "min": 5.3,
+    "max": 6.6,
+    "n": 10
+   },
+   "cardIn": {
+    "median": 9.1,
+    "p90": 9.8,
+    "min": 8.6,
+    "max": 10.1,
+    "n": 10
+   },
+   "stateIn": {
+    "median": 8.1,
+    "p90": 8.6,
+    "min": 7.5,
+    "max": 8.7,
+    "n": 10
+   },
+   "layoutOut": {
+    "median": 22.5,
+    "p90": 24.7,
+    "min": 21.4,
+    "max": 25.2,
+    "n": 10
+   },
+   "surfaceIn": {
+    "median": 24.1,
+    "p90": 26.7,
+    "min": 22.9,
+    "max": 27.6,
+    "n": 10
+   },
+   "showSurfaceOut": {
+    "median": 25.9,
+    "p90": 28.8,
+    "min": 24.5,
+    "max": 29.2,
+    "n": 10
+   },
+   "shown": {
+    "median": 38.1,
+    "p90": 42.4,
+    "min": 30.9,
+    "max": 48.6,
+    "n": 10
+   },
+   "surfaceDrawnOut": {
+    "median": 53.8,
+    "p90": 58.2,
+    "min": 44.3,
+    "max": 64,
+    "n": 10
+   },
+   "visibleTrace": {
+    "median": 72.4,
+    "p90": 75.7,
+    "min": 63.6,
+    "max": 81.9,
+    "n": 10
+   },
+   "animEnd": {
+    "median": 571,
+    "p90": 574.5,
+    "min": 561.7,
+    "max": 580.7,
+    "n": 10
+   },
+   "px.firstChange": {
+    "median": 61.2,
+    "p90": 63.6,
+    "min": 41.7,
+    "max": 63.6,
+    "n": 10
+   },
+   "px.visible": {
+    "median": 77.1,
+    "p90": 85,
+    "min": 63.5,
+    "max": 93.5,
+    "n": 10
+   },
+   "px.end": {
+    "median": 579.2,
+    "p90": 593.5,
+    "min": 569.8,
+    "max": 595,
+    "n": 10
+   },
+   "px.flash": {
+    "median": 0.4,
+    "p90": 0.4,
+    "min": 0.4,
+    "max": 0.4,
+    "n": 10
+   },
+   "px.stepBack": {
+    "median": 40.2,
+    "p90": 40.2,
+    "min": 40.2,
+    "max": 40.2,
+    "n": 10
+   },
+   "surfaceBytes": 437,
+   "warnings": 0
+  }
+ },
+ "samples": [
+  {
+   "kind": "menu",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.6,
+    "opened": 4.3,
+    "cardIn": null,
+    "stateIn": 6.9,
+    "layoutOut": 8.5,
+    "surfaceIn": 9.7,
+    "showSurfaceOut": 10.6,
+    "shown": 24.5,
+    "surfaceDrawnOut": 40.4,
+    "visibleTrace": 60.1,
+    "animEnd": 107.3
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 60.1,
+    "visible": 60.1,
+    "end": 111,
+    "settledDiff": 21.468,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 471,
+    "readGapMs": 2.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "menu",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.3,
+    "opened": 3,
+    "cardIn": null,
+    "stateIn": 5.4,
+    "layoutOut": 6.8,
+    "surfaceIn": 7.9,
+    "showSurfaceOut": 8.5,
+    "shown": 15.6,
+    "surfaceDrawnOut": 31.5,
+    "visibleTrace": 50.9,
+    "animEnd": 97.7
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 50.9,
+    "visible": 50.9,
+    "end": 101,
+    "settledDiff": 21.468,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 466,
+    "readGapMs": 2.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "menu",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.3,
+    "opened": 2.6,
+    "cardIn": null,
+    "stateIn": 5.1,
+    "layoutOut": 7.2,
+    "surfaceIn": 8.2,
+    "showSurfaceOut": 8.9,
+    "shown": 19.1,
+    "surfaceDrawnOut": 34.5,
+    "visibleTrace": 53.2,
+    "animEnd": 101.3
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 53.9,
+    "visible": 53.9,
+    "end": 103.8,
+    "settledDiff": 21.468,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 474,
+    "readGapMs": 2.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "menu",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.1,
+    "opened": 2.3,
+    "cardIn": null,
+    "stateIn": 4.7,
+    "layoutOut": 6.9,
+    "surfaceIn": 7.9,
+    "showSurfaceOut": 8.5,
+    "shown": 17,
+    "surfaceDrawnOut": 32.4,
+    "visibleTrace": 51.6,
+    "animEnd": 99.1
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 53.3,
+    "visible": 53.3,
+    "end": 102.7,
+    "settledDiff": 21.468,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 471,
+    "readGapMs": 2.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "menu",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 0.9,
+    "opened": 1.8,
+    "cardIn": null,
+    "stateIn": null,
+    "layoutOut": null,
+    "surfaceIn": null,
+    "showSurfaceOut": null,
+    "shown": null,
+    "surfaceDrawnOut": null,
+    "visibleTrace": null,
+    "animEnd": null
+   },
+   "surfaceBytes": null,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 58.6,
+    "visible": 58.6,
+    "end": 105.9,
+    "settledDiff": 21.468,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 472,
+    "readGapMs": 2.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "menu",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 0.7,
+    "opened": 2,
+    "cardIn": null,
+    "stateIn": 3.9,
+    "layoutOut": 5.3,
+    "surfaceIn": 6.3,
+    "showSurfaceOut": 7,
+    "shown": 17.2,
+    "surfaceDrawnOut": 32,
+    "visibleTrace": 50.7,
+    "animEnd": 98.5
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 51.8,
+    "visible": 51.8,
+    "end": 101,
+    "settledDiff": 21.468,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 468,
+    "readGapMs": 2.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "menu",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.2,
+    "opened": 2.9,
+    "cardIn": null,
+    "stateIn": 5.5,
+    "layoutOut": 7,
+    "surfaceIn": 8,
+    "showSurfaceOut": 8.6,
+    "shown": 17.1,
+    "surfaceDrawnOut": 32.1,
+    "visibleTrace": 51.6,
+    "animEnd": 98.7
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 51.7,
+    "visible": 51.7,
+    "end": 102,
+    "settledDiff": 21.468,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 468,
+    "readGapMs": 2.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "menu",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1,
+    "opened": 2.9,
+    "cardIn": null,
+    "stateIn": 5.4,
+    "layoutOut": 7.5,
+    "surfaceIn": 8.9,
+    "showSurfaceOut": 9.6,
+    "shown": 24,
+    "surfaceDrawnOut": 39.2,
+    "visibleTrace": 58.3,
+    "animEnd": 105.8
+   },
+   "surfaceBytes": 440,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 59.6,
+    "visible": 59.6,
+    "end": 109.2,
+    "settledDiff": 21.468,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 471,
+    "readGapMs": 2.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "menu",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.1,
+    "opened": 2.5,
+    "cardIn": null,
+    "stateIn": 4.7,
+    "layoutOut": 6.6,
+    "surfaceIn": 7.6,
+    "showSurfaceOut": 8.2,
+    "shown": 15,
+    "surfaceDrawnOut": 30.4,
+    "visibleTrace": 48.6,
+    "animEnd": 96.9
+   },
+   "surfaceBytes": 440,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 48.7,
+    "visible": 48.7,
+    "end": 100.4,
+    "settledDiff": 21.468,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 472,
+    "readGapMs": 2.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "menu",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.3,
+    "opened": 2.6,
+    "cardIn": null,
+    "stateIn": null,
+    "layoutOut": null,
+    "surfaceIn": null,
+    "showSurfaceOut": null,
+    "shown": null,
+    "surfaceDrawnOut": null,
+    "visibleTrace": null,
+    "animEnd": 95.9
+   },
+   "surfaceBytes": null,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 49.2,
+    "visible": 49.2,
+    "end": 99.5,
+    "settledDiff": 21.468,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 467,
+    "readGapMs": 2.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "omnibox",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.6,
+    "opened": 4.4,
+    "cardIn": null,
+    "stateIn": 8.3,
+    "layoutOut": 5,
+    "surfaceIn": 10.2,
+    "showSurfaceOut": 10.7,
+    "shown": 17.7,
+    "surfaceDrawnOut": 33.5,
+    "visibleTrace": 54.7,
+    "animEnd": 183.5
+   },
+   "surfaceBytes": 300,
+   "warnings": [
+    "warning: cannot show the menu surface's veil: 640x53 pixels for 640x124 DIP at scale 1; the menu may flicker as it opens"
+   ],
+   "pixels": {
+    "firstChange": 22.1,
+    "visible": 58.2,
+    "end": 190.7,
+    "settledDiff": 140.219,
+    "flash": 1,
+    "stepBack": 126.4,
+    "reads": 195,
+    "readGapMs": 5.1,
+    "inputSendMs": 0.1
+   }
+  },
+  {
+   "kind": "omnibox",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.3,
+    "opened": 3.8,
+    "cardIn": null,
+    "stateIn": 6.4,
+    "layoutOut": 4.7,
+    "surfaceIn": 8.7,
+    "showSurfaceOut": 9.2,
+    "shown": 19.7,
+    "surfaceDrawnOut": 35.8,
+    "visibleTrace": 56.4,
+    "animEnd": 186
+   },
+   "surfaceBytes": 300,
+   "warnings": [
+    "warning: cannot show the menu surface's veil: 640x53 pixels for 640x124 DIP at scale 1; the menu may flicker as it opens"
+   ],
+   "pixels": {
+    "firstChange": 27.2,
+    "visible": 58.5,
+    "end": 191.8,
+    "settledDiff": 140.219,
+    "flash": 1,
+    "stepBack": 145.2,
+    "reads": 195,
+    "readGapMs": 5.1,
+    "inputSendMs": 0.1
+   }
+  },
+  {
+   "kind": "omnibox",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.7,
+    "opened": 4.1,
+    "cardIn": null,
+    "stateIn": 7.3,
+    "layoutOut": 5,
+    "surfaceIn": 9.7,
+    "showSurfaceOut": 10.2,
+    "shown": 15.9,
+    "surfaceDrawnOut": 32.8,
+    "visibleTrace": 52,
+    "animEnd": 181.7
+   },
+   "surfaceBytes": 300,
+   "warnings": [
+    "warning: cannot show the menu surface's veil: 640x53 pixels for 640x124 DIP at scale 1; the menu may flicker as it opens"
+   ],
+   "pixels": {
+    "firstChange": 22.9,
+    "visible": 53.7,
+    "end": 191.6,
+    "settledDiff": 140.219,
+    "flash": 1,
+    "stepBack": 145.2,
+    "reads": 196,
+    "readGapMs": 5.1,
+    "inputSendMs": 0.1
+   }
+  },
+  {
+   "kind": "omnibox",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.8,
+    "opened": 4.3,
+    "cardIn": null,
+    "stateIn": 7.3,
+    "layoutOut": 5.3,
+    "surfaceIn": 9.3,
+    "showSurfaceOut": 9.8,
+    "shown": 23.9,
+    "surfaceDrawnOut": 40.5,
+    "visibleTrace": 61.7,
+    "animEnd": 190
+   },
+   "surfaceBytes": 300,
+   "warnings": [
+    "warning: cannot show the menu surface's veil: 640x53 pixels for 640x124 DIP at scale 1; the menu may flicker as it opens"
+   ],
+   "pixels": {
+    "firstChange": 32.3,
+    "visible": 62.9,
+    "end": 197.6,
+    "settledDiff": 140.219,
+    "flash": 1,
+    "stepBack": 145.2,
+    "reads": 194,
+    "readGapMs": 5.1,
+    "inputSendMs": 0.1
+   }
+  },
+  {
+   "kind": "omnibox",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.3,
+    "opened": 2.9,
+    "cardIn": null,
+    "stateIn": 5.4,
+    "layoutOut": 3.5,
+    "surfaceIn": 7.5,
+    "showSurfaceOut": 8,
+    "shown": 14.7,
+    "surfaceDrawnOut": 31.4,
+    "visibleTrace": 52.7,
+    "animEnd": 180.9
+   },
+   "surfaceBytes": 300,
+   "warnings": [
+    "warning: cannot show the menu surface's veil: 640x53 pixels for 640x124 DIP at scale 1; the menu may flicker as it opens"
+   ],
+   "pixels": {
+    "firstChange": 22.9,
+    "visible": 53.7,
+    "end": 186.3,
+    "settledDiff": 140.219,
+    "flash": 1,
+    "stepBack": 145.2,
+    "reads": 194,
+    "readGapMs": 5.1,
+    "inputSendMs": 0.1
+   }
+  },
+  {
+   "kind": "omnibox",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.7,
+    "opened": 4.3,
+    "cardIn": null,
+    "stateIn": 7.8,
+    "layoutOut": 5.4,
+    "surfaceIn": 9.9,
+    "showSurfaceOut": 10.4,
+    "shown": 24,
+    "surfaceDrawnOut": 40.7,
+    "visibleTrace": 61.5,
+    "animEnd": 191.1
+   },
+   "surfaceBytes": 300,
+   "warnings": [
+    "warning: cannot show the menu surface's veil: 640x53 pixels for 640x124 DIP at scale 1; the menu may flicker as it opens"
+   ],
+   "pixels": {
+    "firstChange": 32.7,
+    "visible": 63.6,
+    "end": 197.1,
+    "settledDiff": 140.219,
+    "flash": 1,
+    "stepBack": 145.2,
+    "reads": 194,
+    "readGapMs": 5.1,
+    "inputSendMs": 0.1
+   }
+  },
+  {
+   "kind": "omnibox",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.5,
+    "opened": 4,
+    "cardIn": null,
+    "stateIn": 6.9,
+    "layoutOut": 5.1,
+    "surfaceIn": 9,
+    "showSurfaceOut": 9.5,
+    "shown": 23.6,
+    "surfaceDrawnOut": 39,
+    "visibleTrace": 60.8,
+    "animEnd": 189.1
+   },
+   "surfaceBytes": 300,
+   "warnings": [
+    "warning: cannot show the menu surface's veil: 640x53 pixels for 640x124 DIP at scale 1; the menu may flicker as it opens"
+   ],
+   "pixels": {
+    "firstChange": 32.7,
+    "visible": 63.6,
+    "end": 197.2,
+    "settledDiff": 140.219,
+    "flash": 1,
+    "stepBack": 145.2,
+    "reads": 196,
+    "readGapMs": 5.1,
+    "inputSendMs": 0.1
+   }
+  },
+  {
+   "kind": "omnibox",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.6,
+    "opened": 4.1,
+    "cardIn": null,
+    "stateIn": 7.2,
+    "layoutOut": 5,
+    "surfaceIn": 9.4,
+    "showSurfaceOut": 9.9,
+    "shown": 14.6,
+    "surfaceDrawnOut": 31,
+    "visibleTrace": 51.6,
+    "animEnd": 180.5
+   },
+   "surfaceBytes": 300,
+   "warnings": [
+    "warning: cannot show the menu surface's veil: 640x53 pixels for 640x124 DIP at scale 1; the menu may flicker as it opens"
+   ],
+   "pixels": {
+    "firstChange": 22.9,
+    "visible": 54.5,
+    "end": 185.3,
+    "settledDiff": 140.219,
+    "flash": 1,
+    "stepBack": 145.2,
+    "reads": 194,
+    "readGapMs": 5.2,
+    "inputSendMs": 0.1
+   }
+  },
+  {
+   "kind": "omnibox",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.5,
+    "opened": 3,
+    "cardIn": null,
+    "stateIn": 5.3,
+    "layoutOut": 3.6,
+    "surfaceIn": 7.2,
+    "showSurfaceOut": 7.7,
+    "shown": 22.9,
+    "surfaceDrawnOut": 39.5,
+    "visibleTrace": 59.9,
+    "animEnd": 189
+   },
+   "surfaceBytes": 300,
+   "warnings": [
+    "warning: cannot show the menu surface's veil: 640x53 pixels for 640x124 DIP at scale 1; the menu may flicker as it opens"
+   ],
+   "pixels": {
+    "firstChange": 28,
+    "visible": 78.9,
+    "end": 211.7,
+    "settledDiff": 140.219,
+    "flash": 1,
+    "stepBack": 126.4,
+    "reads": 195,
+    "readGapMs": 5.1,
+    "inputSendMs": 0.1
+   }
+  },
+  {
+   "kind": "omnibox",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.1,
+    "opened": 3,
+    "cardIn": null,
+    "stateIn": 6,
+    "layoutOut": 3.6,
+    "surfaceIn": 8,
+    "showSurfaceOut": 8.5,
+    "shown": 19.2,
+    "surfaceDrawnOut": 35.7,
+    "visibleTrace": 56.7,
+    "animEnd": 185.4
+   },
+   "surfaceBytes": 300,
+   "warnings": [
+    "warning: cannot show the menu surface's veil: 640x53 pixels for 640x124 DIP at scale 1; the menu may flicker as it opens"
+   ],
+   "pixels": {
+    "firstChange": 27.2,
+    "visible": 58,
+    "end": 192.2,
+    "settledDiff": 140.219,
+    "flash": 1,
+    "stepBack": 145.2,
+    "reads": 195,
+    "readGapMs": 5.1,
+    "inputSendMs": 0.1
+   }
+  },
+  {
+   "kind": "password",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.5,
+    "opened": null,
+    "cardIn": 4,
+    "stateIn": null,
+    "layoutOut": 6.3,
+    "surfaceIn": 7.8,
+    "showSurfaceOut": 8.1,
+    "shown": 16.2,
+    "surfaceDrawnOut": 32.6,
+    "visibleTrace": 50.9,
+    "animEnd": 232.9
+   },
+   "surfaceBytes": 438,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 20.3,
+    "visible": 50.9,
+    "end": 635.2,
+    "settledDiff": 195.755,
+    "flash": 1,
+    "stepBack": 28.6,
+    "reads": 1480,
+    "readGapMs": 0.7,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "password",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.5,
+    "opened": null,
+    "cardIn": 4.1,
+    "stateIn": null,
+    "layoutOut": 6.1,
+    "surfaceIn": 7.6,
+    "showSurfaceOut": 8,
+    "shown": 19,
+    "surfaceDrawnOut": 35.6,
+    "visibleTrace": 53.7,
+    "animEnd": 235.9
+   },
+   "surfaceBytes": 438,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 23.1,
+    "visible": 53.9,
+    "end": 654.6,
+    "settledDiff": 195.755,
+    "flash": 1,
+    "stepBack": 28.6,
+    "reads": 1490,
+    "readGapMs": 0.7,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "password",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.5,
+    "opened": null,
+    "cardIn": 4.6,
+    "stateIn": null,
+    "layoutOut": 6.8,
+    "surfaceIn": 8.2,
+    "showSurfaceOut": 8.5,
+    "shown": 25.9,
+    "surfaceDrawnOut": 42.9,
+    "visibleTrace": 60,
+    "animEnd": 242
+   },
+   "surfaceBytes": 438,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 26.7,
+    "visible": 76.3,
+    "end": 677.2,
+    "settledDiff": 195.755,
+    "flash": 1,
+    "stepBack": 28.6,
+    "reads": 1488,
+    "readGapMs": 0.7,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "password",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.2,
+    "opened": null,
+    "cardIn": 4.8,
+    "stateIn": null,
+    "layoutOut": 7.2,
+    "surfaceIn": 8.6,
+    "showSurfaceOut": 9.1,
+    "shown": 23.2,
+    "surfaceDrawnOut": 39.7,
+    "visibleTrace": 57.7,
+    "animEnd": 239.3
+   },
+   "surfaceBytes": 438,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 28.1,
+    "visible": 57.7,
+    "end": 659,
+    "settledDiff": 195.755,
+    "flash": 1,
+    "stepBack": 28.6,
+    "reads": 1478,
+    "readGapMs": 0.7,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "password",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.5,
+    "opened": null,
+    "cardIn": 4.3,
+    "stateIn": null,
+    "layoutOut": 6.8,
+    "surfaceIn": 8.9,
+    "showSurfaceOut": 9.2,
+    "shown": 15.4,
+    "surfaceDrawnOut": 31.3,
+    "visibleTrace": 49.4,
+    "animEnd": 214.2
+   },
+   "surfaceBytes": 438,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 19.2,
+    "visible": 49.9,
+    "end": 650.5,
+    "settledDiff": 195.755,
+    "flash": 1,
+    "stepBack": 28.6,
+    "reads": 1478,
+    "readGapMs": 0.7,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "password",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.6,
+    "opened": null,
+    "cardIn": 3.9,
+    "stateIn": null,
+    "layoutOut": 6,
+    "surfaceIn": 7.6,
+    "showSurfaceOut": 8.1,
+    "shown": 19.4,
+    "surfaceDrawnOut": 36.1,
+    "visibleTrace": 53.7,
+    "animEnd": 219.1
+   },
+   "surfaceBytes": 438,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 22.6,
+    "visible": 54,
+    "end": 654.6,
+    "settledDiff": 195.755,
+    "flash": 1,
+    "stepBack": 28.6,
+    "reads": 1486,
+    "readGapMs": 0.7,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "password",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.6,
+    "opened": null,
+    "cardIn": 4.3,
+    "stateIn": null,
+    "layoutOut": 6.8,
+    "surfaceIn": 9.4,
+    "showSurfaceOut": 9.6,
+    "shown": 12.5,
+    "surfaceDrawnOut": 28.8,
+    "visibleTrace": 47,
+    "animEnd": 229.5
+   },
+   "surfaceBytes": 438,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 16,
+    "visible": 47.6,
+    "end": 664.2,
+    "settledDiff": 195.755,
+    "flash": 1,
+    "stepBack": 28.6,
+    "reads": 1482,
+    "readGapMs": 0.7,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "password",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.1,
+    "opened": null,
+    "cardIn": 2.6,
+    "stateIn": null,
+    "layoutOut": 4.1,
+    "surfaceIn": 5.4,
+    "showSurfaceOut": 5.7,
+    "shown": 15.6,
+    "surfaceDrawnOut": 31.7,
+    "visibleTrace": 49.9,
+    "animEnd": 232.1
+   },
+   "surfaceBytes": 438,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 19.5,
+    "visible": 49.9,
+    "end": 648.9,
+    "settledDiff": 195.755,
+    "flash": 1,
+    "stepBack": 28.6,
+    "reads": 1480,
+    "readGapMs": 0.7,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "password",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.1,
+    "opened": null,
+    "cardIn": 5,
+    "stateIn": null,
+    "layoutOut": 7.3,
+    "surfaceIn": 8.5,
+    "showSurfaceOut": 8.7,
+    "shown": 11.5,
+    "surfaceDrawnOut": 27.4,
+    "visibleTrace": 44.6,
+    "animEnd": 210.7
+   },
+   "surfaceBytes": 438,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 15.1,
+    "visible": 44.5,
+    "end": 646.3,
+    "settledDiff": 195.755,
+    "flash": 1,
+    "stepBack": 28.6,
+    "reads": 1469,
+    "readGapMs": 0.7,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "password",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.2,
+    "opened": null,
+    "cardIn": 3.5,
+    "stateIn": null,
+    "layoutOut": 6.1,
+    "surfaceIn": 7.7,
+    "showSurfaceOut": 7.9,
+    "shown": 17.1,
+    "surfaceDrawnOut": 34.2,
+    "visibleTrace": 51.4,
+    "animEnd": 216.8
+   },
+   "surfaceBytes": 438,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 21,
+    "visible": 52,
+    "end": 650.9,
+    "settledDiff": 195.755,
+    "flash": 1,
+    "stepBack": 28.6,
+    "reads": 1474,
+    "readGapMs": 0.7,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "shield",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.3,
+    "opened": 3.8,
+    "cardIn": 6.3,
+    "stateIn": 5.5,
+    "layoutOut": 8.9,
+    "surfaceIn": 10,
+    "showSurfaceOut": 10.9,
+    "shown": 20,
+    "surfaceDrawnOut": 36.3,
+    "visibleTrace": 57.8,
+    "animEnd": 552.2
+   },
+   "surfaceBytes": 440,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 36.8,
+    "visible": 61.6,
+    "end": 557.4,
+    "settledDiff": 185.953,
+    "flash": 0.8833,
+    "stepBack": 58.3,
+    "reads": 84,
+    "readGapMs": 12,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "shield",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.1,
+    "opened": 2.7,
+    "cardIn": 5.5,
+    "stateIn": 4.7,
+    "layoutOut": 8.7,
+    "surfaceIn": 9.9,
+    "showSurfaceOut": 10.9,
+    "shown": 16.2,
+    "surfaceDrawnOut": 31.1,
+    "visibleTrace": 51.9,
+    "animEnd": 547.9
+   },
+   "surfaceBytes": 440,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 24.8,
+    "visible": 60.7,
+    "end": 552.3,
+    "settledDiff": 185.953,
+    "flash": 0.8833,
+    "stepBack": 58.3,
+    "reads": 84,
+    "readGapMs": 12,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "shield",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.2,
+    "opened": 2.8,
+    "cardIn": 5.7,
+    "stateIn": 5,
+    "layoutOut": 8.2,
+    "surfaceIn": 9.5,
+    "showSurfaceOut": 10.6,
+    "shown": 24.4,
+    "surfaceDrawnOut": 40.7,
+    "visibleTrace": 60,
+    "animEnd": 557.2
+   },
+   "surfaceBytes": 440,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 36.3,
+    "visible": 61,
+    "end": 566.9,
+    "settledDiff": 185.953,
+    "flash": 0.8833,
+    "stepBack": 58.3,
+    "reads": 84,
+    "readGapMs": 12,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "shield",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.3,
+    "opened": 3.7,
+    "cardIn": 6.5,
+    "stateIn": 5.5,
+    "layoutOut": 9.2,
+    "surfaceIn": 10.5,
+    "showSurfaceOut": 11.5,
+    "shown": 27.5,
+    "surfaceDrawnOut": 43.4,
+    "visibleTrace": 63.4,
+    "animEnd": 559.4
+   },
+   "surfaceBytes": 440,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 37,
+    "visible": 72.9,
+    "end": 562.4,
+    "settledDiff": 185.953,
+    "flash": 0.8833,
+    "stepBack": 58.3,
+    "reads": 84,
+    "readGapMs": 11.9,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "shield",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.6,
+    "opened": 4.1,
+    "cardIn": 6.9,
+    "stateIn": 6,
+    "layoutOut": 9.6,
+    "surfaceIn": 10.8,
+    "showSurfaceOut": 11.7,
+    "shown": 24.6,
+    "surfaceDrawnOut": 40,
+    "visibleTrace": 60.6,
+    "animEnd": 557.1
+   },
+   "surfaceBytes": 440,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 37,
+    "visible": 61.3,
+    "end": 565,
+    "settledDiff": 185.953,
+    "flash": 0.8833,
+    "stepBack": 58.3,
+    "reads": 84,
+    "readGapMs": 12,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "shield",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.5,
+    "opened": 4,
+    "cardIn": 7.1,
+    "stateIn": 6.4,
+    "layoutOut": 9.6,
+    "surfaceIn": 10.8,
+    "showSurfaceOut": 11.7,
+    "shown": 20.6,
+    "surfaceDrawnOut": 37.1,
+    "visibleTrace": 56.5,
+    "animEnd": null
+   },
+   "surfaceBytes": 440,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 37.2,
+    "visible": 61.3,
+    "end": 565.3,
+    "settledDiff": 185.953,
+    "flash": 0.8833,
+    "stepBack": 58.3,
+    "reads": 84,
+    "readGapMs": 11.9,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "shield",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.4,
+    "opened": 4.6,
+    "cardIn": 7.8,
+    "stateIn": 6.9,
+    "layoutOut": 10.4,
+    "surfaceIn": 11.4,
+    "showSurfaceOut": 12.3,
+    "shown": 17.8,
+    "surfaceDrawnOut": 32.5,
+    "visibleTrace": 52.7,
+    "animEnd": null
+   },
+   "surfaceBytes": 440,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 25,
+    "visible": 60.5,
+    "end": 562.6,
+    "settledDiff": 185.953,
+    "flash": 0.8833,
+    "stepBack": 58.3,
+    "reads": 84,
+    "readGapMs": 11.9,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "shield",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.3,
+    "opened": 3.1,
+    "cardIn": 5.6,
+    "stateIn": 5,
+    "layoutOut": 8,
+    "surfaceIn": 9.2,
+    "showSurfaceOut": 10.3,
+    "shown": 27.9,
+    "surfaceDrawnOut": 43.3,
+    "visibleTrace": 62.3,
+    "animEnd": 559.9
+   },
+   "surfaceBytes": 440,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 36.9,
+    "visible": 73.6,
+    "end": 566.3,
+    "settledDiff": 185.953,
+    "flash": 0.8833,
+    "stepBack": 58.3,
+    "reads": 84,
+    "readGapMs": 12,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "shield",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.2,
+    "opened": 3.4,
+    "cardIn": 5.6,
+    "stateIn": 5,
+    "layoutOut": 8.4,
+    "surfaceIn": 9.5,
+    "showSurfaceOut": 10.4,
+    "shown": 22.2,
+    "surfaceDrawnOut": 38.8,
+    "visibleTrace": 58.6,
+    "animEnd": 555.7
+   },
+   "surfaceBytes": 440,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 35.9,
+    "visible": 59.7,
+    "end": 561.9,
+    "settledDiff": 185.953,
+    "flash": 0.8833,
+    "stepBack": 58.3,
+    "reads": 84,
+    "readGapMs": 11.9,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "shield",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.3,
+    "opened": 3.3,
+    "cardIn": 6,
+    "stateIn": 5.3,
+    "layoutOut": 8.5,
+    "surfaceIn": 9.6,
+    "showSurfaceOut": 10.5,
+    "shown": 26,
+    "surfaceDrawnOut": 41.2,
+    "visibleTrace": 61.4,
+    "animEnd": 558.8
+   },
+   "surfaceBytes": 440,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 36.3,
+    "visible": 83.8,
+    "end": 562.9,
+    "settledDiff": 185.953,
+    "flash": 0.8833,
+    "stepBack": 35.8,
+    "reads": 84,
+    "readGapMs": 11.9,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "lock",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.2,
+    "opened": 3.1,
+    "cardIn": 5.5,
+    "stateIn": 4.8,
+    "layoutOut": 8,
+    "surfaceIn": 9.1,
+    "showSurfaceOut": 9.9,
+    "shown": 16.1,
+    "surfaceDrawnOut": 31.4,
+    "visibleTrace": 50.3,
+    "animEnd": 548.4
+   },
+   "surfaceBytes": 438,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 30.6,
+    "visible": 51.1,
+    "end": 559,
+    "settledDiff": 81.433,
+    "flash": 0.3781,
+    "stepBack": 40.2,
+    "reads": 99,
+    "readGapMs": 10.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "lock",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.7,
+    "opened": 3.8,
+    "cardIn": 6.9,
+    "stateIn": 6.3,
+    "layoutOut": 9.4,
+    "surfaceIn": 10.4,
+    "showSurfaceOut": 11.2,
+    "shown": 18.6,
+    "surfaceDrawnOut": 35.4,
+    "visibleTrace": 53.3,
+    "animEnd": 552.1
+   },
+   "surfaceBytes": 438,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 30.9,
+    "visible": 61.2,
+    "end": 558.4,
+    "settledDiff": 81.433,
+    "flash": 0.3781,
+    "stepBack": 40.2,
+    "reads": 100,
+    "readGapMs": 10.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "lock",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.2,
+    "opened": 3.4,
+    "cardIn": 6.9,
+    "stateIn": 5.9,
+    "layoutOut": 10,
+    "surfaceIn": 11.5,
+    "showSurfaceOut": 12.5,
+    "shown": 18.5,
+    "surfaceDrawnOut": 34.6,
+    "visibleTrace": 52.5,
+    "animEnd": 550.5
+   },
+   "surfaceBytes": 438,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 41.5,
+    "visible": 61.8,
+    "end": 559.2,
+    "settledDiff": 81.433,
+    "flash": 0.3781,
+    "stepBack": 40.2,
+    "reads": 100,
+    "readGapMs": 10.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "lock",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.4,
+    "opened": 4.1,
+    "cardIn": 6.9,
+    "stateIn": 6.2,
+    "layoutOut": 9.1,
+    "surfaceIn": 10.2,
+    "showSurfaceOut": 11,
+    "shown": 15.8,
+    "surfaceDrawnOut": 30.8,
+    "visibleTrace": 49.2,
+    "animEnd": 548
+   },
+   "surfaceBytes": 438,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 31.7,
+    "visible": 52.1,
+    "end": 557,
+    "settledDiff": 81.433,
+    "flash": 0.3781,
+    "stepBack": 40.2,
+    "reads": 100,
+    "readGapMs": 10.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "lock",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.6,
+    "opened": 4.4,
+    "cardIn": 8,
+    "stateIn": 7.1,
+    "layoutOut": 10.4,
+    "surfaceIn": 11.5,
+    "showSurfaceOut": 12.3,
+    "shown": 17.4,
+    "surfaceDrawnOut": 33.1,
+    "visibleTrace": 51.8,
+    "animEnd": 550.1
+   },
+   "surfaceBytes": 438,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 32.4,
+    "visible": 53.4,
+    "end": 558.4,
+    "settledDiff": 81.433,
+    "flash": 0.3781,
+    "stepBack": 40.2,
+    "reads": 100,
+    "readGapMs": 10.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "lock",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.5,
+    "opened": 3.2,
+    "cardIn": 5.8,
+    "stateIn": 5.2,
+    "layoutOut": 8.1,
+    "surfaceIn": 9.2,
+    "showSurfaceOut": 10,
+    "shown": 20.5,
+    "surfaceDrawnOut": 36.2,
+    "visibleTrace": 55.2,
+    "animEnd": 552.2
+   },
+   "surfaceBytes": 438,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 31.6,
+    "visible": 62.6,
+    "end": 559,
+    "settledDiff": 81.433,
+    "flash": 0.3781,
+    "stepBack": 40.2,
+    "reads": 99,
+    "readGapMs": 10.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "lock",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.4,
+    "opened": 3.7,
+    "cardIn": 6.4,
+    "stateIn": 5.7,
+    "layoutOut": 8.9,
+    "surfaceIn": 10.1,
+    "showSurfaceOut": 10.9,
+    "shown": 25.8,
+    "surfaceDrawnOut": 40,
+    "visibleTrace": 59.1,
+    "animEnd": 557.8
+   },
+   "surfaceBytes": 438,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 41.9,
+    "visible": 62.5,
+    "end": 568.8,
+    "settledDiff": 81.433,
+    "flash": 0.3781,
+    "stepBack": 40.2,
+    "reads": 99,
+    "readGapMs": 10.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "lock",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.6,
+    "opened": 4.3,
+    "cardIn": 7.9,
+    "stateIn": 7.1,
+    "layoutOut": 10.3,
+    "surfaceIn": 11.5,
+    "showSurfaceOut": 12.3,
+    "shown": 25.2,
+    "surfaceDrawnOut": 41.2,
+    "visibleTrace": 60.8,
+    "animEnd": 558.2
+   },
+   "surfaceBytes": 438,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 41.5,
+    "visible": 61.8,
+    "end": 571.5,
+    "settledDiff": 81.433,
+    "flash": 0.3781,
+    "stepBack": 40.2,
+    "reads": 99,
+    "readGapMs": 10.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "lock",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.6,
+    "opened": 3.9,
+    "cardIn": 6.4,
+    "stateIn": 5.8,
+    "layoutOut": 8.7,
+    "surfaceIn": 9.8,
+    "showSurfaceOut": 10.6,
+    "shown": 16.1,
+    "surfaceDrawnOut": 31.5,
+    "visibleTrace": 49.1,
+    "animEnd": 547.4
+   },
+   "surfaceBytes": 438,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 31.1,
+    "visible": 51.4,
+    "end": 556.1,
+    "settledDiff": 81.433,
+    "flash": 0.3781,
+    "stepBack": 40.2,
+    "reads": 100,
+    "readGapMs": 10.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "lock",
+   "cold": false,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.5,
+    "opened": 3.8,
+    "cardIn": 7,
+    "stateIn": 6.3,
+    "layoutOut": 9.4,
+    "surfaceIn": 10.6,
+    "showSurfaceOut": 11.5,
+    "shown": 26.3,
+    "surfaceDrawnOut": 42,
+    "visibleTrace": 60.5,
+    "animEnd": 558.6
+   },
+   "surfaceBytes": 438,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 41.3,
+    "visible": 61.4,
+    "end": 564.1,
+    "settledDiff": 81.433,
+    "flash": 0.3781,
+    "stepBack": 40.2,
+    "reads": 100,
+    "readGapMs": 10.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "menu",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.3,
+    "opened": 5.1,
+    "cardIn": null,
+    "stateIn": 8.3,
+    "layoutOut": 10.7,
+    "surfaceIn": 11.7,
+    "showSurfaceOut": 13.3,
+    "shown": 31.9,
+    "surfaceDrawnOut": 47.9,
+    "visibleTrace": 65.2,
+    "animEnd": 114
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 67.2,
+    "visible": 67.2,
+    "end": 117.8,
+    "settledDiff": 21.468,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 472,
+    "readGapMs": 2.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "menu",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.7,
+    "opened": 4.3,
+    "cardIn": null,
+    "stateIn": 6.4,
+    "layoutOut": 8.9,
+    "surfaceIn": 9.8,
+    "showSurfaceOut": 11.7,
+    "shown": 16.6,
+    "surfaceDrawnOut": 32.6,
+    "visibleTrace": 51.8,
+    "animEnd": 98.9
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 53.4,
+    "visible": 53.4,
+    "end": 102,
+    "settledDiff": 21.468,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 474,
+    "readGapMs": 2.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "menu",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2,
+    "opened": 5.1,
+    "cardIn": null,
+    "stateIn": 7.7,
+    "layoutOut": 10.3,
+    "surfaceIn": 11.5,
+    "showSurfaceOut": 13.3,
+    "shown": 29.2,
+    "surfaceDrawnOut": 44,
+    "visibleTrace": 61.4,
+    "animEnd": 110.8
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 62.5,
+    "visible": 62.5,
+    "end": 128.1,
+    "settledDiff": 21.468,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 473,
+    "readGapMs": 2.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "menu",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.3,
+    "opened": 5.8,
+    "cardIn": null,
+    "stateIn": 9.1,
+    "layoutOut": 11.8,
+    "surfaceIn": 12.7,
+    "showSurfaceOut": 14.4,
+    "shown": 25.2,
+    "surfaceDrawnOut": 41.3,
+    "visibleTrace": 59.6,
+    "animEnd": 108.2
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 60.1,
+    "visible": 60.1,
+    "end": 111,
+    "settledDiff": 21.468,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 471,
+    "readGapMs": 2.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "menu",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2,
+    "opened": 4.6,
+    "cardIn": null,
+    "stateIn": 7.3,
+    "layoutOut": 9.5,
+    "surfaceIn": 10.7,
+    "showSurfaceOut": 12.9,
+    "shown": 28.7,
+    "surfaceDrawnOut": 43.7,
+    "visibleTrace": 60.1,
+    "animEnd": 110.3
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 60.1,
+    "visible": 60.1,
+    "end": 126.8,
+    "settledDiff": 21.468,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 473,
+    "readGapMs": 2.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "menu",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.8,
+    "opened": 4.4,
+    "cardIn": null,
+    "stateIn": 6.8,
+    "layoutOut": 9.4,
+    "surfaceIn": 10.4,
+    "showSurfaceOut": 12.1,
+    "shown": 23,
+    "surfaceDrawnOut": 38,
+    "visibleTrace": 56.8,
+    "animEnd": 104.6
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 57.8,
+    "visible": 57.8,
+    "end": 106.9,
+    "settledDiff": 21.468,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 475,
+    "readGapMs": 2.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "menu",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.4,
+    "opened": 5.3,
+    "cardIn": null,
+    "stateIn": 7.8,
+    "layoutOut": 10.3,
+    "surfaceIn": 11.3,
+    "showSurfaceOut": 13,
+    "shown": 21.4,
+    "surfaceDrawnOut": 36.2,
+    "visibleTrace": 54.9,
+    "animEnd": 102.8
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 55.7,
+    "visible": 55.7,
+    "end": 104.7,
+    "settledDiff": 21.468,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 470,
+    "readGapMs": 2.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "menu",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.3,
+    "opened": 5.1,
+    "cardIn": null,
+    "stateIn": 7.9,
+    "layoutOut": 10.5,
+    "surfaceIn": 11.4,
+    "showSurfaceOut": 13.2,
+    "shown": 26.3,
+    "surfaceDrawnOut": 41,
+    "visibleTrace": 60.8,
+    "animEnd": 108
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 63,
+    "visible": 63,
+    "end": 110.8,
+    "settledDiff": 21.468,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 450,
+    "readGapMs": 2.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "menu",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.7,
+    "opened": 5.5,
+    "cardIn": null,
+    "stateIn": 8.3,
+    "layoutOut": 10.8,
+    "surfaceIn": 11.7,
+    "showSurfaceOut": 13.5,
+    "shown": 25,
+    "surfaceDrawnOut": 40.4,
+    "visibleTrace": 58.5,
+    "animEnd": 106.9
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 59.1,
+    "visible": 59.1,
+    "end": 110.8,
+    "settledDiff": 21.468,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 470,
+    "readGapMs": 2.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "menu",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.3,
+    "opened": 5.7,
+    "cardIn": null,
+    "stateIn": 8.5,
+    "layoutOut": 11.5,
+    "surfaceIn": 13,
+    "showSurfaceOut": 14.9,
+    "shown": 30.7,
+    "surfaceDrawnOut": 45.6,
+    "visibleTrace": 63.3,
+    "animEnd": 111.7
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 64.7,
+    "visible": 64.7,
+    "end": 128.8,
+    "settledDiff": 21.468,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 472,
+    "readGapMs": 2.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "omnibox",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 3.3,
+    "opened": 8,
+    "cardIn": null,
+    "stateIn": 11.8,
+    "layoutOut": 10,
+    "surfaceIn": 15.6,
+    "showSurfaceOut": 16.5,
+    "shown": 27.9,
+    "surfaceDrawnOut": 43.5,
+    "visibleTrace": 63.5,
+    "animEnd": 192.7
+   },
+   "surfaceBytes": 299,
+   "warnings": [
+    "warning: cannot show the menu surface's veil: 640x53 pixels for 640x124 DIP at scale 1; the menu may flicker as it opens"
+   ],
+   "pixels": {
+    "firstChange": 38.3,
+    "visible": 84.5,
+    "end": 218.9,
+    "settledDiff": 140.219,
+    "flash": 1,
+    "stepBack": 145.2,
+    "reads": 195,
+    "readGapMs": 5.1,
+    "inputSendMs": 0.1
+   }
+  },
+  {
+   "kind": "omnibox",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 5.2,
+    "opened": 9.1,
+    "cardIn": null,
+    "stateIn": 12.9,
+    "layoutOut": 11,
+    "surfaceIn": 17.3,
+    "showSurfaceOut": 18.3,
+    "shown": 21.8,
+    "surfaceDrawnOut": 38.1,
+    "visibleTrace": 59.1,
+    "animEnd": 188
+   },
+   "surfaceBytes": 299,
+   "warnings": [
+    "warning: cannot show the menu surface's veil: 640x53 pixels for 640x124 DIP at scale 1; the menu may flicker as it opens"
+   ],
+   "pixels": {
+    "firstChange": 28.1,
+    "visible": 63.6,
+    "end": 197.1,
+    "settledDiff": 140.219,
+    "flash": 1,
+    "stepBack": 145.2,
+    "reads": 195,
+    "readGapMs": 5.1,
+    "inputSendMs": 0.1
+   }
+  },
+  {
+   "kind": "omnibox",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 3.6,
+    "opened": 7.1,
+    "cardIn": null,
+    "stateIn": 11,
+    "layoutOut": 9.1,
+    "surfaceIn": 15.7,
+    "showSurfaceOut": 16.7,
+    "shown": 27.5,
+    "surfaceDrawnOut": 33.9,
+    "visibleTrace": 55.4,
+    "animEnd": 200.2
+   },
+   "surfaceBytes": 299,
+   "warnings": [
+    "warning: cannot show the menu surface's veil: 640x53 pixels for 640x124 DIP at scale 1; the menu may flicker as it opens"
+   ],
+   "pixels": {
+    "firstChange": 58.5,
+    "visible": 74.3,
+    "end": 207.9,
+    "settledDiff": 140.219,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 195,
+    "readGapMs": 5.1,
+    "inputSendMs": 0.1
+   }
+  },
+  {
+   "kind": "omnibox",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 4.5,
+    "opened": 8.9,
+    "cardIn": null,
+    "stateIn": 12.4,
+    "layoutOut": 10.7,
+    "surfaceIn": 16.5,
+    "showSurfaceOut": 17.5,
+    "shown": 30.1,
+    "surfaceDrawnOut": 46.7,
+    "visibleTrace": 67.4,
+    "animEnd": 196.3
+   },
+   "surfaceBytes": 299,
+   "warnings": [
+    "warning: cannot show the menu surface's veil: 640x53 pixels for 640x124 DIP at scale 1; the menu may flicker as it opens"
+   ],
+   "pixels": {
+    "firstChange": 37.9,
+    "visible": 68.2,
+    "end": 204.1,
+    "settledDiff": 140.219,
+    "flash": 1,
+    "stepBack": 145.2,
+    "reads": 195,
+    "readGapMs": 5.1,
+    "inputSendMs": 0.1
+   }
+  },
+  {
+   "kind": "omnibox",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 4.8,
+    "opened": 9.9,
+    "cardIn": null,
+    "stateIn": 14.2,
+    "layoutOut": 11.9,
+    "surfaceIn": 18.1,
+    "showSurfaceOut": 19.1,
+    "shown": 25.7,
+    "surfaceDrawnOut": 42,
+    "visibleTrace": 63.2,
+    "animEnd": 191.7
+   },
+   "surfaceBytes": 299,
+   "warnings": [
+    "warning: cannot show the menu surface's veil: 640x53 pixels for 640x124 DIP at scale 1; the menu may flicker as it opens"
+   ],
+   "pixels": {
+    "firstChange": 33.4,
+    "visible": 64.8,
+    "end": 198.3,
+    "settledDiff": 140.219,
+    "flash": 1,
+    "stepBack": 145.2,
+    "reads": 195,
+    "readGapMs": 5.1,
+    "inputSendMs": 0.1
+   }
+  },
+  {
+   "kind": "omnibox",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 5.4,
+    "opened": 8.8,
+    "cardIn": null,
+    "stateIn": 13.2,
+    "layoutOut": 10.9,
+    "surfaceIn": 17.1,
+    "showSurfaceOut": 18,
+    "shown": 28.9,
+    "surfaceDrawnOut": 32.7,
+    "visibleTrace": 54.3,
+    "animEnd": 199.7
+   },
+   "surfaceBytes": 299,
+   "warnings": [
+    "warning: cannot show the menu surface's veil: 640x53 pixels for 640x124 DIP at scale 1; the menu may flicker as it opens"
+   ],
+   "pixels": {
+    "firstChange": 58.6,
+    "visible": 73.8,
+    "end": 206.4,
+    "settledDiff": 140.219,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 195,
+    "readGapMs": 5.1,
+    "inputSendMs": 0.1
+   }
+  },
+  {
+   "kind": "omnibox",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 3.6,
+    "opened": 7.2,
+    "cardIn": null,
+    "stateIn": 11.1,
+    "layoutOut": 9.1,
+    "surfaceIn": 15.2,
+    "showSurfaceOut": 16.2,
+    "shown": 27.5,
+    "surfaceDrawnOut": 31.8,
+    "visibleTrace": 52.8,
+    "animEnd": 198.9
+   },
+   "surfaceBytes": 299,
+   "warnings": [
+    "warning: cannot show the menu surface's veil: 640x53 pixels for 640x124 DIP at scale 1; the menu may flicker as it opens"
+   ],
+   "pixels": {
+    "firstChange": 53,
+    "visible": 73.2,
+    "end": 208,
+    "settledDiff": 140.219,
+    "flash": 0,
+    "stepBack": 0,
+    "reads": 195,
+    "readGapMs": 5.1,
+    "inputSendMs": 0.1
+   }
+  },
+  {
+   "kind": "omnibox",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 4.6,
+    "opened": 8.1,
+    "cardIn": null,
+    "stateIn": 11.9,
+    "layoutOut": 10.1,
+    "surfaceIn": 15.9,
+    "showSurfaceOut": 16.8,
+    "shown": 21.6,
+    "surfaceDrawnOut": 38.4,
+    "visibleTrace": 59.6,
+    "animEnd": 188.2
+   },
+   "surfaceBytes": 299,
+   "warnings": [
+    "warning: cannot show the menu surface's veil: 640x53 pixels for 640x124 DIP at scale 1; the menu may flicker as it opens"
+   ],
+   "pixels": {
+    "firstChange": 27.9,
+    "visible": 63.8,
+    "end": 193.5,
+    "settledDiff": 140.219,
+    "flash": 1,
+    "stepBack": 145.2,
+    "reads": 195,
+    "readGapMs": 5.1,
+    "inputSendMs": 0.1
+   }
+  },
+  {
+   "kind": "omnibox",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 4.6,
+    "opened": 7.9,
+    "cardIn": null,
+    "stateIn": 11.8,
+    "layoutOut": 9.7,
+    "surfaceIn": 15.8,
+    "showSurfaceOut": 16.8,
+    "shown": 21,
+    "surfaceDrawnOut": 36.7,
+    "visibleTrace": 58.1,
+    "animEnd": 186.5
+   },
+   "surfaceBytes": 299,
+   "warnings": [
+    "warning: cannot show the menu surface's veil: 640x53 pixels for 640x124 DIP at scale 1; the menu may flicker as it opens"
+   ],
+   "pixels": {
+    "firstChange": 27.6,
+    "visible": 58.4,
+    "end": 192.3,
+    "settledDiff": 140.219,
+    "flash": 1,
+    "stepBack": 145.2,
+    "reads": 196,
+    "readGapMs": 5.1,
+    "inputSendMs": 0.1
+   }
+  },
+  {
+   "kind": "omnibox",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 4.6,
+    "opened": 8.6,
+    "cardIn": null,
+    "stateIn": 12.4,
+    "layoutOut": 10.5,
+    "surfaceIn": 16.8,
+    "showSurfaceOut": 17.8,
+    "shown": 30.4,
+    "surfaceDrawnOut": 46.5,
+    "visibleTrace": 67,
+    "animEnd": 197
+   },
+   "surfaceBytes": 299,
+   "warnings": [
+    "warning: cannot show the menu surface's veil: 640x53 pixels for 640x124 DIP at scale 1; the menu may flicker as it opens"
+   ],
+   "pixels": {
+    "firstChange": 37.5,
+    "visible": 68.5,
+    "end": 202,
+    "settledDiff": 140.219,
+    "flash": 1,
+    "stepBack": 145.2,
+    "reads": 196,
+    "readGapMs": 5.1,
+    "inputSendMs": 0.1
+   }
+  },
+  {
+   "kind": "password",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2,
+    "opened": null,
+    "cardIn": 5.5,
+    "stateIn": null,
+    "layoutOut": 9.5,
+    "surfaceIn": 11.2,
+    "showSurfaceOut": 12,
+    "shown": 14.6,
+    "surfaceDrawnOut": 29.9,
+    "visibleTrace": 48.2,
+    "animEnd": 229.4
+   },
+   "surfaceBytes": 437,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 34.6,
+    "visible": 48.5,
+    "end": 665.4,
+    "settledDiff": 195.755,
+    "flash": 1,
+    "stepBack": 28.6,
+    "reads": 1488,
+    "readGapMs": 0.7,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "password",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.1,
+    "opened": null,
+    "cardIn": 5.1,
+    "stateIn": null,
+    "layoutOut": 9.3,
+    "surfaceIn": 11.2,
+    "showSurfaceOut": 12.2,
+    "shown": 22.7,
+    "surfaceDrawnOut": 39.5,
+    "visibleTrace": 57.1,
+    "animEnd": 222.3
+   },
+   "surfaceBytes": 437,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 44.2,
+    "visible": 57.3,
+    "end": 674.4,
+    "settledDiff": 195.755,
+    "flash": 1,
+    "stepBack": 28.6,
+    "reads": 1482,
+    "readGapMs": 0.7,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "password",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.7,
+    "opened": null,
+    "cardIn": 4,
+    "stateIn": null,
+    "layoutOut": 7.8,
+    "surfaceIn": 9.4,
+    "showSurfaceOut": 10.2,
+    "shown": 17.5,
+    "surfaceDrawnOut": 33.9,
+    "visibleTrace": 52.3,
+    "animEnd": 217.6
+   },
+   "surfaceBytes": 437,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 21.1,
+    "visible": 52.6,
+    "end": 652.4,
+    "settledDiff": 195.755,
+    "flash": 1,
+    "stepBack": 28.6,
+    "reads": 1483,
+    "readGapMs": 0.7,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "password",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2,
+    "opened": null,
+    "cardIn": 5.6,
+    "stateIn": null,
+    "layoutOut": 9.4,
+    "surfaceIn": 11.2,
+    "showSurfaceOut": 12.2,
+    "shown": 18.4,
+    "surfaceDrawnOut": 34.6,
+    "visibleTrace": 52.2,
+    "animEnd": 218.2
+   },
+   "surfaceBytes": 437,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 39.4,
+    "visible": 52.5,
+    "end": 653.4,
+    "settledDiff": 195.755,
+    "flash": 1,
+    "stepBack": 28.6,
+    "reads": 1477,
+    "readGapMs": 0.7,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "password",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.2,
+    "opened": null,
+    "cardIn": 5.7,
+    "stateIn": null,
+    "layoutOut": 9.7,
+    "surfaceIn": 11.4,
+    "showSurfaceOut": 12.3,
+    "shown": 29.7,
+    "surfaceDrawnOut": 46,
+    "visibleTrace": 63.2,
+    "animEnd": 246
+   },
+   "surfaceBytes": 437,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 35.8,
+    "visible": 63.5,
+    "end": 664.8,
+    "settledDiff": 195.755,
+    "flash": 1,
+    "stepBack": 28.6,
+    "reads": 1482,
+    "readGapMs": 0.7,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "password",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.6,
+    "opened": null,
+    "cardIn": 4.5,
+    "stateIn": null,
+    "layoutOut": 8.9,
+    "surfaceIn": 11.7,
+    "showSurfaceOut": 12.6,
+    "shown": 29.1,
+    "surfaceDrawnOut": 45.2,
+    "visibleTrace": 62.6,
+    "animEnd": 229
+   },
+   "surfaceBytes": 437,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 34.2,
+    "visible": 63,
+    "end": 664.7,
+    "settledDiff": 195.755,
+    "flash": 1,
+    "stepBack": 28.6,
+    "reads": 1473,
+    "readGapMs": 0.7,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "password",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.4,
+    "opened": null,
+    "cardIn": 4.2,
+    "stateIn": null,
+    "layoutOut": 8.3,
+    "surfaceIn": 10.2,
+    "showSurfaceOut": 11.1,
+    "shown": 14.7,
+    "surfaceDrawnOut": 30.4,
+    "visibleTrace": 48.3,
+    "animEnd": 214
+   },
+   "surfaceBytes": 437,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 35,
+    "visible": 48.4,
+    "end": 650.3,
+    "settledDiff": 195.755,
+    "flash": 1,
+    "stepBack": 28.6,
+    "reads": 1472,
+    "readGapMs": 0.7,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "password",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.5,
+    "opened": null,
+    "cardIn": 3.6,
+    "stateIn": null,
+    "layoutOut": 7.8,
+    "surfaceIn": 9.7,
+    "showSurfaceOut": 10.5,
+    "shown": 17.3,
+    "surfaceDrawnOut": 33,
+    "visibleTrace": 51.5,
+    "animEnd": 216.4
+   },
+   "surfaceBytes": 437,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 38.6,
+    "visible": 52,
+    "end": 652.5,
+    "settledDiff": 195.755,
+    "flash": 1,
+    "stepBack": 28.6,
+    "reads": 1496,
+    "readGapMs": 0.7,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "password",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.9,
+    "opened": null,
+    "cardIn": 5.4,
+    "stateIn": null,
+    "layoutOut": 10.4,
+    "surfaceIn": 12.3,
+    "showSurfaceOut": 13.2,
+    "shown": 16.1,
+    "surfaceDrawnOut": 30.4,
+    "visibleTrace": 48.6,
+    "animEnd": 230.7
+   },
+   "surfaceBytes": 437,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 34.2,
+    "visible": 49,
+    "end": 666.1,
+    "settledDiff": 195.755,
+    "flash": 1,
+    "stepBack": 28.6,
+    "reads": 1480,
+    "readGapMs": 0.7,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "password",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.8,
+    "opened": null,
+    "cardIn": 5,
+    "stateIn": null,
+    "layoutOut": 9.1,
+    "surfaceIn": 10.9,
+    "showSurfaceOut": 11.8,
+    "shown": 19.3,
+    "surfaceDrawnOut": 36.1,
+    "visibleTrace": 53.3,
+    "animEnd": 219.1
+   },
+   "surfaceBytes": 437,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 40.4,
+    "visible": 53.4,
+    "end": 654.4,
+    "settledDiff": 195.755,
+    "flash": 1,
+    "stepBack": 28.6,
+    "reads": 1482,
+    "readGapMs": 0.7,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "shield",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.2,
+    "opened": 6.2,
+    "cardIn": 10.7,
+    "stateIn": 9.4,
+    "layoutOut": 24.3,
+    "surfaceIn": 26.2,
+    "showSurfaceOut": 28,
+    "shown": 47.4,
+    "surfaceDrawnOut": 63.2,
+    "visibleTrace": 81.5,
+    "animEnd": 580.3
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 36.1,
+    "visible": 84,
+    "end": 590.4,
+    "settledDiff": 185.953,
+    "flash": 0.8833,
+    "stepBack": 58.3,
+    "reads": 84,
+    "readGapMs": 12,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "shield",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.3,
+    "opened": 6.1,
+    "cardIn": 9.6,
+    "stateIn": 8.6,
+    "layoutOut": 24.1,
+    "surfaceIn": 26.2,
+    "showSurfaceOut": 27.9,
+    "shown": 46.8,
+    "surfaceDrawnOut": 61.3,
+    "visibleTrace": 80.1,
+    "animEnd": 579.7
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 60.9,
+    "visible": 85,
+    "end": 595,
+    "settledDiff": 185.953,
+    "flash": 0.8833,
+    "stepBack": 58.3,
+    "reads": 83,
+    "readGapMs": 12,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "shield",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.3,
+    "opened": 5.2,
+    "cardIn": 8.6,
+    "stateIn": 7.3,
+    "layoutOut": 22.4,
+    "surfaceIn": 24.1,
+    "showSurfaceOut": 26,
+    "shown": 32.7,
+    "surfaceDrawnOut": 46.1,
+    "visibleTrace": 66,
+    "animEnd": 563.5
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 49,
+    "visible": 85.9,
+    "end": 566.4,
+    "settledDiff": 185.953,
+    "flash": 0.8833,
+    "stepBack": 35.8,
+    "reads": 84,
+    "readGapMs": 12.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "shield",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.2,
+    "opened": 6.3,
+    "cardIn": 9.3,
+    "stateIn": 8.2,
+    "layoutOut": 23.8,
+    "surfaceIn": 25.5,
+    "showSurfaceOut": 27.3,
+    "shown": 46.6,
+    "surfaceDrawnOut": 61.2,
+    "visibleTrace": 80,
+    "animEnd": 579
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 61.7,
+    "visible": 86.1,
+    "end": 591.6,
+    "settledDiff": 185.953,
+    "flash": 0.8833,
+    "stepBack": 58.3,
+    "reads": 84,
+    "readGapMs": 12,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "shield",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.9,
+    "opened": 4.5,
+    "cardIn": 8,
+    "stateIn": 6.9,
+    "layoutOut": 22.9,
+    "surfaceIn": 25.6,
+    "showSurfaceOut": 27.5,
+    "shown": 46.7,
+    "surfaceDrawnOut": 61.6,
+    "visibleTrace": 79.2,
+    "animEnd": 576.7
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 48.2,
+    "visible": 97.7,
+    "end": 602.1,
+    "settledDiff": 185.953,
+    "flash": 0.8833,
+    "stepBack": 56.8,
+    "reads": 84,
+    "readGapMs": 12,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "shield",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.4,
+    "opened": 4.1,
+    "cardIn": 7,
+    "stateIn": 6,
+    "layoutOut": 22.7,
+    "surfaceIn": 25.5,
+    "showSurfaceOut": 27.8,
+    "shown": 42.3,
+    "surfaceDrawnOut": 58.3,
+    "visibleTrace": 77.8,
+    "animEnd": 574.9
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 49.2,
+    "visible": 85.2,
+    "end": 587.9,
+    "settledDiff": 185.953,
+    "flash": 0.8833,
+    "stepBack": 58.3,
+    "reads": 84,
+    "readGapMs": 12,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "shield",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 1.6,
+    "opened": 4.3,
+    "cardIn": 8,
+    "stateIn": 6.8,
+    "layoutOut": 22.4,
+    "surfaceIn": 23.9,
+    "showSurfaceOut": 26.1,
+    "shown": 41.8,
+    "surfaceDrawnOut": 57.2,
+    "visibleTrace": 76.5,
+    "animEnd": 573.5
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 72.2,
+    "visible": 84.2,
+    "end": 577.5,
+    "settledDiff": 185.953,
+    "flash": 0.8833,
+    "stepBack": 58.3,
+    "reads": 84,
+    "readGapMs": 12,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "shield",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.6,
+    "opened": 6.3,
+    "cardIn": 9.7,
+    "stateIn": 8.8,
+    "layoutOut": 24.6,
+    "surfaceIn": 27,
+    "showSurfaceOut": 28.9,
+    "shown": 35.2,
+    "surfaceDrawnOut": 48.7,
+    "visibleTrace": 68.3,
+    "animEnd": 565.1
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 48.9,
+    "visible": 84.6,
+    "end": 574.5,
+    "settledDiff": 185.953,
+    "flash": 0.8833,
+    "stepBack": 35.8,
+    "reads": 84,
+    "readGapMs": 12,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "shield",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.6,
+    "opened": 5.4,
+    "cardIn": 8.8,
+    "stateIn": 7.4,
+    "layoutOut": 25.1,
+    "surfaceIn": 27.3,
+    "showSurfaceOut": 29.4,
+    "shown": 41.3,
+    "surfaceDrawnOut": 57.2,
+    "visibleTrace": 76.7,
+    "animEnd": 573.9
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 62.4,
+    "visible": 86,
+    "end": 580.6,
+    "settledDiff": 185.953,
+    "flash": 0.8833,
+    "stepBack": 58.3,
+    "reads": 84,
+    "readGapMs": 12.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "shield",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.4,
+    "opened": 5.3,
+    "cardIn": 8.7,
+    "stateIn": 7.4,
+    "layoutOut": 23.4,
+    "surfaceIn": 25.3,
+    "showSurfaceOut": 27.2,
+    "shown": 45.2,
+    "surfaceDrawnOut": 59,
+    "visibleTrace": 79,
+    "animEnd": 576
+   },
+   "surfaceBytes": 439,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 62.6,
+    "visible": 86.2,
+    "end": 589.8,
+    "settledDiff": 185.953,
+    "flash": 0.8833,
+    "stepBack": 58.3,
+    "reads": 84,
+    "readGapMs": 12.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "lock",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.3,
+    "opened": 6,
+    "cardIn": 9.7,
+    "stateIn": 8.4,
+    "layoutOut": 24.7,
+    "surfaceIn": 26.7,
+    "showSurfaceOut": 28.8,
+    "shown": 40.4,
+    "surfaceDrawnOut": 55.9,
+    "visibleTrace": 74,
+    "animEnd": 573
+   },
+   "surfaceBytes": 437,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 61.3,
+    "visible": 81.4,
+    "end": 580.6,
+    "settledDiff": 81.433,
+    "flash": 0.3781,
+    "stepBack": 40.2,
+    "reads": 99,
+    "readGapMs": 10.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "lock",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.3,
+    "opened": 5.7,
+    "cardIn": 8.8,
+    "stateIn": 7.6,
+    "layoutOut": 21.9,
+    "surfaceIn": 23.5,
+    "showSurfaceOut": 25.2,
+    "shown": 34.1,
+    "surfaceDrawnOut": 47.4,
+    "visibleTrace": 65.4,
+    "animEnd": 564.5
+   },
+   "surfaceBytes": 437,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 41.7,
+    "visible": 72.2,
+    "end": 574.1,
+    "settledDiff": 81.433,
+    "flash": 0.3781,
+    "stepBack": 40.2,
+    "reads": 98,
+    "readGapMs": 10.2,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "lock",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.3,
+    "opened": 5.3,
+    "cardIn": 8.6,
+    "stateIn": 7.5,
+    "layoutOut": 21.4,
+    "surfaceIn": 23.1,
+    "showSurfaceOut": 24.9,
+    "shown": 34.2,
+    "surfaceDrawnOut": 48.1,
+    "visibleTrace": 67.1,
+    "animEnd": 565.6
+   },
+   "surfaceBytes": 437,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 42.4,
+    "visible": 73,
+    "end": 569.8,
+    "settledDiff": 81.433,
+    "flash": 0.3781,
+    "stepBack": 40.2,
+    "reads": 99,
+    "readGapMs": 10.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "lock",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.4,
+    "opened": 6.1,
+    "cardIn": 9.2,
+    "stateIn": 8.2,
+    "layoutOut": 22.7,
+    "surfaceIn": 24.3,
+    "showSurfaceOut": 26.1,
+    "shown": 34.6,
+    "surfaceDrawnOut": 49.6,
+    "visibleTrace": 68.2,
+    "animEnd": 566.5
+   },
+   "surfaceBytes": 437,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 62.6,
+    "visible": 72.9,
+    "end": 578,
+    "settledDiff": 81.433,
+    "flash": 0.3781,
+    "stepBack": 40.2,
+    "reads": 99,
+    "readGapMs": 10.2,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "lock",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.3,
+    "opened": 6.6,
+    "cardIn": 10.1,
+    "stateIn": 8.6,
+    "layoutOut": 25.2,
+    "surfaceIn": 27.6,
+    "showSurfaceOut": 29.2,
+    "shown": 48.6,
+    "surfaceDrawnOut": 64,
+    "visibleTrace": 81.9,
+    "animEnd": 580.7
+   },
+   "surfaceBytes": 437,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 63.6,
+    "visible": 84.1,
+    "end": 593.5,
+    "settledDiff": 81.433,
+    "flash": 0.3781,
+    "stepBack": 40.2,
+    "reads": 99,
+    "readGapMs": 10.2,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "lock",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.4,
+    "opened": 6.2,
+    "cardIn": 9,
+    "stateIn": 8,
+    "layoutOut": 22.3,
+    "surfaceIn": 23.8,
+    "showSurfaceOut": 25.6,
+    "shown": 40.6,
+    "surfaceDrawnOut": 55.4,
+    "visibleTrace": 75.2,
+    "animEnd": 573.2
+   },
+   "surfaceBytes": 437,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 63.6,
+    "visible": 85,
+    "end": 581.7,
+    "settledDiff": 81.433,
+    "flash": 0.3781,
+    "stepBack": 40.2,
+    "reads": 99,
+    "readGapMs": 10.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "lock",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.5,
+    "opened": 6.4,
+    "cardIn": 9.8,
+    "stateIn": 8.7,
+    "layoutOut": 23.1,
+    "surfaceIn": 24.8,
+    "showSurfaceOut": 26.4,
+    "shown": 35.8,
+    "surfaceDrawnOut": 52.3,
+    "visibleTrace": 70.8,
+    "animEnd": 568.9
+   },
+   "surfaceBytes": 437,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 62.3,
+    "visible": 72.5,
+    "end": 579.5,
+    "settledDiff": 81.433,
+    "flash": 0.3781,
+    "stepBack": 40.2,
+    "reads": 99,
+    "readGapMs": 10.2,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "lock",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.5,
+    "opened": 5.3,
+    "cardIn": 8.7,
+    "stateIn": 7.5,
+    "layoutOut": 21.5,
+    "surfaceIn": 23,
+    "showSurfaceOut": 24.9,
+    "shown": 40.3,
+    "surfaceDrawnOut": 55.3,
+    "visibleTrace": 74.4,
+    "animEnd": 573.1
+   },
+   "surfaceBytes": 437,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 61.1,
+    "visible": 81.2,
+    "end": 578.8,
+    "settledDiff": 81.433,
+    "flash": 0.3781,
+    "stepBack": 40.2,
+    "reads": 99,
+    "readGapMs": 10.1,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "lock",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.2,
+    "opened": 5.5,
+    "cardIn": 8.8,
+    "stateIn": 7.6,
+    "layoutOut": 21.8,
+    "surfaceIn": 22.9,
+    "showSurfaceOut": 24.5,
+    "shown": 42.4,
+    "surfaceDrawnOut": 58.2,
+    "visibleTrace": 75.7,
+    "animEnd": 574.5
+   },
+   "surfaceBytes": 437,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 42.7,
+    "visible": 93.5,
+    "end": 595,
+    "settledDiff": 81.433,
+    "flash": 0.3781,
+    "stepBack": 40.2,
+    "reads": 98,
+    "readGapMs": 10.2,
+    "inputSendMs": 0
+   }
+  },
+  {
+   "kind": "lock",
+   "cold": true,
+   "drawn": true,
+   "stages": {
+    "inputInUi": 2.4,
+    "opened": 6.2,
+    "cardIn": 9.2,
+    "stateIn": 8.3,
+    "layoutOut": 22.8,
+    "surfaceIn": 24.5,
+    "showSurfaceOut": 26.1,
+    "shown": 30.9,
+    "surfaceDrawnOut": 44.3,
+    "visibleTrace": 63.6,
+    "animEnd": 561.7
+   },
+   "surfaceBytes": 437,
+   "warnings": [],
+   "pixels": {
+    "firstChange": 43.1,
+    "visible": 63.5,
+    "end": 572.2,
+    "settledDiff": 81.433,
+    "flash": 0.3781,
+    "stepBack": 40.2,
+    "reads": 99,
+    "readGapMs": 10.2,
+    "inputSendMs": 0
+   }
+  }
+ ]
+}
