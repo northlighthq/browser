@@ -267,6 +267,9 @@ pub enum LoginJob {
     },
     /// Every login, without passwords.
     List,
+    /// The origin of every login, and nothing else: what the scam checks keep in
+    /// memory while they need to know the sites of saved logins.
+    Origins,
     Edit {
         id: LoginId,
         username: String,
@@ -418,6 +421,11 @@ pub enum Event {
     List {
         store: StoreRef,
         entries: Vec<Entry>,
+    },
+    /// The origin of each login of `store`, as an `Origins` job asked; no user name.
+    Origins {
+        store: StoreRef,
+        origins: Vec<Origin>,
     },
     /// A login from the save card was sealed until the next unlock.
     Queued {
@@ -1681,6 +1689,15 @@ impl Keys {
             LoginJob::List => {
                 let entries = self.index(store)?.entries.clone();
                 out(Event::List { store, entries });
+            }
+            LoginJob::Origins => {
+                let origins = self
+                    .index(store)?
+                    .entries
+                    .iter()
+                    .map(|e| e.origin.clone())
+                    .collect();
+                out(Event::Origins { store, origins });
             }
             LoginJob::Edit {
                 id,

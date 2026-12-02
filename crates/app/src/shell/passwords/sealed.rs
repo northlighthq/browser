@@ -997,7 +997,10 @@ fn lock_step(lock: u32) {
 /// seals them first).
 fn finish_lock(keyring: Option<KeyringId>) {
     submit(Job::Lock { keyring });
-    with_shell(|s| s.passwords.logins.clear());
+    with_shell(|s| {
+        s.passwords.logins.clear();
+        s.passwords.origins.clear();
+    });
     close_dropdown();
     push_state();
 }

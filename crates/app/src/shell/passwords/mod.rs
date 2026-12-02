@@ -82,7 +82,12 @@ pub(super) struct Passwords {
     last_use: Option<Instant>,
     /// The settings show the saved logins.
     logins_open: bool,
+    /// The saved logins the settings show (user names included); empty while they do
+    /// not show them.
     logins: Vec<(StoreRef, Entry)>,
+    /// The origins of the saved logins of the unlocked stores, for the look-alike and
+    /// download checks (`manage::saved_origins`). Only origins: never a user name.
+    origins: Vec<(StoreRef, Origin)>,
     /// The last thing the settings section should say (an error, a result).
     message: Option<String>,
     clipboard: Option<Clip>,
@@ -371,6 +376,7 @@ fn on_key_event(event: KeyEvent) {
                 s.passwords.keyrings = keyrings;
                 if !s.passwords.keyrings.iter().any(|k| k.unlocked) {
                     s.passwords.logins.clear();
+                    s.passwords.origins.clear();
                 }
                 // The review list is sealed: it is known only while its keyring is open.
                 if !s.passwords.passwords.is_some_and(|id| is_unlocked(s, id)) {
@@ -534,11 +540,23 @@ fn on_key_event(event: KeyEvent) {
         }
         KeyEvent::List { store, entries, .. } => {
             with_shell(|s| {
+                // An answer that arrives after the settings stopped showing logins is
+                // not kept.
+                if !s.passwords.logins_open {
+                    return;
+                }
                 let list = &mut s.passwords.logins;
                 list.retain(|(st, _)| *st != store);
                 list.extend(entries.into_iter().map(|e| (store, e)));
             });
             push_state();
+        }
+        KeyEvent::Origins { store, origins } => {
+            with_shell(|s| {
+                let list = &mut s.passwords.origins;
+                list.retain(|(st, _)| *st != store);
+                list.extend(origins.into_iter().map(|o| (store, o)));
+            });
         }
     }
 }
@@ -589,7 +607,10 @@ fn done(op: u32, after: Option<After>, result: Result<(), Failure>) {
         Some(After::Quiet) | Some(After::List) | None => {
             if let Err(e) = result {
                 if e == Failure::Locked {
-                    with_shell(|s| s.passwords.logins.clear());
+                    with_shell(|s| {
+                        s.passwords.logins.clear();
+                        s.passwords.origins.clear();
+                    });
                 } else {
                     with_shell(|s| s.passwords.message = Some(e.to_string()));
                 }

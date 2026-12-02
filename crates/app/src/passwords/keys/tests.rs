@@ -549,6 +549,76 @@ fn a_typed_password_names_only_the_sites_that_saved_it_and_never_while_locked() 
     );
 }
 
+#[test]
+fn the_origins_the_scam_checks_keep_hold_no_user_names() {
+    let mut h = Harness::new("origins");
+    let id = create_with_password(&mut h, "pw");
+    save(
+        &mut h,
+        id,
+        "https://bank.test/",
+        "alice.unique@mail.test",
+        "Bank-pass-1",
+    );
+    save(
+        &mut h,
+        id,
+        "https://bank.test/",
+        "bob-second-user",
+        "Bank-pass-2",
+    );
+    save(
+        &mut h,
+        id,
+        "https://mail.test/",
+        "carol-third-user",
+        "Mail-pass-3",
+    );
+    h.take();
+    h.run(Job::Logins {
+        op: 24,
+        store: store(id),
+        job: LoginJob::Origins,
+    })
+    .unwrap();
+    let events = h.take();
+    let origins = events
+        .iter()
+        .find_map(|e| match e {
+            Event::Origins { origins, .. } => Some(origins.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        origins,
+        [
+            origin("https://bank.test/"),
+            origin("https://bank.test/"),
+            origin("https://mail.test/")
+        ]
+    );
+    // Nothing the job reports names a user or a password.
+    let reported = format!("{events:?}");
+    for secret in [
+        "alice.unique",
+        "bob-second-user",
+        "carol-third-user",
+        "Bank-pass",
+        "Mail-pass",
+    ] {
+        assert!(!reported.contains(secret), "{secret} in {reported}");
+    }
+    h.run(Job::Lock { keyring: None }).unwrap();
+    assert_eq!(
+        h.run(Job::Logins {
+            op: 25,
+            store: store(id),
+            job: LoginJob::Origins,
+        }),
+        Err(Failure::Locked)
+    );
+}
+
 fn check(h: &mut Harness, id: KeyringId, site: &str, user: &str, password: &str) -> CheckOutcome {
     h.take();
     h.run(Job::Logins {

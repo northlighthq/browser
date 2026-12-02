@@ -251,9 +251,10 @@ note, then default). Notes are kept to one line, so each switch stays beside its
   tell a page that this browser is in use.
 - *Warn about addresses that imitate sites you use* — "Compared with your bookmarks,
   saved passwords and this session's history; nothing is sent". On. While it is on,
-  the browser keeps the list of saved logins (origins and user names, no passwords) of
-  the unlocked keyrings in memory, as it does while the settings show them; the sites
-  the user continued to are remembered per tab until the browser closes.
+  the browser keeps the origins of the saved logins of the unlocked keyrings in memory,
+  and nothing else of them: no user names, no passwords (user names are kept only
+  while the settings show the saved logins); the sites the user continued to are
+  remembered per tab until the browser closes.
 - *Stop pages that flood you with dialogs* — "After 3 dialogs in 10 seconds, or a
   request you refused asked again in the tab". On. Per tab, in memory: the times of
   the page's dialogs within the last 10 seconds (kept with the setting off too, so
@@ -262,8 +263,9 @@ note, then default). Notes are kept to one line, so each switch stays beside its
   when the tab shows another site or closes.
 - *Mark downloads that are programs in disguise* — "Judged from the file's name and
   the site; the file is saved all the same and never opened". On. While it is on, the
-  browser keeps the list of saved logins of the unlocked keyrings in memory, as for
-  look-alike addresses, to tell whether the site is one the user uses.
+  browser keeps the origins of the saved logins of the unlocked keyrings in memory, as
+  for look-alike addresses (no user names), to tell whether the site is one the user
+  uses.
 
 **Threat lists** (after "Filter lists"; `docs/adr/0033-scam-prevention.md`)
 
