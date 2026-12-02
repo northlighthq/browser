@@ -44,7 +44,12 @@ wrap_app! {
                 .copied()
                 .collect();
             merge_feature_switch(command_line, "disable-features", &disabled);
-            merge_feature_switch(command_line, "enable-features", &privacy.enabled_features);
+            let enabled: Vec<&str> = tuning::ENABLED_FEATURES
+                .iter()
+                .chain(&privacy.enabled_features)
+                .copied()
+                .collect();
+            merge_feature_switch(command_line, "enable-features", &enabled);
         }
 
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {

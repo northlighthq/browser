@@ -42,7 +42,30 @@ pub const DISABLED_FEATURES: &[&str] = &[
     "FedCm",
 ];
 
-/// Merges `ours` into a comma-separated feature list, keeping existing entries.
+/// Chromium features enabled by the browser process.
+pub const ENABLED_FEATURES: &[&str] = &[
+    // Chromium's background purge: Blink's `MemoryPurgeManager` sends a hidden renderer
+    // a critical memory-pressure signal at a random time between the two delays after
+    // it was hidden (1 and 4 min by default), and V8 and Oilpan then mark the whole
+    // heap. Compressing a tab before that wastes the compression: the collection read
+    // 70 % of the compressed memory back from zram within 150 s
+    // (`results/frozen-touch-2026-12-01`). At 15-20 s the purge is over before the
+    // governor freezes a tab (30 s). Memory only: no protection changes.
+    "MemoryPurgeInBackground:memory_purge_background_min_delay/15s/memory_purge_background_max_delay/20s",
+];
+
+/// The feature an entry of a feature list names: `*Name<Study.Group:param/value`
+/// names `Name`.
+fn feature_name(entry: &str) -> &str {
+    let entry = entry.trim().trim_start_matches('*');
+    entry.split(['<', ':']).next().unwrap_or(entry).trim()
+}
+
+/// Merges `ours` into a comma-separated feature list, keeping existing entries. An entry
+/// of ours is left out when the list already names its feature, with or without
+/// parameters: the value given on the command line wins, and Chromium never sees one
+/// feature twice. (A feature in `--disable-features` stays disabled whatever
+/// `--enable-features` says: Chromium registers the disabled list first.)
 pub fn merge_features(existing: &str, ours: &[&str]) -> String {
     let mut features: Vec<&str> = existing
         .split(',')
@@ -50,7 +73,8 @@ pub fn merge_features(existing: &str, ours: &[&str]) -> String {
         .filter(|f| !f.is_empty())
         .collect();
     for feature in ours {
-        if !features.contains(feature) {
+        let name = feature_name(feature);
+        if !features.iter().any(|f| feature_name(f) == name) {
             features.push(feature);
         }
     }
@@ -60,6 +84,7 @@ pub fn merge_features(existing: &str, ours: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn adds_features_to_empty_value() {
@@ -75,5 +100,58 @@ mod tests {
             merge_features("Foo, BackForwardCache", DISABLED_FEATURES),
             "Foo,BackForwardCache,SpareRendererForSitePerProcess,FedCm"
         );
+    }
+
+    const PURGE: &str = "MemoryPurgeInBackground:memory_purge_background_min_delay/15s/memory_purge_background_max_delay/20s";
+
+    #[test]
+    fn a_feature_given_on_the_command_line_keeps_its_value() {
+        for existing in [
+            "MemoryPurgeInBackground",
+            " MemoryPurgeInBackground ",
+            "*MemoryPurgeInBackground",
+            "MemoryPurgeInBackground<Study",
+            "MemoryPurgeInBackground<Study.Group:memory_purge_background_max_delay/1s",
+            "MemoryPurgeInBackground:memory_purge_background_min_delay/10s",
+            "Foo,MemoryPurgeInBackground:memory_purge_background_max_delay/4m,Bar",
+            PURGE,
+        ] {
+            let merged = merge_features(existing, ENABLED_FEATURES);
+            assert_eq!(
+                merged.matches("MemoryPurgeInBackground").count(),
+                1,
+                "{existing:?} -> {merged:?}"
+            );
+            assert!(
+                merged.starts_with(existing.trim().split(',').next().unwrap()),
+                "{existing:?} -> {merged:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn features_that_only_share_a_prefix_are_different_features() {
+        assert_eq!(
+            merge_features("MemoryPurge,MemoryPurgeInBackgroundX", &[PURGE]),
+            format!("MemoryPurge,MemoryPurgeInBackgroundX,{PURGE}")
+        );
+        assert_eq!(merge_features("", &[PURGE]), PURGE);
+    }
+
+    #[test]
+    fn the_background_purge_starts_before_the_governor_freezes_a_tab() {
+        assert!(ENABLED_FEATURES.contains(&PURGE));
+        let (name, params) = PURGE.split_once(':').unwrap();
+        assert_eq!(name, "MemoryPurgeInBackground");
+        let params: Vec<&str> = params.split('/').collect();
+        let seconds = |key: &str| {
+            let at = params.iter().position(|p| *p == key).unwrap();
+            let value = params[at + 1].strip_suffix('s').unwrap();
+            Duration::from_secs(value.parse().unwrap())
+        };
+        let min = seconds("memory_purge_background_min_delay");
+        let max = seconds("memory_purge_background_max_delay");
+        assert!(min <= max);
+        assert!(max < crate::memory::governor::Policy::default().freeze_after);
     }
 }
