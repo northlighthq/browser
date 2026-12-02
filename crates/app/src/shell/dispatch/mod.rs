@@ -10,6 +10,7 @@ mod shortcut;
 mod space;
 mod tab;
 use appearance::*;
+pub(super) use appearance::{overridden, theme_refusal};
 use navigation::*;
 use options::*;
 use shortcut::*;
@@ -151,6 +152,13 @@ pub(super) fn run(command: Command) {
         Command::Suggest { input } => update_suggestions(input),
         Command::SetTheme { light } => set_theme(light),
         Command::ChooseTheme { id } => choose_theme(&id),
+        Command::SetThemeOverride {
+            light,
+            token,
+            value,
+        } => set_theme_override(light, &token, value.as_deref()),
+        Command::ResetThemeOverrides => reset_theme_overrides(),
+        Command::ExportTheme { name } => export_theme(&name),
         Command::SetReducedMotion { reduced } => set_reduced_motion(reduced),
         Command::SetFollowSystemTheme { follow } => set_follow_system_theme(follow),
         Command::SetSettingsOpen { open } => {

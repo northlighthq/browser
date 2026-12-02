@@ -153,10 +153,26 @@ impl BrowserSideHandler for UiQueryHandler {
     }
 }
 
-/// Why a command from the UI is refused before it runs, so the UI can show it. Only
-/// saving a search engine is checked here (the settings page shows the problem next to
-/// the form); `run` checks it again against the engines as they are by then.
+/// Why a command from the UI is refused before it runs, so the UI can show it: saving
+/// a search engine, and the theme commands whose refusals the settings page shows next
+/// to what the user changed (a rule the theme editor's value breaks, a theme the
+/// user's overrides do not fit, an export name). `run` checks them again against the
+/// state as it is by then.
 pub(super) fn refusal(command: &Command) -> Option<String> {
+    match command {
+        Command::SetThemeOverride {
+            light,
+            token,
+            value,
+        } => return overridden(*light, token, value.as_deref()).err(),
+        Command::ChooseTheme { id } => return theme_refusal(id),
+        Command::ExportTheme { name } => {
+            return with_shell(|s| {
+                looks::export(&s.themes, &s.theme, &s.theme_overrides, name).err()
+            });
+        }
+        _ => {}
+    }
     let Command::SaveSearchEngine {
         id,
         name,

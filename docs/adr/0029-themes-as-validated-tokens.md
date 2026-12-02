@@ -126,7 +126,18 @@ sheet. Themes ship in signed packages and apply to every surface the browser dra
   (implementation plan D2, D3).
 - **Editor**: Settings, Appearance shows installed themes with live previews; "Customize"
   edits overrides with the contrast rules checked as the user types; "Export" writes a
-  `theme.json` that `devkit pack` and `devkit sign` turn into a package.
+  `theme.json` that `devkit pack` and `devkit sign` turn into a package. In detail:
+  - a preview is drawn from the look choosing the theme would give, the user's
+    overrides included; a theme they do not fit is shown with the rule they break;
+  - the accent swatches gain "the theme's own" (no override); a control changes only
+    its own tokens, a choice equal to the theme's value removes the override, and a
+    control whose tokens hold editor values shows no choice;
+  - the editor edits the variant shown; a refused value is checked before the command
+    runs, so the refusal reaches the field it came from, and is not applied or saved;
+  - the export writes each variant as it shows, as its difference from the default
+    theme, and reads the file back with the import checks before writing it; its id is
+    the placeholder `local.<name>`, to be replaced before packing. It is written to the
+    download folder under a free name, never over a file.
 - **Keeping it whole**: after the colour literals move into tokens, the UI build fails
   when a style file outside `tokens.css` and `appearance.css` contains a colour literal.
   The split view's divider (`divider.html`) is a page of its own with two greys of its

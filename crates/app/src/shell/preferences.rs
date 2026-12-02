@@ -21,6 +21,9 @@ pub(super) fn show_settings(open: bool) {
     let (view, column, window, masks, divider, changed) = with_shell(|s| {
         let changed = s.settings_open != open;
         s.settings_open = open;
+        if !open {
+            s.theme_exported = None;
+        }
         (
             s.ui_view.clone(),
             s.column.clone(),

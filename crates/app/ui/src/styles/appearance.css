@@ -75,9 +75,14 @@ body[data-glass="off"] :is(.suggestions, .site-card, .password-card) {
     0 0 0 4px var(--swatch);
 }
 
-.accent-swatch[data-accent="blue"] { --swatch: #4f7fd9; }
-.accent-swatch[data-accent="green"] { --swatch: #3f9b6f; }
-.accent-swatch[data-accent="purple"] { --swatch: #8a63d2; }
-.accent-swatch[data-accent="orange"] { --swatch: #d9822b; }
-.accent-swatch[data-accent="pink"] { --swatch: #d25b8a; }
-.accent-swatch[data-accent="graphite"] { --swatch: #8a8f98; }
+/* Each swatch's --swatch is set by the UI page from the browser's colours of the
+   variant shown. The theme's own accent changes with the theme: a dot marks it. */
+.accent-swatch[data-accent="theme"]::after {
+  content: "";
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin: 7px;
+  border-radius: 50%;
+  background: var(--ground);
+}

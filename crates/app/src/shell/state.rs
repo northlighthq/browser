@@ -61,6 +61,9 @@ pub(super) struct Shell {
     /// The look they resolve to in the current variant (see `refresh_look`); `None`
     /// until the settings are read.
     pub(super) look: Option<theme::Look>,
+    /// Where the last theme export went, or why it failed; shown in the settings
+    /// until they close.
+    pub(super) theme_exported: Option<Result<String, String>>,
     /// Corner masks, one set per page (two in split view).
     pub(super) corner_masks: Vec<CornerMask>,
     /// Share of the page area the left page takes in split view; `None`: half.

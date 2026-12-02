@@ -83,18 +83,25 @@ pub(super) fn set_sidebar_side(side: SidebarSide) -> Result<(), String> {
     settings_changed(Setting::SidebarSide)
 }
 
-/// Sets the interface's look: accent colour, density, corners and glass.
+/// Makes the appearance controls' choices that are given as overrides of the chosen
+/// theme, refused when the look would break a rule.
 pub(super) fn set_appearance(
-    accent: Accent,
-    density: Density,
-    corners: Corners,
-    glass: bool,
+    accent: Option<Accent>,
+    density: Option<Density>,
+    corners: Option<Corners>,
+    glass: Option<bool>,
 ) -> Result<(), String> {
+    let choices = [
+        accent.map(Choice::Accent),
+        density.map(Choice::Density),
+        corners.map(Choice::Corners),
+        glass.map(Choice::Glass),
+    ];
     with_shell(|s| {
-        let overrides = s
-            .theme_overrides
-            .clone()
-            .with_appearance(accent, density, corners, glass)?;
+        let mut overrides = s.theme_overrides.clone();
+        for choice in choices.into_iter().flatten() {
+            overrides = overrides.choose(choice, |v| looks::theme_look(&s.themes, &s.theme, v))?;
+        }
         looks::check(&s.themes, &s.theme, &overrides).map_err(|e| e.to_string())?;
         s.theme_overrides = overrides;
         Ok::<(), String>(())
@@ -103,19 +110,82 @@ pub(super) fn set_appearance(
     settings_changed(Setting::Appearance)
 }
 
+/// The overrides with the theme editor's change: `token` (by name) in the light or
+/// dark variant set to `value` (JSON text), or removed. An error names what is wrong:
+/// a value that is not the token's, or the variant, token and rule the look would
+/// break. Shared by the refusal the UI page gets at once and the command's run.
+pub(in crate::shell) fn overridden(
+    light: bool,
+    token: &str,
+    value: Option<&str>,
+) -> Result<Overrides, String> {
+    let (token, value) = looks::parse_override(token, value)?;
+    let variant = if light {
+        theme::Variant::Light
+    } else {
+        theme::Variant::Dark
+    };
+    with_shell(|s| {
+        let mut overrides = s.theme_overrides.clone();
+        overrides.set(variant, token, value)?;
+        looks::check(&s.themes, &s.theme, &overrides).map_err(|e| e.to_string())?;
+        Ok(overrides)
+    })
+}
+
+/// Sets or removes one override from the theme editor.
+pub(super) fn set_theme_override(
+    light: bool,
+    token: &str,
+    value: Option<&str>,
+) -> Result<(), String> {
+    let overrides = overridden(light, token, value)?;
+    with_shell(|s| s.theme_overrides = overrides);
+    apply_look();
+    settings_changed(Setting::Appearance)
+}
+
+/// Removes every override: the chosen theme shows as it is.
+pub(super) fn reset_theme_overrides() -> Result<(), String> {
+    with_shell(|s| s.theme_overrides = Overrides::default());
+    apply_look();
+    settings_changed(Setting::Appearance)
+}
+
+/// The refusal of choosing the theme `id`, or `None` when it can be chosen: shared
+/// by the UI page's answer and the command's run.
+pub(in crate::shell) fn theme_refusal(id: &str) -> Option<String> {
+    with_shell(|s| match looks::find(&s.themes, id) {
+        None => Some(format!("the theme {id:?} is not installed")),
+        Some(theme) => looks::check(&s.themes, &theme.id, &s.theme_overrides)
+            .err()
+            .map(|e| format!("your changes do not fit this theme: {e}")),
+    })
+}
+
+/// Writes the theme as it looks to the download folder as `name`, on the downloads
+/// thread; the settings show where it went, or why it was not written.
+pub(super) fn export_theme(name: &str) -> Result<(), String> {
+    let (file, text, dir) = with_shell(|s| {
+        let (file, text) = looks::export(&s.themes, &s.theme, &s.theme_overrides, name)?;
+        let dir = s
+            .download_dir
+            .clone()
+            .ok_or_else(|| "cannot export the theme: the download folder is unknown".to_string())?;
+        Ok::<_, String>((file, text, dir))
+    })?;
+    with_shell(|s| s.theme_exported = None);
+    push_state();
+    export_theme_file(dir, file, text)
+}
+
 /// Chooses the theme `id` among the installed ones; the user's overrides stay, unless
 /// they break a rule over the new theme, which refuses the choice and says which.
 pub(super) fn choose_theme(id: &str) -> Result<(), String> {
-    with_shell(|s| {
-        let Some(theme) = looks::find(&s.themes, id) else {
-            return Err(format!("the theme {id:?} is not installed"));
-        };
-        let id = theme.id.clone();
-        looks::check(&s.themes, &id, &s.theme_overrides)
-            .map_err(|e| format!("your overrides do not fit this theme: {e}"))?;
-        s.theme = id;
-        Ok(())
-    })?;
+    if let Some(refusal) = theme_refusal(id) {
+        return Err(refusal);
+    }
+    with_shell(|s| s.theme = id.to_string());
     apply_look();
     settings_changed(Setting::Appearance)
 }

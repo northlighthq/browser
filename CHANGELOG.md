@@ -7,6 +7,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Themes: Settings › Appearance shows the installed themes, Default and the new Fjord,
+  Ember and Moss, each drawn in its own colours with your changes, and switches the
+  whole window to one with a click. "Customize" changes any value of the light or dark
+  variant as you type; a value that would make text hard to read or change the meaning
+  of the red, amber and green colours is refused, and the settings name the value and
+  the rule. "Export" saves the theme with your changes as a `theme.json` in the
+  download folder. The accent colours start with the theme's own, and Corners › Normal
+  keeps the theme's radii. See `docs/themes.md`.
 - Saved passwords: "Save new logins while locked" (on by default). A login saved while
   the saved passwords are locked is encrypted without unlocking them and added at the
   next unlock; it can be filled only after that. A notice says how many were added,

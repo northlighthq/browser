@@ -18,6 +18,7 @@ import type { UiShortcutNotice } from "./UiShortcutNotice";
 import type { UiSuggestion } from "./UiSuggestion";
 import type { UiTab } from "./UiTab";
 import type { UiTheme } from "./UiTheme";
+import type { UiThemes } from "./UiThemes";
 import type { Workspace } from "./Workspace";
 
 /**
@@ -36,6 +37,10 @@ prompt: UiPrompt | null, light: boolean,
  * The resolved look of the current variant.
  */
 theme: UiTheme, suggestions: Array<UiSuggestion>, workspaces: Array<Workspace>, groups: Array<Group>, settings: UiSettings, settingsOpen: boolean, 
+/**
+ * The theme gallery and editor; only while the settings are open.
+ */
+themes: UiThemes | null, 
 /**
  * The dock shows the active tab's DevTools (see `dock`).
  */

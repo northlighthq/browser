@@ -124,6 +124,7 @@ await runSuite([
   search.historySuggestions,
   settings.lightTheme,
   settings.themeSwitch,
+  settings.themeEditor,
   security.uiPageStays,
   search.javascriptIsSearched,
   search.credentialsNotOpened,
@@ -204,6 +205,8 @@ await runSuite([
   passwords.everythingSiteDataAtExit,
   shutdown.windowCloseExits,
   passwords.noSiteDataTraces,
+  settings.oldAppearanceWritten,
   shutdown.restart,
+  settings.oldAppearanceMigrated,
   passwords.everythingSiteDataAfterRestart,
 ]);

@@ -42,6 +42,9 @@ Chrome's or Google's user interface.
   switches that open debugging channels, load extensions or weaken isolation are refused on
   the real profile.
 - Downloads are saved to the XDG download directory under a sanitized, unique name.
+- Themes: four built in, editable in Settings › Appearance with contrast and colour
+  rules that refuse unreadable values, and exportable as `theme.json`
+  (`docs/themes.md`). Web pages are never themed.
 - Ad and tracker blocking with Brave's adblock engine: network requests are blocked and
   matched page elements are hidden (cosmetic filtering; scriptlets are not supported).
   EasyList and EasyPrivacy are on by default; uBlock filters and regional lists can be

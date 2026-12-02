@@ -14,13 +14,15 @@ use serde_json::{Map, Value as Json};
 use theme::builtin::{ACCENTS, DEFAULT_ID};
 use theme::{Colour, Font, Look, Other, Refusal, Rgba, Theme, Token, Tokens, Value, Variant};
 
-/// The interface's main colour as the appearance settings name it: one of the accent
-/// swatches (`theme::builtin::ACCENTS`).
+/// The interface's main colour as the appearance settings name it: the theme's own, or
+/// one of the accent swatches (`theme::builtin::ACCENTS`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(rename_all = "snake_case")]
 pub enum Accent {
+    /// The chosen theme's accent: no override.
     #[default]
+    Theme,
     Blue,
     Green,
     Purple,
@@ -30,7 +32,8 @@ pub enum Accent {
 }
 
 impl Accent {
-    const ALL: [Accent; 6] = [
+    /// The swatches, in the order the settings show them.
+    pub const SWATCHES: [Accent; 6] = [
         Accent::Blue,
         Accent::Green,
         Accent::Purple,
@@ -39,10 +42,11 @@ impl Accent {
         Accent::Graphite,
     ];
 
-    /// The swatch's colours. The names are the same as the swatches', which a test
-    /// checks, so the lookup cannot miss.
-    fn swatch(self) -> Option<theme::builtin::Accent> {
+    /// The swatch's colours; `None` for the theme's own accent. The names are the same
+    /// as the swatches', which a test checks, so the lookup cannot miss.
+    pub fn swatch(self) -> Option<theme::builtin::Accent> {
         let name = match self {
+            Accent::Theme => return None,
             Accent::Blue => "blue",
             Accent::Green => "green",
             Accent::Purple => "purple",
@@ -65,7 +69,18 @@ pub enum Density {
     Spacious,
 }
 
-/// How round the interface's corners are, as the appearance settings name it.
+impl Density {
+    fn token(self) -> theme::Density {
+        match self {
+            Density::Compact => theme::Density::Compact,
+            Density::Normal => theme::Density::Regular,
+            Density::Spacious => theme::Density::Spacious,
+        }
+    }
+}
+
+/// How round the interface's corners are, as the appearance settings name it: the
+/// theme's own radii (`Normal`), or the square or round ones of before themes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(rename_all = "snake_case")]
@@ -82,6 +97,25 @@ pub enum Corners {
 const SQUARE: [Option<f64>; 3] = [Some(4.0), Some(4.0), Some(6.0)];
 const ROUND: [Option<f64>; 3] = [None, Some(14.0), Some(22.0)];
 const RADII: [Other; 3] = [Other::RadiusS, Other::RadiusM, Other::RadiusL];
+
+/// One choice of the appearance controls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Choice {
+    Accent(Accent),
+    Density(Density),
+    Corners(Corners),
+    Glass(bool),
+}
+
+/// What the appearance controls show as chosen in one variant. `None` where the
+/// overrides hold values from the theme editor that no choice of the control gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Appearance {
+    pub accent: Option<Accent>,
+    pub density: Density,
+    pub corners: Option<Corners>,
+    pub glass: bool,
+}
 
 /// The user's overrides of the chosen theme, per variant: the top layer of the look.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -107,88 +141,139 @@ impl Overrides {
         }
     }
 
-    /// Sets `token` in both variants, or removes it with `None`. A colour takes the
-    /// same value in both; the accent swatches give their own per variant through
-    /// [`Overrides::with_appearance`].
+    /// Sets `token` in `variant` to `value`, or removes its override with `None`.
+    /// Fails when the value is not of the token's type or range; the rules are the
+    /// caller's to check, over the theme the overrides apply to.
+    pub fn set(
+        &mut self,
+        variant: Variant,
+        token: Token,
+        value: Option<Value>,
+    ) -> Result<(), String> {
+        match value {
+            Some(value) => self.get_mut(variant).set(token, value),
+            None => {
+                self.get_mut(variant).remove(token);
+                Ok(())
+            }
+        }
+    }
+
+    /// Sets `token` in both variants, or removes it with `None`.
     fn set_both(&mut self, token: Token, value: Option<Value>) -> Result<(), String> {
         for variant in Variant::ALL {
-            match &value {
-                Some(value) => self.get_mut(variant).set(token, value.clone())?,
-                None => self.get_mut(variant).remove(token),
-            }
+            self.set(variant, token, value.clone())?;
         }
         Ok(())
     }
 
-    /// The appearance controls' view of the overrides: the accent swatch, density,
-    /// corners and glass they show as chosen. Overrides that match no control show as
-    /// the control's default.
-    pub fn appearance(&self) -> (Accent, Density, Corners, bool) {
-        let dark = &self.dark;
-        let accent = match dark.get(Token::Colour(Colour::Accent)) {
-            Some(Value::Colour(c)) => Accent::ALL
+    /// What the appearance controls show in `variant`, with these overrides over
+    /// `base`, the chosen theme's look of that variant.
+    pub fn appearance(&self, base: &Look, variant: Variant) -> Appearance {
+        let tokens = self.get(variant);
+        let accent = match tokens.get(Token::Colour(Colour::Accent)) {
+            None => Some(Accent::Theme),
+            Some(Value::Colour(c)) => Accent::SWATCHES
                 .into_iter()
-                .find(|a| a.swatch().is_some_and(|s| s.dark == *c))
-                .unwrap_or_default(),
-            _ => Accent::default(),
+                .find(|a| a.swatch().is_some_and(|s| s.colour(variant) == *c)),
+            Some(_) => None,
         };
-        let density = match dark.get(Token::Other(Other::Density)) {
-            Some(Value::Density(theme::Density::Compact)) => Density::Compact,
-            Some(Value::Density(theme::Density::Spacious)) => Density::Spacious,
-            _ => Density::Normal,
+        let look = base.clone().with(tokens);
+        let density = match look.density() {
+            theme::Density::Compact => Density::Compact,
+            theme::Density::Regular => Density::Normal,
+            theme::Density::Spacious => Density::Spacious,
         };
-        let radii = RADII.map(|r| match dark.get(Token::Other(r)) {
+        let radii = RADII.map(|r| match tokens.get(Token::Other(r)) {
             Some(Value::Number(n)) => Some(*n),
             _ => None,
         });
-        let corners = if radii == SQUARE {
-            Corners::Square
-        } else if radii == ROUND {
-            Corners::Round
-        } else {
-            Corners::Normal
+        let corners = match radii {
+            [None, None, None] => Some(Corners::Normal),
+            radii if radii == SQUARE => Some(Corners::Square),
+            radii if radii == ROUND => Some(Corners::Round),
+            _ => None,
         };
-        let glass = !matches!(dark.get(Token::Other(Other::GlassBlur)), Some(Value::Number(n)) if *n == 0.0);
-        (accent, density, corners, glass)
+        Appearance {
+            accent,
+            density,
+            corners,
+            glass: look.glass_blur() > 0.0,
+        }
     }
 
-    /// These overrides with the appearance controls' choices: a default choice removes
-    /// its override, so the theme's own value shows.
-    pub fn with_appearance(
+    /// These overrides with `choice` made over the theme whose look of each variant is
+    /// `base`. Only the tokens of that control change, so values set in the theme
+    /// editor for other tokens stay. A choice that is the theme's own value removes
+    /// the override, so the theme's value shows.
+    pub fn choose(
         mut self,
+        choice: Choice,
+        base: impl Fn(Variant) -> Look,
+    ) -> Result<Overrides, String> {
+        match choice {
+            Choice::Accent(accent) => {
+                let token = Token::Colour(Colour::Accent);
+                match accent.swatch() {
+                    Some(swatch) => {
+                        for variant in Variant::ALL {
+                            self.set(variant, token, Some(Value::Colour(swatch.colour(variant))))?;
+                        }
+                    }
+                    None => self.set_both(token, None)?,
+                }
+            }
+            Choice::Density(density) => {
+                let token = Token::Other(Other::Density);
+                for variant in Variant::ALL {
+                    let value = (base(variant).density() != density.token())
+                        .then_some(Value::Density(density.token()));
+                    self.set(variant, token, value)?;
+                }
+            }
+            Choice::Corners(corners) => {
+                let radii = match corners {
+                    Corners::Square => SQUARE,
+                    Corners::Normal => [None; 3],
+                    Corners::Round => ROUND,
+                };
+                for (other, radius) in RADII.into_iter().zip(radii) {
+                    self.set_both(Token::Other(other), radius.map(Value::Number))?;
+                }
+            }
+            Choice::Glass(glass) => {
+                // No blur turns the glass off: floating surfaces are opaque. Turned on
+                // over a theme without glass, the built-in theme's blur.
+                let token = Token::Other(Other::GlassBlur);
+                for variant in Variant::ALL {
+                    let value = match (glass, base(variant).glass_blur() > 0.0) {
+                        (false, _) => Some(Value::Number(0.0)),
+                        (true, true) => None,
+                        (true, false) => Some(Value::Number(
+                            theme::builtin::default_look(variant).glass_blur(),
+                        )),
+                    };
+                    self.set(variant, token, value)?;
+                }
+            }
+        }
+        Ok(self)
+    }
+
+    /// These overrides with all four appearance choices made over the built-in theme,
+    /// as the settings before themes held them.
+    pub fn with_appearance(
+        self,
         accent: Accent,
         density: Density,
         corners: Corners,
         glass: bool,
     ) -> Result<Overrides, String> {
-        let accent_token = Token::Colour(Colour::Accent);
-        match accent.swatch() {
-            Some(swatch) if accent != Accent::default() => {
-                for variant in Variant::ALL {
-                    self.get_mut(variant)
-                        .set(accent_token, Value::Colour(swatch.colour(variant)))?;
-                }
-            }
-            _ => self.set_both(accent_token, None)?,
-        }
-        let density = match density {
-            Density::Compact => Some(Value::Density(theme::Density::Compact)),
-            Density::Normal => None,
-            Density::Spacious => Some(Value::Density(theme::Density::Spacious)),
-        };
-        self.set_both(Token::Other(Other::Density), density)?;
-        let radii = match corners {
-            Corners::Square => SQUARE,
-            Corners::Normal => [None; 3],
-            Corners::Round => ROUND,
-        };
-        for (other, radius) in RADII.into_iter().zip(radii) {
-            self.set_both(Token::Other(other), radius.map(Value::Number))?;
-        }
-        // No blur turns the glass off: floating surfaces are opaque.
-        let blur = (!glass).then_some(Value::Number(0.0));
-        self.set_both(Token::Other(Other::GlassBlur), blur)?;
-        Ok(self)
+        let base = theme::builtin::default_look;
+        self.choose(Choice::Accent(accent), base)?
+            .choose(Choice::Density(density), base)?
+            .choose(Choice::Corners(corners), base)?
+            .choose(Choice::Glass(glass), base)
     }
 }
 
@@ -240,9 +325,19 @@ pub fn migrate(fields: &mut Map<String, Json>, rejected: &mut Vec<String>) -> Re
                     return Err(wrong());
                 };
                 let known = match field {
+                    // Settings before themes had no "theme" accent; blue, their
+                    // default, is the built-in theme's own accent, so it becomes no
+                    // override and a theme chosen later shows its own.
                     "accent" => serde_json::from_value(value.clone())
-                        .map(|a| accent = a)
-                        .is_ok(),
+                        .ok()
+                        .filter(|a| *a != Accent::Theme)
+                        .map(|a| {
+                            accent = match a {
+                                Accent::Blue => Accent::Theme,
+                                a => a,
+                            }
+                        })
+                        .is_some(),
                     "density" => serde_json::from_value(value.clone())
                         .map(|d| density = d)
                         .is_ok(),
@@ -353,15 +448,20 @@ pub fn resolve(
     }
 }
 
+/// The theme `id`'s own look of `variant`, without overrides. A theme that is not
+/// installed is the default one.
+pub fn theme_look(themes: &[Theme], id: &str, variant: Variant) -> Look {
+    match find(themes, id) {
+        Some(theme) => theme.look(variant),
+        None => theme::builtin::default_look(variant),
+    }
+}
+
 /// Checks `overrides` over the theme `id` in both variants: the first rule broken, or
 /// `Ok`. A theme that is not installed is checked as the default one.
 pub fn check(themes: &[Theme], id: &str, overrides: &Overrides) -> Result<(), Refusal> {
     for variant in Variant::ALL {
-        let base = match find(themes, id) {
-            Some(theme) => theme.look(variant),
-            None => theme::builtin::default_look(variant),
-        };
-        theme::rules::check(&base.with(overrides.get(variant)))?;
+        theme::rules::check(&theme_look(themes, id, variant).with(overrides.get(variant)))?;
     }
     Ok(())
 }
@@ -369,6 +469,101 @@ pub fn check(themes: &[Theme], id: &str, overrides: &Overrides) -> Result<(), Re
 /// The id of the theme the browser starts with.
 pub fn default_id() -> String {
     DEFAULT_ID.to_string()
+}
+
+/// An override from the theme editor: the token called `name` and its value read from
+/// `text`, written as `theme.json` writes it (`"#4f7fd9"`, `12`, `[0.2, 1, 0.3, 1]`),
+/// or `None` to remove the override. Refuses unknown tokens and values that are not
+/// the token's; the rules are checked over the whole look by the caller.
+pub fn parse_override(name: &str, text: Option<&str>) -> Result<(Token, Option<Value>), String> {
+    let token = Token::from_name(name).ok_or_else(|| format!("{} is not a token", quoted(name)))?;
+    let Some(text) = text else {
+        return Ok((token, None));
+    };
+    let json: Json =
+        serde_json::from_str(text).map_err(|_| format!("{token} cannot be {}", quoted(text)))?;
+    Tokens::parse_value(token, &json).map(|value| (token, Some(value)))
+}
+
+/// What the theme editor shows of a token.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EditorToken {
+    pub token: Token,
+    /// The value shown, overrides included, as `theme.json` writes it; `None` for a
+    /// radius the look leaves to each element.
+    pub value: Option<String>,
+    /// The chosen theme's own value, as `theme.json` writes it.
+    pub theme_value: Option<String>,
+    pub overridden: bool,
+}
+
+/// The theme editor's rows for `variant`: every token of the catalog, in catalog
+/// order, with the value shown and the theme's own.
+pub fn editor_tokens(
+    themes: &[Theme],
+    id: &str,
+    overrides: &Overrides,
+    variant: Variant,
+) -> Vec<EditorToken> {
+    let base = theme_look(themes, id, variant);
+    let (look, _) = resolve(themes, id, overrides, variant);
+    let text = |value: Option<Value>| value.map(|v| Tokens::json_value(&v).to_string());
+    Token::all()
+        .map(|token| EditorToken {
+            token,
+            value: text(look.value(token)),
+            theme_value: text(base.value(token)),
+            overridden: overrides.get(variant).get(token).is_some(),
+        })
+        .collect()
+}
+
+/// The id an exported theme gets: `local.` and the name in lowercase ASCII letters and
+/// digits, other characters made `-`. A placeholder for a local file: a theme to
+/// publish gets an id under its author's domain before it is packed.
+fn export_id(name: &str) -> String {
+    let mut slug = String::new();
+    for c in name.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            slug.push(c);
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+        if slug.len() >= 48 {
+            break;
+        }
+    }
+    let slug = slug.trim_end_matches('-');
+    format!("local.{}", if slug.is_empty() { "theme" } else { slug })
+}
+
+/// The theme `id` with `overrides` as a `theme.json` named `name`: each variant as it
+/// shows (overrides that break a rule left out, as on screen), written as its
+/// difference from the built-in theme. Returns the file's name and text, after reading
+/// the text back as any imported theme is read, so a file the browser would refuse is
+/// never written; a name that breaks the name rules is refused that way.
+pub fn export(
+    themes: &[Theme],
+    id: &str,
+    overrides: &Overrides,
+    name: &str,
+) -> Result<(String, String), String> {
+    let id_out = export_id(name);
+    let variant = |variant| {
+        let (look, _) = resolve(themes, id, overrides, variant);
+        Some(look.difference(&theme::builtin::default_look(variant)))
+    };
+    let exported = Theme {
+        schema: theme::theme::SCHEMA,
+        id: id_out.clone(),
+        name: name.to_string(),
+        dark: variant(Variant::Dark),
+        light: variant(Variant::Light),
+    };
+    let text = exported.to_json()?;
+    Theme::parse(&text).map_err(|e| format!("cannot export the theme: {e}"))?;
+    let file = format!("{}.theme.json", id_out.trim_start_matches("local."));
+    Ok((file, text))
 }
 
 /// A colour with alpha as it shows over the opaque `background`, made opaque.
@@ -569,11 +764,12 @@ mod tests {
     }
 
     #[test]
-    fn every_accent_has_a_swatch() {
-        for accent in Accent::ALL {
+    fn every_swatch_has_its_colours_and_the_themes_accent_has_none() {
+        for accent in Accent::SWATCHES {
             assert!(accent.swatch().is_some(), "{accent:?}");
         }
-        assert_eq!(Accent::ALL.len(), ACCENTS.len());
+        assert_eq!(Accent::SWATCHES.len(), ACCENTS.len());
+        assert_eq!(Accent::Theme.swatch(), None);
     }
 
     #[test]
@@ -607,23 +803,264 @@ mod tests {
 
     #[test]
     fn migrated_overrides_show_as_the_choices_they_came_from() {
-        for accent in Accent::ALL {
+        let accents = std::iter::once(Accent::Theme).chain(Accent::SWATCHES);
+        for accent in accents {
             for density in [Density::Compact, Density::Normal, Density::Spacious] {
                 for corners in [Corners::Square, Corners::Normal, Corners::Round] {
                     for glass in [true, false] {
                         let overrides = Overrides::default()
                             .with_appearance(accent, density, corners, glass)
                             .unwrap();
-                        assert_eq!(overrides.appearance(), (accent, density, corners, glass));
+                        for variant in Variant::ALL {
+                            let base = theme::builtin::default_look(variant);
+                            assert_eq!(
+                                overrides.appearance(&base, variant),
+                                Appearance {
+                                    accent: Some(accent),
+                                    density,
+                                    corners: Some(corners),
+                                    glass
+                                }
+                            );
+                        }
                     }
                 }
             }
         }
-        // Today's defaults are no overrides at all.
+        // The built-in theme's own choices are no overrides at all.
         let defaults = Overrides::default()
-            .with_appearance(Accent::Blue, Density::Normal, Corners::Normal, true)
+            .with_appearance(Accent::Theme, Density::Normal, Corners::Normal, true)
             .unwrap();
         assert_eq!(defaults, Overrides::default());
+    }
+
+    #[test]
+    fn a_choice_changes_only_its_own_tokens() {
+        let (themes, _) = installed();
+        let base = |v| theme_look(&themes, "builtin.ember", v);
+        let mut overrides = Overrides::default();
+        let custom_accent = Value::Colour(theme::Rgba::rgb(0xc0, 0x40, 0x90));
+        overrides
+            .set(
+                Variant::Dark,
+                Token::Colour(Colour::Accent),
+                Some(custom_accent.clone()),
+            )
+            .unwrap();
+        overrides
+            .set(
+                Variant::Dark,
+                Token::Other(Other::RadiusM),
+                Some(Value::Number(9.0)),
+            )
+            .unwrap();
+        // Values from the editor show as no choice of their controls.
+        let shown = overrides.appearance(&base(Variant::Dark), Variant::Dark);
+        assert_eq!((shown.accent, shown.corners), (None, None));
+        // Density and glass leave them alone.
+        let chosen = overrides
+            .clone()
+            .choose(Choice::Density(Density::Compact), base)
+            .unwrap()
+            .choose(Choice::Glass(false), base)
+            .unwrap();
+        assert_eq!(
+            chosen.dark.get(Token::Colour(Colour::Accent)),
+            Some(&custom_accent)
+        );
+        assert_eq!(
+            chosen.dark.get(Token::Other(Other::RadiusM)),
+            Some(&Value::Number(9.0))
+        );
+        let shown = chosen.appearance(&base(Variant::Dark), Variant::Dark);
+        assert_eq!((shown.density, shown.glass), (Density::Compact, false));
+        // The theme's own accent removes the override in both variants; a swatch sets
+        // each variant's colour of the swatch.
+        let theirs = chosen
+            .clone()
+            .choose(Choice::Accent(Accent::Theme), base)
+            .unwrap();
+        assert_eq!(theirs.dark.get(Token::Colour(Colour::Accent)), None);
+        let orange = chosen.choose(Choice::Accent(Accent::Orange), base).unwrap();
+        assert_eq!(
+            orange.light.get(Token::Colour(Colour::Accent)),
+            Some(&Value::Colour(theme::Rgba::rgb(0xcf, 0x7a, 0x26)))
+        );
+    }
+
+    #[test]
+    fn a_choice_equal_to_the_themes_own_value_is_no_override() {
+        // A theme that is compact and has no glass.
+        let mut theirs = Tokens::new();
+        theirs
+            .set(
+                Token::Other(Other::Density),
+                Value::Density(theme::Density::Compact),
+            )
+            .unwrap();
+        theirs
+            .set(Token::Other(Other::GlassBlur), Value::Number(0.0))
+            .unwrap();
+        let base = |v| theme::builtin::default_look(v).with(&theirs);
+        let compact = Overrides::default()
+            .choose(Choice::Density(Density::Compact), base)
+            .unwrap();
+        assert_eq!(compact, Overrides::default());
+        let normal = Overrides::default()
+            .choose(Choice::Density(Density::Normal), base)
+            .unwrap();
+        assert_eq!(
+            normal.dark.get(Token::Other(Other::Density)),
+            Some(&Value::Density(theme::Density::Regular))
+        );
+        // Glass turned on over it takes the built-in theme's blur.
+        let glass = Overrides::default()
+            .choose(Choice::Glass(true), base)
+            .unwrap();
+        assert_eq!(
+            glass.light.get(Token::Other(Other::GlassBlur)),
+            Some(&Value::Number(
+                theme::builtin::default_look(Variant::Light).glass_blur()
+            ))
+        );
+        assert!(
+            glass
+                .appearance(&base(Variant::Light), Variant::Light)
+                .glass
+        );
+    }
+
+    #[test]
+    fn editor_values_are_read_as_theme_json_writes_them() {
+        let colour = parse_override("text-2", Some("\"#ffffffb8\"")).unwrap();
+        assert_eq!(
+            colour,
+            (
+                Token::Colour(Colour::Text2),
+                Some(Value::Colour(theme::Rgba {
+                    r: 255,
+                    g: 255,
+                    b: 255,
+                    a: 0xb8
+                }))
+            )
+        );
+        assert_eq!(
+            parse_override("radius-m", Some("12")).unwrap().1,
+            Some(Value::Number(12.0))
+        );
+        assert_eq!(
+            parse_override("accent", None).unwrap(),
+            (Token::Colour(Colour::Accent), None)
+        );
+        // Hostile and mistaken input is refused with the token named.
+        for (name, text) in [
+            ("Accent", Some("\"#123456\"")),
+            ("accent ", Some("\"#123456\"")),
+            ("--ui-accent", Some("\"#123456\"")),
+            ("accent", Some("#123456")),
+            ("accent", Some("\"red\"")),
+            ("accent", Some("\"#12345\"")),
+            ("accent", Some("\"#123456\"; color: red")),
+            ("radius-m", Some("25")),
+            ("radius-m", Some("-1")),
+            ("radius-m", Some("\"12px\"")),
+            ("font", Some("\"Inter\\\"; }\"")),
+            ("motion-curve", Some("[0.2, 1, 0.3]")),
+            ("density", Some("\"normal\"")),
+        ] {
+            assert!(parse_override(name, text).is_err(), "{name} {text:?}");
+        }
+        assert!(
+            parse_override("accent", Some("\"red\""))
+                .unwrap_err()
+                .contains("accent")
+        );
+    }
+
+    #[test]
+    fn the_editor_shows_every_token_with_the_themes_value_and_the_override() {
+        let (themes, _) = installed();
+        let mut overrides = Overrides::default();
+        overrides
+            .set(
+                Variant::Light,
+                Token::Other(Other::Shadow),
+                Some(Value::Number(0.25)),
+            )
+            .unwrap();
+        let rows = editor_tokens(&themes, "builtin.fjord", &overrides, Variant::Light);
+        assert_eq!(rows.len(), Token::all().count());
+        let row = |name: &str| rows.iter().find(|r| r.token.name() == name).unwrap();
+        let shadow = row("shadow");
+        assert!(shadow.overridden);
+        assert_eq!(shadow.value.as_deref(), Some("0.25"));
+        // Fjord's own light shadow (themes/fjord.json).
+        assert_eq!(shadow.theme_value.as_deref(), Some("0.8"));
+        let radius = row("radius-m");
+        assert!(!radius.overridden);
+        assert_eq!(radius.value.as_deref(), Some("12.0"));
+        // The built-in theme leaves radii to each element.
+        let builtin = editor_tokens(&themes, DEFAULT_ID, &Overrides::default(), Variant::Dark);
+        let radius = builtin
+            .iter()
+            .find(|r| r.token.name() == "radius-s")
+            .unwrap();
+        assert_eq!(
+            (radius.value.as_deref(), radius.theme_value.as_deref()),
+            (None, None)
+        );
+    }
+
+    #[test]
+    fn an_exported_theme_reads_back_as_the_look_it_was_exported_from() {
+        let (themes, _) = installed();
+        let overrides = Overrides::default()
+            .with_appearance(Accent::Pink, Density::Spacious, Corners::Round, false)
+            .unwrap();
+        for theme in &themes {
+            let (file, text) = export(&themes, &theme.id, &overrides, "My Théme 2").unwrap();
+            assert_eq!(file, "my-th-me-2.theme.json");
+            let read = Theme::parse(&text).unwrap();
+            assert_eq!(
+                (read.id.as_str(), read.name.as_str()),
+                ("local.my-th-me-2", "My Théme 2")
+            );
+            for variant in Variant::ALL {
+                let (shown, _) = resolve(&themes, &theme.id, &overrides, variant);
+                assert_eq!(read.look(variant), shown, "{} {variant}", theme.id);
+            }
+        }
+        // Overrides that break a rule are left out, as they are on screen.
+        let mut broken = Overrides::default();
+        broken
+            .set(
+                Variant::Dark,
+                Token::Colour(Colour::Text),
+                Some(Value::Colour(theme::Rgba::rgb(0x30, 0x30, 0x30))),
+            )
+            .unwrap();
+        let (_, text) = export(&themes, DEFAULT_ID, &broken, "Plain").unwrap();
+        assert_eq!(
+            Theme::parse(&text).unwrap().look(Variant::Dark),
+            theme::builtin::default_look(Variant::Dark)
+        );
+    }
+
+    #[test]
+    fn export_names_follow_the_name_rules() {
+        let (themes, _) = installed();
+        let none = Overrides::default();
+        for name in ["", "a\u{0}b", "line\nbreak", "e\u{301}", &"x".repeat(49)] {
+            assert!(
+                export(&themes, DEFAULT_ID, &none, name).is_err(),
+                "{name:?}"
+            );
+        }
+        assert_eq!(export_id("---"), "local.theme");
+        assert_eq!(export_id("Dusk  Mode!"), "local.dusk-mode");
+        assert_eq!(export_id("ÉTÉ"), "local.t");
+        assert!(export_id(&"ab ".repeat(40)).len() <= "local.".len() + 48);
     }
 
     #[test]
@@ -654,6 +1091,13 @@ mod tests {
             migrate(&mut object(r#"{"light":true}"#), &mut Vec::new()),
             Ok(false)
         );
+        // Settings before themes had no "theme" accent.
+        let mut rejected = Vec::new();
+        assert_eq!(
+            migrate(&mut object(r#"{"accent":"theme"}"#), &mut rejected),
+            Ok(true)
+        );
+        assert_eq!(rejected.len(), 1, "{rejected:?}");
     }
 
     #[test]

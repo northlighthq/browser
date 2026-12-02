@@ -170,7 +170,7 @@ pub(super) fn apply_look() {
 }
 
 /// The variant shown now.
-fn variant() -> theme::Variant {
+pub(super) fn variant() -> theme::Variant {
     if LIGHT_THEME.load(Ordering::Relaxed) {
         theme::Variant::Light
     } else {

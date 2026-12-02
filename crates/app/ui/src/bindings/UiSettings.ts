@@ -25,4 +25,9 @@ downloadDir: string, customDownloadDir: boolean,
 /**
  * The memory budget in MiB; `None` where the platform has no memory budget.
  */
-memoryBudgetMb: number | null, addressBar: AddressBar, sidebarSide: SidebarSide, dockSide: DockSide, accent: Accent, density: Density, corners: Corners, glass: boolean, };
+memoryBudgetMb: number | null, addressBar: AddressBar, sidebarSide: SidebarSide, dockSide: DockSide, 
+/**
+ * The appearance controls' choices; `None` where the theme editor set values no
+ * choice of the control gives.
+ */
+accent: Accent | null, density: Density, corners: Corners | null, glass: boolean, };

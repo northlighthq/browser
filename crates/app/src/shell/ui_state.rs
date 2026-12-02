@@ -43,6 +43,8 @@ struct UiState<'a> {
     groups: &'a [Group],
     settings: UiSettings<'a>,
     settings_open: bool,
+    /// The theme gallery and editor; only while the settings are open.
+    themes: Option<UiThemes<'a>>,
     /// The dock shows the active tab's DevTools (see `dock`).
     dock_open: bool,
     active_workspace: WorkspaceId,
@@ -109,10 +111,143 @@ struct UiSettings<'a> {
     address_bar: AddressBar,
     sidebar_side: SidebarSide,
     dock_side: DockSide,
-    accent: Accent,
+    /// The appearance controls' choices; `None` where the theme editor set values no
+    /// choice of the control gives.
+    accent: Option<Accent>,
     density: Density,
-    corners: Corners,
+    corners: Option<Corners>,
     glass: bool,
+}
+
+/// What Settings, Appearance shows of themes: sent only while the settings are open.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiThemes<'a> {
+    /// The installed themes, each as choosing it would show it now.
+    installed: Vec<UiThemeCard<'a>>,
+    /// The theme editor's rows for the variant shown.
+    tokens: Vec<UiToken>,
+    /// The accent swatches' colours in the variant shown.
+    swatches: Vec<UiSwatch>,
+    /// Where the last export went, or why it failed.
+    exported: Option<UiExported<'a>>,
+}
+
+/// An installed theme in the gallery.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiThemeCard<'a> {
+    id: &'a str,
+    name: &'a str,
+    /// The custom properties of its look in the variant shown, with the user's
+    /// overrides when they fit it, as `UiTheme::properties`.
+    properties: Vec<(String, String)>,
+    /// Why it cannot be chosen: the rule the user's overrides break over it.
+    refusal: Option<String>,
+}
+
+/// A row of the theme editor.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiToken {
+    /// The token's name in `theme.json`.
+    name: &'static str,
+    /// `colour`, `number`, `density`, `curve` or `font`.
+    kind: &'static str,
+    /// The value shown and the theme's own, as `theme.json` writes them (JSON text);
+    /// `None` for a radius left to each element.
+    value: Option<String>,
+    theme_value: Option<String>,
+    overridden: bool,
+    /// A number's range.
+    #[cfg_attr(test, ts(type = "[number, number] | null"))]
+    range: Option<(f64, f64)>,
+}
+
+/// An accent swatch and its colour, `#rrggbb`.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiSwatch {
+    accent: Accent,
+    colour: String,
+}
+
+/// The outcome of a theme export: the file written, or the error.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiExported<'a> {
+    path: Option<&'a str>,
+    error: Option<&'a str>,
+}
+
+/// The kind of value a token takes, for the theme editor's input.
+fn token_kind(token: theme::Token) -> &'static str {
+    use theme::{Other, Token};
+    match token {
+        Token::Colour(_) => "colour",
+        Token::Other(Other::Density) => "density",
+        Token::Other(Other::MotionCurve) => "curve",
+        Token::Other(Other::Font) => "font",
+        Token::Other(_) => "number",
+    }
+}
+
+/// The themes as Settings, Appearance shows them in `variant`.
+fn ui_themes(s: &Shell, variant: theme::Variant) -> UiThemes<'_> {
+    UiThemes {
+        installed: s
+            .themes
+            .iter()
+            .map(|t| UiThemeCard {
+                id: &t.id,
+                name: &t.name,
+                properties: looks::properties(
+                    &looks::resolve(&s.themes, &t.id, &s.theme_overrides, variant).0,
+                ),
+                refusal: looks::check(&s.themes, &t.id, &s.theme_overrides)
+                    .err()
+                    .map(|e| e.to_string()),
+            })
+            .collect(),
+        tokens: looks::editor_tokens(&s.themes, &s.theme, &s.theme_overrides, variant)
+            .into_iter()
+            .map(|t| UiToken {
+                name: t.token.name(),
+                kind: token_kind(t.token),
+                value: t.value,
+                theme_value: t.theme_value,
+                overridden: t.overridden,
+                range: match t.token {
+                    theme::Token::Other(o) => o.range().map(|r| (*r.start(), *r.end())),
+                    theme::Token::Colour(_) => None,
+                },
+            })
+            .collect(),
+        swatches: Accent::SWATCHES
+            .into_iter()
+            .filter_map(|accent| {
+                accent.swatch().map(|sw| UiSwatch {
+                    accent,
+                    colour: sw.colour(variant).to_string(),
+                })
+            })
+            .collect(),
+        exported: s.theme_exported.as_ref().map(|outcome| match outcome {
+            Ok(path) => UiExported {
+                path: Some(path),
+                error: None,
+            },
+            Err(e) => UiExported {
+                path: None,
+                error: Some(e),
+            },
+        }),
+    }
 }
 
 /// The theme as the UI page applies it.
@@ -310,7 +445,10 @@ pub(super) fn send_pending_state() {
         let subscriber = s.subscriber.clone()?;
         let active = s.tabs.active();
         let current = active.and_then(|id| s.entries.get(&id));
-        let (accent, density, corners, glass) = s.theme_overrides.appearance();
+        let variant = variant();
+        let appearance = s
+            .theme_overrides
+            .appearance(&looks::theme_look(&s.themes, &s.theme, variant), variant);
         let state = UiState {
             kind: "state",
             tabs: s
@@ -375,12 +513,13 @@ pub(super) fn send_pending_state() {
                 address_bar: s.address_bar,
                 sidebar_side: s.sidebar_side,
                 dock_side: s.dock.side,
-                accent,
-                density,
-                corners,
-                glass,
+                accent: appearance.accent,
+                density: appearance.density,
+                corners: appearance.corners,
+                glass: appearance.glass,
             },
             settings_open: s.settings_open,
+            themes: s.settings_open.then(|| ui_themes(s, variant)),
             dock_open: s.dock.open,
             active_workspace: s.active_workspace,
             split: s.split,

@@ -241,12 +241,13 @@ pub enum Command {
     SetAddressBar {
         position: AddressBar,
     },
-    /// Sets the interface's look: accent colour, density, corners and glass.
+    /// Makes the appearance controls' choices that are given (accent colour, density,
+    /// corners, glass) as overrides of the theme; `None` leaves a control as it is.
     SetAppearance {
-        accent: Accent,
-        density: Density,
-        corners: Corners,
-        glass: bool,
+        accent: Option<Accent>,
+        density: Option<Density>,
+        corners: Option<Corners>,
+        glass: Option<bool>,
     },
     /// Puts the sidebar on the left or the right of the window.
     SetSidebarSide {
@@ -263,6 +264,22 @@ pub enum Command {
     /// Chooses an installed theme by its id (`ui::theme`); the user's overrides stay.
     ChooseTheme {
         id: String,
+    },
+    /// Overrides `token` (its name in `theme.json`) in the light or dark variant with
+    /// `value`, written as `theme.json` writes it (JSON text), or removes the override
+    /// with `None`. Refused, naming the variant, the token and the rule, when the look
+    /// would break a rule.
+    SetThemeOverride {
+        light: bool,
+        token: String,
+        value: Option<String>,
+    },
+    /// Removes every override of both variants: the chosen theme as it is.
+    ResetThemeOverrides,
+    /// Writes the theme as it looks, the chosen theme with the overrides, as a
+    /// `theme.json` named `name` to the download folder.
+    ExportTheme {
+        name: String,
     },
     /// The system asks for reduced motion, or no longer does (the UI page reports it):
     /// the browser's own fades then switch at once.
@@ -807,7 +824,12 @@ pub fn announced(command: &Command) -> Announced {
         Command::SetReducedMotion { .. } => {
             Silent("a system preference the UI page reports; no setting changes")
         }
+        Command::ExportTheme { .. } => {
+            Silent("writes a file the user asked for; no setting changes")
+        }
         Command::ChooseTheme { .. }
+        | Command::SetThemeOverride { .. }
+        | Command::ResetThemeOverrides
         | Command::SetFollowSystemTheme { .. }
         | Command::SetSearchEngine { .. }
         | Command::SaveSearchEngine { .. }
@@ -1187,10 +1209,10 @@ mod tests {
                 side: SidebarSide::Right,
             },
             Command::SetAppearance {
-                accent: Accent::Green,
-                density: Density::Compact,
-                corners: Corners::Round,
-                glass: false,
+                accent: Some(Accent::Green),
+                density: Some(Density::Compact),
+                corners: None,
+                glass: Some(false),
             },
             Command::SaveSearchEngine {
                 id: None,
@@ -1289,6 +1311,13 @@ mod tests {
             Command::Suggest { input: "a".into() },
             Command::SetTheme { light: true },
             Command::ChooseTheme { id: "a.b".into() },
+            Command::SetThemeOverride {
+                light: true,
+                token: "accent".into(),
+                value: Some("\"#123456\"".into()),
+            },
+            Command::ResetThemeOverrides,
+            Command::ExportTheme { name: "a".into() },
             Command::SetReducedMotion { reduced: true },
             Command::SetFollowSystemTheme { follow: true },
             Command::SetSettingsOpen { open: true },

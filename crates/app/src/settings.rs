@@ -785,14 +785,16 @@ mod tests {
         assert!(old.light);
         assert_eq!(old.theme, "builtin.default");
         assert!(old.rejected.is_empty(), "{:?}", old.rejected);
+        let variant = theme::Variant::Light;
         assert_eq!(
-            old.theme_overrides.appearance(),
-            (
-                looks::Accent::Green,
-                looks::Density::Compact,
-                looks::Corners::Round,
-                false
-            )
+            old.theme_overrides
+                .appearance(&theme::builtin::default_look(variant), variant),
+            looks::Appearance {
+                accent: Some(looks::Accent::Green),
+                density: looks::Density::Compact,
+                corners: Some(looks::Corners::Round),
+                glass: false
+            }
         );
         // Golden: green is #3f9b6f in both variants (appearance.css).
         let json = serde_json::to_value(&old).unwrap();
@@ -808,8 +810,8 @@ mod tests {
             .unwrap()
             .sanitized();
         assert_eq!(
-            (odd.theme_overrides.appearance().0, odd.light),
-            (looks::Accent::Blue, true)
+            (odd.theme_overrides, odd.light),
+            (Overrides::default(), true)
         );
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         // So is an override that is not a value of its token.

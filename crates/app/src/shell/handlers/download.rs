@@ -125,6 +125,13 @@ enum FileJob {
     },
     /// Delete the file of finished download `id` at `path`.
     Delete { id: u32, path: std::path::PathBuf },
+    /// Write the exported theme `text` to `dir` as `file`, or a free name like it;
+    /// [`ExportedTask`] gets the path or the error.
+    ExportTheme {
+        dir: std::path::PathBuf,
+        file: String,
+        text: String,
+    },
 }
 
 /// The downloads thread's queue, started by the first job.
@@ -174,10 +181,45 @@ fn run_file_job(job: FileJob) {
             }
             return;
         }
+        FileJob::ExportTheme { dir, file, text } => {
+            let mut task = ExportedTask::new(write_new_file(&dir, &file, &text));
+            post_task(ThreadId::UI, Some(&mut task))
+        }
     };
     if posted != 1 {
         eprintln!("error: cannot post the downloads thread's answer to the UI thread");
     }
+}
+
+/// Writes `text` to a file in `dir` named `name`, or `name (1)` and so on when that
+/// exists; never replaces a file, even one created meanwhile. Returns the path written.
+fn write_new_file(
+    dir: &std::path::Path,
+    name: &str,
+    text: &str,
+) -> Result<std::path::PathBuf, String> {
+    use std::io::Write;
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let path = downloads::unique_path(dir, name, std::path::Path::exists);
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|e| format!("cannot create {}: {e}", path.display()))?;
+    file.write_all(text.as_bytes())
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    Ok(path)
+}
+
+/// Writes an exported theme to `dir` on the downloads thread: the UI thread does no
+/// file I/O. The settings show the outcome.
+pub(in crate::shell) fn export_theme_file(
+    dir: std::path::PathBuf,
+    file: String,
+    text: String,
+) -> Result<(), String> {
+    queue_file_job(FileJob::ExportTheme { dir, file, text })
+        .map_err(|e| format!("cannot export the theme: {e}"))
 }
 
 /// Deletes the file of finished download `id` at `path` on the downloads thread: the
@@ -216,6 +258,26 @@ wrap_task! {
                     s.download_dir = dir;
                 }
             });
+            push_state();
+        }
+    }
+}
+
+wrap_task! {
+    struct ExportedTask {
+        path: Result<std::path::PathBuf, String>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let outcome = match &self.path {
+                Ok(path) => Ok(path.display().to_string()),
+                Err(e) => {
+                    eprintln!("error: cannot export the theme: {e}");
+                    Err(format!("cannot export the theme: {e}"))
+                }
+            };
+            with_shell(|s| s.theme_exported = Some(outcome));
             push_state();
         }
     }

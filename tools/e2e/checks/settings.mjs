@@ -1,17 +1,19 @@
-// Settings: the settings view, the search engine and download folder, the theme, and the
-// keyboard focus when the settings open and close.
+// Settings: the settings view, the search engine and download folder, the theme, its
+// editor and the migration of the look from before themes, and the keyboard focus when
+// the settings open and close.
 //
-// Order: none. The checks put back what they change (DuckDuckGo, the default download
-// folder, the dark theme, the built-in theme, the sidebar address bar, the settings
-// closed), which the search checks rely on. The focus check needs the isolated display
-// and xdotool (lib/keyboard.mjs); it leaves the active tab on Fixture One. The theme
-// switch samples the screen with ImageMagick on the isolated display, and says so when
-// it cannot.
+// Order: none, except that `oldAppearanceWritten` runs while the browser is stopped and
+// `oldAppearanceMigrated` right after it starts again. The checks put back what they
+// change (DuckDuckGo, the default download folder, the dark theme, the built-in theme
+// without overrides, the sidebar address bar, the settings closed), which the search
+// checks rely on. The focus check needs the isolated display and xdotool
+// (lib/keyboard.mjs); it leaves the active tab on Fixture One. The theme switch samples
+// the screen with ImageMagick on the isolated display, and says so when it cannot.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { display, findProgram, profile, sleep, stderr, waitFor, check, ui, surf, uiState, command, targets, Session } from "../lib/harness.mjs";
+import { child, display, findProgram, profile, sleep, stderr, waitFor, check, ui, surf, uiState, command, targets, Session } from "../lib/harness.mjs";
 import { fixturePage } from "../lib/input.mjs";
 import { keyReaches, nativeKeyboard } from "../lib/keyboard.mjs";
 
@@ -119,6 +121,122 @@ export const themeSwitch = check("a theme switch changes every surface at once a
   if (back !== null && back.some((c) => c !== builtIn)) throw new Error(`after the fade the screen shows ${back.join(", ")}, not ${builtIn}`);
   if ((await ui.eval(policy)) !== built) throw new Error("the UI page's policy changed");
   if ((await ui.eval("cspViolations")) !== 0) throw new Error("the theme switch broke the UI page's policy");
+});
+
+// Opens Settings, Appearance and waits for the theme gallery.
+const openAppearance = async () => {
+  await command({ cmd: "set_settings_open", open: true });
+  await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
+  await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Appearance")).click(); true`);
+  await waitFor("the gallery", () => ui.eval("document.querySelectorAll('.theme-card').length > 0"));
+};
+
+// Types `text` over the value of the theme editor's field for `token`, as a user does.
+const typeToken = async (token, text) => {
+  await ui.eval(`(() => { const i = document.querySelector('[data-token="${token}"] input'); i.focus(); i.select(); return true; })()`);
+  await ui.send("Input.insertText", { text });
+};
+
+export const themeEditor = check("the gallery draws each theme in its colours; the editor refuses a value that breaks a rule, naming it, and exports the look", async () => {
+  await ui.eval("window.cspViolations = 0; document.addEventListener('securitypolicyviolation', () => cspViolations++), true");
+  const file = join(profile, "settings.json");
+  const variant = (await uiState()).light ? "light" : "dark";
+  const body = (name) => ui.eval(`getComputedStyle(document.body).getPropertyValue('${name}').trim()`);
+  const token = async (name) => (await uiState()).themes.tokens.find((t) => t.name === name);
+  await openAppearance();
+  try {
+    // Every installed theme has a card drawn in its own colours: Ember's ground
+    // (crates/theme/themes/ember.json) whichever theme the window shows.
+    const cards = await ui.eval("document.querySelectorAll('.theme-card').length");
+    if (cards !== (await uiState()).themes.installed.length || cards < 4) throw new Error(`${cards} theme cards`);
+    const emberGround = await ui.eval(`getComputedStyle(document.querySelector('[data-theme="builtin.ember"] .theme-preview')).backgroundColor`);
+    const expected = variant === "light" ? "rgb(244, 237, 228)" : "rgb(26, 22, 19)";
+    if (emberGround !== expected) throw new Error(`Ember's card is drawn on ${emberGround}, not ${expected}`);
+    await ui.eval(`[...document.querySelectorAll(".theme-editor button")].find((b) => b.textContent === "Customize").click(); true`);
+    await waitFor("the editor", () => ui.eval("!!document.querySelector('[data-token=\"text-2\"] input')"));
+
+    // text-2 in the ground's own colour cannot be read: refused, named, not applied.
+    const ground = await ui.eval(`document.querySelector('[data-token="ground"] input').value`);
+    const text2 = await body("--text-2");
+    await typeToken("text-2", ground);
+    const message = await waitFor("the refusal", () => ui.eval(`document.querySelector('[data-token="text-2"] [role="alert"]')?.textContent`));
+    const named = new RegExp(`^${variant}: text-2 has a contrast of [0-9.]+:1 against ground, below the 4\\.5:1 required`, "i");
+    if (!named.test(message)) throw new Error(`the refusal says: ${message}`);
+    if ((await token("text-2")).overridden) throw new Error("the refused value was kept as an override");
+    if ((await body("--text-2")) !== text2) throw new Error("the refused value was applied");
+    if (existsSync(file) && JSON.parse(readFileSync(file, "utf8")).theme_overrides?.[variant]?.["text-2"] !== undefined) {
+      throw new Error("the refused value was saved");
+    }
+    await ui.eval(`document.querySelector('[data-token="text-2"] input').dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })), true`);
+
+    // A value within the rules applies as it is typed, and is saved.
+    await typeToken("accent", "#c04090");
+    // Colour tokens are registered colours (tokens.css), computed as rgb().
+    await waitFor("the accent applied", async () => (await body("--ui-accent")) === "rgb(192, 64, 144)");
+    if ((await uiState()).settings.accent !== null) throw new Error("a typed accent shows as a swatch");
+    await waitFor("the accent saved", () => JSON.parse(readFileSync(file, "utf8")).theme_overrides?.[variant]?.accent === "#c04090");
+
+    // Exported, it reads back as a theme with that value.
+    const dir = join(profile, "theme-export");
+    await command({ cmd: "set_download_dir", path: dir });
+    await waitFor("the folder", async () => (await uiState()).settings.downloadDir === dir);
+    try {
+      await ui.eval(`(() => { const i = document.querySelector('.export-name'); i.focus(); return true; })()`);
+      await ui.send("Input.insertText", { text: "E2E Theme" });
+      await ui.eval(`[...document.querySelectorAll(".theme-export button")].find((b) => b.textContent === "Export").click(); true`);
+      const path = await waitFor("exported", async () => (await uiState()).themes?.exported?.path);
+      if (path !== join(dir, "e2e-theme.theme.json")) throw new Error(`exported to ${path}`);
+      const theme = JSON.parse(readFileSync(path, "utf8"));
+      if (theme.schema !== 1 || theme.id !== "local.e2e-theme" || theme.name !== "E2E Theme" || theme[variant]?.accent !== "#c04090") {
+        throw new Error(`the exported theme is ${JSON.stringify(theme).slice(0, 200)}`);
+      }
+    } finally {
+      await command({ cmd: "set_download_dir", path: null });
+    }
+  } finally {
+    await command({ cmd: "reset_theme_overrides" });
+    await command({ cmd: "set_settings_open", open: false });
+  }
+  await waitFor("the theme's own accent back", async () => (await uiState()).settings.accent === "theme");
+  if ((await ui.eval("cspViolations")) !== 0) throw new Error("the settings broke the UI page's policy");
+});
+
+// Not a check of its own: while the browser is stopped, rewrites its settings as a
+// browser before themes wrote them (the look as four fields, no theme or overrides),
+// for `oldAppearanceMigrated` after the restart.
+export const oldAppearanceWritten = check("settings written before themes are left for the next start", async () => {
+  if (child.exitCode === null && child.signalCode === null) throw new Error("the browser is still running");
+  const file = join(profile, "settings.json");
+  const settings = JSON.parse(readFileSync(file, "utf8"));
+  delete settings.theme;
+  delete settings.theme_overrides;
+  Object.assign(settings, { accent: "pink", density: "compact", corners: "square", glass: false });
+  writeFileSync(file, JSON.stringify(settings));
+});
+
+export const oldAppearanceMigrated = check("the look of settings written before themes comes back as overrides, saved without the old fields", async () => {
+  const file = join(profile, "settings.json");
+  try {
+    const st = await waitFor("state", async () => { const s = await uiState(); return s.theme.properties.length > 0 && s; });
+    const { accent, density, corners, glass } = st.settings;
+    if (accent !== "pink" || density !== "compact" || corners !== "square" || glass !== false) {
+      throw new Error(`the look came back as ${JSON.stringify({ accent, density, corners, glass })}`);
+    }
+    if (st.theme.id !== "builtin.default") throw new Error(`the theme is ${st.theme.id}`);
+    // Golden: the pink swatch and square corners as appearance.css drew them before themes.
+    const body = (name) => ui.eval(`getComputedStyle(document.body).getPropertyValue('${name}').trim()`);
+    await waitFor("pink", async () => (await body("--ui-accent")) === "rgb(210, 91, 138)");
+    if ((await body("--radius-m")) !== "4px") throw new Error(`radius-m is ${await body("--radius-m")}`);
+    if ((await ui.eval("document.body.dataset.density + document.body.dataset.glass")) !== "compactoff") throw new Error("not compact without glass");
+  } finally {
+    await command({ cmd: "set_appearance", accent: "theme", density: "normal", corners: "normal", glass: true });
+  }
+  // The next save writes the overrides only.
+  const saved = await waitFor("saved", () => {
+    const j = JSON.parse(readFileSync(file, "utf8"));
+    return j.theme_overrides && Object.keys(j.theme_overrides.dark ?? {}).length === 0 && j;
+  });
+  for (const field of ["accent", "density", "corners", "glass"]) if (field in saved) throw new Error(`${field} saved again`);
 });
 
 export const settingsTakeFocus = check("the settings take the keyboard focus from a page and give it back", async () => {

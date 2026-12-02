@@ -123,7 +123,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       prompts, save card, login dropdown, "Passwords & keys" settings)
   ui/src/settings/    settings view shown over the whole window: registry, items, view,
                       one file per built-in category, engines.tsx (search engines),
-                      shortcuts.tsx ("Shortcuts" category)
+                      shortcuts.tsx ("Shortcuts" category), themes.tsx (theme gallery,
+                      accent swatches, the editor and export; docs/themes.md)
   ui/src/styles/      the page's CSS, one file per area; index.css imports them in
                       cascade order (move a rule only where its order cannot matter);
                       appearance.css holds the accent, density and corner variables;

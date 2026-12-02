@@ -1,7 +1,5 @@
 // Appearance: the theme, the interface's look and the window's layout.
 
-import { For } from "solid-js";
-import type { Accent } from "../bindings/Accent";
 import type { AddressBar } from "../bindings/AddressBar";
 import type { Corners } from "../bindings/Corners";
 import type { Density } from "../bindings/Density";
@@ -11,6 +9,7 @@ import { SunIcon } from "../components/icons";
 import { ui } from "../app/store";
 import { topBarShown } from "../layout/topbar";
 import { registerCategory } from "./registry";
+import { AccentSwatches, ThemeEditor, ThemeGallery } from "./themes";
 
 /**
  * A small drawing of the window in the chosen layout. The window itself is hidden
@@ -38,47 +37,9 @@ function LayoutPreview() {
   );
 }
 
-/** Sends the look with `change` applied over the current choices. */
-function setLook(change: Partial<{ accent: Accent; density: Density; corners: Corners; glass: boolean }>) {
-  const { accent, density, corners, glass } = ui.settings;
-  send({ cmd: "set_appearance", accent, density, corners, glass, ...change });
-}
-
-const ACCENTS: { value: Accent; label: string }[] = [
-  { value: "blue", label: "Blue" },
-  { value: "green", label: "Green" },
-  { value: "purple", label: "Purple" },
-  { value: "orange", label: "Orange" },
-  { value: "pink", label: "Pink" },
-  { value: "graphite", label: "Graphite" },
-];
-
-/** The accent colours as swatches. */
-function AccentSwatches() {
-  return (
-    <div class="setting">
-      <span class="setting-text">
-        <span class="setting-label">Accent colour</span>
-        <span class="setting-note">Selections, switches and highlights</span>
-      </span>
-      <div class="accent-swatches" role="radiogroup" aria-label="Accent colour">
-        <For each={ACCENTS}>
-          {(a) => (
-            <button
-              class="accent-swatch"
-              classList={{ selected: ui.settings.accent === a.value }}
-              data-accent={a.value}
-              role="radio"
-              aria-checked={ui.settings.accent === a.value}
-              aria-label={a.label}
-              title={a.label}
-              onClick={() => setLook({ accent: a.value })}
-            />
-          )}
-        </For>
-      </div>
-    </div>
-  );
+/** Makes one appearance choice; the others stay as they are. */
+function setLook(change: Partial<{ density: Density; corners: Corners; glass: boolean }>) {
+  send({ cmd: "set_appearance", accent: null, density: null, corners: null, glass: null, ...change });
 }
 
 registerCategory({
@@ -90,10 +51,11 @@ registerCategory({
   sections: () => [
     {
       items: [
+        { kind: "custom", id: "themes", label: "Theme", render: () => <ThemeGallery /> },
         {
           kind: "choice",
           id: "theme",
-          label: "Theme",
+          label: "Light or dark",
           layout: "segmented",
           options: [
             { value: "dark", label: "Dark" },
@@ -132,13 +94,14 @@ registerCategory({
           kind: "choice",
           id: "corners",
           label: "Corners",
+          note: "Normal keeps the theme's own",
           layout: "segmented",
           options: [
             { value: "square", label: "Square" },
             { value: "normal", label: "Normal" },
             { value: "round", label: "Round" },
           ],
-          value: () => ui.settings.corners,
+          value: () => ui.settings.corners ?? "",
           set: (corners) => setLook({ corners: corners as Corners }),
         },
         {
@@ -149,6 +112,7 @@ registerCategory({
           value: () => ui.settings.glass,
           set: (glass) => setLook({ glass }),
         },
+        { kind: "custom", id: "customize", label: "Customize", render: () => <ThemeEditor /> },
       ],
     },
     {
