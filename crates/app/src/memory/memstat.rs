@@ -46,7 +46,7 @@ struct Stats {
     reclaim_available: AtomicBool,
     /// Whether the zram swap devices are (almost) full, so compressing would fail.
     swap_full: AtomicBool,
-    /// Whether the system is low on available memory (see `memory_low`).
+    /// Whether the system runs out of memory and swap (see `memory_low`).
     memory_low: AtomicBool,
 }
 
@@ -101,10 +101,10 @@ impl Monitor {
             && !self.stats.swap_full.load(Ordering::Relaxed)
     }
 
-    /// Whether the whole system runs short of memory (see `memory_low`). The kernel's
-    /// out-of-memory killer is then near, and it would kill renderers (tabs crash and
-    /// lose their state). Full zram alone does not count: with memory still available,
-    /// background tabs only stop being compressed.
+    /// Whether the whole system runs out of memory and swap (see `memory_low`). The
+    /// kernel's out-of-memory killer is then near, and it would kill renderers (tabs
+    /// crash and lose their state). Low available memory alone does not count: with
+    /// zram, pages moved to swap leave little memory available in ordinary use.
     pub fn under_pressure(&self) -> bool {
         self.stats.memory_low.load(Ordering::Relaxed)
     }
@@ -424,25 +424,26 @@ fn update_swap_full(stats: &Stats) {
     }
 }
 
-/// Records whether the system is low on available memory (see `memory_low`), and says
+/// Records whether the system runs out of memory and swap (see `memory_low`), and says
 /// so when that changes.
 #[cfg(target_os = "linux")]
 fn update_memory_low(stats: &Stats) {
+    let was_low = stats.memory_low.load(Ordering::Relaxed);
     let low = match std::fs::read_to_string("/proc/meminfo") {
-        Ok(meminfo) => memory_low(&meminfo),
+        Ok(meminfo) => memory_low(&meminfo, was_low),
         Err(e) => {
             eprintln!("warning: cannot read /proc/meminfo: {e}");
             return;
         }
     };
     let Some(low) = low else {
-        eprintln!("warning: /proc/meminfo has no MemTotal or MemAvailable");
+        eprintln!("warning: /proc/meminfo lacks MemTotal, MemAvailable, SwapTotal or SwapFree");
         return;
     };
     if stats.memory_low.swap(low, Ordering::Relaxed) != low {
         if low {
             eprintln!(
-                "warning: the system is low on memory; the least recently used tabs are discarded whatever their age"
+                "warning: the system is out of memory and swap; the least recently used tabs are discarded whatever their age"
             );
         } else {
             eprintln!("warning: the system has memory available again");
@@ -450,14 +451,19 @@ fn update_memory_low(stats: &Stats) {
     }
 }
 
-/// Available memory below which the system counts as low on memory: 5 % of RAM, and
-/// at least this much. The kernel keeps its own reserves below that, and reclaim then
-/// stalls every program.
+/// Available memory under which the system can count as out of memory, whatever the
+/// share of RAM: the kernel keeps its own reserves below about this much, and reclaim
+/// then stalls every program.
 const MIN_AVAILABLE: u64 = 256 * 1024 * 1024;
 
-/// Whether `MemAvailable` in `/proc/meminfo` is below 5 % of `MemTotal` or below
-/// `MIN_AVAILABLE`; `None` when either field is missing or malformed.
-fn memory_low(meminfo: &str) -> Option<bool> {
+/// Whether the system runs out of memory and swap, from `/proc/meminfo`: `MemAvailable`
+/// below 5 % of `MemTotal` (and below `MIN_AVAILABLE` at least) while `SwapFree` is below
+/// 10 % of `SwapTotal` or there is no swap. Both must be low, as for the out-of-memory
+/// killer: with zram, little memory is available in ordinary use while swap still has
+/// room. Once low (`was_low`), the system stays low until memory reaches 7.5 % or free
+/// swap 15 %, so that one discard does not end the state and the next sample start it
+/// again. `None` when a field is missing or malformed.
+fn memory_low(meminfo: &str, was_low: bool) -> Option<bool> {
     let field = |name: &str| -> Option<u64> {
         let line = meminfo.lines().find(|l| l.starts_with(name))?;
         let rest = line.strip_prefix(name)?.trim_start().strip_suffix("kB")?;
@@ -465,7 +471,13 @@ fn memory_low(meminfo: &str) -> Option<bool> {
     };
     let total = field("MemTotal:")?;
     let available = field("MemAvailable:")?;
-    Some(available < (total / 20).max(MIN_AVAILABLE))
+    let swap_total = field("SwapTotal:")?;
+    let swap_free = field("SwapFree:")?;
+    // Thresholds in thousandths: entering, then staying.
+    let (memory_per_mille, swap_per_mille) = if was_low { (75, 150) } else { (50, 100) };
+    let memory_low = available < (total / 1000 * memory_per_mille).max(MIN_AVAILABLE);
+    let swap_low = swap_total == 0 || swap_free < swap_total / 1000 * swap_per_mille;
+    Some(memory_low && swap_low)
 }
 
 /// Free space on all swap devices, in bytes (`Size - Used` in `/proc/swaps`, KiB).
@@ -708,42 +720,116 @@ mod tests {
         assert!(zram_devices(none).is_err());
     }
 
-    fn meminfo(total_kib: u64, available_kib: u64) -> String {
+    fn meminfo(
+        total_kib: u64,
+        available_kib: u64,
+        swap_total_kib: u64,
+        swap_free_kib: u64,
+    ) -> String {
         format!(
-            "MemTotal:       {total_kib} kB\nMemFree:          123456 kB\nMemAvailable:   {available_kib} kB\nBuffers:            1024 kB\n"
+            "MemTotal:       {total_kib} kB\nMemFree:          123456 kB\nMemAvailable:   {available_kib} kB\nBuffers:            1024 kB\nSwapTotal:      {swap_total_kib} kB\nSwapFree:       {swap_free_kib} kB\n"
         )
     }
 
-    #[test]
-    fn memory_is_low_below_five_percent_of_ram() {
-        // About 8 GB: 5 % is 400 000 KiB (390 MiB), above the 256 MiB floor. The total
-        // is a multiple of 20 KiB so that the boundary is exact in bytes too.
-        let total = 8_000_000;
-        let five = total / 20;
-        assert_eq!(memory_low(&meminfo(total, five - 1)), Some(true));
-        assert_eq!(memory_low(&meminfo(total, five)), Some(false));
-        assert_eq!(memory_low(&meminfo(total, total / 2)), Some(false));
-    }
+    // About 8 GB of RAM and 4 GB of swap, in KiB. Multiples of 1000 KiB keep the
+    // per-mille boundaries exact in bytes.
+    const RAM: u64 = 8_000_000;
+    const SWAP: u64 = 4_000_000;
 
     #[test]
-    fn memory_is_low_below_the_floor_on_small_machines() {
-        // 2 GiB: 5 % is 102 MiB, so the 256 MiB floor applies.
-        let total = 2 * 1024 * 1024;
-        assert_eq!(memory_low(&meminfo(total, 255 * 1024)), Some(true));
-        assert_eq!(memory_low(&meminfo(total, 256 * 1024)), Some(false));
-    }
-
-    #[test]
-    fn memory_low_needs_both_fields_well_formed() {
-        assert_eq!(memory_low("MemTotal: 8000000 kB\n"), None);
-        assert_eq!(memory_low("MemAvailable: 8000000 kB\n"), None);
-        assert_eq!(memory_low("MemTotal: lots kB\nMemAvailable: 1 kB\n"), None);
-        assert_eq!(memory_low("MemTotal: 8000000\nMemAvailable: 1 kB\n"), None);
-        assert_eq!(memory_low(""), None);
-        // A field name must match exactly: MemAvailableX is not MemAvailable.
+    fn out_of_memory_needs_little_memory_and_little_swap() {
+        let five = RAM / 20;
+        let ten = SWAP / 10;
         assert_eq!(
-            memory_low("MemTotal: 8000000 kB\nMemAvailableX: 1 kB\nMemAvailable: 8000000 kB\n"),
+            memory_low(&meminfo(RAM, five - 1, SWAP, ten - 1), false),
+            Some(true)
+        );
+        assert_eq!(
+            memory_low(&meminfo(RAM, five, SWAP, ten - 1), false),
             Some(false)
         );
+        assert_eq!(
+            memory_low(&meminfo(RAM, five - 1, SWAP, ten), false),
+            Some(false)
+        );
+        // Little memory available while zram still has room is ordinary use.
+        assert_eq!(
+            memory_low(&meminfo(RAM, 1, SWAP, SWAP / 2), false),
+            Some(false)
+        );
+        assert_eq!(
+            memory_low(&meminfo(RAM, RAM / 2, SWAP, 0), false),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn without_swap_little_memory_is_enough() {
+        assert_eq!(
+            memory_low(&meminfo(RAM, RAM / 20 - 1, 0, 0), false),
+            Some(true)
+        );
+        assert_eq!(
+            memory_low(&meminfo(RAM, RAM / 20, 0, 0), false),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn out_of_memory_lasts_until_memory_or_swap_recovers_further() {
+        let (seven_and_a_half, fifteen) = (RAM / 1000 * 75, SWAP / 1000 * 150);
+        // Between the thresholds: stays as it was.
+        let between = meminfo(RAM, RAM / 20 + 1000, SWAP, SWAP / 10 + 1000);
+        assert_eq!(memory_low(&between, true), Some(true));
+        assert_eq!(memory_low(&between, false), Some(false));
+        // Either one recovering past its higher threshold ends it.
+        assert_eq!(
+            memory_low(&meminfo(RAM, seven_and_a_half, SWAP, 0), true),
+            Some(false)
+        );
+        assert_eq!(
+            memory_low(&meminfo(RAM, 0, SWAP, fifteen), true),
+            Some(false)
+        );
+        assert_eq!(
+            memory_low(&meminfo(RAM, seven_and_a_half - 1, SWAP, fifteen - 1), true),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn small_machines_count_as_out_of_memory_below_the_floor() {
+        // 2 GiB: 5 % is 102 MiB, so the 256 MiB floor applies.
+        let total = 2 * 1024 * 1024;
+        assert_eq!(
+            memory_low(&meminfo(total, 255 * 1024, 0, 0), false),
+            Some(true)
+        );
+        assert_eq!(
+            memory_low(&meminfo(total, 256 * 1024, 0, 0), false),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn memory_low_needs_every_field_well_formed() {
+        let full = meminfo(RAM, 1, SWAP, 1);
+        for name in ["MemTotal:", "MemAvailable:", "SwapTotal:", "SwapFree:"] {
+            let without: String = full
+                .lines()
+                .filter(|l| !l.starts_with(name))
+                .map(|l| format!("{l}\n"))
+                .collect();
+            assert_eq!(memory_low(&without, false), None, "without {name}");
+            let malformed = full.replace(&format!("{name} "), &format!("{name} x"));
+            assert_eq!(memory_low(&malformed, false), None, "malformed {name}");
+        }
+        assert_eq!(memory_low(&full.replace(" kB", ""), false), None);
+        assert_eq!(memory_low("", false), None);
+        // A field name must match exactly: MemAvailableX is not MemAvailable.
+        let other = full.replace("MemAvailable:", "MemAvailableX: 1 kB\nMemAvailable:");
+        assert_eq!(memory_low(&other, false), Some(true));
+        let plenty = format!("MemAvailableX: 1 kB\n{}", meminfo(RAM, RAM / 2, SWAP, 1));
+        assert_eq!(memory_low(&plenty, false), Some(false));
     }
 }

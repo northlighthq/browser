@@ -14,7 +14,7 @@
 //!   least recently used tab first, and only for tabs left unused for most of a day
 //!   while very many tabs are open: a reload loses what the page held, so freezing and
 //!   compressing carry the load until then. Pinned tabs are never discarded.
-//!   When the whole system runs low on memory, the least recently used tabs are
+//!   When the whole system runs out of memory and swap, the least recently used tabs are
 //!   discarded whatever their age and the tab count: the kernel's out-of-memory killer
 //!   would otherwise kill renderers, and a crashed tab loses more than a reloaded one.
 //!
