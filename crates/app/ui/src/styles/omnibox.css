@@ -193,7 +193,7 @@ body.light .settings-search:has(input:focus) {
     inset 0 0 0 1px var(--glass-edge),
     inset 0 1px 0 var(--edge-highlight),
     0 12px 32px var(--shadow-float);
-  backdrop-filter: blur(18px) saturate(1.6);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
   animation: suggestions-in 160ms ease-out;
 }
 

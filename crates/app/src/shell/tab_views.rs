@@ -220,7 +220,7 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
                         .count(),
                     tabs: s.entries.len(),
                 },
-                LIGHT_THEME.load(Ordering::Relaxed),
+                &look_of(s),
             ))
         })?;
         data_url(&html)

@@ -73,7 +73,7 @@ kbd {
     inset 0 -1px 0 var(--hairline),
     0 1px 0 var(--hairline);
   color: var(--text-2);
-  font: 550 11px/22px "Inter Variable", system-ui, sans-serif;
+  font: 550 11px/22px var(--font);
   text-align: center;
 }
 

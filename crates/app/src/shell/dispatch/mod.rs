@@ -150,6 +150,8 @@ pub(super) fn run(command: Command) {
         Command::AnswerPrompt { id, accept, text } => answer_prompt(id, accept, &text),
         Command::Suggest { input } => update_suggestions(input),
         Command::SetTheme { light } => set_theme(light),
+        Command::ChooseTheme { id } => choose_theme(&id),
+        Command::SetReducedMotion { reduced } => set_reduced_motion(reduced),
         Command::SetFollowSystemTheme { follow } => set_follow_system_theme(follow),
         Command::SetSettingsOpen { open } => {
             show_settings(open);

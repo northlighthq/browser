@@ -123,6 +123,7 @@ await runSuite([
   layout.splitView,
   search.historySuggestions,
   settings.lightTheme,
+  settings.themeSwitch,
   security.uiPageStays,
   search.javascriptIsSearched,
   search.credentialsNotOpened,

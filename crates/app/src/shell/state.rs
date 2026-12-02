@@ -73,6 +73,9 @@ pub(super) struct Shell {
     /// DevTools frontends being given the browser's appearance, by browser id (see
     /// `style_devtools`).
     pub(super) devtools_styles: HashMap<i32, StyleRun>,
+    /// The stylesheet holding the browser's appearance in each DevTools frontend, by
+    /// browser id, refilled when the theme changes (see `restyle_devtools`).
+    pub(super) devtools_sheets: HashMap<i32, String>,
     pub(super) ui_view: Option<BrowserView>,
     pub(super) ui_browser: Option<Browser>,
     pub(super) ui_url: String,

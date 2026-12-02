@@ -719,6 +719,13 @@ let a human decide (for example a separate `style:` commit).
   allowed by hash in its Content-Security-Policy; never add `'unsafe-inline'`, inline
   `style` attributes or remote resources. npm packages never run install scripts
   (`ui/.npmrc`), versions are exact and locked, and runtime dependencies stay minimal.
+- **Theme tokens live on the body:** `applyLook` sets the resolved theme's tokens as
+  custom properties on each document's body (CSSOM `setProperty`, which the policy
+  allows). A custom property declared on `:root` that uses a token resolves it with the
+  root's value and never follows the theme: declare derived tokens on `body` or below
+  (`tokens.css`). The colour tokens are registered with `@property` so they can fade;
+  a style file that reuses one of their names for another type breaks it (`--bar` in
+  `layout-preview.css` is a length and is therefore not registered).
 - **Link order:** libcef replaces `close()` and looks up libc's with
   `dlsym(RTLD_NEXT)`, so `libcef.so` must precede `libc.so.6` in the binary's `NEEDED`
   list (`readelf -d target/debug/browser | grep NEEDED`). The `#[link(name = "cef")]`

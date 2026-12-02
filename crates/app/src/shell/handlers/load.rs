@@ -74,7 +74,7 @@ wrap_load_handler! {
                     location: Location::of_tab(&url, "", private),
                 });
             }
-            let page = data_url(&error_page::render(&url, &text, code as i32, LIGHT_THEME.load(Ordering::Relaxed)));
+            let page = data_url(&error_page::render(&url, &text, code as i32, &with_shell(|s| look_of(s))));
             frame.load_url(Some(&CefString::from(page.as_str())));
         }
     }

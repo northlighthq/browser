@@ -125,6 +125,10 @@ struct UiTheme<'a> {
     /// Custom properties to set on every document's body, `[name, value]`, written by
     /// the browser from typed values (`ui::theme::properties`).
     properties: Vec<(String, String)>,
+    /// The look's density: `compact`, `regular` or `spacious`.
+    density: &'static str,
+    /// Floating surfaces are frosted glass; off when the look's glass blur is 0.
+    glass: bool,
 }
 
 /// Matches of the current search in the active tab.
@@ -346,6 +350,8 @@ pub(super) fn send_pending_state() {
             theme: UiTheme {
                 id: &s.theme,
                 properties: s.look.as_ref().map(looks::properties).unwrap_or_default(),
+                density: s.look.as_ref().map_or("regular", |l| l.density().name()),
+                glass: s.look.as_ref().is_none_or(|l| l.glass_blur() > 0.0),
             },
             suggestions: &s.suggestions,
             workspaces: s.spaces.workspaces(),

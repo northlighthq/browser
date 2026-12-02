@@ -19,37 +19,177 @@ pub(super) const COMPACT_SIDEBAR_WIDTH: i32 = 52;
 /// the compositor's, which also keeps Wayland's server-side decorations.
 pub(super) const FRAMELESS: bool = cfg!(windows);
 
-/// Window background behind the page, as ARGB, in the dark and light themes. They match
-/// `--ground` in `ui/src/styles/tokens.css`.
-const WINDOW_BACKGROUND: u32 = 0xFF1C_1C1E;
-
-const LIGHT_BACKGROUND: u32 = 0xFFF2_F0EC;
-
 pub(super) const WINDOW_SIZE: Size = Size {
     width: 1280,
     height: 800,
 };
 
-/// The light theme is on; the window background follows it (see `background`).
+/// The light variant of the theme is shown (see `refresh_look`).
 pub(super) static LIGHT_THEME: AtomicBool = AtomicBool::new(false);
 
-/// The window background in the current theme.
+/// The window's background behind the pages, as ARGB: the look's `ground`, or a step
+/// of the fade towards it (see `fade_ground`). Until the settings are read, the
+/// built-in dark theme's.
+static GROUND: AtomicU32 = AtomicU32::new(0xFF1C_1C1E);
+
+/// The window background now.
 pub(super) fn background() -> u32 {
-    if LIGHT_THEME.load(Ordering::Relaxed) {
-        LIGHT_BACKGROUND
-    } else {
-        WINDOW_BACKGROUND
+    GROUND.load(Ordering::Relaxed)
+}
+
+/// How long a theme switch cross-fades, and its curve: the UI page's (`body.fade` and
+/// `--ease` in `ui/src/styles/tokens.css`), so the window's ground and the page corners
+/// move with the page.
+const THEME_FADE: Duration = Duration::from_millis(240);
+const THEME_FADE_CURVE: theme::Curve = theme::Curve([0.2, 0.8, 0.2, 1.0]);
+/// One step of the fade: about a frame at 60 Hz.
+const FADE_STEP: Duration = Duration::from_millis(16);
+
+/// The fade under way: its start, its two colours, and a number that a newer fade
+/// changes, so the steps of an older one stop.
+static FADE: Mutex<Option<(Instant, theme::Rgba, theme::Rgba, u64)>> = Mutex::new(None);
+static FADE_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// The system asks for reduced motion (reported by the UI page): the ground switches
+/// at once.
+pub(super) static REDUCED_MOTION: AtomicBool = AtomicBool::new(false);
+
+fn argb_colour(argb: u32) -> theme::Rgba {
+    let [a, r, g, b] = argb.to_be_bytes();
+    theme::Rgba { r, g, b, a }
+}
+
+/// Moves the window's ground to `to`: over `THEME_FADE`, or at once with reduced motion.
+/// Every native surface that shows the ground is repainted at each step.
+pub(super) fn fade_ground(to: theme::Rgba) {
+    let from = argb_colour(background());
+    let generation = FADE_GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
+    if from == to || REDUCED_MOTION.load(Ordering::Relaxed) {
+        GROUND.store(to.argb(), Ordering::Relaxed);
+        return repaint_ground();
     }
+    match FADE.lock() {
+        Ok(mut fade) => *fade = Some((Instant::now(), from, to, generation)),
+        Err(_) => {
+            eprintln!("warning: the theme fade's state is poisoned; switching at once");
+            GROUND.store(to.argb(), Ordering::Relaxed);
+            return repaint_ground();
+        }
+    }
+    fade_step(generation);
+}
+
+/// Gives the ground the look's colour at once, stopping any fade: at startup, before
+/// the window exists.
+pub(super) fn snap_ground() {
+    if let Some(ground) = with_shell(|s| s.look.as_ref().map(|l| l.colour(theme::Colour::Ground))) {
+        FADE_GENERATION.fetch_add(1, Ordering::Relaxed);
+        GROUND.store(ground.argb(), Ordering::Relaxed);
+    }
+}
+
+/// One step of the fade `generation`; posts the next until the fade is done.
+fn fade_step(generation: u64) {
+    let Some((start, from, to)) = FADE.lock().ok().and_then(|fade| match *fade {
+        Some((start, from, to, g)) if g == generation => Some((start, from, to)),
+        _ => None,
+    }) else {
+        return;
+    };
+    let t = start.elapsed().as_secs_f64() / THEME_FADE.as_secs_f64();
+    GROUND.store(
+        from.mix(to, THEME_FADE_CURVE.y_at(t)).argb(),
+        Ordering::Relaxed,
+    );
+    repaint_ground();
+    if t < 1.0 {
+        schedule(FadeStepTask::new(generation), FADE_STEP.as_millis() as i64);
+    }
+}
+
+wrap_task! {
+    struct FadeStepTask {
+        generation: u64,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            fade_step(self.generation);
+        }
+    }
+}
+
+/// Fills the native surfaces that show the ground with `background`: the window, the
+/// page panels, the page corners and the dock's.
+fn repaint_ground() {
+    let (window, content, masks) =
+        with_shell(|s| (s.window.clone(), s.content.clone(), s.corner_masks.clone()));
+    if let Some(window) = window {
+        View::from(&window).set_background_color(background());
+    }
+    if let Some(content) = content {
+        View::from(&content).set_background_color(background());
+    }
+    for mask in masks {
+        repaint_mask(&mask.overlay, mask.corner);
+    }
+    let (panels, dock_masks) = with_shell(|s| {
+        let d = &s.dock;
+        let panels: Vec<View> = [&s.stage, &d.spacer, &d.panel, &d.column]
+            .into_iter()
+            .filter_map(|p| p.as_ref().map(View::from))
+            .collect();
+        (panels, d.masks.clone())
+    });
+    for panel in panels {
+        panel.set_background_color(background());
+    }
+    for (corner, mask) in dock_masks {
+        repaint_mask(&mask, corner);
+    }
+}
+
+/// Resolves the look again after the theme, the overrides or the variant changed, and
+/// moves every surface to it: the UI page (pushed state), the native ground with its
+/// fade, and DevTools' sheet. The caller pushes the state and saves the settings.
+pub(super) fn apply_look() {
+    refresh_look();
+    if let Some(ground) = with_shell(|s| s.look.as_ref().map(|l| l.colour(theme::Colour::Ground))) {
+        fade_ground(ground);
+    }
+    let devtools: Vec<Browser> = with_shell(|s| {
+        s.entries
+            .values()
+            .filter_map(|e| e.devtools_browser.clone())
+            .collect()
+    });
+    for browser in &devtools {
+        theme_devtools(browser);
+        restyle_devtools(browser);
+    }
+}
+
+/// The variant shown now.
+fn variant() -> theme::Variant {
+    if LIGHT_THEME.load(Ordering::Relaxed) {
+        theme::Variant::Light
+    } else {
+        theme::Variant::Dark
+    }
+}
+
+/// The look the browser draws with now; before the settings are read, the built-in
+/// theme's.
+pub(super) fn look_of(s: &Shell) -> theme::Look {
+    s.look
+        .clone()
+        .unwrap_or_else(|| theme::builtin::default_look(variant()))
 }
 
 /// Resolves the look of the current variant from the chosen theme and the overrides,
 /// keeps it in the shell state and reports what could not be used.
 pub(super) fn refresh_look() {
-    let variant = if LIGHT_THEME.load(Ordering::Relaxed) {
-        theme::Variant::Light
-    } else {
-        theme::Variant::Dark
-    };
+    let variant = variant();
     let warnings = with_shell(|s| {
         let (look, warnings) = looks::resolve(&s.themes, &s.theme, &s.theme_overrides, variant);
         s.look = Some(look);

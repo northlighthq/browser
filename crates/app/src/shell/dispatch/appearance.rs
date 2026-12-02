@@ -99,48 +99,39 @@ pub(super) fn set_appearance(
         s.theme_overrides = overrides;
         Ok::<(), String>(())
     })?;
-    refresh_look();
+    apply_look();
     settings_changed(Setting::Appearance)
 }
 
-/// Switches between the light and dark theme: the window, its panels, the masks and
-/// DevTools follow.
+/// Chooses the theme `id` among the installed ones; the user's overrides stay, unless
+/// they break a rule over the new theme, which refuses the choice and says which.
+pub(super) fn choose_theme(id: &str) -> Result<(), String> {
+    with_shell(|s| {
+        let Some(theme) = looks::find(&s.themes, id) else {
+            return Err(format!("the theme {id:?} is not installed"));
+        };
+        let id = theme.id.clone();
+        looks::check(&s.themes, &id, &s.theme_overrides)
+            .map_err(|e| format!("your overrides do not fit this theme: {e}"))?;
+        s.theme = id;
+        Ok(())
+    })?;
+    apply_look();
+    settings_changed(Setting::Appearance)
+}
+
+/// Records whether the system asks for reduced motion, as the UI page reports it: the
+/// window's ground then switches with the theme at once instead of fading.
+pub(super) fn set_reduced_motion(reduced: bool) -> Result<(), String> {
+    REDUCED_MOTION.store(reduced, Ordering::Relaxed);
+    Ok(())
+}
+
+/// Switches between the light and dark variant of the theme: the window, its panels,
+/// the masks, the UI page and DevTools follow.
 pub(super) fn set_theme(light: bool) -> Result<(), String> {
     LIGHT_THEME.store(light, Ordering::Relaxed);
-    refresh_look();
-    let (window, content, masks) =
-        with_shell(|s| (s.window.clone(), s.content.clone(), s.corner_masks.clone()));
-    if let Some(window) = window {
-        View::from(&window).set_background_color(background());
-    }
-    if let Some(content) = content {
-        View::from(&content).set_background_color(background());
-    }
-    for mask in masks {
-        repaint_mask(&mask.overlay, mask.corner);
-    }
-    let (panels, dock_masks, devtools) = with_shell(|s| {
-        let d = &s.dock;
-        let panels: Vec<View> = [&s.stage, &d.spacer, &d.panel, &d.column]
-            .into_iter()
-            .filter_map(|p| p.as_ref().map(View::from))
-            .collect();
-        let devtools: Vec<Browser> = s
-            .entries
-            .values()
-            .filter_map(|e| e.devtools_browser.clone())
-            .collect();
-        (panels, d.masks.clone(), devtools)
-    });
-    for panel in panels {
-        panel.set_background_color(background());
-    }
-    for (corner, mask) in dock_masks {
-        repaint_mask(&mask, corner);
-    }
-    for browser in &devtools {
-        theme_devtools(browser);
-    }
+    apply_look();
     push_state();
     save_settings();
     emit(EventKind::WindowThemeChanged, || {

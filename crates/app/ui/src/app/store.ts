@@ -21,7 +21,7 @@ export const [ui, setUi] = createStore<UiState>({
   compact: false,
   prompt: null,
   light: false,
-  theme: { id: "builtin.default", properties: [] },
+  theme: { id: "builtin.default", properties: [], density: "regular", glass: true },
   suggestions: [],
   workspaces: [],
   groups: [],
@@ -91,13 +91,33 @@ export const faviconOf = (id: number): string | undefined => {
   return favicon?.startsWith(FAVICON_PREFIX) ? favicon : undefined;
 };
 
-/** Marks `doc`'s body with the chosen accent, density, corners and glass (styles/appearance.css). */
+/** The theme's custom properties each document's body holds, to remove those a new look leaves out. */
+const themed = new WeakMap<Document, Set<string>>();
+
+/**
+ * Gives `doc`'s body the theme's look: its tokens as custom properties, set through the
+ * CSSOM (the page's Content-Security-Policy forbids inline styles, not this), and its
+ * density, radii and glass as attributes (styles/appearance.css). The first time, the
+ * colours are set without a fade; later changes cross-fade (styles/tokens.css).
+ */
 export function applyLook(doc: Document) {
   const body = doc.body;
-  body.dataset.accent = ui.settings.accent;
-  body.dataset.density = ui.settings.density;
-  body.dataset.corners = ui.settings.corners;
-  body.classList.toggle("no-glass", !ui.settings.glass);
+  const theme = ui.theme;
+  const before = themed.get(doc);
+  const now = new Set<string>();
+  for (const [name, value] of theme.properties) {
+    body.style.setProperty(name, value);
+    now.add(name);
+  }
+  for (const name of before ?? []) if (!now.has(name)) body.style.removeProperty(name);
+  themed.set(doc, now);
+  body.dataset.density = theme.density;
+  body.dataset.glass = theme.glass ? "on" : "off";
+  for (const size of ["s", "m", "l"]) body.toggleAttribute(`data-radius-${size}`, now.has(`--radius-${size}`));
+  if (!before && theme.properties.length > 0) {
+    // After the first look has been drawn, so it does not fade in from the built-in one.
+    doc.defaultView?.requestAnimationFrame(() => body.classList.add("fade"));
+  }
 }
 
 /** How long a closing tab collapses before it is closed, in ms; matches styles/tabs.css. */

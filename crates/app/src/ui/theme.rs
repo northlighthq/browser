@@ -12,7 +12,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
 use theme::builtin::{ACCENTS, DEFAULT_ID};
-use theme::{Colour, Font, Look, Other, Refusal, Theme, Token, Tokens, Value, Variant};
+use theme::{Colour, Font, Look, Other, Refusal, Rgba, Theme, Token, Tokens, Value, Variant};
 
 /// The interface's main colour as the appearance settings name it: one of the accent
 /// swatches (`theme::builtin::ACCENTS`).
@@ -371,6 +371,140 @@ pub fn default_id() -> String {
     DEFAULT_ID.to_string()
 }
 
+/// A colour with alpha as it shows over the opaque `background`, made opaque.
+fn shown(colour: Rgba, background: Rgba) -> Rgba {
+    let [r, g, b] = colour.over(background).map(|c| c.round() as u8);
+    Rgba::rgb(r, g, b)
+}
+
+/// DevTools' design tokens for `look`, as a style sheet to follow
+/// `ui/devtools-theme.css`, which holds the built-in theme's values: empty for the
+/// built-in look, so DevTools look exactly as that file says. For any other look, the
+/// same roles are derived from the look's ground, surface, text and accent, in the
+/// proportions the file's values have to the built-in ones. The selector outweighs the
+/// file's (`:root.theme-with-dark-background`); the browser emulates the colour scheme
+/// of the look's variant, so the file's own rules for it apply below these.
+pub fn devtools_sheet(look: &Look) -> String {
+    if *look == theme::builtin::default_look(look.variant) {
+        return String::new();
+    }
+    let ground = look.colour(Colour::Ground);
+    let surface = look.colour(Colour::Surface);
+    let accent = shown(look.colour(Colour::Accent), surface);
+    let text = shown(look.colour(Colour::Text), surface);
+    let text_2 = shown(look.colour(Colour::Text2), surface);
+    let text_3 = shown(look.colour(Colour::Text3), surface);
+    let white = Rgba::rgb(255, 255, 255);
+    let roles: Vec<(&str, Rgba)> = match look.variant {
+        Variant::Light => {
+            let panel = ground.mix(surface, 0.4);
+            let primary = accent.mix(text, 0.15);
+            let tonal = surface.mix(accent, 0.18);
+            let on_tonal = accent.mix(text, 0.6);
+            let tonal_outline = surface.mix(accent, 0.45);
+            let select = surface.mix(accent, 0.3);
+            vec![
+                ("cdt-base-container", surface),
+                ("cdt-base", surface),
+                ("base", surface),
+                ("base-container", panel),
+                ("base-container-elevated", surface),
+                ("omnibox-container", panel),
+                ("header-container", ground),
+                ("neutral-container", ground),
+                ("surface", surface),
+                ("surface1", surface.mix(accent, 0.03)),
+                ("surface2", surface.mix(accent, 0.05)),
+                ("surface3", surface.mix(accent, 0.07)),
+                ("surface4", surface.mix(accent, 0.08)),
+                ("surface5", surface.mix(accent, 0.09)),
+                ("surface-variant", ground.mix(text, 0.035)),
+                ("divider", ground.mix(text, 0.055)),
+                ("on-base-divider", ground.mix(text, 0.055)),
+                ("divider-prominent", ground.mix(text, 0.15)),
+                ("neutral-outline", ground.mix(text, 0.18)),
+                ("outline", ground.mix(text, 0.45)),
+                ("on-surface", text),
+                ("on-base", text),
+                ("on-surface-subtle", text_2),
+                ("on-surface-secondary", text_2),
+                ("on-surface-light", text_3),
+                ("primary", primary),
+                ("primary-bright", accent),
+                ("inverse-primary", accent.mix(surface, 0.45)),
+                ("tonal-container", tonal),
+                ("on-tonal-container", on_tonal),
+                ("on-surface-primary", on_tonal),
+                ("tonal-outline", tonal_outline),
+                ("divider-on-tonal-container", tonal_outline),
+                ("gradient-primary", tonal),
+                ("state-focus-ring", accent),
+                ("state-focus-select", select),
+                ("state-header-hover", select),
+                ("state-on-header-hover", on_tonal),
+                ("state-text-highlight", primary),
+                ("state-ripple-primary", Rgba { a: 71, ..accent }),
+            ]
+        }
+        Variant::Dark => {
+            let panel = ground.mix(surface, 0.27);
+            let elevated = surface.mix(text, 0.03);
+            let primary = accent.mix(white, 0.35);
+            let bright = accent.mix(white, 0.15);
+            let tonal = surface.mix(accent, 0.25);
+            let on_tonal = accent.mix(white, 0.8);
+            vec![
+                ("cdt-base-container", panel),
+                ("cdt-base", surface),
+                ("base", surface),
+                ("base-container", panel),
+                ("base-container-elevated", elevated),
+                ("omnibox-container", panel),
+                ("header-container", surface),
+                ("neutral-container", elevated),
+                ("surface", panel),
+                ("surface1", panel.mix(accent, 0.04)),
+                ("surface2", panel.mix(accent, 0.06)),
+                ("surface3", panel.mix(accent, 0.08)),
+                ("surface4", panel.mix(accent, 0.09)),
+                ("surface5", panel.mix(accent, 0.1)),
+                ("surface-variant", surface.mix(text, 0.06)),
+                ("divider", surface.mix(text, 0.07)),
+                ("on-base-divider", surface.mix(text, 0.07)),
+                ("divider-prominent", surface.mix(text, 0.17)),
+                ("neutral-outline", surface.mix(text, 0.25)),
+                ("outline", surface.mix(text, 0.42)),
+                ("on-surface", text),
+                ("on-base", text),
+                ("on-surface-subtle", text_2),
+                ("on-surface-secondary", text_2),
+                ("on-surface-light", text_3),
+                ("primary", primary),
+                ("primary-bright", bright),
+                ("inverse-primary", accent),
+                ("tonal-container", tonal),
+                ("on-tonal-container", on_tonal),
+                ("on-surface-primary", on_tonal),
+                ("tonal-outline", accent),
+                ("divider-on-tonal-container", surface.mix(accent, 0.45)),
+                ("gradient-primary", tonal),
+                ("state-focus-ring", bright),
+                ("state-focus-select", surface.mix(accent, 0.5)),
+                ("state-header-hover", tonal),
+                ("state-on-header-hover", on_tonal),
+                ("state-text-highlight", primary),
+                ("state-ripple-primary", Rgba { a: 82, ..accent }),
+            ]
+        }
+    };
+    let mut sheet = String::from("\n:root:root:root {\n");
+    for (role, colour) in roles {
+        sheet.push_str(&format!("  --sys-color-{role}: {colour} !important;\n"));
+    }
+    sheet.push_str("}\n");
+    sheet
+}
+
 /// The custom property a colour token sets. The accent is `--ui-accent` because
 /// several style rules use a local `--accent` for their own tone (`sitecard.css`).
 fn colour_property(colour: Colour) -> String {
@@ -627,5 +761,38 @@ mod tests {
         let props = properties(&fjord);
         assert!(props.contains(&("--radius-m".to_string(), "12px".to_string())));
         assert!(props.contains(&("--radius-l".to_string(), "20px".to_string())));
+    }
+
+    #[test]
+    fn devtools_keep_their_sheet_for_the_built_in_look_and_follow_any_other() {
+        // The roles must be design tokens DevTools' sheet already sets for the variant:
+        // a role that is not there would be a name DevTools do not have.
+        let source = include_str!("../../ui/devtools-theme.css");
+        let (light_rules, dark_rules) = source
+            .split_once(":root.theme-with-dark-background")
+            .unwrap();
+        let (themes, _) = installed();
+        for variant in Variant::ALL {
+            assert_eq!(devtools_sheet(&theme::builtin::default_look(variant)), "");
+            let rules = match variant {
+                Variant::Light => light_rules,
+                Variant::Dark => dark_rules,
+            };
+            for theme in &themes[1..] {
+                let sheet = devtools_sheet(&theme.look(variant));
+                let roles: Vec<&str> = sheet
+                    .lines()
+                    .filter_map(|l| l.trim().strip_prefix("--"))
+                    .filter_map(|l| l.split(':').next())
+                    .collect();
+                assert_eq!(roles.len(), 40, "{} {variant}", theme.id);
+                for role in roles {
+                    assert!(rules.contains(&format!("--{role}:")), "{role} in {variant}");
+                }
+            }
+        }
+        // Fjord's dark surface is the base the dark panels use.
+        let fjord = find(&themes, "builtin.fjord").unwrap().look(Variant::Dark);
+        assert!(devtools_sheet(&fjord).contains("--sys-color-base: #1f2630 !important;"));
     }
 }

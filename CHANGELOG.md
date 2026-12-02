@@ -332,6 +332,11 @@ All notable changes to this project are documented in this file. The format is b
   overrides of the theme's values; settings from earlier versions are converted when
   the browser starts. In the light theme the orange accent is slightly darker, so that
   it stands out from white surfaces enough (3:1).
+- Switching between the light and dark theme cross-fades the whole window in a quarter
+  of a second, the window's edges and page corners included; with reduced motion it
+  switches at once. The new tab and error pages take the theme's colours (their cards
+  are a shade lighter in the dark theme than before), and DevTools in the dock follow
+  the theme's colours as well as its light or dark choice.
 - Background tabs use less memory on Linux with zram swap. A sleeping tab (frozen in
   the background) has its memory compressed 35 s after it was left, even while the
   browser is within its memory budget; this needs the browser's own cgroup per page

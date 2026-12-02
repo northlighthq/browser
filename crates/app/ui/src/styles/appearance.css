@@ -1,14 +1,11 @@
-/* Appearance (Settings, Appearance, Look): the accent colour, the density, the corners
-   and the glass, set on each document's body by the UI page (`applyLook`). */
+/* Appearance: the theme's accent, density, radii and glass, set on each document's
+   body by the UI page (`applyLook`) from the look the browser resolved: the accent as
+   `--ui-accent`, the density as `data-density`, each radius the look sets as a property
+   with a `data-radius-*` attribute, and the glass as `data-glass`. Until the first
+   state arrives, the built-in theme's accent. */
 body {
   --ui-accent: #4f7fd9;
 }
-
-body[data-accent="green"] { --ui-accent: #3f9b6f; }
-body[data-accent="purple"] { --ui-accent: #8a63d2; }
-body[data-accent="orange"] { --ui-accent: #d9822b; }
-body[data-accent="pink"] { --ui-accent: #d25b8a; }
-body[data-accent="graphite"] { --ui-accent: #8a8f98; }
 
 body[data-density="compact"] {
   font-size: 12px;
@@ -34,23 +31,21 @@ body[data-density="spacious"] .tile {
   height: 50px;
 }
 
-body[data-corners="square"] :is(.row:not(.in-group), .tile, .omnibox, .switch, .icon, .settings-card, .menu, .suggestions, .site-card, .group-header.collapsed:not(.joined), .avatar, .button) {
-  border-radius: 4px;
+/* A radius the look leaves unset keeps each element's own. */
+body[data-radius-s] :is(.icon, .group-header.collapsed:not(.joined), .avatar) {
+  border-radius: var(--radius-s);
 }
 
-body[data-corners="square"] .sheet {
-  border-radius: 6px 6px 0 0;
+body[data-radius-m] :is(.row:not(.in-group), .tile, .omnibox, .switch, .settings-card, .menu, .suggestions, .site-card, .button) {
+  border-radius: var(--radius-m);
 }
 
-body[data-corners="round"] :is(.row:not(.in-group), .tile, .omnibox, .switch, .settings-card, .menu, .suggestions, .site-card, .button) {
-  border-radius: 14px;
+body[data-radius-l] .sheet {
+  border-radius: var(--radius-l) var(--radius-l) 0 0;
 }
 
-body[data-corners="round"] .sheet {
-  border-radius: 22px 22px 0 0;
-}
-
-body.no-glass :is(.suggestions, .site-card, .password-card) {
+/* No blur turns the glass off: floating surfaces are opaque. */
+body[data-glass="off"] :is(.suggestions, .site-card, .password-card) {
   background: var(--surface);
   backdrop-filter: none;
 }

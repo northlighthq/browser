@@ -2,13 +2,16 @@
 // keyboard focus when the settings open and close.
 //
 // Order: none. The checks put back what they change (DuckDuckGo, the default download
-// folder, the dark theme, the settings closed), which the search checks rely on. The
-// focus check needs the isolated display and xdotool (lib/keyboard.mjs); it leaves the
-// active tab on Fixture One.
+// folder, the dark theme, the built-in theme, the sidebar address bar, the settings
+// closed), which the search checks rely on. The focus check needs the isolated display
+// and xdotool (lib/keyboard.mjs); it leaves the active tab on Fixture One. The theme
+// switch samples the screen with ImageMagick on the isolated display, and says so when
+// it cannot.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { profile, sleep, stderr, waitFor, check, ui, uiState, command } from "../lib/harness.mjs";
+import { execFileSync } from "node:child_process";
+import { display, findProgram, profile, sleep, stderr, waitFor, check, ui, surf, uiState, command, targets, Session } from "../lib/harness.mjs";
 import { fixturePage } from "../lib/input.mjs";
 import { keyReaches, nativeKeyboard } from "../lib/keyboard.mjs";
 
@@ -45,6 +48,77 @@ export const lightTheme = check("the light theme can be switched on and off and 
   await waitFor("settings saved", async () => existsSync(file) && JSON.parse(readFileSync(file, "utf8")).light === true);
   await command({ cmd: "set_theme", light: false });
   await waitFor("dark", async () => (await uiState()).light === false);
+});
+
+// The colour of a few screen points of the browser's own display, as "rrggbb"; null
+// on the shared desktop or without ImageMagick's `import` and `magick`.
+const screenColours = (points) => {
+  if (!display?.env.DISPLAY || !findProgram("import") || !findProgram("magick")) return null;
+  const file = join(profile, "screen.png");
+  execFileSync("import", ["-display", display.env.DISPLAY, "-window", "root", file]);
+  const format = points.map(([x, y]) => `%[hex:p{${x},${y}}]`).join(" ");
+  const out = execFileSync("magick", [file, "-format", format, "info:"]).toString().trim().toLowerCase();
+  return out.split(" ").map((hex) => hex.slice(0, 6));
+};
+
+export const themeSwitch = check("a theme switch changes every surface at once and leaves the page's CSP as it was", async () => {
+  const policy = "document.querySelector('meta[http-equiv=\"Content-Security-Policy\"]')?.content";
+  const built = readFileSync("crates/app/ui/dist/index.html", "utf8").match(/http-equiv="Content-Security-Policy" content="([^"]*)"/)?.[1];
+  if (!built || (await ui.eval(policy)) !== built) throw new Error("the UI page's policy is not the built one");
+  await ui.eval("window.cspViolations = 0; document.addEventListener('securitypolicyviolation', () => cspViolations++), true");
+  const ground = "getComputedStyle(document.body).getPropertyValue('--ground')";
+  const light = (await uiState()).light;
+  // Ember's ground (crates/theme/themes/ember.json) and the built-in one (tokens.css).
+  const ember = light ? ["f4ede4", "rgb(244, 237, 228)"] : ["1a1613", "rgb(26, 22, 19)"];
+  const builtIn = light ? "f2f0ec" : "1c1c1e";
+  // A point of the sidebar (the UI page) and one of the native margin right of the page.
+  const [x, y, w, h] = JSON.parse(await ui.eval("JSON.stringify([screenX, screenY, outerWidth, outerHeight])"));
+  const points = [[x + 200, y + 20], [x + w - 4, y + Math.round(h / 2)]];
+  const frame = () => ui.eval("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
+  // With reduced motion nothing fades: the frame after the switch shows the new ground
+  // in the page and in the window around it.
+  await ui.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await sleep(300);
+  try {
+    await command({ cmd: "choose_theme", id: "builtin.ember" });
+    await waitFor("Ember chosen", async () => (await uiState()).theme.id === "builtin.ember");
+    await frame();
+    const shown = screenColours(points);
+    if (shown === null) console.log("note: no own display or no ImageMagick; the screen was not sampled");
+    else if (shown.some((c) => c !== ember[0])) throw new Error(`the frame after the switch shows ${shown.join(", ")}, not ${ember[0]}`);
+    // Every document of the UI page has it: the window's, the surface's and the top bar's.
+    await waitFor("the UI page in Ember", async () => (await ui.eval(ground)) === ember[1]);
+    await waitFor("the surface in Ember", async () => (await surf.eval(ground)) === ember[1]);
+    await command({ cmd: "set_address_bar", position: "top" });
+    const bar = new Session((await waitFor("top bar", async () => (await targets()).find((t) => t.title === "Browser top bar"))).webSocketDebuggerUrl);
+    try {
+      await waitFor("the top bar in Ember", async () => (await bar.eval(ground)) === ember[1]);
+    } finally {
+      bar.close();
+      await command({ cmd: "set_address_bar", position: "sidebar" });
+    }
+    // The browser's own pages are drawn in it too.
+    await command({ cmd: "new_tab" });
+    const page = new Session((await waitFor("new tab page", async () => (await targets()).find((t) => t.title === "New tab"))).webSocketDebuggerUrl);
+    try {
+      const pageGround = "getComputedStyle(document.documentElement).getPropertyValue('--ground').trim()";
+      await waitFor("the new tab page in Ember", async () => (await page.eval(pageGround)) === `#${ember[0]}`);
+    } finally {
+      page.close();
+      await command({ cmd: "close_tab", id: null });
+    }
+  } finally {
+    await ui.send("Emulation.setEmulatedMedia", { features: [] });
+    await sleep(300);
+    await command({ cmd: "choose_theme", id: "builtin.default" });
+  }
+  // With motion, the switch back fades and settles on the built-in ground everywhere.
+  await waitFor("the built-in theme back", async () => (await uiState()).theme.id === "builtin.default");
+  await sleep(600);
+  const back = screenColours(points);
+  if (back !== null && back.some((c) => c !== builtIn)) throw new Error(`after the fade the screen shows ${back.join(", ")}, not ${builtIn}`);
+  if ((await ui.eval(policy)) !== built) throw new Error("the UI page's policy changed");
+  if ((await ui.eval("cspViolations")) !== 0) throw new Error("the theme switch broke the UI page's policy");
 });
 
 export const settingsTakeFocus = check("the settings take the keyboard focus from a page and give it back", async () => {

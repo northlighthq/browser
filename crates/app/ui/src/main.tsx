@@ -114,6 +114,15 @@ createRoot(() =>
   }),
 );
 
+// The browser fades the parts of a theme switch it draws itself unless the system asks
+// for reduced motion, which only this page can see.
+{
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const report = () => send({ cmd: "set_reduced_motion", reduced: reduced.matches });
+  report();
+  reduced.addEventListener("change", report);
+}
+
 // Layout classes for the styles; set here, as the settings follow the sidebar's side too.
 createRoot(() => {
   bodyClass(document, "right", () => ui.settings.sidebarSide === "right");

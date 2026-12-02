@@ -12,4 +12,12 @@ id: string,
  * Custom properties to set on every document's body, `[name, value]`, written by
  * the browser from typed values (`ui::theme::properties`).
  */
-properties: Array<[string, string]>, };
+properties: Array<[string, string]>, 
+/**
+ * The look's density: `compact`, `regular` or `spacious`.
+ */
+density: string, 
+/**
+ * Floating surfaces are frosted glass; off when the look's glass blur is 0.
+ */
+glass: boolean, };

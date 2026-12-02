@@ -260,6 +260,15 @@ pub enum Command {
     SetTheme {
         light: bool,
     },
+    /// Chooses an installed theme by its id (`ui::theme`); the user's overrides stay.
+    ChooseTheme {
+        id: String,
+    },
+    /// The system asks for reduced motion, or no longer does (the UI page reports it):
+    /// the browser's own fades then switch at once.
+    SetReducedMotion {
+        reduced: bool,
+    },
     /// Follows the system's light or dark preference (the UI page reports it with
     /// `SetTheme`), or keeps the chosen theme.
     SetFollowSystemTheme {
@@ -795,7 +804,11 @@ pub fn announced(command: &Command) -> Announced {
             Silent("address-bar input is typed text, which never produces events")
         }
         Command::SetTheme { .. } => Emits(&[K::WindowThemeChanged]),
-        Command::SetFollowSystemTheme { .. }
+        Command::SetReducedMotion { .. } => {
+            Silent("a system preference the UI page reports; no setting changes")
+        }
+        Command::ChooseTheme { .. }
+        | Command::SetFollowSystemTheme { .. }
         | Command::SetSearchEngine { .. }
         | Command::SaveSearchEngine { .. }
         | Command::RemoveSearchEngine { .. }
@@ -1275,6 +1288,8 @@ mod tests {
             Command::CloseWindow,
             Command::Suggest { input: "a".into() },
             Command::SetTheme { light: true },
+            Command::ChooseTheme { id: "a.b".into() },
+            Command::SetReducedMotion { reduced: true },
             Command::SetFollowSystemTheme { follow: true },
             Command::SetSettingsOpen { open: true },
             Command::SetSearchEngine {

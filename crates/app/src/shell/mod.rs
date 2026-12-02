@@ -70,7 +70,7 @@ use plugins::events::{Event, EventKind, Location, Setting};
 use serde::Serialize;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -218,6 +218,7 @@ pub fn open(
         s.throwaway = throwaway;
     });
     refresh_look();
+    snap_ground();
     if prefs.download_dir.is_none() {
         find_default_download_dir();
     }
