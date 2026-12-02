@@ -29,7 +29,9 @@ All notable changes to this project are documented in this file. The format is b
   widget, or Rust compiled to WebAssembly), `devkit build` builds it into a directory
   ready to pack, and `devkit check` checks that directory and lists what only the
   browser can check at install. The JavaScript SDK bundles a plugin's logic module in
-  the same build and has a test harness that runs that logic in Node.
+  the same build and has a test harness that runs that logic in Node. `devkit build`
+  writes widgets into the directory the manifest names for them, so the demo plugin
+  in `examples/plugins/demo-counter` builds, packs and installs with it.
 - Linux, for plugin developers: `--load-plugin=<dir>` loads a plugin with logic from a
   directory on a throwaway profile (it is refused on the real profile; at most eight
   directories). The plugin runs in a sandboxed plugin host, alone in a host of its own

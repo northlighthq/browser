@@ -104,9 +104,12 @@ js-widget|wasm-rust [--name <name>]`, `build <dir> [--sdk <dir>]`, `check <dir>`
   [host-api](host-api.md) by hand, with the release profile of section 1; there is no
   Rust SDK yet).
 - `build` writes `<dir>/dist`, replacing only an earlier build. A JavaScript project
-  (a `package.json`) is compiled by the SDK's `bin/build.mjs` with Node: every file in
-  `src/widgets/` to `widgets/<id>.json`, and `src/logic.tsx` to the `.js` module the
-  manifest names. The SDK is taken from `node_modules/@northlight/widgets` or `--sdk`;
+  (a `package.json`, or neither a `package.json` nor a `Cargo.toml` and `--sdk` given)
+  is compiled by the SDK's `bin/build.mjs` with Node: every file in `src/widgets/` and
+  `src/widgets.tsx` to `<id>.json` in the directory of the manifest's widget files
+  (`widgets/` when it names none; widget files in several directories are refused),
+  and `src/logic.tsx` to the `.js` module the manifest names. The SDK is taken from
+  `node_modules/@northlight/widgets` or `--sdk`;
   nothing is installed by the build. A Rust project (a `Cargo.toml`) is built with the
   author's `cargo` for `wasm32-unknown-unknown` and its module copied under the name
   the manifest gives. The files the manifest names that the build does not make are
@@ -156,6 +159,11 @@ js-widget|wasm-rust [--name <name>]`, `build <dir> [--sdk <dir>]`, `check <dir>`
     --logic examples/plugins/demo-counter/src/logic.tsx examples/plugins/demo-counter/src/widgets.tsx
   sdk/js/node_modules/.bin/tsc -p examples/plugins/demo-counter
   ```
+
+  `devkit build <copy of the demo> --sdk sdk/js` builds the same files into the copy's
+  `dist/`, which `devkit pack` and `devkit sign` turn into a package that installs
+  through Settings, Plugins (the end-to-end check `demoPackage` in
+  `tools/e2e/checks/install.mjs` does this).
 
   Run it on a throwaway profile; the counter is placed at the top of the sidebar:
 

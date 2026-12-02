@@ -3,19 +3,22 @@
 // its own settings category, where `plugin_grant` cannot change them, an optional one
 // is granted and counted in the audit, and one is revoked; a sensitive grant asks with
 // a hold-to-confirm sheet; its kept package is changed while the browser is stopped
-// and the plugin is disabled at the next start; uninstalling deletes its files.
+// and the plugin is disabled at the next start; uninstalling deletes its files. The
+// demo plugin (`examples/plugins/demo-counter`) is built with `devkit build`, signed,
+// installed the same way, and its widget placed, drawn by its logic and uninstalled.
 //
 // Order: after the Passwords keyring exists (installing may ask to unlock it) and
 // after the unpacked plugin's checks. `buildAndInstall`, `grantsAndRevoke`,
-// `sensitiveGrantHolds` and `offKeepsCategory` run in one session;
+// `sensitiveGrantHolds`, `offKeepsCategory` and `demoPackage` run in one session;
 // `tamperWhileStopped` runs between a clean exit and a restart; `disabledAfterTamper`
 // and `uninstallDeletes` run after that restart. Each leaves the settings closed.
+// `demoPackage` needs the JavaScript SDK's dependencies (`npm --prefix sdk/js ci`).
 // Linux only (plugin hosts).
 
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { origin, vaultPassword } from "../lib/fixtures.mjs";
 import { binary, check, command, pluginFixture, profile, sleep, step, stderr, surf, ui, uiState, waitFor } from "../lib/harness.mjs";
 import { clickInPasswordCard, passwordCardGone, typeInPasswordCard } from "./passwords.mjs";
@@ -23,6 +26,7 @@ import { clickInPasswordCard, passwordCardGone, typeInPasswordCard } from "./pas
 const ID = "org.example.e2e.install";
 const NAME = "Install fixture";
 const devkit = join(dirname(binary), "devkit");
+const repository = resolve(dirname(new URL(import.meta.url).pathname), "../../..");
 /** The throwaway directory with the key, the plugin's copy and its package. */
 let work = null;
 let packageFile = null;
@@ -275,6 +279,60 @@ export const offKeepsCategory = check("a turned-off plugin keeps its category, w
   await waitFor("tabs.origins revoked while off", async () => (await consent())?.grants["tabs.origins"] === false);
   await waitFor("the revocation recorded", () => !recorded().grants.includes("tabs.origins"));
   await setOn(true);
+  await closeSettings();
+}));
+
+const DEMO = "org.example.demo.counter";
+
+export const demoPackage = check("the demo plugin built with devkit installs from its signed package and draws its widget", tidy(async () => {
+  const sdk = join(repository, "sdk", "js");
+  if (!existsSync(join(sdk, "node_modules", "esbuild"))) {
+    throw new Error("the JavaScript SDK's dependencies are not installed: run npm --prefix sdk/js ci");
+  }
+  const dir = mkdtempSync(join(tmpdir(), "e2e-install-demo-"));
+  try {
+    // The demo's committed build is left behind: devkit build makes it again.
+    cpSync(join(repository, "examples", "plugins", "demo-counter"), join(dir, "demo"), {
+      recursive: true,
+      filter: (from) => !from.endsWith("/build"),
+    });
+    writeFileSync(join(dir, "passphrase"), "a throwaway passphrase for the demo package\n");
+    const run = (...args) => execFileSync(devkit, args, { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+    run("build", "demo", "--sdk", sdk);
+    run("key", "new", "publisher.key", "--passphrase-file", "passphrase");
+    run("pack", "demo/dist", "--out", "demo.nlplugin");
+    run("sign", "--key", "publisher.key", "demo.nlplugin", "--passphrase-file", "passphrase");
+    await openPlugins();
+    await ok({ cmd: "plugins", action: { do: "open", path: join(dir, "demo.nlplugin") } });
+    const card = await waitFor("the install card", () => ui.eval(`document.querySelector(".plugin-card")?.innerText ?? null`), 15000);
+    if (!card.includes("Install Demo counter?")) throw new Error(`the card: ${card}`);
+    await waitFor("Install armed", () => ui.eval(`document.querySelector("#plugin-install")?.disabled === false`));
+    await ui.eval(`document.querySelector("#plugin-install").click(), 1`);
+    const demoState = () => ui.eval(`document.querySelector('.plugin-page[data-plugin="${DEMO}"]')?.dataset.state ?? null`);
+    await unlockIfAsked(async () => (await demoState()) === "on");
+    await waitFor("the demo on its page", async () => (await demoState()) === "on", 15000);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  await closeSettings();
+  await waitFor("the library offers its counter", async () =>
+    (await uiState()).pluginWidgets.library.find((o) => o.plugin === DEMO && o.widget === "counter")?.available);
+  await ok({ cmd: "place_plugin_widget", plugin: DEMO, widget: "counter", placement: "sidebar.top", size: "s" });
+  const copy = (await waitFor("the copy in the state", async () =>
+    (await uiState()).pluginWidgets.widgets.find((w) => w.plugin === DEMO && w.widget === "counter"))).instanceKey;
+  // Its logic, from the signed package, draws the copy; an installed plugin has no
+  // development badge.
+  const drawn = await waitFor("the counter drawn", () =>
+    ui.eval(`(() => { const f = document.querySelector('.plugin-frame[data-instance="${copy}"]'); if (!f) return null;
+      const t = f.querySelector(".plugin-body .cm-text")?.textContent ?? "";
+      return t.startsWith("Count") ? { text: t, development: !!f.querySelector(".plugin-frame-dev") } : null; })()`), 15000);
+  if (drawn.text !== "Count: 0" || drawn.development) throw new Error(`the copy: ${JSON.stringify(drawn)}`);
+  await ok({ cmd: "remove_plugin_widget", instance_key: copy });
+  await openPlugins();
+  await ui.eval(`document.querySelector('.plugin-page[data-plugin="${DEMO}"] .plugin-uninstall').click(), 1`);
+  await waitFor("the confirmation", () => ui.eval(`!!document.querySelector('.plugin-page[data-plugin="${DEMO}"] .plugin-uninstall-confirm')`));
+  await ui.eval(`document.querySelector('.plugin-page[data-plugin="${DEMO}"] .plugin-uninstall-confirm').click(), 1`);
+  await waitFor("the demo uninstalled", () => !existsSync(join(profile, "plugins", DEMO)));
   await closeSettings();
 }));
 

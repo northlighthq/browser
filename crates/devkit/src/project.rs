@@ -2,7 +2,8 @@
 //! sources into a package directory (`dist/`) and `check` validates a package
 //! directory before it is packed.
 //!
-//! Two kinds of project: a JavaScript one (a `package.json`) whose widgets and logic the
+//! Two kinds of project: a JavaScript one (a `package.json`, or neither file and an SDK
+//! given with `--sdk`) whose widgets and logic the
 //! JavaScript SDK's `bin/build.mjs` compiles with Node, and a Rust one (a `Cargo.toml`)
 //! built for `wasm32-unknown-unknown` with the author's own `cargo`. Neither build
 //! installs anything: the SDK must already be installed, and npm runs no install
@@ -216,8 +217,9 @@ pub(crate) fn build(dir: &Path, sdk: Option<&Path>) -> Result<(), Failure> {
         .logic
         .as_ref()
         .map(|l| l.module.as_str().to_string());
+    let widgets_dir = widget_dir(&manifest)?;
     if dir.join("package.json").is_file() {
-        build_js(dir, &out, sdk, logic.as_deref())?;
+        build_js(dir, &out, sdk, logic.as_deref(), &widgets_dir)?;
     } else if dir.join("Cargo.toml").is_file() {
         let Some(logic) = logic else {
             return Err(Failure::Failed(format!(
@@ -226,9 +228,14 @@ pub(crate) fn build(dir: &Path, sdk: Option<&Path>) -> Result<(), Failure> {
             )));
         };
         build_rust(dir, &out, &logic)?;
+    } else if sdk.is_some() {
+        // A project without a package.json that builds against a given SDK, as the
+        // repository's examples do.
+        build_js(dir, &out, sdk, logic.as_deref(), &widgets_dir)?;
     } else {
         return Err(Failure::Failed(format!(
-            "{} has neither a package.json nor a Cargo.toml to build from",
+            "{} has neither a package.json nor a Cargo.toml to build from \
+             (a JavaScript project without a package.json needs --sdk)",
             dir.display()
         )));
     }
@@ -256,11 +263,34 @@ pub(crate) fn build(dir: &Path, sdk: Option<&Path>) -> Result<(), Failure> {
     check(&out)
 }
 
+/// The directory, in the package, that the manifest's widget files are in: `widgets`
+/// when it names none. The SDK writes every compiled widget into one directory, so
+/// widget files in several directories are refused.
+fn widget_dir(manifest: &Manifest) -> Result<String, Failure> {
+    let mut dirs = manifest.contributes.widgets.iter().map(|w| {
+        w.file
+            .as_str()
+            .rsplit_once('/')
+            .map_or("", |(parent, _)| parent)
+    });
+    let Some(first) = dirs.next() else {
+        return Ok("widgets".to_string());
+    };
+    if let Some(other) = dirs.find(|d| *d != first) {
+        return Err(Failure::Failed(format!(
+            "the manifest's widget files are in more than one directory ({first:?} and \
+             {other:?}), and the build writes every widget into one"
+        )));
+    }
+    Ok(first.to_string())
+}
+
 fn build_js(
     dir: &Path,
     out: &Path,
     sdk: Option<&Path>,
     logic: Option<&str>,
+    widgets_out: &str,
 ) -> Result<(), Failure> {
     let sdk = match sdk {
         Some(sdk) => sdk.to_path_buf(),
@@ -289,10 +319,17 @@ fn build_js(
             }
         }
     }
+    // A project with few widgets may keep them in one file.
+    sources.extend(
+        ["widgets.tsx", "widgets.ts"]
+            .iter()
+            .map(|name| dir.join("src").join(name))
+            .filter(|path| path.is_file()),
+    );
     sources.sort();
     if !sources.is_empty() {
         args.push("--out".to_string());
-        args.push(out.join("widgets").display().to_string());
+        args.push(out.join(widgets_out).display().to_string());
         args.extend(sources.iter().map(|p| p.display().to_string()));
     }
     if let Some(logic) = logic {
@@ -319,7 +356,8 @@ fn build_js(
     }
     if args.is_empty() {
         return Err(Failure::Failed(format!(
-            "{} has no widget sources in src/widgets and the manifest names no logic module",
+            "{} has no widget sources in src/widgets or src/widgets.tsx and the manifest \
+             names no logic module",
             dir.display()
         )));
     }

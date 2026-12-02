@@ -514,6 +514,66 @@ fn a_javascript_logic_module_is_bundled_under_the_name_the_manifest_gives() {
     assert!(error.contains("main.wasm is not a .js module"), "{error}");
 }
 
+/// Copies the files of `from` (one level of subdirectories) into `to`.
+fn copy_project(from: &Path, to: &Path) {
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_project(&entry.path(), &target);
+        } else {
+            fs::create_dir_all(to).unwrap();
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+#[test]
+fn the_demo_plugin_builds_where_its_manifest_names_its_files() {
+    let dir = Scratch::new("demo");
+    let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plugins/demo-counter");
+    copy_project(&demo, &dir.path("demo"));
+    // What the build must make, not what the copy already holds.
+    fs::remove_dir_all(dir.path("demo/build")).unwrap();
+    // Without a package.json the project is a JavaScript one only when --sdk says so.
+    let error = failed(devkit(&dir, &["build", "demo"]), 1);
+    assert!(error.contains("needs --sdk"), "{error}");
+    let sdk = sdk();
+    ok(devkit(
+        &dir,
+        &["build", "demo", "--sdk", sdk.to_str().unwrap()],
+    ));
+    // The widget lands where the manifest names it, as the committed build has it.
+    assert_eq!(
+        fs::read(dir.path("demo/dist/build/counter.json")).unwrap(),
+        fs::read(demo.join("build/counter.json")).unwrap()
+    );
+    assert!(!dir.path("demo/dist/widgets").exists());
+    let bundle = fs::read_to_string(dir.path("demo/dist/build/logic.js")).unwrap();
+    assert!(bundle.contains("widget_render"), "not the logic runtime");
+    assert_eq!(
+        ship(&dir, "demo", "org.example.demo.counter"),
+        [
+            "build/counter.json",
+            "build/logic.js",
+            "icon.png",
+            "plugin.json"
+        ]
+    );
+    // The SDK writes every widget into one directory, so a manifest naming two is refused.
+    let manifest = fs::read_to_string(dir.path("demo/plugin.json")).unwrap().replace(
+        r#"[{ "id": "counter", "file": "build/counter.json" }]"#,
+        r#"[{ "id": "counter", "file": "build/counter.json" }, { "id": "other", "file": "more/other.json" }]"#,
+    );
+    assert!(manifest.contains("more/other.json"));
+    dir.write("demo/plugin.json", manifest.as_bytes());
+    let error = failed(
+        devkit(&dir, &["build", "demo", "--sdk", sdk.to_str().unwrap()]),
+        1,
+    );
+    assert!(error.contains("more than one directory"), "{error}");
+}
+
 #[test]
 fn new_refuses_bad_ids_names_templates_and_existing_directories() {
     let dir = Scratch::new("new-refusals");

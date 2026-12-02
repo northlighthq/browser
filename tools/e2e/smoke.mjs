@@ -228,6 +228,7 @@ await runSuite([
     install.grantsAndRevoke,
     install.sensitiveGrantHolds,
     install.offKeepsCategory,
+    install.demoPackage,
   ]),
   shutdown.cleanExit,
   shutdown.noPrivateTraces,
