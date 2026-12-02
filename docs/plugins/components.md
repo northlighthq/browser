@@ -259,7 +259,7 @@ process are involved.
 
 ### 6.3 As implemented
 
-`app::shell::plugin_ui` draws modals and menus; the supervisor
+`app::shell::plugin_widgets` draws modals and menus; the supervisor
 (`plugins::supervisor::widgets`) checks every request first: the gesture token
 (single use, 2 s, the plugin's own, minted only for controls the copy or modal last
 drew), the tree, one modal on screen (409 for another plugin's, a plugin's own is

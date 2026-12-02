@@ -5,7 +5,7 @@ import type { UiWidgetOffer } from "./UiWidgetOffer";
 /**
  * Plugins' pieces of the interface, in the state.
  */
-export type UiPlugins = { widgets: Array<UiPluginWidget>, library: Array<UiWidgetOffer>, 
+export type UiPluginWidgets = { widgets: Array<UiPluginWidget>, library: Array<UiWidgetOffer>, 
 /**
  * The surface use of the plugin modal on screen.
  */

@@ -9,6 +9,7 @@
 //! user can), and within the sizes a package allows.
 
 use crate::placement::host_for;
+use crate::settings::{MAX_SCHEMA_BYTES, Schema};
 use crate::supervisor::{PluginSpec, Program};
 use crate::widgets::{self, Declared, WidgetFile};
 use ipc::events::EventKind;
@@ -32,9 +33,13 @@ pub struct Unpacked {
     pub directory: PathBuf,
     pub manifest: Manifest,
     /// What the plugin hosts need to run its logic; `None` for a declarative plugin.
+    /// Its configuration is the settings' defaults; the caller replaces it with the
+    /// values kept for the plugin.
     pub spec: Option<PluginSpec>,
     /// Its widget files, read and checked, in the manifest's order.
     pub widgets: Vec<WidgetFile>,
+    /// The settings schema, when the manifest declares one.
+    pub settings: Option<Schema>,
 }
 
 /// Reads the plugin in `directory`. Fails with a message naming the directory or the
@@ -69,6 +74,26 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
         };
         widget_files.push(widgets::parse(&bytes, &declared).map_err(|e| at(path, e))?);
     }
+    let settings = match &manifest.contributes.settings {
+        None => None,
+        Some(declared) => {
+            let path = declared.schema.as_str();
+            let bytes = read_inside(directory, path, MAX_SCHEMA_BYTES).map_err(|e| at(path, e))?;
+            let schema =
+                Schema::parse(&bytes, declared.version).map_err(|e| at(path, e.to_string()))?;
+            let lists_net_user = manifest.required.iter().chain(&manifest.optional).any(
+                |c| matches!(c, package::manifest::Capability::Named(name) if name == "net:user"),
+            );
+            if schema.grants_hosts() && !lists_net_user {
+                return Err(at(
+                    path,
+                    "has settings that grant hosts, but the manifest does not list net:user"
+                        .to_string(),
+                ));
+            }
+            Some(schema)
+        }
+    };
     let spec = match &manifest.logic {
         None => None,
         Some(logic) => {
@@ -95,7 +120,8 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
                     })?;
                 wake.insert(*kind);
             }
-            let config = Json::new(serde_json::json!({}))
+            let defaults = settings.as_ref().map(Schema::defaults).unwrap_or_default();
+            let config = Json::new(serde_json::Value::Object(defaults))
                 .map_err(|e| at(MANIFEST, format!("cannot build its configuration: {e}")))?;
             Some(PluginSpec {
                 id: manifest.id.clone(),
@@ -111,6 +137,13 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
                     .filter(|w| w.logic)
                     .map(|w| w.id.clone())
                     .collect(),
+                storage: manifest.storage,
+                commands: manifest
+                    .contributes
+                    .commands
+                    .iter()
+                    .map(|c| c.id.clone())
+                    .collect(),
             })
         }
     };
@@ -119,6 +152,7 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
         manifest,
         spec,
         widgets: widget_files,
+        settings,
     })
 }
 

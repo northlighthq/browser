@@ -200,7 +200,9 @@ non-zero code.
 ## 8. Versioning
 
 - `protocol` (browser and host) is an integer; both sides refuse a different one. They
-  ship together, so a mismatch means a broken installation.
+  ship together, so a mismatch means a broken installation. It is 2: version 2 added
+  the answers that carry values (section 10.1), which a host of version 1 would refuse
+  as unknown fields.
 - `api` (guest) is declared in the manifest and selects the request and event types the
   guest may use; the browser supports a range and refuses others with the supported
   range named. Types are only added within an `api` version; removing or changing one
@@ -277,8 +279,12 @@ reading:
 - `widget` deliveries: `placed` carries no fields (the copy's placement is in `start`);
   `start.reason` is one of `event`, `command`, `component_action`, `timer`, `data`,
   `automation`. The `data` delivery's `status` is the HTTP status.
-- **Answers**: only `done` (nothing to return) and `net_response` exist so far; the
-  others come with the requests that return them. The requests of the sensitive
+- **Answers**: `done` (nothing to return), `net_response`, and the answers that carry
+  values: `value` (`storage_get`), `config`, `keys` (`storage_list`), `usage`, `tabs`
+  (`tabs_list`, at most 100 per answer, the next page asked for with `after`), `tab`,
+  `opened` (`tab_open`), `workspaces`, `groups` and `created` (the new workspace's or
+  group's id). Tab, workspace and group descriptions are held to the protocol's limits
+  like every other value. The requests of the sensitive
   capabilities (`automation_*`, `credentials_*`) are not defined and do not decode;
   they come with the automation and credentials work.
 - **`validate`** checks what a request means on its own. It leaves to the browser what

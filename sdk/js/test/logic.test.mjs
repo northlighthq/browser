@@ -284,7 +284,6 @@ const mistakes = [
   ["no-key", "<Button> needs a key, a string"],
   ["show", "<Show> when takes a boolean in a logic widget"],
   ["interval", "RangeError: useInterval takes whole milliseconds, at least 1000; got 999"],
-  ["storage", 'useStorage("saved") is not available'],
 ];
 
 for (const [mistake, message] of mistakes) {
@@ -299,6 +298,42 @@ for (const [mistake, message] of mistakes) {
     assert.deepEqual(h.sent, []);
   });
 }
+
+test("useStorage reads its key once, renders the stored value and keeps what is set", async () => {
+  const { h, plugin } = started(["stored"]);
+  const sent = h.take();
+  const get = sent.find((m) => m.request.req === "storage_get");
+  const render = sent.find((m) => m.request.req === "widget_render");
+  assert.deepEqual(get.request, { req: "storage_get", key: "count" });
+  assert.equal(render.request.tree.children[0].text, "none");
+  deliver(plugin, done(render.call));
+  deliver(plugin, { d: "reply", call: get.call, result: { ok: { res: "value", value: 4 } } });
+  await settle();
+  const [patch] = h.take();
+  assert.equal(patch.request.req, "widget_patch");
+  assert.deepEqual(patch.request.patch, [{ op: "replace", path: "/children/0/text", value: "4" }]);
+  deliver(plugin, done(patch.call));
+  deliver(plugin, press("stored", "more"));
+  await settle();
+  const next = h.take();
+  const set = next.find((m) => m.request.req === "storage_set");
+  assert.deepEqual(set.request, { req: "storage_set", key: "count", value: 5 });
+  const shown = next.find((m) => m.request.req === "widget_patch");
+  assert.deepEqual(shown.request.patch, [{ op: "replace", path: "/children/0/text", value: "5" }]);
+});
+
+test("storage.get answers undefined for a key that holds nothing and rejects other refusals", async () => {
+  const { h, plugin } = started(["controls"]);
+  h.take();
+  const missing = cases.storage.get("nothing");
+  const [first] = h.take();
+  deliver(plugin, { d: "reply", call: first.call, result: { err: { code: 404, detail: "nothing is stored" } } });
+  assert.equal(await missing, undefined);
+  const locked = cases.storage.get("sealed");
+  const [second] = h.take();
+  deliver(plugin, { d: "reply", call: second.call, result: { err: { code: 423, detail: "locked" } } });
+  await assert.rejects(locked, { name: "RequestError", code: 423 });
+});
 
 test("hooks outside the logic runtime still mark a logic widget", () => {
   assert.throws(() => cases.useState(0), { name: "NeedsLogic" });

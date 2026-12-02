@@ -122,6 +122,12 @@ function active(name) {
 function useState(initial) {
   return active("useState").useState(initial);
 }
+function useStorage(key) {
+  return active("useStorage").useStorage(key);
+}
+function useInterval(callback, ms) {
+  active("useInterval").useInterval(callback, ms);
+}
 function useEvent(kind, handler) {
   active("useEvent").useEvent(kind, handler);
 }
@@ -1561,9 +1567,39 @@ ${delivery.instance_key}`);
       useData: (source2) => this.data.get(source2),
       useConfig: () => this.config,
       useStorage: (key) => {
-        throw new Error(
-          `useStorage(${JSON.stringify(key)}) is not available: the protocol has no answer that carries a stored value`
-        );
+        const state = slot("storage", () => {
+          const created = {
+            kind: "storage",
+            key,
+            value: void 0,
+            set: (next) => {
+              if (copy.removed) {
+                return;
+              }
+              created.value = next;
+              this.schedule(copy);
+              storage.set(created.key, next).catch((error) => {
+                this.log("warn", `useStorage(${JSON.stringify(created.key)}) could not keep its value: ${String(error)}`);
+              });
+            }
+          };
+          storage.get(key).then(
+            (value) => {
+              if (!copy.removed && created.value === void 0 && value !== void 0) {
+                created.value = value;
+                this.schedule(copy);
+              }
+            },
+            (error) => {
+              this.log("warn", `useStorage(${JSON.stringify(key)}) could not read its value: ${String(error)}`);
+            }
+          );
+          return created;
+        });
+        if (state.key !== key) {
+          throw new Error(`useStorage keeps the key it was first called with (${JSON.stringify(state.key)})`);
+        }
+        return [state.value, state.set];
       },
       useInterval: (callback, ms) => {
         if (!Number.isInteger(ms) || ms < MIN_INTERVAL_MS) {
@@ -1700,6 +1736,43 @@ async function done(answer) {
 function notify(text) {
   return done(request({ req: "notify", text }));
 }
+function expect(answer, kind) {
+  if (answer.response.res !== kind) {
+    throw new Error(`expected a ${kind} answer, got ${answer.response.res}`);
+  }
+  return answer.response;
+}
+var storage = {
+  async get(key) {
+    try {
+      return expect(await request({ req: "storage_get", key }), "value").value;
+    } catch (error) {
+      if (error instanceof RequestError && error.code === 404) {
+        return void 0;
+      }
+      throw error;
+    }
+  },
+  set: (key, value) => done(request({ req: "storage_set", key, value })),
+  delete: (key) => done(request({ req: "storage_delete", key })),
+  /** Keys in order, at most `limit` (1 to 1,000) after `after`; `more` when others follow. */
+  async list(options = {}) {
+    const answer = expect(
+      await request({
+        req: "storage_list",
+        limit: options.limit ?? 100,
+        ...options.prefix === void 0 ? {} : { prefix: options.prefix },
+        ...options.after === void 0 ? {} : { after: options.after }
+      }),
+      "keys"
+    );
+    return { keys: answer.keys, more: answer.more };
+  },
+  async usage() {
+    const answer = expect(await request({ req: "storage_usage" }), "usage");
+    return { bytes: answer.bytes, keys: answer.keys, quotaBytes: answer.quota_bytes, maxKeys: answer.max_keys };
+  }
+};
 
 // src/jsx-runtime.ts
 function jsx(type, props, key) {
@@ -1714,7 +1787,7 @@ function refusal(error) {
     case 403:
       return "not allowed: grant notify";
     case 429:
-      return "too many, try again";
+      return "one notice per 10 s, try again";
     case 501:
     case 503:
       return `not available yet (${error.code})`;
@@ -1730,12 +1803,15 @@ var counter = widget(
     default_placement: { placement: "sidebar.top", size: "s" }
   },
   () => {
-    const [count, setCount] = useState(0);
+    const [stored, setStored] = useStorage("count");
+    const count = stored ?? 0;
     const [tabs2, setTabs] = useState(0);
+    const [shown, setShown] = useState(0);
     const [notice, setNotice] = useState(void 0);
     const grants = useGrants();
     const menu = useMenu();
     useEvent("tab.created", () => setTabs((n) => n + 1));
+    useInterval(() => setShown((n) => n + 1), 1e3);
     const tell = async () => {
       setNotice("sending\u2026");
       try {
@@ -1751,7 +1827,7 @@ var counter = widget(
         count
       ] }),
       /* @__PURE__ */ jsxs(Stack, { direction: "row", gap: "small", children: [
-        /* @__PURE__ */ jsx(Button, { tone: "accent", onPress: () => setCount((n) => n + 1), children: "+1" }, "add"),
+        /* @__PURE__ */ jsx(Button, { tone: "accent", onPress: () => setStored(count + 1), children: "+1" }, "add"),
         /* @__PURE__ */ jsx(Button, { onPress: tell, children: "Notify me" }, "notify"),
         /* @__PURE__ */ jsx(
           Button,
@@ -1759,7 +1835,7 @@ var counter = widget(
             onPress: (use) => menu(
               "more",
               [
-                { key: "reset", title: "Reset counter", disabled: count === 0, onChoose: () => setCount(0) },
+                { key: "reset", title: "Reset counter", disabled: count === 0, onChoose: () => setStored(0) },
                 { key: "reset-tabs", title: "Reset tab count", disabled: tabs2 === 0, onChoose: () => setTabs(0) }
               ],
               use
@@ -1770,6 +1846,11 @@ var counter = widget(
         )
       ] }),
       /* @__PURE__ */ jsx(Text, { size: "small", children: grants.includes("tabs.read") ? `Tabs opened: ${tabs2}` : "Grant tabs.read to count tabs" }),
+      /* @__PURE__ */ jsxs(Text, { size: "small", children: [
+        "Shown for ",
+        shown,
+        " s"
+      ] }),
       notice !== void 0 && /* @__PURE__ */ jsxs(Badge, { tone: notice === "sent" ? "positive" : "warning", children: [
         "Notify: ",
         notice

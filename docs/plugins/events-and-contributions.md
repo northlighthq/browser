@@ -426,3 +426,27 @@ memory use (Linux) and its state (running, idle, failed with reason).
   values are never silently reset.
 - Code migrations (a plugin function transforming values) are not part of the first
   versions; they would need the host running at load time.
+
+### 4.4 Implementation
+
+- `plugins::settings` parses the schema file the manifest names
+  (`contributes.settings.schema`, with its `version`) and checks values; its module
+  documentation shows the format. Limits: 64 settings, 64 KiB of schema, strings of at
+  most 1,000 characters, 100 list items, 32 options; unknown fields and explicit nulls
+  are refused, and so is a default outside its own setting's bounds.
+- `persist: "plain"` is allowed only for `bool`, `enum`, `integer` and `hotkey`.
+  `config.json` keeps `{"version", "values"}`: every value for a plugin whose store is
+  `local`, only the plain ones otherwise (the others wait for sealed stores).
+- Migrations are a list of `{ "from": n, "steps": [...] }`; the steps of every version
+  from the kept one up to the schema's are applied in order, then the result is
+  validated. A failure, or kept values of a newer version, leaves `config.json` as it
+  is, runs the plugin with the defaults and shows why in its category, where its
+  settings cannot be changed until the cause is fixed.
+- A `url` setting, or a `list` of `url` items, marked `grants_host: true` names hosts
+  for `net:user`: it needs `net:user` in the manifest and has no default. Each host it
+  names is listed in the plugin's category with Allow and Refuse; only allowed hosts
+  are added to the plugin's grants, and a host no longer named loses its answer.
+- The UI page builds the category (`settings/plugins.tsx`) from the state the browser
+  pushes; `string` and `list` are new `SettingItem` kinds. The browser's area shows the
+  state, the store's mode, the grants with switches, the event switches and the hosts.
+  Audit counts and memory use are not shown yet.

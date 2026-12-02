@@ -130,6 +130,7 @@ mod inspector;
 #[cfg(target_os = "linux")]
 mod plugin_hosts;
 mod plugin_ui;
+mod plugin_widgets;
 mod preferences;
 mod privacy;
 mod shortcuts;
@@ -137,6 +138,7 @@ mod suggestions;
 use inspector::*;
 #[cfg(target_os = "linux")]
 pub use plugin_hosts::stop_plugins;
+use plugin_ui::*;
 pub use preferences::finish_settings;
 use preferences::*;
 use privacy::*;
@@ -254,7 +256,7 @@ pub fn open(
         s.keymap = Keymap::restore(&prefs.shortcuts).0;
         s.consent = plugins::pieces::Consent::restore(prefs.replacements, &prefs.replaced_pieces).0;
         s.gestures = Gestures::restore(&prefs.gestures).0;
-        plugin_ui::restore_placements(&prefs.plugin_widgets);
+        plugin_widgets::restore_placements(&prefs.plugin_widgets);
         s.throwaway = throwaway;
         s.safe_mode = safe_mode;
     });

@@ -125,7 +125,7 @@ impl BrowserSideHandler for UiQueryHandler {
                 // The UI page is ready: open the top bar if the settings put it there.
                 ensure_top_bar();
                 ensure_surface();
-                plugin_ui::send_all_trees();
+                plugin_widgets::send_all_trees();
             }
             Ok(Command::Subscribe) => fail(400, "subscribe must be a persistent query"),
             Ok(command) => match refusal(&command) {

@@ -7,6 +7,8 @@ use ipc::messages::{Runtime, Sandbox};
 use ipc::request::Error;
 use ipc::text::Text;
 
+mod requests;
+
 const A: &str = "org.example.a";
 const B: &str = "org.example.b";
 const S1: &str = "org.example.agent";
@@ -31,6 +33,11 @@ fn spec(id: &str, kind: HostKind) -> PluginSpec {
         wake: [EventKind::TabCreated].into(),
         config: Json::new(serde_json::json!({})).unwrap(),
         logic_widgets: ["counter".to_string()].into(),
+        storage: package::manifest::Storage {
+            mode: package::manifest::StorageMode::Session,
+            quota_mib: 1,
+        },
+        commands: ["open".to_string()].into(),
     }
 }
 
@@ -866,7 +873,7 @@ fn acknowledging_the_batch_in_flight_releases_it_and_another_gets_400() {
 }
 
 #[test]
-fn requests_without_the_grant_get_403_and_granted_ones_503() {
+fn requests_without_the_grant_get_403_and_granted_ones_are_carried_out() {
     let mut w = World::new();
     w.wake(A);
     let host = w.sup.host_of(A).unwrap();
@@ -903,14 +910,21 @@ fn requests_without_the_grant_get_403_and_granted_ones_503() {
             ..
         }
     )));
+    // Granted, it is handed to the browser and answered when the browser is done.
     let out = w.msg(host, notify());
-    assert!(matches!(
-        reply(&out),
-        Some(CallResult::Err(Error {
-            code: ErrorCode::Unavailable,
+    assert_eq!(reply(&out), None);
+    assert!(out.iter().any(|a| matches!(
+        a,
+        Action::Carry {
+            carrier: Carrier::Browser,
+            request: PluginRequest::Notify { .. },
             ..
-        }))
-    ));
+        }
+    )));
+    let out = w
+        .sup
+        .reply(instance, 1, CallResult::Ok(Response::Done {}), None, w.now);
+    assert_eq!(reply(&out), Some(CallResult::Ok(Response::Done {})));
 }
 
 #[test]

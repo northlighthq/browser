@@ -78,7 +78,8 @@ type Slot =
   | { kind: "state"; value: unknown; set: SetState<unknown> }
   | { kind: "effect"; deps: readonly unknown[] | undefined; cleanup: (() => void) | undefined }
   | { kind: "interval"; timer: string; ms: number; callback: () => void; armed: number | undefined }
-  | { kind: "event"; event: string; handler: (event: any) => void };
+  | { kind: "event"; event: string; handler: (event: any) => void }
+  | { kind: "storage"; key: string; value: unknown; set: (next: unknown) => void };
 
 /** A modal the plugin opened: its controls and what to call when it closes. */
 interface Modal {
@@ -543,10 +544,42 @@ class Runtime {
       },
       useData: <T>(source: string) => this.data.get(source) as T | undefined,
       useConfig: <T>() => this.config as T,
-      useStorage: (key) => {
-        throw new Error(
-          `useStorage(${JSON.stringify(key)}) is not available: the protocol has no answer that carries a stored value`,
-        );
+      useStorage: <T>(key: string): [T | undefined, (next: T) => void] => {
+        const state = slot("storage", () => {
+          const created: Extract<Slot, { kind: "storage" }> = {
+            kind: "storage",
+            key,
+            value: undefined,
+            set: (next) => {
+              if (copy.removed) {
+                return;
+              }
+              created.value = next;
+              this.schedule(copy);
+              storage.set(created.key, next).catch((error: unknown) => {
+                this.log("warn", `useStorage(${JSON.stringify(created.key)}) could not keep its value: ${String(error)}`);
+              });
+            },
+          };
+          // Read once, when the hook is first called; undefined until the answer, and
+          // after it when nothing is stored (404).
+          storage.get(key).then(
+            (value) => {
+              if (!copy.removed && created.value === undefined && value !== undefined) {
+                created.value = value;
+                this.schedule(copy);
+              }
+            },
+            (error: unknown) => {
+              this.log("warn", `useStorage(${JSON.stringify(key)}) could not read its value: ${String(error)}`);
+            },
+          );
+          return created;
+        });
+        if (state.key !== key) {
+          throw new Error(`useStorage keeps the key it was first called with (${JSON.stringify(state.key)})`);
+        }
+        return [state.value as T | undefined, state.set as (next: T) => void];
       },
       useInterval: (callback, ms) => {
         if (!Number.isInteger(ms) || ms < MIN_INTERVAL_MS) {
@@ -745,14 +778,55 @@ export function notify(text: string): Promise<void> {
   return done(request({ req: "notify", text }));
 }
 
+/** Rejects an answer of another kind than the request's. */
+function expect<K extends Response["res"]>(answer: Answer, kind: K): Extract<Response, { res: K }> {
+  if (answer.response.res !== kind) {
+    throw new Error(`expected a ${kind} answer, got ${answer.response.res}`);
+  }
+  return answer.response as Extract<Response, { res: K }>;
+}
+
 /**
- * The plugin's own storage. Reading is not available: the protocol has no answer that
- * carries a stored value yet.
+ * The plugin's own storage (host-api, section 3.1). `get` resolves with `undefined`
+ * when nothing is stored under the key; while the store is locked, requests reject
+ * with 423.
  */
 export const storage = {
+  async get<T = unknown>(key: string): Promise<T | undefined> {
+    try {
+      return expect(await request({ req: "storage_get", key }), "value").value as T;
+    } catch (error) {
+      if (error instanceof RequestError && error.code === 404) {
+        return undefined;
+      }
+      throw error;
+    }
+  },
   set: (key: string, value: unknown): Promise<void> => done(request({ req: "storage_set", key, value })),
   delete: (key: string): Promise<void> => done(request({ req: "storage_delete", key })),
+  /** Keys in order, at most `limit` (1 to 1,000) after `after`; `more` when others follow. */
+  async list(options: { prefix?: string; after?: string; limit?: number } = {}): Promise<{ keys: string[]; more: boolean }> {
+    const answer = expect(
+      await request({
+        req: "storage_list",
+        limit: options.limit ?? 100,
+        ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
+        ...(options.after === undefined ? {} : { after: options.after }),
+      }),
+      "keys",
+    );
+    return { keys: answer.keys, more: answer.more };
+  },
+  async usage(): Promise<{ bytes: number; keys: number; quotaBytes: number; maxKeys: number }> {
+    const answer = expect(await request({ req: "storage_usage" }), "usage");
+    return { bytes: answer.bytes, keys: answer.keys, quotaBytes: answer.quota_bytes, maxKeys: answer.max_keys };
+  },
 };
+
+/** The plugin's configuration values as the user set them (`config_get`). */
+export async function getConfig<T = unknown>(): Promise<T> {
+  return expect(await request({ req: "config_get" }), "config").config as T;
+}
 
 export const tabs = {
   /** Opens an `http` or `https` page in a new tab (`tabs.write`). */

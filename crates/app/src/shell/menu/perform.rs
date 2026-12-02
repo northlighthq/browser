@@ -110,7 +110,7 @@ pub(super) fn perform(
             else {
                 return Err("a plugin's menu item without its plugin or key".to_string());
             };
-            plugin_ui::menu_chosen(plugin, instance_key, key)?;
+            plugin_widgets::menu_chosen(plugin, instance_key, key)?;
         }
         MenuAction::TabNew => run(Command::NewTab),
         MenuAction::TabReopen => run(Command::ReopenClosedTab),

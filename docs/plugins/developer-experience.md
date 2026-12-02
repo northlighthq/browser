@@ -118,10 +118,13 @@ Implemented so far (crate `devkit`): `key new <key-file>`, `key show <key-file>`
   page, are never written to `installed.json`, and are gone when the browser exits.
   (Implemented: the badge in widget and modal frames.)
 - A demo plugin with a logic widget written in JSX is in
-  `examples/plugins/demo-counter`: a counter, a line counting the tabs opened while the
-  plugin runs, a "Notify me" button that shows why the request was refused, and a
-  menu. Its built files (`build/`) are committed; after changing `src/`, rebuild them
-  and type-check the sources:
+  `examples/plugins/demo-counter`: a counter kept in the plugin's `local` store (it
+  survives the plugin being unloaded and the browser restarting on the same profile),
+  a line counting the tabs opened while the plugin runs, how long the widget has been
+  shown (a 1 s `useInterval`, which the browser allows because the widget is placed),
+  a "Notify me" button that shows a notice or why the request was refused, and a menu.
+  Its built files (`build/`) are committed; after changing `src/`, rebuild them and
+  type-check the sources:
 
   ```sh
   node sdk/js/bin/build.mjs --out examples/plugins/demo-counter/build \
@@ -133,20 +136,13 @@ Implemented so far (crate `devkit`): `key new <key-file>`, `key show <key-file>`
 
   ```sh
   cargo run -p app -- --user-data-dir="$(mktemp -d /tmp/browser-dev-XXXX)" \
-    --load-plugin=examples/plugins/demo-counter --remote-debugging-port=9222 https://example.org
+    --load-plugin=examples/plugins/demo-counter https://example.org
   ```
 
-  There is no grant interface yet: grant `tabs.read` (or `notify`) from the DevTools
-  console of the "Browser UI" target (`http://127.0.0.1:9222`), on throwaway profiles
-  only:
-
-  ```js
-  cefQuery({ request: JSON.stringify({ cmd: "plugin_grant", plugin: "org.example.demo.counter", capability: "tabs.read", granted: true }) })
-  ```
-
-  The plugin is unloaded after 30 s without activity and starts from zero when it is
-  loaded again (the SDK cannot read storage yet). `notify` is answered 403 without the
-  grant and 503 with it until notifications are implemented; the widget shows both.
+  Grant `tabs.read` and `notify` with the switches in the plugin's settings category
+  ("Demo counter" in the settings). Without `notify` the button says the request was
+  refused (403); with it the notice appears in the sidebar, named after the plugin, at
+  most one per 10 s (429 otherwise).
 - Grants are asked as for installed plugins, including hold-to-confirm; end-to-end tests
   confirm through DevTools on the throwaway profile's UI page. There is no switch that
   pre-grants capabilities.

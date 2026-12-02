@@ -7,7 +7,7 @@
 //! as a `WidgetNode` and validated whole. A refused update is answered 400 and changes
 //! nothing; the plugin's SDK then sends its next tree whole. A control used in the
 //! interface reaches the plugin with a fresh gesture token, which is the only way to open
-//! a modal or a menu: within [`GESTURE_LIFETIME`], once.
+//! a modal or a menu: within 2 s, once ([`crate::gesture`]).
 
 use super::*;
 use crate::layout::{self, WidgetNode};
@@ -17,16 +17,8 @@ use ipc::request::{MenuAnchor, ModalSize};
 use serde_json::Value;
 use std::collections::HashSet;
 
-/// How long a gesture token opens a modal or a menu.
-pub const GESTURE_LIFETIME: Duration = Duration::from_secs(2);
-/// Gesture tokens kept per plugin; older ones are forgotten.
-const MAX_GESTURES: usize = 16;
 /// Widget trees, patches and modal updates per plugin per second (widgets, section 7).
 pub const MAX_UPDATES_PER_SECOND: usize = 50;
-
-/// Makes gesture tokens: at least 128 random bits each, base64url. Fails when the
-/// system has no randomness to give.
-pub type TokenSource = Box<dyn FnMut() -> Result<Token, String> + Send>;
 
 /// What happens to the plugin modal on screen.
 #[derive(Debug, Clone, PartialEq)]
@@ -130,7 +122,7 @@ impl Supervisor {
                 }
             }
             // `start` already went out with the copies placed then.
-            Run::Loading { .. } => p.pending.extend(deliveries),
+            Run::Loading { .. } => p.requests.pending.extend(deliveries),
             Run::Unloaded => {
                 let missing = p.placed.iter().any(|c| {
                     !p.trees
@@ -145,13 +137,15 @@ impl Supervisor {
     }
 
     /// The user used control `key` in the plugin's interface. The plugin gets a
-    /// `component_action` with a new gesture token, loaded first when it is not.
+    /// `component_action` with a fresh gesture token (`token`, random, from the caller),
+    /// loaded first when it is not.
     pub fn action(
         &mut self,
         plugin: &str,
         place: ActionPlace,
         key: Key,
         value: ComponentValue,
+        token: Token,
         now: Instant,
     ) -> Vec<Action> {
         let mut out = Vec::new();
@@ -195,36 +189,13 @@ impl Supervisor {
             ));
             return out;
         }
-        let token = match self.tokens.as_mut().map(|mint| mint()) {
-            Some(Ok(token)) => token,
-            Some(Err(e)) => {
-                out.push(report(
-                    Some(plugin),
-                    Severity::Error,
-                    format!("cannot hand it a control's use: no gesture token: {e}"),
-                ));
-                return out;
-            }
-            None => {
-                out.push(report(
-                    Some(plugin),
-                    Severity::Error,
-                    "cannot hand it a control's use: the browser has no source of gesture tokens"
-                        .into(),
-                ));
-                return out;
-            }
-        };
         let Some(p) = self.plugins.get_mut(plugin) else {
             return out;
         };
         if p.disabled.is_some() {
             return out;
         }
-        p.gestures.push_back((token.as_str().to_string(), now));
-        while p.gestures.len() > MAX_GESTURES {
-            p.gestures.pop_front();
-        }
+        p.requests.gestures.mint(token.clone(), now);
         let (widget, instance_key, modal) = match place {
             ActionPlace::Widget {
                 widget,
@@ -279,7 +250,8 @@ impl Supervisor {
             .map(|d| &d.json)
     }
 
-    /// Carries out a granted request other than `ack`.
+    /// Carries out a granted request for the plugin's interface: widget trees and
+    /// patches, its modal and its menus.
     pub(super) fn carry_out(
         &mut self,
         plugin: &str,
@@ -555,8 +527,8 @@ impl Supervisor {
         }
     }
 
-    /// Takes a gesture token the plugin was given within [`GESTURE_LIFETIME`]; it is
-    /// used up. A token of another plugin, an old one or one used before is refused.
+    /// Takes a gesture token the plugin was given within 2 s; it is used up. A token of
+    /// another plugin, an old one or one used before is refused.
     fn use_gesture(
         &mut self,
         plugin: &str,
@@ -564,14 +536,9 @@ impl Supervisor {
         now: Instant,
     ) -> Result<(), ipc::request::Error> {
         let p = self.plugins.get_mut(plugin).ok_or_else(gone)?;
-        let found = p
-            .gestures
-            .iter()
-            .position(|(t, _)| t == gesture.as_str())
-            .and_then(|i| p.gestures.remove(i));
-        match found {
-            Some((_, at)) if now.duration_since(at) <= GESTURE_LIFETIME => Ok(()),
-            _ => Err(broker::error(
+        match p.requests.gestures.redeem(gesture, now) {
+            true => Ok(()),
+            false => Err(broker::error(
                 ErrorCode::Denied,
                 "needs a gesture on the plugin's own interface within 2 s, used once",
             )),
@@ -625,7 +592,7 @@ impl Supervisor {
                     attachment: None,
                 });
             }
-            Run::Loading { .. } => p.pending.push(delivery),
+            Run::Loading { .. } => p.requests.pending.push_back(delivery),
             Run::Unloaded => {}
         }
     }
@@ -652,27 +619,6 @@ impl Supervisor {
             return;
         }
         self.send_delivery(plugin, delivery, now, out);
-    }
-
-    /// Hands the instance that just loaded what waited for it.
-    pub(super) fn deliver_pending(&mut self, plugin: &str, out: &mut Vec<Action>) {
-        let Some(p) = self.plugins.get_mut(plugin) else {
-            return;
-        };
-        let Run::Loaded { instance, host, .. } = p.run else {
-            return;
-        };
-        for delivery in std::mem::take(&mut p.pending) {
-            out.push(Action::Send {
-                host,
-                message: BrowserMessage::Deliver {
-                    instance,
-                    delivery,
-                    attachment: None,
-                },
-                attachment: None,
-            });
-        }
     }
 }
 

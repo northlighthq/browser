@@ -50,8 +50,12 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       containers); inspector/ (DevTools; dock, bridge, theme),
                       suggestions.rs, shortcuts.rs, preferences.rs, privacy.rs;
                       plugin_hosts.rs (Linux: unpacked plugins, their grants, event
-                      batches to and from `plugins::hosts`); plugin_ui.rs (plugins'
-                      widgets, placements, modals and menus in the interface)
+                      batches to and from `plugins::hosts`, kept settings and stores,
+                      notices), dispatch/plugin.rs (Linux: the plugin requests only
+                      the browser carries out), plugin_ui.rs (plugins as the UI page
+                      shows them: settings categories, notices), plugin_widgets.rs
+                      (plugins' widgets, placements, modals and menus in the
+                      interface)
   src/system/         process setup: app.rs (CEF App shared by all processes; hands off
                       to `shell`), profile.rs (XDG profile location, pure, tested),
                       scope.rs (own systemd scope, one cgroup per renderer, Linux),
@@ -131,7 +135,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
   ui/src/settings/    settings view shown over the whole window: registry, items, view,
                       one file per built-in category, engines.tsx (search engines),
                       shortcuts.tsx ("Shortcuts" category), themes.tsx (theme gallery,
-                      accent swatches, the editor and export; docs/themes.md)
+                      accent swatches, the editor and export; docs/themes.md),
+                      plugins.tsx (one category per plugin and the browser's area)
   ui/src/styles/      the page's CSS, one file per area; index.css imports them in
                       cascade order (move a rule only where its order cannot matter);
                       appearance.css holds the accent, density and corner variables;
@@ -210,14 +215,25 @@ crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF 
   src/supervisor/     which host runs which instance, liveness, crashes, wake-ups and
                       idle unloading, as actions for the caller (pure, injected clock);
                       widgets.rs logic widgets' trees, gesture tokens, modals and menus
+                      requests.rs answers requests (storage, timers, config, rate
+                      limits) and hands the rest to the caller
+  src/store.rs, timers.rs, gesture.rs, rate.rs
+                      a plugin's key-value store, timers, gesture tokens, rate limits
+                      (pure, tested)
+  src/settings.rs     settings schemas, value checks, declarative migrations (pure,
+                      tested; golden migrations in settings/tests.rs)
+  src/net.rs          Linux: `net_fetch` with `ureq` (address, host and redirect
+                      rules pure and tested; tests/net.rs against local TLS)
   src/hosts/          Linux: the `plugin-io` thread carrying the supervisor's actions out
                       (sockets, stderr, process descriptors); launch.rs starts a host
                       with `clone3` inside its cgroup
   src/unpacked.rs     Linux: reads a plugin directory (`--load-plugin`) with the
                       package's rules
   tests/              hosts.rs runs the real `plugin-host` and `plugin-host-js`;
-                      fixture_plugin.rs checks the end-to-end fixture plugin;
-                      widget_plugins.rs loads the widget fixture and the demo
+                      requests.rs a real plugin's requests; fixture_plugin.rs checks
+                      the end-to-end fixture plugins (tools/e2e/fixtures/plugin and
+                      plugin-requests); widget_plugins.rs loads the widget fixture
+                      and the demo
   examples/           manual check: cgroup_check.rs (a host starts inside its cgroup)
 sdk/js/               JavaScript SDK (npm, MIT OR Apache-2.0): JSX components for widgets
                       and theme layouts (`src/layout.ts`), and bin/build.mjs, which compiles

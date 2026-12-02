@@ -30,7 +30,7 @@ pub(super) fn dismiss_menu() {
     // A site card or a plugin modal covers the same views from the same snapshots, so
     // it closes for the same reasons.
     dismiss_card();
-    plugin_ui::dismiss_modal();
+    plugin_widgets::dismiss_modal();
     passwords::page_changed();
 }
 
@@ -128,7 +128,7 @@ fn ui_menu_parts(
     };
     let contexts = target.describe(&mut facts, &mut data);
     facts.set("containers", !data.containers.is_empty());
-    facts.set("widgets", plugin_ui::offers_widgets());
+    facts.set("widgets", plugin_widgets::offers_widgets());
     let page_url = s
         .tabs
         .active()

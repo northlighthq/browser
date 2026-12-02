@@ -54,6 +54,12 @@ pub fn fixture_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/e2e/fixtures/plugin")
 }
 
+/// The end-to-end test's request fixture plugin, which sends fixed requests.
+#[allow(dead_code, reason = "used by some of the test executables only")]
+pub fn requests_fixture_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/e2e/fixtures/plugin-requests")
+}
+
 /// The directory holding the `plugin-host` executable: the target directory of this
 /// test executable (`target/<profile>/deps/..`). `cargo test` of the workspace builds it.
 pub fn host_dir() -> PathBuf {
@@ -151,6 +157,7 @@ impl Run {
                 cgroups: std::sync::Arc::new(|| Err("no scope in this test".to_string())),
                 timings,
                 appearance: appearance(),
+                net: plugins::net::Client::new(),
             },
             move |output| {
                 if let Some(line) = output.line(true) {

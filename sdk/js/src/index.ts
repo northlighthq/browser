@@ -63,6 +63,7 @@ export {
 export { widget, type RenderContext, type Widget, type WidgetDefinition } from "./widget.ts";
 export {
   closeModal,
+  getConfig,
   log,
   logic,
   openModal,

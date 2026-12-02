@@ -16,7 +16,7 @@ import type { UiStatus } from "../bindings/UiStatus";
 import type { UiSurface } from "../bindings/UiSurface";
 
 /** Messages the browser pushes through the subscription. */
-export type UiMessage = UiState | UiFavicons | UiStatus | UiSurface | UiPerform | UiCopy | UiSiteCard | UiPluginTree | UiPluginModal | UiPluginMenu | { type: "plugin_modal_closed"; token: number } | UiPasswordCard | UiRevealed | { type: "focus-address-bar" } | { type: "focus-find" } | { type: "escape" };
+export type UiMessage = UiState | UiFavicons | UiStatus | UiSurface | UiPerform | UiCopy | UiSiteCard | UiPluginTree | UiPluginModal | UiPluginMenu | { type: "plugin_modal_closed"; token: number } | UiPasswordCard | UiRevealed | { type: "settingsCategory"; id: string } | { type: "focus-address-bar" } | { type: "focus-find" } | { type: "escape" };
 
 interface QueryOptions {
   request: string;

@@ -1,5 +1,5 @@
-// How each kind of settings item is drawn: toggles, choices, ranges, folders, and
-// custom elements.
+// How each kind of settings item is drawn: toggles, choices, ranges, folders, text,
+// lists of text, and custom elements.
 
 import { createSignal, For, Match, Show, Switch } from "solid-js";
 import type { Base, SettingItem } from "./registry";
@@ -178,6 +178,113 @@ function FolderItem(props: { item: Extract<SettingItem, { kind: "folder" }> }) {
   );
 }
 
+/** Why `text` is not a valid entry for `input`, or "" when it is. The browser checks
+ * again. */
+function entryProblem(text: string, input: "text" | "url", maxLength: number): string {
+  if ([...text].length > maxLength) return `Use at most ${maxLength} characters`;
+  // Control characters are refused by the browser too.
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(text)) return "Use no control characters";
+  if (input === "url" && text !== "") {
+    try {
+      if (new URL(text).protocol !== "https:") return "Use an https address";
+    } catch {
+      return "Use an https address";
+    }
+  }
+  return "";
+}
+
+function StringItem(props: { item: Extract<SettingItem, { kind: "string" }> }) {
+  const [error, setError] = createSignal("");
+  const save = (input: HTMLInputElement) => {
+    const text = input.value.trim();
+    if (text === props.item.value()) return setError("");
+    const problem = entryProblem(text, props.item.input, props.item.maxLength);
+    setError(problem);
+    if (!problem) props.item.set(text);
+  };
+  return (
+    <div class="setting column">
+      <ItemText item={props.item} />
+      <div class="setting-row">
+        <input
+          class="text-input"
+          type={props.item.input === "url" ? "url" : "text"}
+          value={props.item.value()}
+          maxLength={props.item.maxLength}
+          aria-label={props.item.label}
+          aria-invalid={error() !== ""}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") save(e.currentTarget);
+          }}
+          onChange={(e) => save(e.currentTarget)}
+        />
+      </div>
+      <Show when={error()}>
+        <span class="setting-error">{error()}</span>
+      </Show>
+    </div>
+  );
+}
+
+function ListItem(props: { item: Extract<SettingItem, { kind: "list" }> }) {
+  const [error, setError] = createSignal("");
+  let input!: HTMLInputElement;
+  const add = () => {
+    const text = input.value.trim();
+    if (!text) return;
+    if (props.item.value().length >= props.item.maxItems) return setError(`Add at most ${props.item.maxItems}`);
+    const problem = entryProblem(text, props.item.input, 1000);
+    setError(problem);
+    if (problem) return;
+    input.value = "";
+    props.item.set([...props.item.value(), text]);
+  };
+  return (
+    <div class="setting column">
+      <ItemText item={props.item} />
+      <ul class="setting-list" aria-label={props.item.label}>
+        <For each={props.item.value()}>
+          {(entry, i) => (
+            <li class="setting-row">
+              <code class="path" title={entry}>
+                {entry}
+              </code>
+              <button
+                class="button"
+                aria-label={`Remove ${entry}`}
+                onClick={() => props.item.set(props.item.value().filter((_, j) => j !== i()))}
+              >
+                Remove
+              </button>
+            </li>
+          )}
+        </For>
+      </ul>
+      <div class="setting-row">
+        <input
+          ref={input}
+          class="text-input"
+          type={props.item.input === "url" ? "url" : "text"}
+          aria-label={`Add to ${props.item.label}`}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") add();
+          }}
+        />
+        <button class="button" onClick={add}>
+          Add
+        </button>
+      </div>
+      <Show when={error()}>
+        <span class="setting-error">{error()}</span>
+      </Show>
+    </div>
+  );
+}
+
 /** One item, drawn for its kind. */
 export function Item(props: { item: SettingItem }) {
   return (
@@ -186,6 +293,8 @@ export function Item(props: { item: SettingItem }) {
       <Match when={props.item.kind === "choice" && props.item}>{(i) => <ChoiceItem item={i() as Extract<SettingItem, { kind: "choice" }>} />}</Match>
       <Match when={props.item.kind === "range" && props.item}>{(i) => <RangeItem item={i() as Extract<SettingItem, { kind: "range" }>} />}</Match>
       <Match when={props.item.kind === "folder" && props.item}>{(i) => <FolderItem item={i() as Extract<SettingItem, { kind: "folder" }>} />}</Match>
+      <Match when={props.item.kind === "string" && props.item}>{(i) => <StringItem item={i() as Extract<SettingItem, { kind: "string" }>} />}</Match>
+      <Match when={props.item.kind === "list" && props.item}>{(i) => <ListItem item={i() as Extract<SettingItem, { kind: "list" }>} />}</Match>
       <Match when={props.item.kind === "custom" && props.item}>{(i) => (i() as Extract<SettingItem, { kind: "custom" }>).render()}</Match>
     </Switch>
   );

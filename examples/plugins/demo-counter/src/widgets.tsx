@@ -1,6 +1,7 @@
-// The demo plugin's widget: a counter with a button, a line that counts the tabs opened
-// while the plugin runs (when it may read tabs), a button that asks for a notification
-// and a menu. Every request can be refused; the widget says what happened.
+// The demo plugin's widget: a counter kept in the plugin's store, a line that counts the
+// tabs opened while the plugin runs (when it may read tabs), how long the widget has
+// been shown (a 1 s timer), a button that shows a notice and a menu. Every request can
+// be refused; the widget says what happened.
 //
 // Build (from the repository root):
 //   node sdk/js/bin/build.mjs --out examples/plugins/demo-counter/build \
@@ -16,8 +17,10 @@ import {
   notify,
   useEvent,
   useGrants,
+  useInterval,
   useMenu,
   useState,
+  useStorage,
   widget,
 } from "@northlight/widgets";
 
@@ -28,7 +31,7 @@ function refusal(error: unknown): string {
     case 403:
       return "not allowed: grant notify";
     case 429:
-      return "too many, try again";
+      return "one notice per 10 s, try again";
     case 501:
     case 503:
       return `not available yet (${error.code})`;
@@ -45,12 +48,16 @@ export const counter = widget(
     default_placement: { placement: "sidebar.top", size: "s" },
   },
   () => {
-    const [count, setCount] = useState(0);
+    // `undefined` until the store answered, and while nothing is stored.
+    const [stored, setStored] = useStorage<number>("count");
+    const count = stored ?? 0;
     const [tabs, setTabs] = useState(0);
+    const [shown, setShown] = useState(0);
     const [notice, setNotice] = useState<string | undefined>(undefined);
     const grants = useGrants();
     const menu = useMenu();
     useEvent("tab.created", () => setTabs((n) => n + 1));
+    useInterval(() => setShown((n) => n + 1), 1000);
 
     const tell = async () => {
       setNotice("sending…");
@@ -66,7 +73,7 @@ export const counter = widget(
       <Stack gap="small">
         <Text tone={count > 0 ? "accent" : "neutral"}>Count: {count}</Text>
         <Stack direction="row" gap="small">
-          <Button key="add" tone="accent" onPress={() => setCount((n) => n + 1)}>
+          <Button key="add" tone="accent" onPress={() => setStored(count + 1)}>
             +1
           </Button>
           <Button key="notify" onPress={tell}>
@@ -78,7 +85,7 @@ export const counter = widget(
               menu(
                 "more",
                 [
-                  { key: "reset", title: "Reset counter", disabled: count === 0, onChoose: () => setCount(0) },
+                  { key: "reset", title: "Reset counter", disabled: count === 0, onChoose: () => setStored(0) },
                   { key: "reset-tabs", title: "Reset tab count", disabled: tabs === 0, onChoose: () => setTabs(0) },
                 ],
                 use,
@@ -91,6 +98,7 @@ export const counter = widget(
         <Text size="small">
           {grants.includes("tabs.read") ? `Tabs opened: ${tabs}` : "Grant tabs.read to count tabs"}
         </Text>
+        <Text size="small">Shown for {shown} s</Text>
         {notice !== undefined && <Badge tone={notice === "sent" ? "positive" : "warning"}>Notify: {notice}</Badge>}
       </Stack>
     );

@@ -26,7 +26,7 @@ const placeName = (name: string) => PLACE_NAMES[name] ?? name;
 /** One placed copy in its frame. */
 export function PluginFrame(props: { copy: UiPluginWidget }) {
   const copy = () => props.copy;
-  const placements = () => ui.plugins.library.find((o) => o.plugin === copy().plugin && o.widget === copy().widget)?.placements ?? [];
+  const placements = () => ui.pluginWidgets.library.find((o) => o.plugin === copy().plugin && o.widget === copy().widget)?.placements ?? [];
   return (
     <section
       class={`plugin-frame size-${copy().size}`}
@@ -101,7 +101,7 @@ export function PluginFrame(props: { copy: UiPluginWidget }) {
 
 /** The copies placed in `placement`. */
 export function PluginSlot(props: { placement: string }) {
-  const copies = () => ui.plugins.widgets.filter((w) => w.placement === props.placement);
+  const copies = () => ui.pluginWidgets.widgets.filter((w) => w.placement === props.placement);
   return (
     <Show when={copies().length > 0}>
       <div class={`plugin-slot slot-${props.placement.replace(".", "-")}`} data-placement={props.placement}>
@@ -122,9 +122,9 @@ export function WidgetLibrary() {
             Done
           </button>
         </header>
-        <Show when={ui.plugins.library.length > 0} fallback={<p class="cm-text size-small">No plugin offers widgets.</p>}>
+        <Show when={ui.pluginWidgets.library.length > 0} fallback={<p class="cm-text size-small">No plugin offers widgets.</p>}>
           <ul class="widget-library-list">
-            <For each={ui.plugins.library}>
+            <For each={ui.pluginWidgets.library}>
               {(offer) => (
                 <li class="widget-offer" data-plugin={offer.plugin} data-widget={offer.widget}>
                   <span class="widget-offer-title">{offer.title}</span>

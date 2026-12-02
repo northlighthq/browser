@@ -29,6 +29,7 @@ import {
 // What the tests call directly, from the same bundle.
 export { diff } from "../../src/patch.ts";
 export { useState };
+export { storage } from "@northlight/widgets";
 
 const placements = { "sidebar.top": { sizes: ["s"] } } as const;
 
@@ -123,9 +124,6 @@ export const mistakes = widget({ id: "mistakes", title: "Mistakes", placements }
     case "interval":
       useInterval(() => {}, 999);
       return <Text>fast</Text>;
-    case "storage":
-      useStorage("saved");
-      return <Text>stored</Text>;
     default:
       return <Text>fine</Text>;
   }
@@ -163,7 +161,20 @@ export const iface = widget({ id: "iface", title: "Interface", placements }, () 
   );
 });
 
-const all: Record<string, Widget> = { controls, effects, sources, unordered, mistakes, iface };
+/** A count kept in the plugin's storage under `count`. */
+export const stored = widget({ id: "stored", title: "Stored", placements }, () => {
+  const [count, setCount] = useStorage<number>("count");
+  return (
+    <Stack>
+      <Text>{count === undefined ? "none" : String(count)}</Text>
+      <Button key="more" onPress={() => setCount((count ?? 0) + 1)}>
+        More
+      </Button>
+    </Stack>
+  );
+});
+
+const all: Record<string, Widget> = { controls, effects, sources, unordered, mistakes, iface, stored };
 
 export function make(names: string[], host: Host) {
   return logic(

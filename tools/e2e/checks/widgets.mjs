@@ -59,12 +59,12 @@ const clickControl = async (key) => leftClick(ui, await centerOf(ui, `${frame()}
 
 export const widgetRendersFramed = check("a plugin's widget renders in a frame that names the plugin", async () => {
   await waitFor("the widget fixture loaded", async () => stderr.includes(`plugin ${widgetPluginId}: loaded unpacked from`), 15000);
-  const offer = (await uiState()).plugins.library.find((o) => o.plugin === widgetPluginId && o.widget === "probe");
-  if (!offer?.available) throw new Error(`the library offers no probe: ${JSON.stringify((await uiState()).plugins.library)}`);
+  const offer = (await uiState()).pluginWidgets.library.find((o) => o.plugin === widgetPluginId && o.widget === "probe");
+  if (!offer?.available) throw new Error(`the library offers no probe: ${JSON.stringify((await uiState()).pluginWidgets.library)}`);
   mark = stderr.length;
   await ok({ cmd: "place_plugin_widget", plugin: widgetPluginId, widget: "probe", placement: "sidebar.top", size: "s" });
   const placed = await waitFor("the copy in the state", async () =>
-    (await uiState()).plugins.widgets.find((w) => w.plugin === widgetPluginId && w.widget === "probe"));
+    (await uiState()).pluginWidgets.widgets.find((w) => w.plugin === widgetPluginId && w.widget === "probe"));
   copy = placed.instanceKey;
   // Placing a copy loads the plugin, which renders it.
   const d = await waitFor("the copy's tree drawn", async () => {
@@ -192,12 +192,12 @@ export const modalOpensFramed = check("a plugin's modal opens framed on the surf
   if (m.plugin !== widgetPluginId || m.name !== "Widget fixture" || !m.close) throw new Error(`modal frame: ${JSON.stringify(m)}`);
   if (m.texts.join() !== "Really?") throw new Error(`modal texts: ${m.texts}`);
   if (m.left < 0 || m.top < 0 || m.right > m.ww || m.bottom > m.wh) throw new Error(`modal outside the window: ${JSON.stringify(m)}`);
-  if ((await uiState()).plugins.modal === null) throw new Error("the state names no plugin modal");
+  if ((await uiState()).pluginWidgets.modal === null) throw new Error("the state names no plugin modal");
   await leftClick(surf, m.ok);
   await waitLogged("action modal confirm key ok");
   await press(surf, "Escape");
   await waitLogged("modal confirm closed: dismissed");
-  await waitFor("no modal in the state", async () => (await uiState()).plugins.modal === null);
+  await waitFor("no modal in the state", async () => (await uiState()).pluginWidgets.modal === null);
   await surfaceAway();
 
   // A tab switch closes it as it closes a site card.
@@ -208,7 +208,7 @@ export const modalOpensFramed = check("a plugin's modal opens framed on the surf
   await ok({ cmd: "open_tab", url: `${origin}/echo?widget-modal` });
   const opened = (await waitFor("the new tab", async () => (await uiState()).tabs.find((t) => !ids.has(t.id)))).id;
   await waitLogged("modal confirm closed: dismissed");
-  await waitFor("no modal in the state", async () => (await uiState()).plugins.modal === null);
+  await waitFor("no modal in the state", async () => (await uiState()).pluginWidgets.modal === null);
   await surfaceAway();
   await ok({ cmd: "close_tab", id: opened });
   await waitFor("the tab closed", async () => !(await uiState()).tabs.some((t) => t.id === opened));
@@ -233,7 +233,7 @@ export const removedCopyIsGone = check("removing a copy takes its frame away and
   mark = stderr.length;
   await ok({ cmd: "remove_plugin_widget", instance_key: copy });
   await waitFor("the frame gone", async () => !(await ui.call((s) => !!document.querySelector(s), frame())));
-  if ((await uiState()).plugins.widgets.some((w) => w.instanceKey === copy)) throw new Error("the copy is still in the state");
+  if ((await uiState()).pluginWidgets.widgets.some((w) => w.instanceKey === copy)) throw new Error("the copy is still in the state");
   await waitLogged(`widget ${copy} removed`);
   copy = null;
 });

@@ -75,7 +75,7 @@ struct UiState<'a> {
     /// The site card on screen (its contents come in `UiSiteCard`).
     card: Option<UiCardRef>,
     /// Plugins' widgets and modal (their trees come in `UiPluginTree`).
-    plugins: plugin_ui::UiPlugins,
+    plugin_widgets: plugin_widgets::UiPluginWidgets,
     /// The "Passwords & keys" settings.
     passwords: passwords::UiPasswords,
     /// Tabs of a protected container the user may bring back, once it was unlocked.
@@ -85,6 +85,10 @@ struct UiState<'a> {
     /// The window has no frame of its own: the top bar draws minimize, maximize and
     /// close (see `FRAMELESS`).
     window_buttons: bool,
+    /// Plugins' settings categories (`plugin_ui`).
+    plugins: Vec<UiPlugin>,
+    /// Plugins' notices, each named after its plugin.
+    plugin_notices: Vec<UiPluginNotice>,
 }
 
 /// Blocking in the active tab, as the address bar shows it.
@@ -462,8 +466,11 @@ pub(super) fn send_pending_state() {
         let appearance = s
             .theme_overrides
             .appearance(&looks::theme_look(&s.themes, &s.theme, variant), variant);
+        let (plugins, plugin_notices) = plugins_for_ui();
         let state = UiState {
             kind: "state",
+            plugins,
+            plugin_notices,
             tabs: s
                 .tabs
                 .ids()
@@ -593,7 +600,7 @@ pub(super) fn send_pending_state() {
             passwords: passwords::ui_state(s),
             restore_offer: passwords::ui_offer(s),
             locked_saves: passwords::ui_locked_saves(s),
-            plugins: plugin_ui::ui_plugins(),
+            plugin_widgets: plugin_widgets::ui_plugin_widgets(),
             card: s.card.as_ref().filter(|c| c.open).map(|c| UiCardRef {
                 token: c.token,
                 card: c.kind,

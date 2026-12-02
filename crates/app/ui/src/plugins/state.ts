@@ -1,7 +1,7 @@
 // Plugins' pieces of the interface: the trees of placed widget copies, the layout mode
 // in which the user places, moves, resizes and removes copies, and the menus plugins
 // open from their controls. Every tree here was checked and resolved by the browser
-// (plugin_ui.rs); this page only draws it.
+// (plugin_widgets.rs); this page only draws it.
 
 import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";

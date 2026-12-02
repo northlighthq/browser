@@ -1,7 +1,8 @@
 //! Logic widgets' trees, the modal, menus and gesture tokens.
 
 use super::*;
-use crate::supervisor::widgets::{ActionPlace, GESTURE_LIFETIME, MAX_UPDATES_PER_SECOND};
+use crate::gesture::VALID_FOR;
+use crate::supervisor::widgets::{ActionPlace, MAX_UPDATES_PER_SECOND};
 use ipc::delivery::{ComponentValue, ModalClosed, SizeClass, WidgetEvent};
 use ipc::names::{InstanceKey, Key, Placement, Token, WidgetId};
 use ipc::request::{MenuAnchor, ModalSize};
@@ -27,13 +28,11 @@ fn key(k: &str) -> Key {
     Key::new(k.to_string()).unwrap()
 }
 
-/// Tokens counted up, so a test knows the next one.
-fn counting_tokens(w: &mut World) {
-    let mut n = 0u64;
-    w.sup.set_token_source(Box::new(move || {
-        n += 1;
-        Token::new(format!("{n:0>24}")).map_err(|e| e.to_string())
-    }));
+/// A token no other use was given: counted up, as the browser's are random.
+fn fresh_token() -> Token {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    Token::new(format!("{n:0>24}")).unwrap()
 }
 
 /// `plugin` with one placed copy `k1` of `counter`, loaded to draw it.
@@ -135,9 +134,14 @@ fn click(w: &mut World, plugin: &str) -> Vec<Action> {
         widget: WidgetId::new("counter".to_string()).unwrap(),
         instance_key: InstanceKey::new("k1".to_string()).unwrap(),
     };
-    let out = w
-        .sup
-        .action(plugin, place, key("inc"), ComponentValue::Press, w.now);
+    let out = w.sup.action(
+        plugin,
+        place,
+        key("inc"),
+        ComponentValue::Press,
+        fresh_token(),
+        w.now,
+    );
     w.run(out)
 }
 
@@ -351,7 +355,6 @@ fn a_new_copy_of_a_loaded_plugin_is_announced_with_its_size() {
 #[test]
 fn a_control_used_while_unloaded_reaches_the_plugin_once_it_has_loaded() {
     let mut w = World::new();
-    counting_tokens(&mut w);
     placed_and_loaded(&mut w, A);
     render(&mut w, A, tree("0"));
     // Idle: the plugin is unloaded and its copy keeps its tree.
@@ -392,7 +395,6 @@ fn a_control_used_while_unloaded_reaches_the_plugin_once_it_has_loaded() {
 #[test]
 fn a_gesture_token_opens_one_modal_once_and_only_in_time() {
     let mut w = World::new();
-    counting_tokens(&mut w);
     drawn(&mut w, A);
     let token = gesture(&click(&mut w, A));
     let out = open_modal(&mut w, A, "m", token.clone());
@@ -406,7 +408,7 @@ fn a_gesture_token_opens_one_modal_once_and_only_in_time() {
     assert_eq!(error(&out), Some(ErrorCode::Denied));
     // Too old.
     let token = gesture(&click(&mut w, A));
-    w.now += GESTURE_LIFETIME + Duration::from_millis(1);
+    w.now += VALID_FOR + Duration::from_millis(1);
     let out = open_modal(&mut w, A, "m2", token);
     assert_eq!(error(&out), Some(ErrorCode::Denied));
     // Never handed out.
@@ -417,7 +419,6 @@ fn a_gesture_token_opens_one_modal_once_and_only_in_time() {
 #[test]
 fn a_gesture_token_of_another_plugin_opens_nothing() {
     let mut w = World::new();
-    counting_tokens(&mut w);
     drawn(&mut w, A);
     drawn(&mut w, B);
     let token = gesture(&click(&mut w, A));
@@ -431,7 +432,6 @@ fn a_gesture_token_of_another_plugin_opens_nothing() {
 #[test]
 fn another_plugins_modal_blocks_a_new_one_and_an_own_one_is_replaced() {
     let mut w = World::new();
-    counting_tokens(&mut w);
     drawn(&mut w, A);
     drawn(&mut w, B);
     let token = gesture(&click(&mut w, A));
@@ -454,7 +454,6 @@ fn another_plugins_modal_blocks_a_new_one_and_an_own_one_is_replaced() {
 #[test]
 fn a_modal_the_user_closes_is_reported_and_its_updates_are_refused() {
     let mut w = World::new();
-    counting_tokens(&mut w);
     drawn(&mut w, A);
     let token = gesture(&click(&mut w, A));
     open_modal(&mut w, A, "m", token);
@@ -488,7 +487,6 @@ fn a_modal_the_user_closes_is_reported_and_its_updates_are_refused() {
 #[test]
 fn a_plugin_that_crashes_takes_its_modal_down() {
     let mut w = World::new();
-    counting_tokens(&mut w);
     let (host, _) = drawn(&mut w, A);
     let token = gesture(&click(&mut w, A));
     open_modal(&mut w, A, "m", token);
@@ -502,7 +500,6 @@ fn a_plugin_that_crashes_takes_its_modal_down() {
 #[test]
 fn a_menu_opens_only_from_a_control_the_copy_shows() {
     let mut w = World::new();
-    counting_tokens(&mut w);
     placed_and_loaded(&mut w, A);
     render(&mut w, A, tree("0"));
     let item = MenuItem {
@@ -531,40 +528,40 @@ fn a_menu_opens_only_from_a_control_the_copy_shows() {
     let token = gesture(&click(&mut w, A));
     let out = menu(&mut w, "elsewhere", token.clone());
     assert_eq!(error(&out), Some(ErrorCode::NotFound));
-    let out = menu(&mut w, "inc", token);
+    let out = menu(&mut w, "inc", token.clone());
     assert_eq!(reply(&out), Some(CallResult::Ok(Response::Done {})));
     assert!(out.iter().any(|a| matches!(
         a,
         Action::Menu { anchor, instance_key, items, .. }
             if anchor == "inc" && instance_key == "k1" && items.len() == 1
     )));
-}
-
-#[test]
-fn without_a_source_of_tokens_a_control_fails_visibly() {
-    let mut w = World::new();
-    drawn(&mut w, A);
-    let out = click(&mut w, A);
-    assert!(deliveries(&out).is_empty());
-    assert!(out.iter().any(|a| matches!(
-        a,
-        Action::Report { severity: Severity::Error, text, .. } if text.contains("gesture tokens")
-    )));
+    // Used once.
+    let out = menu(&mut w, "inc", token);
+    assert_eq!(error(&out), Some(ErrorCode::Denied));
+    // Too old.
+    let token = gesture(&click(&mut w, A));
+    w.now += VALID_FOR;
+    let out = menu(&mut w, "inc", token);
+    assert_eq!(error(&out), Some(ErrorCode::Denied));
 }
 
 #[test]
 fn a_control_the_interface_no_longer_shows_reaches_nothing() {
     let mut w = World::new();
-    counting_tokens(&mut w);
     drawn(&mut w, A);
     // A key the copy does not show.
     let place = ActionPlace::Widget {
         widget: WidgetId::new("counter".to_string()).unwrap(),
         instance_key: InstanceKey::new("k1".to_string()).unwrap(),
     };
-    let out = w
-        .sup
-        .action(A, place, key("reset"), ComponentValue::Press, w.now);
+    let out = w.sup.action(
+        A,
+        place,
+        key("reset"),
+        ComponentValue::Press,
+        fresh_token(),
+        w.now,
+    );
     assert!(deliveries(&w.run(out)).is_empty());
     // A copy that was removed.
     let out = w.sup.set_placements(A, Vec::new(), w.now);
@@ -576,6 +573,7 @@ fn a_control_the_interface_no_longer_shows_reaches_nothing() {
         ActionPlace::Modal(key("m")),
         key("inc"),
         ComponentValue::Press,
+        fresh_token(),
         w.now,
     );
     assert!(deliveries(&w.run(out)).is_empty());
@@ -600,7 +598,6 @@ fn a_refusal_never_repeats_the_plugins_text() {
 #[test]
 fn a_menu_choice_reaches_the_plugin_once_and_only_for_its_items() {
     let mut w = World::new();
-    counting_tokens(&mut w);
     drawn(&mut w, A);
     let item = MenuItem {
         key: key("reset"),
@@ -629,9 +626,14 @@ fn a_menu_choice_reaches_the_plugin_once_and_only_for_its_items() {
             widget: WidgetId::new("counter".to_string()).unwrap(),
             instance_key: InstanceKey::new("k1".to_string()).unwrap(),
         };
-        let out = w
-            .sup
-            .action(A, place, key(item), ComponentValue::Press, w.now);
+        let out = w.sup.action(
+            A,
+            place,
+            key(item),
+            ComponentValue::Press,
+            fresh_token(),
+            w.now,
+        );
         w.run(out)
     };
     let chosen = |out: &[Action]| {

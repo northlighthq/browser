@@ -678,6 +678,8 @@ pub enum SettingKind {
     Choice,
     Range,
     Folder,
+    String,
+    List,
     Custom,
 }
 
@@ -688,6 +690,8 @@ impl SettingKind {
             SettingKind::Choice => "choice",
             SettingKind::Range => "range",
             SettingKind::Folder => "folder",
+            SettingKind::String => "string",
+            SettingKind::List => "list",
             SettingKind::Custom => "custom",
         }
     }

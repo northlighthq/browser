@@ -192,7 +192,7 @@ pub(super) fn begin_surface(
     let renew = with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.token == token));
     if !renew {
         // A plugin modal on the surface is closed, and its plugin told.
-        plugin_ui::dismiss_modal();
+        plugin_widgets::dismiss_modal();
         end_surface();
     }
     let scale = with_shell(|s| s.window.as_ref().and_then(|w| w.display()))
@@ -454,7 +454,7 @@ pub(super) fn show_surface(token: u32, veil: Option<&str>) {
         let menu_open = s.menu.as_ref().is_some_and(|m| m.token == token && m.open)
             || s.card.as_ref().is_some_and(|c| c.token == token && c.open)
             || passwords::owns_surface(s, token)
-            || plugin_ui::owns_surface(token);
+            || plugin_widgets::owns_surface(token);
         let usage = s
             .surface_use
             .as_mut()

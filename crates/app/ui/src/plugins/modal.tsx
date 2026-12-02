@@ -63,7 +63,7 @@ export function PluginModalLayer(props: { doc: Document }) {
   // The state no longer names it: closed by the browser.
   createEffect(() => {
     const open = modal();
-    if (open && ui.plugins.modal !== open.token && !untrack(closing) && untrack(current)?.token === open.token) finish();
+    if (open && ui.pluginWidgets.modal !== open.token && !untrack(closing) && untrack(current)?.token === open.token) finish();
   });
 
   const measure = () => {

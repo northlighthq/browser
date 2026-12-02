@@ -6,6 +6,8 @@ use super::*;
 mod appearance;
 mod navigation;
 mod options;
+#[cfg(target_os = "linux")]
+mod plugin;
 mod shortcut;
 mod space;
 mod tab;
@@ -13,6 +15,8 @@ use appearance::*;
 pub(super) use appearance::{overridden, theme_refusal};
 use navigation::*;
 use options::*;
+#[cfg(target_os = "linux")]
+pub(super) use plugin::carry;
 use shortcut::*;
 use space::*;
 pub(super) use tab::set_pinned;
@@ -195,8 +199,28 @@ pub(super) fn run(command: Command) {
             capability,
             granted,
         } => plugin_hosts::grant(&plugin, &capability, granted),
+        #[cfg(target_os = "linux")]
+        Command::PluginSetting { plugin, key, value } => {
+            plugin_hosts::set_setting(&plugin, &key, &value)
+        }
+        #[cfg(target_os = "linux")]
+        Command::PluginHost {
+            plugin,
+            host,
+            allow,
+        } => plugin_hosts::answer_host(&plugin, &host, allow),
+        #[cfg(target_os = "linux")]
+        Command::PluginEvent { plugin, kind, on } => plugin_hosts::switch_event(&plugin, &kind, on),
+        #[cfg(target_os = "linux")]
+        Command::PluginNotice { id, command } => {
+            plugin_hosts::answer_notice(id, command.as_deref())
+        }
         #[cfg(not(target_os = "linux"))]
-        Command::PluginGrant { .. } => Err(format!(
+        Command::PluginGrant { .. }
+        | Command::PluginSetting { .. }
+        | Command::PluginHost { .. }
+        | Command::PluginEvent { .. }
+        | Command::PluginNotice { .. } => Err(format!(
             "plugins are not supported on {}",
             std::env::consts::OS
         )),
@@ -205,29 +229,29 @@ pub(super) fn run(command: Command) {
             widget,
             placement,
             size,
-        } => plugin_ui::place(&plugin, &widget, &placement, &size),
+        } => plugin_widgets::place(&plugin, &widget, &placement, &size),
         Command::ChangePluginWidget {
             instance_key,
             placement,
             size,
-        } => plugin_ui::change(&instance_key, &placement, &size),
-        Command::RemovePluginWidget { instance_key } => plugin_ui::remove(&instance_key),
+        } => plugin_widgets::change(&instance_key, &placement, &size),
+        Command::RemovePluginWidget { instance_key } => plugin_widgets::remove(&instance_key),
         Command::PluginAction {
             instance_key,
             modal,
             key,
             value,
-        } => plugin_ui::action(instance_key, modal, key, value),
-        Command::LayoutPluginModal { token, height } => plugin_ui::layout_modal(token, height),
+        } => plugin_widgets::action(instance_key, modal, key, value),
+        Command::LayoutPluginModal { token, height } => plugin_widgets::layout_modal(token, height),
         Command::ClosePluginModal { token, refocus } => {
-            plugin_ui::close_modal(token, refocus);
+            plugin_widgets::close_modal(token, refocus);
             Ok(())
         }
         Command::OpenPluginMenu {
             token,
             anchor,
             top_bar,
-        } => plugin_ui::open_menu_at(token, anchor, top_bar),
+        } => plugin_widgets::open_menu_at(token, anchor, top_bar),
         Command::CancelDownload { id } => cancel_download(id),
         Command::OpenDownload { id } => open_download(id),
         Command::DeleteDownload { id } => delete_download(id),
