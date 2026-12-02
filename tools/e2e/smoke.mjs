@@ -37,6 +37,7 @@ import * as layout from "./checks/layout.mjs";
 import * as menus from "./checks/menus.mjs";
 import * as navigation from "./checks/navigation.mjs";
 import * as passwords from "./checks/passwords.mjs";
+import * as plugins from "./checks/plugins.mjs";
 import * as privacy from "./checks/privacy.mjs";
 import * as search from "./checks/search.mjs";
 import * as security from "./checks/security.mjs";
@@ -197,6 +198,14 @@ await runSuite([
   focus.afterCardOverLoginField,
   focus.afterSettingsVault,
   focus.afterTpmCard,
+  // Plugin hosts exist on Linux only.
+  ...(process.platform === "win32" ? [] : [
+    plugins.nothingWithoutAGrant,
+    plugins.eventsFollowTheGrant,
+    plugins.idleUnloadAndWake,
+    plugins.hostCgroup,
+    plugins.revokedStopsEvents,
+  ]),
   shutdown.cleanExit,
   shutdown.noPrivateTraces,
   shutdown.noChromiumHistory,
