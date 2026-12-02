@@ -136,10 +136,14 @@ fn add_plugins(read: Vec<Unpacked>) {
             return;
         }
     };
-    let cgroups = match scope::current() {
-        Some(scope) => Ok(scope.root().join("plugins")),
-        None => Err("the browser has no systemd scope of its own".to_string()),
-    };
+    // Asked before each start on the `plugin-io` thread (it reads `/proc`): another
+    // program can move the browser out of its scope at any time (`Scope::still_inside`).
+    let cgroups: hosts::Cgroups = Arc::new(|| {
+        scope::current()
+            .filter(|scope| scope.still_inside())
+            .map(|scope| scope.root().join("plugins"))
+            .ok_or_else(|| "the browser has no systemd scope of its own".to_string())
+    });
     let appearance = match appearance() {
         Ok(appearance) => appearance,
         Err(e) => {

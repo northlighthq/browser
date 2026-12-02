@@ -148,7 +148,7 @@ impl Run {
         let handle = hosts::start(
             Config {
                 directory,
-                cgroups: Err("no scope in this test".to_string()),
+                cgroups: std::sync::Arc::new(|| Err("no scope in this test".to_string())),
                 timings,
                 appearance: appearance(),
             },

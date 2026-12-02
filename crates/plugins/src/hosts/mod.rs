@@ -124,14 +124,17 @@ impl Output {
     }
 }
 
+/// Where hosts get their cgroups, asked on the `plugin-io` thread before each start:
+/// `<scope>/plugins`, where each host gets a cgroup of its own, or why there is none (no
+/// scope of the browser's own, or it was lost); hosts then run where the browser runs.
+pub type Cgroups = Arc<dyn Fn() -> Result<PathBuf, String> + Send + Sync>;
+
 /// How hosts are started.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Config {
     /// The directory holding the host executables: the browser's own.
     pub directory: PathBuf,
-    /// `<scope>/plugins`, where each host gets a cgroup of its own, or why there is none
-    /// (no scope of the browser's own); hosts then run where the browser runs.
-    pub cgroups: Result<PathBuf, String>,
+    pub cgroups: Cgroups,
     pub timings: Timings,
     pub appearance: Appearance,
 }
@@ -197,6 +200,7 @@ pub fn start(config: Config, sink: impl Fn(Output) + Send + 'static) -> Result<H
         sender: sender.clone(),
         wake: wake.clone(),
         cgroups_warned: false,
+        planned: BTreeMap::new(),
         stopping: false,
         started: Vec::new(),
     };
@@ -235,6 +239,8 @@ struct Io {
     sender: Sender<Input>,
     wake: Arc<OwnedFd>,
     cgroups_warned: bool,
+    /// Per host being started, the cgroup it is started in.
+    planned: BTreeMap<HostId, Option<PathBuf>>,
     stopping: bool,
     /// Hosts started since the sink last heard of them.
     started: Vec<Output>,
@@ -303,10 +309,8 @@ impl Io {
                     pid: child.pid,
                     placement: child.placement,
                 });
-                let leaf = self.supervisor.host_spec(host).and_then(|spec| {
-                    let base = self.config.cgroups.as_ref().ok()?;
-                    (child.placement != Placement::None).then(|| base.join(spec.cgroup_leaf()))
-                });
+                let planned = self.planned.remove(&host).flatten();
+                let leaf = planned.filter(|_| child.placement != Placement::None);
                 self.hosts.insert(
                     host,
                     Process {
@@ -330,6 +334,7 @@ impl Io {
                 actions
             }
             Input::Spawned(host, Err(e)) => {
+                self.planned.remove(&host);
                 self.pending_kills.retain(|h| *h != host);
                 self.supervisor.spawned(host, Err(e), now)
             }
@@ -397,7 +402,8 @@ impl Io {
     fn spawn(&mut self, spec: HostSpec) -> Vec<Action> {
         let executable = self.config.directory.join(spec.program.executable());
         let mut actions = Vec::new();
-        let cgroup = match &self.config.cgroups {
+        let base = (self.config.cgroups)();
+        let cgroup = match &base {
             Ok(base) => Some(base.join(spec.cgroup_leaf())),
             Err(reason) => {
                 if !self.cgroups_warned {
@@ -413,7 +419,8 @@ impl Io {
                 None
             }
         };
-        let base = self.config.cgroups.clone().ok();
+        let base = base.ok();
+        self.planned.insert(spec.id, cgroup.clone());
         let sender = self.sender.clone();
         let wake = self.wake.clone();
         let host = spec.id;
