@@ -17,11 +17,13 @@
 
 mod hints;
 mod policy;
+mod tags;
 mod throttle;
 mod tpm;
 
 pub use hints::HintJob;
 pub use policy::{AUTO_LOCK_MINUTES, DEFAULT_AUTO_LOCK_MINUTES, Method, auto_lock_minutes};
+pub use tags::TagJob;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fmt;
@@ -171,6 +173,10 @@ pub enum Job {
     /// Answers on `done` once every job sent before it has run (at exit, so the process
     /// does not end in the middle of writing).
     Flush { done: Sender<()> },
+    /// Whether the password-reuse check is on, which keeps saved-password tags for it
+    /// (`logins::tags`): on, they are brought in line with the stores of the Passwords
+    /// keyring when it is unlocked; off, they are deleted.
+    ReuseTags { on: bool },
     /// Saved logins.
     Logins {
         op: u32,
@@ -267,6 +273,9 @@ pub enum LoginJob {
     },
     /// Every login, without passwords.
     List,
+    /// The origin of every login, and nothing else: what the scam checks keep in
+    /// memory while they need to know the sites of saved logins.
+    Origins,
     Edit {
         id: LoginId,
         username: String,
@@ -410,6 +419,13 @@ pub enum Event {
         op: u32,
         sites: Vec<String>,
     },
+    /// Whether the password a tag check named ([`check_tags`]) may be one saved for
+    /// another site than the page's: its tag matched, and no login of the page's site
+    /// has that tag.
+    MaybeReused {
+        op: u32,
+        foreign: bool,
+    },
     Password {
         op: u32,
         username: String,
@@ -418,6 +434,11 @@ pub enum Event {
     List {
         store: StoreRef,
         entries: Vec<Entry>,
+    },
+    /// The origin of each login of `store`, as an `Origins` job asked; no user name.
+    Origins {
+        store: StoreRef,
+        origins: Vec<Origin>,
     },
     /// A login from the save card was sealed until the next unlock.
     Queued {
@@ -462,6 +483,7 @@ struct Channels {
     jobs: Sender<Job>,
     answers: Sender<(u32, Option<Secret>)>,
     hints: Sender<HintJob>,
+    tags: Sender<TagJob>,
 }
 
 static CHANNELS: Mutex<Option<Channels>> = Mutex::new(None);
@@ -524,12 +546,26 @@ pub fn start(paths: Paths, notify: Notify) -> Result<(), String> {
             }
         })
         .map_err(|e| format!("cannot start the user-name hints' thread: {e}"))?;
+    let (tag_jobs, tag_rx) = mpsc::channel();
+    let tag_out = out.clone();
+    let tag_dir = paths.logins.clone();
+    std::thread::Builder::new()
+        .name("tags".into())
+        .spawn(move || {
+            let mut files = tags::TagFiles::new(tag_dir);
+            while let Ok(job) = tag_rx.recv() {
+                files.run(job, &tag_out);
+            }
+        })
+        .map_err(|e| format!("cannot start the saved-password tags' thread: {e}"))?;
     let vault_hints = hint_jobs.clone();
+    let vault_tags = tag_jobs.clone();
     std::thread::Builder::new()
         .name("vault".into())
         .spawn(move || {
             let mut keys = Keys::new(Vault::new(store, OsRandom), paths, Box::new(Devices));
             keys.hints = Some(vault_hints);
+            keys.tags = Some(vault_tags);
             keys.describe(&out);
             while let Ok(job) = job_rx.recv() {
                 keys.run(job, &out, &answer_rx);
@@ -543,8 +579,39 @@ pub fn start(paths: Paths, notify: Notify) -> Result<(), String> {
         jobs,
         answers,
         hints: hint_jobs,
+        tags: tag_jobs,
     });
     Ok(())
+}
+
+/// Asks the tags' thread whether `typed`, on a page of `site`, may be a password saved
+/// in `scope` of `keyring` for another site, answered with [`Event::MaybeReused`] for
+/// `op`. It does not wait behind the vault's thread, and works while the keyring is
+/// locked.
+///
+/// # Errors
+/// The thread is not running.
+pub fn check_tags(
+    op: u32,
+    keyring: KeyringId,
+    scope: Scope,
+    site: String,
+    typed: Secret,
+) -> Result<(), String> {
+    let channels = CHANNELS
+        .lock()
+        .map_err(|_| "the vault's channels are poisoned".to_string())?;
+    let channels = channels.as_ref().ok_or("the key vault is not running")?;
+    channels
+        .tags
+        .send(TagJob::Check {
+            op,
+            keyring,
+            scope,
+            site,
+            typed,
+        })
+        .map_err(|_| "the saved-password tags' thread has stopped".to_string())
 }
 
 /// Asks the hints' thread for the user-name hints of `origin` in `scope` of `keyring`,
@@ -755,6 +822,16 @@ fn changed_sites(before: Option<&Index>, after: &Index) -> Vec<(Origin, Vec<(Log
     changed
 }
 
+/// A login as the tags' thread needs it; `None` for a login whose origin names no site.
+fn plain(scope: Scope, login: &Login) -> Option<tags::Plain> {
+    Some(tags::Plain {
+        scope,
+        login: login.id,
+        site: crate::security::sites::site_of(&login.origin.to_string())?,
+        password: Zeroizing::new(login.password.as_str().to_string()),
+    })
+}
+
 /// The vault thread's state and logic.
 pub struct Keys {
     vault: Vault<DirStore, OsRandom>,
@@ -774,6 +851,10 @@ pub struct Keys {
     /// The hints' thread, which writes hints after a store changed (`None` in tests that
     /// do not look at hints).
     hints: Option<Sender<HintJob>>,
+    /// The tags' thread (`None` in tests that do not look at tags).
+    tags: Option<Sender<TagJob>>,
+    /// The password-reuse check is on: the Passwords keyring's logins get tags.
+    reuse_tags: bool,
 }
 
 /// File holding the Passwords keyring's id, in the logins directory.
@@ -805,6 +886,8 @@ impl Keys {
             options: HashMap::new(),
             pinned: HashMap::new(),
             hints: None,
+            tags: None,
+            reuse_tags: false,
         };
         keys.passwords = keys.read_passwords_id();
         keys
@@ -919,6 +1002,7 @@ impl Keys {
                 | Job::SealSiteData { .. }
                 | Job::OpenSiteData { .. }
                 | Job::Flush { .. }
+                | Job::ReuseTags { .. }
                 | Job::Review { .. }
         );
         let op = match &job {
@@ -937,7 +1021,7 @@ impl Keys {
             | Job::SaveLocked { op, .. }
             | Job::SetOptions { op, .. }
             | Job::Review { op, .. } => Some(*op),
-            Job::Lock { .. } | Job::Flush { .. } => None,
+            Job::Lock { .. } | Job::Flush { .. } | Job::ReuseTags { .. } => None,
         };
         let result = match job {
             Job::Unlock {
@@ -1033,6 +1117,10 @@ impl Keys {
             }),
             Job::Flush { done } => {
                 let _ = done.send(());
+                Ok(())
+            }
+            Job::ReuseTags { on } => {
+                self.set_reuse_tags(on);
                 Ok(())
             }
             Job::SaveLocked {
@@ -1526,7 +1614,17 @@ impl Keys {
     fn write_store(&mut self, store: StoreRef, logins: &Logins) -> Result<(), Failure> {
         let keyring = self.unlocked.get(&store.keyring).ok_or(Failure::Locked)?;
         let file = store::path(&self.paths.logins, store.keyring, store.scope);
+        // What the store held, to tag only the logins whose password changed.
+        let before = self.tags_kept(store.keyring).then(|| {
+            store::load(&file, keyring, store.scope).unwrap_or_else(|e| {
+                eprintln!("warning: every saved password of a store is tagged again: {e}");
+                Logins::default()
+            })
+        });
         store::save(&file, &mut self.vault, keyring, store.scope, logins).map_err(store_failure)?;
+        if let Some(before) = before {
+            self.send_tag_changes(store, &before, logins);
+        }
         let after = Index::of(logins);
         if self.options.get(&store.keyring).is_some_and(|o| o.hints) {
             let before = self.indexes.get(&(store.keyring, store.scope));
@@ -1540,6 +1638,101 @@ impl Keys {
         }
         self.indexes.insert((store.keyring, store.scope), after);
         Ok(())
+    }
+
+    /// Whether the logins of `keyring` get tags: it is the Passwords keyring and the
+    /// password-reuse check is on.
+    fn tags_kept(&self, keyring: KeyringId) -> bool {
+        self.reuse_tags && self.passwords == Some(keyring) && self.tags.is_some()
+    }
+
+    fn send_tags(&self, job: TagJob) {
+        if let Some(tags) = &self.tags
+            && tags.send(job).is_err()
+        {
+            eprintln!("warning: the saved-password tags' thread has stopped");
+        }
+    }
+
+    /// Sends the tags' thread the logins of `store` added or changed between `before`
+    /// and `after`, and those removed.
+    fn send_tag_changes(&self, store: StoreRef, before: &Logins, after: &Logins) {
+        let changed: Vec<tags::Plain> = after
+            .logins
+            .iter()
+            .filter(|l| {
+                !before.logins.iter().any(|b| {
+                    b.id == l.id
+                        && b.origin == l.origin
+                        && b.password.as_str() == l.password.as_str()
+                })
+            })
+            .filter_map(|l| plain(store.scope, l))
+            .collect();
+        let removed: Vec<(Scope, LoginId)> = before
+            .logins
+            .iter()
+            .filter(|b| !after.logins.iter().any(|l| l.id == b.id))
+            .map(|b| (store.scope, b.id))
+            .collect();
+        if !changed.is_empty() {
+            self.send_tags(TagJob::Put {
+                keyring: store.keyring,
+                logins: changed,
+            });
+        }
+        if !removed.is_empty() {
+            self.send_tags(TagJob::Remove {
+                keyring: store.keyring,
+                logins: removed,
+            });
+        }
+    }
+
+    /// Sends the tags' thread every login of the Passwords keyring `id`, which must be
+    /// unlocked, to bring the tags file in line with the stores.
+    fn reconcile_tags(&mut self, id: KeyringId) {
+        if !self.tags_kept(id) {
+            return;
+        }
+        let Some(keyring) = self.unlocked.get(&id) else {
+            return;
+        };
+        let stores = match store::stores_of(&self.paths.logins, id) {
+            Ok(stores) => stores,
+            Err(e) => {
+                eprintln!("warning: the saved-password tags were not checked: {e}");
+                return;
+            }
+        };
+        let mut logins = Vec::new();
+        for (scope, file) in stores {
+            match store::load(&file, keyring, scope) {
+                Ok(store) => logins.extend(store.logins.iter().filter_map(|l| plain(scope, l))),
+                Err(e) => {
+                    // A store that does not open is not known: its tags stay as they are.
+                    eprintln!("warning: the saved-password tags were not checked: {e}");
+                    return;
+                }
+            }
+        }
+        self.send_tags(TagJob::Reconcile {
+            keyring: id,
+            logins,
+        });
+    }
+
+    /// Turns tags on or off (the password-reuse check's setting).
+    fn set_reuse_tags(&mut self, on: bool) {
+        self.reuse_tags = on;
+        let Some(id) = self.passwords else {
+            return;
+        };
+        if on {
+            self.reconcile_tags(id);
+        } else if self.tags.is_some() {
+            self.send_tags(TagJob::Forget { keyring: id });
+        }
     }
 
     fn send_hints(&self, job: HintJob) {
@@ -1681,6 +1874,15 @@ impl Keys {
             LoginJob::List => {
                 let entries = self.index(store)?.entries.clone();
                 out(Event::List { store, entries });
+            }
+            LoginJob::Origins => {
+                let origins = self
+                    .index(store)?
+                    .entries
+                    .iter()
+                    .map(|e| e.origin.clone())
+                    .collect();
+                out(Event::Origins { store, origins });
             }
             LoginJob::Edit {
                 id,
@@ -1974,6 +2176,7 @@ impl Keys {
         }
         let fresh = self.drain_queue(id, swapped.as_deref(), out);
         self.sync_inbox_key(id, out);
+        self.reconcile_tags(id);
         match self.load_review(id) {
             Ok(list) if !list.entries.is_empty() => self.send_review(id, &list, fresh, out),
             Ok(_) => {}

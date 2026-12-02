@@ -104,6 +104,7 @@ pub(in crate::shell) fn on_tab_message(
     };
     let claimed = CefString::from(&args.string(0)).to_string();
     if name == capture::MSG_BLUR {
+        login_field_left(tab);
         let frame_id = CefString::from(&frame.identifier()).to_string();
         let document_left = args.bool(1) != 0;
         let closes = with_shell(|s| match &s.passwords.card {
@@ -149,6 +150,7 @@ pub(in crate::shell) fn on_tab_message(
     let Some(kind) = FieldKind::from_code(args.int(1)) else {
         return true;
     };
+    login_field_focused(tab, kind != FieldKind::Username);
     if capture::secure_action(&CefString::from(&args.string(7)).to_string()).is_err() {
         return true;
     }

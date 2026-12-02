@@ -456,6 +456,34 @@ export const escapeChordEverywhere = check("Ctrl+Shift+L shows the browser's own
   await waitFor("escape tab closed", async () => !(await uiState()).tabs.some((t) => t.id === tab.id));
 });
 
+export const escapeChordLeavesDialogs = check("Ctrl+Shift+L on a page that traps nothing changes nothing about its dialogs: a confirm() after it is shown and answered", async () => {
+  const url = `${origin}/one.html?no-trap`;
+  const before = (await uiState()).active;
+  await command({ cmd: "open_tab", url });
+  const tab = await waitFor("tab active", async () => { const x = await uiState(); return x.tabs.find((t) => t.id === x.active && t.url === url && !x.loading); });
+  const pageTarget = await waitFor("tab target", async () => (await targets()).find((t) => t.url === url));
+  const page = new Session(pageTarget.webSocketDebuggerUrl);
+  try {
+    // Pressed only to look at the lock card: no fullscreen, no dialog, no flood.
+    await escapeChord(page);
+    await escapeCard("over a quiet page");
+    await press(surf, "Escape");
+    await cardClosed();
+    await page.eval(`setTimeout(() => { window.answer = confirm("Delete this draft?"); }, 0); true`);
+    const prompt = await waitFor("the page's confirm", async () => { const p = (await uiState()).prompt; return p?.kind === "confirm" && p; });
+    await command({ cmd: "answer_prompt", id: prompt.id, accept: true, text: "" });
+    await waitFor("the confirm answered yes", async () => (await page.eval("window.answer")) === true && !(await uiState()).prompt);
+  } finally {
+    page.close();
+    if ((await uiState()).card) {
+      await press(surf, "Escape");
+      await cardClosed();
+    }
+    if ((await uiState()).tabs.some((t) => t.id === tab.id)) await command({ cmd: "close_tab", id: tab.id });
+  }
+  await command({ cmd: "activate", id: before, focus: true });
+});
+
 export const escapeChordFreesThePage = check("Ctrl+Shift+L takes the page out of fullscreen, declines its waiting dialog, shows no more, and its lock card closes the tab without asking the page", async () => {
   const url = `${origin}/one.html?trap`;
   const before = (await uiState()).active;

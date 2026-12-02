@@ -256,6 +256,8 @@ pub fn open(
         s.throwaway = throwaway;
         s.safe_mode = safe_mode;
     });
+    // Before any unlock can be asked for: whether saved logins get tags.
+    passwords::reuse_tags_changed();
     refresh_look();
     snap_ground();
     with_shell(arrange);

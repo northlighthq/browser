@@ -27,7 +27,8 @@ pub enum FilterList {
     EasyListItalian,
     EasyListDutch,
     /// Threat lists (`docs/adr/0033-scam-prevention.md`): checked against top-level
-    /// navigations only, in an engine of their own. Off by default; see `terms`.
+    /// navigations only, in an engine of their own. Only `PhishingFilter` is on by
+    /// default; see `terms`.
     PhishingFilter,
     UrlhausFilter,
     HageziThreats,
@@ -49,8 +50,13 @@ impl FilterList {
         FilterList::HageziThreats,
     ];
 
-    /// Lists enabled on a new profile: ads and trackers. The others are optional.
-    pub const DEFAULT: [FilterList; 2] = [FilterList::EasyList, FilterList::EasyPrivacy];
+    /// Lists enabled on a new profile: ads, trackers and phishing sites. The others are
+    /// optional. A profile whose settings already name its lists keeps them.
+    pub const DEFAULT: [FilterList; 3] = [
+        FilterList::EasyList,
+        FilterList::EasyPrivacy,
+        FilterList::PhishingFilter,
+    ];
 
     /// Where the list is downloaded from. Always HTTPS.
     pub fn url(self) -> &'static str {
@@ -117,12 +123,13 @@ impl FilterList {
     }
 
     /// A threat list's source and terms, as the settings show them beside its switch:
-    /// why it is off unless the user turns it on.
+    /// its licence and attribution, and why it is on or off by default.
     pub fn terms(self) -> Option<&'static str> {
         match self {
             FilterList::PhishingFilter => Some(
                 "CC BY-SA 4.0, by curben (malware-filter), from OpenPhish, IPThreat and \
-                 PhishTank. Off by default: OpenPhish's terms forbid commercial use",
+                 PhishTank. On by default: this free, open-source browser is a \
+                 non-commercial use of OpenPhish's data",
             ),
             FilterList::UrlhausFilter => Some(
                 "By curben (malware-filter), from abuse.ch URLhaus. Off by default: \
@@ -395,21 +402,28 @@ mod tests {
     }
 
     #[test]
-    fn threat_lists_are_off_by_default_and_say_why_and_what_they_name() {
+    fn only_the_phishing_list_is_on_by_default_and_each_threat_list_says_why() {
         for list in FilterList::ALL {
             assert_eq!(list.terms().is_some(), list.is_threat(), "{list:?}");
             assert_eq!(list.threat().is_some(), list.is_threat(), "{list:?}");
             if list.is_threat() {
-                assert!(
-                    !FilterList::DEFAULT.contains(&list),
-                    "{list:?} is on by default"
-                );
-                assert!(
-                    list.terms().unwrap().contains("Off by default: "),
-                    "{list:?}"
-                );
+                let on = FilterList::DEFAULT.contains(&list);
+                assert_eq!(on, list == FilterList::PhishingFilter, "{list:?}");
+                let why = if on {
+                    "On by default: "
+                } else {
+                    "Off by default: "
+                };
+                assert!(list.terms().unwrap().contains(why), "{list:?}");
             }
         }
+        // Its licence asks for attribution, which the switch shows on or off.
+        assert!(
+            FilterList::PhishingFilter
+                .terms()
+                .unwrap()
+                .starts_with("CC BY-SA 4.0, by curben (malware-filter), from OpenPhish")
+        );
     }
 
     #[test]
