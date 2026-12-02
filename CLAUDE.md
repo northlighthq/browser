@@ -50,7 +50,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       containers); inspector/ (DevTools; dock, bridge, theme),
                       suggestions.rs, shortcuts.rs, preferences.rs, privacy.rs;
                       plugin_hosts.rs (Linux: unpacked plugins, their grants, event
-                      batches to and from `plugins::hosts`)
+                      batches to and from `plugins::hosts`); plugin_ui.rs (plugins'
+                      widgets, placements, modals and menus in the interface)
   src/system/         process setup: app.rs (CEF App shared by all processes; hands off
                       to `shell`), profile.rs (XDG profile location, pure, tested),
                       scope.rs (own systemd scope, one cgroup per renderer, Linux),
@@ -124,6 +125,9 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       reports right-clicks to the browser; actions.ts runs the page's own
                       actions), sitecard/ (shield and lock cards), passwords/ (vault
                       prompts, save card, login dropdown, "Passwords & keys" settings)
+  ui/src/plugins/     plugins' pieces: state.ts (trees, layout mode), render.tsx (the
+                      component vocabulary), slot.tsx (framed copies per placement,
+                      widget library), modal.tsx (plugin modals on the surface)
   ui/src/settings/    settings view shown over the whole window: registry, items, view,
                       one file per built-in category, engines.tsx (search engines),
                       shortcuts.tsx ("Shortcuts" category), themes.tsx (theme gallery,
@@ -191,6 +195,11 @@ crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF 
   src/bus.rs          event subscriptions, per-receiver queues and batching (pure, tested)
   src/layout.rs       widget layouts: the full vocabulary with bindings, `each` and
                       `when`, validated (pure, tested)
+  src/patch.rs        keyed patches applied to a copy's last tree (pure, tested)
+  src/resolve.rs      bindings resolved into the literal tree the UI page draws (pure,
+                      tested)
+  src/widgets.rs      widget files, the placement catalog, placing and restoring copies
+                      (pure, tested)
   src/components.rs   declarative component model and the shield card's contribution
                       point (`shield.sections`): validation, required capabilities (pure,
                       tested)
@@ -199,14 +208,16 @@ crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF 
   src/placement.rs    `host_for`: the shared host or one of its own (pure, tested)
   src/broker.rs       what each plugin request needs and the grant check (pure, tested)
   src/supervisor/     which host runs which instance, liveness, crashes, wake-ups and
-                      idle unloading, as actions for the caller (pure, injected clock)
+                      idle unloading, as actions for the caller (pure, injected clock);
+                      widgets.rs logic widgets' trees, gesture tokens, modals and menus
   src/hosts/          Linux: the `plugin-io` thread carrying the supervisor's actions out
                       (sockets, stderr, process descriptors); launch.rs starts a host
                       with `clone3` inside its cgroup
   src/unpacked.rs     Linux: reads a plugin directory (`--load-plugin`) with the
                       package's rules
   tests/              hosts.rs runs the real `plugin-host` and `plugin-host-js`;
-                      fixture_plugin.rs checks the end-to-end fixture plugin
+                      fixture_plugin.rs checks the end-to-end fixture plugin;
+                      widget_plugins.rs loads the widget fixture and the demo
   examples/           manual check: cgroup_check.rs (a host starts inside its cgroup)
 sdk/js/               JavaScript SDK (npm, MIT OR Apache-2.0): JSX components for widgets
                       and theme layouts (`src/layout.ts`), and bin/build.mjs, which compiles
@@ -216,6 +227,8 @@ sdk/js/               JavaScript SDK (npm, MIT OR Apache-2.0): JSX components fo
                       keyed patches; test/ golden fixtures that `plugins` and `theme`
                       also validate, test/plugin/ logic fixtures (counter.tsx is
                       bundled into crates/host/tests/fixtures/counter.js)
+examples/plugins/     demo-counter: a plugin with a logic widget written in JSX; build/
+                      is committed and checked against src/ by the SDK's tests
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: the list of
                       checks in run order
   lib/                its harness (launch, DevTools sessions, check runner), fixtures
@@ -224,6 +237,8 @@ tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: th
   fixtures/plugin/    the plugin every launch loads (`--load-plugin`): logic.wat and the
                       committed logic.wasm compiled from it (UPDATE_FIXTURES=1
                       `cargo test -p plugins --test fixture_plugin` rewrites it)
+  fixtures/widget-plugin/  a second plugin every launch loads: one logic widget in
+                      hand-written JavaScript (checks/widgets.mjs places it)
 docs/adr/             architecture decision records, NNNN-title.md
 docs/security/        threat model and the register of public security claims
 results/              measurement runs: JSON plus a README per run

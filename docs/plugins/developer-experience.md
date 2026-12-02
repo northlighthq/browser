@@ -116,6 +116,37 @@ Implemented so far (crate `devkit`): `key new <key-file>`, `key show <key-file>`
   spelling it already tests for switches.
 - Development plugins show a "development" badge in their frames and on the plugins
   page, are never written to `installed.json`, and are gone when the browser exits.
+  (Implemented: the badge in widget and modal frames.)
+- A demo plugin with a logic widget written in JSX is in
+  `examples/plugins/demo-counter`: a counter, a line counting the tabs opened while the
+  plugin runs, a "Notify me" button that shows why the request was refused, and a
+  menu. Its built files (`build/`) are committed; after changing `src/`, rebuild them
+  and type-check the sources:
+
+  ```sh
+  node sdk/js/bin/build.mjs --out examples/plugins/demo-counter/build \
+    --logic examples/plugins/demo-counter/src/logic.tsx examples/plugins/demo-counter/src/widgets.tsx
+  sdk/js/node_modules/.bin/tsc -p examples/plugins/demo-counter
+  ```
+
+  Run it on a throwaway profile; the counter is placed at the top of the sidebar:
+
+  ```sh
+  cargo run -p app -- --user-data-dir="$(mktemp -d /tmp/browser-dev-XXXX)" \
+    --load-plugin=examples/plugins/demo-counter --remote-debugging-port=9222 https://example.org
+  ```
+
+  There is no grant interface yet: grant `tabs.read` (or `notify`) from the DevTools
+  console of the "Browser UI" target (`http://127.0.0.1:9222`), on throwaway profiles
+  only:
+
+  ```js
+  cefQuery({ request: JSON.stringify({ cmd: "plugin_grant", plugin: "org.example.demo.counter", capability: "tabs.read", granted: true }) })
+  ```
+
+  The plugin is unloaded after 30 s without activity and starts from zero when it is
+  loaded again (the SDK cannot read storage yet). `notify` is answered 403 without the
+  grant and 503 with it until notifications are implemented; the widget shows both.
 - Grants are asked as for installed plugins, including hold-to-confirm; end-to-end tests
   confirm through DevTools on the throwaway profile's UI page. There is no switch that
   pre-grants capabilities.

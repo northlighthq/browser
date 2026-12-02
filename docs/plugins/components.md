@@ -110,8 +110,8 @@ animate insertions, removals and moves like the tab list does.
 
 ### 1.2 Keyed patches (proposal)
 
-Proposed by the JavaScript SDK's logic runtime (`sdk/js/src/patch.ts`); the browser
-does not apply patches yet (U2), so this format awaits both maintainers' review. A
+Proposed by the JavaScript SDK's logic runtime (`sdk/js/src/patch.ts`) and applied by
+the browser (`plugins::patch`); the format still awaits both maintainers' review. A
 `widget_patch` carries a JSON array of JSON Patch operations (RFC 6902), applied in
 order to the last tree of that widget copy:
 
@@ -127,12 +127,15 @@ order to the last tree of that widget copy:
   browser refused, and whenever the patch would be longer than the tree; nothing when
   the tree did not change.
 
-The browser will apply a patch to a copy of its last tree, validate the result as a
-whole tree (section 1.1), and refuse the update (400) if an operation does not apply or
-the result is invalid; the plugin then sends the next tree whole. Tested so far: the
-SDK's round trips through an applier written from RFC 6902 (`sdk/js/test/logic.test.mjs`)
-and the counter fixture in the JavaScript host (`crates/host/tests/js.rs`, `widget_*`),
-whose patched trees pass `plugins::layout::validate`.
+The browser applies a patch to a copy of its last tree (`plugins::patch`: the four
+operations, `-` only to append, no move into a node's own descendant, at most 4,096
+operations), validates the result as a whole tree (section 1.1) and refuses the update
+(400) if an operation does not apply or the result is invalid; the last tree stays and
+the plugin, which is told, sends the next tree whole. A refusal's message never quotes
+the plugin's text. Tested: `plugins::patch` and `supervisor::tests::widgets` (section 7),
+the SDK's round trips through an applier written from RFC 6902
+(`sdk/js/test/logic.test.mjs`), and the counter fixture in the JavaScript host
+(`crates/host/tests/js.rs`, `widget_*`).
 
 ## 2. Anti-spoofing rules
 
@@ -254,16 +257,47 @@ process are involved.
   small widget above a context menu's entries; it is rendered from the widget's last
   tree, never fetched when the menu opens.
 
+### 6.3 As implemented
+
+`app::shell::plugin_ui` draws modals and menus; the supervisor
+(`plugins::supervisor::widgets`) checks every request first: the gesture token
+(single use, 2 s, the plugin's own, minted only for controls the copy or modal last
+drew), the tree, one modal on screen (409 for another plugin's, a plugin's own is
+replaced and reported `replaced`) and a menu anchor that is a shown control. Not done
+yet:
+
+- a modal is always centred, never anchored to its control;
+- a modal closes as section 6.1 says (and when the focus leaves it, a navigation of the
+  shown page moves the pages under it, or the plugin crashes or is unloaded), and when
+  anything else takes the surface (a menu, a site card, the password dropdown or save
+  card, the address field's suggestions); the prompt sheet and the hold-to-confirm
+  sheet are drawn in the sidebar and do not close it;
+- the frame's mark is a neutral square, not the plugin's icon; menu items' `icon` is
+  ignored;
+- the menu opens in the sidebar's menu context, whatever placement the control is in.
+
 ## 7. Tests
 
 - unit (`components`, `layout`): node and depth limits, reserved icons, no password
   inputs, text-only content, `link` schemes, binding pointers (syntax, depth at most 16,
   length at most 256), `each` limits, finite numbers, `when` operators (done in
-  `layout`), patch application on keyed trees (not yet in the browser; the SDK's patches
-  are tested as section 1.2 says);
-- unit: modal sizes clamped; gesture token expired, reused or from another plugin
-  refused; a second plugin's modal refused with 409;
-- e2e: a plugin widget renders with its frame and follows the theme; markup in plugin
-  text renders as text; a modal opens only after a click on the plugin's control and
-  closes on Escape with `modal_closed`; a plugin menu's choice reaches the plugin; the
-  UI page's CSP is unchanged (no `'unsafe-inline'`).
+  `layout`); patch application (done in `patch`: the operations, refused paths and
+  moves, atomic failure, messages without the plugin's control or bidi characters);
+  resolution of bindings into the tree the page draws (done in `resolve`: escaping of
+  bound text, formats, `each`, `when`, the node limit after expansion);
+- unit (`supervisor::tests::widgets`, done): a valid tree or patch is drawn; a refused
+  patch keeps the last tree and the plugin is told (bidi text, unknown kind, duplicate
+  key, bad path, a failing operation); a refusal never echoes the plugin's text; more
+  than 50 updates a second are refused; a gesture token works once, within 2 s, for
+  its own plugin and only for a shown control; a second plugin's modal is refused with
+  409 and a plugin's own is replaced; a dismissed modal is reported and later updates
+  get 404; a crash closes the modal; a menu anchor must be a shown control and its
+  choice is delivered once; modal sizes clamped (done in `app::ui::surface`);
+- e2e (`tools/e2e/checks/widgets.mjs`, done): a plugin widget renders with its frame
+  and the "development" badge; markup in plugin text renders as text; the frame follows
+  the theme; a click's patch is drawn; a refused patch keeps the last tree and its text
+  is neither drawn nor logged; a focused text field names the plugin; a modal opens only
+  after a click on the plugin's control, framed inside the window, and closes on Escape
+  and on a tab switch with `modal_closed`; a plugin menu is headed by the plugin's name
+  and its choice reaches the plugin; the UI page's CSP is unchanged (the existing CSP
+  check).

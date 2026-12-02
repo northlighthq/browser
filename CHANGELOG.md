@@ -16,6 +16,21 @@ All notable changes to this project are documented in this file. The format is b
   marked as waking it arrives and unloaded after 30 seconds without activity; its log
   lines are printed to the browser's standard error. A plugin host that hangs, crashes
   or breaks the protocol is stopped without affecting the others.
+- Linux, for plugin developers: plugins' widgets appear in the sidebar (top, bottom and
+  compact rail), the footer, the status line and the title bar, each in a frame that
+  names the plugin (and says "development" for an unpacked plugin). "Arrange widgets"
+  in the profile menu lists the loaded plugins' widgets to place, and lets you move,
+  resize and remove placed ones; placements are kept in the settings. Widgets update as
+  their plugin draws them; an update the browser refuses leaves the widget as it was.
+  A plugin can open a framed dialog over the window after a click on one of its
+  controls, which closes on Escape, a click outside it or a tab switch, and a menu at
+  one of its controls headed by the plugin's name. A focused text field in a plugin's
+  widget names the plugin the text goes to. A demo plugin is in
+  `examples/plugins/demo-counter`.
+- For plugin authors, the JavaScript SDK: logic widgets receive events (`useEvent`),
+  see their grants (`useGrants`), open modals (`openModal`) and menus (`useMenu`) from
+  a control's handler, and `bin/build.mjs --logic <module>` writes a plugin's logic and
+  its logic widgets' files.
 - Typing a saved password on a page of another site shows a warning in the sidebar
   that names the site the password was saved for and the site of the page, before the
   form is sent; sending it there warns too, and the browser does not offer to save it.

@@ -257,6 +257,25 @@ throwaway profile).
 | The browser reads an unpacked plugin's files only inside its directory: a symbolic link anywhere below it, a file that is not a regular file and a file over the package limits are refused. | Verified | `unpacked::tests::symbolic_links_are_refused_at_every_step`, `unpacked::tests::files_over_the_package_limits_are_refused`, `unpacked::tests::a_directory_where_a_file_is_expected_is_refused` |
 | An unpacked plugin receives no event before it is granted the event's capability, then only the fields of its grade, none after the grant is revoked, and cannot be granted a sensitive capability. | Verified | End-to-end: "a plugin granted nothing receives no events and is not loaded", "a granted plugin is woken by tab.created and sees only its grade's fields", "revoking the grant stops the events" |
 
+## Plugin widgets, modals and menus (`docs/plugins/components.md`, `docs/plugins/widgets.md`)
+
+What a plugin draws in the interface and how its controls reach it. Unit tests:
+`cargo test -p plugins --lib` (`supervisor::tests::widgets` below), `cargo test -p app`;
+the end-to-end checks are in `tools/e2e/checks/widgets.mjs`, with the fixture plugin
+`tools/e2e/fixtures/widget-plugin`.
+
+| Claim | Status | Tests |
+| --- | --- | --- |
+| A plugin's tree or patch is drawn only when the whole resulting tree passes the layout checks; a refused update keeps the last tree, and the plugin is told. | Verified | `supervisor::tests::widgets::a_valid_tree_is_drawn_and_a_valid_patch_changes_it`, `supervisor::tests::widgets::a_refused_patch_keeps_the_last_tree_and_tells_the_plugin_and_the_developer`, `patch::tests::a_failing_operation_refuses_the_whole_patch`; end-to-end: "a refused patch keeps the last tree and the plugin is told" |
+| A refusal never repeats the plugin's text, so a refused right-to-left override or control character reaches neither the page nor the log. | Verified | `supervisor::tests::widgets::a_refusal_never_repeats_the_plugins_text`, `patch::tests::messages_never_carry_control_or_bidi_characters_of_the_plugin`; end-to-end: "a refused patch keeps the last tree and the plugin is told" |
+| Text a plugin writes is drawn as text: HTML tags in it make no element. | Verified (one fixture text) | End-to-end: "a plugin's markup is drawn as text and its frame follows the theme" |
+| Every widget copy and modal is drawn in a frame that names its plugin, and a focused text field names the plugin its text goes to. | Verified | End-to-end: "a plugin's widget renders in a frame that names the plugin", "a plugin's modal opens framed on the surface, takes its controls and closes on Escape and on a tab switch", "a plugin's text field names the plugin while focused and sends its text on Enter" |
+| A plugin can open a modal or a menu only within 2 s of a use of one of its own controls, once per use; another plugin's use opens nothing. | Verified | `supervisor::tests::widgets::a_gesture_token_opens_one_modal_once_and_only_in_time`, `supervisor::tests::widgets::a_gesture_token_of_another_plugin_opens_nothing`, `supervisor::tests::widgets::a_menu_opens_only_from_a_control_the_copy_shows` |
+| A control's use reaches the plugin only for a control its copy or modal last drew, with a value of that control's kind. | Verified | `supervisor::tests::widgets::a_control_the_interface_no_longer_shows_reaches_nothing`, `commands::tests::a_plugin_action_names_one_control_and_a_known_kind_of_value` |
+| Only one plugin modal is on screen: another plugin's request is refused with 409. | Verified | `supervisor::tests::widgets::another_plugins_modal_blocks_a_new_one_and_an_own_one_is_replaced` |
+| A plugin cannot update more than 50 times a second. | Verified | `supervisor::tests::widgets::more_than_fifty_updates_within_a_second_are_refused` |
+| Bound values are drawn with control and bidi characters replaced and within the text limit. | Verified (data sources are not fetched yet) | `resolve::tests::bound_text_has_unsafe_characters_replaced_and_is_cut_to_the_limit` |
+
 ## Privacy (`docs/privacy.md`, `docs/adr/0017-privacy-defaults.md`)
 
 | Claim | Status | Tests |

@@ -103,8 +103,11 @@ provisional, taken from its `package.json`); the example is its fixture
   with esbuild, runs each exported `widget()` once per size its placements declare
   (`size` is a plain string, so layouts may differ by size), and writes `<dir>/<id>.json`
   with `layouts` and `logic: false`; the other fields are copied from `widget()` as
-  written. Exit status 0 when every widget compiled, 1 on errors (nothing is written),
-  2 when the only problem is a logic widget.
+  written. With `--logic <module>` it also bundles the plugin's logic (the module that
+  calls `logic()`, which must not be one of the widget files: it needs the plugin host
+  to load) into `<dir>/logic.js` and writes each logic widget's file (`logic: true`, no
+  layouts). Exit status 0 when every widget compiled, 1 on errors (nothing is written),
+  2 when the only problem is a logic widget and `--logic` was not given.
 - **Components** carry the vocabulary's field names (`max_px`, `chart`, ...); the main
   text of `Text`, `Badge`, `Button` and `Link` is their children. `number` is the
   component `Num`, so that it does not hide JavaScript's `Number`. Defaults where a prop
@@ -134,10 +137,10 @@ provisional, taken from its `package.json`); the example is its fixture
   truthy side. Use `<Show>`.
 - **Logic widgets**: a hook (`useState`, `useEffect`, `useData`, `useConfig`,
   `useStorage`, `useInterval`) or an event handler (`onPress` on `Button`, `onChange` on
-  `Toggle`, `Select` and `TextInput`, `onSubmit` on `TextInput`) makes the build report
-  "logic widget, which needs the plugin host (not available yet)" with the place it was
-  found, instead of a layout; the browser does not start plugin hosts yet, and packing
-  logic is `devkit build`'s (J4).
+  `Toggle`, `Select` and `TextInput`, `onSubmit` on `TextInput`) makes it a logic
+  widget: without `--logic` the build reports "logic widget, which needs the plugin's
+  logic: pass --logic <module>" with the place it was found; packing logic is
+  `devkit build`'s (J4). `examples/plugins/demo-counter` is a plugin built this way.
 - **Logic runtime** (`sdk/js/src/logic.ts`): a plugin's module exports
   `const { start, handle } = logic([widget, ...])`, the exports of the JavaScript ABI
   ([host-api](host-api.md), section 1.1); `bundleLogic` in `bin/build.mjs` bundles it
@@ -155,26 +158,35 @@ provisional, taken from its `package.json`); the example is its fixture
   key from the order of rendering would send a click that was in flight to another
   control. A tree with a problem, or hooks called in another order than in the copy's
   last render, throws, which traps the invocation with the message in the log.
-- **Hooks**: `useState` (a value; setting an equal one renders nothing), `useEffect`
+- **Hooks**: `useState` (a value; setting an equal one renders nothing; the setter
+  also takes a function of the current value, which several handlers before the next
+  render need, such as those of one batch of events), `useEffect`
   (after the tree was sent; again when a dependency changed, compared with
   `Object.is`), `useData(source)` (the last 2xx body), `useConfig()`,
   `useInterval(callback, ms)` (a browser timer of at least 1,000 ms, cleared while the
   copy is hidden: `shown` and `hidden` arrive only for widgets with
   `pause_when_hidden`). `useStorage` throws: the protocol has no answer that carries a
-  stored value. In a logic widget, `data` and `config` of the render function are the
-  plain values (their types are still the static build's bindings).
+  stored value. `useEvent(kind, handler)` runs `handler` for each event of that kind
+  (each delivered batch is acknowledged after its handlers ran); `useGrants()` is the
+  plugin's granted capabilities, and a `grants_changed` delivery renders every copy
+  again; `useMenu()` returns a function that opens a menu at one of the copy's
+  controls (`menu(anchor, entries, use)`, each entry with an optional `onChoose`, run
+  once for the choice). In a logic widget, `data` and `config` of the render function
+  are the plain values (their types are still the static build's bindings).
 - **Actions**: a `component_action` calls the handler of the control with its key in
   the named copy (a copy must be named when several are placed): `press` calls
   `onPress`, `toggle` and `select` call `onChange`, and `text` calls `onChange` then
-  `onSubmit` with the same text, since the protocol has one value for both. A handler's
-  rejected promise is logged as an error.
+  `onSubmit` with the same text, since the protocol has one value for both. Each handler
+  gets the use (`{ gesture }`) as its last argument, which `openModal` and a menu need
+  within 2 s. A handler's rejected promise is logged as an error.
 - **Requests**: `request(PluginRequest)` and the wrappers `net.fetch`, `notify`,
   `storage.set` and `storage.delete`, and `tabs.open` return promises that the `reply`
   settles; they reject with a `RequestError` carrying the protocol's code, 403 when the
   capability is not granted (the browser decides; the SDK does not check grants itself)
   and 400, 413 or 429 when the host refused to send it. `log(level, text)` writes the
-  plugin's log. Modals, menus and requests that need a gesture token have no wrapper
-  yet.
+  plugin's log. `openModal(key, render, { use, size, onClose })` opens a modal whose
+  tree `render` returns (controls with handlers, like a widget's), `updateModal` and
+  `closeModal` change and close it, and `onClose` gets the reason it closed.
 - **Limits** (nodes, depth, text length, pointers, keys) are the browser's validator's:
   the SDK leaves them to `plugins::layout::validate`, which `cargo test -p plugins` runs
   on the SDK's expected widget files and `devkit check` will run on a plugin's output.
@@ -308,6 +320,31 @@ buttons, the navigation buttons and the address text itself.
   warning.
 - **Limits**: a placement that is full refuses the drop with the reason shown.
 
+### 4.1 As implemented
+
+`app::shell::plugin_ui` and the UI page's `ui/src/plugins/`, with the checks in
+`plugins::widgets`:
+
+- Drawn placements: `sidebar.top`, `sidebar.compact`, `sidebar.bottom`, `footer`,
+  `status`, `titlebar.leading` and `titlebar.trailing` (the title bar's only while the
+  top bar is shown). The others in the catalog are accepted in widget files but never
+  offered; the title bar's width cap and draggable-space rule are not enforced yet.
+- "Arrange widgets" in the profile menu (shown while a loaded plugin has widgets) opens
+  the layout mode: the widget library in the sidebar lists every loaded plugin's
+  widgets with a place button per placement, and each placed copy shows a size select,
+  a place select and Remove. There is no drag and drop and no `widget` context menu yet.
+- Placements are stored in `settings.json` as `plugin_widgets` (plugin, widget,
+  instance key, placement, size), checked again with `widgets::restore` when the plugin
+  loads; entries of plugins that are not loaded are kept as they are. An unpacked plugin
+  with nothing stored gets each widget's `default_placement`. The install record and the
+  install card's placement lines are not implemented.
+- A logic widget's copy shows "Loading…" until its plugin draws it; placing a copy loads
+  the plugin. When the plugin is unloaded after 30 s idle, the last tree stays; the next
+  load starts the logic anew, so a plugin without storage starts from its initial state.
+- Not implemented: data sources (bindings to `data` show a dash), per-copy
+  configuration (`config` is empty), the local time zone (times are UTC), package
+  images and icons (a placeholder), clickable links, collapsing `sidebar.top` copies.
+
 ## 5. Data sources
 
 A data source lets a widget show live data without code.
@@ -382,6 +419,11 @@ dialog and card ([packages](packages.md), section 4). A package with widgets and
   budget accounting with an injected clock, back-off;
 - unit: the new tab renderer escapes every text and builds inline SVG only from
   numbers;
+- done: the placement checks in `plugins::widgets` (`widgets/tests.rs`: catalog sizes,
+  limits per plugin and in total, undrawn placements, `multiple`, restoring stored
+  placements), the e2e checks in `tools/e2e/checks/widgets.mjs` (a placed copy renders
+  in its frame in the sidebar's top slot and is removed with its frame), and
+  `crates/plugins/tests/widget_plugins.rs` (the end-to-end fixture and the demo load);
 - e2e: a data-bound widget shows the fixture server's value, refreshes only while
   visible, and makes no request when hidden; dragging a widget between placements and
   resizing it persists across a restart; keyword mode sends only the text after the
