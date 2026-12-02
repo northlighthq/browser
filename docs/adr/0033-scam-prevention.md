@@ -105,15 +105,14 @@ not made.
   sites until the browser closes.
 - **Rare**: 8 characters or more; the same registrable domain never warns; a site that
   also has that password saved never warns; one warning per tab page and site pair.
-- **Locked**: nothing is compared, and the warning cannot appear; the window does not
-  pretend otherwise (the setting's note says it works while the saved passwords are
-  unlocked). Proposed, not implemented, pending both maintainers: keep salted hashes
-  of saved passwords (keyed, per-profile salt, Argon2id) beside the sealed store so the
-  check works while locked. Against it: those hashes are a new storage format and an
-  offline cracking target for the profile-copying infostealer this browser is built
-  against (threat model, first row), cheaper than the vault's own Argon2id if their
-  cost is lowered for per-keystroke use; and which sites have saved logins would leak
-  unless the hashes are unlabeled.
+- **Locked**: the saved passwords cannot be read, so the check compares truncated
+  salted hashes of them instead, only when a password field is left or a login is
+  submitted, and the warning says the text "may be" a password saved for another
+  site, without naming it (section 7). First proposed and left to the maintainers,
+  because the hashes are a new storage format and an offline target for the
+  profile-copying infostealer this browser is built against (threat model, first
+  row); the product owner decided for it on 2026-12-02 with the limits section 7
+  states.
 - **Not covered**: the page sees every key itself and can send the password before the
   warning; the warning can stop the user from submitting or prompt a change, not stop
   the page. Pasted passwords are seen only when submitted through a form. Passwords
@@ -276,6 +275,129 @@ not made.
   date, so a false positive can be reported to the list.
 - **Setting**: each list's switch in Settings, Privacy, Threat lists (after Filter lists).
 
+### 7. Saved-password tags: the check while locked
+
+Decided 2026-12-02 by the product owner: the warning of section 1 also works while the
+Passwords keyring is locked, from truncated salted hashes of the saved passwords
+("tags") kept outside the sealed store. This section is the storage format and what
+it gives away.
+
+- **Tag**: the first 16 bits of Argon2id over `saved password tag v1|` followed by the
+  password's UTF-8 bytes (exactly as saved: no case folding, no normalization, like
+  the unlocked comparison), under a random 32-byte salt of the profile's Passwords
+  keyring. The derivation is `vault::LookupKey::derive` with `vault::LOOKUP_PARAMS`
+  (32 MiB, 6 passes, 1 lane), the function the user-name hints already use (ADR 0027),
+  so no crate is added: 75 ms median, 82 ms at the 95th percentile on the machine of
+  `results/lookup-kdf-2026-12-01`. The prefix keeps a tag from ever equalling a hint
+  record's name for the same input under the same salt. Passwords shorter than 8
+  characters get no tag, and typed text shorter than 8 characters is never hashed
+  (section 1's `MIN_PASSWORD`).
+- **Truncation, and why 16 bits.** A 16-bit tag has 65 536 values, so every tag is
+  shared by a very large number of passwords: among the 95^8 = 6.6 × 10^15 strings of 8
+  printable ASCII characters alone, about 1.0 × 10^11 per tag; among the 10^9
+  candidates of a large cracking list, about 15 000 per tag, and about 150 000 among
+  10^10. Cracking the file therefore cannot tell which of those candidates is the
+  password. False positives: a typed text that is not a saved password matches one of
+  N saved tags with probability 1 − (1 − 2^−16)^N ≈ N / 65 536, that is 0.015 % for
+  N = 10 (one check in 6 554), 0.15 % for N = 100 (one in 656) and 1.5 % for N = 1 000
+  (one in 66). That rate is why the warning says "may be". 12 bits would leave 16
+  times more candidates but warn wrongly once in 41 checks at N = 100; 24 bits would
+  warn wrongly once in 168 000 checks but leave only 60 candidates per tag in a list of
+  10^9, close to a confirmation. 16 bits keeps false warnings rare for a few hundred
+  logins and the candidates per tag in the thousands for any list worth running.
+- **Sites are kept as ids, not names.** Each tag is stored with the id of its login's
+  site: the first 16 bytes of the same derivation over `saved password site v1|`
+  followed by the registrable domain, under the same salt. The check only needs to
+  know whether a matching tag belongs to the page's own site (then it does not warn,
+  as in section 1), so it derives the page's site id, and only after a tag matched.
+  The file then names no site, as the hint files name none (ADR 0027): a list of the
+  sites where the user has logins is what a profile-copying program collects, and the
+  check is on by default.
+- **Wording**: while locked the warning never says "is", and it cannot name the saved
+  site: "What you typed may be a password you saved for another site. This page is
+  bbva-seguro.com." and, after a submit, "What you sent to bbva-seguro.com may be a
+  password you saved for another site. If so, change it on that site now." Its actions
+  are those of section 1; dismissing it stops these warnings on that page's site until
+  the browser closes. A submit that warns gets no save offer (while locked, the offer
+  to save until the next unlock), as when unlocked.
+- **When a tag is computed**: never per keystroke. Only (a) when a login is submitted
+  (the login script's report, as for the unlocked check, which needs a secure origin
+  and a tab that is not private), and (b) when a password field is left: the login
+  script reports that the field lost the focus, or the user presses Tab or Enter in
+  it. For (b) the browser hashes its own record of the keys typed since that field got
+  the focus (the login script's focus report starts the record over), never a value
+  the page reports; each typed text is hashed at most once, and a tab has at most one
+  derivation waiting at a time (further ones are dropped), so a page cannot make the
+  browser derive in a loop. While the keyring is unlocked nothing is hashed: section
+  1's exact comparison runs instead.
+- **Which logins**: those of the Passwords keyring's stores (the main store and the
+  unprotected containers' stores), each tag labelled with its store, so a tab compares
+  with the tags of the store it would compare with when unlocked. Protected containers'
+  keyrings get no tags: their sites must not leave their seal. As in section 1, a page
+  whose own site has a login with a matching tag does not warn.
+- **Lifecycle**: tags are written whenever a store of the Passwords keyring is written
+  with a login added or its password changed (a save, an edit, a login merged from the
+  locked queue or kept from the review list), and removed with the login. At each
+  unlock the browser compares the file with the stores and derives the missing tags
+  (logins saved before the check existed, or a file that was refused) and drops the
+  tags of logins that are gone; this runs on a thread of its own, about 75 ms per
+  missing tag, and the vault's thread does not wait for it. Turning the check off
+  deletes the file, salt included; turning it on again derives every tag anew under a
+  new salt at the next unlock.
+- **Storage**: `passwords/<keyring id>.tags`, a file of its own beside the sealed
+  stores, written atomically (temporary file with mode 0600, synced, renamed) in the
+  0700 logins directory, and read only from a regular file of mode 0600 or stricter.
+
+  ```text
+  magic        8   "NLPWTAG\0"
+  version      2   1
+  m_cost_kib   4   Argon2id parameters; must equal vault::LOOKUP_PARAMS
+  t_cost       4
+  p_cost       4
+  salt        32
+  count        4   0..=MAX_TAGS
+  tag × count, 39 bytes each
+    scope      1 + 4   0 and 0: main store; 1 and the container id
+    login     16       the login's id (random)
+    site      16       the site's id: Argon2id over the registrable domain
+    tag        2       the first 16 bits of Argon2id over the password
+  ```
+
+  A file with another magic or version, other parameters, a count over the limit or
+  that does not fit its length, an unknown scope, or the same login twice is refused
+  as a whole: the browser prints a warning, compares nothing while locked, and writes
+  a new file (new salt) at the next unlock. Nothing in it is trusted beyond a "may be"
+  warning: a planted file can at most cause or hide such a warning.
+- **What an infostealer that copies the profile gains** (threat model, first row), and
+  is therefore not claimed against:
+  - how many logins there are, and which of them share a site (equal site ids), but
+    not which sites: each guessed site costs one Argon2id run per profile, as for the
+    hint files (ADR 0027). A dictionary of the 10^6 most popular domains is about 21
+    hours of one core at 75 ms per run (an estimate from the measurement above), so
+    the sites among popular domains can be recovered by an attacker who spends that;
+    the others stay unknown. The user names and passwords stay sealed.
+  - which logins share a password: equal tags under one salt (two different passwords
+    share a tag with probability 1 / 65 536; among 100 passwords, about 0.08 such
+    coincidences are expected).
+  - a 16-bit filter per password. Against a cracking list it narrows each password to
+    about one candidate in 65 536 of the list, at one Argon2id run per candidate for
+    all tags at once (10^9 candidates are about 2.4 years of one core at 75 ms, an
+    estimate from the measurement above, not a measured attack); it never singles one
+    out. Against a short list of candidates the attacker already holds for this user
+    (passwords from another breach), it is close to a confirmation: k candidates give
+    about k / 65 536 false matches, so a match among 10 is almost certainly the
+    password, and the site id says on which site to use it once that site is
+    guessed. That is what the decision accepts.
+  - nothing that opens the sealed stores: tags are derived from the passwords, not
+    from the keyring's secrets, and the vault's own Argon2id (64 MiB, 3 passes, ADR
+    0014) still guards the keyring.
+- **Not covered**: pages served without encryption, private tabs and password fields
+  the login script does not recognize (a text field styled to hide its text) are not
+  checked while locked: the login script reports focus, blur and submits only from
+  secure origins of tabs that are not private. Typed text that does not start at the
+  field's focus (the user clicked into the middle of it) is hashed as typed and does
+  not match. A password pasted and never submitted is not seen.
+
 ## Consequences
 
 - No protection adds a request the user did not cause, except the phishing list's own
@@ -295,6 +417,11 @@ not made.
   trust like the dialog sheet.
 - Every claim goes into `docs/security/claims.md` with its test; what is listed as not
   covered above is stated there as not claimed.
+- A profile with the password check on keeps, outside the sealed stores, a 16-bit tag
+  per password and an id per site with saved logins (section 7); each tag and each new
+  site costs one Argon2id run (32 MiB) when its login is saved, and each password field
+  left or login submitted while locked costs one more, two when a tag matches.
 - Revisit when: CEF exposes clipboard writes or makes page fullscreen take the window;
-  the maintainers approve the locked-vault hashes; a list's terms change; or users
-  report warnings for legitimate sites (then the thresholds above change first).
+  a list's terms change; users report warnings for legitimate sites (then the
+  thresholds above change first); or "may be" warnings turn out frequent or ignored
+  (then the tag length changes, with the arithmetic of section 7).
