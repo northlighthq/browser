@@ -571,6 +571,8 @@ mod tests {
         let h = harness(1, 2, None, true);
         h.scheduler.load(1, load(5)).unwrap();
         assert_eq!(next(&h), "1 load 5");
+        // The load's log is written before its worker is free again.
+        wait_until(&h, |r| r[0].is_none());
         // The first delivery is taken by the worker and waits there.
         assert_eq!(h.scheduler.deliver(1, timer(), None), Ok(Queued::Queued));
         wait_until(&h, |r| r[0].is_some());
@@ -656,6 +658,9 @@ mod tests {
         let h = harness(1, 8, None, true);
         h.scheduler.load(1, load(5)).unwrap();
         assert_eq!(next(&h), "1 load 5");
+        // The load's log is written before its worker is free again: wait for that, or
+        // the next wait could see the load still running instead of the first timer.
+        wait_until(&h, |r| r[0].is_none());
         h.scheduler.deliver(1, timer(), None).unwrap();
         h.scheduler.deliver(1, timer(), None).unwrap();
         wait_until(&h, |r| r[0].is_some());
