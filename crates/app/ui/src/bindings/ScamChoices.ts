@@ -8,4 +8,9 @@ export type ScamChoices = {
 /**
  * Warn when a saved password is typed or sent on another site (`reuse`).
  */
-password_reuse: boolean, };
+password_reuse: boolean, 
+/**
+ * Remove commands that pages put on the clipboard to have them run, when they
+ * hide what they do (`clickfix`).
+ */
+clipboard_commands: boolean, };

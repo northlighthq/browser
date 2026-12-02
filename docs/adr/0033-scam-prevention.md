@@ -159,9 +159,11 @@ not made.
   `rundll32`, `regsvr32`, `msiexec`, `certutil`, `bitsadmin`, `wscript`, `cscript`,
   `curl`, `wget`, `bash`, `sh`, `osascript`, ...) warns only with one of: a hidden
   window (`-w hidden`, `-WindowStyle Hidden`), an encoded command (`-enc` with base64,
-  `FromBase64String`, `base64 -d |`), download-and-execute (`iex`/`Invoke-Expression`
-  with a download, `DownloadString`, `mshta` or `rundll32`/`regsvr32`/`msiexec` with a
-  URL, `certutil -urlcache`, `bitsadmin /transfer`), or a decoy: a comment after the
+  `FromBase64String`, `base64 -d |`), download-and-execute by a tool install
+  instructions do not use (`DownloadString` and the other `Net.WebClient` calls,
+  `mshta` or `rundll32`/`regsvr32`/`msiexec` with a URL, `certutil -urlcache`,
+  `bitsadmin /transfer`; piping `iwr` into `iex` or `curl` into `sh` is what Scoop and
+  rustup do, and is not a signal on its own), or a decoy: a comment after the
   command (`#`, `REM`, `::`) that mentions a robot, CAPTCHA, human or verification
   check, or a run of 20 or more spaces that pushes the command out of the Run box.
 - **User sees**: the browser empties the clipboard at once and the warning sheet says

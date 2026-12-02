@@ -119,7 +119,7 @@ const changedGradually = (samples, what) => {
 };
 
 /** What the clipboard holds, read as Chromium allows a page to: while it handles a real press. */
-const clipboardText = async () => {
+export const clipboardText = async () => {
   await ui.eval(`window.__clip = undefined; document.addEventListener("mousedown", () => {
     const take = (e) => { window.__clip = e.clipboardData.getData("text/plain"); e.preventDefault(); };
     document.addEventListener("paste", take, { capture: true, once: true });
@@ -557,7 +557,7 @@ export const unlockFromDropdown = check("a locked keyring is unlocked from the d
 });
 
 /** Clicks the button of the scam warning sheet whose text is `label`. */
-const clickWarning = async (label) => {
+export const clickWarning = async (label) => {
   await atRest(ui);
   const at = await ui.call((label) => {
     const b = [...document.querySelectorAll(".sheet.warning button")].find((b) => b.textContent.trim() === label);

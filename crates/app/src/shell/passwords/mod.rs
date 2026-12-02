@@ -54,6 +54,7 @@ pub(super) use vault_card::*;
 pub(super) use autofill::*;
 pub(super) use cards::card_action;
 use cards::send_card;
+pub(in crate::shell) use clipboard::clear_clipboard;
 use clipboard::*;
 use save_offer::*;
 pub(super) use sealed::*;

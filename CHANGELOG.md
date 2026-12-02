@@ -13,6 +13,12 @@ All notable changes to this project are documented in this file. The format is b
   "Close tab" closes the page; "Dismiss" stops the warning for those two sites until
   the browser closes. The check works while saved passwords are unlocked, compares
   in the browser only and can be turned off in Settings › Privacy › Scam protection.
+- When a page puts a command on the clipboard that hides what it does (a hidden
+  window, encoded instructions, a download run by a Windows system tool, a fake
+  "I am not a robot" comment, or spaces that push the command out of sight), the
+  browser empties the clipboard and the sidebar shows the command and why it was
+  removed. Install commands such as rustup's or Scoop's stay. It can be turned off in
+  Settings › Privacy › Scam protection.
 - Ctrl+Shift+L shows the browser's own lock card for the page, whatever has the
   keyboard focus, below the browser's own address bar (a compact sidebar widens for it
   and the settings close), with a switch that turns plugins' replacements of the

@@ -158,6 +158,7 @@ await runSuite([
   gestures.middleClickEmptySpace,
   security.uiClipboardOnlyOnInput,
   security.pagesCannotReadClipboard,
+  security.pageCommandsLeaveClipboard,
   gestures.doubleClickEmptySpace,
   gestures.middleClickTab,
   // Not a check: puts back the clipboard and removes the gestures' workspace.

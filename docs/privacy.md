@@ -236,6 +236,11 @@ note, then default). Notes are kept to one line, so each switch stays beside its
   in memory per tab (at most 128) and compared with the saved passwords in the
   passwords' worker thread; dismissals last until the browser closes and are never
   written to the profile.
+- *Remove commands that pages copy to run* — "Only commands that hide what they do;
+  the sidebar says what was removed". On. A script in every page of a tab reports text
+  the page writes to the clipboard to the browser process, which judges it there; the
+  script is installed whether the setting is on or off, and its wrapped functions can
+  tell a page that this browser is in use.
 
 **Signals to sites**
 

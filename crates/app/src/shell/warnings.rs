@@ -7,6 +7,7 @@
 //! user uses is browsing data, ADR 0003).
 
 use super::*;
+use crate::security::clickfix::{self, inject as clipboard_guard};
 use crate::security::reuse;
 use crate::security::scam::{WarningAnswer, WarningKind};
 
@@ -20,6 +21,8 @@ pub(super) struct Warning {
     pub(super) text: String,
     /// The other sites the warning names (the sites a typed password was saved for).
     related: Vec<String>,
+    /// What the warning is about, shown as written (a command a page copied).
+    detail: Option<String>,
 }
 
 /// The warning shown for the active tab.
@@ -31,6 +34,7 @@ pub(super) struct UiWarning<'a> {
     pub(super) kind: WarningKind,
     pub(super) site: &'a str,
     pub(super) text: &'a str,
+    pub(super) detail: Option<&'a str>,
 }
 
 /// Most warnings kept; a page that triggers more only replaces the oldest.
@@ -43,6 +47,7 @@ pub(super) fn warn(
     site: String,
     text: String,
     related: Vec<String>,
+    detail: Option<String>,
 ) {
     let added = with_shell(|s| {
         if s.warnings
@@ -63,6 +68,7 @@ pub(super) fn warn(
             site,
             text,
             related,
+            detail,
         });
         true
     });
@@ -79,6 +85,7 @@ pub(super) fn ui_warning(s: &Shell, tab: Option<TabId>) -> Option<UiWarning<'_>>
         kind: w.kind,
         site: &w.site,
         text: &w.text,
+        detail: w.detail.as_deref(),
     })
 }
 
@@ -201,6 +208,76 @@ pub(super) fn reuse_found(tab: TabId, url: &str, sent: bool, matched: &[String])
         WarningKind::PasswordTyped
     };
     let text = reuse::warning_text(&sites, &page_site, sent);
-    warn(tab, kind, page_site, text, sites);
+    warn(tab, kind, page_site, text, sites, None);
     true
+}
+
+/// How long after a page's write the clipboard is emptied a second time, in ms: the
+/// write reaches Chromium's clipboard host on a channel of its own, which is not
+/// ordered with the report.
+const CLEAR_AGAIN_MS: i64 = 500;
+
+/// A tab's page put text on the clipboard (`clickfix::inject`): a disguised command is
+/// removed from the clipboard and explained (see `clickfix`). Returns whether the
+/// message was this one. The renderer is not trusted: the text is judged here, bounded
+/// again, and only for a tab.
+pub(super) fn clipboard_written(
+    browser: &Browser,
+    frame: &Frame,
+    message: &ProcessMessage,
+) -> bool {
+    if CefString::from(&message.name()).to_string() != clipboard_guard::MSG_WRITE {
+        return false;
+    }
+    if !with_shell(|s| s.scam.clipboard_commands) {
+        return true;
+    }
+    let Some(args) = message.argument_list() else {
+        return true;
+    };
+    let how = CefString::from(&args.string(0)).to_string();
+    if !clipboard_guard::WAYS.contains(&how.as_str()) {
+        return true;
+    }
+    let text = CefString::from(&args.string(1)).to_string();
+    let Some(verdict) = clickfix::judge(clipboard_guard::bounded(&text)) else {
+        return true;
+    };
+    let Some(tab) = tab_of(browser) else {
+        return true;
+    };
+    clear_clipboard_now_and_later();
+    // The frame that wrote is named; a frame without a site of its own (`about:blank`,
+    // `data:`) by its tab's page.
+    let top = with_shell(|s| s.entries.get(&tab).map(|e| e.url.clone()));
+    let site = crate::security::sites::site_of(&CefString::from(&frame.url()).to_string())
+        .or_else(|| top.as_deref().and_then(crate::security::sites::site_of))
+        .unwrap_or_else(|| "This page".to_string());
+    let text = clickfix::warning_text(&site, &verdict);
+    warn(
+        tab,
+        WarningKind::ClipboardCommand,
+        site,
+        text,
+        Vec::new(),
+        Some(verdict.command),
+    );
+    true
+}
+
+/// Empties the clipboard in a task of its own (not inside the CEF handler that found the
+/// command), and once more a little later.
+fn clear_clipboard_now_and_later() {
+    schedule(ClearClipboardTask::new(), 0);
+    schedule(ClearClipboardTask::new(), CLEAR_AGAIN_MS);
+}
+
+wrap_task! {
+    struct ClearClipboardTask {}
+
+    impl Task {
+        fn execute(&self) {
+            passwords::clear_clipboard();
+        }
+    }
 }

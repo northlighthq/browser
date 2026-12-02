@@ -730,8 +730,15 @@ mod tests {
     fn scam_protections_are_on_unless_turned_off_and_strictly_parsed() {
         let s = parse("{}").unwrap().scam;
         assert!(s.password_reuse);
+        assert!(s.clipboard_commands);
         let s = parse(r#"{"scam":{"password_reuse":false}}"#).unwrap().scam;
         assert!(!s.password_reuse);
+        assert!(s.clipboard_commands);
+        let s = parse(r#"{"scam":{"clipboard_commands":false}}"#)
+            .unwrap()
+            .scam;
+        assert!(s.password_reuse);
+        assert!(!s.clipboard_commands);
         assert!(parse(r#"{"scam":{"password_reuse":"no"}}"#).is_err());
         assert!(parse(r#"{"scam":{"password_reuse":true,"lookups":true}}"#).is_err());
     }
@@ -813,6 +820,7 @@ mod tests {
             },
             scam: crate::security::scam::Choices {
                 password_reuse: false,
+                clipboard_commands: false,
             },
             replacements: false,
             replaced_pieces: [("org.example.tabs".to_string(), vec!["tab_list".to_string()])]

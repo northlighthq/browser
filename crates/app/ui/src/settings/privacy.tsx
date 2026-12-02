@@ -90,6 +90,14 @@ registerCategory({
           value: () => ui.settings.scam.password_reuse,
           set: (password_reuse) => setScam({ password_reuse }),
         },
+        {
+          kind: "toggle",
+          id: "scam-clipboard-commands",
+          label: "Remove commands that pages copy to run",
+          note: "Only commands that hide what they do; the sidebar says what was removed",
+          value: () => ui.settings.scam.clipboard_commands,
+          set: (clipboard_commands) => setScam({ clipboard_commands }),
+        },
       ],
     },
     {

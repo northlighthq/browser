@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 pub struct Choices {
     /// Warn when a saved password is typed or sent on another site (`reuse`).
     pub password_reuse: bool,
+    /// Remove commands that pages put on the clipboard to have them run, when they
+    /// hide what they do (`clickfix`).
+    pub clipboard_commands: bool,
 }
 
 /// What a warning is about; the UI page draws each kind's actions.
@@ -24,6 +27,8 @@ pub enum WarningKind {
     PasswordTyped,
     /// A saved password was submitted to another site.
     PasswordSent,
+    /// A page put a disguised command on the clipboard, and the browser removed it.
+    ClipboardCommand,
 }
 
 /// The user's answer to a warning.
@@ -42,6 +47,7 @@ impl Default for Choices {
     fn default() -> Self {
         Self {
             password_reuse: true,
+            clipboard_commands: true,
         }
     }
 }

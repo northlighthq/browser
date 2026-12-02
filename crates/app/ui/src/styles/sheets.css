@@ -148,6 +148,21 @@
   color: var(--danger);
 }
 
+/* What a warning is about, as written: a command a page copied. */
+.warning-detail {
+  display: block;
+  max-height: 6em;
+  overflow: auto;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bad-wash);
+  color: var(--text);
+  font-family: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .prompt-input {
   height: 32px;
   padding: 0 10px;

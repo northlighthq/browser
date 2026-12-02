@@ -4,4 +4,4 @@ import type { WarningKind } from "./WarningKind";
 /**
  * The warning shown for the active tab.
  */
-export type UiWarning = { id: number, kind: WarningKind, site: string, text: string, };
+export type UiWarning = { id: number, kind: WarningKind, site: string, text: string, detail: string | null, };

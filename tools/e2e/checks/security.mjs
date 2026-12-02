@@ -5,13 +5,16 @@
 // Order: "no component extension worker runs" must run within the first 30 s after
 // launch (the worker it looks for stops when idle). The bridge and FedCM checks need a
 // tab showing a fixture page. The two clipboard checks run while the gestures' own
-// workspace is shown (see gestures.mjs): copying presses empty sidebar space.
+// workspace is shown (see gestures.mjs): copying presses empty sidebar space. So does
+// "a disguised command a page copies", which reads the clipboard the same way and
+// leaves the tab on a fixture page.
 
 import { readFileSync } from "node:fs";
 import { copy, marker } from "../lib/clipboard.mjs";
-import { origin } from "../lib/fixtures.mjs";
-import { sleep, windows, child, launchedAt, allTargets, targets, waitFor, Session, check, ui } from "../lib/harness.mjs";
-import { fixturePage, click } from "../lib/input.mjs";
+import { origin, clickfixInstall, clickfixHidden } from "../lib/fixtures.mjs";
+import { sleep, windows, child, launchedAt, allTargets, targets, waitFor, Session, check, ui, uiState, command, activeTitle } from "../lib/harness.mjs";
+import { fixturePage, click, centerOf } from "../lib/input.mjs";
+import { clickWarning, clipboardText } from "./passwords.mjs";
 
 export const noComponentExtensionWorker = check("no component extension worker runs (Gemini in Chrome)", async () => {
   // Without the switch the worker starts within seconds and stops after 30 s idle.
@@ -83,6 +86,47 @@ export const pagesCannotReadClipboard = check("web pages cannot read the clipboa
   const read = await waitFor("page handler ran", () => page.eval("window.__read !== 'none' && window.__read"));
   page.close();
   if (read !== "false null") throw new Error(`a page read the clipboard: ${read}`);
+});
+
+export const pageCommandsLeaveClipboard = check("a disguised command a page copies is removed from the clipboard and explained; an install command stays", async () => {
+  const url = `${origin}/clickfix.html`;
+  await command({ cmd: "navigate", input: url });
+  await waitFor("the fixture", async () => (await activeTitle()) === "Verify");
+  const target = await waitFor("its target", async () => (await targets()).find((t) => t.url === url));
+  const page = new Session(target.webSocketDebuggerUrl);
+  try {
+    // An install command hides nothing: it stays on the clipboard and nothing is said.
+    await click(page, await centerOf(page, "#good"), "left");
+    await waitFor("install command copied", () => page.eval(`window.__done === "good"`));
+    await sleep(1000);
+    if ((await uiState()).warning) throw new Error(`warned about an install command: ${JSON.stringify((await uiState()).warning)}`);
+    const kept = await clipboardText();
+    if (kept !== clickfixInstall) throw new Error(`the install command did not stay: ${JSON.stringify(kept)}`);
+    // writeText, then setData in a copy event.
+    for (const [button, done, expected] of [
+      ["#bad", "bad", '127.0.0.1 put a command on your clipboard that downloads and runs a program in a hidden window, hidden behind the text "I am not a robot - Verification ID: 4821". The browser removed it. Never paste commands a page asks you to run.'],
+      ["#viaevent", "event", '127.0.0.1 put a command on your clipboard that downloads and runs a program, hidden behind the text "I am not a robot". The browser removed it. Never paste commands a page asks you to run.'],
+    ]) {
+      await click(page, await centerOf(page, button), "left");
+      await waitFor(`${button} copied`, async () => { const d = await page.eval("String(window.__done)"); if (d !== done) throw new Error(`copied: ${d}`); return true; });
+      const warning = await waitFor(`warning after ${button}`, async () => (await uiState()).warning);
+      if (warning.kind !== "clipboard_command" || warning.site !== "127.0.0.1" || warning.text !== expected) {
+        throw new Error(`warning: ${JSON.stringify(warning)}`);
+      }
+      const shown = await waitFor("the command in the sheet", () => ui.eval(`document.querySelector(".sheet.warning code")?.textContent ?? null`));
+      if (button === "#bad" && shown !== clickfixHidden) throw new Error(`shown: ${JSON.stringify(shown)}`);
+      // After the second removal.
+      await sleep(800);
+      const left = await clipboardText();
+      if (left !== "") throw new Error(`the clipboard still holds ${JSON.stringify(left)}`);
+      await clickWarning("Dismiss");
+      await waitFor("dismissed", async () => !(await uiState()).warning);
+    }
+  } finally {
+    page.close();
+    await command({ cmd: "navigate", input: `${origin}/one.html` });
+    await waitFor("back on the fixture", async () => (await activeTitle()) === "Fixture One");
+  }
 });
 
 export const memoryClosed = check("the browser process's memory is closed to other programs of the user", async () => {
