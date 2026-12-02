@@ -125,12 +125,21 @@ pub(super) struct UiRevealed<'a> {
     pub(super) hide_after_ms: i64,
 }
 
-/// Asks for the saved logins of every unlocked store, while the settings show them or
-/// the look-alike or download checks need their sites (`warnings::lookalike_navigation`,
-/// `handlers::download`).
+/// Asks for the saved logins of every unlocked store while the settings show them, and
+/// for their origins only while the look-alike or download checks need their sites
+/// (`warnings::lookalike_navigation`, `handlers::download`).
 pub(in crate::shell) fn refresh_list() {
+    let (list, origins) = with_shell(|s| {
+        (
+            s.passwords.logins_open,
+            s.scam.lookalikes || s.scam.disguised_downloads,
+        )
+    });
+    if !origins {
+        with_shell(|s| s.passwords.origins.clear());
+    }
     let stores = with_shell(|s| {
-        if !s.passwords.logins_open && !s.scam.lookalikes && !s.scam.disguised_downloads {
+        if !list && !origins {
             return Vec::new();
         }
         let mut stores = Vec::new();
@@ -159,12 +168,15 @@ pub(in crate::shell) fn refresh_list() {
         stores
     });
     for store in stores {
-        let op = next_op(After::List);
-        submit(Job::Logins {
-            op,
-            store,
-            job: LoginJob::List,
-        });
+        let jobs = [(list, LoginJob::List), (origins, LoginJob::Origins)];
+        for job in jobs
+            .into_iter()
+            .filter(|(wanted, _)| *wanted)
+            .map(|(_, job)| job)
+        {
+            let op = next_op(After::List);
+            submit(Job::Logins { op, store, job });
+        }
     }
 }
 
@@ -505,11 +517,11 @@ pub(in crate::shell) fn run_settings(
 }
 
 /// The origins of the saved logins of the unlocked stores (see `refresh_list`); empty
-/// while locked.
+/// while locked. Only origins are kept for this, never user names.
 pub(in crate::shell) fn saved_origins(s: &Shell) -> Vec<String> {
     s.passwords
-        .logins
+        .origins
         .iter()
-        .map(|(_, e)| e.origin.to_string())
+        .map(|(_, origin)| origin.to_string())
         .collect()
 }
