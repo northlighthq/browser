@@ -54,8 +54,8 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
         Some(logic) => {
             let module = read_inside(directory, logic.module.as_str(), MAX_FILE)
                 .map_err(|e| at(logic.module.as_str(), e))?;
-            // The manifest parser takes `.wasm` modules only so far; a `.js` one runs in
-            // a JavaScript host of its own once packages may hold one.
+            // The manifest parser takes `.wasm` and `.js` modules; a `.js` one runs in a
+            // JavaScript host of its own.
             let program = Program::for_module(logic.module.as_str()).ok_or_else(|| {
                 at(
                     logic.module.as_str(),
@@ -236,6 +236,19 @@ mod tests {
         assert_eq!(&spec.module[..], b"\0asm\x01\0\0\0");
         assert_eq!(spec.memory_mib, 8);
         assert_eq!(spec.wake, [EventKind::TabCreated].into());
+    }
+
+    #[test]
+    fn a_js_module_runs_in_the_javascript_host() {
+        let dir = Dir::new("js");
+        let source = manifest("").replace("logic.wasm", "logic.js");
+        dir.write(MANIFEST, source.as_bytes());
+        dir.write("img/icon.png", b"\x89PNG");
+        dir.write("logic.js", b"export function start() {}");
+        let spec = read(&dir.0, &Catalog).unwrap().spec.unwrap();
+        assert_eq!(spec.program, Program::Js);
+        assert_eq!(&spec.module[..], b"export function start() {}");
+        assert_eq!(spec.program.executable(), "plugin-host-js");
     }
 
     #[test]

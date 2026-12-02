@@ -128,6 +128,11 @@ Where the table above is silent or ambiguous, the stricter reading was taken:
   sections use, so a manifest naming `notify`, `tabs.write`, `automation` or another
   capability of [permissions](permissions.md) section 2 is refused until the catalog has
   it (the example above uses `notify`).
+- **`logic.module`**: a `.wasm` or a `.js` path (`FileKind::Wasm`, `FileKind::Js`),
+  lowercase like every package path, so `.mjs`, `.ts` and `.JS` are refused. Its
+  extension decides the plugin host (`supervisor::Program::for_module`): `plugin-host`
+  for WebAssembly, `plugin-host-js` for JavaScript. The container does not accept `.js`
+  files yet (section 2), so a `.js` module loads only unpacked (`--load-plugin`).
 - **`scopes`**: only `automation`, present exactly when `automation` is listed (required
   or optional); 1 to 64 sites; `"*"` only alone; `*.example.org` means hosts under
   `example.org`.
