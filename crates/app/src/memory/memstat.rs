@@ -59,8 +59,10 @@ pub struct Monitor {
     requests: Sender<Request>,
 }
 
-/// Bytes to compress, and the client ids of renderers whose tabs may all be compressed.
-type Request = (u64, HashSet<u32>);
+/// Bytes to compress, the client ids of renderers whose tabs may all be compressed, and
+/// whether only those renderers may be compressed (nothing else when they have no
+/// cgroups of their own).
+type Request = (u64, HashSet<u32>, bool);
 
 impl Monitor {
     /// Asks the memory thread to compress up to `bytes` of cold browser memory, from
@@ -68,7 +70,20 @@ impl Monitor {
     /// their own (see `scope`). Returns immediately; the effect shows up in later
     /// samples.
     pub fn request_reclaim(&self, bytes: u64, renderers: HashSet<u32>) {
-        if self.requests.send((bytes, renderers)).is_err() {
+        self.send((bytes, renderers, false));
+    }
+
+    /// Asks the memory thread to compress all anonymous memory of the renderers with
+    /// client ids in `renderers`, and nothing else. Without per-renderer cgroups nothing
+    /// is compressed (a warning says so once): the alternative would compress the
+    /// browser, GPU and utility processes, which are always in use, and tabs whose
+    /// background purge has not run yet.
+    pub fn compress_renderers(&self, renderers: HashSet<u32>) {
+        self.send((u64::MAX, renderers, true));
+    }
+
+    fn send(&self, request: Request) {
+        if self.requests.send(request).is_err() {
             eprintln!("error: the memory thread has stopped");
         }
     }
@@ -107,6 +122,7 @@ pub fn spawn(interval: Duration) -> Result<Monitor, String> {
 fn run(root: u32, interval: Duration, stats: &Stats, requests: &Receiver<Request>) {
     let mut pids = Vec::new();
     let mut last_full: Option<(Instant, Footprint)> = None;
+    let mut renderers_only_warned = false;
     loop {
         // Inside the browser's scope, the page-table walk is skipped while the scope's
         // cgroup counters show no change (see `full_sample_due`). Once another program
@@ -144,10 +160,21 @@ fn run(root: u32, interval: Duration, stats: &Stats, requests: &Receiver<Request
             update_swap_full(stats);
         }
         match requests.recv_timeout(interval) {
-            Ok((bytes, renderers)) => {
-                let result = match scope::current() {
-                    Some(scope) => reclaim_in_scope(scope, bytes, &renderers),
-                    None => reclaim(&pids, bytes),
+            Ok((bytes, renderers, renderers_only)) => {
+                let scope = scope::current();
+                let result = if renderers_only && !scope.is_some_and(Scope::knows_client_ids) {
+                    if !renderers_only_warned {
+                        renderers_only_warned = true;
+                        eprintln!(
+                            "warning: frozen tabs are not compressed: renderers have no cgroups of their own"
+                        );
+                    }
+                    Ok(())
+                } else {
+                    match scope {
+                        Some(scope) => reclaim_in_scope(scope, bytes, &renderers),
+                        None => reclaim(&pids, bytes),
+                    }
                 };
                 if let Err(e) = result {
                     eprintln!("warning: memory compression failed: {e}");

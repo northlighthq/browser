@@ -1,9 +1,13 @@
-// End-to-end test for the tab governor: freezing of background tabs, discarding under a
-// memory budget (also once another program moved the browser's processes out of its
-// scope), and stopping the service worker of a discarded tab.
+// End-to-end test for the tab governor: freezing of background tabs, compressing a frozen
+// tab only once Chromium's background purge is over, discarding under a memory budget
+// (also once another program moved the browser's processes out of its scope), and
+// stopping the service worker of a discarded tab.
 //
 // Usage: node tools/e2e/governor.mjs [path/to/browser]
-// Requires Node.js >= 22. Takes about two minutes (the freeze delay is 30 s).
+// Requires Node.js >= 22, zram as the only swap, and per-renderer cgroups: a process
+// manager that regroups executables by name can take a binary called "browser" out of
+// its scope, so pass a copy with another name (e.g. target/debug/nldev) there. Takes
+// about two minutes (the freeze delay is 30 s).
 
 import { execFile, spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -103,6 +107,23 @@ function descendants(root) {
   return found;
 }
 const cgroupOf = (pid) => { try { return readFileSync(`/proc/${pid}/cgroup`, "utf8"); } catch { return undefined; } };
+// Bytes swapped out of the browser's renderer cgroups (`<scope>/renderers/<pid>`), or a
+// reason why there are none to read.
+function rendererSwap(browserPid) {
+  const line = (cgroupOf(browserPid) ?? "").split("\n").find((l) => l.startsWith("0::"));
+  const own = line?.slice(3).match(/^(.*\/app-org\.chromium\.Chromium[^/]*-\d+\.scope)\/browser$/);
+  if (!own) return { reason: `the browser runs in ${line?.slice(3)}, not in a scope of its own` };
+  const dir = join("/sys/fs/cgroup", own[1], "renderers");
+  let swap = 0;
+  for (const name of readdirSync(dir)) {
+    try { swap += Number(readFileSync(join(dir, name, "memory.swap.current"), "utf8")); } catch { /* exited */ }
+  }
+  return { swap };
+}
+const zramOnly = () => {
+  const swaps = readFileSync("/proc/swaps", "utf8").trim().split("\n").slice(1).map((l) => l.split(/\s+/)[0]);
+  return swaps.length > 0 && swaps.every((d) => d.startsWith("/dev/zram"));
+};
 const run = (file, args) => new Promise((resolve, reject) => execFile(file, args, (e, out) => (e ? reject(e) : resolve(out))));
 
 async function waitFor(what, fn, timeout = 15000) {
@@ -154,17 +175,42 @@ const c = await serve("Page C");
       const s = await br.state();
       return s.tabs.find((t) => t.id === s.active)?.title === "Page B";
     });
+    const hiddenAt = Date.now();
     const pageA = (await br.targets()).find((t) => t.title === "Page A");
     const sa = new Session(pageA.webSocketDebuggerUrl);
+    let atFreeze;
 
     await check("a background tab is frozen after 30 s", async () => {
       await waitFor("tab A sleeping", async () => (await br.state()).tabs.find((t) => t.title === "Page A")?.sleeping, 45000);
+      atFreeze = { ...rendererSwap(br.pid), after: Date.now() - hiddenAt };
       const before = await sa.eval("window.ticks");
       await sleep(1500);
       const after = await sa.eval("window.ticks");
       // A frozen page runs no timers; evaluation may also be deferred until it resumes.
       if (before !== undefined && after !== undefined && after > before) {
         throw new Error(`timers still running (${before} -> ${after})`);
+      }
+    });
+
+    // Chromium's background purge runs 15-20 s after hiding (the browser's
+    // MemoryPurgeInBackground parameters) and its collection reads the whole heap; the
+    // governor compresses a frozen tab only 35 s after it was hidden.
+    await check("a frozen tab is compressed only after Chromium's background purge can have finished", async () => {
+      if (!zramOnly()) throw new Error("needs zram as the only swap; compression is disabled without it");
+      if (atFreeze?.reason) throw new Error(`needs per-renderer cgroups: ${atFreeze.reason}`);
+      if (!atFreeze) throw new Error("tab A was not frozen");
+      if (atFreeze.after >= 34000) throw new Error(`frozen only ${atFreeze.after} ms after hiding, too late to check the wait`);
+      if (atFreeze.swap !== 0) throw new Error(`${atFreeze.swap} bytes compressed ${atFreeze.after} ms after hiding`);
+      for (;;) {
+        const { swap, reason } = rendererSwap(br.pid);
+        if (reason) throw new Error(reason);
+        const after = Date.now() - hiddenAt;
+        if (swap > 0) {
+          if (after < 35000) throw new Error(`compressed ${after} ms after hiding`);
+          break;
+        }
+        if (after > 55000) throw new Error("nothing compressed 55 s after hiding");
+        await sleep(250);
       }
     });
 

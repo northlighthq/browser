@@ -3,9 +3,10 @@
 //! Three levers, applied to tabs the user is not looking at:
 //! - **Freeze** (Page Lifecycle "frozen"): the page keeps its state but runs no tasks,
 //!   so it costs no CPU. Its memory stays resident.
-//! - **Compress**: when the browser exceeds its memory budget, cold memory (in practice
-//!   that of frozen tabs) is compressed into zram. Pages keep their state and cost a
-//!   fraction of their size; touching them again decompresses them. Nothing is compressed before Chromium's background purge (a
+//! - **Compress**: a frozen tab's renderers are compressed into zram, and when the
+//!   browser exceeds its memory budget, cold memory of other background tabs too. Pages
+//!   keep their state and cost a fraction of their size; touching them again
+//!   decompresses them. Nothing is compressed before Chromium's background purge (a
 //!   full garbage collection in every hidden renderer) can have finished, because the
 //!   collection reads the whole heap back (`COMPRESS_AFTER`).
 //! - **Discard**: the tab's browser is destroyed and the tab is reloaded when the user
@@ -89,6 +90,22 @@ impl Default for Policy {
             discard_cooldown: Duration::from_secs(4),
         }
     }
+}
+
+/// Frozen tabs whose renderers to compress now: frozen tabs that may be compressed (see
+/// `compressible`) and are not in `done` (tabs compressed since they were last frozen).
+/// A frozen page runs no tasks, so once Chromium's background purge is over its memory
+/// stays cold until the user returns; compressing it then keeps the memory for live
+/// pages instead of waiting until the browser is over its budget.
+pub fn compress_after_freeze(
+    policy: &Policy,
+    tabs: &[TabFacts],
+    done: &HashSet<TabId>,
+) -> Vec<TabId> {
+    tabs.iter()
+        .filter(|t| t.frozen && compressible(policy, t) && !done.contains(&t.id))
+        .map(|t| t.id)
+        .collect()
 }
 
 /// Returns the actions to take now. Over budget, compression is preferred when
@@ -523,6 +540,44 @@ mod tests {
             ..p
         };
         assert!(!compressible(&long, &after));
+    }
+
+    #[test]
+    fn frozen_tabs_are_compressed_once_after_the_purge_window() {
+        let frozen = |id, secs| TabFacts {
+            frozen: true,
+            ..tab(id, secs)
+        };
+        let tabs = [
+            frozen(1, 40),
+            frozen(2, 35),
+            // Frozen at 30 s, but its purge may still be collecting.
+            frozen(3, 30),
+            // Frozen over budget after 10 s.
+            frozen(4, 12),
+            // Not frozen.
+            tab(5, 40),
+            // Frozen, but playing audio: in use.
+            TabFacts {
+                audible: true,
+                ..frozen(6, 40)
+            },
+            // The active tab is never compressed.
+            TabFacts {
+                active: true,
+                ..frozen(7, 0)
+            },
+        ];
+        let p = Policy::default();
+        assert_eq!(
+            compress_after_freeze(&p, &tabs, &HashSet::new()),
+            vec![1, 2]
+        );
+        assert_eq!(
+            compress_after_freeze(&p, &tabs, &HashSet::from([1])),
+            vec![2]
+        );
+        assert!(compress_after_freeze(&p, &tabs, &HashSet::from([1, 2])).is_empty());
     }
 
     #[test]

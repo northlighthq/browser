@@ -84,6 +84,9 @@ pub(super) struct Shell {
     /// Last compression: when, the governed memory before it, and the bytes requested.
     pub(super) last_compress: Option<(Instant, u64, u64)>,
     pub(super) compress_backoff_until: Option<Instant>,
+    /// Frozen tabs whose renderers were compressed since they were last frozen (see
+    /// `governor::compress_after_freeze`).
+    pub(super) compressed_frozen: HashSet<TabId>,
     pub(super) download_dir: Option<std::path::PathBuf>,
     /// Downloads of this session, oldest first.
     pub(super) downloads: Vec<DownloadEntry>,
