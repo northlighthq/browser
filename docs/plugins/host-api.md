@@ -126,7 +126,7 @@ no grant needed. Limits are initial values.
 | `menu_open { anchor, items, gesture }` | own | A popup menu anchored to the plugin's own control, during a gesture ([components](components.md), section 6) |
 | `storage_get/set/delete/list/usage` | own | [storage-and-network](storage-and-network.md); 423 while the store is locked |
 | `config_get` | own | Its configuration values (also in `Start`) |
-| `timer_set { timer, after_ms, every_ms? }`, `timer_clear { timer }` | own | At most 16 timers; minimum 60 s, except during an agent session (1 s) |
+| `timer_set { timer, after_ms, every_ms? }`, `timer_clear { timer }` | own | At most 16 timers per plugin. Timers belong to the plugin, not to its instance: one that fires while the plugin is unloaded wakes it. Minimum 1 s while one of the plugin's widgets is visible and 60 s otherwise (and 1 s during an agent session); a shorter timer is refused with 400, and a repeating one set while a widget was visible fires at most once a minute after it is hidden |
 | `capability_request { capability, gesture }` | own | Asks for an optional capability declared in the manifest, during a gesture; sensitive ones open the hold-to-confirm sheet |
 | `settings_open` | own | Opens the plugin's settings category, during a gesture |
 

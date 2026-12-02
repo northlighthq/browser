@@ -56,7 +56,8 @@ Rules for both:
   bound value (`exists`, `eq`, `ne`, `lt`, `gt` against a literal) and is validated like
   every other node.
 - Hooks: `useState`, `useEffect`, `useData(source)`, `useConfig()`, `useStorage(key)`,
-  `useInterval(ms)` (at least 1 s, paused while the widget is hidden). APIs follow the
+  `useInterval(ms)` (a plugin timer: at least 1 s while one of the plugin's widgets is
+  visible and 60 s otherwise, host-api section 3.1). APIs follow the
   capabilities of [host-api](../plugins/host-api.md): `net.fetch` for granted hosts,
   `storage`, `tabs`, `notify`, modals and menus, each failing with 403 when not granted.
 - No code from elsewhere: `eval`, `new Function` and dynamic `import` are removed from

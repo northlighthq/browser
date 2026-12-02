@@ -16,6 +16,19 @@ All notable changes to this project are documented in this file. The format is b
   marked as waking it arrives and unloaded after 30 seconds without activity; its log
   lines are printed to the browser's standard error. A plugin host that hangs, crashes
   or breaks the protocol is stopped without affecting the others.
+- Linux, for plugin developers: a loaded plugin's requests are carried out when it
+  holds their grant and answered 403 otherwise. It can keep values in its own store
+  (`local` stores are kept in the profile), set timers that wake it (at least one
+  minute apart while none of its widgets is visible), read its settings, show notices
+  in the sidebar that name it, list and change tabs, workspaces and groups (never
+  private ones), copy text and open its settings during a click on its own controls,
+  and fetch from the HTTPS hosts it was granted (public addresses only, no cookies, no
+  proxy). Requests are rate limited, and a plugin with more than 100 refused requests
+  in a minute is stopped.
+- Settings show a category for each loaded plugin: its own settings, checked by the
+  browser whenever they change, and an area the browser keeps with the plugin's state,
+  its store, switches to revoke each permission and to stop each kind of event, and
+  the servers named in its settings, each to allow or refuse.
 - Typing a saved password on a page of another site shows a warning in the sidebar
   that names the site the password was saved for and the site of the page, before the
   form is sent; sending it there warns too, and the browser does not offer to save it.

@@ -81,7 +81,8 @@ pub enum Command {
     SetVisible(String, bool),
     /// The plugin's configuration values changed (validated by the caller).
     SetConfig(String, Json),
-    /// The plugin's sealed store, opened (`None`: nothing kept yet).
+    /// The plugin's kept store, opened with what was kept (`None`: nothing yet): a local
+    /// store once its file was read, a sealed one once it was unsealed.
     OpenStore(String, Option<Vec<u8>>),
     /// "Clear data" on the plugin's page.
     ClearStore(String),

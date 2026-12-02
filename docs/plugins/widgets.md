@@ -160,8 +160,12 @@ provisional, taken from its `package.json`); the example is its fixture
   `Object.is`), `useData(source)` (the last 2xx body), `useConfig()`,
   `useInterval(callback, ms)` (a browser timer of at least 1,000 ms, cleared while the
   copy is hidden: `shown` and `hidden` arrive only for widgets with
-  `pause_when_hidden`). `useStorage` throws: the protocol has no answer that carries a
-  stored value. In a logic widget, `data` and `config` of the render function are the
+  `pause_when_hidden`; the browser refuses less than 60 s while none of the plugin's
+  widgets is visible, host-api section 3.1), `useStorage(key)` (reads the key once
+  with `storage_get`, returns `undefined` until the answer arrives and when nothing is
+  stored, renders again with the stored value, and its setter renders at once and
+  stores the value; a failed read or write is logged as a warning). In a logic widget,
+  `data` and `config` of the render function are the
   plain values (their types are still the static build's bindings).
 - **Actions**: a `component_action` calls the handler of the control with its key in
   the named copy (a copy must be named when several are placed): `press` calls
@@ -169,7 +173,9 @@ provisional, taken from its `package.json`); the example is its fixture
   `onSubmit` with the same text, since the protocol has one value for both. A handler's
   rejected promise is logged as an error.
 - **Requests**: `request(PluginRequest)` and the wrappers `net.fetch`, `notify`,
-  `storage.set` and `storage.delete`, and `tabs.open` return promises that the `reply`
+  `storage.get` (`undefined` for a missing key), `storage.set`, `storage.delete`,
+  `storage.list`, `storage.usage`, `getConfig()` and `tabs.open` return promises that
+  the `reply`
   settles; they reject with a `RequestError` carrying the protocol's code, 403 when the
   capability is not granted (the browser decides; the SDK does not check grants itself)
   and 400, 413 or 429 when the host refused to send it. `log(level, text)` writes the

@@ -616,9 +616,9 @@ function expect<K extends Response["res"]>(answer: Answer, kind: K): Extract<Res
 }
 
 /**
- * The plugin's own storage (host-api, section 3.2). `get` resolves with `undefined`
- * when nothing is stored under the key; with a sealed store that is locked, requests
- * reject with 423.
+ * The plugin's own storage (host-api, section 3.1). `get` resolves with `undefined`
+ * when nothing is stored under the key; while the store is locked, requests reject
+ * with 423.
  */
 export const storage = {
   async get<T = unknown>(key: string): Promise<T | undefined> {
