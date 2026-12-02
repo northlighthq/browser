@@ -86,6 +86,13 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
                 api: manifest.api,
                 wake,
                 config,
+                storage: manifest.storage,
+                commands: manifest
+                    .contributes
+                    .commands
+                    .iter()
+                    .map(|c| c.id.clone())
+                    .collect(),
             })
         }
     };

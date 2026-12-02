@@ -151,6 +151,7 @@ impl Run {
                 cgroups: std::sync::Arc::new(|| Err("no scope in this test".to_string())),
                 timings,
                 appearance: appearance(),
+                net: plugins::net::Client::new(),
             },
             move |output| {
                 if let Some(line) = output.line(true) {

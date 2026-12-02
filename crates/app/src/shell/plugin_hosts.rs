@@ -14,9 +14,11 @@ use super::*;
 use crate::ui::manifests::BrowserVocabulary;
 use ipc::delivery::Theme;
 use ipc::names::Locale;
-use plugins::broker::Grants;
+use ipc::request::{CallResult, ErrorCode};
+use plugins::broker::{self, Grants};
 use plugins::capabilities::Grade;
 use plugins::hosts::{self, Command as HostCommand, Config, Handle, Output};
+use plugins::net;
 use plugins::supervisor::{Appearance, Timings};
 use plugins::unpacked::{self, Unpacked};
 use std::collections::{BTreeMap, BTreeSet};
@@ -156,6 +158,7 @@ fn add_plugins(read: Vec<Unpacked>) {
         cgroups,
         timings: Timings::default(),
         appearance,
+        net: net::Client::new(),
     };
     let handle = match hosts::start(config, deliver_output) {
         Ok(handle) => handle,
@@ -294,6 +297,32 @@ fn deliver_output(output: Output) {
                 eprintln!("error: cannot post a plugin's acknowledgement to the UI thread");
             }
         }
+        Output::Carry {
+            plugin,
+            instance,
+            call,
+            request,
+            ..
+        } => {
+            let result = CallResult::Err(broker::error(
+                ErrorCode::Unavailable,
+                &format!("{} is not available yet", request.kind().name()),
+            ));
+            let mut task = ReplyTask::new(Arc::new(Mutex::new(Some(HostCommand::Reply {
+                instance,
+                call,
+                result,
+            }))));
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot post plugin {plugin}'s request to the UI thread");
+            }
+        }
+        Output::Persist { plugin, mode, .. } => {
+            eprintln!(
+                "warning: plugin {plugin}: its {mode:?} store is not kept on disk yet; it lasts until the browser exits"
+            );
+        }
+        Output::State { .. } => {}
         // Plugins are only ever unpacked ones under development so far: their log is
         // printed.
         other => {
@@ -314,6 +343,22 @@ wrap_task! {
             let read = self.read.lock().ok().and_then(|mut r| r.take());
             if let Some(read) = read {
                 add_plugins(read);
+            }
+        }
+    }
+}
+
+wrap_task! {
+    struct ReplyTask {
+        // Taken when the task runs.
+        command: Arc<Mutex<Option<HostCommand>>>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let command = self.command.lock().ok().and_then(|mut c| c.take());
+            if let Some(command) = command {
+                send(command);
             }
         }
     }

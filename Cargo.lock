@@ -1418,9 +1418,12 @@ dependencies = [
  "ipc",
  "libc",
  "package",
+ "plugins",
+ "rustls",
  "serde",
  "serde_json",
  "ts-rs",
+ "ureq",
  "wat",
 ]
 
