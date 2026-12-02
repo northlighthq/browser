@@ -98,6 +98,14 @@ registerCategory({
           value: () => ui.settings.scam.clipboard_commands,
           set: (clipboard_commands) => setScam({ clipboard_commands }),
         },
+        {
+          kind: "toggle",
+          id: "scam-lookalikes",
+          label: "Warn about addresses that imitate sites you use",
+          note: "Compared with your bookmarks, saved passwords and this session's history; nothing is sent",
+          value: () => ui.settings.scam.lookalikes,
+          set: (lookalikes) => setScam({ lookalikes }),
+        },
       ],
     },
     {

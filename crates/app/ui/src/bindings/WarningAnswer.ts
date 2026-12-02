@@ -3,4 +3,4 @@
 /**
  * The user's answer to a warning.
  */
-export type WarningAnswer = "dismiss" | "close_tab";
+export type WarningAnswer = "dismiss" | "close_tab" | "go_back" | "continue" | "go_to";

@@ -241,6 +241,11 @@ note, then default). Notes are kept to one line, so each switch stays beside its
   the page writes to the clipboard to the browser process, which judges it there; the
   script is installed whether the setting is on or off, and its wrapped functions can
   tell a page that this browser is in use.
+- *Warn about addresses that imitate sites you use* — "Compared with your bookmarks,
+  saved passwords and this session's history; nothing is sent". On. While it is on,
+  the browser keeps the list of saved logins (origins and user names, no passwords) of
+  the unlocked keyrings in memory, as it does while the settings show them; the sites
+  the user continued to are remembered per tab until the browser closes.
 
 **Signals to sites**
 

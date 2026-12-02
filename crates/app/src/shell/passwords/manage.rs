@@ -125,9 +125,11 @@ pub(super) struct UiRevealed<'a> {
     pub(super) hide_after_ms: i64,
 }
 
-pub(super) fn refresh_list() {
+/// Asks for the saved logins of every unlocked store, while the settings show them or
+/// the look-alike check needs their sites (`warnings::lookalike_navigation`).
+pub(in crate::shell) fn refresh_list() {
     let stores = with_shell(|s| {
-        if !s.passwords.logins_open {
+        if !s.passwords.logins_open && !s.scam.lookalikes {
             return Vec::new();
         }
         let mut stores = Vec::new();
@@ -499,4 +501,14 @@ pub(in crate::shell) fn run_settings(
             })
         }
     }
+}
+
+/// The origins of the saved logins of the unlocked stores (see `refresh_list`); empty
+/// while locked.
+pub(in crate::shell) fn saved_origins(s: &Shell) -> Vec<String> {
+    s.passwords
+        .logins
+        .iter()
+        .map(|(_, e)| e.origin.to_string())
+        .collect()
 }

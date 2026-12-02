@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::security::clickfix::{self, inject as clipboard_guard};
+use crate::security::lookalike::{self, Imitation};
 use crate::security::reuse;
 use crate::security::scam::{WarningAnswer, WarningKind};
 
@@ -23,6 +24,17 @@ pub(super) struct Warning {
     related: Vec<String>,
     /// What the warning is about, shown as written (a command a page copied).
     detail: Option<String>,
+    /// The address the browser stopped, and where the user may go instead.
+    stopped: Option<Stopped>,
+}
+
+/// An address the browser stopped in a tab (see `lookalike_navigation`).
+#[derive(Clone)]
+pub(super) struct Stopped {
+    /// The address that was not loaded; continuing loads it.
+    pub(super) url: String,
+    /// The site it imitates and an address of that site.
+    pub(super) go_to: Option<(String, String)>,
 }
 
 /// The warning shown for the active tab.
@@ -35,6 +47,8 @@ pub(super) struct UiWarning<'a> {
     pub(super) site: &'a str,
     pub(super) text: &'a str,
     pub(super) detail: Option<&'a str>,
+    /// The site the stopped address imitates, to offer going there.
+    pub(super) go_to: Option<&'a str>,
 }
 
 /// Most warnings kept; a page that triggers more only replaces the oldest.
@@ -48,6 +62,7 @@ pub(super) fn warn(
     text: String,
     related: Vec<String>,
     detail: Option<String>,
+    stopped: Option<Stopped>,
 ) {
     let added = with_shell(|s| {
         if s.warnings
@@ -69,6 +84,7 @@ pub(super) fn warn(
             text,
             related,
             detail,
+            stopped,
         });
         true
     });
@@ -86,6 +102,11 @@ pub(super) fn ui_warning(s: &Shell, tab: Option<TabId>) -> Option<UiWarning<'_>>
         site: &w.site,
         text: &w.text,
         detail: w.detail.as_deref(),
+        go_to: w
+            .stopped
+            .as_ref()
+            .and_then(|s| s.go_to.as_ref())
+            .map(|(site, _)| site.as_str()),
     })
 }
 
@@ -128,6 +149,42 @@ pub(super) fn answer_warning(id: u32, answer: WarningAnswer) -> Result<(), Strin
             push_state();
             close_tab(Some(warning.tab));
         }
+        WarningAnswer::GoBack | WarningAnswer::Continue | WarningAnswer::GoTo => {
+            push_state();
+            let stopped = warning
+                .stopped
+                .ok_or_else(|| format!("cannot answer warning {id} so: it stopped no address"))?;
+            let browser =
+                with_shell(|s| s.entries.get(&warning.tab).and_then(|e| e.browser.clone()))
+                    .ok_or_else(|| format!("cannot answer warning {id}: its tab has no page"))?;
+            let load = |url: &str| match browser.main_frame() {
+                Some(frame) => {
+                    frame.load_url(Some(&CefString::from(url)));
+                    Ok(())
+                }
+                None => Err(format!(
+                    "cannot answer warning {id}: its tab has no main frame"
+                )),
+            };
+            match answer {
+                WarningAnswer::GoBack if browser.can_go_back() == 1 => browser.go_back(),
+                // Nowhere to go back to (a tab opened for the address): it closes.
+                WarningAnswer::GoBack => close_tab(Some(warning.tab)),
+                WarningAnswer::Continue => {
+                    with_shell(|s| {
+                        s.lookalike_allowed
+                            .push((warning.tab, warning.site.clone()))
+                    });
+                    load(&stopped.url)?;
+                }
+                _ => {
+                    let (_, url) = stopped.go_to.ok_or_else(|| {
+                        format!("cannot answer warning {id}: it names no site to go to")
+                    })?;
+                    load(&url)?;
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -135,6 +192,7 @@ pub(super) fn answer_warning(id: u32, answer: WarningAnswer) -> Result<(), Strin
 /// Replaces the scam-protection choices.
 pub(super) fn set_scam_protection(choices: crate::security::scam::Choices) -> Result<(), String> {
     with_shell(|s| s.scam = choices);
+    passwords::refresh_list();
     settings_changed(Setting::Privacy)
 }
 
@@ -208,7 +266,7 @@ pub(super) fn reuse_found(tab: TabId, url: &str, sent: bool, matched: &[String])
         WarningKind::PasswordTyped
     };
     let text = reuse::warning_text(&sites, &page_site, sent);
-    warn(tab, kind, page_site, text, sites, None);
+    warn(tab, kind, page_site, text, sites, None, None);
     true
 }
 
@@ -261,6 +319,7 @@ pub(super) fn clipboard_written(
         text,
         Vec::new(),
         Some(verdict.command),
+        None,
     );
     true
 }
@@ -278,6 +337,100 @@ wrap_task! {
     impl Task {
         fn execute(&self) {
             passwords::clear_clipboard();
+        }
+    }
+}
+
+/// A tab's frame is about to load `url` (`on_before_browse`, redirects included): an
+/// address of the main frame that imitates a site the user uses (see `lookalike`) is not
+/// loaded; the browser's own page and a warning take its place. Returns whether the
+/// navigation is cancelled. Nothing is looked up: the known sites are the bookmarks, the
+/// saved logins' sites while they are unlocked, and this session's history.
+pub(super) fn lookalike_navigation(browser: &Browser, frame: &Frame, url: &str) -> bool {
+    if frame.is_main() != 1 {
+        return false;
+    }
+    let Some(site) = crate::security::sites::site_of(url) else {
+        return false;
+    };
+    let Some(tab) = tab_of(browser) else {
+        return false;
+    };
+    let found = with_shell(|s| {
+        if !s.scam.lookalikes
+            || s.lookalike_allowed
+                .iter()
+                .any(|(t, h)| *t == tab && *h == site)
+        {
+            return None;
+        }
+        let saved = passwords::saved_origins(s);
+        let known = lookalike::known_sites(
+            saved.iter().map(String::as_str),
+            s.bookmarks.iter().map(|b| b.url.as_str()),
+            s.history.iter().map(|v| v.url.as_str()),
+        );
+        let imitation = lookalike::imitation(&site, &known)?;
+        let go_to = match &imitation {
+            Imitation::LooksLike { known: k, .. } | Imitation::OneEdit { known: k, .. } => known
+                .iter()
+                .find(|x| x.site == *k)
+                .map(|x| (x.site.clone(), x.url.clone())),
+            _ => None,
+        };
+        Some((lookalike::warning_text(&site, &imitation), go_to))
+    });
+    let Some((text, go_to)) = found else {
+        return false;
+    };
+    let mut task = StopTask::new(
+        tab,
+        site,
+        text,
+        Stopped {
+            url: url.to_string(),
+            go_to,
+        },
+    );
+    if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+        eprintln!("error: cannot post the look-alike warning to the UI thread");
+    }
+    true
+}
+
+wrap_task! {
+    struct StopTask {
+        tab: TabId,
+        site: String,
+        text: String,
+        stopped: Stopped,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let page = with_shell(|s| {
+                data_url(&error_page::stopped(
+                    &self.stopped.url,
+                    "This address imitates another site",
+                    &self.text,
+                    &look_of(s),
+                ))
+            });
+            let frame = with_shell(|s| s.entries.get(&self.tab).and_then(|e| e.browser.clone()))
+                .and_then(|b| b.main_frame());
+            match frame {
+                Some(frame) => frame.load_url(Some(&CefString::from(page.as_str()))),
+                None => eprintln!("warning: the tab of a stopped look-alike address is gone"),
+            }
+            warn(
+                self.tab,
+                WarningKind::Lookalike,
+                self.site.clone(),
+                self.text.clone(),
+                Vec::new(),
+                None,
+                Some(self.stopped.clone()),
+            );
         }
     }
 }

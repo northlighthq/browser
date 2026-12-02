@@ -19,6 +19,13 @@ All notable changes to this project are documented in this file. The format is b
   browser empties the clipboard and the sidebar shows the command and why it was
   removed. Install commands such as rustup's or Scoop's stay. It can be turned off in
   Settings › Privacy › Scam protection.
+- Addresses that imitate a site you use (a bookmark, a site with a saved password, or a
+  site you visited several pages of in this session) are not loaded: `paypa1.com` or
+  a Cyrillic `раураl.com` for `paypal.com`, or a name one character away. The
+  browser's own page says what it imitates and how, and the sidebar offers to go back,
+  continue (for that tab until the browser closes) or go to the real site. Names that
+  mix Latin with Cyrillic, Greek or Armenian letters are stopped too. It can be turned
+  off in Settings › Privacy › Scam protection.
 - Ctrl+Shift+L shows the browser's own lock card for the page, whatever has the
   keyboard focus, below the browser's own address bar (a compact sidebar widens for it
   and the settings close), with a switch that turns plugins' replacements of the

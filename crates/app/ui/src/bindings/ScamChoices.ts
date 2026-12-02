@@ -13,4 +13,8 @@ password_reuse: boolean,
  * Remove commands that pages put on the clipboard to have them run, when they
  * hide what they do (`clickfix`).
  */
-clipboard_commands: boolean, };
+clipboard_commands: boolean, 
+/**
+ * Stop addresses that imitate a site the user uses (`lookalike`).
+ */
+lookalikes: boolean, };

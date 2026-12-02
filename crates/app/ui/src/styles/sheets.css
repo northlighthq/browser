@@ -85,6 +85,17 @@
   background: var(--grabber);
 }
 
+/* A stopped address offers three ways on, with site names: one per line, the way back
+   first. */
+.prompt-actions.stacked {
+  flex-direction: column-reverse;
+  align-items: stretch;
+}
+
+.prompt-actions.stacked .button {
+  overflow-wrap: anywhere;
+}
+
 .sheet-title {
   color: var(--text);
   font-size: 12.5px;

@@ -129,6 +129,63 @@ export const pageCommandsLeaveClipboard = check("a disguised command a page copi
   }
 });
 
+export const lookalikeStopped = check("an address that imitates a site visited in the session is stopped with the browser's page, and the sidebar goes on, back or to the real site", async () => {
+  // `*.localhost` names reach the fixture server and are sites of their own.
+  const port = new URL(origin).port;
+  const real = `http://paypal.localhost:${port}`;
+  const before = (await uiState()).active;
+  const openTab = async () => {
+    const ids = (await uiState()).tabs.map((t) => t.id);
+    await command({ cmd: "new_tab" });
+    await waitFor("a new tab", async () => { const s = await uiState(); return !ids.includes(s.active); });
+  };
+  const go = async (url, title) => {
+    await command({ cmd: "navigate", input: url });
+    await waitFor(title, async () => (await activeTitle()) === title);
+  };
+  const stopped = async (expected) => {
+    const warning = await waitFor("look-alike warning", async () => (await uiState()).warning);
+    if (warning.kind !== "lookalike" || warning.text !== expected || warning.goTo !== "paypal.localhost") {
+      throw new Error(`warning: ${JSON.stringify(warning)}`);
+    }
+    await waitFor("the browser's page", async () => (await activeTitle()) === "This address imitates another site");
+    return warning;
+  };
+  await openTab();
+  try {
+    // Three pages make the site known.
+    for (const [page, title] of [["one.html", "Fixture One"], ["two.html", "Fixture Two"], ["form.html", "Fixture Form"]]) {
+      await go(`${real}/${page}`, title);
+    }
+    await command({ cmd: "navigate", input: `http://paypa1.localhost:${port}/one.html` });
+    const warning = await stopped("paypa1.localhost is not paypal.localhost: it uses look-alike characters (1 in place of l) to imitate paypal.localhost, a site you visited in this session.");
+    if (warning.site !== "paypa1.localhost") throw new Error(`site: ${warning.site}`);
+    // Going on loads it, and the site stays allowed in this tab.
+    await clickWarning("Continue to paypa1.localhost");
+    await waitFor("the imitation loaded", async () => { const t = await activeTitle(), w = (await uiState()).warning; if (t !== "Fixture One" || w) throw new Error(t + " " + JSON.stringify(w)); return true; });
+    await go(`http://paypa1.localhost:${port}/two.html`, "Fixture Two");
+    if ((await uiState()).warning) throw new Error("warned again in the tab that went on");
+    // One character more, in this tab: going back leaves the browser's page.
+    await command({ cmd: "navigate", input: `http://paypall.localhost:${port}/one.html` });
+    await stopped("paypall.localhost is not paypal.localhost: its name differs by one character (an extra l) from paypal.localhost, a site you visited in this session.");
+    await clickWarning("Go back");
+    await waitFor("back on the page before", async () => (await activeTitle()) === "Fixture Two" && !(await uiState()).warning);
+  } finally {
+    await command({ cmd: "close_tab", id: null });
+  }
+  // Another tab: the allowance was for the first one; Go to opens the real site.
+  await openTab();
+  try {
+    await command({ cmd: "navigate", input: `http://paypa1.localhost:${port}/form.html` });
+    await stopped("paypa1.localhost is not paypal.localhost: it uses look-alike characters (1 in place of l) to imitate paypal.localhost, a site you visited in this session.");
+    await clickWarning("Go to paypal.localhost");
+    await waitFor("the real site", async () => (await activeTitle()) === "Fixture Form" && !(await uiState()).warning);
+  } finally {
+    await command({ cmd: "close_tab", id: null });
+    await command({ cmd: "activate", id: before, focus: true });
+  }
+});
+
 export const memoryClosed = check("the browser process's memory is closed to other programs of the user", async () => {
   if (windows) return;
   try {

@@ -4,4 +4,8 @@ import type { WarningKind } from "./WarningKind";
 /**
  * The warning shown for the active tab.
  */
-export type UiWarning = { id: number, kind: WarningKind, site: string, text: string, detail: string | null, };
+export type UiWarning = { id: number, kind: WarningKind, site: string, text: string, detail: string | null, 
+/**
+ * The site the stopped address imitates, to offer going there.
+ */
+goTo: string | null, };

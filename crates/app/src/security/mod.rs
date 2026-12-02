@@ -5,6 +5,7 @@ pub(crate) mod clickfix;
 pub(crate) mod confusables;
 pub(crate) mod cookies;
 pub(crate) mod guard;
+pub(crate) mod lookalike;
 pub(crate) mod privacy;
 pub(crate) mod prompts;
 pub(crate) mod reuse;

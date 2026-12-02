@@ -80,14 +80,35 @@ export function WarningSheet(props: { warning: UiWarning }) {
       <div class="prompt-site warning-site">{props.warning.site}</div>
       <p class="prompt-message">{props.warning.text}</p>
       <Show when={props.warning.detail}>{(detail) => <code class="warning-detail">{detail()}</code>}</Show>
-      <div class="prompt-actions">
-        <button class="button" onClick={() => answer("dismiss")}>
-          Dismiss
-        </button>
-        <button class="button primary" onClick={() => answer("close_tab")}>
-          Close tab
-        </button>
-      </div>
+      <Show
+        when={props.warning.kind === "lookalike"}
+        fallback={
+          <div class="prompt-actions">
+            <button class="button" onClick={() => answer("dismiss")}>
+              Dismiss
+            </button>
+            <button class="button primary" onClick={() => answer("close_tab")}>
+              Close tab
+            </button>
+          </div>
+        }
+      >
+        <div class="prompt-actions stacked">
+          <button class="button" onClick={() => answer("continue")}>
+            Continue to {props.warning.site}
+          </button>
+          <Show when={props.warning.goTo}>
+            {(site) => (
+              <button class="button" onClick={() => answer("go_to")}>
+                Go to {site()}
+              </button>
+            )}
+          </Show>
+          <button class="button primary" onClick={() => answer("go_back")}>
+            Go back
+          </button>
+        </div>
+      </Show>
     </section>
   );
 }

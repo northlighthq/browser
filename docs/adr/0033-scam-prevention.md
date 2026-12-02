@@ -133,13 +133,16 @@ not made.
   transposition of neighbours) away from a known site's, under the same public suffix,
   with names of at least 5 characters.
 - **Known sites**: bookmarks, sites with saved logins (only while the Passwords keyring
-  is unlocked: their sites are sealed otherwise), and sites visited at least 3 times
-  in this session. Kept in memory, rebuilt from those sources; nothing new is stored.
+  is unlocked: their sites are sealed otherwise), and sites with at least 3 pages in
+  this session's history (the history keeps each address once, so pages stand in for
+  visits). Kept in memory, rebuilt from those sources; nothing new is stored.
 - **User sees**: the navigation is replaced by the browser's own page (like the error
   page) saying, for example, "paypa1.com is not paypal.com: its name differs by one
   character (1 in place of l) from paypal.com, a site you saved a password for", and
   the warning sheet offers "Go to paypal.com", "Go back" and "Continue to paypa1.com".
-  Continuing allows that host in that tab until the browser closes (memory only).
+  Continuing allows that site in that tab until the browser closes (memory only).
+  "Go back" closes a tab that has nowhere to go back to; "Go to" opens the bookmark,
+  the saved login's origin or the most recent page of the imitated site.
 - **Rare**: a known site never warns about itself; two known sites never warn about
   each other; names under 5 characters are not compared by edits.
 - **Setting**: "Warn about addresses that imitate sites you use".

@@ -739,6 +739,9 @@ mod tests {
             .scam;
         assert!(s.password_reuse);
         assert!(!s.clipboard_commands);
+        assert!(s.lookalikes);
+        let s = parse(r#"{"scam":{"lookalikes":false}}"#).unwrap().scam;
+        assert!(s.password_reuse && s.clipboard_commands && !s.lookalikes);
         assert!(parse(r#"{"scam":{"password_reuse":"no"}}"#).is_err());
         assert!(parse(r#"{"scam":{"password_reuse":true,"lookups":true}}"#).is_err());
     }
@@ -821,6 +824,7 @@ mod tests {
             scam: crate::security::scam::Choices {
                 password_reuse: false,
                 clipboard_commands: false,
+                lookalikes: false,
             },
             replacements: false,
             replaced_pieces: [("org.example.tabs".to_string(), vec!["tab_list".to_string()])]

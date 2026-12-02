@@ -164,6 +164,7 @@ await runSuite([
   // Not a check: puts back the clipboard and removes the gestures' workspace.
   gestures.cleanUpGestures,
   security.memoryClosed,
+  security.lookalikeStopped,
   passwords.offerToSave,
   passwords.fillOnSite,
   passwords.manageFromDropdown,

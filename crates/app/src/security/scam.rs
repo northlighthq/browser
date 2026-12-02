@@ -16,6 +16,8 @@ pub struct Choices {
     /// Remove commands that pages put on the clipboard to have them run, when they
     /// hide what they do (`clickfix`).
     pub clipboard_commands: bool,
+    /// Stop addresses that imitate a site the user uses (`lookalike`).
+    pub lookalikes: bool,
 }
 
 /// What a warning is about; the UI page draws each kind's actions.
@@ -29,6 +31,8 @@ pub enum WarningKind {
     PasswordSent,
     /// A page put a disguised command on the clipboard, and the browser removed it.
     ClipboardCommand,
+    /// The browser stopped an address that imitates a site the user uses.
+    Lookalike,
 }
 
 /// The user's answer to a warning.
@@ -41,6 +45,14 @@ pub enum WarningAnswer {
     Dismiss,
     /// Close the tab the warning is about.
     CloseTab,
+    /// Leave the browser's page in place of a stopped address: back, or close a tab
+    /// that has nowhere to go back to.
+    GoBack,
+    /// Load the stopped address anyway; it is allowed in that tab until the browser
+    /// closes.
+    Continue,
+    /// Go to the site the stopped address imitates.
+    GoTo,
 }
 
 impl Default for Choices {
@@ -48,6 +60,7 @@ impl Default for Choices {
         Self {
             password_reuse: true,
             clipboard_commands: true,
+            lookalikes: true,
         }
     }
 }
