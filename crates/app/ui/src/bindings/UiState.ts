@@ -36,6 +36,14 @@ zoom: number, compact: boolean,
  */
 arrangement: Arrangement | null, 
 /**
+ * Started with `--safe-mode` (see `Launch`).
+ */
+safeMode: boolean, 
+/**
+ * Plugins may draw the pieces of the interface the user accepted for them.
+ */
+replacements: boolean, 
+/**
  * The oldest question waiting in the active tab.
  */
 prompt: UiPrompt | null, light: boolean, 

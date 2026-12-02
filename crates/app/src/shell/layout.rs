@@ -44,7 +44,7 @@ pub(super) fn arrange(s: &mut Shell) -> bool {
     let Some(own) = s.own_layout.as_ref() else {
         return false;
     };
-    let layout = looks::layout_in_use(&s.themes, &s.theme, own);
+    let layout = looks::layout_in_use(&s.themes, &s.theme, own, s.safe_mode);
     let arrangement = match layout.arrange(&layout_settings(s)) {
         Ok(arrangement) => arrangement,
         Err(e) => {

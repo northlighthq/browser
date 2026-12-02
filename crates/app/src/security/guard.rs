@@ -197,6 +197,16 @@ fn check_switches_for(
     }
 }
 
+/// Whether the browser starts in safe mode (`--safe-mode`): no plugin draws any piece of
+/// the interface in place of the browser, and no theme's layout is used, so the user
+/// always reaches the browser's own address bar, lock and prompts (ADR 0032). It only
+/// takes power away from plugins and themes, so it is allowed on the real profile and
+/// read generously: any spelling the parser accepts and any value (`=0` too) turn it
+/// on. After a bare `--` it is a positional argument, as for Chromium.
+pub fn safe_mode(switches: &[Switch]) -> bool {
+    switches.iter().any(|s| s.name == "safe-mode")
+}
+
 /// Whether the browser process must shut other programs of the user out of its memory
 /// ([`deny_ptrace`]): always, unless `--allow-ptrace` is given, which
 /// [`check_switches`] refuses on the real profile.
@@ -720,6 +730,81 @@ mod tests {
             _ => None,
         });
         assert_eq!(found, vec!["LD_PRELOAD"]);
+    }
+
+    #[test]
+    fn safe_mode_is_on_for_every_spelling_and_value_of_the_switch() {
+        for args in [
+            &["browser", "--safe-mode"][..],
+            &["browser", "-safe-mode"],
+            &["browser", "--SAFE-MODE"],
+            &["browser", "--Safe-Mode"],
+            &["browser", "-SAFE-mode"],
+            &["browser", "--safe-mode=0"],
+            &["browser", "--safe-mode=false"],
+            &["browser", "--safe-mode="],
+            &["browser", "https://example.org", "--safe-mode"],
+            &["browser", "--safe-mode", "--safe-mode=off"],
+            &[
+                "browser",
+                "--user-data-dir=/tmp/x",
+                "--safe-mode",
+                "--",
+                "--other",
+            ],
+        ] {
+            assert!(safe_mode(&parse_switches_for(args, false)), "{args:?}");
+            assert!(
+                safe_mode(&parse_switches_for(args, true)),
+                "{args:?} (Windows)"
+            );
+        }
+        // Windows also takes `/` as a prefix, in any case.
+        for arg in ["/safe-mode", "/SAFE-MODE", "/safe-mode=0"] {
+            assert!(
+                safe_mode(&parse_switches_for(["browser", arg], true)),
+                "{arg}"
+            );
+            assert!(
+                !safe_mode(&parse_switches_for(["browser", arg], false)),
+                "{arg}"
+            );
+        }
+    }
+
+    #[test]
+    fn safe_mode_is_off_without_the_exact_switch() {
+        for args in [
+            &["browser"][..],
+            &["browser", "safe-mode"],
+            &["browser", "--safe_mode"],
+            &["browser", "--safemode"],
+            &["browser", "--safe-modes"],
+            &["browser", "--safe-mode-off"],
+            &["browser", "---safe-mode"],
+            &["browser", "-- safe-mode"],
+            &["browser", "--no-safe-mode"],
+            // After `--` everything is positional, as for Chromium.
+            &["browser", "--", "--safe-mode"],
+            &["browser", "--", "/safe-mode"],
+        ] {
+            assert!(!safe_mode(&parse_switches_for(args, false)), "{args:?}");
+            assert!(
+                !safe_mode(&parse_switches_for(args, true)),
+                "{args:?} (Windows)"
+            );
+        }
+    }
+
+    #[test]
+    fn safe_mode_is_allowed_on_the_real_profile() {
+        for arg in ["--safe-mode", "--SAFE-MODE", "--safe-mode=1"] {
+            let switches = parse_switches(["browser", arg]);
+            assert_eq!(check_switches(&switches, &real_root()), Ok(()), "{arg}");
+            assert!(!is_throwaway(&switches, &real_root()));
+        }
+        let switches = parse_switches_for(["browser", "/safe-mode"], true);
+        assert_eq!(check_switches_for(&switches, &windows_root(), true), Ok(()));
     }
 
     #[test]

@@ -181,6 +181,13 @@ Unit tests: `cargo test -p app keys:: logins:: guard:: tpm_access::`, `cargo tes
 | Choosing a hint fills only the login it names, and only if the store has that login for the field's site. | Verified | `keys::tests::filling_refuses_a_login_of_another_site`; "with hints on, a locked dropdown shows masked user names; one unlocks and fills that login" |
 | A hint lookup costs 50 to 100 ms. | Verified on one machine | `results/lookup-kdf-2026-12-01` (75 ms median, 82 ms p95) |
 
+## Replaced interface pieces and safe mode (`docs/adr/0032-experience-plugins-replace-interface-pieces.md`)
+
+| Claim | Status | Tests |
+| --- | --- | --- |
+| `--safe-mode` turns safe mode on however it is written (any case, one or two dashes, `/` on Windows) and whatever its value, also on the real profile; after a bare `--` it is a positional argument and does not. | Verified | `guard::tests::safe_mode_is_on_for_every_spelling_and_value_of_the_switch`, `guard::tests::safe_mode_is_off_without_the_exact_switch`, `guard::tests::safe_mode_is_allowed_on_the_real_profile` |
+| In safe mode the window is arranged by the browser's own layout whatever theme is chosen, and no plugin's piece is replaced whatever the user accepted; the settings are not changed. | Verified for the layout; the pieces in the model only (no plugin runtime yet) | `ui::theme::tests::safe_mode_uses_the_browsers_own_layout_whatever_the_theme`, `pieces::tests::safe_mode_and_turning_replacements_off_replace_nothing`; `tools/e2e/smoke.mjs`: "safe mode is announced and the window has the browser's own layout" |
+
 ## Privacy (`docs/privacy.md`, `docs/adr/0017-privacy-defaults.md`)
 
 | Claim | Status | Tests |

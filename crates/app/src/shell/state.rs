@@ -173,6 +173,9 @@ pub(super) struct Shell {
     /// Whether plugins may replace pieces of the interface, and the pieces the user
     /// accepted for each (see `pieces`).
     pub(super) consent: plugins::pieces::Consent,
+    /// Started with `--safe-mode`: nothing is replaced and the window has the browser's
+    /// own layout, whatever the settings say.
+    pub(super) safe_mode: bool,
     pub(super) gestures: Gestures,
     /// The action whose new shortcut the next key pressed in the UI becomes.
     pub(super) recording: Option<actions::Action>,

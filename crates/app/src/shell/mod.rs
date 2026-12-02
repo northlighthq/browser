@@ -136,18 +136,34 @@ use privacy::*;
 use shortcuts::*;
 use suggestions::*;
 
-/// Creates the main window with one tab. Must run on the UI thread. With `log_events`,
-/// events are printed to stderr (see `log_subscription`).
+/// How the browser was started, from its switches.
+#[derive(Debug, Clone, Copy)]
+pub struct Launch {
+    /// Print events to stderr (`--log-events`, throwaway profiles only; see
+    /// `log_subscription`).
+    pub log_events: bool,
+    /// The profile is a throwaway one (`guard::is_throwaway`).
+    pub throwaway: bool,
+    /// No plugin replaces a piece of the interface and no theme's layout is used
+    /// (`guard::safe_mode`).
+    pub safe_mode: bool,
+}
+
+/// Creates the main window with one tab. Must run on the UI thread.
 pub fn open(
     start_url: &str,
     policy: Policy,
     data_dir: &std::path::Path,
     prefs: Settings,
     reserved_containers: &[ContainerId],
-    log_events: bool,
-    throwaway: bool,
+    launch: Launch,
 ) {
     debug_assert_ne!(currently_on(ThreadId::UI), 0);
+    let Launch {
+        log_events,
+        throwaway,
+        safe_mode,
+    } = launch;
     if log_events {
         BUS.with(|bus| bus.borrow_mut().subscribe(log_subscription()));
     }
@@ -227,6 +243,7 @@ pub fn open(
         s.consent = plugins::pieces::Consent::restore(prefs.replacements, &prefs.replaced_pieces).0;
         s.gestures = Gestures::restore(&prefs.gestures).0;
         s.throwaway = throwaway;
+        s.safe_mode = safe_mode;
     });
     refresh_look();
     snap_ground();

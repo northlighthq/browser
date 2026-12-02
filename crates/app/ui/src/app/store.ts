@@ -21,6 +21,8 @@ export const [ui, setUi] = createStore<UiState>({
   zoom: 100,
   compact: false,
   arrangement: null,
+  safeMode: false,
+  replacements: true,
   prompt: null,
   light: false,
   theme: { id: "builtin.default", properties: [], density: "regular", glass: true },

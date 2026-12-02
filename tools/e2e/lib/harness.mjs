@@ -79,8 +79,11 @@ async function launch() {
   spawnBrowser(`${origin}/one.html`);
 }
 
-/** Starts the browser on `profile` with the suite's switches, opening `url`. */
-function spawnBrowser(url) {
+/**
+ * Starts the browser on `profile` with the suite's switches and `extra` ones, opening
+ * `url`.
+ */
+function spawnBrowser(url, extra = []) {
   const childEnv = { ...process.env, LD_LIBRARY_PATH: dirname(binary), XDG_DOWNLOAD_DIR: downloads, ...display?.env };
   for (const [k, v] of Object.entries(childEnv)) if (v === undefined) delete childEnv[k];
   child = spawn(
@@ -94,6 +97,7 @@ function spawnBrowser(url) {
       "--simulate-missing-tpm-access",
       ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []),
       ...(display?.args ?? []),
+      ...extra,
       url,
     ],
     { env: childEnv, stdio: ["ignore", "ignore", "pipe"] },
@@ -114,14 +118,14 @@ async function connect() {
 
 /**
  * Starts the browser again on the same profile after it exited, as a user does after
- * quitting, opening `url`, and connects to it. Its standard error is appended to
- * `stderr`.
+ * quitting, opening `url` with the suite's switches and `extra` ones, and connects to
+ * it. Its standard error is appended to `stderr`.
  */
-export async function relaunch(url) {
+export async function relaunch(url, extra = []) {
   if (child.exitCode === null && child.signalCode === null) throw new Error("the browser is still running");
   ui?.close();
   surf?.close();
-  spawnBrowser(url);
+  spawnBrowser(url, extra);
   await connect();
 }
 

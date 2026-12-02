@@ -7,6 +7,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- `--safe-mode` starts the browser with the whole interface its own: no plugin draws
+  any part of it and no theme rearranges the window, whatever the settings say, and the
+  browser prints a warning that it runs in safe mode. It is allowed on the real profile
+  and changes no setting. Plugins cannot replace parts of the interface and no built-in
+  theme rearranges the window yet, so today it changes nothing else you can see.
 - Themes: Settings › Appearance shows the installed themes, Default and the new Fjord,
   Ember and Moss, each drawn in its own colours with your changes, and switches the
   whole window to one with a click. "Customize" changes any value of the light or dark

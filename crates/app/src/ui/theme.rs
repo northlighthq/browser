@@ -420,9 +420,18 @@ pub fn find<'a>(themes: &'a [Theme], id: &str) -> Option<&'a Theme> {
 
 /// The layout the window is drawn with: the chosen theme's (`chosen`, among `themes`)
 /// when it is one of the browser's own themes and has one, otherwise the browser's own
-/// layout `own`. An installed theme's layout applies only once the user accepted it
-/// (ADR 0031); nothing asks for that yet, so such a layout is never used.
-pub fn layout_in_use<'a>(themes: &'a [Theme], chosen: &str, own: &'a Layout) -> &'a Layout {
+/// layout `own`; always `own` in safe mode. An installed theme's layout applies only
+/// once the user accepted it (ADR 0031); nothing asks for that yet, so such a layout is
+/// never used.
+pub fn layout_in_use<'a>(
+    themes: &'a [Theme],
+    chosen: &str,
+    own: &'a Layout,
+    safe_mode: bool,
+) -> &'a Layout {
+    if safe_mode {
+        return own;
+    }
     find(themes, chosen)
         .filter(|t| t.id.starts_with(theme::theme::BUILTIN_PREFIX))
         .and_then(|t| t.layout.as_ref())
@@ -801,7 +810,15 @@ mod tests {
         let own = theme::builtin::default_layout().unwrap();
         let wide = wide_sidebar_layout();
         let themes = [with_layout("builtin.wide", Some(wide.clone()))];
-        assert_eq!(layout_in_use(&themes, "builtin.wide", &own), &wide);
+        assert_eq!(layout_in_use(&themes, "builtin.wide", &own, false), &wide);
+    }
+
+    #[test]
+    fn safe_mode_uses_the_browsers_own_layout_whatever_the_theme() {
+        let own = theme::builtin::default_layout().unwrap();
+        let wide = wide_sidebar_layout();
+        let themes = [with_layout("builtin.wide", Some(wide))];
+        assert_eq!(layout_in_use(&themes, "builtin.wide", &own, true), &own);
     }
 
     #[test]
@@ -815,7 +832,11 @@ mod tests {
             with_layout("builtin.wide", Some(wide)),
         ];
         for chosen in ["builtin.plain", "org.example.wide", "builtin.missing", ""] {
-            assert_eq!(layout_in_use(&themes, chosen, &own), &own, "{chosen}");
+            assert_eq!(
+                layout_in_use(&themes, chosen, &own, false),
+                &own,
+                "{chosen}"
+            );
         }
     }
 

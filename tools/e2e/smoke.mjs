@@ -210,4 +210,7 @@ await runSuite([
   shutdown.restart,
   settings.oldAppearanceMigrated,
   passwords.everythingSiteDataAfterRestart,
+  shutdown.windowCloseExits,
+  shutdown.restartInSafeMode,
+  layout.safeModeOwnLayout,
 ]);

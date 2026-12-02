@@ -178,8 +178,18 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     {
         policy.budget_bytes = mb * 1024 * 1024;
     }
-    // Refused on the real profile by `security::guard::check_switches`.
-    let log_events = switches.iter().any(|s| s.name == "log-events");
+    let launch = shell::Launch {
+        // Refused on the real profile by `security::guard::check_switches`.
+        log_events: switches.iter().any(|s| s.name == "log-events"),
+        throwaway,
+        // Subprocesses draw no interface; the switch is the browser process's.
+        safe_mode: is_browser_process && security::guard::safe_mode(&switches),
+    };
+    if launch.safe_mode {
+        eprintln!(
+            "warning: safe mode: no plugin replaces any part of the interface and no theme arranges the window"
+        );
+    }
     // For removing Chromium's history again after shutdown.
     let containers = settings.containers.clone();
     let mut app = system::app::BrowserApp::new(
@@ -188,8 +198,7 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         data_dir,
         settings,
         reserved_containers,
-        log_events,
-        throwaway,
+        launch,
     );
 
     // Subprocesses run to completion here; the browser process gets -1.

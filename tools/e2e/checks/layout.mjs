@@ -10,7 +10,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { origin } from "../lib/fixtures.mjs";
-import { sleep, profile, windows, child, display, findProgram, targets, waitFor, Session, check, ui, surf, uiState, command } from "../lib/harness.mjs";
+import { sleep, profile, windows, child, display, stderr, findProgram, targets, waitFor, Session, check, ui, surf, uiState, command } from "../lib/harness.mjs";
+import { beforeSafeMode } from "./shutdown.mjs";
 import { centerOf, rightClick, press } from "../lib/input.mjs";
 import { openMenu, drawnMenu, insideWindow, surfaceAway, chooseItem } from "../lib/surface.mjs";
 
@@ -242,6 +243,20 @@ export const everyOwnLayout = check("every combination of the layout settings ar
   await waitFor("layouts tab closed", async () => !(await uiState()).tabs.some((t) => t.id === tab.id));
   if (!sampled) console.log("note: no own display or no ImageMagick; the page's place on screen was not checked");
 }, 240000);
+
+// After shutdown.restartInSafeMode: the browser runs in safe mode. Safe mode also
+// leaves out themes' layouts and plugins' pieces; no built-in theme has a layout and no
+// plugin is installed here, so those parts are covered by unit tests
+// (`layout_in_use`, `Consent::replaced`).
+export const safeModeOwnLayout = check("safe mode is announced and the window has the browser's own layout", async () => {
+  const lines = stderr.slice(beforeSafeMode.length).split("\n").filter((l) => l.startsWith("warning: safe mode:"));
+  if (lines.length !== 1) throw new Error(`the safe mode warning was printed ${lines.length} times by this launch`);
+  const s = await waitFor("safe mode in the state", async () => { const x = await uiState(); return x.safeMode && x.arrangement && x; });
+  const expected = ownArrangement({ ...s.settings, compact: s.compact });
+  if (JSON.stringify(s.arrangement) !== JSON.stringify(expected)) throw new Error(`arranged as ${JSON.stringify(s.arrangement)}`);
+  // Safe mode takes nothing from the settings: replacements stay as the user left them.
+  if (!s.replacements) throw new Error("replacements are off in the state");
+});
 
 export const splitView = check("split view shows a second tab and can be closed", async () => {
   // A page's width is read from the target with its address, so both pages are at

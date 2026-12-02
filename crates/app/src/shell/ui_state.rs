@@ -36,6 +36,10 @@ struct UiState<'a> {
     /// The window as the layout in use arranges it: which region holds each piece,
     /// and the regions' sizes and sides.
     arrangement: Option<&'a theme::layout::Arrangement>,
+    /// Started with `--safe-mode` (see `Launch`).
+    safe_mode: bool,
+    /// Plugins may draw the pieces of the interface the user accepted for them.
+    replacements: bool,
     /// The oldest question waiting in the active tab.
     prompt: Option<UiPrompt<'a>>,
     light: bool,
@@ -488,6 +492,8 @@ pub(super) fn send_pending_state() {
             zoom: current.map_or(100, |e| zoom::percent(e.zoom).round() as u32),
             compact: s.compact,
             arrangement: s.arrangement.as_ref(),
+            safe_mode: s.safe_mode,
+            replacements: s.consent.enabled(),
             light: LIGHT_THEME.load(Ordering::Relaxed),
             theme: UiTheme {
                 id: &s.theme,
