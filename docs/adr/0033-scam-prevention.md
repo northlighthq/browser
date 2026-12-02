@@ -259,7 +259,7 @@ not made.
   default is a one-line change once the maintainers decide.
 - **Rare**: the lists exclude the most popular domains; a hit names the list and its
   date, so a false positive can be reported to the list.
-- **Setting**: each list's switch in Settings, Privacy, Filter lists.
+- **Setting**: each list's switch in Settings, Privacy, Threat lists (after Filter lists).
 
 ## Consequences
 
