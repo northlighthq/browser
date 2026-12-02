@@ -50,7 +50,9 @@ pub const ENABLED_FEATURES: &[&str] = &[
     // heap. Compressing a tab before that wastes the compression: the collection read
     // 70 % of the compressed memory back from zram within 150 s
     // (`results/frozen-touch-2026-12-01`). At 15-20 s the purge is over before the
-    // governor freezes a tab (30 s). Memory only: no protection changes.
+    // governor freezes a tab (30 s) and before it compresses one, which waits for
+    // `governor::BACKGROUND_PURGE_MAX_DELAY` plus a margin for the collection; a test
+    // keeps the maximum here equal to that constant. Memory only: no protection changes.
     "MemoryPurgeInBackground:memory_purge_background_min_delay/15s/memory_purge_background_max_delay/20s",
 ];
 
@@ -84,6 +86,7 @@ pub fn merge_features(existing: &str, ours: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::memory::governor::BACKGROUND_PURGE_MAX_DELAY;
     use std::time::Duration;
 
     #[test]
@@ -139,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    fn the_background_purge_starts_before_the_governor_freezes_a_tab() {
+    fn the_background_purge_ends_by_the_governors_assumed_maximum() {
         assert!(ENABLED_FEATURES.contains(&PURGE));
         let (name, params) = PURGE.split_once(':').unwrap();
         assert_eq!(name, "MemoryPurgeInBackground");
@@ -152,6 +155,6 @@ mod tests {
         let min = seconds("memory_purge_background_min_delay");
         let max = seconds("memory_purge_background_max_delay");
         assert!(min <= max);
-        assert!(max < crate::memory::governor::Policy::default().freeze_after);
+        assert_eq!(max, BACKGROUND_PURGE_MAX_DELAY);
     }
 }

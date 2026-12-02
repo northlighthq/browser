@@ -5,7 +5,9 @@
 //!   so it costs no CPU. Its memory stays resident.
 //! - **Compress**: when the browser exceeds its memory budget, cold memory (in practice
 //!   that of frozen tabs) is compressed into zram. Pages keep their state and cost a
-//!   fraction of their size; touching them again decompresses them.
+//!   fraction of their size; touching them again decompresses them. Nothing is compressed before Chromium's background purge (a
+//!   full garbage collection in every hidden renderer) can have finished, because the
+//!   collection reads the whole heap back (`COMPRESS_AFTER`).
 //! - **Discard**: the tab's browser is destroyed and the tab is reloaded when the user
 //!   returns. Used over budget when compressing is unavailable or no longer helps,
 //!   least recently used tab first.
@@ -43,6 +45,22 @@ pub enum Action {
     Compress(u64),
     Discard(TabId),
 }
+
+/// Latest time after a tab was hidden at which Chromium's background purge starts: the
+/// `memory_purge_background_max_delay` the browser sets in `tuning::ENABLED_FEATURES`.
+pub const BACKGROUND_PURGE_MAX_DELAY: Duration = Duration::from_secs(20);
+
+/// Time for the full garbage collection that the purge starts (a critical
+/// memory-pressure signal; V8 and Oilpan mark the whole heap). In the diagnostics of
+/// `results/frozen-touch-2026-12-01` (purge 10-20 s and 15-20 s after hiding, sampled
+/// every 5 s), every renderer's collection had ended 10 s after the latest purge time;
+/// 15 s leaves one more sample of slack for a loaded machine.
+const PURGE_GC_MARGIN: Duration = Duration::from_secs(15);
+
+/// Background time before a tab's renderers may be compressed. Compressed earlier, the
+/// purge's collection reads the memory back from zram: 70 % of it within 150 s in the
+/// diagnostics above.
+pub const COMPRESS_AFTER: Duration = BACKGROUND_PURGE_MAX_DELAY.saturating_add(PURGE_GC_MARGIN);
 
 /// Extra memory requested from compression beyond the overshoot, so the next sample
 /// lands below the budget instead of on it.
@@ -134,11 +152,16 @@ pub fn origin(url: &str) -> Option<&str> {
 }
 
 /// Whether a tab's memory may be compressed: a live background tab that is not loading
-/// or playing audio and has been in the background long enough. Compressing keeps the
-/// page's state, typed input included, and holds no locks, so unlike freezing it is
-/// allowed for tabs of multi-tab origins.
+/// or playing audio and has been in the background for `COMPRESS_AFTER`, so Chromium's
+/// background purge is over (over budget too: the tab can be frozen or discarded
+/// sooner, not compressed). Compressing keeps the page's state, typed input included,
+/// and holds no locks, so unlike freezing it is allowed for tabs of multi-tab origins.
+/// A tab that is not compressible keeps the renderers it shares with other tabs
+/// uncompressed (see `compressible_renderers`); a renderer becomes hidden, and starts
+/// its purge timer, only when its last tab is hidden.
 pub fn compressible(policy: &Policy, t: &TabFacts) -> bool {
-    sleeping_allowed(t) && t.background_for >= policy.min_background_before_discard
+    sleeping_allowed(t)
+        && t.background_for >= COMPRESS_AFTER.max(policy.min_background_before_discard)
 }
 
 /// Renderers (by client id) that host only compressible tabs. Each entry pairs whether
@@ -431,8 +454,8 @@ mod tests {
     #[test]
     fn compressible_tabs_are_live_background_tabs_left_long_enough() {
         let p = Policy::default();
-        assert!(compressible(&p, &tab(2, 10)));
-        assert!(!compressible(&p, &tab(2, 9)), "just left");
+        assert!(compressible(&p, &tab(2, 35)));
+        assert!(!compressible(&p, &tab(2, 34)), "inside the purge window");
         assert!(!compressible(&p, &active(1)));
         for protected in [
             TabFacts {
@@ -471,6 +494,65 @@ mod tests {
         assert_eq!(compressible_renderers(&tabs), HashSet::from([10, 12]));
         assert!(compressible_renderers(&[(false, vec![1])]).is_empty());
         assert!(compressible_renderers(&[]).is_empty());
+    }
+
+    #[test]
+    fn no_tab_is_compressed_before_chromiums_background_purge_can_have_finished() {
+        let p = Policy::default();
+        assert!(COMPRESS_AFTER > BACKGROUND_PURGE_MAX_DELAY);
+        let just_before = TabFacts {
+            frozen: true,
+            background_for: COMPRESS_AFTER - Duration::from_millis(1),
+            ..tab(2, 0)
+        };
+        let after = TabFacts {
+            background_for: COMPRESS_AFTER,
+            ..just_before.clone()
+        };
+        assert!(!compressible(&p, &just_before));
+        assert!(compressible(&p, &after));
+        // The same wait holds for the shorter discard delay used over budget.
+        let short = Policy {
+            min_background_before_discard: Duration::from_secs(1),
+            ..p
+        };
+        assert!(!compressible(&short, &just_before));
+        // And for a policy that waits longer before discarding.
+        let long = Policy {
+            min_background_before_discard: COMPRESS_AFTER + Duration::from_secs(5),
+            ..p
+        };
+        assert!(!compressible(&long, &after));
+    }
+
+    #[test]
+    fn a_renderer_shared_with_a_tab_inside_its_purge_window_is_not_compressed() {
+        let p = Policy::default();
+        // Tab 2 was hidden long ago; tab 3 of the same site just now, so their shared
+        // renderer 11 only now became hidden and has its purge ahead of it.
+        let tabs = [
+            (tab(2, 600), vec![10, 11]),
+            (tab(3, 5), vec![11]),
+            (active(1), vec![12]),
+        ];
+        let flagged: Vec<(bool, Vec<u32>)> = tabs
+            .iter()
+            .map(|(t, r)| (compressible(&p, t), r.clone()))
+            .collect();
+        assert_eq!(compressible_renderers(&flagged), HashSet::from([10]));
+    }
+
+    #[test]
+    fn over_budget_tabs_inside_the_purge_window_are_frozen_or_discarded_not_compressed() {
+        let p = Policy::default();
+        let tabs = [active(1), tab(2, 12), tab(3, 20)];
+        // The shell allows compressing only while some tab is compressible.
+        let can_compress = tabs.iter().any(|t| compressible(&p, t));
+        assert!(!can_compress);
+        let actions = decide(&p, &tabs, Some(2 * GIB), None, can_compress);
+        assert!(actions.contains(&Action::Freeze(2)), "{actions:?}");
+        assert!(actions.contains(&Action::Discard(3)), "{actions:?}");
+        assert!(!actions.iter().any(|a| matches!(a, Action::Compress(_))));
     }
 
     #[test]
