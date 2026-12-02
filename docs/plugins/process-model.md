@@ -10,6 +10,7 @@ Status: proposed design. Decision record: `docs/adr/0018-wasm-plugin-host.md`.
 | UI page renderer | The browser's SolidJS page, the top bar and the surface | Draws widgets, modals, menus, the install card and the hold-to-confirm sheet from data the browser sends. Never runs plugin code. |
 | Web renderers | Tabs | Unchanged. Plugins reach page content only through the automation API, carried out by the browser. |
 | Plugin hosts (`plugin-host`) | WASM runtime: the shared host with one instance per loaded ordinary plugin, a dedicated host with exactly one instance (section 1.1) | Runs plugin logic. No network, no files, no CEF, no display. Started on demand, exits when idle. |
+| Helpers (`bus`, `device`, `runner`; proposed) | One resource each: a D-Bus connection, one device, one declared program (`docs/adr/0034-system-capabilities-brokered-by-the-browser.md`) | No plugin code. Started by the browser for a grant, killed when it is revoked; own cgroup leaves under `<scope>/plugins`. |
 
 A plugin host is not a CEF subprocess: it is a separate executable built from the crate
 `host`, like `sealer` (ADR 0008, amendment "TPM helper process"), so that the WASM
@@ -25,7 +26,9 @@ Every host is the same executable with the same sandbox. They differ in what the
   capability ([permissions](permissions.md), section 2: `automation`,
   `credentials.fill`, and any capability graded sensitive later), as required or
   optional. It runs that plugin and nothing else: never another plugin, sensitive or
-  not. Each such plugin that is loaded has its own.
+  not. Each such plugin that is loaded has its own. A plugin that lists a capability
+  the catalog marks as running alone (`page.scripts`,
+  `docs/adr/0035-plugins-that-modify-pages.md`) is placed the same way.
 
 The reason is the shared host's weak point: isolation between its instances rests on the
 WASM runtime, and an escape from one instance gives the union of the co-resident
@@ -40,11 +43,12 @@ from grants would mean moving a running instance between processes whenever eith
 changes; deciding from the manifest never does. A plugin that lists a sensitive
 capability it was never granted therefore still runs alone. The decision is one pure
 function, `plugins::placement::host_for(&Manifest) -> HostKind`, which asks the
-capability catalog for each capability's grade instead of naming capabilities, so a
-capability graded sensitive later is covered without changing it.
+capability catalog for each capability's grade, and whether the catalog marks it as
+running alone, instead of naming capabilities, so a capability graded sensitive or
+marked later is covered without changing it.
 
 The number of plugin host processes is at most one plus the number of loaded plugins
-with a sensitive capability, and zero while no plugin with logic is loaded. There is no
+with a sensitive or running-alone capability, and zero while no plugin with logic is loaded. There is no
 further cap; each host exits when its instances are unloaded (section 5.2).
 
 ## 2. Starting a host

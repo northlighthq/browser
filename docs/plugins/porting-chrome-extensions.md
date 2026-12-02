@@ -12,7 +12,7 @@ and scaffolds a plugin.
 |---|---|---|
 | `manifest.json` | `plugin.json` ([packages](packages.md)) | Signed package, publisher key pinned |
 | Background service worker | WASM logic, event-driven, unloaded when idle | Same lifecycle idea; Rust (or another language) instead of JavaScript; no DOM, no `fetch` of its own |
-| Content scripts | None | Plugins never run code in pages. Reading pages: `page.read` after a gesture, or the automation snapshot; acting on pages: the automation API |
+| Content scripts | `page.scripts`, `page.styles` | Proposed in ADR 0035: scripts from the package in an isolated world per plugin on listed sites, messages to the logic through the browser; CSS as validated rules. Until implemented: `page.read` after a gesture, or the automation API |
 | Action button and popup | `titlebar.trailing` or `footer` icon opening a modal or `sidebar.panel` | Component trees instead of HTML |
 | Side panel | `sidebar.panel` | |
 | Options page | Settings schema ([events-and-contributions](events-and-contributions.md), section 4) | No custom HTML |
@@ -48,8 +48,8 @@ Status: **same** (direct equivalent), **partial**, **different** (another mechan
 | `history` | partial | `history_query` | Session history only (the browser keeps no history on disk) |
 | `bookmarks` | none | | No bookmark API yet |
 | `cookies` | none | | Never available |
-| `webRequest`, `declarativeNetRequest`, `proxy` | none | | No request interception; blocking is `shield`'s (filter lists can be added in the settings) |
-| `scripting`, `tabs.executeScript`, `userScripts` | none | Automation operations for agents | No code in pages |
+| `webRequest`, `declarativeNetRequest`, `proxy` | partial (proposed) | `page.rules`, `page.redirect` (ADR 0035) | Declarative rules only, no substitution into redirect targets, no response headers; no `webRequest` or `proxy` |
+| `scripting`, `tabs.executeScript`, `userScripts` | partial (proposed) | `page.scripts` declared in the manifest (ADR 0035) | No code injected at run time; scripts come from the package |
 | `identity` (OAuth) | none | `net_fetch` with a device-code flow the user completes | Open question |
 | `i18n` | none | | Open question |
 | `offscreen`, `debugger`, `devtools.*` | none | | No DevTools access; the plugin inspector is the browser's |
@@ -62,7 +62,8 @@ Status: **same** (direct equivalent), **partial**, **different** (another mechan
 1. `devkit port analyse <extension>`: report of every API and permission used, with the
    status above and the capabilities the plugin will need.
 2. Decide whether the extension is portable: content scripts that change pages and
-   request blocking have no equivalent.
+   request blocking have no equivalent until the tiers proposed in ADR 0035 are
+   implemented.
 3. `devkit port scaffold <extension> --id <reverse-dns id>`: a plugin directory with a
    manifest, the mapped capabilities, menus, hotkeys and icons, a Rust crate with one
    handler per event the extension listened to, and a `PORTING.md` listing every gap

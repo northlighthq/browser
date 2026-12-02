@@ -11,7 +11,10 @@ Browsing data (addresses, titles, history, downloads, page content), saved passw
 cookies and site storage, vault keys, the privileged UI bridge, the user's trust in the
 browser's interface (lock, prompts, cards, the agent indicator), the user's accounts on
 sites an agent may act on, plugin data (stores, API keys in plugin settings), publisher
-and marketplace keys, memory and CPU.
+and marketplace keys, memory and CPU. With ADRs 0034 to 0036 also: the user's files,
+devices on the local network, attached devices, the desktop session (input, screen,
+D-Bus services), secrets of third-party password managers that provider plugins hold,
+and the data that flows between plugins through services.
 
 ## 2. Adversaries
 
@@ -25,7 +28,10 @@ and marketplace keys, memory and CPU.
 5. A malicious or compromised marketplace, including the official registry's CI.
 6. Same-user malware (infostealer) using the plugin system for persistence, data access
    or exfiltration.
-7. Out of scope, as for the whole browser: root or admin malware, and physical access
+7. A local program, D-Bus service or device that a plugin reaches through a grant, and
+   a device on the local network: each may be hostile or vulnerable, and may answer a
+   plugin with hostile data.
+8. Out of scope, as for the whole browser: root or admin malware, and physical access
    to an unlocked machine.
 
 ## 3. Threats per capability
@@ -43,6 +49,17 @@ and marketplace keys, memory and CPU.
 | `clipboard.read`, `clipboard.write` | Read secrets copied by the user; replace clipboard contents | Only during a click on its own control, read by the UI page | The clipboard at that click |
 | `automation` | Act as the user on sites: purchases, messages, data theft; be steered by page text | Hold-to-confirm, site scope, agent tabs only, session prompt by default, indicator with Stop, takeover, no protocol access, password and payment values hidden, obscured-click check, audit, rate limits | Within its scope it can do what the user can; prompt injection within scope is not preventable by the browser (user's responsibility after hold-to-confirm, product decision) |
 | `credentials.fill` | Sign the user in where it should not; learn passwords | Handles only, exact origin, card on every use by default, sealed handle table | One origin probe per allowed step; fills the user allowed |
+| `files.pick`, `files.read`, `files.write` | Read documents and secrets; plant or destroy files (a script in a writable folder, a ransomware-like rewrite) | Per folder; refused folders (home itself, profile, other programs' configuration); `openat2` beneath the grant without links out or mounts; relative paths only; quotas; read counts; Critical grade for writes | Everything in a granted folder, readable and, with `files.write`, replaceable |
+| `program:<id>` | Run a program as the user to escape the sandbox; abuse a vulnerable program with crafted arguments | Declared binary owned by root, typed argument shapes without leading `-`, Landlock ruleset from the declaration, `RESOLVE_UNIX` keeping the session bus out, no inherited descriptors, fresh environment, limits, hold-to-confirm per program, indicator, audit; refused without Landlock ABI 9 | Whatever the program can do inside its ruleset; bugs in the program; system calls Landlock does not confine |
+| `net:lan` | Attack routers, printers and IoT devices without authentication; map the network | One confirmed host or device per grant; discovery only through the browser's chooser; certificate pinned; High grade | The granted device's whole interface |
+| `device.*` | Reprogram a device (firmware), act as a keyboard, read a security key | Per device in a browser chooser; keyboards, mice, FIDO and HID over GATT refused; one helper per device with per-class `ioctl` lists; HID and serial Critical | A granted device that accepts firmware updates can be reflashed |
+| `desktop.*`, `system.*` | Persistence (autostart), phishing notifications, global keylogging through shortcuts, fingerprinting | Autostart starts the browser only; notifications attributed and rate-limited; shortcuts are single chords the portal confirms; network state without names or addresses | Annoyance; a shortcut fires for the plugin while the browser is in the background |
+| `capture.*`, `input.emulate`, `input.capture` | Record the screen or the room; drive other applications; capture keystrokes | Critical or Sensitive, the browser's card before the system's dialog, indicator for the whole use, Stop, restore tokens per plugin | During a granted use, everything on screen or every input crossing the barrier |
+| `dbus:<id>` | Reach privileged services through the session or system bus | Exact declared methods with signatures; refused destinations (systemd, portals, secrets, polkit, logind, BlueZ, keyrings, the browser's names); helper per plugin and bus | What the declared methods do |
+| `credentials.provide` | Learn which sites the user visits; offer a wrong login | Origin given only when the user opens the dropdown there; entries for other origins dropped; the browser fills; secret not stored | The origins where the user opened the dropdown; a malicious provider can offer bad entries |
+| `page.styles`, `page.rules`, `page.redirect` | Hide or restyle page content to mislead; break sites; leak visits through redirects | Validated rules without resource loads or `content`; no substitution into redirect targets; cross-host redirects High; protective response headers never changed; never on the browser's pages | A plugin can hide parts of the sites it lists |
+| `page.scripts` | Read and change everything on its sites, filled passwords included; act as the user there with the site's cookies; send data out through the page | Site list, never all sites by default, hold-to-confirm for all sites, isolated world, name-scoped binding, per-tab indicator, pause, audit counts, dedicated host, note in the login dropdown | Within its sites, everything the site shows or the user types, and requests the page could make |
+| Services (ADR 0036) | Pass data or actions between plugins around the install card (a reader paired with a sender) | Labels and effects per interface, link consent with the read-plus-network sentence, hold-to-confirm for sensitive effects, caller identity, schemas both ways, per-link limits | Two plugins of one author still share what the user consented to |
 
 ## 4. Shared and dedicated hosts
 
@@ -68,6 +85,14 @@ hosts, it rests on separate processes, each in the same sandbox.
   sensitive capabilities still pass through browser-drawn cards, the agent indicator
   and sealed grants; every request is still checked against the grants of the instance
   id it names.
+- **Plugins with content scripts** run in dedicated hosts too (ADR 0035): their logic
+  receives messages written by pages on every listed site, so they are the most
+  exposed to hostile input.
+- **Helpers** (ADR 0034) are not plugin hosts: the `bus`, `device` and `runner` helpers
+  run no plugin code, hold one resource each and reach the browser only over their own
+  socket. A compromised plugin reaches a helper only through requests the browser
+  checked; a compromised helper holds its one resource (a bus connection, a device, a
+  program's rights), not the browser.
 - **Reducing it**: an interpreter without executable memory, an audited runtime, fuzzed
   message decoding on both sides, killing a host on any protocol violation, instances
   unloaded when idle (fewer co-resident plugins), and dedicated hosts for plugins with
@@ -81,7 +106,7 @@ hosts, it rests on separate processes, each in the same sandbox.
 | Plugin issues browser `Command`s or reaches the UI bridge | The host has only the `ipc` socket; `PluginRequest` is separate from `Command`; capability check per request | unit: `required_capability` over every variant; integration: the host has no other descriptor |
 | Plugin code escapes the host process | seccomp allowlist, no `PROT_EXEC`, non-dumpable, no-new-privs, namespaces and Landlock where available | integration: each forbidden system call kills the host; the host cannot open a file or socket |
 | Host forges messages for plugins it does not run | Instance ids assigned by the browser, unique across hosts; protocol violations kill the host | unit: unknown instance and another host's instance kill the sending host |
-| A plugin with a sensitive capability shares a process with another plugin | `host_for` places it from the manifest's grades; a dedicated host is never reused and refuses a second `load` | unit: `host_for` over the catalog, load sequences in any order; integration: ordinary and sensitive fixture plugins run in separate host processes; a dedicated host exits on a second `load` |
+| A plugin with a sensitive capability shares a process with another plugin | `host_for` places it from the manifest's grades and the catalog's running-alone mark (`page.scripts`); a dedicated host is never reused and refuses a second `load` | unit: `host_for` over the catalog, load sequences in any order; integration: ordinary and sensitive fixture plugins run in separate host processes; a dedicated host exits on a second `load` |
 | Plugin reads browsing data without consent | Grades, install card, redaction, default-off High events | unit: `redact` over every kind and grade |
 | Plugin exfiltrates what it reads | Network only through the browser, granted hosts, public addresses | integration: ungranted host, redirect and rebinding refused |
 | Plugin loads remote code | Modules only from the verified package; no network in the host; no `eval` (WASM) | integration: a module cannot be replaced at run time; update requires signature |
@@ -95,6 +120,14 @@ hosts, it rests on separate processes, each in the same sandbox.
 | Stolen publisher key pushes a malicious update | Updates off by default; new permissions need consent; marketplace revocation | unit: update decisions |
 | Same-user malware installs or grants plugins | Install records verified at load; seal under a keyring detected at unlock; sensitive grants only when sealed | e2e: package changed on disk disabled; unsealed sensitive grant ignored |
 | Plugin weakens Chromium protections | No capability touches switches, sandbox, site isolation or DevTools; `guard` unchanged | review; `guard` tests |
+| A plugin gets a descriptor or socket into its host | No descriptor travels to a host; files and devices reach it as bytes; the host's filter refuses `recvmsg` and `sendmsg` | integration: a host cannot receive a descriptor; file and device requests answer with bytes only |
+| A grant for one resource is used for another | Every request names the resource; the broker checks the grant's resource, not only the capability | unit: over every system capability in the catalog |
+| A grant of one plugin serves another (directly or through a service) | Grants keyed by plugin id and publisher key; services check labels and consent per link | unit: link evaluation over grant changes |
+| A portal's remembered consent for the browser serves another plugin | The browser's card first; restore tokens and sessions kept per plugin | e2e: a second plugin asking for the same portal resource sees the browser's card |
+| A declared program reaches the session bus or the browser | Landlock `RESOLVE_UNIX`, abstract-socket and signal scopes, ptrace confined to the domain, fresh environment | integration (Y5) |
+| The page's main world calls a plugin's binding or reaches its world | Binding exposed by `executionContextName` to the plugin's world only; context ids mapped to frames by the browser | e2e (W3) |
+| Request rules leak browsing data | No substitution into targets; plugin sees match counts only | unit (W2) |
+| Content scripts weaken scam prevention (ADR 0033) | Clipboard wrapping installed in each plugin world; dialogs counted per page; warning pages never modified | e2e (W3) |
 
 ## 6. Residual risks
 
@@ -108,4 +141,10 @@ hosts, it rests on separate processes, each in the same sandbox.
 - Same-user malware can synthesise input and hold to confirm, or modify the browser
   binary; out of scope.
 - Isolation layers that depend on the kernel (namespaces, Landlock) may be missing; the
-  browser says so.
+  browser says so. Declared programs are refused without Landlock ABI 9.
+- A declared program, a D-Bus service or a device runs or acts with the user's rights
+  within its grant; its own bugs are outside what the browser controls.
+- A content script can read what its sites show, filled passwords included, and can
+  make the page send it anywhere; the protection is scope, consent and visibility.
+- The system's own consent dialogs name the browser (probably as Chromium), not the
+  plugin; the browser's card is the only one that names it.
