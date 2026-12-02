@@ -16,11 +16,25 @@ wrap_jsdialog_handler! {
             message_text: Option<&CefString>,
             default_prompt_text: Option<&CefString>,
             callback: Option<&mut JsdialogCallback>,
-            _suppress_message: Option<&mut i32>,
+            suppress_message: Option<&mut i32>,
         ) -> i32 {
             let (Some(tab), Some(callback)) = (browser.and_then(|b| tab_of(b)), callback) else {
                 return 0;
             };
+            if !dialog_allowed(tab) {
+                // CEF prefers suppressing to answering at once: Chromium then treats the
+                // page as one that spams dialogs.
+                return match suppress_message {
+                    Some(suppress) => {
+                        *suppress = 1;
+                        0
+                    }
+                    None => {
+                        callback.cont(0, Some(&CefString::from("")));
+                        1
+                    }
+                };
+            }
             let url = origin_url.map(|u| u.to_string()).unwrap_or_default();
             let kind = if dialog_type == JsdialogType::CONFIRM {
                 PromptKind::Confirm
@@ -51,6 +65,11 @@ wrap_jsdialog_handler! {
             let (Some(tab), Some(callback)) = (tab_of(browser), callback) else {
                 return 0;
             };
+            if !dialog_allowed(tab) {
+                // A page whose dialogs are no longer shown does not keep the user either.
+                callback.cont(1, Some(&CefString::from("")));
+                return 1;
+            }
             let url = browser.main_frame().map(|f| CefString::from(&f.url()).to_string()).unwrap_or_default();
             // Browsers no longer show the page's own text here; it was used for scams.
             queue_prompt(

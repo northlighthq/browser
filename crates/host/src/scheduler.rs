@@ -7,8 +7,8 @@
 //! run in the order they arrived; instances take turns, one job each.
 //!
 //! The workers exist before the sandbox's filter, which allows no new thread, so the
-//! host starts [`MAX_WORKERS`] of them before it knows how many `init` asks for; the
-//! ones not asked for stay parked for the life of the process.
+//! host starts [`Runtime::WORKERS`] of them (at most [`MAX_WORKERS`]) before it knows how
+//! many `init` asks for; the ones not asked for stay parked for the life of the process.
 //!
 //! The scheduler does not know the runtime: it runs anything that implements
 //! [`Runtime`], so a host for another engine can reuse it with the same sandbox and
@@ -40,6 +40,15 @@ pub struct Load {
 /// `load_failed`, `trap`, `usage`), which the worker sends once the call returns.
 pub trait Runtime: Send + Sync + 'static {
     type Instance: Send + 'static;
+
+    /// The worker threads the host starts before the filter, at most [`MAX_WORKERS`].
+    const WORKERS: usize = MAX_WORKERS;
+
+    /// Called with `init`'s limits and fuel hint before any load. `Err` is a protocol
+    /// violation: limits this runtime does not run under.
+    fn init(&self, _limits: &HostLimits, _fuel_per_ms_hint: u64) -> Result<(), String> {
+        Ok(())
+    }
 
     /// Creates the instance and calls the guest's start. `None` when it was not created
     /// (`out` then holds the `load_failed`).
@@ -130,9 +139,10 @@ fn fatal(message: &str) -> ! {
 }
 
 impl<R: Runtime, O: Outbox> Scheduler<R, O> {
-    /// Starts [`MAX_WORKERS`] worker threads and returns once each has started and
+    /// Starts [`Runtime::WORKERS`] worker threads and returns once each has started and
     /// allocated, so that nothing about starting them is left for after the filter.
     pub fn start(runtime: R, outbox: O) -> Result<Self, String> {
+        let threads = R::WORKERS.min(MAX_WORKERS);
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 config: None,
@@ -140,15 +150,15 @@ impl<R: Runtime, O: Outbox> Scheduler<R, O> {
                 seen: HashSet::new(),
                 failed: HashSet::new(),
                 ready: VecDeque::new(),
-                running: vec![None; MAX_WORKERS],
+                running: vec![None; threads],
             }),
             work: Condvar::new(),
             parked: Condvar::new(),
             runtime,
             outbox,
         });
-        let started = Arc::new(Barrier::new(MAX_WORKERS + 1));
-        for index in 0..MAX_WORKERS {
+        let started = Arc::new(Barrier::new(threads + 1));
+        for index in 0..threads {
             let shared = Arc::clone(&shared);
             let started = Arc::clone(&started);
             std::thread::Builder::new()
@@ -175,13 +185,19 @@ impl<R: Runtime, O: Outbox> Scheduler<R, O> {
             .map_err(|_| "a worker failed while holding the scheduler".to_string())
     }
 
+    /// The runtime the workers run.
+    pub fn runtime(&self) -> &R {
+        &self.shared.runtime
+    }
+
     /// `init`: how many workers run, how deep each inbox is, how many instances the host
     /// may ever load. The decoder already checked the ranges.
     pub fn configure(&self, limits: &HostLimits) -> Result<(), String> {
         let mut state = self.lock()?;
+        let threads = state.running.len();
         state.config = Some(Config {
             inbox: limits.inbox as usize,
-            workers: (limits.workers as usize).min(MAX_WORKERS),
+            workers: (limits.workers as usize).min(threads),
             max_instances: limits.max_instances.map(|n| n as usize),
         });
         drop(state);

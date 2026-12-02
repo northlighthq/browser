@@ -86,6 +86,7 @@ pub(super) fn save_settings() {
                 remote_suggestions: s.remote_suggestions,
                 ad_blocking: s.ad_blocking,
                 privacy: s.privacy,
+                scam: s.scam,
                 filter_lists: s.filter_lists.clone(),
                 download_dir: s.custom_download_dir.clone(),
                 memory_budget_mb: s.memory_budget_mb,

@@ -13,7 +13,7 @@ import { onPerform } from "../overlays/menu/actions";
 import { menuOpen } from "../overlays/menu/state";
 import { Omnibox } from "../omnibox/omnibox";
 import { DownloadsSheet } from "../sheets/downloads";
-import { LockedSavesSheet, NoticeSheet, PromptSheet, RestoreSheet } from "../sheets/prompt";
+import { LockedSavesSheet, NoticeSheet, PromptSheet, RestoreSheet, WarningSheet } from "../sheets/prompt";
 import { createSheet } from "../sheets/sheet";
 import { WorkspacesSheet } from "../sheets/workspaces";
 import { deleteWorkspace, renameWorkspace } from "./spaces";
@@ -122,6 +122,13 @@ export function Sidebar() {
     spaces.hide();
     downloads.show();
   };
+  // A download the browser warns about opens the sheet, once for each download.
+  const warned = new Set<number>();
+  createEffect(() => {
+    const fresh = ui.downloads.filter((d) => d.warning !== null && !warned.has(d.id));
+    for (const d of fresh) warned.add(d.id);
+    if (fresh.length > 0) showDownloads();
+  });
   // Menu entries that need the workspaces sheet open; it renders before the next task.
   onPerform("workspace.manage", showSpaces);
   onPerform("workspace.rename", (target) => {
@@ -193,11 +200,14 @@ export function Sidebar() {
       <Show when={ui.prompt} keyed>
         {(prompt) => <PromptSheet prompt={prompt} />}
       </Show>
-      <Show when={!ui.prompt && ui.notice}>{(notice) => <NoticeSheet notice={notice()} />}</Show>
-      <Show when={!ui.prompt && !ui.notice && ui.restoreOffer} keyed>
+      <Show when={!ui.prompt && ui.warning} keyed>
+        {(warning) => <WarningSheet warning={warning} />}
+      </Show>
+      <Show when={!ui.prompt && !ui.warning && ui.notice}>{(notice) => <NoticeSheet notice={notice()} />}</Show>
+      <Show when={!ui.prompt && !ui.warning && !ui.notice && ui.restoreOffer} keyed>
         {(offer) => <RestoreSheet offer={offer} />}
       </Show>
-      <Show when={!ui.prompt && !ui.notice && !ui.restoreOffer && ui.lockedSaves} keyed>
+      <Show when={!ui.prompt && !ui.warning && !ui.notice && !ui.restoreOffer && ui.lockedSaves} keyed>
         {(saves) => <LockedSavesSheet saves={saves} />}
       </Show>
       <Show when={ui.split !== null}>

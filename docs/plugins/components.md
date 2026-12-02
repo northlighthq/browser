@@ -108,6 +108,32 @@ tree fits in one protocol message, [ipc](ipc.md), section 2), 50 updates per sec
 plugin (coalesced per animation frame). Updates are keyed patches, so the UI page can
 animate insertions, removals and moves like the tab list does.
 
+### 1.2 Keyed patches (proposal)
+
+Proposed by the JavaScript SDK's logic runtime (`sdk/js/src/patch.ts`); the browser
+does not apply patches yet (U2), so this format awaits both maintainers' review. A
+`widget_patch` carries a JSON array of JSON Patch operations (RFC 6902), applied in
+order to the last tree of that widget copy:
+
+- Only `add`, `remove`, `replace` and `move`; paths are JSON pointers into the tree
+  (`/children/3/items/0`), `""` for the whole tree.
+- Nodes of the same `kind` are compared field by field; a node whose `kind` changed is
+  replaced whole.
+- A list whose elements all carry distinct `key`s (the rows of a `list`) is compared by
+  key: removed rows first (highest index first), then each row in its new order is
+  added or moved to its index (`move` with `from`), then patched where it changed. Every
+  other list is compared by position.
+- The SDK sends `widget_render` for a copy's first tree, after a render or patch the
+  browser refused, and whenever the patch would be longer than the tree; nothing when
+  the tree did not change.
+
+The browser will apply a patch to a copy of its last tree, validate the result as a
+whole tree (section 1.1), and refuse the update (400) if an operation does not apply or
+the result is invalid; the plugin then sends the next tree whole. Tested so far: the
+SDK's round trips through an applier written from RFC 6902 (`sdk/js/test/logic.test.mjs`)
+and the counter fixture in the JavaScript host (`crates/host/tests/js.rs`, `widget_*`),
+whose patched trees pass `plugins::layout::validate`.
+
 ## 2. Anti-spoofing rules
 
 - Every plugin component appears inside a frame that shows the plugin's name and icon
@@ -233,7 +259,8 @@ process are involved.
 - unit (`components`, `layout`): node and depth limits, reserved icons, no password
   inputs, text-only content, `link` schemes, binding pointers (syntax, depth at most 16,
   length at most 256), `each` limits, finite numbers, `when` operators (done in
-  `layout`), patch application on keyed trees (not yet);
+  `layout`), patch application on keyed trees (not yet in the browser; the SDK's patches
+  are tested as section 1.2 says);
 - unit: modal sizes clamped; gesture token expired, reused or from another plugin
   refused; a second plugin's modal refused with 409;
 - e2e: a plugin widget renders with its frame and follows the theme; markup in plugin

@@ -54,6 +54,7 @@ pub(super) use vault_card::*;
 pub(super) use autofill::*;
 pub(super) use cards::card_action;
 use cards::send_card;
+pub(in crate::shell) use clipboard::clear_clipboard;
 use clipboard::*;
 use save_offer::*;
 pub(super) use sealed::*;
@@ -173,6 +174,23 @@ enum After {
     OpenSiteData(ContainerId),
     /// A protected container's site data was sealed.
     SealSiteData(ContainerId),
+    /// Which sites saved the password typed on `url` in `tab` (see `reuse`).
+    Reused {
+        tab: TabId,
+        url: String,
+    },
+    /// Which sites saved the password of a login submitted in `tab`; the save offer
+    /// waits for the answer and is not made when it warns.
+    ReusedSubmit(Box<SubmitCheck>),
+}
+
+/// A submitted login waiting for the password-reuse check before its save offer.
+struct SubmitCheck {
+    tab: TabId,
+    url: String,
+    store: Option<StoreRef>,
+    session: Session,
+    submitted: capture::Submitted,
 }
 
 /// What a card on the surface shows.
@@ -438,6 +456,28 @@ fn on_key_event(event: KeyEvent) {
                 show_dropdown_rows(logins);
             }
         }
+        KeyEvent::Reused { op, sites } => {
+            // Taken: `Done` then finds no operation, which ends quietly when it succeeded.
+            let after = with_shell(|s| s.passwords.afters.remove(&op));
+            match after {
+                Some(After::Reused { tab, url }) => {
+                    reuse_found(tab, &url, false, &sites);
+                }
+                Some(After::ReusedSubmit(check)) => {
+                    let SubmitCheck {
+                        tab,
+                        url,
+                        store,
+                        session,
+                        submitted,
+                    } = *check;
+                    if !reuse_found(tab, &url, true, &sites) {
+                        offer(tab, store, session, submitted);
+                    }
+                }
+                _ => {}
+            }
+        }
         KeyEvent::Check { op, outcome } => {
             if with_shell(|s| matches!(s.passwords.afters.get(&op), Some(After::Offer))) {
                 offer_checked(outcome);
@@ -525,6 +565,26 @@ fn done(op: u32, after: Option<After>, result: Result<(), Failure>) {
             if let Err(e) = result {
                 site_seal_failed(container, &e.to_string());
             }
+        }
+        // The check could not run (the keyring was locked meanwhile): no warning, and
+        // the login is offered as without the check.
+        Some(After::Reused { .. }) => {
+            if let Some(e) = result.as_ref().err().filter(|e| **e != Failure::Locked) {
+                eprintln!("warning: the password-reuse check failed: {e}");
+            }
+        }
+        Some(After::ReusedSubmit(check)) => {
+            if let Some(e) = result.as_ref().err().filter(|e| **e != Failure::Locked) {
+                eprintln!("warning: the password-reuse check failed: {e}");
+            }
+            let SubmitCheck {
+                tab,
+                store,
+                session,
+                submitted,
+                ..
+            } = *check;
+            offer(tab, store, session, submitted);
         }
         Some(After::Quiet) | Some(After::List) | None => {
             if let Err(e) = result {
@@ -722,6 +782,76 @@ fn unix_now() -> i64 {
 // ---------------------------------------------------------------------------
 // Saving
 // ---------------------------------------------------------------------------
+
+/// The store whose passwords a tab's typed text is compared with: the tab's own store,
+/// and for a private tab (which saves nothing) the main one. `None` when that keyring
+/// does not exist or is locked: nothing is compared then.
+fn reuse_store(s: &Shell, session: Session) -> Option<StoreRef> {
+    let store = match store_of(s, session) {
+        Ok(store) => store,
+        Err(_) => s.passwords.passwords.map(|keyring| StoreRef {
+            keyring,
+            scope: Scope::Main,
+        }),
+    }?;
+    is_unlocked(s, store.keyring).then_some(store)
+}
+
+/// Asks the keys worker which sites saved the password `typed` ends with, typed on `url`
+/// in `tab` (see `warnings::typed_key`). Nothing happens while the keyring is locked.
+pub(in crate::shell) fn check_reuse(
+    tab: TabId,
+    session: Session,
+    url: &str,
+    typed: Secret,
+    whole: bool,
+) {
+    let Some(store) = with_shell(|s| reuse_store(s, session)) else {
+        return;
+    };
+    let op = next_op(After::Reused {
+        tab,
+        url: url.to_string(),
+    });
+    submit(Job::Logins {
+        op,
+        store,
+        job: LoginJob::Reused { typed, whole },
+    });
+}
+
+/// A login was submitted: compared with the saved passwords first when the check is on
+/// and the keyring unlocked, then offered for saving unless that warned.
+pub(super) fn submitted_login(
+    tab: TabId,
+    url: String,
+    store: Option<StoreRef>,
+    session: Session,
+    submitted: capture::Submitted,
+) {
+    let check = with_shell(|s| {
+        s.scam
+            .password_reuse
+            .then(|| reuse_store(s, session))
+            .flatten()
+    });
+    let Some(check_store) = check else {
+        return offer(tab, store, session, submitted);
+    };
+    let typed = Secret::new(submitted.password.as_str().to_string());
+    let op = next_op(After::ReusedSubmit(Box::new(SubmitCheck {
+        tab,
+        url,
+        store,
+        session,
+        submitted,
+    })));
+    submit(Job::Logins {
+        op,
+        store: check_store,
+        job: LoginJob::Reused { typed, whole: true },
+    });
+}
 
 /// A tab closed: its save offer and dropdown go.
 pub(super) fn tab_closed(tab: TabId) {

@@ -90,6 +90,12 @@ No WebSockets, raw sockets, UDP or DNS lookups (WebSockets are an open question 
 agents), no requests carrying the user's cookies or HTTP authentication, no access to
 the responses of pages in tabs, no network access from the host itself.
 
+`net:lan` (`docs/adr/0034-system-capabilities-brokered-by-the-browser.md`) is the one
+exception to the address rule and to the first sentence: for a host or device the user
+confirmed, in a private, unique-local or link-local range, the same client allows HTTP,
+HTTPS with a pinned certificate, WebSocket and TCP or TLS streams. Everything else in
+this section stays as written for `net:<host>` and `net:user`.
+
 ## 3. Tests
 
 - unit: store mode allowed per grade (iterating over the catalog); keys and values at

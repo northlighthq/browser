@@ -45,6 +45,7 @@ function Download(props: { item: DownloadEntry }) {
             <span class="meta">Canceled</span>
           </Match>
         </Switch>
+        <Show when={props.item.warning}>{(warning) => <span class="download-warning">{warning()}</span>}</Show>
       </div>
       <div class="download-actions">
         <Show when={props.item.state === "running"}>

@@ -238,6 +238,7 @@ pub(super) fn open_site_card(
 /// address bar, close; the UI page widens a compact sidebar first, as for Ctrl+L, since
 /// the address bar needs the room.
 pub(super) fn escape() {
+    escape_page();
     if with_shell(|s| s.settings_open) {
         show_settings(false);
     }
@@ -251,6 +252,22 @@ pub(super) fn escape() {
             "error: cannot show the lock card for the escape chord: the UI page is not connected"
         ),
     }
+}
+
+/// Closes the tab of the escape chord's lock card at once, without running its page's
+/// `beforeunload` handler: the card offers it for a page that keeps the user from
+/// leaving. Refused for any other card.
+pub(super) fn close_card_tab_unprompted() -> Result<(), String> {
+    let tab = with_shell(|s| {
+        s.card
+            .as_ref()
+            .filter(|c| c.open && c.kind == CardKind::Lock && c.escape)
+            .map(|c| c.tab)
+    })
+    .ok_or("cannot close the lock card's tab: no lock card of the escape chord is open")?;
+    dismiss_card();
+    close_tab_unprompted(tab);
+    Ok(())
 }
 
 /// Turns plugins' replacements of the interface off or back on (the escape chord's

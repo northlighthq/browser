@@ -85,6 +85,17 @@
   background: var(--grabber);
 }
 
+/* A stopped address offers three ways on, with site names: one per line, the way back
+   first. */
+.prompt-actions.stacked {
+  flex-direction: column-reverse;
+  align-items: stretch;
+}
+
+.prompt-actions.stacked .button {
+  overflow-wrap: anywhere;
+}
+
 .sheet-title {
   color: var(--text);
   font-size: 12.5px;
@@ -141,6 +152,26 @@
   white-space: pre-wrap;
   word-break: break-word;
   user-select: text;
+}
+
+/* A scam warning names the site in the danger colour. */
+.warning-site {
+  color: var(--danger);
+}
+
+/* What a warning is about, as written: a command a page copied. */
+.warning-detail {
+  display: block;
+  max-height: 6em;
+  overflow: auto;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bad-wash);
+  color: var(--text);
+  font-family: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .prompt-input {

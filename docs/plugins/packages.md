@@ -62,6 +62,12 @@ file. Signature domain strings are product-independent and never change with a r
 | `replaces` | list of piece names from the catalog of ADR 0032, each once | Pieces of the interface the plugin draws instead of the browser; each is replaced only once the user accepted it |
 | `contributes` | see the linked documents | Every referenced file must exist in the package |
 | `contributes.themes` | list of `{id, file}`, at most 8, each a `theme.json` (ADR 0029) | A package that contributes only themes needs no capability and never loads in a plugin host (a theme package); plugins may contribute themes too, and apply them at run time with `theme.apply` (ADR 0031) |
+| `kind` | optional: `"plugin"` (default) or `"library"` | A library carries data only (section 1.2) |
+| `programs` | list of program declarations, at most 16 | Programs the plugin may run, each needing `program:<id>` (section 1.2, ADR 0034) |
+| `dbus` | list of interface declarations, at most 8 | D-Bus methods and signals the plugin may use, each needing `dbus:<id>` (section 1.2, ADR 0034) |
+| `exports`, `uses` | lists of interfaces, at most 16 each | Services offered to and used from other plugins (section 1.2, ADR 0036) |
+| `libraries` | list of `{id, version}` ranges, at most 16 | Library packages whose data the plugin references (section 1.2, ADR 0036) |
+| `contributes.page` | `styles`, `rules`, `scripts`, each a list of `{id, sites, file}` | Page modification (section 1.2, ADR 0035) |
 | `update.release_url` | optional, `https` | For plugins not installed from a marketplace (section 7) |
 
 Parsing rules (security-relevant; hostile-input tests in section 11):
@@ -158,6 +164,68 @@ Where the table above is silent or ambiguous, the stricter reading was taken:
 - **Hotkeys**: one per command, each chord once, written as the browser writes it
   (`Ctrl+Alt+W`, not `ctrl+alt+w`), and a chord `keymap::plugin_may_bind` allows.
 
+### 1.2 System, page and service fields (proposed)
+
+Proposed by ADRs 0034, 0035 and 0036; none is parsed yet, so `manifest::parse` refuses
+them as unknown fields until their work packages add them.
+
+```json
+{
+  "programs": [{
+    "id": "beets-import",
+    "binary": "/usr/bin/beet",
+    "args": ["import", "-q", "--", { "placeholder": "folder", "type": "file", "grant": "music" }],
+    "reads": ["~/Music"],
+    "writes": ["~/.config/beets", "~/.local/share/beets"],
+    "sockets": [],
+    "network": false,
+    "stdin": false,
+    "timeout_s": 600
+  }],
+  "dbus": [{
+    "id": "player",
+    "bus": "session",
+    "destination": "org.example.Player",
+    "path": "/org/example/Player",
+    "interface": "org.example.Player1",
+    "methods": [{ "name": "Play", "in": "", "out": "" }, { "name": "Seek", "in": "x", "out": "" }],
+    "signals": ["StateChanged"]
+  }],
+  "exports": [{ "interface": "com.example.llm/chat", "version": "1.2.0", "schema": "interfaces/chat.json" }],
+  "uses": [{ "interface": "com.example.llm/chat", "version": "^1.2", "required": false }],
+  "libraries": [{ "id": "com.example.icons", "version": "^2.0" }],
+  "contributes": {
+    "page": {
+      "styles": [{ "id": "dark", "sites": ["news.example"], "file": "page/dark.css" }],
+      "rules": [{ "id": "trackers", "sites": ["*"], "file": "page/rules.json" }],
+      "scripts": [{ "id": "notes", "sites": ["*.wiki.example"], "file": "page/notes.js", "frames": "top" }]
+    }
+  }
+}
+```
+
+| Field | Rules |
+|---|---|
+| `programs[].id` | The widget id rule (`[a-z0-9_-]`, 1 to 32); the capability is `program:<id>` and must be listed in `capabilities` |
+| `programs[].binary` | Absolute path, no `..`, at most 256 bytes; at approval and before each run the browser checks that it and every directory above it are owned by root and not writable by group or others |
+| `programs[].args` | At most 64 items: literal strings (no NUL, at most 256 bytes) and placeholders `{placeholder, type}` with `type` one of `string` (with `max_len` and `chars`: `alnum`, `text`), `integer` (with `min`, `max`), `enum` (with `values`), `file` (with `grant`, a granted folder); a placeholder before a literal `--` needs `option`, the option it is the value of; values never start with `-` |
+| `programs[].reads`, `.writes` | Paths under the home directory (`~/...`) or absolute; each shown on the sheet; refused: the folders ADR 0034 refuses as file grants, and the browser's profile |
+| `programs[].sockets` | Absolute paths of pathname UNIX sockets the program may connect to, each shown on the sheet |
+| `programs[].network`, `.stdin` | Booleans, default `false`; `stdin: true` lets the plugin pass at most 1 MiB |
+| `programs[].timeout_s` | 1 to 3,600, default 60 |
+| `dbus[].bus` | `session` or `system` |
+| `dbus[].destination`, `.path`, `.interface` | Exact names, no wildcards; destinations on the refused list of ADR 0034 are refused |
+| `dbus[].methods`, `.signals` | Exact member names; method signatures in D-Bus type notation, checked by the bus helper on every call and reply |
+| `exports[].interface` | `<reverse-dns prefix>/<name>`; the prefix must be the plugin id or a prefix of it, so publishers cannot claim each other's names |
+| `exports[].version`, `uses[].version` | A semver version; a range of `^`, `~` or an exact version |
+| `exports[].schema` | A JSON file in the package in the schema subset of ADR 0036 |
+| `libraries[]` | A library id and a version range; the library must be installed or installed with the plugin |
+| `contributes.page.*[].sites` | As `scopes.automation.sites`; `"*"` is allowed in `styles` and `rules`, refused for redirects (`page.redirect`), and in `scripts` only as a wish the user still chooses on the grant |
+| `contributes.page.styles[].file` | A `.css` file parsed and validated in Rust (ADR 0035, tier 1) |
+| `contributes.page.rules[].file` | A `.json` rule list (ADR 0035, tier 2), at most 5,000 rules per plugin |
+| `contributes.page.scripts[].file`, `.frames` | A `.js` file; `frames` is `top` (default) or `all` |
+| `kind: "library"` | Allowed fields: identity, `description`, `icon`, `publisher`, `contributes.themes`, `contributes.components`, `contributes.icons`; refused: `logic`, `capabilities`, `events`, `replaces`, `exports`, `uses`, `programs`, `dbus`, `storage` |
+
 Not implemented here:
 
 - Whether each named file exists in the package is checked against the container by
@@ -197,6 +265,9 @@ package
   There are no directories, links or permissions.
 - The first entry is `plugin.json`. Allowed extensions: `.json`, `.png`, `.wasm` (at
   most one, the one `logic.module` names), `.txt` (licences). Others are refused.
+  Proposed additions: `.js` for JavaScript logic (ADR 0030) and content scripts
+  (ADR 0035), `.css` for page style rules (ADR 0035), added to
+  `container::EXTENSIONS` by the work packages that need them.
 - Contents are checked against their digests when the package is installed and when it
   is loaded; the browser reads files only through the verified container.
 
@@ -413,6 +484,13 @@ Drawn by the browser on the surface, from the verified package only:
 - the memory limit when it is above the default;
 - what it adds: widgets and their placements, menu entries, suggested hotkeys,
   settings, address-bar keyword;
+- what it reaches outside the browser (ADR 0034): each declared program with its
+  binary, folders, sockets and network access; each D-Bus interface with its methods;
+  the kinds of folders, devices and hosts it will ask for (the resources themselves are
+  chosen later, one by one);
+- the sites each page tier applies to (ADR 0035);
+- each service it exports and uses, with the provider's name and whether it is
+  installed, and each library it needs (ADR 0036);
 - download size;
 - Install and Cancel; Install is armed 500 ms after the card is shown.
 

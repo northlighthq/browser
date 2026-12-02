@@ -118,10 +118,12 @@ mod overlay;
 mod passwords;
 mod prompt_queue;
 mod site_cards;
+mod warnings;
 use menu::*;
 use overlay::*;
 use prompt_queue::*;
 use site_cards::*;
+use warnings::*;
 
 // Features behind the address bar, the settings and the hotkeys.
 mod inspector;
@@ -232,6 +234,7 @@ pub fn open(
         s.follow_system = prefs.follow_system;
         s.ad_blocking = prefs.ad_blocking;
         s.privacy = prefs.privacy;
+        s.scam = prefs.scam;
         s.filters = shield::FilterStatus::starting(&prefs.filter_lists);
         s.filter_lists = prefs.filter_lists.clone();
         s.custom_download_dir = prefs.download_dir.clone();

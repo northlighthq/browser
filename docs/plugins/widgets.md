@@ -136,8 +136,45 @@ provisional, taken from its `package.json`); the example is its fixture
   `useStorage`, `useInterval`) or an event handler (`onPress` on `Button`, `onChange` on
   `Toggle`, `Select` and `TextInput`, `onSubmit` on `TextInput`) makes the build report
   "logic widget, which needs the plugin host (not available yet)" with the place it was
-  found, instead of a layout. The hooks' and handlers' types are provisional until the
-  host runs JavaScript (J3).
+  found, instead of a layout; the browser does not start plugin hosts yet, and packing
+  logic is `devkit build`'s (J4).
+- **Logic runtime** (`sdk/js/src/logic.ts`): a plugin's module exports
+  `const { start, handle } = logic([widget, ...])`, the exports of the JavaScript ABI
+  ([host-api](host-api.md), section 1.1); `bundleLogic` in `bin/build.mjs` bundles it
+  into one module of source text. The runtime renders every placed copy in
+  `start.widgets` with hooks of its own, sends its first tree with `widget_render` and
+  later ones as keyed patches ([components](components.md), section 1.2, a proposal),
+  and renders again, once per promise job, after state, data (`data` deliveries with a
+  2xx status) or configuration (`config_changed`) changed; a `resized` copy renders at
+  its new size, a `removed` one runs its effects' cleanups. Its trees use the same
+  components, defaults and checks as the static build, from plain values instead of
+  bindings: `<For>`, bindings and `<Show>` with anything but a boolean are refused
+  (repeat with `.map()`); `Toggle` (`note` empty and `enabled` true by default),
+  `Select` and `TextInput` are allowed. Every control and row needs a JSX `key` of the
+  protocol's grammar (1 to 64 of `a-z 0-9 _ . -`), checked before sending, because a
+  key from the order of rendering would send a click that was in flight to another
+  control. A tree with a problem, or hooks called in another order than in the copy's
+  last render, throws, which traps the invocation with the message in the log.
+- **Hooks**: `useState` (a value; setting an equal one renders nothing), `useEffect`
+  (after the tree was sent; again when a dependency changed, compared with
+  `Object.is`), `useData(source)` (the last 2xx body), `useConfig()`,
+  `useInterval(callback, ms)` (a browser timer of at least 1,000 ms, cleared while the
+  copy is hidden: `shown` and `hidden` arrive only for widgets with
+  `pause_when_hidden`). `useStorage` throws: the protocol has no answer that carries a
+  stored value. In a logic widget, `data` and `config` of the render function are the
+  plain values (their types are still the static build's bindings).
+- **Actions**: a `component_action` calls the handler of the control with its key in
+  the named copy (a copy must be named when several are placed): `press` calls
+  `onPress`, `toggle` and `select` call `onChange`, and `text` calls `onChange` then
+  `onSubmit` with the same text, since the protocol has one value for both. A handler's
+  rejected promise is logged as an error.
+- **Requests**: `request(PluginRequest)` and the wrappers `net.fetch`, `notify`,
+  `storage.set` and `storage.delete`, and `tabs.open` return promises that the `reply`
+  settles; they reject with a `RequestError` carrying the protocol's code, 403 when the
+  capability is not granted (the browser decides; the SDK does not check grants itself)
+  and 400, 413 or 429 when the host refused to send it. `log(level, text)` writes the
+  plugin's log. Modals, menus and requests that need a gesture token have no wrapper
+  yet.
 - **Limits** (nodes, depth, text length, pointers, keys) are the browser's validator's:
   the SDK leaves them to `plugins::layout::validate`, which `cargo test -p plugins` runs
   on the SDK's expected widget files and `devkit check` will run on a plugin's output.

@@ -107,6 +107,9 @@ pub(super) struct Shell {
     pub(super) downloads: Vec<DownloadEntry>,
     /// Downloads waiting for the downloads thread to choose their file, by download id.
     pub(super) naming: HashMap<u32, BeforeDownloadCallback>,
+    /// Why downloads that are still being named look like programs in disguise (see
+    /// `disguise`), until their entry is listed.
+    pub(super) download_warnings: HashMap<u32, String>,
     /// The sidebar shows icons only.
     pub(super) compact: bool,
     /// URLs of closed tabs and their sessions, most recent last, for Ctrl+Shift+T.
@@ -121,6 +124,18 @@ pub(super) struct Shell {
     /// Questions waiting for the user, oldest first.
     pub(super) prompts: Vec<Prompt>,
     pub(super) next_prompt: u32,
+    /// Scam warnings waiting for the user (see `warnings`).
+    pub(super) warnings: Vec<Warning>,
+    pub(super) next_warning: u32,
+    /// Pairs of page site and saved site whose password-reuse warning the user
+    /// dismissed; memory only.
+    pub(super) reuse_dismissed: Vec<(String, String)>,
+    /// Tabs and what the user chose to continue to in them after the browser stopped it:
+    /// a look-alike site, a host on a threat list; memory only.
+    pub(super) continued: Vec<(TabId, String)>,
+    /// What each tab's page did to keep the user from leaving (see `flood`): its
+    /// dialogs and the permission requests the user refused; memory only.
+    pub(super) pressure: HashMap<TabId, crate::security::flood::Pressure>,
     /// Where interface preferences are saved; `None` until `open`.
     pub(super) settings_file: Option<std::path::PathBuf>,
     /// Pages visited in this session (memory only, see `history`).
@@ -141,6 +156,8 @@ pub(super) struct Shell {
     pub(super) ad_blocking: bool,
     /// Privacy signals, cookies and tracking parameters (see `privacy`).
     pub(super) privacy: crate::security::privacy::Choices,
+    /// Which scam protections are on (see `scam`).
+    pub(super) scam: crate::security::scam::Choices,
     pub(super) filter_lists: Vec<FilterList>,
     /// What the filter-lists worker last reported.
     pub(super) filters: shield::FilterStatus,
@@ -247,6 +264,9 @@ pub(super) struct TabEntry {
     pub(super) group: Option<GroupId>,
     /// The user typed into an editable field since the page last navigated.
     pub(super) user_input: bool,
+    /// The last characters typed into the page's editable fields, compared with saved
+    /// passwords (see `reuse`); cleared when the page navigates.
+    pub(super) typed: crate::security::reuse::Typed,
     pub(super) background_since: Option<Instant>,
     /// Cookie jar and storage of the tab, fixed for its life (see `session`).
     pub(super) session: Session,
@@ -282,6 +302,7 @@ impl TabEntry {
             workspace: 0,
             group: None,
             user_input: false,
+            typed: Default::default(),
             background_since: None,
             devtools: None,
             devtools_browser: None,

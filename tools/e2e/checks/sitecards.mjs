@@ -456,6 +456,40 @@ export const escapeChordEverywhere = check("Ctrl+Shift+L shows the browser's own
   await waitFor("escape tab closed", async () => !(await uiState()).tabs.some((t) => t.id === tab.id));
 });
 
+export const escapeChordFreesThePage = check("Ctrl+Shift+L takes the page out of fullscreen, declines its waiting dialog, shows no more, and its lock card closes the tab without asking the page", async () => {
+  const url = `${origin}/one.html?trap`;
+  const before = (await uiState()).active;
+  await command({ cmd: "open_tab", url });
+  const tab = await waitFor("trap tab active", async () => { const x = await uiState(); return x.tabs.find((t) => t.id === x.active && t.url === url && !x.loading); });
+  const pageTarget = await waitFor("trap tab target", async () => (await targets()).find((t) => t.url === url));
+  const page = new Session(pageTarget.webSocketDebuggerUrl);
+  try {
+    // A tech-support page: fullscreen, "Leave this page?", then a dialog.
+    await page.eval(`addEventListener("beforeunload", (e) => { e.preventDefault(); e.returnValue = ""; }); document.documentElement.requestFullscreen().then(() => true, (e) => String(e))`, true);
+    await waitFor("page fullscreen", () => page.eval("!!document.fullscreenElement"));
+    await page.eval(`setTimeout(() => { window.answer = confirm("Call support now"); }, 0); true`);
+    await waitFor("the page's dialog", async () => (await uiState()).prompt?.kind === "confirm");
+    // The page waits for its dialog, so the chord comes from the UI page.
+    await escapeChord(ui);
+    await escapeCard("over the trap");
+    await waitFor("the dialog declined", async () => (await uiState()).prompt === null && (await page.eval("window.answer")) === false);
+    await waitFor("fullscreen left", async () => !(await page.eval("!!document.fullscreenElement")));
+    await page.eval(`setTimeout(() => { window.again = confirm("Call support now"); }, 0); true`);
+    await waitFor("no more dialogs", () => page.eval("window.again === false"));
+    if ((await uiState()).prompt) throw new Error("a dialog was shown after the escape chord");
+    await clickCardButton("Close this tab");
+    await waitFor("the tab closed without asking", async () => { const x = await uiState(); return !x.tabs.some((t) => t.id === tab.id) && !x.prompt; });
+  } finally {
+    page.close();
+    if ((await uiState()).card) {
+      await press(surf, "Escape");
+      await cardClosed();
+    }
+    if ((await uiState()).tabs.some((t) => t.id === tab.id)) await command({ cmd: "close_tab", id: tab.id });
+  }
+  await command({ cmd: "activate", id: before, focus: true });
+});
+
 export const escapeChordCompact = check("Ctrl+Shift+L in the compact sidebar widens it and shows the lock card, on a new tab too", async () => {
   const url = `${origin}/one.html?escape-compact`;
   await command({ cmd: "open_tab", url });

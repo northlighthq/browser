@@ -60,10 +60,11 @@ wrap_render_process_handler! {
             } else if let Some(frame) = frame
                 && !browser.as_deref().is_some_and(renderer_is_ui)
             {
-                // Web content: the login script first, before any page script, then
-                // ask for the cosmetic rules of the new document.
+                // Web content: the login script and the clipboard guard first, before
+                // any page script, then ask for the cosmetic rules of the new document.
                 if let Some(context) = context.as_deref() {
                     crate::passwords::logins::inject::install(frame, context);
+                    crate::security::clickfix::inject::install(context);
                 }
                 inject::request_rules(frame);
             }

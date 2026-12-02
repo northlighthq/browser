@@ -9,4 +9,12 @@ updated: number | null,
 /**
  * Why the last download or read failed; the previous copy, if any, stays in use.
  */
-error: string | null, };
+error: string | null, 
+/**
+ * A threat list (see `lists::FilterList::is_threat`).
+ */
+threat: boolean, 
+/**
+ * A threat list's source and terms.
+ */
+terms: string | null, };

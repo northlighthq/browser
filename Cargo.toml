@@ -33,6 +33,9 @@ dbg_macro = "warn"
 # Default features keep the sandbox on.
 cef = "=158.0.0"
 serde = { version = "1", features = ["derive"] }
+# Decoding punycode host names for the look-alike check; already in the lockfile through
+# `adblock` (its URL parser).
+idna = "1.1.0"
 serde_json = "1"
 # Brave's filter-list engine (MPL-2.0). Without the default `single-thread` feature the
 # engine is Send + Sync and can be queried from CEF's IO thread.
@@ -84,6 +87,12 @@ landlock = "0.4.8"
 # limits rely on change between releases. Without `wat` and `memory64`, which the plugin
 # ABI does not use.
 wasmi = { version = "=2.0.5", default-features = false, features = ["stable", "std", "validate", "auto-dispatch"] }
+# QuickJS-ng (MIT), linked natively into the JavaScript plugin host only (ADR 0018,
+# Consequences; ADR 0030), through its Rust bindings (MIT). Pinned exactly: the host
+# reports this version in `ready`, and the engine's limits, interrupt handler and
+# bytecode format change between releases. Only the `std` feature: no module loader
+# files, no Tokio, no dynamic loading.
+rquickjs = { version = "=0.15.0", default-features = false, features = ["std"] }
 # Text-format WebAssembly for the plugin host's tests only (Bytecode Alliance's
 # wasm-tools; Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT).
 wat = "1.263.0"

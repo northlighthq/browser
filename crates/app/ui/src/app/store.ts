@@ -24,6 +24,7 @@ export const [ui, setUi] = createStore<UiState>({
   safeMode: false,
   replacements: true,
   prompt: null,
+  warning: null,
   light: false,
   theme: { id: "builtin.default", properties: [], density: "regular", glass: true },
   suggestions: [],
@@ -46,6 +47,8 @@ export const [ui, setUi] = createStore<UiState>({
       strip_tracking: true,
       strip_campaign: true,
     },
+    // The defaults of `scam::Choices`.
+    scam: { password_reuse: true, clipboard_commands: true, lookalikes: true, dialog_floods: true, disguised_downloads: true },
     filters: { lists: [], updating: false, error: null },
     downloadDir: "",
     customDownloadDir: false,

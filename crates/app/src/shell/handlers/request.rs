@@ -16,6 +16,24 @@ wrap_request_handler! {
     pub(super) struct TabRequestHandler;
 
     impl RequestHandler {
+        // Called on the UI thread before a frame of a tab navigates, redirects included.
+        fn on_before_browse(
+            &self,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+            _user_gesture: i32,
+            _is_redirect: i32,
+        ) -> i32 {
+            let (Some(browser), Some(frame), Some(request)) = (browser, frame, request) else {
+                return 0;
+            };
+            let url = CefString::from(&request.url()).to_string();
+            i32::from(
+                threat_navigation(browser, frame, &url) || lookalike_navigation(browser, frame, &url),
+            )
+        }
+
         // Called on the IO thread for every request of a tab.
         fn resource_request_handler(
             &self,

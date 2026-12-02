@@ -6,6 +6,12 @@
 // functions as props, misused bindings, controls that need logic) and reports each with
 // the place it was written. The limits of the vocabulary (nodes, depth, text length,
 // pointers, keys) are the browser's validator's to check, on the output.
+//
+// The logic runtime (`logic.ts`) uses the same compiler for the trees of logic
+// widgets, built at run time from plain values: there, handlers are recorded under
+// their control's key instead of making the widget a logic widget, bindings and <For>
+// are refused, and keys are checked against the protocol's grammar, because the
+// browser would refuse the whole update for one bad key.
 
 import {
   BuildError,
@@ -167,6 +173,15 @@ function isNothing(value: unknown): boolean {
   return value === null || value === undefined || typeof value === "boolean";
 }
 
+/** A control of a logic widget's tree: its component and the props with its handlers. */
+export interface Control {
+  name: string;
+  props: Readonly<Record<string, unknown>>;
+}
+
+/** A key the protocol accepts (`ipc::names::Key`): 1 to 64 of `a-z 0-9 _ . -`. */
+const KEY = /^[a-z0-9_.-]{1,64}$/;
+
 /** Compiles one size of one widget. */
 class Compiler {
   readonly problems: Problem[] = [];
@@ -177,10 +192,13 @@ class Compiler {
 
   private readonly definition: WidgetDefinition;
   private readonly skip: readonly string[];
+  /** Set for a logic widget's tree: receives each control under its key. */
+  private readonly controls: Map<string, Control> | undefined;
 
-  constructor(definition: WidgetDefinition, skip: readonly string[]) {
+  constructor(definition: WidgetDefinition, skip: readonly string[], controls?: Map<string, Control>) {
     this.definition = definition;
     this.skip = skip;
+    this.controls = controls;
   }
 
   problem(message: string, at: Place | undefined = place(this.at)): void {
@@ -299,7 +317,7 @@ class Compiler {
   private component(element: Element, position: Position): WidgetNode[] {
     const name = componentName(element.type) ?? "";
     const props = element.props;
-    for (const handler of HANDLERS[name] ?? []) {
+    for (const handler of this.controls === undefined ? (HANDLERS[name] ?? []) : []) {
       if (typeof props[handler] === "function" && bindingOf(props[handler]) === undefined) {
         this.logic ??= { what: `${handler} on <${name}>`, at: place(this.at) };
         return [];
@@ -318,7 +336,11 @@ class Compiler {
       } else if (!(PROPS[name] ?? []).includes(prop)) {
         this.problem(`<${name}> has no prop ${prop}`);
         refused = true;
-      } else if (typeof value === "function" && bindingOf(value) === undefined) {
+      } else if (
+        typeof value === "function" &&
+        bindingOf(value) === undefined &&
+        !(this.controls !== undefined && (HANDLERS[name] ?? []).includes(prop))
+      ) {
         this.problem(
           `a function as prop ${prop} of <${name}>: a static widget runs no code in the browser; ` +
             "props are literals or bindings",
@@ -418,6 +440,9 @@ class Compiler {
       case "Toggle":
       case "Select":
       case "TextInput":
+        if (this.controls !== undefined) {
+          return this.control(name, element);
+        }
         this.problem(
           `a <${name}> in a static widget does nothing: handle ${HANDLERS[name]?.[0]}, which makes the widget a logic widget`,
         );
@@ -494,8 +519,76 @@ class Compiler {
     return { kind: "chart", chart, series, labels };
   }
 
+  /** A toggle, select or text input of a logic widget, recorded under its key. */
+  private control(name: string, element: Element): WidgetNode {
+    const p = element.props;
+    const key = this.key(element, true);
+    this.controls?.set(key, { name, props: p });
+    switch (name) {
+      case "Toggle":
+        return {
+          kind: "toggle",
+          key,
+          label: this.text(p["label"]),
+          note: p["note"] === undefined ? "" : this.text(p["note"]),
+          on: this.boolean("on", p["on"], undefined),
+          enabled: this.boolean("enabled", p["enabled"], true),
+        };
+      case "Select":
+        return { kind: "select", key, options: this.options(p["options"]), value: this.literal("value", p["value"]) };
+      default:
+        return {
+          kind: "text_input",
+          key,
+          placeholder: p["placeholder"] === undefined ? "" : this.literal("placeholder", p["placeholder"]),
+          max: this.integer("max", p["max"]),
+        };
+    }
+  }
+
+  private boolean(prop: string, value: unknown, fallback: boolean | undefined): boolean {
+    if (value === undefined && fallback !== undefined) {
+      return fallback;
+    }
+    if (typeof value === "boolean") {
+      return value;
+    }
+    this.problem(`${prop} takes true or false`);
+    return false;
+  }
+
+  private options(value: unknown): { key: string; label: string }[] {
+    if (!Array.isArray(value)) {
+      this.problem("options takes a list of { key, label }");
+      return [];
+    }
+    return value.map((option: unknown) => {
+      const entry = (typeof option === "object" && option !== null ? option : {}) as Record<string, unknown>;
+      for (const field of Object.keys(entry)) {
+        if (field !== "key" && field !== "label") {
+          this.problem(`an option has no field ${field}`);
+        }
+      }
+      return { key: this.literal("key", entry["key"]), label: this.literal("label", entry["label"]) };
+    });
+  }
+
   private button(element: Element): WidgetNode | undefined {
     const p = element.props;
+    if (this.controls !== undefined && p["onPress"] !== undefined) {
+      if (p["action"] !== undefined) {
+        this.problem("a <Button> takes an action (a plugin command) or onPress, not both");
+        return undefined;
+      }
+      const key = this.key(element, true);
+      this.controls.set(key, { name: "Button", props: p });
+      return {
+        kind: "button",
+        key,
+        label: this.text(p["children"]),
+        tone: this.choice("tone", p["tone"], TONES, "neutral"),
+      };
+    }
     if (p["action"] === undefined) {
       this.problem(
         "a <Button> in a static widget needs an action (a plugin command), or onPress, which makes the widget a logic widget",
@@ -592,6 +685,10 @@ class Compiler {
   }
 
   private for(p: Readonly<Record<string, unknown>>, position: Position): WidgetNode | undefined {
+    if (this.controls !== undefined) {
+      this.problem("<For> repeats a bound list: a logic widget repeats its values with .map()");
+      return undefined;
+    }
     if (position === "single") {
       this.problem("a <For> stands for several elements: put it in a <Stack>, <Grid> or <List>");
       return undefined;
@@ -633,6 +730,10 @@ class Compiler {
 
   /** The JSON pointer a binding stands for. */
   private pointer(state: BindingState): string | undefined {
+    if (this.controls !== undefined) {
+      this.problem(`${describe(state)} is a binding: a logic widget renders values`);
+      return undefined;
+    }
     if (state.root === "data" && this.definition.data === undefined) {
       this.problem(`${describe(state)} is bound, but the widget declares no data source (data: "<source id>")`);
       return undefined;
@@ -653,6 +754,10 @@ class Compiler {
   }
 
   private test(when: unknown, what: string): Test | undefined {
+    if (this.controls !== undefined) {
+      this.problem(`${what} when takes a boolean in a logic widget`);
+      return undefined;
+    }
     const condition: Condition | undefined = conditionOf(when);
     const state = condition?.binding ?? bindingOf(when);
     if (state === undefined) {
@@ -821,6 +926,11 @@ class Compiler {
       }
       return "";
     }
+    if (this.controls !== undefined && !KEY.test(element.key)) {
+      this.problem(
+        `key ${JSON.stringify(element.key)} of <${componentName(element.type)}>: a key is 1 to 64 characters of a-z, 0-9, '_', '.', '-'`,
+      );
+    }
     return this.claim(element.key);
   }
 
@@ -940,6 +1050,32 @@ function compileWidget(widget: Widget, skip: readonly string[]): Outcome {
     ...(definition.pause_when_hidden === undefined ? {} : { pause_when_hidden: definition.pause_when_hidden }),
   };
   return { kind: "widget", id, file };
+}
+
+/**
+ * The tree of a logic widget from what `render` returns, built from plain values, with
+ * each control recorded under its key in `controls`. Throws a `BuildError` naming
+ * every problem: a tree with problems is never sent.
+ */
+export function logicTree(
+  definition: WidgetDefinition,
+  render: () => unknown,
+  controls: Map<string, Control>,
+): WidgetNode {
+  const compiler = new Compiler(definition, [], controls);
+  let tree: WidgetNode | undefined;
+  try {
+    tree = compiler.root(render());
+  } catch (error) {
+    compiler.caught(error);
+  }
+  if (tree === undefined || compiler.problems.length > 0) {
+    const problems = compiler.problems.map((p) =>
+      p.at === undefined ? p.message : `${p.message} (${p.at.file}:${p.at.line}:${p.at.column})`,
+    );
+    throw new BuildError(`widget ${definition.id}: ${problems.join("; ") || "renders nothing"}`);
+  }
+  return tree;
 }
 
 /** Props each layout component takes besides `children`, by node kind. */
