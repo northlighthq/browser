@@ -328,6 +328,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Background tabs use less memory on Linux with zram swap. A tab left in the background
+  for 35 s now has its memory compressed even while the browser is within its memory
+  budget, and Chromium's own clean-up of hidden tabs runs 15-20 s after a tab is hidden
+  instead of 1-4 minutes later, so it no longer undoes the compression. With 20 tabs
+  and the default budget, nine tabs stay loaded instead of five, in 15 % less memory;
+  with all 20 kept loaded, the browser uses 41 % less memory
+  (`results/purge-before-compress-2026-12-02`). Showing such a tab again first reads
+  back the part of its memory it needs.
 - Locking keyrings, by hand or after a while without use, now closes the open tabs of
   protected containers (saved encrypted first) instead of leaving them usable. Browsing
   in a protected container counts as use for the automatic lock.

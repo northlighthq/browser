@@ -670,9 +670,20 @@ let a human decide (for example a separate `style:` commit).
   browser process keeps is in its main heap (`results/arena2-mixed20-2026-12-01`).
   Compressing a tab's renderers as soon as it is frozen kept one more tab alive at the
   same honest total but read about six times as many pages back from zram
-  (`results/compress-frozen-mixed20-2026-12-01`). CEF 158 lacks
-  `AutomaticLazyFrameLoadingToEmbeds` and `AutomaticLazyFrameLoadingToAds`
+  (`results/compress-frozen-mixed20-2026-12-01`; the cause is the next pitfall). CEF 158
+  lacks `AutomaticLazyFrameLoadingToEmbeds` and `AutomaticLazyFrameLoadingToAds`
   (`results/lazy-frames-check-2026-12-01`).
+- **Compress only after Chromium's background purge:** Blink's `MemoryPurgeManager`
+  sends every hidden renderer a critical memory-pressure signal at a random time after
+  hiding (`MemoryPurgeInBackground`, 1-4 min by default), and V8 and Oilpan then mark
+  the whole heap. Memory compressed before that comes back: 70 % within 150 s
+  (`results/frozen-touch-2026-12-01`). The browser sets the delays to 15-20 s
+  (`tuning::ENABLED_FEATURES`) and the governor compresses a tab only 35 s after hiding
+  (`governor::COMPRESS_AFTER`); change both together. `MemoryPurgeOnFreeze` cannot move
+  the purge: a freeze asks for one through `RequestMemoryPurgeWithDelay`, which does
+  nothing while the background purge's timer is pending, and that timer runs from the
+  moment the tab is hidden. Blink also runs one-shot timers 5 minutes after a page
+  loaded that read some compressed memory back; nothing avoids those yet.
 - **Allocator:** `libcef.so` does not route `malloc` to PartitionAlloc as Chrome does,
   so every process uses glibc malloc, which keeps freed memory. `heap.rs` sets a fixed
   `mmap` threshold in `main` and trims the heaps on a timer. Never start a thread
