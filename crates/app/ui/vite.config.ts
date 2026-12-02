@@ -108,10 +108,92 @@ function singleFile(): Plugin {
   };
 }
 
+/** The style files that may write colours: every other one uses their tokens. */
+const COLOUR_FILES = ["tokens.css", "appearance.css"];
+
+// CSS named colours (CSS Color 4) and system colours. `transparent` and `currentColor`
+// are not listed: they name no colour a theme could set.
+const NAMED_COLOURS = new Set(
+  `aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue
+  blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk
+  crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki
+  darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen
+  darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue
+  dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite
+  gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki
+  lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan
+  lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen
+  lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen
+  magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen
+  mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream
+  mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid
+  palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum
+  powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown
+  seagreen sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue
+  tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen
+  accentcolor accentcolortext activetext buttonborder buttonface buttontext canvas
+  canvastext field fieldtext graytext highlight highlighttext linktext mark marktext
+  selecteditem selecteditemtext visitedtext`.split(/\s+/),
+);
+
+/**
+ * The colours written in `css`'s declarations, with their line numbers: hex colours,
+ * colour functions and named colours. Selectors (`#id`, `.white`) and property names
+ * (`white-space`) are not values, so they never count.
+ */
+export function colourLiterals(css: string): { line: number; text: string }[] {
+  const found: { line: number; text: string }[] = [];
+  // Comments are blanked, keeping their line breaks, so that line numbers stay right.
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "));
+  const colour = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|(?<![\w-])[a-z]+(?![\w-]|\()/gi;
+  // A declaration is the text after a property name's colon, up to `;`, `{` or `}`.
+  const declaration = /(?:^|[{;])\s*(--[\w-]+|[a-z-]+)\s*:([^;{}]*)/gi;
+  for (const d of text.matchAll(declaration)) {
+    const value = d[2] ?? "";
+    // `a:hover {` is a selector, not a declaration: what follows it opens a block.
+    if (text[d.index + d[0].length] === "{") continue;
+    const start = d.index + d[0].length - value.length;
+    for (const c of value.matchAll(colour)) {
+      if (/^[a-z]+$/i.test(c[0]) && !NAMED_COLOURS.has(c[0].toLowerCase())) continue;
+      found.push({ line: text.slice(0, start + c.index).split("\n").length, text: c[0] });
+    }
+  }
+  return found;
+}
+
+/**
+ * Fails the build when a style file other than `COLOUR_FILES` writes a colour, so that
+ * every colour of the interface stays a token (ADR 0029).
+ */
+function colourTokensOnly(): Plugin {
+  return {
+    name: "colour-tokens-only",
+    buildStart() {
+      // The check itself must keep finding what it is for.
+      const planted = ".a:hover { color: #fff; background: rgb(0 0 0 / 0.5); border-color: Red; }";
+      if (colourLiterals(planted).length !== 3) throw new Error("the colour literal check is broken");
+      const clean = ".white { white-space: nowrap; color: var(--text); background: transparent; }";
+      if (colourLiterals(clean).length !== 0) throw new Error("the colour literal check is broken");
+
+      const dir = join(root, "src", "styles");
+      const problems = readdirSync(dir)
+        .filter((f) => f.endsWith(".css") && !COLOUR_FILES.includes(f))
+        .flatMap((f) =>
+          colourLiterals(readFileSync(join(dir, f), "utf8")).map((c) => `src/styles/${f}:${c.line}: ${c.text}`),
+        );
+      if (problems.length) {
+        throw new Error(
+          `colours belong in ${COLOUR_FILES.join(" or ")} as tokens; use var(--token) instead:\n  ${problems.join("\n  ")}`,
+        );
+      }
+    },
+  };
+}
+
 export default defineConfig({
   root,
   base: "./",
-  plugins: [solid(), singleFile()],
+  plugins: [colourTokensOnly(), solid(), singleFile()],
   build: {
     outDir: "dist",
     emptyOutDir: true,

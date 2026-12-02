@@ -42,11 +42,11 @@
   border-radius: 2px;
   appearance: none;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--well);
 }
 
 .download progress::-webkit-progress-bar {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--well);
 }
 
 .download progress::-webkit-progress-value {
@@ -141,8 +141,8 @@
 .download-actions .delete.confirm {
   width: auto;
   padding: 0 8px;
-  background: #c9524d;
-  color: #fff;
+  background: var(--danger);
+  color: var(--on-danger);
   font-size: 11px;
   font-weight: 600;
 }
@@ -153,6 +153,6 @@
   inset: 2px;
   border-radius: 50%;
   background: conic-gradient(var(--ui-accent) calc(var(--p, 0) * 1%), transparent 0);
-  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), var(--mask-opaque) calc(100% - 2px));
   pointer-events: none;
 }

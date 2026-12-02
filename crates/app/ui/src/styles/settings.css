@@ -24,13 +24,13 @@ body:has(.settings) {
    blurred in the file, so nothing is filtered while drawing). */
 .settings-page {
   background:
-    linear-gradient(rgba(24, 24, 27, 0.72), rgba(24, 24, 27, 0.86)),
+    linear-gradient(var(--backdrop-top), var(--backdrop-bottom)),
     url("../assets/settings-backdrop.jpg") center / cover;
 }
 
 body.light .settings-page {
   background:
-    linear-gradient(rgba(250, 250, 248, 0.78), rgba(250, 250, 248, 0.9)),
+    linear-gradient(var(--backdrop-top), var(--backdrop-bottom)),
     url("../assets/settings-backdrop.jpg") center / cover;
 }
 
@@ -204,11 +204,11 @@ body.right .settings-page {
 
 .settings-page::-webkit-scrollbar-thumb {
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--scrollbar-thumb);
 }
 
 body.light .settings-page::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.16);
+  background: var(--scrollbar-thumb);
 }
 
 .settings-content {
@@ -326,7 +326,7 @@ label.setting:hover {
 }
 
 .setting-error {
-  color: #e2716c;
+  color: var(--error);
   font-size: 11.5px;
   animation: row-in 200ms var(--spring);
 }
@@ -381,8 +381,8 @@ label.setting:hover {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  background: var(--knob);
+  box-shadow: 0 1px 3px var(--shadow-knob);
   content: "";
   transition:
     transform 210ms var(--spring),
@@ -436,7 +436,7 @@ label.setting:hover {
 
 .segment.selected {
   background: var(--surface);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 1px 3px var(--shadow-segment);
   color: var(--text);
 }
 

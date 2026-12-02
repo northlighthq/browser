@@ -9,7 +9,7 @@
 
 .site-card {
   --accent: var(--text-3);
-  --accent-soft: rgba(127, 127, 127, 0.12);
+  --accent-soft: var(--neutral-wash);
   position: fixed;
   top: var(--menu-y, 0);
   left: var(--menu-x, 0);
@@ -82,11 +82,11 @@ body.surface:not(.shown) .site-card * {
 .site-card-scroll::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.14) padding-box;
+  background: var(--scrollbar-thumb-card) padding-box;
 }
 
 body.light .site-card-scroll::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.16) padding-box;
+  background: var(--scrollbar-thumb-card) padding-box;
 }
 
 /* The verdict. */
@@ -498,7 +498,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   padding: 1px 6px;
   border-radius: 5px;
   /* Not --fill-active, which is the card's own white in the light theme. */
-  background: rgba(127, 127, 127, 0.14);
+  background: var(--tag);
   color: var(--text-3);
   font-size: 10.5px;
 }

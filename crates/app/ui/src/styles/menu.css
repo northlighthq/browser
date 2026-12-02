@@ -13,7 +13,6 @@
 }
 
 .menu {
-  --menu-hover: rgba(255, 255, 255, 0.08);
   position: fixed;
   top: var(--menu-y, 0);
   left: var(--menu-x, 0);
@@ -44,10 +43,6 @@
   from {
     opacity: 0.5;
   }
-}
-
-body.light .menu {
-  --menu-hover: rgba(0, 0, 0, 0.055);
 }
 
 .menu.sub {
@@ -178,7 +173,7 @@ body.light .menu {
   height: 10px;
   border-radius: 50%;
   background: var(--tint);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+  box-shadow: inset 0 0 0 1px var(--dot-edge);
 }
 
 /* Shortcuts are plain text at the row's end, as in native menus: the key caps the

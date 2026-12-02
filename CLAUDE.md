@@ -124,7 +124,9 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       shortcuts.tsx ("Shortcuts" category)
   ui/src/styles/      the page's CSS, one file per area; index.css imports them in
                       cascade order (move a rule only where its order cannot matter);
-                      appearance.css holds the accent, density and corner variables
+                      appearance.css holds the accent, density and corner variables;
+                      every colour is a token in tokens.css or appearance.css (the UI
+                      build fails on a colour written in any other style file)
 crates/vault/         keyrings with several unlock methods, sealed data (pure, injected
                       storage and randomness; used by `keys` in the browser): password and
                       recovery codes, FIDO2 hmac-secret (libfido2 loaded with dlopen),

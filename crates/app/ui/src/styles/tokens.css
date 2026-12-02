@@ -39,22 +39,136 @@ body.light {
   --focus: rgba(0, 0, 0, 0.3);
 }
 
-/* Colours of workspaces and groups (spaces::Color), set through data-color. */
-[data-color="blue"] { --tint: #4f7fd9; }
+/* Colours of workspaces, groups and containers (spaces::Color). */
+:root {
+  --tint-blue: #4f7fd9;
+  --tint-green: #4a9a72;
+  --tint-yellow: #c4a13d;
+  --tint-orange: #c4703d;
+  --tint-red: #c9524d;
+  --tint-pink: #c65377;
+  --tint-purple: #8a63c9;
+  --tint-gray: #7d838d;
+}
 
-[data-color="green"] { --tint: #4a9a72; }
+/* Set through data-color. */
+[data-color="blue"] { --tint: var(--tint-blue); }
 
-[data-color="yellow"] { --tint: #c4a13d; }
+[data-color="green"] { --tint: var(--tint-green); }
 
-[data-color="orange"] { --tint: #c4703d; }
+[data-color="yellow"] { --tint: var(--tint-yellow); }
 
-[data-color="red"] { --tint: #c9524d; }
+[data-color="orange"] { --tint: var(--tint-orange); }
 
-[data-color="pink"] { --tint: #c65377; }
+[data-color="red"] { --tint: var(--tint-red); }
 
-[data-color="purple"] { --tint: #8a63c9; }
+[data-color="pink"] { --tint: var(--tint-pink); }
 
-[data-color="gray"] { --tint: #7d838d; }
+[data-color="purple"] { --tint: var(--tint-purple); }
+
+[data-color="gray"] { --tint: var(--tint-gray); }
+
+/* Colours of particular parts. Every colour of the style files is a token in this file
+   or in appearance.css: the UI build refuses a colour written anywhere else
+   (`colourLiterals` in vite.config.ts), so that changing these files changes the whole
+   interface. Overlays are white in the dark theme and black in the light one. */
+:root {
+  /* Hovered and pressed controls. */
+  --button-hover: rgba(255, 255, 255, 0.12);
+  --button-primary: rgba(255, 255, 255, 0.9);
+  --button-primary-hover: #fff;
+  --on-button-primary: #1c1c1e;
+  --spinner-primary: rgba(0, 0, 0, 0.6);
+  --spinner-track-primary: rgba(0, 0, 0, 0.14);
+  --field-hover: rgba(255, 255, 255, 0.075);
+  --field-focus: rgba(255, 255, 255, 0.09);
+  --field-ring: rgba(255, 255, 255, 0.04);
+  --menu-hover: rgba(255, 255, 255, 0.08);
+  --suggestion-selected: rgba(255, 255, 255, 0.1);
+  --chip: rgba(255, 255, 255, 0.08);
+  --well: rgba(255, 255, 255, 0.08);
+  --well-hover: rgba(255, 255, 255, 0.14);
+  --selection: rgba(255, 255, 255, 0.24);
+  --spinner-track: rgba(255, 255, 255, 0.14);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.12);
+  --scrollbar-thumb-card: rgba(255, 255, 255, 0.14);
+  --grabber: rgba(255, 255, 255, 0.16);
+  --group-card: rgba(255, 255, 255, 0.07);
+  --group-card-hover: rgba(255, 255, 255, 0.1);
+  /* Floating surfaces: the suggestions' frosted glass, its edges, and shadows. */
+  --glass: rgba(58, 58, 64, 0.72);
+  --glass-edge: rgba(255, 255, 255, 0.1);
+  --edge-highlight: rgba(255, 255, 255, 0.08);
+  --shadow-float: rgba(0, 0, 0, 0.45);
+  --shadow-sheet: rgba(0, 0, 0, 0.45);
+  --shadow-raise: rgba(0, 0, 0, 0.25);
+  --shadow-menu-near: rgba(0, 0, 0, 0.3);
+  --shadow-menu-far: rgba(0, 0, 0, 0.36);
+  /* The settings' veil over the backdrop picture, from top to bottom. */
+  --backdrop-top: rgba(24, 24, 27, 0.72);
+  --backdrop-bottom: rgba(24, 24, 27, 0.86);
+  /* Verdicts on a wash of their colour. */
+  --bad-wash: rgba(255, 123, 114, 0.1);
+  /* The same in both themes. */
+  --good-wash: rgba(108, 197, 151, 0.16);
+  --neutral-wash: rgba(127, 127, 127, 0.12);
+  --tag: rgba(127, 127, 127, 0.14);
+  --danger: #c9524d;
+  --danger-fill: rgba(201, 82, 77, 0.85);
+  --on-danger: #fff;
+  --error: #e2716c;
+  --on-accent: #fff;
+  --listen: rgba(79, 127, 217, 0.35);
+  --bookmark: #f2b632;
+  --knob: #fff;
+  --dot-edge: rgba(0, 0, 0, 0.12);
+  --grip: rgba(128, 128, 128, 0.35);
+  --grip-active: rgba(160, 160, 160, 0.75);
+  --shadow-drag: rgba(0, 0, 0, 0.45);
+  --shadow-tile: rgba(0, 0, 0, 0.25);
+  --shadow-status: rgba(0, 0, 0, 0.3);
+  --shadow-knob: rgba(0, 0, 0, 0.35);
+  --shadow-segment: rgba(0, 0, 0, 0.3);
+  /* The close button of a frameless window, as on Windows. */
+  --window-close: #c42b1c;
+  /* Opaque in a mask (a mask uses only the alpha); never shown. */
+  --mask-opaque: #000;
+}
+
+body.light {
+  --button-hover: rgba(0, 0, 0, 0.1);
+  --button-primary: rgba(0, 0, 0, 0.85);
+  --button-primary-hover: #000;
+  --on-button-primary: #fff;
+  --spinner-primary: #fff;
+  --spinner-track-primary: rgba(255, 255, 255, 0.25);
+  --field-hover: rgba(0, 0, 0, 0.07);
+  --field-focus: rgba(0, 0, 0, 0.07);
+  --field-ring: rgba(0, 0, 0, 0.04);
+  --menu-hover: rgba(0, 0, 0, 0.055);
+  --suggestion-selected: rgba(0, 0, 0, 0.06);
+  --chip: rgba(0, 0, 0, 0.06);
+  --well: rgba(0, 0, 0, 0.08);
+  --well-hover: rgba(0, 0, 0, 0.12);
+  --selection: rgba(0, 0, 0, 0.16);
+  --spinner-track: rgba(0, 0, 0, 0.12);
+  --scrollbar-thumb: rgba(0, 0, 0, 0.16);
+  --scrollbar-thumb-card: rgba(0, 0, 0, 0.16);
+  --grabber: rgba(0, 0, 0, 0.16);
+  --group-card: rgba(255, 255, 255, 0.75);
+  --group-card-hover: #fff;
+  --glass: rgba(255, 255, 255, 0.78);
+  --glass-edge: rgba(0, 0, 0, 0.08);
+  --edge-highlight: rgba(0, 0, 0, 0.04);
+  --shadow-float: rgba(0, 0, 0, 0.16);
+  --shadow-sheet: rgba(0, 0, 0, 0.12);
+  --shadow-raise: rgba(0, 0, 0, 0.08);
+  --shadow-menu-near: rgba(0, 0, 0, 0.08);
+  --shadow-menu-far: rgba(0, 0, 0, 0.14);
+  --backdrop-top: rgba(250, 250, 248, 0.78);
+  --backdrop-bottom: rgba(250, 250, 248, 0.9);
+  --bad-wash: rgba(201, 54, 44, 0.07);
+}
 
 /* Site cards: drawn on the surface like the menus, placed below their icon by the
    browser, and springing open from it. A verdict at the top in the card's accent (green

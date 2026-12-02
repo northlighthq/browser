@@ -22,15 +22,15 @@
 
 .omnibox:hover,
 .settings-search:hover {
-  background: rgba(255, 255, 255, 0.075);
+  background: var(--field-hover);
 }
 
 .omnibox:has(input:focus),
 .settings-search:has(input:focus) {
-  background: rgba(255, 255, 255, 0.09);
+  background: var(--field-focus);
   box-shadow:
     inset 0 0 0 1px var(--focus),
-    0 0 0 3px rgba(255, 255, 255, 0.04);
+    0 0 0 3px var(--field-ring);
 }
 
 /* Indeterminate loading line along the bottom edge. */
@@ -92,7 +92,7 @@
   flex: none;
   padding: 2px 6px;
   border-radius: 5px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--well);
   color: var(--text-2);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -100,7 +100,7 @@
 }
 
 .zoom:hover {
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--well-hover);
   color: var(--text);
 }
 
@@ -134,7 +134,7 @@
 }
 
 .shield:hover .icon-face {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--chip);
   color: var(--text-2);
 }
 
@@ -157,21 +157,21 @@
 }
 
 body.light .shield:hover .icon-face {
-  background: rgba(0, 0, 0, 0.06);
+  background: var(--chip);
 }
 
 body.light .omnibox:hover,
 body.light .omnibox:has(input:focus),
 body.light .settings-search:hover,
 body.light .settings-search:has(input:focus) {
-  background: rgba(0, 0, 0, 0.07);
+  background: var(--field-hover);
 }
 
 body.light .omnibox:has(input:focus),
 body.light .settings-search:has(input:focus) {
   box-shadow:
     inset 0 0 0 1px var(--focus),
-    0 0 0 3px rgba(0, 0, 0, 0.04);
+    0 0 0 3px var(--field-ring);
 }
 
 /* Address-bar suggestions */
@@ -188,20 +188,20 @@ body.light .settings-search:has(input:focus) {
 .suggestions {
   overflow: hidden;
   border-radius: 10px;
-  background: rgba(58, 58, 64, 0.72);
+  background: var(--glass);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 12px 32px rgba(0, 0, 0, 0.45);
+    inset 0 0 0 1px var(--glass-edge),
+    inset 0 1px 0 var(--edge-highlight),
+    0 12px 32px var(--shadow-float);
   backdrop-filter: blur(18px) saturate(1.6);
   animation: suggestions-in 160ms ease-out;
 }
 
 body.light .suggestions {
-  background: rgba(255, 255, 255, 0.78);
+  background: var(--glass);
   box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.08),
-    0 12px 32px rgba(0, 0, 0, 0.16);
+    inset 0 0 0 1px var(--glass-edge),
+    0 12px 32px var(--shadow-float);
 }
 
 @keyframes suggestions-in {
@@ -253,11 +253,11 @@ body:not(.topbar) .suggestions {
 }
 
 .suggestion.selected {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--suggestion-selected);
 }
 
 body.light .suggestion.selected {
-  background: rgba(0, 0, 0, 0.06);
+  background: var(--suggestion-selected);
 }
 
 .suggestion-icon {
@@ -302,13 +302,13 @@ body.light .suggestion.selected {
   flex: none;
   padding: 1px 6px;
   border-radius: 5px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--chip);
   color: var(--text-3);
   font-size: 10.5px;
 }
 
 body.light .suggestion-badge {
-  background: rgba(0, 0, 0, 0.06);
+  background: var(--chip);
 }
 
 body.compact .omnibox-wrap {
@@ -364,7 +364,7 @@ body.compact .omnibox-wrap {
 .site-button:hover .icon-face,
 .site-button.open .icon-face,
 .shield.open .icon-face {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--chip);
   color: var(--text);
 }
 
@@ -377,5 +377,5 @@ body.compact .omnibox-wrap {
 body.light .site-button:hover .icon-face,
 body.light .site-button.open .icon-face,
 body.light .shield.open .icon-face {
-  background: rgba(0, 0, 0, 0.06);
+  background: var(--chip);
 }

@@ -96,7 +96,7 @@ body.dock-splitter-doc {
   height: 28px;
   margin: -14px 0 0 -2px;
   border-radius: 2px;
-  background: rgba(128, 128, 128, 0.35);
+  background: var(--grip);
   transition:
     height 210ms var(--spring),
     margin 210ms var(--spring),
@@ -107,7 +107,7 @@ body.dock-splitter-doc:hover .dock-grip,
 body.dock-splitter-doc.dragging .dock-grip {
   height: 64px;
   margin-top: -32px;
-  background: rgba(160, 160, 160, 0.75);
+  background: var(--grip-active);
 }
 
 @media (min-aspect-ratio: 1/1) {

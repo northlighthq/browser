@@ -12,7 +12,7 @@
 }
 
 .button:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--button-hover);
 }
 
 .button:active {
@@ -29,26 +29,26 @@
 }
 
 .button.primary {
-  background: rgba(255, 255, 255, 0.9);
-  color: #1c1c1e;
+  background: var(--button-primary);
+  color: var(--on-button-primary);
   font-weight: 600;
 }
 
 .button.primary:hover {
-  background: #fff;
+  background: var(--button-primary-hover);
 }
 
 body.light .button:hover {
-  background: rgba(0, 0, 0, 0.1);
+  background: var(--button-hover);
 }
 
 body.light .button.primary {
-  background: rgba(0, 0, 0, 0.85);
-  color: #fff;
+  background: var(--button-primary);
+  color: var(--on-button-primary);
 }
 
 body.light .button.primary:hover {
-  background: #000;
+  background: var(--button-primary-hover);
 }
 
 .button.small {
@@ -78,10 +78,10 @@ kbd {
 }
 
 .button.danger {
-  background: rgba(201, 82, 77, 0.85);
-  color: #fff;
+  background: var(--danger-fill);
+  color: var(--on-danger);
 }
 
 .button.danger:hover {
-  background: #c9524d;
+  background: var(--danger);
 }
