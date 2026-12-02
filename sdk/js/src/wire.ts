@@ -16,6 +16,9 @@ import type { Binding } from "../../../crates/ipc/bindings/Binding.ts";
 import type { Bindable } from "../../../crates/ipc/bindings/Bindable.ts";
 import type { SizeClass } from "../../../crates/ipc/bindings/SizeClass.ts";
 import type { Condition as Test } from "../../../crates/ipc/bindings/Condition.ts";
+import type { LayoutNode } from "../../../crates/ipc/bindings/LayoutNode.ts";
+import type { LayoutOp } from "../../../crates/ipc/bindings/LayoutOp.ts";
+import type { LayoutTest } from "../../../crates/ipc/bindings/LayoutTest.ts";
 
 export type {
   Bindable,
@@ -24,6 +27,9 @@ export type {
   Format,
   IconName,
   ImageFit,
+  LayoutNode,
+  LayoutOp,
+  LayoutTest,
   SizeClass,
   Test,
   TestOp,

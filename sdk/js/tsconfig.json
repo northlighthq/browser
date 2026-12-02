@@ -18,5 +18,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "test/fixtures", "test/errors", "test/logic"]
+  "include": ["src", "test/fixtures", "test/errors", "test/logic", "test/layouts", "test/layout-errors"]
 }

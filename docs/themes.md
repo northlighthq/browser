@@ -127,10 +127,115 @@ refused, never adjusted.
 A refusal reads like `light: text-2 has a contrast of 2.10:1 against ground, below the
 4.5:1 required`.
 
+## Layouts
+
+A theme may also arrange the window: `layout` in `theme.json` is a tree of regions
+holding the pieces the browser draws, chosen per layout setting
+([ADR 0031](adr/0031-theme-layouts-and-part-styles.md)). A theme without a layout, the
+Default theme included, uses the browser's own (`crates/theme/layouts/default.json`),
+which arranges the window as it was before layouts existed.
+
+```json
+"layout": { "kind": "window", "children": [
+  { "kind": "top_bar", "height": 40, "children": [
+    { "kind": "nav_buttons" }, { "kind": "spacer" }, { "kind": "omnibox" }, { "kind": "spacer" } ] },
+  { "kind": "row", "children": [
+    { "kind": "sidebar", "width": 248, "children": [ { "kind": "tab_list" }, { "kind": "footer" } ] },
+    { "kind": "row", "children": [ { "kind": "page" }, { "kind": "dock" } ] } ] } ] }
+```
+
+### Nodes
+
+| Kind | Fields | What it is |
+|---|---|---|
+| `window` | `children` | The whole window; the root, and only the root. |
+| `top_bar` | `height` (32 to 64), `children` | The bar across the top, the window's title bar. |
+| `sidebar` | `width` (52 to 400), `children` | The sidebar beside the pages. |
+| `row`, `column` | `children` | Regions side by side, or one above the other. |
+| `page` | | The page area (one page, or two in split view). |
+| `dock` | | The developer tools' dock, on profiles that have it. |
+| `omnibox` | | The address field with its lock. |
+| `tab_list` | | The pinned tabs and the tab list. |
+| `nav_buttons` | | Home, back, forward and reload. |
+| `footer`, `workspaces`, `downloads` | | The profile button, the workspace switcher and the downloads button, in the footer row. |
+| `spacer` | | Empty space; in the top bar it moves the window. |
+| `placement` | `id` | Where the widgets of a placement go: `titlebar.leading`, `titlebar.center`, `titlebar.trailing` in the top bar; `sidebar.top`, `sidebar.between`, `sidebar.bottom`, `sidebar.panel`, `sidebar.compact`, `footer`, `status` in the sidebar. Widgets are not drawn yet. |
+| `when` | `test`, `then`, `else` (optional) | `then` when the test holds, otherwise `else` or nothing. |
+
+Sizes are in DIP. A test is `{"bind": ..., "op": "eq" | "ne", "value": ...}` on one of:
+
+| Binding | Values |
+|---|---|
+| `/settings/address_bar` | `"sidebar"`, `"top"` |
+| `/settings/sidebar_side` | `"left"`, `"right"` |
+| `/settings/compact` | `true`, `false` |
+| `/settings/dock_side` | `"right"`, `"bottom"` |
+| `/window/width` | `"narrow"` (below 960 DIP), `"regular"` (960 to 1599), `"wide"` (1600 and wider) |
+
+Unknown, repeated and `null` fields are refused, and so is a node written as an array;
+a layout is at most 16 levels deep and 256 nodes (both branches of every `when`
+counted).
+
+### Rules
+
+A layout is checked for every combination of the settings it reads and every width
+class, and refused whole if one combination breaks a rule. The refusal names the
+combination: `layout with address_bar "sidebar": has no omnibox: the address field with
+its lock must always be shown`.
+
+- Exactly one `omnibox`, `tab_list`, `page`, `top_bar`, `sidebar` (where prompts and
+  permission requests rise) and `dock`; `nav_buttons`, `footer`, `workspaces`,
+  `downloads` and each placement at most once.
+- The top bar keeps at least one `spacer`: its empty space moves the window.
+- The page keeps at least 400 by 300 DIP in a window as narrow as its width class
+  allows (720 DIP stands for a narrow window) and 540 DIP high, counting 16 DIP of
+  margins on each axis.
+- Pieces stand only in the top bar or the sidebar; regions never inside them.
+- What the browser can draw today: the window is the top bar above a row of the
+  sidebar and the page area, in either order; the page area is a `row` (the dock on
+  the right) or a `column` (the dock below) of the `page` and then the `dock`. The top
+  bar holds `nav_buttons` first, the `omnibox`, spacers and its placements; the
+  sidebar holds a selection of `omnibox`, `tab_list`, `footer`, `workspaces` and
+  `downloads` in that order, with its placements anywhere. A layout the browser could
+  not draw as written is refused rather than drawn differently.
+
+### In JSX
+
+The JavaScript SDK compiles a layout written in JSX into the same tree:
+
+```tsx
+import { eq, layout, Dock, Footer, NavButtons, Omnibox, Page, Row, Show, Sidebar,
+  Spacer, TabList, TopBar, Window } from "@northlight/widgets/layout";
+
+export const dusk = layout("dusk", ({ settings, window }) => (
+  <Window>
+    <TopBar height={40}>
+      <NavButtons /><Spacer /><Omnibox /><Spacer />
+    </TopBar>
+    <Row>
+      <Show when={eq(window.width, "narrow")} fallback={<Sidebar width={320}><TabList /><Footer /></Sidebar>}>
+        <Sidebar width={200}><TabList /></Sidebar>
+      </Show>
+      <Row><Page /><Dock /></Row>
+    </Row>
+  </Window>
+));
+```
+
+`node bin/build.mjs --out <dir> dusk.tsx` writes `dusk.layout.json`, the value of
+`layout`. `<Show>` and `<Switch>` test the settings with `eq` and `ne`;
+`<Show when={settings.compact}>` tests the compact sidebar for being on. Anything else
+(HTML, a widget's components, unknown props, a size that is not a whole number, a test
+of something else or of a value the setting never has, a hook) is a build error at the
+place it is written. The rules above are the browser's to check, when the theme loads.
+
 ## Where the code is
 
 - `crates/theme`: the token catalog, the `theme.json` parser, the rules and the
-  built-in themes (`themes/*.json`); no I/O.
+  built-in themes (`themes/*.json`); layouts and their checks (`src/layout.rs`) and the
+  browser's own layout (`layouts/default.json`); no I/O.
+- `sdk/js/src/layout.ts`: the JSX layout components; `sdk/js/src/compile.ts` compiles
+  them.
 - `crates/app/src/ui/theme.rs`: the overrides, the appearance controls, the settings
   migration, the editor's rows, the export, and a look as custom properties and as
   DevTools' design tokens.

@@ -1,13 +1,15 @@
 #!/usr/bin/env node
-// Compiles widget files written in JSX into the browser's widget files.
+// Compiles widget files and theme layouts written in JSX into the browser's widget
+// files and `layout` values.
 //
 //   node bin/build.mjs --out <dir> <widget.tsx>...
 //
 // Each source file is bundled with esbuild (the SDK resolved to this copy, JSX in its
 // development form so that every element knows where it was written), run once in
-// Node, and each widget it exports is written to <dir>/<id>.json. Exit status: 0 when
-// every widget compiled, 1 on errors, 2 when the only problem is that some widgets
-// need logic, which needs the plugin host (not available yet).
+// Node, and each widget it exports is written to <dir>/<id>.json, each layout to
+// <dir>/<id>.layout.json. Exit status: 0 when everything compiled, 1 on errors, 2 when
+// the only problem is that some widgets need logic, which needs the plugin host (not
+// available yet).
 //
 // Plain JavaScript, so that Node runs it from an installed package without a build.
 
@@ -30,7 +32,7 @@ const sdk = {
   name: "sdk",
   setup(b) {
     const escaped = name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-    b.onResolve({ filter: new RegExp(`^${escaped}(/jsx-runtime|/jsx-dev-runtime)?$`) }, (args) => ({
+    b.onResolve({ filter: new RegExp(`^${escaped}(/jsx-runtime|/jsx-dev-runtime|/layout)?$`) }, (args) => ({
       path: path.join(src, `${args.path === name ? "index" : args.path.slice(name.length + 1)}.ts`),
     }));
   },
@@ -46,7 +48,7 @@ function where(at, cwd) {
 }
 
 /**
- * Compiles `file`. Returns its outcomes: `{ kind: "widget", id, file }`,
+ * Compiles `file`. Returns its outcomes: `{ kind: "widget", id, file }`, `{ kind: "layout", id, file }`,
  * `{ kind: "logic", id, what, at }` or `{ kind: "errors", id, problems: [{ message, at }] }`,
  * with every `at` written as `file:line:column` relative to `cwd`.
  */
@@ -103,7 +105,7 @@ export async function compileFile(file, cwd = process.cwd()) {
       return [{ kind: "errors", id: undefined, problems: [{ message: error.message, at: at ?? path.relative(cwd, source) }] }];
     }
     return outcomes.map((o) =>
-      o.kind === "widget"
+      o.kind === "widget" || o.kind === "layout"
         ? o
         : o.kind === "logic"
           ? { ...o, at: where(o.at, cwd) ?? path.relative(cwd, source) }
@@ -148,11 +150,14 @@ export async function main(argv, { cwd = process.cwd(), log = console.error } = 
             "which needs the plugin host (not available yet)",
         );
         logic++;
-      } else if (widgets.has(outcome.id)) {
-        log(`error: ${file}: widget id ${outcome.id} is also used in ${widgets.get(outcome.id).from}`);
-        errors++;
       } else {
-        widgets.set(outcome.id, { from: file, file: outcome.file });
+        const name = outcome.kind === "layout" ? `${outcome.id}.layout.json` : `${outcome.id}.json`;
+        if (widgets.has(name)) {
+          log(`error: ${file}: ${outcome.kind} id ${outcome.id} is also used in ${widgets.get(name).from}`);
+          errors++;
+        } else {
+          widgets.set(name, { from: file, file: outcome.file });
+        }
       }
     }
   }
@@ -161,8 +166,8 @@ export async function main(argv, { cwd = process.cwd(), log = console.error } = 
   }
   const dir = path.resolve(cwd, out);
   await mkdir(dir, { recursive: true });
-  for (const [id, { file }] of widgets) {
-    await writeFile(path.join(dir, `${id}.json`), `${JSON.stringify(file, null, 2)}\n`);
+  for (const [name, { file }] of widgets) {
+    await writeFile(path.join(dir, name), `${JSON.stringify(file, null, 2)}\n`);
   }
   return 0;
 }

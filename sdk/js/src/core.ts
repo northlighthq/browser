@@ -66,7 +66,7 @@ export type Bound<T> = { readonly [BOUND]: T } & (0 extends 1 & T
 /** A binding that may be missing (rendered as an em dash). */
 export type BoundTo<T> = Bound<T | null | undefined>;
 
-export type Root = "data" | "config" | "item";
+export type Root = "data" | "config" | "item" | "settings" | "window";
 
 /** What a binding proxy stands for. */
 export interface BindingState {

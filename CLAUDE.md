@@ -159,8 +159,11 @@ crates/devkit/        plugin authors' CLI (`key new|show|rotate`, `pack`, `sign`
                       and terminal I/O around `package`; MIT OR Apache-2.0
 crates/theme/         themes (ADR 0029): token catalog, `theme.json` parser, contrast and
                       hue rules, layering into a resolved look, the built-in themes
-                      (`themes/*.json`) and accent swatches; pure: no I/O, no CEF; MIT OR
-                      Apache-2.0
+                      (`themes/*.json`) and accent swatches; layouts (ADR 0031,
+                      `src/layout.rs`): the tree, its checks in every combination of the
+                      settings it reads, the arrangement the window's views draw, and the
+                      browser's own layout (`layouts/default.json`); pure: no I/O, no CEF;
+                      MIT OR Apache-2.0
 crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF work):
   src/capabilities.rs one capability catalog for events and contributions, grades (pure,
                       tested)
@@ -173,8 +176,10 @@ crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF 
                       point (`shield.sections`): validation, required capabilities (pure,
                       tested)
 sdk/js/               JavaScript SDK (npm, MIT OR Apache-2.0): JSX components for widgets
-                      and bin/build.mjs, which compiles static widgets into widget files;
-                      test/ golden fixtures that `plugins` also validates
+                      and theme layouts (`src/layout.ts`), and bin/build.mjs, which compiles
+                      static widgets into widget files and layouts into `theme.json`
+                      layouts; test/ golden fixtures that `plugins` and `theme` also
+                      validate
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: the list of
                       checks in run order
   lib/                its harness (launch, DevTools sessions, check runner), fixtures

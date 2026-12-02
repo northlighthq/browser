@@ -60,6 +60,64 @@ for (const [file, line, message] of errors) {
   });
 }
 
+const layouts = path.join(root, "test", "layouts");
+
+test("every layout fixture compiles to its hand-written layout", async () => {
+  const names = await readdir(layouts);
+  const produced = [];
+  for (const source of names.filter((n) => n.endsWith(".tsx"))) {
+    for (const outcome of await compileFile(path.join("test", "layouts", source), root)) {
+      assert.equal(outcome.kind, "layout", `${source}: ${JSON.stringify(outcome)}`);
+      // The browser's own layout is compared with the file the browser reads.
+      const expected = outcome.id === "default"
+        ? path.join(root, "..", "..", "crates", "theme", "layouts", "default.json")
+        : path.join(layouts, `${outcome.id}.layout.json`);
+      assert.deepEqual(outcome.file, JSON.parse(await readFile(expected, "utf8")), `${source}: layout ${outcome.id}`);
+      if (outcome.id !== "default") produced.push(`${outcome.id}.layout.json`);
+    }
+  }
+  assert.deepEqual(produced.sort(), names.filter((n) => n.endsWith(".json")).sort());
+});
+
+const layoutErrors = [
+  ["html.tsx", 10, "<div> is not a layout component: a layout has no HTML or SVG"],
+  ["widget-component.tsx", 10, "<Text> is not a layout component: a layout holds regions and the browser's pieces"],
+  ["unknown-setting.tsx", 11, "settings.theme is not a setting a layout can read"],
+  ["bad-value.tsx", 10, 'settings.address_bar cannot be "bottom"; it is one of "sidebar", "top"'],
+  ["unknown-prop.tsx", 8, "<Sidebar> has no prop side"],
+  ["size.tsx", 7, "<TopBar> takes height, a whole number of DIP"],
+  ["hook.tsx", 7, "a layout runs no code: useState cannot be used in one"],
+  ["leaf-children.tsx", 9, "<Page> takes no children"],
+  ["bare-binding.tsx", 10, "<Show> when tests settings.address_bar with eq or ne and one of its values"],
+  ["not-window.tsx", 6, "a layout starts with <Window>"],
+];
+
+for (const [file, line, message] of layoutErrors) {
+  test(`layout ${file} is refused where it is written`, async () => {
+    const outcomes = await compileFile(path.join("test", "layout-errors", file), root);
+    assert.equal(outcomes.length, 1);
+    const [outcome] = outcomes;
+    assert.equal(outcome.kind, "errors", JSON.stringify(outcome));
+    assert.equal(outcome.problems.length, 1, JSON.stringify(outcome.problems));
+    const [problem] = outcome.problems;
+    assert.ok(problem.message.startsWith(`layout broken: ${message}`), problem.message);
+    assert.match(problem.at, new RegExp(`^test/layout-errors/${file.replace(".", "\\.")}:${line}:\\d+$`));
+  });
+}
+
+test("the command line writes layouts next to widgets", async () => {
+  const out = await mkdtemp(path.join(tmpdir(), "layouts-test-"));
+  try {
+    const lines = [];
+    const status = await main(["--out", out, path.join("test", "layouts", "dusk.tsx")], { cwd: root, log: (l) => lines.push(l) });
+    assert.equal(status, 0, lines.join("\n"));
+    const written = JSON.parse(await readFile(path.join(out, "dusk.layout.json"), "utf8"));
+    assert.deepEqual(written, JSON.parse(await readFile(path.join(layouts, "dusk.layout.json"), "utf8")));
+  } finally {
+    await rm(out, { recursive: true, force: true });
+  }
+});
+
 const logic = [
   ["hook.tsx", "counter", 8, "useState"],
   ["handler.tsx", "clicker", 9, "onPress on <Button>"],
@@ -116,7 +174,7 @@ test("files that cannot be compiled say why", async () => {
   // A module that exports no widget.
   const empty = await compileFile(path.join("test", "broken", "empty.tsx"), root);
   assert.deepEqual(empty, [
-    { kind: "errors", id: undefined, problems: [{ message: "the file exports no widget", at: "test/broken/empty.tsx" }] },
+    { kind: "errors", id: undefined, problems: [{ message: "the file exports no widget or layout", at: "test/broken/empty.tsx" }] },
   ]);
   // A module that throws while it is loaded.
   const throws = await compileFile(path.join("test", "broken", "throws.tsx"), root);

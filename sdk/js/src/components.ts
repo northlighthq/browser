@@ -20,7 +20,7 @@ export type Child = Element | Nothing | readonly Child[];
 
 type NumberProp = number | BoundTo<number>;
 
-function component<P>(name: string): (props: P) => Element {
+export function component<P>(name: string): (props: P) => Element {
   const marker = (): never => {
     throw new Error(`<${name}> is a component: write it in JSX`);
   };

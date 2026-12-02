@@ -22,7 +22,8 @@ import {
   type Element,
   type Source,
 } from "./core.ts";
-import { componentName } from "./components.ts";
+import { componentName, Match, Show, Switch } from "./components.ts";
+import { isLayout, LAYOUT_BINDINGS, LAYOUT_KINDS, layoutContext, type ThemeLayout } from "./layout.ts";
 import { isWidget, type Widget, type WidgetDefinition } from "./widget.ts";
 import {
   CHART_KINDS,
@@ -38,6 +39,8 @@ import {
   type Bindable,
   type Binding,
   type Format,
+  type LayoutNode,
+  type LayoutTest,
   type SizeClass,
   type TextPart,
   type Test,
@@ -74,6 +77,7 @@ export interface WidgetFile {
 export type Outcome =
   | { kind: "widget"; id: string; file: WidgetFile }
   | { kind: "logic"; id: string; what: string; at: Place | undefined }
+  | { kind: "layout"; id: string; file: LayoutNode }
   | { kind: "errors"; id: string | undefined; problems: Problem[] };
 
 /** Props each component takes besides `children`. */
@@ -938,19 +942,351 @@ function compileWidget(widget: Widget, skip: readonly string[]): Outcome {
   return { kind: "widget", id, file };
 }
 
+/** Props each layout component takes besides `children`, by node kind. */
+const LAYOUT_PROPS: Record<string, readonly string[]> = {
+  top_bar: ["height"],
+  sidebar: ["width"],
+  placement: ["id"],
+};
+
+/** Layout nodes without children. */
+const LAYOUT_LEAVES = new Set([
+  "page", "dock", "tab_list", "omnibox", "nav_buttons", "workspaces", "footer", "downloads",
+  "spacer", "placement",
+]);
+
 /**
- * Compiles every widget a module exports. `skip` lists path prefixes (the SDK's own
- * sources, the bundle) that are never reported as the place of an error.
+ * Compiles a layout: the elements its function returns into the browser's layout tree.
+ * It checks what only the source can show (components that are not the layout's,
+ * unknown props, sizes that are not whole numbers, tests of anything but the layout
+ * settings and their values); the rules of the whole tree in every combination of
+ * settings are the browser's to check, when the theme loads.
+ */
+class LayoutCompiler {
+  readonly problems: Problem[] = [];
+  private at: Source | undefined;
+  private readonly skip: readonly string[];
+
+  constructor(skip: readonly string[]) {
+    this.skip = skip;
+  }
+
+  problem(message: string, at: Place | undefined = place(this.at)): void {
+    this.problems.push({ message, at });
+  }
+
+  /** Records an exception from the author's code. */
+  caught(error: unknown): void {
+    if (error instanceof NeedsLogic) {
+      this.problem(
+        `a layout runs no code: ${error.what} cannot be used in one`,
+        place(error.source) ?? locate(error.stack, this.skip) ?? place(this.at),
+      );
+    } else if (error instanceof BuildError) {
+      this.problem(error.message, place(error.source) ?? locate(error.stack, this.skip) ?? place(this.at));
+    } else if (error instanceof Error) {
+      this.problem(`${error.name}: ${error.message}`, locate(error.stack, this.skip) ?? place(this.at));
+    } else {
+      this.problem("the layout threw a value that is not an error", place(this.at));
+    }
+  }
+
+  root(value: unknown): LayoutNode | undefined {
+    return this.single(value, "a layout");
+  }
+
+  /** Flattens children: arrays, fragments and the author's own components. */
+  private expand(value: unknown, out: unknown[]): void {
+    if (isNothing(value)) {
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        this.expand(item, out);
+      }
+      return;
+    }
+    if (!isElement(value)) {
+      out.push(value);
+      return;
+    }
+    const outer = this.at;
+    this.at = value.source ?? outer;
+    try {
+      if (value.type === Fragment) {
+        this.expand(value.props["children"], out);
+      } else if (componentName(value.type) !== undefined) {
+        out.push(value);
+      } else if (typeof value.type === "string") {
+        this.problem(`<${value.type}> is not a layout component: a layout has no HTML or SVG`);
+      } else if (typeof value.type === "function" && bindingOf(value.type) === undefined) {
+        try {
+          this.expand((value.type as (props: unknown) => unknown)({ ...value.props }), out);
+        } catch (error) {
+          this.caught(error);
+        }
+      } else {
+        this.problem("an element whose type is not a component");
+      }
+    } finally {
+      this.at = outer;
+    }
+  }
+
+  private nodes(value: unknown): LayoutNode[] {
+    const entries: unknown[] = [];
+    this.expand(value, entries);
+    const nodes: LayoutNode[] = [];
+    for (const entry of entries) {
+      if (isElement(entry)) {
+        const outer = this.at;
+        this.at = entry.source ?? outer;
+        try {
+          const node = this.build(entry);
+          nodes.push(...(node === undefined ? [] : Array.isArray(node) ? node : [node]));
+        } catch (error) {
+          this.caught(error);
+        } finally {
+          this.at = outer;
+        }
+      } else {
+        this.problem("text, a number or a binding in a layout: a layout holds only its components");
+      }
+    }
+    return nodes;
+  }
+
+  /** Exactly one node, as the root and the branches of <Show> and <Match> need. */
+  private single(value: unknown, what: string): LayoutNode | undefined {
+    const before = this.problems.length;
+    const nodes = this.nodes(value);
+    if (nodes.length !== 1) {
+      if (this.problems.length === before) {
+        this.problem(
+          nodes.length === 0
+            ? `${what} renders nothing: it must be one element`
+            : `${what} must be one element, not ${nodes.length}`,
+        );
+      }
+      return undefined;
+    }
+    return nodes[0];
+  }
+
+  private build(element: Element): LayoutNode | LayoutNode[] | undefined {
+    const p = element.props;
+    if (element.type === Show) {
+      return this.show(p);
+    }
+    if (element.type === Switch) {
+      return this.switch(p);
+    }
+    if (element.type === Match) {
+      this.problem("<Match> stands only in a <Switch>");
+      return undefined;
+    }
+    const kind = LAYOUT_KINDS.get(element.type);
+    const name = componentName(element.type) ?? "";
+    if (kind === undefined) {
+      this.problem(`<${name}> is not a layout component: a layout holds regions and the browser's pieces`);
+      return undefined;
+    }
+    let refused = false;
+    for (const prop of Object.keys(p)) {
+      if (prop === "children") {
+        if (LAYOUT_LEAVES.has(kind) && !isNothing(p[prop]) && !(Array.isArray(p[prop]) && (p[prop] as unknown[]).length === 0)) {
+          this.problem(`<${name}> takes no children`);
+          refused = true;
+        }
+      } else if (prop in REFUSED) {
+        this.problem(`<${name}> has no ${prop}: ${REFUSED[prop]}`);
+        refused = true;
+      } else if (!(LAYOUT_PROPS[kind] ?? []).includes(prop)) {
+        this.problem(`<${name}> has no prop ${prop}`);
+        refused = true;
+      }
+    }
+    if (refused) {
+      return undefined;
+    }
+    switch (kind) {
+      case "top_bar":
+        return { kind, height: this.size(name, "height", p["height"]), children: this.nodes(p["children"]) };
+      case "sidebar":
+        return { kind, width: this.size(name, "width", p["width"]), children: this.nodes(p["children"]) };
+      case "window":
+      case "row":
+      case "column":
+        return { kind, children: this.nodes(p["children"]) };
+      case "placement":
+        if (typeof p["id"] !== "string") {
+          this.problem("<Placement> takes an id, the name of a placement such as \"sidebar.top\"");
+          return undefined;
+        }
+        return { kind, id: p["id"] };
+      default:
+        return { kind } as LayoutNode;
+    }
+  }
+
+  /** A size in DIP: a whole number written in the source. */
+  private size(name: string, prop: string, value: unknown): number {
+    if (typeof value !== "number" || !Number.isInteger(value)) {
+      this.problem(`<${name}> takes ${prop}, a whole number of DIP`);
+      return 0;
+    }
+    return value;
+  }
+
+  private show(p: Readonly<Record<string, unknown>>): LayoutNode | LayoutNode[] | undefined {
+    for (const prop of Object.keys(p)) {
+      if (!["when", "children", "fallback"].includes(prop)) {
+        this.problem(`<Show> has no prop ${prop}`);
+      }
+    }
+    if (typeof p["when"] === "boolean") {
+      return this.nodes(p["when"] ? p["children"] : p["fallback"]);
+    }
+    const test = this.test(p["when"], "<Show>");
+    const then = this.single(p["children"], "the children of <Show>");
+    const otherwise = isNothing(p["fallback"]) ? undefined : this.single(p["fallback"], "the fallback of <Show>");
+    if (test === undefined || then === undefined) {
+      return undefined;
+    }
+    return otherwise === undefined ? { kind: "when", test, then } : { kind: "when", test, then, else: otherwise };
+  }
+
+  private switch(p: Readonly<Record<string, unknown>>): LayoutNode[] | undefined {
+    const entries: unknown[] = [];
+    this.expand(p["children"], entries);
+    const matches: Element[] = [];
+    for (const entry of entries) {
+      if (isElement(entry) && entry.type === Match) {
+        matches.push(entry);
+      } else {
+        this.problem("a <Switch> holds only <Match> elements");
+      }
+    }
+    // The first match that holds wins: build from the last, each test wrapping the rest.
+    let rest: LayoutNode[] = isNothing(p["fallback"]) ? [] : this.nodes(p["fallback"]);
+    for (const match of matches.reverse()) {
+      const outer = this.at;
+      this.at = match.source ?? outer;
+      try {
+        for (const prop of Object.keys(match.props)) {
+          if (prop !== "when" && prop !== "children") {
+            this.problem(`<Match> has no prop ${prop}`);
+          }
+        }
+        const when = match.props["when"];
+        if (typeof when === "boolean") {
+          if (when) {
+            rest = this.nodes(match.props["children"]);
+          }
+          continue;
+        }
+        const test = this.test(when, "<Match>");
+        const then = this.single(match.props["children"], "the children of <Match>");
+        if (test === undefined || then === undefined) {
+          continue;
+        }
+        if (rest.length > 1) {
+          this.problem("the rest of a <Switch> must be one element");
+          continue;
+        }
+        const node: LayoutNode = rest[0] === undefined ? { kind: "when", test, then } : { kind: "when", test, then, else: rest[0] };
+        rest = [node];
+      } finally {
+        this.at = outer;
+      }
+    }
+    return rest;
+  }
+
+  /** The test of a <Show> or <Match>: `eq` or `ne` on a layout setting and one of its values. */
+  private test(when: unknown, what: string): LayoutTest | undefined {
+    const condition: Condition | undefined = conditionOf(when);
+    const state = condition?.binding ?? bindingOf(when);
+    if (state === undefined) {
+      this.problem(`${what} when takes a test of a layout setting (eq, ne), settings.compact or a boolean`);
+      return undefined;
+    }
+    const bind = "/" + [state.root, ...state.path].map(token).join("/");
+    const values = LAYOUT_BINDINGS[bind];
+    if ((state.root !== "settings" && state.root !== "window") || values === undefined) {
+      this.problem(
+        `${describe(state)} is not a setting a layout can read; use settings.address_bar, settings.sidebar_side, ` +
+          "settings.compact, settings.dock_side or window.width",
+      );
+      return undefined;
+    }
+    if (condition === undefined || condition.op === "exists") {
+      // A bare binding tests a switch for being on.
+      if (bind === "/settings/compact") {
+        return { bind, op: "eq", value: true };
+      }
+      this.problem(`${what} when tests ${describe(state)} with eq or ne and one of its values`);
+      return undefined;
+    }
+    if (condition.op !== "eq" && condition.op !== "ne") {
+      this.problem(`a layout tests settings with eq or ne, not ${condition.op}`);
+      return undefined;
+    }
+    if (!values.includes(condition.value as string | boolean)) {
+      this.problem(
+        `${describe(state)} cannot be ${JSON.stringify(condition.value)}; it is one of ${values.map((v) => JSON.stringify(v)).join(", ")}`,
+      );
+      return undefined;
+    }
+    return { bind, op: condition.op, value: condition.value as string | boolean };
+  }
+}
+
+function compileLayout(layout: ThemeLayout, skip: readonly string[]): Outcome {
+  const at = locate(layout.stack, skip);
+  const id = typeof layout.id === "string" && CONTRIBUTION_ID.test(layout.id) ? layout.id : undefined;
+  if (id === undefined) {
+    return { kind: "errors", id, problems: [{ message: "a layout id must be 1 to 32 characters of [a-z0-9_-]", at }] };
+  }
+  const compiler = new LayoutCompiler(skip);
+  let root: LayoutNode | undefined;
+  try {
+    root = compiler.root(layout.render(layoutContext()));
+  } catch (error) {
+    compiler.caught(error);
+  }
+  if (root !== undefined && root.kind !== "window" && compiler.problems.length === 0) {
+    compiler.problem("a layout starts with <Window>", at);
+  }
+  if (compiler.problems.length > 0 || root === undefined) {
+    return {
+      kind: "errors",
+      id,
+      problems: compiler.problems.map((p) => ({ message: `layout ${id}: ${p.message}`, at: p.at ?? at })),
+    };
+  }
+  return { kind: "layout", id, file: root };
+}
+
+/**
+ * Compiles every widget and layout a module exports. `skip` lists path prefixes (the
+ * SDK's own sources, the bundle) that are never reported as the place of an error.
  */
 export function compileModule(module: Readonly<Record<string, unknown>>, skip: readonly string[]): Outcome[] {
   const outcomes: Outcome[] = [];
   for (const value of Object.values(module)) {
     if (isWidget(value)) {
       outcomes.push(compileWidget(value, skip));
+    } else if (isLayout(value)) {
+      outcomes.push(compileLayout(value, skip));
     }
   }
   if (outcomes.length === 0) {
-    outcomes.push({ kind: "errors", id: undefined, problems: [{ message: "the file exports no widget", at: undefined }] });
+    outcomes.push({
+      kind: "errors",
+      id: undefined,
+      problems: [{ message: "the file exports no widget or layout", at: undefined }],
+    });
   }
   return outcomes;
 }

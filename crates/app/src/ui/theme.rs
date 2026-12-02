@@ -559,6 +559,11 @@ pub fn export(
         name: name.to_string(),
         dark: variant(Variant::Dark),
         light: variant(Variant::Light),
+        // The chosen theme's own arrangement of the window goes with its colours.
+        layout: themes
+            .iter()
+            .find(|t| t.id == id)
+            .and_then(|t| t.layout.clone()),
     };
     let text = exported.to_json()?;
     Theme::parse(&text).map_err(|e| format!("cannot export the theme: {e}"))?;

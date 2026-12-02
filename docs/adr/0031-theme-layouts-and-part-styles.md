@@ -97,6 +97,33 @@ written as JSON, validated in Rust, and interpreted by the browser. Neither is C
   the interpreter (no visible change), then the part catalog and styles, then new pieces
   (the horizontal tab strip) and variants.
 
+### Decided while implementing
+
+The layout part is built (`crates/theme/src/layout.rs`, `docs/themes.md`). Points this
+decision left open were settled as follows:
+
+- **Form**: nodes tagged by `kind` in snake case; `Show` and `Switch` compile to nested
+  `when` nodes with a test `{bind, op, value}`, `op` being `eq` or `ne`. Bindings are
+  JSON pointers: `/settings/address_bar`, `/settings/sidebar_side`,
+  `/settings/compact`, `/settings/dock_side` and `/window/width`. A layout is at most
+  16 levels deep and 256 nodes, both branches of every `when` counted.
+- **Width classes**: `narrow` below 960 DIP, `regular` 960 to 1599, `wide` from 1600.
+  Every width class is part of the check whether the layout reads the width or not,
+  because the page's minimum depends on it.
+- **Page minimum**: 400 by 300 DIP in a reference window per class (720, 960 and 1600
+  DIP wide, 540 high), after the regions beside and above it and 16 DIP of margins per
+  axis.
+- **Required regions**: exactly one top bar (the window's title bar, ADR 0015) holding
+  at least one `Spacer` (its draggable space); exactly one sidebar, where the prompt and
+  download sheets rise; exactly one `Dock`. The split view is part of `Page`.
+- **What the views can draw**: until the interpreter grows, a layout must be one of the
+  arrangements the views draw today (the top bar above the sidebar and the page area in
+  either order; the dock right of or below the page), with the pieces in the order the
+  UI page draws them. Anything else is refused rather than drawn differently. `TabStrip`
+  is not accepted until it exists (L4).
+- **Placements**: only region-level ones are accepted: `titlebar.*` in the top bar,
+  `sidebar.*`, `footer` and `status` in the sidebar.
+
 ## Consequences
 
 - Themes can change the window's structure and the pieces' look in detail, with CSS
