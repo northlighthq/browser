@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/app", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/vault", "crates/winmain"]
+members = ["crates/app", "crates/devkit", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/vault", "crates/winmain"]
 # The Windows DLL is built explicitly (`cargo xwin build -p winmain --target
 # x86_64-pc-windows-msvc`); everywhere else it would be an empty library.
-default-members = ["crates/app", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/vault"]
+default-members = ["crates/app", "crates/devkit", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/vault"]
 
 [workspace.package]
 edition = "2024"
@@ -64,6 +64,9 @@ ed25519-dalek = { version = "3.0.0", default-features = false, features = ["zero
 # SHA-256 of package entries and publisher key fingerprints (`package`); the SHA-2
 # implementation `ed25519-dalek` already uses for SHA-512.
 sha2 = { version = "0.11.3", default-features = false }
+# Terminal attributes (`tcgetattr`, `tcsetattr`) so `devkit` reads passphrases without
+# echoing them.
+libc = "0.2.191"
 # Unicode Normalization Form C for vault passphrases (RFC 8265 OpaqueString practice), so
 # the same passphrase typed on keyboards or input methods that produce composed or
 # decomposed characters unlocks the same slot.
