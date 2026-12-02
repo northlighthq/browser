@@ -351,6 +351,12 @@ fn deactivate(id: &str, reason: UnloadReason) {
 
 /// Runs a command of the Plugins category.
 pub(super) fn run(action: PluginAction) -> Result<(), String> {
+    if matches!(action, PluginAction::Refresh) {
+        // Sends the state again. Not the user's command, so the last refusal stays shown
+        // (a plugin's category asks for this whenever it is drawn again).
+        push();
+        return Ok(());
+    }
     let result = match action {
         PluginAction::Open { path } => open(path),
         PluginAction::Answer { token, install } => answer(token, install),

@@ -114,7 +114,8 @@ function BrowserArea(props: { id: string }) {
   const p = () => pluginOf(props.id);
   const installed = () => plugins()?.plugins.find((i) => i.id === props.id);
   onMount(() => {
-    if (pluginOf(props.id)?.installed && !plugins()) void runPlugin({ do: "refresh" });
+    // The audit counts change without a message; drawn again, the area asks for them.
+    if (pluginOf(props.id)?.installed) void runPlugin({ do: "refresh" });
   });
   return (
     <Show when={p()}>
