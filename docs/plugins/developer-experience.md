@@ -50,10 +50,11 @@ published crate and binary names follow the product name (provisional).
   test harness. `devkit build` runs it with Node when the plugin has a `package.json`;
   its exact-pinned dependencies run no install scripts.
 
-  The static half exists in `sdk/js/` ([widgets](widgets.md), section 1.2): the
-  components, the JSX runtime (`jsxImportSource` is the package's name, read from its
+  The package is in `sdk/js/` ([widgets](widgets.md), section 1.2): the components,
+  the JSX runtime (`jsxImportSource` is the package's name, read from its
   `package.json` by the build, so a rename changes that file and the `tsconfig.json` and
-  imports of the plugin), and `bin/build.mjs`, which writes widget files. The sources
+  imports of the plugin), `bin/build.mjs`, which writes widget files and bundles a
+  plugin's logic, and the logic runtime with hooks and requests. The sources
   are TypeScript that esbuild bundles into each widget at build time; the build script
   is plain JavaScript so Node runs it from an installed package. Its types import the
   generated `crates/ipc/bindings/`, which in turn import `Tone`, `Gap`, `Direction` and
@@ -66,8 +67,9 @@ published crate and binary names follow the product name (provisional).
   ```sh
   npm --prefix sdk/js ci          # dependencies (once, and after lockfile changes)
   npm --prefix sdk/js run check   # type-check the SDK and its fixtures
-  npm --prefix sdk/js test        # golden and error tests of the build
+  npm --prefix sdk/js test        # golden and error tests of the build, the logic runtime
   cargo test -p plugins           # the browser's validator on the expected widget files
+  cargo test -p host --test js widget_   # the logic fixture in the JavaScript host
   ```
 - **Other languages**: `ipc`'s types are exported as TypeScript with `ts-rs` (already used
   for the UI page's bindings) for AssemblyScript and for documentation; a JSON Schema

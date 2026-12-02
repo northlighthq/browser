@@ -9,7 +9,7 @@
 // Node, and each widget it exports is written to <dir>/<id>.json, each layout to
 // <dir>/<id>.layout.json. Exit status: 0 when everything compiled, 1 on errors, 2 when
 // the only problem is that some widgets need logic, which needs the plugin host (not
-// available yet).
+// available yet). `bundleLogic` bundles a plugin's logic module instead.
 //
 // Plain JavaScript, so that Node runs it from an installed package without a build.
 
@@ -114,6 +114,29 @@ export async function compileFile(file, cwd = process.cwd()) {
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * Bundles a plugin's logic, the module that exports `logic()`'s `start` and `handle`,
+ * into one ES module of source text for the JavaScript plugin host. JSX is in its
+ * production form, so the output names no path of the machine it was built on.
+ */
+export async function bundleLogic(file, cwd = process.cwd()) {
+  const result = await build({
+    entryPoints: [path.resolve(cwd, file)],
+    absWorkingDir: root,
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "neutral",
+    target: "es2023",
+    jsx: "automatic",
+    jsxImportSource: name,
+    legalComments: "none",
+    logLevel: "silent",
+    plugins: [sdk],
+  });
+  return result.outputFiles[0].text;
 }
 
 /** Compiles `files` and writes each widget to `<out>/<id>.json`. Returns the exit status. */

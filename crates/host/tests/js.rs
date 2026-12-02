@@ -17,6 +17,7 @@ use ipc::codec::Attachment;
 use ipc::delivery::DeliveryKind;
 use ipc::messages::{BrowserMessage, HostLimits, HostMessage, LoadFailure, LogLevel, TrapKind};
 use ipc::request::PluginRequest;
+use serde_json::{Value, json};
 
 /// Fuel that `init`'s hint (3 million per millisecond) turns into a 50 ms deadline.
 const FUEL: u64 = 150_000_000;
@@ -540,4 +541,244 @@ fn the_javascript_host_runs_one_instance_on_one_worker() {
         assert!(!status.success(), "{limits:?}");
         assert!(stderr.contains("one instance on one worker"), "{stderr}");
     }
+}
+
+// The SDK's logic runtime in the real engine: `sdk/js/test/plugin/counter.tsx`, bundled
+// by the SDK (whose `npm test` checks that this copy is current).
+const COUNTER: &str = include_str!("fixtures/counter.js");
+
+const GESTURE: &str = "AAAAAAAAAAAAAAAAAAAAAA";
+
+/// A host running the counter plugin with one copy, `K1`, placed at size `s`.
+fn counter(name: &str) -> Host {
+    let mut host = host(name);
+    let mut start: Value = serde_json::from_str(START).unwrap();
+    start["widgets"] = json!([{"widget": "counter", "instance_key": "K1", "placement": "sidebar.top", "size": "s"}]);
+    let module = COUNTER.as_bytes();
+    let load = BrowserMessage::Load {
+        instance: 1,
+        memory_mib: 4,
+        fuel: PATIENT_FUEL,
+        start: serde_json::from_value(start).unwrap(),
+        attachment: Attachment::of(module).unwrap(),
+    };
+    host.send(&load, Some(module));
+    assert_eq!(next(&mut host), HostMessage::Loaded { instance: 1 });
+    host
+}
+
+/// The next request the plugin sent, with its call id.
+fn request(host: &mut Host) -> (u32, PluginRequest) {
+    match next(host) {
+        HostMessage::Request { call, request, .. } => (call, request),
+        other => panic!("expected a request, got {other:?}"),
+    }
+}
+
+/// Answers `call` with `result` (`{"ok": ...}` or `{"err": ...}`).
+fn reply(host: &mut Host, call: u32, result: &str) {
+    host.send(
+        &deliver(&format!(
+            r#"{{"d":"reply","call":{call},"result":{result}}}"#
+        )),
+        None,
+    );
+}
+
+fn done(host: &mut Host, call: u32) {
+    reply(host, call, r#"{"ok":{"res":"done"}}"#);
+}
+
+fn press(host: &mut Host, key: &str) {
+    host.send(
+        &deliver(&format!(
+            r#"{{"d":"component_action","widget":"counter","instance_key":"K1","key":"{key}","value":"press","gesture":"{GESTURE}"}}"#
+        )),
+        None,
+    );
+}
+
+/// The patch of the next request, answered.
+fn patch(host: &mut Host) -> Value {
+    let (call, request) = request(host);
+    let PluginRequest::WidgetPatch {
+        widget,
+        instance_key,
+        patch,
+    } = request
+    else {
+        panic!("expected a patch, got {request:?}");
+    };
+    assert_eq!(widget.as_str(), "counter");
+    assert_eq!(instance_key.unwrap().as_str(), "K1");
+    done(host, call);
+    patch.into_value()
+}
+
+/// The counter's tree as `counter.tsx` describes it, with the SDK's documented
+/// defaults (widgets.md, section 1.2): columns with the small gap, neutral body text.
+fn counter_tree(count: u32, ticks: u32, refused: Option<u32>) -> Value {
+    let text = |text: String, tone: &str, size: &str| json!({"kind": "text", "text": text, "tone": tone, "size": size});
+    let rows: Vec<Value> = (1..=count)
+        .rev()
+        .map(|n| json!({"kind": "list_item", "key": format!("row-{n}"), "children": [text(format!("Row {n}"), "neutral", "body")]}))
+        .collect();
+    let mut children = vec![
+        text(
+            format!("Pressed {count} times in s"),
+            if count > 0 { "accent" } else { "neutral" },
+            "body",
+        ),
+        json!({"kind": "button", "key": "add", "label": "Add", "tone": "neutral"}),
+        json!({"kind": "button", "key": "tell", "label": "Tell", "tone": "neutral"}),
+        json!({"kind": "list", "items": rows}),
+        text(format!("{ticks} minutes"), "neutral", "small"),
+    ];
+    if let Some(code) = refused {
+        children
+            .push(json!({"kind": "badge", "text": format!("Refused: {code}"), "tone": "danger"}));
+    }
+    json!({"kind": "stack", "direction": "column", "gap": "small", "children": children})
+}
+
+/// Checks `tree` with the browser's own validator of widget layouts.
+fn valid(tree: &Value) {
+    let node: plugins::layout::WidgetNode = serde_json::from_value(tree.clone()).unwrap();
+    plugins::layout::validate(&node).unwrap();
+}
+
+/// Applies a patch's operations in order, as RFC 6902 defines `add`, `remove`,
+/// `replace` and `move` (the ones the SDK sends).
+fn apply(tree: &mut Value, patch: &Value) {
+    fn split(path: &str) -> (&str, String) {
+        let at = path.rfind('/').unwrap();
+        let token = path[at + 1..].replace("~1", "/").replace("~0", "~");
+        (&path[..at], token)
+    }
+    fn take(tree: &mut Value, path: &str) -> Value {
+        let (parent, last) = split(path);
+        match tree.pointer_mut(parent).unwrap() {
+            Value::Array(items) => items.remove(last.parse().unwrap()),
+            Value::Object(fields) => fields.remove(&last).unwrap(),
+            other => panic!("{path} is inside {other}"),
+        }
+    }
+    fn put(tree: &mut Value, path: &str, value: Value, insert: bool) {
+        if path.is_empty() {
+            *tree = value;
+            return;
+        }
+        let (parent, last) = split(path);
+        match tree.pointer_mut(parent).unwrap() {
+            Value::Array(items) => {
+                let at: usize = last.parse().unwrap();
+                if insert {
+                    assert!(at <= items.len(), "{path} is past the end");
+                    items.insert(at, value);
+                } else {
+                    items[at] = value;
+                }
+            }
+            Value::Object(fields) => {
+                assert!(
+                    insert || fields.contains_key(&last),
+                    "{path} replaces nothing"
+                );
+                fields.insert(last, value);
+            }
+            other => panic!("{path} is inside {other}"),
+        }
+    }
+    for op in patch.as_array().unwrap() {
+        let path = op["path"].as_str().unwrap();
+        match op["op"].as_str().unwrap() {
+            "add" => put(tree, path, op["value"].clone(), true),
+            "replace" => put(tree, path, op["value"].clone(), false),
+            "remove" => drop(take(tree, path)),
+            "move" => {
+                let value = take(tree, op["from"].as_str().unwrap());
+                put(tree, path, value, true);
+            }
+            other => panic!("unknown operation {other}"),
+        }
+    }
+}
+
+#[test]
+fn widget_renders_its_tree_then_patches_it_after_each_click() {
+    let mut host = counter("widget-click");
+    let (call, render) = request(&mut host);
+    let PluginRequest::WidgetRender {
+        widget,
+        instance_key,
+        tree,
+    } = render
+    else {
+        panic!("expected the first tree, got {render:?}");
+    };
+    assert_eq!(widget.as_str(), "counter");
+    assert_eq!(instance_key.unwrap().as_str(), "K1");
+    let mut tree = tree.into_value();
+    assert_eq!(tree, counter_tree(0, 0, None));
+    valid(&tree);
+    done(&mut host, call);
+    // The interval asks for a browser timer once the copy is rendered.
+    let (call, timer) = request(&mut host);
+    let PluginRequest::TimerSet {
+        timer,
+        after_ms: 60_000,
+        every_ms: Some(60_000),
+    } = timer
+    else {
+        panic!("expected a timer of one minute, got {timer:?}");
+    };
+    assert_eq!(timer.as_str(), "t1");
+    done(&mut host, call);
+
+    press(&mut host, "add");
+    apply(&mut tree, &patch(&mut host));
+    assert_eq!(tree, counter_tree(1, 0, None));
+    valid(&tree);
+
+    // The new row goes before the one that stays: one keyed insertion.
+    press(&mut host, "add");
+    let second = patch(&mut host);
+    assert_eq!(
+        second,
+        json!([
+            {"op": "replace", "path": "/children/0/text", "value": "Pressed 2 times in s"},
+            {"op": "add", "path": "/children/3/items/0", "value": counter_tree(2, 0, None)["children"][3]["items"][0]},
+        ])
+    );
+    apply(&mut tree, &second);
+    assert_eq!(tree, counter_tree(2, 0, None));
+    valid(&tree);
+
+    host.send(&deliver(r#"{"d":"timer","timer":"t1"}"#), None);
+    apply(&mut tree, &patch(&mut host));
+    assert_eq!(tree, counter_tree(2, 1, None));
+}
+
+#[test]
+fn widget_sees_a_refusal_with_its_code() {
+    let mut host = counter("widget-refused");
+    for _ in 0..2 {
+        let (call, _) = request(&mut host);
+        done(&mut host, call);
+    }
+    press(&mut host, "tell");
+    let (call, notify) = request(&mut host);
+    assert!(
+        matches!(&notify, PluginRequest::Notify { text, .. } if text.as_str() == "Pressed 0 times"),
+        "{notify:?}"
+    );
+    reply(
+        &mut host,
+        call,
+        r#"{"err":{"code":403,"detail":"notify is not granted"}}"#,
+    );
+    let mut tree = counter_tree(0, 0, None);
+    apply(&mut tree, &patch(&mut host));
+    assert_eq!(tree, counter_tree(0, 0, Some(403)));
+    valid(&tree);
 }

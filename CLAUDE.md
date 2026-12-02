@@ -197,8 +197,11 @@ crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF 
 sdk/js/               JavaScript SDK (npm, MIT OR Apache-2.0): JSX components for widgets
                       and theme layouts (`src/layout.ts`), and bin/build.mjs, which compiles
                       static widgets into widget files and layouts into `theme.json`
-                      layouts; test/ golden fixtures that `plugins` and `theme` also
-                      validate
+                      layouts and bundles plugin logic; src/logic.ts the logic runtime
+                      (hooks, requests, rendering through src/compile.ts), src/patch.ts
+                      keyed patches; test/ golden fixtures that `plugins` and `theme`
+                      also validate, test/plugin/ logic fixtures (counter.tsx is
+                      bundled into crates/host/tests/fixtures/counter.js)
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: the list of
                       checks in run order
   lib/                its harness (launch, DevTools sessions, check runner), fixtures

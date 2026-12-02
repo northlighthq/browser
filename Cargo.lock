@@ -880,6 +880,7 @@ dependencies = [
  "ipc",
  "landlock",
  "libc",
+ "plugins",
  "rquickjs",
  "serde_json",
  "wasmi",

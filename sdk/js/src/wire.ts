@@ -1,5 +1,5 @@
-// The browser's widget layout types, generated from the Rust types (`plugins::layout`)
-// by `cargo test`, and the lists of allowed values the build checks at run time. Each
+// The browser's widget layout types and the protocol messages of plugin logic,
+// generated from the Rust types (`plugins::layout`, `ipc`) by `cargo test`, and the lists of allowed values the build checks at run time. Each
 // list is checked against its generated type, so a value added or removed in Rust
 // makes this file fail to type-check until the list follows.
 
@@ -19,18 +19,33 @@ import type { Condition as Test } from "../../../crates/ipc/bindings/Condition.t
 import type { LayoutNode } from "../../../crates/ipc/bindings/LayoutNode.ts";
 import type { LayoutOp } from "../../../crates/ipc/bindings/LayoutOp.ts";
 import type { LayoutTest } from "../../../crates/ipc/bindings/LayoutTest.ts";
+// The protocol messages the logic runtime exchanges with the plugin host.
+import type { CallResult } from "../../../crates/ipc/bindings/CallResult.ts";
+import type { Delivery } from "../../../crates/ipc/bindings/Delivery.ts";
+import type { LogLevel } from "../../../crates/ipc/bindings/LogLevel.ts";
+import type { Method } from "../../../crates/ipc/bindings/Method.ts";
+import type { PluginRequest } from "../../../crates/ipc/bindings/PluginRequest.ts";
+import type { Response } from "../../../crates/ipc/bindings/Response.ts";
+import type { Start } from "../../../crates/ipc/bindings/Start.ts";
 
 export type {
   Bindable,
   Binding,
+  CallResult,
   ChartKind,
+  Delivery,
   Format,
   IconName,
   ImageFit,
   LayoutNode,
   LayoutOp,
   LayoutTest,
+  LogLevel,
+  Method,
+  PluginRequest,
+  Response,
   SizeClass,
+  Start,
   Test,
   TestOp,
   TestValue,

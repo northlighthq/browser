@@ -54,4 +54,17 @@ export {
   type Formatted,
 } from "./core.ts";
 export { widget, type RenderContext, type Widget, type WidgetDefinition } from "./widget.ts";
+export {
+  log,
+  logic,
+  net,
+  notify,
+  request,
+  RequestError,
+  storage,
+  tabs,
+  type Answer,
+  type Host,
+  type Plugin,
+} from "./logic.ts";
 export type { Direction, Format, Gap, IconName, ImageFit, SizeClass, TextSize, Tone, WidgetNode } from "./wire.ts";

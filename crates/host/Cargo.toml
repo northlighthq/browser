@@ -40,6 +40,9 @@ rquickjs.workspace = true
 
 [dev-dependencies]
 wat.workspace = true
+# The trees the SDK's logic runtime renders in the JavaScript host are checked with the
+# browser's own widget validator.
+plugins = { path = "../plugins" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true

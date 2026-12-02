@@ -95,6 +95,8 @@ Rules beyond section 1:
   JSON, promises); nothing of the web or of Node is (no `setTimeout`, `fetch`,
   `console`, `WeakRef`, `performance`). `Atomics.wait` throws.
 - Packages carry source, never QuickJS bytecode (the host refuses it).
+- The JavaScript SDK's `logic()` provides both exports for logic widgets and turns
+  requests into promises ([widgets](widgets.md), section 1.2).
 
 ## 2. Start
 
