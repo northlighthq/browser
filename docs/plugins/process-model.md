@@ -94,6 +94,7 @@ input (implemented in `crates/host`, `host::sandbox`; tests in `crates/host/test
 | No new privileges | `prctl(PR_SET_NO_NEW_PRIVS, 1)` | yes | host exits |
 | Close inherited descriptors | everything but 0, 1, 2, 3 (`close_range`) | yes | host exits |
 | Namespaces | `unshare(CLONE_NEWUSER \| CLONE_NEWNET \| CLONE_NEWIPC \| CLONE_NEWUTS \| CLONE_NEWNS)`, ID maps, then an empty read-only root (`pivot_root` onto an empty tmpfs) | no (defence in depth) | runs; the plugins page says "plugin isolation is reduced: {reason}" |
+| No capabilities | the ambient and bounding sets emptied (`PR_CAP_AMBIENT_CLEAR_ALL`, `PR_CAPBSET_DROP`), then the effective, permitted and inheritable sets (`capset`), and all five read back as empty | yes | host exits |
 | Non-dumpable | `prctl(PR_SET_DUMPABLE, 0)` | yes | host exits; logic disabled with the reason |
 | Filesystem | Landlock ruleset handling every access right with no rule (no path reachable) | no (defence in depth) | runs; same notice |
 | Resource limits | `RLIMIT_CORE` 0, `RLIMIT_NOFILE` 16, `RLIMIT_FSIZE` 0; one malloc arena (`mallopt(M_ARENA_MAX, 1)`, see below) | yes | host exits |
@@ -106,6 +107,12 @@ kernel 7.1):
   so it comes first.
 - `unshare(CLONE_NEWUSER)` fails with `EINVAL` once the process has a second thread, so
   the namespaces come before the worker threads.
+- The user namespace makes the host root inside it, with every capability over its own
+  namespaces, which mounting the empty root needs. Nothing after that does, so every
+  capability is dropped right after it. Emptying the bounding set needs `CAP_SETPCAP`;
+  without a user namespace the host is an ordinary user without it, and its bounding set
+  is left as inherited, which grants nothing under no-new-privileges (and `execve` is
+  refused by the filter anyway).
 - A process that is already non-dumpable cannot write its own `setgroups` and `uid_map`
   (`EACCES`), so non-dumpable comes after the namespaces. The window between start and
   that step is the time to set up the namespaces, before any input is read.

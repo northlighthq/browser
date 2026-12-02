@@ -410,14 +410,36 @@ mod linux {
         sandbox::namespaces().unwrap_or_else(|e| fail(&e));
         // SAFETY: getuid takes no arguments.
         let uid = unsafe { libc::getuid() };
+        let caps = sandbox::capabilities().unwrap_or_else(|e| fail(&e));
         println!(
-            "uid {uid} root {} hostname {} tcp {} unix {}",
+            "uid {uid} root {} hostname {} tcp {} unix {} caps {}",
             list_root(),
             open_hostname(),
             tcp_connect(),
-            abstract_connect()
+            abstract_connect(),
+            caps_summary(&caps)
         );
         std::process::exit(0);
+    }
+
+    /// Which capability sets hold anything: `none`, or the names of the sets that do.
+    fn caps_summary(caps: &sandbox::Capabilities) -> String {
+        let held: Vec<&str> = [
+            ("effective", caps.effective),
+            ("permitted", caps.permitted),
+            ("inheritable", caps.inheritable),
+            ("bounding", caps.bounding),
+            ("ambient", caps.ambient),
+        ]
+        .into_iter()
+        .filter(|(_, set)| *set != 0)
+        .map(|(name, _)| name)
+        .collect();
+        if held.is_empty() {
+            "none".into()
+        } else {
+            held.join(",")
+        }
     }
 
     /// Landlock alone, without namespaces or the filter.
@@ -458,11 +480,13 @@ mod linux {
         let open: Vec<i32> = (0..64)
             .filter(|fd| unsafe { libc::fcntl(*fd, libc::F_GETFD) } != -1)
             .collect();
+        let caps = sandbox::capabilities().unwrap_or_else(|e| fail(&e));
         println!(
-            "dumpable {dumpable} core {} nofile {} fsize {} fds {open:?}",
+            "dumpable {dumpable} core {} nofile {} fsize {} fds {open:?} caps {}",
             limit(libc::RLIMIT_CORE),
             limit(libc::RLIMIT_NOFILE),
-            limit(libc::RLIMIT_FSIZE)
+            limit(libc::RLIMIT_FSIZE),
+            caps_summary(&caps)
         );
         std::process::exit(0);
     }
@@ -645,7 +669,7 @@ mod linux {
             landlock_result(env),
         );
         check(
-            "the_prepared_host_is_non_dumpable_limited_and_holds_no_inherited_descriptor",
+            "the_prepared_host_is_non_dumpable_limited_and_holds_no_inherited_descriptor_or_capability",
             prepared_result(env),
         );
         results
@@ -699,9 +723,11 @@ mod linux {
         }
         // Root inside (mapped to the caller), an empty root directory, no
         // /etc/hostname, no route to 127.0.0.1 (the new network namespace's loopback
-        // is down), and no abstract socket of the parent's network namespace.
+        // is down), and no abstract socket of the parent's network namespace. The new
+        // namespace gives root every capability in it, which `prepared` shows dropped.
         let expected = format!(
-            "uid 0 root entries0 hostname error{ENOENT} tcp error{} unix error{}",
+            "uid 0 root entries0 hostname error{ENOENT} tcp error{} unix error{} caps \
+             effective,permitted,bounding",
             libc::ENETUNREACH,
             libc::ECONNREFUSED
         );
@@ -750,7 +776,7 @@ mod linux {
     fn prepared_result(env: &Env) -> Result<(), String> {
         let run = start(env, "prepared", true);
         let expected = format!(
-            "dumpable 0 core 0/0 nofile {0}/{0} fsize 0/0 fds [0, 1, 2]",
+            "dumpable 0 core 0/0 nofile {0}/{0} fsize 0/0 fds [0, 1, 2] caps none",
             sandbox::MAX_FILES
         );
         if run.status.success() && run.stdout.trim() == expected {
