@@ -11,10 +11,14 @@ import {
   Toggle,
   log,
   logic,
+  openModal,
   useConfig,
   useData,
   useEffect,
+  useEvent,
+  useGrants,
   useInterval,
+  useMenu,
   useState,
   useStorage,
   widget,
@@ -125,6 +129,38 @@ export const mistakes = widget({ id: "mistakes", title: "Mistakes", placements }
   }
 });
 
+/** Events, grants, the use of a control, a modal and a menu. */
+export const iface = widget({ id: "iface", title: "Interface", placements }, () => {
+  const [tabs, setTabs] = useState(0);
+  const grants = useGrants();
+  const menu = useMenu();
+  useEvent("tab.created", () => setTabs((count) => count + 1));
+  return (
+    <Stack>
+      <Text>{grants.includes("tabs.read") ? `tabs ${tabs}` : "no tabs.read"}</Text>
+      <Button
+        key="ask"
+        onPress={(use) =>
+          openModal(
+            "m",
+            () => (
+              <Button key="yes" onPress={(u) => log("info", `yes ${u.gesture}`)}>
+                Yes
+              </Button>
+            ),
+            { use, onClose: (reason) => log("info", `closed ${reason}`) },
+          )
+        }
+      >
+        Ask
+      </Button>
+      <Button key="more" onPress={(use) => menu("more", [{ key: "reset", title: "Reset", onChoose: () => setTabs(0) }], use)}>
+        More
+      </Button>
+    </Stack>
+  );
+});
+
 /** A count kept in the plugin's storage under `count`. */
 export const stored = widget({ id: "stored", title: "Stored", placements }, () => {
   const [count, setCount] = useStorage<number>("count");
@@ -138,7 +174,7 @@ export const stored = widget({ id: "stored", title: "Stored", placements }, () =
   );
 });
 
-const all: Record<string, Widget> = { controls, effects, sources, unordered, mistakes, stored };
+const all: Record<string, Widget> = { controls, effects, sources, unordered, mistakes, iface, stored };
 
 export function make(names: string[], host: Host) {
   return logic(

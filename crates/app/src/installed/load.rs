@@ -13,6 +13,7 @@ use plugins::install::update::{Decision, Kind, decide};
 use plugins::install::{self, Checked};
 use plugins::settings::Schema;
 use plugins::supervisor::PluginSpec;
+use plugins::widgets::WidgetFile;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -27,6 +28,8 @@ pub struct Entry {
     pub spec: Option<PluginSpec>,
     /// Its settings schema, when it declares settings.
     pub settings: Option<Schema>,
+    /// Its widget files, read and checked, in the manifest's order.
+    pub widgets: Vec<WidgetFile>,
     /// The themes it contributes, checked.
     pub themes: Vec<theme::Theme>,
 }
@@ -89,6 +92,7 @@ pub fn load(store: &Store) -> Loaded {
                 manifest: Some(opened.manifest),
                 spec: opened.spec,
                 settings: opened.settings,
+                widgets: opened.widgets,
                 themes: opened.themes,
                 installed,
             },
@@ -100,6 +104,7 @@ pub fn load(store: &Store) -> Loaded {
                 manifest: None,
                 spec: None,
                 settings: None,
+                widgets: Vec::new(),
                 themes: Vec::new(),
                 installed,
             },
@@ -118,6 +123,7 @@ struct Opened {
     manifest: Manifest,
     spec: Option<PluginSpec>,
     settings: Option<Schema>,
+    widgets: Vec<WidgetFile>,
     themes: Vec<theme::Theme>,
 }
 
@@ -126,12 +132,14 @@ fn open(store: &Store, installed: &Installed) -> Result<Opened, String> {
     let bytes = store.read_package(&installed.record.id, &installed.record.version)?;
     let checked = install::verify_installed(&bytes, installed, &BrowserVocabulary)?;
     let settings = install::settings(&checked)?;
-    let spec = install::spec(&checked, settings.as_ref())?;
+    let widgets = install::widgets(&checked)?;
+    let spec = install::spec(&checked, settings.as_ref(), &widgets)?;
     let themes = themes_of(&checked)?;
     Ok(Opened {
         manifest: checked.manifest,
         spec,
         settings,
+        widgets,
         themes,
     })
 }
@@ -183,6 +191,7 @@ pub struct Candidate {
     pub card: InstallCard,
     pub spec: Option<PluginSpec>,
     pub settings: Option<Schema>,
+    pub widgets: Vec<WidgetFile>,
     pub themes: Vec<theme::Theme>,
     /// When the plugin is installed already: what replacing it means.
     pub update: Option<Decision>,
@@ -232,7 +241,8 @@ pub fn candidate_of(
     };
     let key = *checked.package.key();
     let settings = install::settings(&checked)?;
-    let spec = install::spec(&checked, settings.as_ref())?;
+    let widgets = install::widgets(&checked)?;
+    let spec = install::spec(&checked, settings.as_ref(), &widgets)?;
     let themes = themes_of(&checked)?;
     let facts = KeyFacts {
         fingerprint: key.fingerprint().to_string(),
@@ -250,6 +260,7 @@ pub fn candidate_of(
         card,
         spec,
         settings,
+        widgets,
         themes,
         update,
     })

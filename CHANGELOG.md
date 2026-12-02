@@ -15,7 +15,11 @@ All notable changes to this project are documented in this file. The format is b
   its state, Roll back and Uninstall, which deletes its data; a plugin with logic also
   has its own settings category, where its permissions and event switches are (each
   can be turned off at once, and what it was allowed is kept) and how much it read
-  this session. Allowing access to saved passwords asks to hold a button for two seconds or to
+  this session. The category stays while the plugin is turned off or disabled, so
+  its permissions and switches can still be changed there; a disabled plugin's
+  permissions can only be taken away, and its own settings change only while it is
+  on. Installed plugins' widgets can be placed like those of a plugin loaded for
+  development. Allowing access to saved passwords asks to hold a button for two seconds or to
   type the plugin's name, and is kept only in the Passwords keyring. Updates must be
   signed by the same publisher key, or one it handed over to, and anything new they ask
   for is asked again. A plugin whose files were changed by another program is disabled
@@ -36,6 +40,22 @@ All notable changes to this project are documented in this file. The format is b
   when an event marked as waking it arrives and unloaded after 30 seconds without
   activity; its log lines are printed to the browser's standard error. A plugin host
   that hangs, crashes or breaks the protocol is stopped without affecting the others.
+- Linux, for plugin developers: plugins' widgets appear in the sidebar (top, bottom and
+  compact rail), the footer, the status line and the title bar, each in a frame that
+  names the plugin (and says "development" for an unpacked plugin). "Arrange widgets"
+  in the profile menu lists the loaded plugins' widgets to place, and lets you move,
+  resize and remove placed ones; placements are kept in the settings. Widgets update as
+  their plugin draws them; an update the browser refuses leaves the widget as it was.
+  A plugin can open a framed dialog over the window after a click on one of its
+  controls, which closes on Escape, a click outside it or a tab switch, and a menu at
+  one of its controls headed by the plugin's name. A focused text field in a plugin's
+  widget names the plugin the text goes to. While a plugin has a widget placed, its
+  timers may be as short as one second. A demo plugin is in
+  `examples/plugins/demo-counter`.
+- For plugin authors, the JavaScript SDK: logic widgets receive events (`useEvent`),
+  see their grants (`useGrants`), open modals (`openModal`) and menus (`useMenu`) from
+  a control's handler, and `bin/build.mjs --logic <module>` writes a plugin's logic and
+  its logic widgets' files.
 - Linux, for plugin developers: a loaded plugin's requests are carried out when it
   holds their grant and answered 403 otherwise. It can keep values in its own store
   (`local` stores are kept in the profile), set timers that wake it (at least one

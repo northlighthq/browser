@@ -1,0 +1,24 @@
+{
+  "id": "counter",
+  "title": "Demo counter",
+  "placements": {
+    "sidebar.top": {
+      "sizes": [
+        "s",
+        "m"
+      ]
+    },
+    "sidebar.bottom": {
+      "sizes": [
+        "s",
+        "m"
+      ]
+    }
+  },
+  "default_placement": {
+    "placement": "sidebar.top",
+    "size": "s"
+  },
+  "layouts": {},
+  "logic": true
+}

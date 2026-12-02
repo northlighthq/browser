@@ -128,8 +128,11 @@ for (const [file, id, line, what] of logic) {
     const outcomes = await compileFile(path.join("test", "logic", file), root);
     assert.deepEqual(
       outcomes.map((o) => ({ ...o, at: o.at?.replace(/:\d+$/, "") })),
-      [{ kind: "logic", id, what, at: `test/logic/${file}:${line}` }],
+      [{ kind: "logic", id, what, at: `test/logic/${file}:${line}`, file: outcomes[0].file }],
     );
+    assert.equal(outcomes[0].file.id, id);
+    assert.equal(outcomes[0].file.logic, true);
+    assert.deepEqual(outcomes[0].file.layouts, {});
   });
 }
 
@@ -146,7 +149,8 @@ test("the command line writes widget files and tells errors from logic widgets",
     assert.deepEqual(written, JSON.parse(await readFile(path.join(fixtures, "now.json"), "utf8")));
 
     assert.equal(await main(["--out", out, fixture("logic", "hook.tsx")], { cwd: root, log }), 2);
-    assert.match(lines.at(-1), /^logic: test\/logic\/hook\.tsx:8:\d+: widget counter uses useState, .*needs the plugin host \(not available yet\)$/);
+    assert.match(lines.at(-1), /^logic: test\/logic\/hook\.tsx:8:\d+: widget counter uses useState, .*pass --logic <module>$/);
+    await assert.rejects(readFile(path.join(out, "counter.json"), "utf8"));
 
     const status = await main(["--out", out, fixture("logic", "hook.tsx"), fixture("errors", "style.tsx")], { cwd: root, log });
     assert.equal(status, 1);
@@ -191,4 +195,56 @@ test("files that cannot be compiled say why", async () => {
   assert.equal(throws[0].kind, "errors");
   assert.equal(throws[0].problems[0].message, "configuration missing");
   assert.match(throws[0].problems[0].at, /^test\/broken\/throws\.tsx:4:\d+$/);
+});
+
+test("with --logic the command line bundles the logic and writes the logic widgets' files", async () => {
+  const out = await mkdtemp(path.join(tmpdir(), "widgets-test-"));
+  try {
+    const lines = [];
+    const log = (line) => lines.push(line);
+    const counter = path.join("test", "logic", "hook.tsx");
+    const module = path.join("test", "logic", "hook-logic.tsx");
+    assert.equal(await main(["--out", out, "--logic", module, counter], { cwd: root, log }), 0);
+    assert.deepEqual(lines, []);
+    assert.equal(await readFile(path.join(out, "logic.js"), "utf8"), await bundleLogic(module, root));
+    assert.match(await readFile(path.join(out, "logic.js"), "utf8"), /export \{[^}]*\bstart\b[^}]*\}/);
+    const file = JSON.parse(await readFile(path.join(out, "counter.json"), "utf8"));
+    assert.equal(file.id, "counter");
+    assert.equal(file.logic, true);
+    assert.deepEqual(file.layouts, {});
+
+    // A module that does not build writes nothing.
+    await rm(out, { recursive: true });
+    const broken = path.join("test", "broken", "syntax.tsx");
+    assert.equal(await main(["--out", out, "--logic", broken, counter], { cwd: root, log }), 1);
+    assert.match(lines.at(-1), /^error: test\/broken\/syntax\.tsx:6:\d+: /);
+    await assert.rejects(readdir(out));
+
+    assert.equal(await main(["--out", out, counter, "--logic"], { cwd: root, log }), 1);
+    assert.match(lines.at(-1), /^usage: /);
+  } finally {
+    await rm(out, { recursive: true, force: true });
+  }
+});
+
+test("the demo plugin's built files are its current sources built", async () => {
+  const out = await mkdtemp(path.join(tmpdir(), "widgets-test-"));
+  try {
+    const demo = path.resolve(root, "../../examples/plugins/demo-counter");
+    const lines = [];
+    const status = await main(
+      ["--out", out, "--logic", path.join(demo, "src/logic.tsx"), path.join(demo, "src/widgets.tsx")],
+      { cwd: root, log: (l) => lines.push(l) },
+    );
+    assert.equal(status, 0, lines.join("\n"));
+    for (const name of ["logic.js", "counter.json"]) {
+      assert.equal(
+        await readFile(path.join(demo, "build", name), "utf8"),
+        await readFile(path.join(out, name), "utf8"),
+        `examples/plugins/demo-counter/build/${name} is stale: rebuild it (see src/widgets.tsx)`,
+      );
+    }
+  } finally {
+    await rm(out, { recursive: true, force: true });
+  }
 });

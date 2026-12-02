@@ -37,6 +37,7 @@ use plugins::net;
 use plugins::settings::{Kept, Kind, Schema};
 use plugins::supervisor::{Appearance, PluginSpec, State, Timings};
 use plugins::unpacked::{self, Unpacked, check_dev_grant};
+use plugins::widgets::WidgetFile;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -297,7 +298,7 @@ pub(super) fn appearance_changed() {
 }
 
 /// Hands `command` to `plugin-io`; false when there is no such thread or it stopped.
-fn send(command: HostCommand) -> bool {
+pub(super) fn send(command: HostCommand) -> bool {
     HOSTS.with(|hosts| match hosts.borrow().as_ref() {
         Some(handle) => match handle.send(command) {
             Ok(()) => true,
@@ -335,19 +336,23 @@ fn starting_values(
 /// The plugins read from their directories, on the UI thread: starts `plugin-io` and
 /// adds each plugin with logic to it and to the bus.
 fn add_plugins(read: Vec<Read>) {
-    let with_logic: Vec<Read> = read
-        .into_iter()
-        .filter(|r| {
-            if r.plugin.spec.is_none() {
-                eprintln!(
-                    "warning: plugin {} in {} has no logic; only plugins with logic are loaded so far",
-                    r.plugin.manifest.id,
-                    r.plugin.directory.display()
-                );
-            }
-            r.plugin.spec.is_some()
-        })
-        .collect();
+    let (with_logic, declarative): (Vec<Read>, Vec<Read>) =
+        read.into_iter().partition(|r| r.plugin.spec.is_some());
+    // A declarative plugin draws only its widgets, from their files.
+    for read in declarative {
+        let plugin = read.plugin;
+        eprintln!(
+            "plugin {}: loaded unpacked from {}, declarative only",
+            plugin.manifest.id,
+            plugin.directory.display()
+        );
+        plugin_widgets::plugin_loaded(
+            &plugin.manifest.id,
+            &plugin.manifest.name,
+            plugin.widgets,
+            true,
+        );
+    }
     if with_logic.is_empty() || !ensure_hosts() {
         return;
     }
@@ -359,6 +364,7 @@ fn add_plugins(read: Vec<Read>) {
                     manifest,
                     spec: Some(spec),
                     settings,
+                    widgets,
                 },
             config,
             store,
@@ -382,6 +388,8 @@ fn add_plugins(read: Vec<Read>) {
                 source.display()
             );
         }
+        // After `AddPlugin`: placing a copy of a logic widget loads the plugin to draw it.
+        plugin_widgets::plugin_loaded(&id, &manifest.name, widgets, true);
     }
     push_state();
 }
@@ -616,8 +624,10 @@ pub(super) fn switch_event(plugin: &str, kind: &str, on: bool) -> Result<(), Str
         .copied()
         .find(|k| k.name() == kind)
         .ok_or_else(|| format!("{kind:?} is not an event kind"))?;
-    if PLUGINS.with(|p| p.borrow().get(plugin).is_some_and(|p| p.installed)) {
-        // Kept in its install record, which then switches it here (`set_switch`).
+    let unpacked = PLUGINS.with(|p| p.borrow().get(plugin).is_some_and(|p| !p.installed));
+    if !unpacked && super::plugin_install::is_installed(plugin) {
+        // Kept in its install record, which then switches it here (`set_switch`), also
+        // while the plugin is off.
         return super::plugin_install::switch(plugin, kind.name(), on);
     }
     PLUGINS.with(|p| {
@@ -801,12 +811,15 @@ pub fn stop_plugins() {
 
 /// The plugins and their notices as the UI page shows them.
 pub(super) fn ui_plugins() -> (Vec<UiPlugin>, Vec<UiPluginNotice>) {
-    let plugins = PLUGINS.with(|p| {
+    let mut plugins: Vec<UiPlugin> = PLUGINS.with(|p| {
         p.borrow()
             .iter()
             .map(|(id, plugin)| ui_plugin(id, plugin))
             .collect()
     });
+    // Installed plugins that are off or disabled keep their category.
+    let loaded = plugins.iter().map(|p| p.id.clone()).collect();
+    plugins.extend(super::plugin_install::categories_not_loaded(&loaded));
     let notices = NOTICES.with(|n| {
         n.borrow()
             .1
@@ -975,15 +988,21 @@ fn ui_setting(setting: &plugins::settings::Setting, value: Option<&Value>) -> Ui
     ui
 }
 
-/// On the `plugin-io` thread: what concerns the browser. Released batches, requests to
-/// carry out and state changes go to the UI thread; stores are written on the
-/// `plugin-store` thread; everything else is printed.
+/// On the `plugin-io` thread: what concerns the browser. Released batches, what plugins
+/// draw, requests to carry out and state changes go to the UI thread; stores are written
+/// on the `plugin-store` thread; everything else is printed.
 fn deliver_output(output: Output) {
     match output {
         Output::Release { plugin, batch } => {
             let mut task = ReleaseTask::new(plugin, batch);
             if post_task(ThreadId::UI, Some(&mut task)) != 1 {
                 eprintln!("error: cannot post a plugin's acknowledgement to the UI thread");
+            }
+        }
+        drawn @ (Output::Tree { .. } | Output::Modal(_) | Output::Menu { .. }) => {
+            let mut task = InterfaceTask::new(Arc::new(Mutex::new(Some(drawn))));
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot post what a plugin draws to the UI thread");
             }
         }
         Output::Carry {
@@ -1108,11 +1127,16 @@ wrap_task! {
         fn execute(&self) {
             let changed = self.state.lock().ok().and_then(|mut s| s.take());
             if let Some((plugin, state)) = changed {
+                let disabled = match &state {
+                    State::Disabled(reason) => Some(reason.clone()),
+                    _ => None,
+                };
                 PLUGINS.with(|p| {
                     if let Some(found) = p.borrow_mut().get_mut(&plugin) {
                         found.state = Some(state);
                     }
                 });
+                plugin_widgets::plugin_state(&plugin, disabled);
                 push_state();
             }
         }
@@ -1154,6 +1178,7 @@ struct InstalledRead {
     spec: PluginSpec,
     manifest: package::manifest::Manifest,
     settings: Option<Schema>,
+    widgets: Vec<WidgetFile>,
     config: Result<Option<Kept>, String>,
     store: Result<Option<Vec<u8>>, String>,
     directory: PathBuf,
@@ -1166,6 +1191,7 @@ pub(super) fn add_installed(
     spec: PluginSpec,
     manifest: &package::manifest::Manifest,
     settings: Option<Schema>,
+    widgets: Vec<WidgetFile>,
     grants: BTreeSet<Capability>,
     net_hosts: BTreeSet<String>,
     switches: BTreeMap<EventKind, bool>,
@@ -1217,6 +1243,7 @@ pub(super) fn add_installed(
             spec,
             manifest,
             settings,
+            widgets,
             config,
             store,
             directory,
@@ -1262,6 +1289,8 @@ fn add_installed_read(read: InstalledRead) {
     if !load(&id, read.spec, plugin, read.store) {
         eprintln!("error: plugin {id}: the plugin hosts stopped");
     }
+    // After `AddPlugin`: placing a copy of a logic widget loads the plugin to draw it.
+    plugin_widgets::plugin_loaded(&id, &read.manifest.name, read.widgets, false);
     push_state();
 }
 
@@ -1339,6 +1368,32 @@ wrap_task! {
             let read = self.read.lock().ok().and_then(|mut r| r.take());
             if let Some(read) = read {
                 add_installed_read(read);
+            }
+        }
+    }
+}
+
+wrap_task! {
+    struct InterfaceTask {
+        output: Arc<Mutex<Option<Output>>>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let output = self.output.lock().ok().and_then(|mut o| o.take());
+            match output {
+                Some(Output::Tree {
+                    instance_key, tree, ..
+                }) => plugin_widgets::tree_drawn(instance_key, tree),
+                Some(Output::Modal(action)) => plugin_widgets::modal_changed(action),
+                Some(Output::Menu {
+                    plugin,
+                    instance_key,
+                    anchor,
+                    items,
+                    ..
+                }) => plugin_widgets::menu_asked(plugin, instance_key, anchor, items),
+                _ => {}
             }
         }
     }

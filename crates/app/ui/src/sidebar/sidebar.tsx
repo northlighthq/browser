@@ -24,6 +24,8 @@ import { TabRows } from "./tablist/rows";
 import { rowsMoving, shownTabs, viewedWorkspace } from "./tablist/state";
 import { topBarShown } from "../layout/topbar";
 import { Footer } from "./footer";
+import { PluginSlot, WidgetLibrary } from "../plugins/slot";
+import { setLayoutMode } from "../plugins/state";
 
 export function Sidebar() {
   const downloads = createSheet();
@@ -131,6 +133,7 @@ export function Sidebar() {
   });
   // Menu entries that need the workspaces sheet open; it renders before the next task.
   onPerform("workspace.manage", showSpaces);
+  onPerform("widgets.arrange", () => setLayoutMode(true));
   onPerform("workspace.rename", (target) => {
     showSpaces();
     if (target?.kind === "workspace") setTimeout(() => renameWorkspace(target.id));
@@ -179,6 +182,9 @@ export function Sidebar() {
       <Show when={findOpen()}>
         <FindBar />
       </Show>
+      <WidgetLibrary />
+      <PluginSlot placement="sidebar.top" />
+      <PluginSlot placement="sidebar.compact" />
       <PinnedGrid />
       <div
         class="list"
@@ -221,9 +227,12 @@ export function Sidebar() {
           Close split view
         </button>
       </Show>
+      <PluginSlot placement="sidebar.bottom" />
       <span class="status" classList={{ visible: status() !== "" }} title={status()} aria-live="polite">
         {status()}
       </span>
+      <PluginSlot placement="status" />
+      <PluginSlot placement="footer" />
       <Footer
         downloads={downloads}
         spaces={spaces}

@@ -79,6 +79,7 @@ pub fn verify_installed<'a>(
 pub fn spec(
     checked: &Checked<'_>,
     settings: Option<&crate::settings::Schema>,
+    widgets: &[crate::widgets::WidgetFile],
 ) -> Result<Option<crate::supervisor::PluginSpec>, String> {
     let Some(logic) = &checked.manifest.logic else {
         return Ok(None);
@@ -88,23 +89,37 @@ pub fn spec(
         .package
         .file(logic.module.as_str())
         .ok_or_else(|| format!("its module {} is missing", logic.module.as_str()))?;
-    crate::unpacked::spec_of(&checked.manifest, module.to_vec(), settings).map(Some)
+    crate::unpacked::spec_of(&checked.manifest, module.to_vec(), settings, widgets).map(Some)
 }
 
 /// The settings schema a checked package declares, checked as for a plugin directory
 /// (`unpacked::settings_of`).
 pub fn settings(checked: &Checked<'_>) -> Result<Option<crate::settings::Schema>, String> {
     crate::unpacked::settings_of(&checked.manifest, |path, limit| {
-        let bytes = checked
-            .package
-            .file(path)
-            .ok_or_else(|| "is missing from the package".to_string())?;
-        if bytes.len() > limit {
-            return Err(format!("is larger than {limit} bytes"));
-        }
-        Ok(bytes.to_vec())
+        package_file(checked, path, limit)
     })
     .map_err(|(path, e)| format!("its settings schema {path}: {e}"))
+}
+
+/// The widget files a checked package declares, checked as for a plugin directory
+/// (`unpacked::widgets_of`).
+pub fn widgets(checked: &Checked<'_>) -> Result<Vec<crate::widgets::WidgetFile>, String> {
+    crate::unpacked::widgets_of(&checked.manifest, |path, limit| {
+        package_file(checked, path, limit)
+    })
+    .map_err(|(path, e)| format!("its widget file {path}: {e}"))
+}
+
+/// The bytes of the package's file at `path`, refused over `limit` bytes.
+fn package_file(checked: &Checked<'_>, path: &str, limit: usize) -> Result<Vec<u8>, String> {
+    let bytes = checked
+        .package
+        .file(path)
+        .ok_or_else(|| "is missing from the package".to_string())?;
+    if bytes.len() > limit {
+        return Err(format!("is larger than {limit} bytes"));
+    }
+    Ok(bytes.to_vec())
 }
 
 #[cfg(test)]

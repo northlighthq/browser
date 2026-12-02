@@ -66,7 +66,10 @@ export interface Problem {
   at: Place | undefined;
 }
 
-/** A widget file (widgets.md, section 1.1) of a static widget. */
+/**
+ * A widget file (widgets.md, section 1.1): a static widget's, with a layout per size, or
+ * a logic widget's, whose trees its logic sends.
+ */
 export interface WidgetFile {
   id: string;
   title: string;
@@ -75,14 +78,14 @@ export interface WidgetFile {
   layouts: Record<string, WidgetNode>;
   data?: string;
   config?: string;
-  logic: false;
+  logic: boolean;
   multiple?: boolean;
   pause_when_hidden?: boolean;
 }
 
 export type Outcome =
   | { kind: "widget"; id: string; file: WidgetFile }
-  | { kind: "logic"; id: string; what: string; at: Place | undefined }
+  | { kind: "logic"; id: string; what: string; at: Place | undefined; file: WidgetFile }
   | { kind: "layout"; id: string; file: LayoutNode }
   | { kind: "errors"; id: string | undefined; problems: Problem[] };
 
@@ -1001,6 +1004,7 @@ function compileWidget(widget: Widget, skip: readonly string[]): Outcome {
     return { kind: "errors", id, problems };
   }
   const sizes = checkDefinition(definition, (message) => problems.push({ message: `widget ${id}: ${message}`, at }));
+  const definitionProblems = problems.length;
   const layouts: Record<string, WidgetNode> = {};
   let logic: { what: string; at: Place | undefined } | undefined;
   const seen = new Set<string>();
@@ -1028,12 +1032,20 @@ function compileWidget(widget: Widget, skip: readonly string[]): Outcome {
     }
   }
   if (logic !== undefined) {
-    return { kind: "logic", id, what: logic.what, at: logic.at ?? at };
+    // Its renders need the runtime, so only the definition's mistakes count.
+    if (definitionProblems > 0) {
+      return { kind: "errors", id, problems: problems.slice(0, definitionProblems) };
+    }
+    return { kind: "logic", id, what: logic.what, at: logic.at ?? at, file: widgetFile(id, definition, {}, true) };
   }
   if (problems.length > 0) {
     return { kind: "errors", id, problems };
   }
-  const file: WidgetFile = {
+  return { kind: "widget", id, file: widgetFile(id, definition, layouts, false) };
+}
+
+function widgetFile(id: string, definition: WidgetDefinition, layouts: Record<string, WidgetNode>, logic: boolean): WidgetFile {
+  return {
     id,
     title: definition.title,
     placements: Object.fromEntries(
@@ -1045,11 +1057,10 @@ function compileWidget(widget: Widget, skip: readonly string[]): Outcome {
     layouts,
     ...(definition.data === undefined ? {} : { data: definition.data }),
     ...(definition.config === undefined ? {} : { config: definition.config }),
-    logic: false,
+    logic,
     ...(definition.multiple === undefined ? {} : { multiple: definition.multiple }),
     ...(definition.pause_when_hidden === undefined ? {} : { pause_when_hidden: definition.pause_when_hidden }),
   };
-  return { kind: "widget", id, file };
 }
 
 /**

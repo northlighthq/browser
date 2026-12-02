@@ -1181,6 +1181,8 @@ var Runtime = class {
   data = /* @__PURE__ */ new Map();
   dirty = /* @__PURE__ */ new Set();
   config = {};
+  granted = [];
+  modals = /* @__PURE__ */ new Map();
   nextCall = 1;
   nextTimer = 1;
   scheduled = false;
@@ -1203,6 +1205,7 @@ var Runtime = class {
   start(json) {
     const start2 = JSON.parse(json);
     this.config = start2.config;
+    this.granted = start2.granted;
     for (const placed of start2.widgets) {
       this.place(placed.widget, placed.instance_key, placed.size);
     }
@@ -1238,6 +1241,19 @@ var Runtime = class {
         this.config = delivery.config;
         this.copies.forEach((copy) => this.dirty.add(copy));
         break;
+      case "grants_changed":
+        this.granted = delivery.granted;
+        this.copies.forEach((copy) => this.dirty.add(copy));
+        break;
+      case "events":
+        this.events(delivery.batch, delivery.events);
+        break;
+      case "modal_closed": {
+        const modal = this.modals.get(delivery.modal);
+        this.modals.delete(delivery.modal);
+        modal?.onClose?.(delivery.reason);
+        break;
+      }
       case "widget":
         this.widgetEvent(delivery);
         break;
@@ -1270,6 +1286,67 @@ var Runtime = class {
       pending.reject(new RequestError(result.err.code, result.err.detail));
     }
   }
+  /** Hands each event to the copies' handlers of its kind, then acknowledges the batch. */
+  events(batch, events) {
+    for (const event of events) {
+      for (const copy of [...this.copies.values()]) {
+        for (const slot of copy.slots) {
+          if (slot.kind === "event" && slot.event === event.kind) {
+            try {
+              slot.handler(event);
+            } catch (error) {
+              this.log("error", `the ${event.kind} handler of widget ${copy.widget.definition.id}: ${describe2(error)}`);
+            }
+          }
+        }
+      }
+    }
+    this.request({ req: "ack", batch }).catch((error) => this.log("error", `ack of batch ${batch}: ${describe2(error)}`));
+  }
+  /** Opens modal `key` with the tree `render` returns (`modal_open`). */
+  openModal(key, render, options) {
+    const controls = /* @__PURE__ */ new Map();
+    const tree = this.modalTree(key, render, controls);
+    this.modals.set(key, { controls, onClose: options.onClose });
+    return done(this.request({ req: "modal_open", modal: key, tree, size: options.size ?? "small", gesture: options.use.gesture }));
+  }
+  /** Replaces modal `key`'s tree (`modal_update`). */
+  updateModal(key, render) {
+    const modal = this.modals.get(key);
+    if (modal === void 0) {
+      return Promise.reject(new Error(`modal ${key} is not open`));
+    }
+    const controls = /* @__PURE__ */ new Map();
+    const tree = this.modalTree(key, render, controls);
+    modal.controls = controls;
+    return done(this.request({ req: "modal_update", modal: key, tree }));
+  }
+  /** Closes modal `key` (`modal_close`); its `onClose` is not called. */
+  closeModal(key) {
+    this.modals.delete(key);
+    return done(this.request({ req: "modal_close", modal: key }));
+  }
+  modalTree(key, render, controls) {
+    const definition = { id: `modal ${key}`, title: key, placements: {} };
+    return withHooks(this.noHooks(key), () => logicTree(definition, render, controls));
+  }
+  /** A modal's tree is rendered once per open or update: hooks are for widget copies. */
+  noHooks(key) {
+    const refuse = () => {
+      throw new Error(`modal ${key}: hooks are for widget copies; keep the modal's state in the copy that opens it`);
+    };
+    return {
+      useState: refuse,
+      useEffect: refuse,
+      useData: refuse,
+      useConfig: () => this.config,
+      useStorage: refuse,
+      useInterval: refuse,
+      useEvent: refuse,
+      useGrants: () => this.granted,
+      useMenu: refuse
+    };
+  }
   place(id, key, size) {
     const widget2 = this.widgets.get(id);
     if (widget2 === void 0) {
@@ -1284,6 +1361,7 @@ var Runtime = class {
       rendered: false,
       tree: void 0,
       controls: /* @__PURE__ */ new Map(),
+      menu: /* @__PURE__ */ new Map(),
       shown: true,
       removed: false
     };
@@ -1337,8 +1415,15 @@ ${copy.key}`);
     }
   }
   action(delivery) {
+    const use = { gesture: delivery.gesture };
     if (delivery.widget === void 0) {
-      this.log("warn", `the logic runtime has no modals: action ${delivery.key} of modal ${delivery.modal}`);
+      const modal = delivery.modal === void 0 ? void 0 : this.modals.get(delivery.modal);
+      const control2 = modal?.controls.get(delivery.key);
+      if (control2 === void 0) {
+        this.log("warn", `action ${delivery.key} of modal ${delivery.modal}, which shows no such control`);
+        return;
+      }
+      this.call(control2, delivery.value, use, delivery.key, `modal ${delivery.modal}`);
       return;
     }
     const id = delivery.widget;
@@ -1354,15 +1439,27 @@ ${delivery.instance_key}`);
       }
       copy = copies[0];
     }
+    const entry = copy?.menu.get(delivery.key);
+    if (copy !== void 0 && entry !== void 0 && delivery.value === "press") {
+      copy.menu.clear();
+      const result = entry.onChoose?.(use);
+      if (result instanceof Promise) {
+        result.catch((error) => this.log("error", `menu entry ${delivery.key} of widget ${id}: ${describe2(error)}`));
+      }
+      return;
+    }
     const control = copy?.controls.get(delivery.key);
     if (copy === void 0 || control === void 0) {
       this.log("warn", `action ${delivery.key} of widget ${id}, which shows no such control`);
       return;
     }
-    const value = delivery.value;
+    this.call(control, delivery.value, use, delivery.key, `widget ${id}`);
+  }
+  /** Calls the handlers of `control` for `value`, each with `use` last. */
+  call(control, value, use, key, place2) {
     const [sender, calls] = value === "press" ? ["Button", [["onPress", void 0]]] : "toggle" in value ? ["Toggle", [["onChange", value.toggle]]] : "select" in value ? ["Select", [["onChange", value.select]]] : "text" in value ? ["TextInput", [["onChange", value.text], ["onSubmit", value.text]]] : [void 0, []];
     if (control.name !== sender) {
-      this.log("warn", `action ${delivery.key} of widget ${id} sent a value its <${control.name}> does not send`);
+      this.log("warn", `action ${key} of ${place2} sent a value its <${control.name}> does not send`);
       return;
     }
     for (const [name, argument] of calls) {
@@ -1370,9 +1467,9 @@ ${delivery.instance_key}`);
       if (typeof handler !== "function") {
         continue;
       }
-      const result = handler(argument);
+      const result = name === "onPress" ? handler(use) : handler(argument, use);
       if (result instanceof Promise) {
-        result.catch((error) => this.log("error", `${name} of ${delivery.key} in widget ${id}: ${describe2(error)}`));
+        result.catch((error) => this.log("error", `${name} of ${key} in ${place2}: ${describe2(error)}`));
       }
     }
   }
@@ -1430,7 +1527,8 @@ ${delivery.instance_key}`);
           const created = {
             kind: "state",
             value: initial,
-            set: (next) => {
+            set: (update) => {
+              const next = typeof update === "function" ? update(created.value) : update;
               if (!copy.removed && !Object.is(created.value, next)) {
                 created.value = next;
                 this.schedule(copy);
@@ -1508,6 +1606,29 @@ ${delivery.instance_key}`);
         });
         state.callback = callback;
         state.ms = ms;
+      },
+      useEvent: (event, handler) => {
+        const state = slot("event", () => ({ kind: "event", event, handler }));
+        state.event = event;
+        state.handler = handler;
+      },
+      useGrants: () => this.granted,
+      useMenu: () => (anchor, entries, use) => {
+        copy.menu = new Map(entries.map((e) => [e.key, e]));
+        const items = entries.map((e) => ({
+          key: e.key,
+          title: e.title,
+          ...e.checked === void 0 ? {} : { checked: e.checked },
+          ...e.disabled === void 0 ? {} : { disabled: e.disabled }
+        }));
+        return done(
+          this.request({
+            req: "menu_open",
+            anchor: { widget: copy.widget.definition.id, instance_key: copy.key, key: anchor },
+            items,
+            gesture: use.gesture
+          })
+        );
       }
     };
     const source = copy.widget.definition.data;

@@ -192,7 +192,13 @@ profile cannot grant a sensitive capability without unlocking the keyring.
   and audit counts are in one place only: the browser's area of the plugin's own
   settings category, which shows an installed plugin's consent (grades, the hold for a
   sensitive grant, switches kept in its install record) and an unpacked plugin's
-  developer switches (`plugin_grant`, which refuses installed plugins).
+  developer switches (`plugin_grant`, which refuses installed plugins). An installed
+  plugin that is turned off or disabled keeps its category, drawn from its install
+  record and verified manifest without loading it (`plugin_install::ui::
+  categories_not_loaded`): its grants and event switches change there as usual,
+  except that a disabled plugin's grants can only be revoked; its own settings need
+  it on. A disabled plugin whose package did not verify has no manifest to list
+  grants from, so it has no category; Uninstall in Settings, Plugins removes it.
 - The typed-name alternative is always shown under the hold control. A typed name
   matches when it equals the plugin's name ignoring ASCII case and surrounding white
   space; a non-ASCII letter must match exactly up to case (no look-alikes).

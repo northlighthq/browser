@@ -39,6 +39,7 @@ import * as menus from "./checks/menus.mjs";
 import * as navigation from "./checks/navigation.mjs";
 import * as passwords from "./checks/passwords.mjs";
 import * as plugins from "./checks/plugins.mjs";
+import * as widgets from "./checks/widgets.mjs";
 import * as pluginRequests from "./checks/plugin-requests.mjs";
 import * as privacy from "./checks/privacy.mjs";
 import * as search from "./checks/search.mjs";
@@ -209,6 +210,15 @@ await runSuite([
     plugins.idleUnloadAndWake,
     plugins.hostCgroup,
     plugins.revokedStopsEvents,
+    widgets.widgetRendersFramed,
+    widgets.textIsTextAndFollowsTheTheme,
+    widgets.clickPatchesTheTree,
+    widgets.textFieldNamesThePlugin,
+    widgets.refusedPatchKeepsTheTree,
+    widgets.grantsFollowTheLine,
+    widgets.modalOpensFramed,
+    widgets.menuChoiceReachesThePlugin,
+    widgets.removedCopyIsGone,
     pluginRequests.answeredByGrant,
     pluginRequests.notifyAttributed,
     pluginRequests.settingsCategory,
@@ -217,6 +227,7 @@ await runSuite([
     install.buildAndInstall,
     install.grantsAndRevoke,
     install.sensitiveGrantHolds,
+    install.offKeepsCategory,
   ]),
   shutdown.cleanExit,
   shutdown.noPrivateTraces,

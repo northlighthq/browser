@@ -6,7 +6,7 @@
 //
 // Components are markers: the build reads their props, it never calls them.
 
-import { COMPONENT, type Bound, type BoundTo, type Condition, type Element, type Formatted } from "./core.ts";
+import { COMPONENT, type Bound, type BoundTo, type Condition, type Element, type Formatted, type Use } from "./core.ts";
 import type { ChartKind, Direction, Format, Gap, IconName, ImageFit, TextSize, Tone } from "./wire.ts";
 
 type Nothing = null | undefined | boolean;
@@ -96,7 +96,7 @@ export const Toggle = component<{
   note?: TextProp;
   on: boolean | BoundTo<boolean>;
   enabled?: boolean | BoundTo<boolean>;
-  onChange?: (on: boolean) => void;
+  onChange?: (on: boolean, use: Use) => void | Promise<void>;
 }>("Toggle");
 /**
  * A button. In a static widget it runs the plugin command named by `action` (its key
@@ -105,14 +105,14 @@ export const Toggle = component<{
 export const Button = component<{
   tone?: Tone;
   action?: string;
-  onPress?: () => void;
+  onPress?: (use: Use) => void | Promise<void>;
   children?: TextChild;
 }>("Button");
 /** A choice among options; needs a `key`. `onChange` makes the widget a logic widget. */
 export const Select = component<{
   options: readonly { key: string; label: string }[];
   value: string | BoundTo<string>;
-  onChange?: (key: string) => void;
+  onChange?: (key: string, use: Use) => void | Promise<void>;
 }>("Select");
 /**
  * A single-line text field, never a password field; needs a `key`. `onChange` and
@@ -121,8 +121,8 @@ export const Select = component<{
 export const TextInput = component<{
   placeholder?: string;
   max: number;
-  onChange?: (text: string) => void;
-  onSubmit?: (text: string) => void;
+  onChange?: (text: string, use: Use) => void | Promise<void>;
+  onSubmit?: (text: string, use: Use) => void | Promise<void>;
 }>("TextInput");
 
 /**

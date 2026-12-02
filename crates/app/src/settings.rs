@@ -98,6 +98,10 @@ pub struct Settings {
     /// whole file unreadable. Any program of the user can write this file: consent read
     /// from it is no stronger than the profile's protection.
     pub replaced_pieces: BTreeMap<String, Vec<String>>,
+    /// Where the user placed plugins' widgets (`plugins::widgets::Placed`). Kept as
+    /// written and checked against a plugin's widget files when it loads, so entries
+    /// of plugins that are not loaded survive, and one bad entry is dropped alone.
+    pub plugin_widgets: Vec<serde_json::Value>,
     /// Choices `parse` dropped because the file held unknown values, as warnings for
     /// `sanitized` to report; never written back.
     #[serde(skip)]
@@ -155,6 +159,7 @@ impl Default for Settings {
             scam: crate::security::scam::Choices::default(),
             replacements: true,
             replaced_pieces: BTreeMap::new(),
+            plugin_widgets: Vec::new(),
             rejected: Vec::new(),
             shortcuts: BTreeMap::new(),
             gestures: BTreeMap::new(),
@@ -839,6 +844,10 @@ mod tests {
             replacements: false,
             replaced_pieces: [("org.example.tabs".to_string(), vec!["tab_list".to_string()])]
                 .into(),
+            plugin_widgets: vec![
+                serde_json::json!({"plugin": "org.example.a", "widget": "counter",
+                "instance_key": "k1", "placement": "sidebar.top", "size": "small"}),
+            ],
             rejected: Vec::new(),
             shortcuts: [("reload".to_string(), vec!["Ctrl+R".to_string()])].into(),
             gestures: [("sidebar_empty_middle_click".to_string(), None)].into(),

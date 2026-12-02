@@ -5,7 +5,8 @@
 //! it needs against the plugin's grants), then its rate limits, then is carried out:
 //!
 //! - here, on the `plugin-io` thread, for what the supervisor holds itself: the
-//!   plugin's store, timers, configuration and batches;
+//!   plugin's store, timers, configuration and batches, and the trees of its interface
+//!   (`widgets.rs`);
 //! - by the browser on its UI thread ([`Carrier::Browser`]): notices, tabs, workspaces,
 //!   the clipboard and the settings, which need the shell's state;
 //! - by the network worker ([`Carrier::Network`]): fetches.
@@ -428,14 +429,14 @@ impl Supervisor {
                 }
                 ok(Response::Done {})
             }
-            other @ (R::EventsSet { .. }
-            | R::WidgetRender { .. }
+            interface @ (R::WidgetRender { .. }
             | R::WidgetPatch { .. }
-            | R::WidgetBadge { .. }
             | R::ModalOpen { .. }
             | R::ModalUpdate { .. }
             | R::ModalClose { .. }
-            | R::MenuOpen { .. }
+            | R::MenuOpen { .. }) => Answer(self.carry_out(plugin, interface, now, out)),
+            other @ (R::EventsSet { .. }
+            | R::WidgetBadge { .. }
             | R::CapabilityRequest { .. }
             | R::DownloadsList {}
             | R::HistoryQuery { .. }
@@ -519,8 +520,8 @@ impl Supervisor {
         out
     }
 
-    /// Whether one of the plugin's widgets is visible, which allows shorter timers.
-    /// Nothing calls it yet: widgets are not placed, so no plugin has a visible one.
+    /// Whether one of the plugin's widgets is visible, which allows shorter timers. The
+    /// browser reports it whenever the plugin's placed copies change.
     pub fn set_visible(&mut self, plugin: &str, visible: bool) {
         if let Some(p) = self.plugins.get_mut(plugin) {
             p.requests.visible = visible;

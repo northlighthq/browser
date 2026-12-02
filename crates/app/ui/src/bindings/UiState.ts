@@ -12,6 +12,7 @@ import type { UiMenu } from "./UiMenu";
 import type { UiPasswords } from "./UiPasswords";
 import type { UiPlugin } from "./UiPlugin";
 import type { UiPluginNotice } from "./UiPluginNotice";
+import type { UiPluginWidgets } from "./UiPluginWidgets";
 import type { UiPrompt } from "./UiPrompt";
 import type { UiRestoreOffer } from "./UiRestoreOffer";
 import type { UiSettings } from "./UiSettings";
@@ -91,6 +92,10 @@ menu: UiMenu | null,
  * The site card on screen (its contents come in `UiSiteCard`).
  */
 card: UiCardRef | null, 
+/**
+ * Plugins' widgets and modal (their trees come in `UiPluginTree`).
+ */
+pluginWidgets: UiPluginWidgets, 
 /**
  * The "Passwords & keys" settings.
  */

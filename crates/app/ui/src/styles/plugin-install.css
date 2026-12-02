@@ -48,7 +48,7 @@
   padding: 6px 0;
 }
 
-.plugin-modal {
+.plugin-install-backdrop {
   position: fixed;
   inset: 0;
   z-index: 50;

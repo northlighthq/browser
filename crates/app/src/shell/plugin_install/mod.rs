@@ -29,6 +29,7 @@ use plugins::install::records::{Record, Source};
 use plugins::install::update::{self, Kind};
 use plugins::settings::Schema;
 use plugins::supervisor::PluginSpec;
+use plugins::widgets::WidgetFile;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -39,6 +40,7 @@ mod ui;
 
 use sealing::{after_save, seal_grants};
 pub(super) use sealing::{keyring_unlocked, keyrings_known};
+pub(super) use ui::categories_not_loaded;
 use ui::push;
 
 /// Install is armed this long after the card is shown (packages.md, section 5).
@@ -54,6 +56,8 @@ struct Plugin {
     spec: Option<PluginSpec>,
     /// Its settings schema, when it declares settings.
     settings: Option<Schema>,
+    /// Its widget files, checked.
+    widgets: Vec<WidgetFile>,
     themes: Vec<theme::Theme>,
     /// Sensitive grants, known once the Passwords keyring was unlocked.
     sensitive: BTreeSet<Capability>,
@@ -248,6 +252,7 @@ fn loaded_now(loaded: installed::Loaded) {
             state: entry.state,
             spec: entry.spec,
             settings: entry.settings,
+            widgets: entry.widgets,
             themes: entry.themes,
             sensitive: BTreeSet::new(),
         };
@@ -286,11 +291,12 @@ fn grants_of(record: &Record) -> (BTreeSet<Capability>, BTreeSet<String>) {
 
 /// Runs plugin `id`: its logic in the hosts with its grants, its themes in the gallery.
 fn activate(id: &str) {
-    let Some((spec, settings, manifest, record, sensitive, themes)) = with_plugins(|p| {
+    let Some((spec, settings, widgets, manifest, record, sensitive, themes)) = with_plugins(|p| {
         let plugin = p.list.get(id)?;
         Some((
             plugin.spec.clone(),
             plugin.settings.clone(),
+            plugin.widgets.clone(),
             plugin.manifest.clone()?,
             plugin.record.clone(),
             plugin.sensitive.clone(),
@@ -312,11 +318,21 @@ fn activate(id: &str) {
                     .map(|k| (*k, *on))
             })
             .collect();
-        if let Err(e) =
-            plugin_hosts::add_installed(spec, &manifest, settings, capabilities, hosts, switches)
-        {
+        if let Err(e) = plugin_hosts::add_installed(
+            spec,
+            &manifest,
+            settings,
+            widgets,
+            capabilities,
+            hosts,
+            switches,
+        ) {
             notice(format!("{} cannot run: {e}", manifest.name));
         }
+    } else if !widgets.is_empty() {
+        // Declarative widgets only: drawn from their files, no logic to start.
+        plugin_widgets::plugin_loaded(id, &manifest.name, widgets, false);
+        push_state();
     }
     if !themes.is_empty() {
         with_shell(|s| {
@@ -333,6 +349,8 @@ fn activate(id: &str) {
 /// Stops plugin `id`: its logic and its themes.
 fn deactivate(id: &str, reason: UnloadReason) {
     plugin_hosts::stop(id, reason);
+    plugin_widgets::plugin_unloaded(id, reason != UnloadReason::Uninstalled);
+    push_state();
     let themes: Vec<String> = with_plugins(|p| {
         p.list
             .get(id)
@@ -719,6 +737,7 @@ fn install(candidate: Candidate, kind: Kind) {
         key,
         spec,
         settings,
+        widgets,
         themes,
         ..
     } = candidate;
@@ -732,6 +751,7 @@ fn install(candidate: Candidate, kind: Kind) {
                 state: EntryState::On,
                 spec,
                 settings,
+                widgets,
                 themes,
                 sensitive: sensitive.clone(),
             },
@@ -819,6 +839,17 @@ fn grant(id: &str, name: &str, granted: bool) -> Result<(), String> {
     let (manifest, _) = listed_by(id)?;
     if !update::listed(&manifest).contains(name) {
         return Err(format!("{} does not list {name}", manifest.name));
+    }
+    let disabled = with_plugins(|p| {
+        p.list
+            .get(id)
+            .is_some_and(|i| matches!(i.state, EntryState::Disabled(_)))
+    });
+    if granted && disabled {
+        return Err(format!(
+            "{} is disabled; while it is, its grants can only be revoked",
+            manifest.name
+        ));
     }
     let capability = Capability::from_name(name);
     if let Some(c) = capability.filter(|c| c.grade() == Grade::Sensitive) {
@@ -914,6 +945,11 @@ fn refresh_grants(id: &str) {
         capabilities.extend(sensitive);
         plugin_hosts::set_installed_grants(id, capabilities, hosts);
     }
+}
+
+/// Whether plugin `id` is installed (on, off or disabled).
+pub(super) fn is_installed(id: &str) -> bool {
+    with_plugins(|p| p.list.contains_key(id))
 }
 
 /// Switches event kind `kind` of installed plugin `id`, kept in its record.

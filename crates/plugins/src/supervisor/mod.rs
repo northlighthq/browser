@@ -31,14 +31,21 @@
 //!   `wake: false` are dropped while it is unloaded. A shared host exits 10 s after its
 //!   last instance unloaded.
 //! - Requests: every request goes through [`crate::broker`], then its rate limits, and
-//!   is carried out here (store, timers, configuration, batches) or handed to the
-//!   browser or the network worker ([`Action::Carry`]); see `requests.rs`.
+//!   is carried out here (store, timers, configuration, batches, the interface) or
+//!   handed to the browser or the network worker ([`Action::Carry`]); see `requests.rs`.
+//! - Widgets: the browser holds the last tree of every placed copy of a logic widget and
+//!   accepts a new one, whole or patched, only when it passes `layout::validate`; a
+//!   refused update keeps the last tree and is answered 400. A placed copy without a
+//!   tree loads its plugin, which renders it. Controls reach the plugin as
+//!   `component_action` deliveries with a gesture token, which `modal_open` and
+//!   `menu_open` need within 2 s, once (`widgets.rs`).
 
 use crate::broker::{self, Grants};
+use crate::layout::WidgetNode;
 use crate::placement::HostKind;
 use ipc::InstanceId;
 use ipc::codec::Attachment;
-use ipc::delivery::{Delivery, DeliveryKind, Start, Theme, WakeReason};
+use ipc::delivery::{Delivery, DeliveryKind, PlacedWidget, Start, Theme, WakeReason};
 use ipc::events::{Event, EventKind};
 use ipc::json::Json;
 use ipc::limits::PROTOCOL;
@@ -46,10 +53,10 @@ use ipc::messages::{
     BrowserMessage, HostLimits, HostMessage, LoadFailure, LogLevel, Running, TrapKind, UnloadReason,
 };
 use ipc::names::{CapabilityName, Locale};
-use ipc::request::{CallResult, ErrorCode, PluginRequest, Response};
+use ipc::request::{CallResult, ErrorCode, MenuItem, PluginRequest, Response};
 use ipc::text::List;
 use package::manifest::Storage;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -57,6 +64,10 @@ use std::time::{Duration, Instant};
 mod requests;
 #[cfg(test)]
 mod tests;
+mod widgets;
+
+use widgets::Drawn;
+pub use widgets::{ActionPlace, MAX_UPDATES_PER_SECOND, ModalAction};
 
 pub use requests::{
     Carrier, FETCHES_AT_ONCE, FETCHES_PER_MINUTE, LOG_LINES_PER_SECOND, MAX_REFUSED_PER_MINUTE,
@@ -225,6 +236,8 @@ pub struct PluginSpec {
     pub wake: BTreeSet<EventKind>,
     /// Its configuration values.
     pub config: Json,
+    /// The ids of its widgets that its logic renders (`logic: true` in their files).
+    pub logic_widgets: BTreeSet<String>,
     /// Where its store is kept and its quota.
     pub storage: Storage,
     /// The ids of the commands its manifest declares (what a notice button may run).
@@ -290,6 +303,23 @@ pub enum Action {
         plugin: Option<String>,
         severity: Severity,
         text: String,
+    },
+    /// A placed copy of a logic widget has a new tree, validated.
+    Tree {
+        plugin: String,
+        widget: String,
+        instance_key: String,
+        tree: Arc<WidgetNode>,
+    },
+    /// Show, change or take down the plugin's modal.
+    Modal(ModalAction),
+    /// Show a menu anchored to control `anchor` of a placed copy of a widget.
+    Menu {
+        plugin: String,
+        widget: String,
+        instance_key: String,
+        anchor: String,
+        items: Vec<MenuItem>,
     },
     /// Carry out a granted request; its result comes back through
     /// [`Supervisor::reply`]. `grants` are the plugin's when it asked (what the answer
@@ -360,6 +390,12 @@ struct Plugin {
     fuel_traps: u32,
     /// After its dedicated host misbehaved, not started before this.
     paused_until: Option<Instant>,
+    /// Its placed copies of logic widgets.
+    placed: Vec<PlacedWidget>,
+    /// Per placed copy (widget, instance key), the last tree the browser accepted.
+    trees: BTreeMap<(String, String), Drawn>,
+    /// When its recent widget and modal updates came, for the rate limit.
+    updates: VecDeque<Instant>,
     /// Its store, timers, gestures, rate limits and outstanding calls.
     requests: requests::Requests,
 }
@@ -446,6 +482,12 @@ pub struct Supervisor {
     shared_ends: VecDeque<Instant>,
     shared_disabled: bool,
     shared_paused_until: Option<Instant>,
+    /// The plugin modal on screen: plugin and modal key. One at a time.
+    modal: Option<(String, String)>,
+    /// The keys of the controls the modal on screen shows.
+    modal_controls: HashSet<String>,
+    /// The plugin menu open last: plugin, widget, instance key and its items' keys.
+    menu: Option<(String, String, String, HashSet<String>)>,
 }
 
 impl Supervisor {
@@ -462,6 +504,9 @@ impl Supervisor {
             shared_ends: VecDeque::new(),
             shared_disabled: false,
             shared_paused_until: None,
+            modal: None,
+            modal_controls: HashSet::new(),
+            menu: None,
         }
     }
 
@@ -506,6 +551,9 @@ impl Supervisor {
                 wake_limit_reported: false,
                 fuel_traps: 0,
                 paused_until: None,
+                placed: Vec::new(),
+                trees: BTreeMap::new(),
+                updates: VecDeque::new(),
             },
         );
         Ok(())
@@ -542,6 +590,10 @@ impl Supervisor {
                 },
                 attachment: None,
             });
+        } else if matches!(p.run, Run::Unloaded) && !p.placed.is_empty() {
+            // Its widgets may show what the grants allow: it renders them again with the
+            // grants `start` gives it.
+            self.wake(plugin, WakeReason::Widget, now, &mut out);
         }
         out
     }
@@ -611,7 +663,11 @@ impl Supervisor {
                 at
             });
         let plugins = self.plugins.values().filter_map(|p| match p.run {
-            Run::Loaded { last_active, .. } if p.idle() => Some(last_active + t.idle_unload),
+            Run::Loaded { last_active, .. }
+                if p.idle() && self.modal.as_ref().is_none_or(|(m, _)| *m != p.spec.id) =>
+            {
+                Some(last_active + t.idle_unload)
+            }
             _ => None,
         });
         hosts.chain(plugins).chain(self.requests_deadline()).min()
@@ -1094,7 +1150,10 @@ impl Supervisor {
                     instance,
                     host,
                     last_active,
-                } if p.idle() && now >= last_active + t.idle_unload => {
+                } if p.idle()
+                    && self.modal.as_ref().is_none_or(|(m, _)| m != id)
+                    && now >= last_active + t.idle_unload =>
+                {
                     Some((id.clone(), instance, host))
                 }
                 _ => None,
@@ -1389,7 +1448,14 @@ impl Supervisor {
             api: p.spec.api,
             granted: granted_list(&p.grants),
             config: p.spec.config.clone(),
-            widgets: List::default(),
+            widgets: List::new(
+                p.placed
+                    .iter()
+                    .take(ipc::limits::MAX_PLACED_WIDGETS)
+                    .cloned()
+                    .collect(),
+            )
+            .unwrap_or_default(),
             theme: self.appearance.theme,
             reduced_motion: self.appearance.reduced_motion,
             locale: self.appearance.locale.clone(),
@@ -1541,6 +1607,12 @@ impl Supervisor {
                 plugin: plugin.to_string(),
                 batch,
             });
+        }
+        if let Some((_, modal)) = self.modal.take_if(|(m, _)| m == plugin) {
+            out.push(Action::Modal(ModalAction::Close {
+                plugin: plugin.to_string(),
+                modal,
+            }));
         }
     }
 

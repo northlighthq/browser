@@ -12,6 +12,7 @@ use crate::capabilities::{Capability, Grade};
 use crate::placement::host_for;
 use crate::settings::{MAX_SCHEMA_BYTES, Schema};
 use crate::supervisor::{PluginSpec, Program};
+use crate::widgets::{self, Declared, WidgetFile};
 use ipc::events::EventKind;
 use ipc::json::Json;
 use package::container::{MAX_FILE, MAX_ICON};
@@ -36,6 +37,8 @@ pub struct Unpacked {
     /// Its configuration is the settings' defaults; the caller replaces it with the
     /// values kept for the plugin.
     pub spec: Option<PluginSpec>,
+    /// Its widget files, read and checked, in the manifest's order.
+    pub widgets: Vec<WidgetFile>,
     /// The settings schema, when the manifest declares one.
     pub settings: Option<Schema>,
 }
@@ -55,6 +58,8 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
         // Read once to check it is there and within its size; the module is kept.
         read_inside(directory, file.as_str(), limit).map_err(|e| at(file.as_str(), e))?;
     }
+    let widget_files = widgets_of(&manifest, |path, limit| read_inside(directory, path, limit))
+        .map_err(|(path, e)| at(&path, e))?;
     let settings = settings_of(&manifest, |path, limit| read_inside(directory, path, limit))
         .map_err(|(path, e)| at(&path, e))?;
     let spec = match &manifest.logic {
@@ -62,13 +67,17 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
         Some(logic) => {
             let module = read_inside(directory, logic.module.as_str(), MAX_FILE)
                 .map_err(|e| at(logic.module.as_str(), e))?;
-            Some(spec_of(&manifest, module, settings.as_ref()).map_err(|e| at(MANIFEST, e))?)
+            Some(
+                spec_of(&manifest, module, settings.as_ref(), &widget_files)
+                    .map_err(|e| at(MANIFEST, e))?,
+            )
         }
     };
     Ok(Unpacked {
         directory: directory.to_path_buf(),
         manifest,
         spec,
+        widgets: widget_files,
         settings,
     })
 }
@@ -100,14 +109,44 @@ pub fn settings_of(
     Ok(Some(schema))
 }
 
+/// The widget files `manifest` declares, read with `read_file(path, limit)` from a
+/// plugin directory or a package and checked against the manifest, in the manifest's
+/// order. Fails with the file's path and what is wrong with it.
+pub fn widgets_of(
+    manifest: &Manifest,
+    mut read_file: impl FnMut(&str, usize) -> Result<Vec<u8>, String>,
+) -> Result<Vec<WidgetFile>, (String, String)> {
+    let data_sources: Vec<String> = manifest
+        .contributes
+        .data_sources
+        .iter()
+        .map(|s| s.id.clone())
+        .collect();
+    let mut files = Vec::new();
+    for widget in &manifest.contributes.widgets {
+        let path = widget.file.as_str();
+        let fail = |e: String| (path.to_string(), e);
+        let bytes = read_file(path, MAX_FILE).map_err(fail)?;
+        let declared = Declared {
+            id: &widget.id,
+            has_logic: manifest.logic.is_some(),
+            data_sources: &data_sources,
+        };
+        files.push(widgets::parse(&bytes, &declared).map_err(fail)?);
+    }
+    Ok(files)
+}
+
 /// What the plugin hosts need to run the logic of `manifest`, whose module's bytes are
-/// `module` (read from a package or a plugin directory and checked by the caller) and
-/// whose settings are `settings` (their defaults are its first configuration). Fails
-/// when the manifest has no logic or its module or events are not ones the hosts know.
+/// `module` (read from a package or a plugin directory and checked by the caller),
+/// whose settings are `settings` (their defaults are its first configuration) and
+/// whose widget files are `widgets`. Fails when the manifest has no logic or its module
+/// or events are not ones the hosts know.
 pub fn spec_of(
     manifest: &Manifest,
     module: Vec<u8>,
     settings: Option<&Schema>,
+    widgets: &[WidgetFile],
 ) -> Result<PluginSpec, String> {
     let logic = manifest
         .logic
@@ -139,6 +178,11 @@ pub fn spec_of(
         api: manifest.api,
         wake,
         config,
+        logic_widgets: widgets
+            .iter()
+            .filter(|w| w.logic)
+            .map(|w| w.id.clone())
+            .collect(),
         storage: manifest.storage,
         commands: manifest
             .contributes
@@ -334,6 +378,19 @@ mod tests {
         assert_eq!(&spec.module[..], b"\0asm\x01\0\0\0");
         assert_eq!(spec.memory_mib, 8);
         assert_eq!(spec.wake, [EventKind::TabCreated].into());
+    }
+
+    #[test]
+    fn a_js_module_runs_in_the_javascript_host() {
+        let dir = Dir::new("js");
+        let source = manifest("").replace("logic.wasm", "logic.js");
+        dir.write(MANIFEST, source.as_bytes());
+        dir.write("img/icon.png", b"\x89PNG");
+        dir.write("logic.js", b"export function start() {}");
+        let spec = read(&dir.0, &Catalog).unwrap().spec.unwrap();
+        assert_eq!(spec.program, Program::Js);
+        assert_eq!(&spec.module[..], b"export function start() {}");
+        assert_eq!(spec.program.executable(), "plugin-host-js");
     }
 
     #[test]

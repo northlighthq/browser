@@ -141,19 +141,22 @@ export async function bundleLogic(file, cwd = process.cwd()) {
 }
 
 /**
- * Compiles `files` and writes each widget to `<out>/<id>.json`, and bundles the logic
- * module given with `--logic` into `--logic-out`. Returns the exit status.
+ * Compiles `files` and writes each widget to `<out>/<id>.json`. With `--logic <module>`,
+ * also bundles the plugin's logic, into `<out>/logic.js` or the file `--logic-out`
+ * names (then widgets are optional), and writes the files of logic widgets; without it
+ * a logic widget is reported and nothing is written. Returns the exit status: 0, 1 for
+ * errors, 2 for logic widgets without `--logic`.
  */
 export async function main(argv, { cwd = process.cwd(), log = console.error } = {}) {
   const files = [];
   let out;
-  let logicEntry;
+  let module;
   let logicOut;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--out") {
       out = argv[++i];
     } else if (argv[i] === "--logic") {
-      logicEntry = argv[++i];
+      module = argv[++i];
     } else if (argv[i] === "--logic-out") {
       logicOut = argv[++i];
     } else if (argv[i].startsWith("-")) {
@@ -163,9 +166,16 @@ export async function main(argv, { cwd = process.cwd(), log = console.error } = 
       files.push(argv[i]);
     }
   }
-  const usage = (logicEntry === undefined) !== (logicOut === undefined) || (files.length > 0 && out === undefined);
-  if (usage || (files.length === 0 && logicEntry === undefined)) {
-    log("usage: build.mjs --out <dir> <widget.tsx>... [--logic <logic.tsx> --logic-out <file>]");
+  const missingValue =
+    (argv.includes("--logic") && module === undefined) || (argv.includes("--logic-out") && logicOut === undefined);
+  const usage =
+    missingValue ||
+    (logicOut !== undefined && module === undefined) ||
+    (files.length > 0 && out === undefined) ||
+    (files.length === 0 && module === undefined) ||
+    (module !== undefined && out === undefined && logicOut === undefined);
+  if (usage) {
+    log("usage: build.mjs --out <dir> [--logic <logic.tsx> [--logic-out <file>]] <widget.tsx>...");
     return 1;
   }
   const widgets = new Map();
@@ -178,10 +188,10 @@ export async function main(argv, { cwd = process.cwd(), log = console.error } = 
           log(`error: ${p.at}: ${p.message}`);
           errors++;
         }
-      } else if (outcome.kind === "logic") {
+      } else if (outcome.kind === "logic" && module === undefined) {
         log(
           `logic: ${outcome.at}: widget ${outcome.id} uses ${outcome.what}, so it is a logic widget, ` +
-            "which needs the plugin host (not available yet)",
+            "which needs the plugin's logic: pass --logic <module>",
         );
         logic++;
       } else {
@@ -196,12 +206,12 @@ export async function main(argv, { cwd = process.cwd(), log = console.error } = 
     }
   }
   let bundle;
-  if (logicEntry !== undefined) {
+  if (module !== undefined) {
     try {
-      bundle = await bundleLogic(logicEntry, cwd);
+      bundle = await bundleLogic(module, cwd);
     } catch (error) {
       for (const e of error.errors ?? [{ text: String(error) }]) {
-        const at = e.location ? `${path.relative(cwd, path.resolve(root, e.location.file))}:${e.location.line}:${e.location.column + 1}` : logicEntry;
+        const at = e.location ? `${path.relative(cwd, path.resolve(root, e.location.file))}:${e.location.line}:${e.location.column + 1}` : module;
         log(`error: ${at}: ${e.text}`);
         errors++;
       }
@@ -210,7 +220,7 @@ export async function main(argv, { cwd = process.cwd(), log = console.error } = 
   if (errors > 0 || logic > 0) {
     return errors > 0 ? 1 : 2;
   }
-  if (out !== undefined && widgets.size > 0) {
+  if (out !== undefined && (files.length > 0 || logicOut === undefined)) {
     const dir = path.resolve(cwd, out);
     await mkdir(dir, { recursive: true });
     for (const [name, { file }] of widgets) {
@@ -218,7 +228,7 @@ export async function main(argv, { cwd = process.cwd(), log = console.error } = 
     }
   }
   if (bundle !== undefined) {
-    const file = path.resolve(cwd, logicOut);
+    const file = path.resolve(cwd, logicOut ?? path.join(out, "logic.js"));
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, bundle);
   }

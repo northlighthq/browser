@@ -141,6 +141,33 @@ js-widget|wasm-rust [--name <name>]`, `build <dir> [--sdk <dir>]`, `check <dir>`
   spelling it already tests for switches.
 - Development plugins show a "development" badge in their frames and on the plugins
   page, are never written to `installed.json`, and are gone when the browser exits.
+  (Implemented: the badge in widget and modal frames.)
+- A demo plugin with a logic widget written in JSX is in
+  `examples/plugins/demo-counter`: a counter kept in the plugin's `local` store (it
+  survives the plugin being unloaded and the browser restarting on the same profile),
+  a line counting the tabs opened while the plugin runs, how long the widget has been
+  shown (a 1 s `useInterval`, which the browser allows because the widget is placed),
+  a "Notify me" button that shows a notice or why the request was refused, and a menu.
+  Its built files (`build/`) are committed; after changing `src/`, rebuild them and
+  type-check the sources:
+
+  ```sh
+  node sdk/js/bin/build.mjs --out examples/plugins/demo-counter/build \
+    --logic examples/plugins/demo-counter/src/logic.tsx examples/plugins/demo-counter/src/widgets.tsx
+  sdk/js/node_modules/.bin/tsc -p examples/plugins/demo-counter
+  ```
+
+  Run it on a throwaway profile; the counter is placed at the top of the sidebar:
+
+  ```sh
+  cargo run -p app -- --user-data-dir="$(mktemp -d /tmp/browser-dev-XXXX)" \
+    --load-plugin=examples/plugins/demo-counter https://example.org
+  ```
+
+  Grant `tabs.read` and `notify` with the switches in the plugin's settings category
+  ("Demo counter" in the settings). Without `notify` the button says the request was
+  refused (403); with it the notice appears in the sidebar, named after the plugin, at
+  most one per 10 s (429 otherwise).
 - Grants are asked as for installed plugins, including hold-to-confirm; end-to-end tests
   confirm through DevTools on the throwaway profile's UI page. There is no switch that
   pre-grants capabilities.

@@ -16,6 +16,18 @@ use crate::workspace::tabs::TabId;
 use plugins::events::EventKind;
 use serde::Deserialize;
 
+/// What a plugin's control sent: a button or menu item, a switch's new state, a
+/// select's option or a text field's text.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PluginInput {
+    Press {},
+    Toggle { on: bool },
+    Select { option: String },
+    Text { text: String },
+}
+
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(tag = "cmd", rename_all = "snake_case")]
@@ -366,6 +378,54 @@ pub enum Command {
     /// hold-to-confirm sheets, and each plugin's page.
     Plugins {
         action: PluginAction,
+    },
+    /// Places a copy of a plugin's widget; the browser checks the placement and size
+    /// against the widget's file and the placement's limits.
+    PlacePluginWidget {
+        plugin: String,
+        widget: String,
+        placement: String,
+        size: String,
+    },
+    /// Moves or resizes a placed copy of a plugin's widget.
+    ChangePluginWidget {
+        instance_key: String,
+        placement: String,
+        size: String,
+    },
+    RemovePluginWidget {
+        instance_key: String,
+    },
+    /// Control `key` of a plugin's widget copy `instance_key`, or of the plugin modal
+    /// on surface use `modal`, was used. Only keys the copy or modal last drew reach
+    /// the plugin.
+    PluginAction {
+        #[serde(default)]
+        instance_key: Option<String>,
+        #[serde(default)]
+        modal: Option<u32>,
+        key: String,
+        value: PluginInput,
+    },
+    /// The height plugin modal `token` was drawn at (DIP); the browser places it.
+    LayoutPluginModal {
+        token: u32,
+        height: i32,
+    },
+    /// Plugin modal `token` was closed by the user (Escape, its close button, a click
+    /// outside it, the focus leaving it).
+    ClosePluginModal {
+        token: u32,
+        #[serde(default)]
+        refocus: bool,
+    },
+    /// The control plugin menu `token` opens from is at `anchor` (x, y, width, height
+    /// in the UI page's document, or the top bar's when `top_bar`, in DIP).
+    OpenPluginMenu {
+        token: u32,
+        anchor: (i32, i32, i32, i32),
+        #[serde(default)]
+        top_bar: bool,
     },
     /// Changes one of a plugin's settings to `value`, JSON text checked against the
     /// plugin's schema.
@@ -975,6 +1035,17 @@ pub fn announced(command: &Command) -> Announced {
         Command::Plugins { .. } => Silent(
             "which plugins are installed and what they may do is never passed on to plugins; a plugin learns of its own grants through grants_changed",
         ),
+        Command::PlacePluginWidget { .. }
+        | Command::ChangePluginWidget { .. }
+        | Command::RemovePluginWidget { .. } => Silent(
+            "where plugins' widgets sit is not in the event catalog; the plugin is told through its own widget deliveries",
+        ),
+        Command::PluginAction { .. }
+        | Command::LayoutPluginModal { .. }
+        | Command::ClosePluginModal { .. }
+        | Command::OpenPluginMenu { .. } => Silent(
+            "the use of a plugin's own interface reaches only that plugin, through its own deliveries",
+        ),
         Command::PluginSetting { .. } => Silent(
             "a plugin's own setting; the plugin is told through its own delivery, config_changed",
         ),
@@ -1211,6 +1282,40 @@ mod tests {
             r#"{"cmd":"plugins","action":{"do":"open","path":7}}"#,
         ] {
             assert!(parse(malformed).is_err(), "{malformed}");
+        }
+    }
+
+    #[test]
+    fn a_plugin_action_names_one_control_and_a_known_kind_of_value() {
+        assert_eq!(
+            parse(
+                r#"{"cmd":"plugin_action","instance_key":"k1","key":"inc","value":{"kind":"press"}}"#
+            ),
+            Ok(Command::PluginAction {
+                instance_key: Some("k1".into()),
+                modal: None,
+                key: "inc".into(),
+                value: PluginInput::Press {},
+            })
+        );
+        assert_eq!(
+            parse(
+                r#"{"cmd":"plugin_action","modal":3,"key":"on","value":{"kind":"toggle","on":true}}"#
+            ),
+            Ok(Command::PluginAction {
+                instance_key: None,
+                modal: Some(3),
+                key: "on".into(),
+                value: PluginInput::Toggle { on: true },
+            })
+        );
+        for bad in [
+            r#"{"cmd":"plugin_action","key":"inc","value":{"kind":"script"}}"#,
+            r#"{"cmd":"plugin_action","key":"inc","value":{"kind":"press","extra":1}}"#,
+            r#"{"cmd":"plugin_action","key":"inc","value":{"kind":"toggle"}}"#,
+            r#"{"cmd":"plugin_action","key":"inc"}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
         }
     }
 

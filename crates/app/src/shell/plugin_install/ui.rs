@@ -223,3 +223,83 @@ fn ui_plugin(i: &mut Plugin, audit: &mut Audit, now: Instant) -> UiInstalledPlug
         audit: audit.of(&i.record.id, now),
     }
 }
+
+/// Settings categories for the installed plugins with logic that are not loaded (off,
+/// disabled, or still starting), built from their install records: their grants and
+/// event switches stay editable there (the consent in the category's browser area),
+/// while their own settings need the plugin on, since their values are read when it
+/// loads. `loaded` names the plugins the hosts have.
+pub(in crate::shell) fn categories_not_loaded(
+    loaded: &BTreeSet<String>,
+) -> Vec<crate::shell::plugin_ui::UiPlugin> {
+    use crate::shell::plugin_ui::{UiPlugin, UiPluginEvent, UiPluginGrant};
+    with_plugins(|p| {
+        p.list
+            .values()
+            .filter(|i| !loaded.contains(&i.record.id))
+            .filter_map(|i| {
+                let m = i.manifest.as_ref().filter(|m| m.logic.is_some())?;
+                let (state, reason) = match &i.state {
+                    EntryState::On => ("starting", None),
+                    EntryState::Off => ("off", None),
+                    EntryState::Disabled(why) => ("disabled", Some(why.clone())),
+                };
+                let grants = m
+                    .required
+                    .iter()
+                    .chain(&m.optional)
+                    .map(|listed| {
+                        let name = listed.to_string();
+                        let capability = Capability::from_name(&name);
+                        UiPluginGrant {
+                            granted: i.record.grants.contains(&name)
+                                || capability.is_some_and(|c| i.sensitive.contains(&c)),
+                            sensitive: capability.is_some_and(|c| c.grade() == Grade::Sensitive),
+                            capability: name,
+                        }
+                    })
+                    .collect();
+                let events = m
+                    .events
+                    .iter()
+                    .map(|event| UiPluginEvent {
+                        kind: event.kind.clone(),
+                        on: i
+                            .record
+                            .event_switches
+                            .get(&event.kind)
+                            .copied()
+                            .unwrap_or_else(|| {
+                                EventKind::ALL
+                                    .iter()
+                                    .find(|k| k.name() == event.kind)
+                                    .is_some_and(|k| k.on_by_default())
+                            }),
+                    })
+                    .collect();
+                Some(UiPlugin {
+                    id: i.record.id.clone(),
+                    name: m.name.clone(),
+                    installed: true,
+                    state,
+                    reason,
+                    storage: match m.storage.mode {
+                        package::manifest::StorageMode::Session => "session",
+                        package::manifest::StorageMode::Local => "local",
+                        package::manifest::StorageMode::Sealed => "sealed",
+                    },
+                    settings: Vec::new(),
+                    settings_error: m
+                        .contributes
+                        .settings
+                        .as_ref()
+                        .map(|_| "Its settings can be changed while it is on".to_string()),
+                    message: None,
+                    grants,
+                    events,
+                    hosts: Vec::new(),
+                })
+            })
+            .collect()
+    })
+}

@@ -32,6 +32,7 @@ fn spec(id: &str, kind: HostKind) -> PluginSpec {
         api: 1,
         wake: [EventKind::TabCreated].into(),
         config: Json::new(serde_json::json!({})).unwrap(),
+        logic_widgets: ["counter".to_string()].into(),
         storage: package::manifest::Storage {
             mode: package::manifest::StorageMode::Session,
             quota_mib: 1,
@@ -1131,3 +1132,4 @@ fn a_stopped_plugin_is_not_woken_again_until_it_is_added_anew() {
     w.wake(A);
     assert_eq!(w.sup.state(A), Some(State::Loaded));
 }
+mod widgets;

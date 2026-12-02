@@ -17,20 +17,21 @@
 pub mod launch;
 
 use crate::broker::{self, Grants};
+use crate::layout::WidgetNode;
 use crate::net;
 use crate::supervisor::{
-    Action, Appearance, Carrier, Exit, HostId, HostSpec, PluginSpec, Severity, State, Supervisor,
-    Timings,
+    Action, ActionPlace, Appearance, Carrier, Exit, HostId, HostSpec, ModalAction, PluginSpec,
+    Severity, State, Supervisor, Timings,
 };
 use ipc::codec::{Decoder, encode};
-use ipc::delivery::Delivery;
+use ipc::delivery::{ComponentValue, Delivery, PlacedWidget};
 use ipc::events::Event;
 use ipc::json::Json;
 use ipc::limits::PROTOCOL;
 use ipc::messages::BrowserMessage;
 use ipc::messages::{HostMessage, LogLevel};
 use ipc::names::Key;
-use ipc::request::{CallResult, ErrorCode, PluginRequest};
+use ipc::request::{CallResult, ErrorCode, MenuItem, PluginRequest};
 use ipc::{CallId, InstanceId};
 use launch::{Child, Placement};
 use package::manifest::StorageMode;
@@ -68,6 +69,23 @@ pub enum Command {
         events: Vec<Event>,
     },
     Appearance(Appearance),
+    /// The placed copies of the plugin's logic widgets now.
+    SetPlacements {
+        plugin: String,
+        placed: Vec<PlacedWidget>,
+    },
+    /// The user used a control in the plugin's interface.
+    Action {
+        plugin: String,
+        place: ActionPlace,
+        key: Key,
+        value: ComponentValue,
+    },
+    /// The user, or the browser, closed the plugin's modal.
+    ModalClosed {
+        plugin: String,
+        modal: String,
+    },
     /// The result of a request the browser carried out ([`Output::Carry`]).
     Reply {
         instance: InstanceId,
@@ -115,6 +133,23 @@ pub enum Output {
         level: LogLevel,
         text: String,
     },
+    /// A placed copy's new tree, validated.
+    Tree {
+        plugin: String,
+        widget: String,
+        instance_key: String,
+        tree: Arc<WidgetNode>,
+    },
+    /// The plugin's modal opens, changes or closes.
+    Modal(ModalAction),
+    /// The plugin opens a menu at control `anchor` of a placed copy.
+    Menu {
+        plugin: String,
+        widget: String,
+        instance_key: String,
+        anchor: String,
+        items: Vec<MenuItem>,
+    },
     /// A granted request only the browser can carry out (notices, tabs, workspaces, the
     /// clipboard, the settings); answer with [`Command::Reply`]. `grants` are the
     /// plugin's when it asked.
@@ -144,6 +179,9 @@ impl Output {
         match self {
             Output::Release { .. }
             | Output::Started { .. }
+            | Output::Tree { .. }
+            | Output::Modal(_)
+            | Output::Menu { .. }
             | Output::Carry { .. }
             | Output::Persist { .. }
             | Output::State { .. } => None,
@@ -255,8 +293,9 @@ pub fn start(config: Config, sink: impl Fn(Output) + Send + 'static) -> Result<H
     // SAFETY: a fresh descriptor owned by nothing else.
     let wake = Arc::new(unsafe { OwnedFd::from_raw_fd(fd) });
     let (sender, receiver) = mpsc::channel();
+    let supervisor = Supervisor::new(config.timings, config.appearance.clone());
     let io = Io {
-        supervisor: Supervisor::new(config.timings, config.appearance.clone()),
+        supervisor,
         config,
         hosts: BTreeMap::new(),
         pending_kills: Vec::new(),
@@ -372,6 +411,28 @@ impl Io {
             Input::Command(Command::Appearance(appearance)) => {
                 self.supervisor.set_appearance(appearance);
                 Vec::new()
+            }
+            Input::Command(Command::SetPlacements { plugin, placed }) => {
+                self.supervisor.set_placements(&plugin, placed, now)
+            }
+            Input::Command(Command::Action {
+                plugin,
+                place,
+                key,
+                value,
+            }) => match gesture_token() {
+                Some(token) => self
+                    .supervisor
+                    .action(&plugin, place, key, value, token, now),
+                None => vec![Action::Report {
+                    plugin: Some(plugin),
+                    severity: Severity::Error,
+                    text: "cannot make a gesture token: the system gave no random bytes"
+                        .to_string(),
+                }],
+            },
+            Input::Command(Command::ModalClosed { plugin, modal }) => {
+                self.supervisor.modal_closed(&plugin, &modal, now)
             }
             Input::Command(Command::Reply {
                 instance,
@@ -530,6 +591,31 @@ impl Io {
                     plugin,
                     severity,
                     text,
+                }),
+                Action::Tree {
+                    plugin,
+                    widget,
+                    instance_key,
+                    tree,
+                } => sink(Output::Tree {
+                    plugin,
+                    widget,
+                    instance_key,
+                    tree,
+                }),
+                Action::Modal(modal) => sink(Output::Modal(modal)),
+                Action::Menu {
+                    plugin,
+                    widget,
+                    instance_key,
+                    anchor,
+                    items,
+                } => sink(Output::Menu {
+                    plugin,
+                    widget,
+                    instance_key,
+                    anchor,
+                    items,
                 }),
                 Action::Carry {
                     plugin,
@@ -1083,6 +1169,14 @@ mod tests {
             .line(false)
             .unwrap();
         assert!(!line.chars().any(char::is_control), "{line:?}");
+    }
+
+    #[test]
+    fn gesture_tokens_are_valid_and_differ() {
+        let a = gesture_token().unwrap();
+        let b = gesture_token().unwrap();
+        assert_eq!(a.as_str().len(), 24);
+        assert_ne!(a, b);
     }
 
     #[test]

@@ -9,6 +9,7 @@ import { plugins, refusal, runPlugin } from "./installed";
 
 export function PluginConsent(props: { plugin: UiInstalledPlugin }) {
   const p = () => props.plugin;
+  // A disabled plugin's grants can only be revoked; an off plugin's change as usual.
   const live = () => p().state !== "disabled";
   return (
     <div class="plugin-consent" data-plugin={p().id}>
@@ -34,7 +35,7 @@ export function PluginConsent(props: { plugin: UiInstalledPlugin }) {
                 type="checkbox"
                 class="switch-input"
                 checked={grant.granted}
-                disabled={!live()}
+                disabled={!live() && !grant.granted}
                 onChange={(e) => {
                   const granted = e.currentTarget.checked;
                   // The browser's state decides; the switch follows its next message.
@@ -58,7 +59,6 @@ export function PluginConsent(props: { plugin: UiInstalledPlugin }) {
                 type="checkbox"
                 class="switch-input"
                 checked={event.on}
-                disabled={!live()}
                 onChange={(e) => {
                   const on = e.currentTarget.checked;
                   e.currentTarget.checked = event.on;

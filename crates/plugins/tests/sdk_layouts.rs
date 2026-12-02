@@ -32,6 +32,30 @@ fn every_layout_the_sdk_is_expected_to_produce_is_valid() {
             layouts += 1;
         }
     }
+    // The whole widget files, against the manifest a plugin would pair each with: its
+    // data source declared, no logic.
+    for entry in std::fs::read_dir(&fixtures).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let bytes = std::fs::read(&path).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let id = value["id"].as_str().unwrap().to_string();
+        let sources: Vec<String> = value["data"]
+            .as_str()
+            .map(str::to_string)
+            .into_iter()
+            .collect();
+        let declared = plugins::widgets::Declared {
+            id: &id,
+            has_logic: false,
+            data_sources: &sources,
+        };
+        if let Err(e) = plugins::widgets::parse(&bytes, &declared) {
+            panic!("{}: {e}", path.display());
+        }
+    }
     // The fixtures hold at least the weather widget's two sizes and two more widgets.
     assert!(
         layouts >= 4,

@@ -349,3 +349,63 @@ test("the host's fixture is the current bundle of test/plugin/counter.tsx", asyn
     assert.ok(!bundle.includes(name), `the bundle uses ${name}`);
   }
 });
+
+test("events reach their handlers and each batch is acknowledged after them", () => {
+  const { h, plugin } = started(["iface"]);
+  h.take();
+  deliver(plugin, { d: "grants_changed", granted: ["tabs.read"] });
+  const [granted] = h.take();
+  assert.deepEqual(granted.request.patch, [{ op: "replace", path: "/children/0/text", value: "tabs 0" }]);
+  const tab = (id) => ({ kind: "tab.created", tab: id, workspace: 1, location: {} });
+  deliver(plugin, { d: "events", batch: 7, events: [tab(1), tab(2)] });
+  const sent = h.take();
+  assert.deepEqual(
+    sent.map((s) => s.request.req),
+    ["ack", "widget_patch"],
+  );
+  assert.equal(sent[0].request.batch, 7);
+  assert.deepEqual(sent[1].request.patch, [{ op: "replace", path: "/children/0/text", value: "tabs 2" }]);
+  deliver(plugin, { d: "grants_changed", granted: [] });
+  assert.deepEqual(h.take()[0].request.patch, [{ op: "replace", path: "/children/0/text", value: "no tabs.read" }]);
+});
+
+test("a control's use carries its gesture to a modal, whose controls and closing reach the plugin", () => {
+  const { h, plugin } = started(["iface"]);
+  h.take();
+  deliver(plugin, press("iface", "ask"));
+  const [open] = h.take();
+  assert.equal(open.request.req, "modal_open");
+  assert.equal(open.request.modal, "m");
+  assert.equal(open.request.gesture, GESTURE);
+  assert.equal(open.request.size, "small");
+  assert.deepEqual(open.request.tree, { kind: "button", key: "yes", label: "Yes", tone: "neutral" });
+  const other = "BBBBBBBBBBBBBBBBBBBBBB";
+  deliver(plugin, { d: "component_action", modal: "m", key: "yes", value: "press", gesture: other });
+  deliver(plugin, { d: "component_action", modal: "m", key: "no", value: "press", gesture: other });
+  deliver(plugin, { d: "modal_closed", modal: "m", reason: "dismissed" });
+  deliver(plugin, { d: "component_action", modal: "m", key: "yes", value: "press", gesture: other });
+  assert.deepEqual(h.logs, [
+    `1 yes ${other}`,
+    "2 action no of modal m, which shows no such control",
+    "1 closed dismissed",
+    "2 action yes of modal m, which shows no such control",
+  ]);
+});
+
+test("a menu opens at the copy's control and its choice runs once", () => {
+  const { h, plugin } = started(["iface"]);
+  h.take();
+  deliver(plugin, { d: "grants_changed", granted: ["tabs.read"] });
+  deliver(plugin, { d: "events", batch: 1, events: [{ kind: "tab.created", tab: 1, workspace: 1, location: {} }] });
+  h.take();
+  deliver(plugin, press("iface", "more"));
+  const [menu] = h.take();
+  assert.equal(menu.request.req, "menu_open");
+  assert.deepEqual(menu.request.anchor, { widget: "iface", instance_key: "K1", key: "more" });
+  assert.deepEqual(menu.request.items, [{ key: "reset", title: "Reset" }]);
+  assert.equal(menu.request.gesture, GESTURE);
+  deliver(plugin, press("iface", "reset"));
+  assert.deepEqual(h.take()[0].request.patch, [{ op: "replace", path: "/children/0/text", value: "tabs 0" }]);
+  deliver(plugin, press("iface", "reset"));
+  assert.deepEqual(h.logs, ["2 action reset of widget iface, which shows no such control"]);
+});

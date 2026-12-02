@@ -19,15 +19,18 @@ pub mod hosts;
 pub mod install;
 pub mod layout;
 pub mod net;
+pub mod patch;
 pub mod pieces;
 pub mod placement;
 pub mod rate;
+pub mod resolve;
 pub mod settings;
 pub mod store;
 pub mod supervisor;
 pub mod timers;
 #[cfg(target_os = "linux")]
 pub mod unpacked;
+pub mod widgets;
 
 pub use ipc::{GroupId, TabId, WorkspaceId};
 

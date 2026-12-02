@@ -74,6 +74,8 @@ struct UiState<'a> {
     menu: Option<UiMenu<'a>>,
     /// The site card on screen (its contents come in `UiSiteCard`).
     card: Option<UiCardRef>,
+    /// Plugins' widgets and modal (their trees come in `UiPluginTree`).
+    plugin_widgets: plugin_widgets::UiPluginWidgets,
     /// The "Passwords & keys" settings.
     passwords: passwords::UiPasswords,
     /// Tabs of a protected container the user may bring back, once it was unlocked.
@@ -598,6 +600,7 @@ pub(super) fn send_pending_state() {
             passwords: passwords::ui_state(s),
             restore_offer: passwords::ui_offer(s),
             locked_saves: passwords::ui_locked_saves(s),
+            plugin_widgets: plugin_widgets::ui_plugin_widgets(),
             card: s.card.as_ref().filter(|c| c.open).map(|c| UiCardRef {
                 token: c.token,
                 card: c.kind,

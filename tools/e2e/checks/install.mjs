@@ -6,10 +6,11 @@
 // and the plugin is disabled at the next start; uninstalling deletes its files.
 //
 // Order: after the Passwords keyring exists (installing may ask to unlock it) and
-// after the unpacked plugin's checks. `buildAndInstall`, `grantsAndRevoke` and
-// `sensitiveGrantHolds` run in one session; `tamperWhileStopped` runs between a clean
-// exit and a restart; `disabledAfterTamper` and `uninstallDeletes` run after that
-// restart. Each leaves the settings closed. Linux only (plugin hosts).
+// after the unpacked plugin's checks. `buildAndInstall`, `grantsAndRevoke`,
+// `sensitiveGrantHolds` and `offKeepsCategory` run in one session;
+// `tamperWhileStopped` runs between a clean exit and a restart; `disabledAfterTamper`
+// and `uninstallDeletes` run after that restart. Each leaves the settings closed.
+// Linux only (plugin hosts).
 
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -119,7 +120,7 @@ const toggle = (capability) =>
 
 /** Closes a card or sheet a failed check left open, and the settings. */
 async function putBack() {
-  await ui.eval(`[...document.querySelectorAll(".plugin-modal .plugin-card-actions button")].find((b) => b.textContent.trim() === "Cancel")?.click(), 1`);
+  await ui.eval(`[...document.querySelectorAll(".plugin-install-backdrop .plugin-card-actions button")].find((b) => b.textContent.trim() === "Cancel")?.click(), 1`);
   await closeSettings();
 }
 
@@ -248,6 +249,32 @@ export const sensitiveGrantHolds = check("a sensitive grant asks with a hold-to-
   if (readFileSync(join(profile, "plugins", "installed.json"), "utf8").includes("credentials.fill")) {
     throw new Error("a sensitive grant was written in plain text");
   }
+  await closeSettings();
+}));
+
+/** Turns the plugin on or off from its entry in Settings, Plugins, and waits for it. */
+async function setOn(on) {
+  await openPlugins();
+  await waitFor("its on switch", () =>
+    ui.eval(`(() => { const s = document.querySelector('.plugin-page[data-plugin="${ID}"] .plugin-enabled');
+      if (!s) return false; if (s.checked !== ${on}) s.click(); return true; })()`),
+  );
+  await waitFor(on ? "the plugin on" : "the plugin off", async () => (await page())?.state === (on ? "on" : "off"), 15000);
+}
+
+export const offKeepsCategory = check("a turned-off plugin keeps its category, where its grants still change", tidy(async () => {
+  await setOn(false);
+  await openCategory();
+  const state = await ui.eval(`document.querySelector('.plugin-area[data-plugin="${ID}"] .plugin-state')?.dataset.state ?? null`);
+  if (state !== "off") throw new Error(`its category says ${state}`);
+  await toggle("tabs.origins");
+  await waitFor("tabs.origins granted while off", async () => (await consent())?.grants["tabs.origins"] === true);
+  const recorded = () => JSON.parse(readFileSync(join(profile, "plugins", "installed.json"), "utf8")).plugins.find((p) => p.id === ID);
+  await waitFor("the grant recorded", () => recorded().grants.includes("tabs.origins"));
+  await toggle("tabs.origins");
+  await waitFor("tabs.origins revoked while off", async () => (await consent())?.grants["tabs.origins"] === false);
+  await waitFor("the revocation recorded", () => !recorded().grants.includes("tabs.origins"));
+  await setOn(true);
   await closeSettings();
 }));
 

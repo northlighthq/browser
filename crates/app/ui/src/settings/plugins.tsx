@@ -24,6 +24,8 @@ const STATES: Record<string, string> = {
   starting: "Starting",
   running: "Running",
   failed: "Stopped after a failure",
+  off: "Turned off in Settings, Plugins",
+  disabled: "Disabled",
 };
 
 /** The plugin's current entry, read on every render. */

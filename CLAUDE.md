@@ -56,9 +56,11 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       grants, event batches to and from `plugins::hosts`, kept settings
                       and stores, notices), dispatch/plugin.rs (Linux: the plugin
                       requests only the browser carries out), plugin_ui.rs (plugins as
-                      the UI page shows them); plugin_install/ (Linux: installing,
-                      updating, uninstalling, the install card and hold sheets, the
-                      plugin-set seal)
+                      the UI page shows them: settings categories, notices),
+                      plugin_widgets.rs (plugins' widgets, placements, modals and menus
+                      in the interface); plugin_install/ (Linux: installing, updating,
+                      uninstalling, the install card and hold sheets, the plugin-set
+                      seal)
   src/system/         process setup: app.rs (CEF App shared by all processes; hands off
                       to `shell`), profile.rs (XDG profile location, pure, tested),
                       scope.rs (own systemd scope, one cgroup per renderer, Linux),
@@ -132,10 +134,13 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       reports right-clicks to the browser; actions.ts runs the page's own
                       actions), sitecard/ (shield and lock cards), passwords/ (vault
                       prompts, save card, login dropdown, "Passwords & keys" settings)
-  ui/src/plugins/     Settings, Plugins (settings.tsx: install, the installed plugins,
-                      roll back, uninstall), the install card and hold-to-confirm
-                      sheets (card.tsx, drawn by the settings view), an installed
-                      plugin's grants, events and audit (consent.tsx, in its category's
+  ui/src/plugins/     plugins' pieces: state.ts (trees, layout mode), render.tsx (the
+                      component vocabulary), slot.tsx (framed copies per placement,
+                      widget library), modal.tsx (plugin modals on the surface);
+                      installed plugins: settings.tsx (Settings, Plugins: install, the
+                      installed plugins, roll back, uninstall), card.tsx (the install
+                      card and hold-to-confirm sheets, drawn by the settings view),
+                      consent.tsx (grants, events and audit in a plugin category's
                       browser area), installed.ts (their state)
   ui/src/settings/    settings view shown over the whole window: registry, items, view,
                       one file per built-in category, engines.tsx (search engines),
@@ -206,6 +211,11 @@ crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF 
   src/bus.rs          event subscriptions, per-receiver queues and batching (pure, tested)
   src/layout.rs       widget layouts: the full vocabulary with bindings, `each` and
                       `when`, validated (pure, tested)
+  src/patch.rs        keyed patches applied to a copy's last tree (pure, tested)
+  src/resolve.rs      bindings resolved into the literal tree the UI page draws (pure,
+                      tested)
+  src/widgets.rs      widget files, the placement catalog, placing and restoring copies
+                      (pure, tested)
   src/components.rs   declarative component model and the shield card's contribution
                       point (`shield.sections`): validation, required capabilities (pure,
                       tested)
@@ -215,6 +225,7 @@ crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF 
   src/broker.rs       what each plugin request needs and the grant check (pure, tested)
   src/supervisor/     which host runs which instance, liveness, crashes, wake-ups and
                       idle unloading, as actions for the caller (pure, injected clock);
+                      widgets.rs logic widgets' trees, gesture tokens, modals and menus
                       requests.rs answers requests (storage, timers, config, rate
                       limits) and hands the rest to the caller
   src/store.rs, timers.rs, gesture.rs, rate.rs
@@ -236,7 +247,8 @@ crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF 
   tests/              hosts.rs runs the real `plugin-host` and `plugin-host-js`;
                       requests.rs a real plugin's requests; fixture_plugin.rs checks
                       the end-to-end fixture plugins (tools/e2e/fixtures/plugin and
-                      plugin-requests)
+                      plugin-requests); widget_plugins.rs loads the widget fixture
+                      and the demo
   examples/           manual check: cgroup_check.rs (a host starts inside its cgroup)
 sdk/js/               JavaScript SDK (npm, MIT OR Apache-2.0): JSX components for widgets
                       and theme layouts (`src/layout.ts`), and bin/build.mjs, which compiles
@@ -247,6 +259,8 @@ sdk/js/               JavaScript SDK (npm, MIT OR Apache-2.0): JSX components fo
                       also validate, test/plugin/ logic fixtures (counter.tsx is
                       bundled into crates/host/tests/fixtures/counter.js);
                       bin/testing.mjs the plugin test harness
+examples/plugins/     demo-counter: a plugin with a logic widget written in JSX; build/
+                      is committed and checked against src/ by the SDK's tests
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: the list of
                       checks in run order
   lib/                its harness (launch, DevTools sessions, check runner), fixtures
@@ -255,6 +269,8 @@ tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: th
   fixtures/plugin/    the plugin every launch loads (`--load-plugin`): logic.wat and the
                       committed logic.wasm compiled from it (UPDATE_FIXTURES=1
                       `cargo test -p plugins --test fixture_plugin` rewrites it)
+  fixtures/widget-plugin/  a second plugin every launch loads: one logic widget in
+                      hand-written JavaScript (checks/widgets.mjs places it)
 docs/adr/             architecture decision records, NNNN-title.md
 docs/security/        threat model and the register of public security claims
 results/              measurement runs: JSON plus a README per run

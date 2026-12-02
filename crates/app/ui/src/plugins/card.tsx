@@ -37,7 +37,7 @@ function InstallCardView(props: { card: UiInstallCard }) {
   const [fullKey, setFullKey] = createSignal(false);
   const answer = (install: boolean) => runPlugin({ do: "answer", token: props.card.token, install });
   return (
-    <div class="plugin-modal" role="dialog" aria-modal="true" aria-labelledby="plugin-card-title">
+    <div class="plugin-install-backdrop" role="dialog" aria-modal="true" aria-labelledby="plugin-card-title">
       <div class="plugin-card">
         <header class="plugin-card-head">
           <h2 id="plugin-card-title">
@@ -173,7 +173,7 @@ function HoldSheetView(props: { hold: UiHold }) {
     if (el.scrollTop + el.clientHeight >= el.scrollHeight - 2) void step({ step: "read_to_end" });
   };
   return (
-    <div class="plugin-modal" role="dialog" aria-modal="true" aria-labelledby="plugin-hold-title">
+    <div class="plugin-install-backdrop" role="dialog" aria-modal="true" aria-labelledby="plugin-hold-title">
       <div class="plugin-card plugin-hold">
         <header class="plugin-card-head">
           <h2 id="plugin-hold-title">{props.hold.sheet.title}</h2>

@@ -105,6 +105,7 @@ pub(super) fn save_settings() {
                 gestures: s.gestures.saved(),
                 replacements: s.consent.enabled(),
                 replaced_pieces: s.consent.saved(),
+                plugin_widgets: plugin_widgets::saved_placements(),
                 auto_lock_minutes: s.passwords.auto_lock_minutes(),
             },
         )
