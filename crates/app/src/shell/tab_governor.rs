@@ -167,6 +167,8 @@ fn govern() {
                 audible: e.played_audio,
                 loading: e.loading || e.browser.is_none(),
                 user_input: e.user_input,
+                pinned: e.pinned,
+                keep_active: e.keep_active,
                 same_origin_tabs: governor::origin(&e.url)
                     .and_then(|o| origins.get(&(e.session, o)).copied())
                     .unwrap_or(1),

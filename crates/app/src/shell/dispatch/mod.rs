@@ -135,6 +135,7 @@ pub(super) fn run(command: Command) {
         Command::ZoomReset => zoom_active_tab(None),
         Command::ReopenClosedTab => reopen_closed_tab(),
         Command::SetMuted { id, muted } => set_muted(id, muted),
+        Command::SetKeepActive { id, keep } => set_keep_active(id, keep),
         Command::MinimizeWindow => minimize_window(),
         Command::ToggleMaximizeWindow => toggle_maximize_window(),
         Command::CloseWindow => close_window(),

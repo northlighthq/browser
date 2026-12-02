@@ -329,15 +329,31 @@ fn browser_process_preflight(
     Ok((paths, throwaway))
 }
 
-/// Tab governor policy, with the memory budget from `--memory-budget-mb=<MiB>`.
+/// Tab governor policy, with the memory budget from `--memory-budget-mb=<MiB>` and when
+/// tabs may be discarded from `--discard-after-minutes=<minutes>` (unused time) and
+/// `--discard-min-tabs=<count>` (open tabs), which tests and measurements shorten.
 fn memory_policy(switches: &[security::guard::Switch]) -> Result<memory::governor::Policy, String> {
     let mut policy = memory::governor::Policy::default();
-    if let Some(switch) = switches.iter().rev().find(|s| s.name == "memory-budget-mb") {
+    let last = |name: &str| switches.iter().rev().find(|s| s.name == name);
+    if let Some(switch) = last("memory-budget-mb") {
         let value = switch.value.as_deref().unwrap_or("");
         let mib: u64 = value.parse().ok().filter(|&m| m >= 128).ok_or_else(|| {
             format!("invalid --memory-budget-mb={value:?}: expected a number of MiB >= 128")
         })?;
         policy.budget_bytes = mib * 1024 * 1024;
+    }
+    if let Some(switch) = last("discard-after-minutes") {
+        let value = switch.value.as_deref().unwrap_or("");
+        let minutes: u64 = value.parse().map_err(|_| {
+            format!("invalid --discard-after-minutes={value:?}: expected a number of minutes")
+        })?;
+        policy.discard_unused_for = std::time::Duration::from_secs(minutes.saturating_mul(60));
+    }
+    if let Some(switch) = last("discard-min-tabs") {
+        let value = switch.value.as_deref().unwrap_or("");
+        policy.discard_min_tabs = value.parse().map_err(|_| {
+            format!("invalid --discard-min-tabs={value:?}: expected a number of tabs")
+        })?;
     }
     Ok(policy)
 }
@@ -392,6 +408,30 @@ mod tests {
             memory_policy(&security::guard::parse_switches(["--memory-budget-mb=64"])).is_err()
         );
         assert!(memory_policy(&security::guard::parse_switches(["--memory-budget-mb"])).is_err());
+    }
+
+    #[test]
+    fn discard_switches_set_when_tabs_may_be_discarded() {
+        let p = memory_policy(&security::guard::parse_switches([
+            "--discard-after-minutes=2",
+            "--discard-min-tabs=0",
+            "--discard-after-minutes=5",
+        ]))
+        .unwrap();
+        assert_eq!(p.discard_unused_for, std::time::Duration::from_secs(300));
+        assert_eq!(p.discard_min_tabs, 0);
+        for bad in [
+            "--discard-after-minutes=-1",
+            "--discard-after-minutes=1.5",
+            "--discard-after-minutes",
+            "--discard-min-tabs=many",
+            "--discard-min-tabs",
+        ] {
+            assert!(
+                memory_policy(&security::guard::parse_switches([bad])).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

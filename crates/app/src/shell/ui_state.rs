@@ -132,6 +132,8 @@ struct UiTab<'a> {
     /// Frozen or discarded.
     sleeping: bool,
     pinned: bool,
+    /// Kept active by the user: never frozen, compressed or discarded.
+    keep_active: bool,
     audible: bool,
     muted: bool,
     /// A question from this tab is waiting for the user.
@@ -306,6 +308,7 @@ pub(super) fn send_pending_state() {
                         loading: e.loading,
                         sleeping: e.frozen || e.discarded(),
                         pinned: e.pinned,
+                        keep_active: e.keep_active,
                         audible: e.audible,
                         muted: e.muted,
                         waiting: s.prompts.iter().any(|p| p.tab == *id),

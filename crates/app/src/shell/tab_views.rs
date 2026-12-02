@@ -576,9 +576,22 @@ wrap_task! {
 /// Brings a tab back to life without activating it: recreates a discarded tab and
 /// resumes a frozen one. Used for the tab shown in split view.
 pub(super) fn wake(id: TabId) {
+    wake_in_background(id, true);
+}
+
+/// Like `wake`, for a tab the user marked "keep active": it stays in the background, so
+/// its background time is kept and counts again once the mark is removed.
+pub(super) fn wake_kept(id: TabId) {
+    wake_in_background(id, false);
+}
+
+/// `wake`, resetting the tab's background time when it is `shown`.
+fn wake_in_background(id: TabId, shown: bool) {
     let found = with_shell(|s| {
         let entry = s.entries.get_mut(&id)?;
-        entry.background_since = None;
+        if shown {
+            entry.background_since = None;
+        }
         let resume = entry.frozen.then(|| entry.browser.clone()).flatten();
         entry.frozen = false;
         Some((entry.discarded().then(|| entry.url.clone()), resume))

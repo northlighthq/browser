@@ -153,6 +153,7 @@ pub const FACT_KEYS: &[&str] = &[
     "tab.active",
     "tab.pinned",
     "tab.muted",
+    "tab.keep_active",
     "tab.audible",
     "tab.grouped",
     "tab.web",
@@ -529,6 +530,7 @@ pub enum MenuIcon {
     Trash,
     Collapse,
     Expand,
+    Bolt,
 }
 
 impl From<Icon> for MenuIcon {
@@ -1045,6 +1047,8 @@ const ENTRIES: &[Entry] = &[
     item(C::Tab, 1, A::TabUnpin, "Unpin tab").when("tab.pinned").icon(I::Pin),
     item(C::Tab, 1, A::TabMute, "Mute tab").when("tab.audible && !tab.muted").icon(I::Muted),
     item(C::Tab, 1, A::TabUnmute, "Unmute tab").when("tab.muted").icon(I::Speaker),
+    item(C::Tab, 1, A::TabKeepActive, "Keep tab active").when("tab.web && !tab.keep_active").icon(I::Bolt),
+    item(C::Tab, 1, A::TabAllowSleep, "Let tab sleep").when("tab.keep_active").icon(I::Bolt),
     item(C::Tab, 1, A::TabNewGroup, "Add to new group").when("!tab.pinned && !tab.grouped && !tab.private").icon(I::Group),
     item(C::Tab, 1, A::TabNewGroup, "Add to new private group").when("!tab.pinned && !tab.grouped && tab.private").icon(I::Private),
     item(C::Tab, 1, A::TabUngroup, "Remove from group").when("tab.grouped").icon(I::Group),
@@ -1677,6 +1681,7 @@ mod tests {
                 "Copy address",
                 "-",
                 "Pin tab",
+                "Keep tab active",
                 "Add to new group",
                 "-",
                 "Close tab"
@@ -1800,6 +1805,7 @@ mod tests {
                 "Copy address",
                 "-",
                 "Pin tab",
+                "Keep tab active",
                 "Add to new group",
                 ">Move to workspace",
                 "-",
@@ -1809,14 +1815,15 @@ mod tests {
         );
         f.set("tab.active", true)
             .set("tab.pinned", true)
-            .set("tab.muted", true);
+            .set("tab.muted", true)
+            .set("tab.keep_active", true);
         f.set("tabs.others", false)
             .set("workspaces.others", false)
             .set("tab.web", false);
         let menu = build(&[C::Tab], &f, &data);
         assert_eq!(
             labels(&menu.items),
-            ["Unpin tab", "Unmute tab", "-", "Close tab"]
+            ["Unpin tab", "Unmute tab", "Let tab sleep", "-", "Close tab"]
         );
     }
 

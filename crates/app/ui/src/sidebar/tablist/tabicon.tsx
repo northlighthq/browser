@@ -1,9 +1,10 @@
-// A tab's icon: its favicon (or a spinner, or a globe), and its container's dot.
+// A tab's icon: its favicon (or a spinner, or a globe), its container's dot and, for a
+// tab kept active, a bolt.
 
 import { Match, Show, Switch } from "solid-js";
 import type { Container } from "../../bindings/Container";
 import type { UiTab } from "../../bindings/UiTab";
-import { GlobeIcon } from "../../components/icons";
+import { BoltFillIcon, GlobeIcon } from "../../components/icons";
 import { faviconOf, ui } from "../../app/store";
 
 /** The container a tab is in, if any. */
@@ -12,7 +13,10 @@ export const containerOf = (tab: UiTab): Container | undefined => {
   return session.kind === "container" ? ui.containers.find((c) => c.id === session.id) : undefined;
 };
 
-/** A tab's favicon; a tab in a container carries a dot in the container's colour. */
+/**
+ * A tab's favicon; a tab in a container carries a dot in the container's colour, and a
+ * tab kept active (never put to sleep to save memory) a bolt at the opposite corner.
+ */
 export function TabIcon(props: { tab: UiTab }) {
   const favicon = () => faviconOf(props.tab.id);
   return (
@@ -31,6 +35,11 @@ export function TabIcon(props: { tab: UiTab }) {
           {(src) => <img class="favicon" alt="" src={src()} />}
         </Match>
       </Switch>
+      <Show when={props.tab.keep_active}>
+        <span class="keep-active-mark" role="img" aria-label="Kept active">
+          <BoltFillIcon size={8} />
+        </span>
+      </Show>
       <Show when={containerOf(props.tab)}>
         {(c) => <span class="container-mark" data-color={c().color} role="img" aria-label={`In container ${c().name}`} />}
       </Show>

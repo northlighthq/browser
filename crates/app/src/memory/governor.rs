@@ -11,7 +11,11 @@
 //!   collection reads the whole heap back (`COMPRESS_AFTER`).
 //! - **Discard**: the tab's browser is destroyed and the tab is reloaded when the user
 //!   returns. Used over budget when compressing is unavailable or no longer helps,
-//!   least recently used tab first.
+//!   least recently used tab first, and only for tabs left unused for most of a day
+//!   while very many tabs are open: a reload loses what the page held, so freezing and
+//!   compressing carry the load until then. Pinned tabs are never discarded.
+//!
+//! A tab the user marked "keep active" is left alone by all three.
 //!
 //! A frozen page keeps holding Web Locks and IndexedDB locks, which can stall another
 //! tab of the same origin that waits for them. Without a signal for held locks, tabs
@@ -33,6 +37,10 @@ pub struct TabFacts {
     pub loading: bool,
     /// The user typed into the page since it last navigated; discarding would lose it.
     pub user_input: bool,
+    /// Pinned by the user: never discarded.
+    pub pinned: bool,
+    /// Marked "keep active" by the user: never frozen, compressed or discarded.
+    pub keep_active: bool,
     /// Number of open tabs (including this one) showing the same origin.
     pub same_origin_tabs: usize,
     /// How long the tab has been in the background (zero for the active tab).
@@ -79,7 +87,20 @@ pub struct Policy {
     /// Minimum time between two discards, so the memory freed by one discard shows up in
     /// the measurement before the next is decided.
     pub discard_cooldown: Duration,
+    /// Time a tab must have gone unused (in the background) before it may be discarded.
+    pub discard_unused_for: Duration,
+    /// Open tabs (discarded ones included) below which no tab is discarded.
+    pub discard_min_tabs: usize,
 }
+
+/// Default for `Policy::discard_unused_for`: a tab left alone since the previous working
+/// day. Researchers keep pages open as notes for days; a reload loses their scroll
+/// position, history and typed text, so only tabs this cold are worth that cost.
+pub const DISCARD_UNUSED_FOR: Duration = Duration::from_secs(12 * 60 * 60);
+
+/// Default for `Policy::discard_min_tabs`. With fewer tabs, frozen and compressed tabs
+/// fit in the memory of the machines the browser targets (8 GB) without reloads.
+pub const DISCARD_MIN_TABS: usize = 100;
 
 impl Default for Policy {
     fn default() -> Self {
@@ -88,6 +109,8 @@ impl Default for Policy {
             budget_bytes: 1024 * 1024 * 1024,
             min_background_before_discard: Duration::from_secs(10),
             discard_cooldown: Duration::from_secs(4),
+            discard_unused_for: DISCARD_UNUSED_FOR,
+            discard_min_tabs: DISCARD_MIN_TABS,
         }
     }
 }
@@ -110,8 +133,9 @@ pub fn compress_after_freeze(
 
 /// Returns the actions to take now. Over budget, compression is preferred when
 /// `can_compress` (zram available, frozen tabs present, the last compression helped
-/// and its cooldown passed); otherwise at most one discard is returned per call, and
-/// none until `discard_cooldown` has passed since the last one (`since_last_discard`).
+/// and its cooldown passed); otherwise at most one discard is returned per call, none
+/// until `discard_cooldown` has passed since the last one (`since_last_discard`), and
+/// none while fewer than `discard_min_tabs` tabs are open (`tabs` holds every tab).
 pub fn decide(
     policy: &Policy,
     tabs: &[TabFacts],
@@ -144,6 +168,7 @@ pub fn decide(
     let cooled_down = since_last_discard.is_none_or(|d| d >= policy.discard_cooldown);
     if cooled_down
         && over > 0
+        && tabs.len() >= policy.discard_min_tabs
         && let Some(victim) = tabs
             .iter()
             .filter(|t| can_discard(policy, t))
@@ -210,7 +235,7 @@ pub fn frame_client_id(frame_id: &str) -> Option<u32> {
 }
 
 fn sleeping_allowed(t: &TabFacts) -> bool {
-    !t.active && !t.discarded && !t.audible && !t.loading
+    !t.active && !t.discarded && !t.audible && !t.loading && !t.keep_active
 }
 
 fn can_freeze(t: &TabFacts, freeze_after: Duration) -> bool {
@@ -218,7 +243,13 @@ fn can_freeze(t: &TabFacts, freeze_after: Duration) -> bool {
 }
 
 fn can_discard(policy: &Policy, t: &TabFacts) -> bool {
-    sleeping_allowed(t) && !t.user_input && t.background_for >= policy.min_background_before_discard
+    sleeping_allowed(t)
+        && !t.user_input
+        && !t.pinned
+        && t.background_for
+            >= policy
+                .discard_unused_for
+                .max(policy.min_background_before_discard)
 }
 
 #[cfg(test)]
@@ -236,9 +267,39 @@ mod tests {
             audible: false,
             loading: false,
             user_input: false,
+            pinned: false,
+            keep_active: false,
             same_origin_tabs: 1,
             background_for: Duration::from_secs(background_secs),
         }
+    }
+
+    /// A policy that discards any tab left for 10 s (`min_background_before_discard`),
+    /// whatever the tab count, for tests of how a discard is chosen rather than when
+    /// discarding is allowed.
+    fn discarding() -> Policy {
+        Policy {
+            discard_unused_for: Duration::from_secs(10),
+            discard_min_tabs: 0,
+            ..Policy::default()
+        }
+    }
+
+    /// `n` background tabs left for `background_secs`, ids from 2, after the active tab 1.
+    fn many(n: usize, background_secs: u64) -> Vec<TabFacts> {
+        let mut tabs = vec![active(1)];
+        tabs.extend((0..n).map(|i| tab(i as TabId + 2, background_secs)));
+        tabs
+    }
+
+    fn discards(actions: &[Action]) -> Vec<TabId> {
+        actions
+            .iter()
+            .filter_map(|a| match a {
+                Action::Discard(id) => Some(*id),
+                _ => None,
+            })
+            .collect()
     }
 
     fn active(id: TabId) -> TabFacts {
@@ -305,7 +366,7 @@ mod tests {
 
     #[test]
     fn discards_least_recently_used_tab_over_budget() {
-        let p = Policy::default();
+        let p = discarding();
         let tabs = [active(1), tab(2, 300), tab(3, 900), tab(4, 60)];
         let actions = decide(&p, &tabs, Some(2 * GIB), None, false);
         assert!(actions.contains(&Action::Discard(3)), "{actions:?}");
@@ -321,7 +382,7 @@ mod tests {
 
     #[test]
     fn no_discard_within_budget_or_without_measurement() {
-        let p = Policy::default();
+        let p = discarding();
         let tabs = [active(1), tab(2, 900)];
         assert!(
             !decide(&p, &tabs, Some(GIB / 2), None, false)
@@ -337,7 +398,7 @@ mod tests {
 
     #[test]
     fn discard_skips_tabs_with_user_input_or_just_left() {
-        let p = Policy::default();
+        let p = discarding();
         let tabs = [
             active(1),
             TabFacts {
@@ -355,7 +416,7 @@ mod tests {
 
     #[test]
     fn multi_tab_origins_are_discarded_not_frozen() {
-        let p = Policy::default();
+        let p = discarding();
         let tabs = [
             active(1),
             TabFacts {
@@ -416,7 +477,7 @@ mod tests {
 
     #[test]
     fn discards_when_compression_is_unavailable() {
-        let p = Policy::default();
+        let p = discarding();
         let tabs = [
             active(1),
             TabFacts {
@@ -445,7 +506,7 @@ mod tests {
 
     #[test]
     fn no_discard_during_cooldown() {
-        let p = Policy::default();
+        let p = discarding();
         let tabs = [active(1), tab(2, 900)];
         let soon = decide(
             &p,
@@ -599,7 +660,7 @@ mod tests {
 
     #[test]
     fn over_budget_tabs_inside_the_purge_window_are_frozen_or_discarded_not_compressed() {
-        let p = Policy::default();
+        let p = discarding();
         let tabs = [active(1), tab(2, 12), tab(3, 20)];
         // The shell allows compressing only while some tab is compressible.
         let can_compress = tabs.iter().any(|t| compressible(&p, t));
@@ -642,7 +703,7 @@ mod tests {
 
     #[test]
     fn frozen_tabs_can_still_be_discarded() {
-        let p = Policy::default();
+        let p = discarding();
         let tabs = [
             active(1),
             TabFacts {
@@ -653,6 +714,103 @@ mod tests {
         assert_eq!(
             decide(&p, &tabs, Some(2 * GIB), None, false),
             vec![Action::Discard(2)]
+        );
+    }
+
+    #[test]
+    fn discards_only_tabs_unused_for_the_whole_threshold() {
+        let p = Policy::default();
+        let just_under = DISCARD_UNUSED_FOR.as_secs() - 1;
+        let tabs = many(DISCARD_MIN_TABS, just_under);
+        assert_eq!(
+            discards(&decide(&p, &tabs, Some(2 * GIB), None, false)),
+            Vec::<TabId>::new()
+        );
+        let mut tabs = tabs;
+        tabs[5].background_for = DISCARD_UNUSED_FOR;
+        let id = tabs[5].id;
+        assert_eq!(
+            discards(&decide(&p, &tabs, Some(2 * GIB), None, false)),
+            vec![id]
+        );
+    }
+
+    #[test]
+    fn discards_nothing_while_few_tabs_are_open() {
+        let p = Policy::default();
+        let unused = DISCARD_UNUSED_FOR.as_secs() * 2;
+        // One active tab plus background tabs: one short of the minimum, then exactly it.
+        let few = many(DISCARD_MIN_TABS - 2, unused);
+        assert_eq!(few.len(), DISCARD_MIN_TABS - 1);
+        assert_eq!(
+            discards(&decide(&p, &few, Some(2 * GIB), None, false)),
+            Vec::<TabId>::new()
+        );
+        let enough = many(DISCARD_MIN_TABS - 1, unused);
+        assert_eq!(
+            discards(&decide(&p, &enough, Some(2 * GIB), None, false)).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn discarded_tabs_count_towards_the_minimum() {
+        let p = discarding();
+        let p = Policy {
+            discard_min_tabs: 4,
+            ..p
+        };
+        let gone = |id| TabFacts {
+            discarded: true,
+            ..tab(id, 900)
+        };
+        let tabs = [active(1), tab(2, 900), gone(3), gone(4)];
+        assert_eq!(
+            discards(&decide(&p, &tabs, Some(2 * GIB), None, false)),
+            vec![2]
+        );
+    }
+
+    #[test]
+    fn never_discards_pinned_tabs_but_freezes_and_compresses_them() {
+        let p = discarding();
+        let pinned = TabFacts {
+            pinned: true,
+            ..tab(2, 900)
+        };
+        let tabs = [active(1), pinned.clone()];
+        let actions = decide(&p, &tabs, Some(2 * GIB), None, false);
+        assert_eq!(discards(&actions), Vec::<TabId>::new());
+        assert!(actions.contains(&Action::Freeze(2)), "{actions:?}");
+        assert!(compressible(&p, &pinned));
+        let frozen = TabFacts {
+            frozen: true,
+            ..pinned
+        };
+        assert_eq!(
+            compress_after_freeze(&p, &[frozen], &HashSet::new()),
+            vec![2]
+        );
+    }
+
+    #[test]
+    fn leaves_tabs_kept_active_alone() {
+        let p = discarding();
+        let kept = TabFacts {
+            keep_active: true,
+            ..tab(2, 900)
+        };
+        let tabs = [active(1), kept.clone()];
+        assert_eq!(decide(&p, &tabs, Some(0), None, false), vec![]);
+        assert_eq!(decide(&p, &tabs, Some(2 * GIB), None, false), vec![]);
+        assert!(!compressible(&p, &kept));
+        let frozen = TabFacts {
+            frozen: true,
+            ..kept
+        };
+        assert_eq!(
+            compress_after_freeze(&p, &[frozen], &HashSet::new()),
+            Vec::<TabId>::new()
         );
     }
 }

@@ -7,6 +7,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- "Keep tab active" in a tab's menu: the tab is never frozen, compressed or discarded to
+  save memory, and its icon carries a bolt. "Let tab sleep" removes the mark.
+
 - Saved passwords: "Save new logins while locked" (on by default). A login saved while
   the saved passwords are locked is encrypted without unlocking them and added at the
   next unlock; it can be filled only after that. A notice says how many were added,
@@ -327,6 +330,11 @@ All notable changes to this project are documented in this file. The format is b
   on a blurred photo of the lake and show the local profile at the bottom.
 
 ### Changed
+
+- Tabs are discarded (and reload when you return) far less: only tabs unused for 12
+  hours, only while 100 or more tabs are open, and never pinned tabs. Until then
+  background tabs stay frozen and compressed with their state. `--discard-after-minutes`
+  and `--discard-min-tabs` change both limits.
 
 - Background tabs use less memory on Linux with zram swap. A sleeping tab (frozen in
   the background) has its memory compressed 35 s after it was left, even while the

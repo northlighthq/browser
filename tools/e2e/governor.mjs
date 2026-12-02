@@ -1,7 +1,8 @@
 // End-to-end test for the tab governor: freezing of background tabs, compressing a frozen
 // tab only once Chromium's background purge is over, discarding under a memory budget
-// (also once another program moved the browser's processes out of its scope), and
-// stopping the service worker of a discarded tab.
+// (also once another program moved the browser's processes out of its scope), pinned
+// tabs never discarded and tabs kept active never put to sleep, and stopping the service
+// worker of a discarded tab.
 //
 // Usage: node tools/e2e/governor.mjs [path/to/browser]
 // Requires Node.js >= 22, zram as the only swap, and per-renderer cgroups: a process
@@ -16,6 +17,9 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 const binary = resolve(process.argv[2] ?? "target/debug/browser");
+// A small budget, and discards allowed for any tab left 10 s whatever the tab count:
+// by default only tabs unused for 12 hours are discarded, and only with 100 tabs open.
+const DISCARD_EAGERLY = ["--memory-budget-mb=128", "--discard-after-minutes=0", "--discard-min-tabs=0"];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // A page with a ticking counter, served from two ports (= two origins).
@@ -233,7 +237,7 @@ const c = await serve("Page C");
 
 // ------------------------------------------------------------ discarding
 {
-  const br = await launch(["--memory-budget-mb=128"], a.url);
+  const br = await launch(DISCARD_EAGERLY, a.url);
   try {
     await waitFor("first tab", async () => (await br.state()).tabs[0]?.title === "Page A");
     await br.command({ cmd: "open_tab", url: b.url });
@@ -280,12 +284,49 @@ const c = await serve("Page C");
   }
 }
 
+// ------------------------------------------------------------ pinned and kept-active tabs
+{
+  const br = await launch(DISCARD_EAGERLY, a.url);
+  try {
+    await waitFor("first tab", async () => (await br.state()).tabs[0]?.title === "Page A");
+    await br.command({ cmd: "open_tab", url: b.url });
+    await br.command({ cmd: "open_tab", url: c.url });
+    const tab = async (title) => (await br.state()).tabs.find((t) => t.title === title);
+    await waitFor("three tabs", async () => (await tab("Page C")) !== undefined);
+    await br.command({ cmd: "set_pinned", id: (await tab("Page A")).id, pinned: true });
+    await br.command({ cmd: "set_keep_active", id: (await tab("Page B")).id, keep: true });
+    const live = async (title) => (await br.targets()).some((t) => t.title === title);
+
+    await check("over budget, a pinned tab is frozen but not discarded, and a tab kept active never sleeps", async () => {
+      if (!(await tab("Page B")).keep_active) throw new Error("Page B is not marked kept active");
+      // Over budget the governor freezes after 10 s and discards one tab every 4 s; the
+      // other two background tabs are the only candidates, so 25 s is ample.
+      await waitFor("Page A frozen", async () => (await tab("Page A"))?.sleeping, 30000);
+      const until = Date.now() + 25000;
+      while (Date.now() < until) {
+        if (!(await live("Page A"))) throw new Error("the pinned tab was discarded");
+        if ((await tab("Page B")).sleeping) throw new Error("the tab kept active was put to sleep");
+        await sleep(1000);
+      }
+    });
+
+    await check("letting a kept-active tab sleep hands it back to the governor", async () => {
+      await br.command({ cmd: "set_keep_active", id: (await tab("Page B")).id, keep: false });
+      await waitFor("Page B discarded", async () => (await tab("Page B"))?.sleeping && !(await live("Page B")), 60000);
+    });
+  } finally {
+    const errors = br.stderr().split("\n").filter((l) => /^error:/.test(l));
+    if (errors.length) results.push(["no error output with pinned and kept-active tabs", `FAIL: ${errors.join(" | ")}`]);
+    await br.stop();
+  }
+}
+
 // ------------------------------------------------------------ service workers
 // Chromium stops an idle worker only 30 s after its last event, and a running worker
 // keeps the renderer of its discarded page alive until then.
 {
   const w = await serve("Worker page", true);
-  const br = await launch(["--memory-budget-mb=128"], w.url);
+  const br = await launch(DISCARD_EAGERLY, w.url);
   const workerRunning = async () => (await br.allTargets()).some((t) => t.type === "service_worker" && t.url.startsWith(w.url));
   try {
     await waitFor("first tab", async () => (await br.state()).tabs[0]?.title === "Worker page");
@@ -333,7 +374,7 @@ const c = await serve("Page C");
 // must keep working there. The shared cgroup holds a process of the test as well, so
 // memory cannot be compressed in it and the budget is kept by discarding.
 {
-  const br = await launch(["--memory-budget-mb=128"], "about:blank");
+  const br = await launch(DISCARD_EAGERLY, "about:blank");
   const unit = `browser-e2e-moved-${br.pid}.scope`;
   const neighbour = spawn("sleep", ["600"], { stdio: "ignore" });
   try {

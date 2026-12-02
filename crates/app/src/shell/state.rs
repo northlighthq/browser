@@ -206,6 +206,8 @@ pub(super) struct TabEntry {
     pub(super) frozen: bool,
     /// The user pinned this tab; the UI lists pinned tabs above the others.
     pub(super) pinned: bool,
+    /// The user marked this tab "keep active": the memory governor leaves it alone.
+    pub(super) keep_active: bool,
     /// The page's favicon as a PNG `data:` URL, re-encoded by the browser process.
     pub(super) favicon: Option<String>,
     /// The browser is being closed to discard the tab; keep the tab entry.
@@ -249,6 +251,7 @@ impl TabEntry {
             can_go_forward: false,
             frozen: false,
             pinned: false,
+            keep_active: false,
             favicon: None,
             discarding: false,
             played_audio: false,

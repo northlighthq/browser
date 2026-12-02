@@ -29,9 +29,13 @@ Chrome's or Google's user interface.
   (no CPU use, state kept). When the browser exceeds its memory budget
   (`--memory-budget-mb`, default 1024 MiB), the memory of background tabs is compressed
   into zram (Linux, zram swap only) and, if that is not enough, the least recently used
-  tabs are discarded and reload when you return to them. Tabs playing audio, loading or holding
-  typed input are protected. A discarded tab's running service worker is stopped, so its
-  process exits within seconds; it restarts when the site is used again.
+  tabs are discarded and reload when you return to them. Only tabs unused for 12 hours
+  are discarded, and only while 100 or more tabs are open (`--discard-after-minutes`,
+  `--discard-min-tabs`). Tabs playing audio, loading or holding typed input are
+  protected, pinned tabs are never discarded, and "Keep tab active" in a tab's menu
+  (a bolt on its icon) keeps a tab from being frozen, compressed or discarded. A
+  discarded tab's running service worker is stopped, so its process exits within
+  seconds; it restarts when the site is used again.
 - Keyboard shortcuts: `Ctrl+T`, `Ctrl+Shift+N`, `Ctrl+W`, `Ctrl+L`, `Ctrl+Tab`,
   `Ctrl+Shift+Tab`, `Ctrl+R`/`F5`, `Alt+Left`, `Alt+Right`.
 - Private tabs and private groups: cookies, storage and cache kept in memory, apart
