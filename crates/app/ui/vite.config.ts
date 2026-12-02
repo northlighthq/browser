@@ -102,7 +102,7 @@ function singleFile(): Plugin {
       if (theme.includes("node_modules")) throw new Error("devtools-theme.css refers to a file that was not inlined");
       this.emitFile({ type: "asset", fileName: "devtools-theme.css", source: theme });
     },
-    closeBundle() {
+    writeBundle() {
       writeFileSync(join(root, "dist", "inputs.hash"), `${fingerprint()}\n`);
     },
   };
