@@ -131,6 +131,15 @@ static-widget packages need no plugin host and run beside phases 3 to 6.
 | L5 | `theme.apply` for plugins: apply own themes and token overrides at run time, validated, guarded and rate-limited | | L3, H4 | e2e with a fixture plugin; a plugin cannot apply another plugin's theme |
 | L4 | New pieces and variants: horizontal tab strip, tab variants | | L2, L3 | e2e per piece in each orientation; drag and drop works in the strip |
 
+### Experience plugins (ADR 0032)
+
+| Id | Package | S | Depends | Acceptance and tests |
+|---|---|---|---|---|
+| E1 | `replaces` in the manifest, piece catalog with grades, consent on the install card and per piece in the settings, fallback and `--safe-mode`, the escape chord | S | P2, D1, L2 | A piece not accepted is never replaced; an update adding a piece asks again; e2e: the chord shows the real origin over a replaced address bar |
+| E2 | Ordinary pieces replaceable with components: data in and actions out per piece (tab list first) | | E1, J3 | e2e: a fixture plugin's tab list shows tabs, switches, closes and drags; crash falls back to the browser's |
+| E3 | Trust primitives (`Origin`, `Lock`, `Answer`, `FillConfirm`, hold-to-confirm control) and trust pieces with components | S | E2 | A prompt answered only by a trusted click on `Answer`; an origin never taken from plugin data; e2e for each trust piece |
+| E4 | HTML surfaces (`ui.html`) for ordinary pieces: own renderer, opaque origin, browser CSP, message channel to the plugin's logic | S | E2, H4 | Memory per surface measured in `results/`; no bridge reachable; no network without grants |
+
 ## Phase 8. Measurement and claims
 
 | Id | Package | Depends | Acceptance |
