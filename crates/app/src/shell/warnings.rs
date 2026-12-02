@@ -499,19 +499,17 @@ fn page_site(s: &Shell, tab: TabId) -> String {
 
 /// A page of `tab` asks to show a dialog: whether it is shown. Over the limit (see
 /// `flood`) it is not, nor any later one of that site in that tab, and the sidebar says
-/// so once. After the escape chord, none is shown, whatever the setting.
+/// so once. After the escape chord stopped the page, none is shown, whatever the
+/// setting. Dialogs are counted with the setting off too, for the escape chord.
 pub(super) fn dialog_allowed(tab: TabId) -> bool {
     let (verdict, site) = with_shell(|s| {
         let site = page_site(s, tab);
         let floods = s.scam.dialog_floods;
-        let pressure = s.pressure.entry(tab).or_default();
-        let verdict = if floods {
-            pressure.dialog(&site, flood_clock())
-        } else if pressure.stopped(&site) {
-            flood::Dialog::Suppress
-        } else {
-            flood::Dialog::Show
-        };
+        let verdict = s
+            .pressure
+            .entry(tab)
+            .or_default()
+            .dialog(&site, flood_clock(), floods);
         (verdict, site)
     });
     match verdict {
@@ -566,22 +564,40 @@ pub(super) fn permission_refused(tab: TabId, origin: &str, what: &str) {
     });
 }
 
-/// The escape chord: the active tab's page leaves fullscreen, its waiting dialogs are
-/// declined and its later ones are not shown (see `flood`), whatever the setting.
+/// The escape chord, on a page that shows signs of trapping the user (fullscreen, a
+/// dialog shown or waiting, or more dialogs than the limit; see `flood::Trap`): the
+/// page leaves fullscreen, its waiting dialogs are declined and its later ones are not
+/// shown, whatever the setting. On any other page it changes nothing about dialogs.
 pub(super) fn escape_page() {
     let Some((tab, browser)) = with_shell(|s| {
-        let tab = s.tabs.active()?;
-        let site = page_site(s, tab);
-        s.pressure.entry(tab).or_default().stop(&site);
-        Some((tab, s.entries.get(&tab)?.browser.clone()))
+        s.tabs
+            .active()
+            .map(|tab| (tab, s.entries.get(&tab).and_then(|e| e.browser.clone())))
     }) else {
         return;
     };
+    // Asked before any state is borrowed: CEF calls can run handlers of ours.
+    let host = browser.and_then(|b| b.host());
+    let fullscreen = host.as_ref().is_some_and(|h| h.is_fullscreen() == 1);
+    let trapped = with_shell(|s| {
+        let site = page_site(s, tab);
+        let dialog_waiting = s
+            .prompts
+            .iter()
+            .any(|p| p.tab == tab && p.kind != PromptKind::Permission);
+        s.pressure.entry(tab).or_default().escape(
+            &site,
+            flood::Trap {
+                fullscreen,
+                dialog_waiting,
+            },
+        )
+    });
+    if !trapped {
+        return;
+    }
     drop_prompts(|p| p.tab == tab && p.kind != PromptKind::Permission);
-    if let Some(host) = browser
-        .and_then(|b| b.host())
-        .filter(|h| h.is_fullscreen() == 1)
-    {
+    if let Some(host) = host.filter(|_| fullscreen) {
         // Page fullscreen does not resize the tab's view (`docs/adr/0033`).
         host.exit_fullscreen(0);
     }

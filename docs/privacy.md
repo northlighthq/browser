@@ -256,9 +256,10 @@ note, then default). Notes are kept to one line, so each switch stays beside its
   the user continued to are remembered per tab until the browser closes.
 - *Stop pages that flood you with dialogs* — "After 3 dialogs in 10 seconds, or a
   request you refused asked again in the tab". On. Per tab, in memory: the times of
-  the page's dialogs within the last 10 seconds, and the permission requests the user
-  refused there (origin and what was asked, at most 32), forgotten when the tab shows
-  another site or closes.
+  the page's dialogs within the last 10 seconds (kept with the setting off too, so
+  that the escape chord can tell a page that flooded the tab), and the permission
+  requests the user refused there (origin and what was asked, at most 32), forgotten
+  when the tab shows another site or closes.
 - *Mark downloads that are programs in disguise* — "Judged from the file's name and
   the site; the file is saved all the same and never opened". On. While it is on, the
   browser keeps the list of saved logins of the unlocked keyrings in memory, as for

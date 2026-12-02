@@ -37,9 +37,23 @@ pub struct Pressure {
     dialogs: Vec<Duration>,
     /// The page's dialogs are no longer shown (over the limit, or the escape chord).
     stopped: bool,
+    /// The page showed more than `MAX_DIALOGS` within `WINDOW`, whether or not the rule
+    /// was on to stop it then.
+    flooded: bool,
     /// Permission requests the user refused on this site: requesting origin and what
     /// was asked, in the prompt's words.
     refused: Vec<(String, String)>,
+}
+
+/// What the browser sees of a tab's page when the user presses the escape chord: the
+/// signs that the page keeps the user from leaving.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Trap {
+    /// The page is in fullscreen.
+    pub fullscreen: bool,
+    /// One of the page's dialogs (`alert`, `confirm`, `prompt`, "Leave this page?") is
+    /// shown or waits to be.
+    pub dialog_waiting: bool,
 }
 
 /// Most refused requests kept per tab; the oldest are forgotten first.
@@ -56,8 +70,10 @@ impl Pressure {
         }
     }
 
-    /// A page of `site` asks to show a dialog at `now`.
-    pub fn dialog(&mut self, site: &str, now: Duration) -> Dialog {
+    /// A page of `site` asks to show a dialog at `now`. Its dialogs are counted either
+    /// way; `enforce` (the user's setting) says whether going over the limit stops the
+    /// page. A page stopped before is suppressed whatever `enforce` says.
+    pub fn dialog(&mut self, site: &str, now: Duration, enforce: bool) -> Dialog {
         self.on(site);
         if self.stopped {
             return Dialog::Suppress;
@@ -66,22 +82,34 @@ impl Pressure {
             .retain(|&at| now.saturating_sub(at) < WINDOW && at <= now);
         self.dialogs.push(now);
         if self.dialogs.len() > MAX_DIALOGS {
-            self.stopped = true;
-            return Dialog::Stop {
-                count: self.dialogs.len(),
-            };
+            self.flooded = true;
+            if enforce {
+                self.stopped = true;
+                return Dialog::Stop {
+                    count: self.dialogs.len(),
+                };
+            }
         }
         Dialog::Show
     }
 
-    /// The user pressed the escape chord on a page of `site`: its dialogs are no longer
-    /// shown.
-    pub fn stop(&mut self, site: &str) {
+    /// The user pressed the escape chord on a page of `site`. Only a page that shows
+    /// signs of trapping the user is stopped (no more of its dialogs are shown): it is
+    /// in fullscreen, one of its dialogs is shown or waits, or it went over the dialog
+    /// limit. A press that only looks at the lock card changes nothing about dialogs.
+    /// Returns whether the page was stopped.
+    pub fn escape(&mut self, site: &str, trap: Trap) -> bool {
         self.on(site);
-        self.stopped = true;
+        let trapped = trap.fullscreen || trap.dialog_waiting || self.flooded;
+        if trapped {
+            self.stopped = true;
+        }
+        trapped
     }
 
-    /// Whether dialogs of `site` are no longer shown.
+    /// Whether dialogs of `site` are no longer shown. The browser asks through
+    /// [`Pressure::dialog`]; the tests look at the state directly.
+    #[cfg(test)]
     pub fn stopped(&self, site: &str) -> bool {
         self.site == site && self.stopped
     }
@@ -124,15 +152,18 @@ mod tests {
     fn the_fourth_dialog_within_ten_seconds_stops_the_page() {
         let mut p = Pressure::default();
         for at in [0.0, 1.0, 2.0] {
-            assert_eq!(p.dialog("bad.example", secs(at)), Dialog::Show);
+            assert_eq!(p.dialog("bad.example", secs(at), true), Dialog::Show);
         }
         assert_eq!(
-            p.dialog("bad.example", secs(9.9)),
+            p.dialog("bad.example", secs(9.9), true),
             Dialog::Stop { count: 4 }
         );
         // Told once; later dialogs go unseen, however late.
-        assert_eq!(p.dialog("bad.example", secs(10.0)), Dialog::Suppress);
-        assert_eq!(p.dialog("bad.example", secs(3600.0)), Dialog::Suppress);
+        assert_eq!(p.dialog("bad.example", secs(10.0), true), Dialog::Suppress);
+        assert_eq!(
+            p.dialog("bad.example", secs(3600.0), true),
+            Dialog::Suppress
+        );
         assert!(p.stopped("bad.example"));
     }
 
@@ -142,7 +173,7 @@ mod tests {
         // Every fourth dialog is ten seconds or more after the first of the four.
         for i in 0..20 {
             assert_eq!(
-                p.dialog("slow.example", secs(f64::from(i) * 3.4)),
+                p.dialog("slow.example", secs(f64::from(i) * 3.4), true),
                 Dialog::Show,
                 "dialog {i}"
             );
@@ -154,45 +185,114 @@ mod tests {
     fn a_dialog_exactly_ten_seconds_after_the_first_no_longer_counts_it() {
         let mut p = Pressure::default();
         for at in [0.0, 5.0, 6.0] {
-            assert_eq!(p.dialog("a.example", secs(at)), Dialog::Show);
+            assert_eq!(p.dialog("a.example", secs(at), true), Dialog::Show);
         }
-        assert_eq!(p.dialog("a.example", secs(10.0)), Dialog::Show);
-        assert_eq!(p.dialog("a.example", secs(10.5)), Dialog::Stop { count: 4 });
+        assert_eq!(p.dialog("a.example", secs(10.0), true), Dialog::Show);
+        assert_eq!(
+            p.dialog("a.example", secs(10.5), true),
+            Dialog::Stop { count: 4 }
+        );
     }
 
     #[test]
     fn another_site_in_the_tab_starts_over() {
         let mut p = Pressure::default();
         for at in [0.0, 1.0, 2.0, 3.0] {
-            p.dialog("bad.example", secs(at));
+            p.dialog("bad.example", secs(at), true);
         }
         p.refused("bad.example", "https://bad.example", "know your location");
         assert!(p.stopped("bad.example"));
-        assert_eq!(p.dialog("good.example", secs(4.0)), Dialog::Show);
+        assert_eq!(p.dialog("good.example", secs(4.0), true), Dialog::Show);
         assert!(!p.stopped("good.example"));
         assert!(!p.was_refused("good.example", "https://bad.example", "know your location"));
         // Coming back is a new page too.
-        assert_eq!(p.dialog("bad.example", secs(5.0)), Dialog::Show);
+        assert_eq!(p.dialog("bad.example", secs(5.0), true), Dialog::Show);
     }
 
     #[test]
     fn a_clock_that_goes_back_does_not_keep_old_dialogs_alive() {
         let mut p = Pressure::default();
-        p.dialog("a.example", secs(100.0));
-        p.dialog("a.example", secs(101.0));
+        p.dialog("a.example", secs(100.0), true);
+        p.dialog("a.example", secs(101.0), true);
         // An earlier time than those seen: they are dropped rather than counted forever.
-        assert_eq!(p.dialog("a.example", secs(50.0)), Dialog::Show);
-        assert_eq!(p.dialog("a.example", secs(51.0)), Dialog::Show);
-        assert_eq!(p.dialog("a.example", secs(52.0)), Dialog::Show);
-        assert_eq!(p.dialog("a.example", secs(53.0)), Dialog::Stop { count: 4 });
+        assert_eq!(p.dialog("a.example", secs(50.0), true), Dialog::Show);
+        assert_eq!(p.dialog("a.example", secs(51.0), true), Dialog::Show);
+        assert_eq!(p.dialog("a.example", secs(52.0), true), Dialog::Show);
+        assert_eq!(
+            p.dialog("a.example", secs(53.0), true),
+            Dialog::Stop { count: 4 }
+        );
     }
 
     #[test]
-    fn the_escape_chord_stops_a_page_before_any_dialog() {
+    fn a_plain_escape_chord_changes_nothing_about_dialogs() {
         let mut p = Pressure::default();
-        p.stop("bad.example");
-        assert_eq!(p.dialog("bad.example", secs(0.0)), Dialog::Suppress);
-        assert!(!p.stopped("other.example"));
+        assert!(!p.escape("good.example", Trap::default()));
+        assert!(!p.stopped("good.example"));
+        for at in [0.0, 1.0, 2.0] {
+            assert_eq!(p.dialog("good.example", secs(at), true), Dialog::Show);
+        }
+        // Pressed again after the page's dialogs were answered: none waits.
+        assert!(!p.escape("good.example", Trap::default()));
+        assert_eq!(p.dialog("good.example", secs(20.0), true), Dialog::Show);
+    }
+
+    #[test]
+    fn the_escape_chord_stops_a_fullscreen_page_or_one_with_a_waiting_dialog() {
+        for trap in [
+            Trap {
+                fullscreen: true,
+                dialog_waiting: false,
+            },
+            Trap {
+                fullscreen: false,
+                dialog_waiting: true,
+            },
+        ] {
+            let mut p = Pressure::default();
+            assert!(p.escape("bad.example", trap), "{trap:?}");
+            assert_eq!(p.dialog("bad.example", secs(0.0), true), Dialog::Suppress);
+            // Whatever the setting says.
+            assert_eq!(p.dialog("bad.example", secs(0.0), false), Dialog::Suppress);
+            assert!(!p.stopped("other.example"));
+        }
+    }
+
+    #[test]
+    fn the_escape_chord_stops_a_page_that_went_over_the_limit_with_the_rule_off() {
+        let mut p = Pressure::default();
+        for at in [0.0, 1.0, 2.0, 3.0, 4.0] {
+            assert_eq!(p.dialog("bad.example", secs(at), false), Dialog::Show);
+        }
+        assert!(!p.stopped("bad.example"));
+        // Long after the flood, with nothing waiting: the page flooded the tab.
+        assert!(p.escape("bad.example", Trap::default()));
+        assert_eq!(
+            p.dialog("bad.example", secs(600.0), false),
+            Dialog::Suppress
+        );
+    }
+
+    #[test]
+    fn a_flood_of_another_site_does_not_count_for_the_escape_chord() {
+        let mut p = Pressure::default();
+        for at in [0.0, 1.0, 2.0, 3.0] {
+            p.dialog("bad.example", secs(at), false);
+        }
+        assert!(!p.escape("good.example", Trap::default()));
+        assert_eq!(p.dialog("good.example", secs(5.0), true), Dialog::Show);
+    }
+
+    #[test]
+    fn with_the_rule_off_every_dialog_is_shown() {
+        let mut p = Pressure::default();
+        for i in 0..10 {
+            assert_eq!(
+                p.dialog("busy.example", secs(f64::from(i) * 0.1), false),
+                Dialog::Show
+            );
+        }
+        assert!(!p.stopped("busy.example"));
     }
 
     #[test]

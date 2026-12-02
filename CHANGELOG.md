@@ -38,9 +38,12 @@ All notable changes to this project are documented in this file. The format is b
   `.pif`, `.cpl` on Windows), or a program from a site not used before in the session.
   The file is saved all the same and never opened or deleted. It can be turned off in
   Settings › Privacy › Scam protection.
-- Ctrl+Shift+L also takes the page out of fullscreen, declines its waiting dialogs and
-  shows none of its later ones, and its lock card offers "Close this tab", which closes
-  the tab without asking the page.
+- Ctrl+Shift+L also frees a page that traps you: when the page is in fullscreen, has
+  a dialog open or waiting, or showed more than 3 dialogs in 10 seconds, it takes the
+  page out of fullscreen, declines its waiting dialogs and shows none of its later
+  ones. Pressed on any other page, it only shows the lock card and the page's dialogs
+  keep working. The lock card offers "Close this tab", which closes the tab without
+  asking the page.
 - Threat lists in Settings › Privacy: the Phishing URL Blocklist and the Malicious
   URL Blocklist (malware-filter) and HaGeZi's Threat Intelligence Feeds. The Phishing
   URL Blocklist is on by default in new profiles and is downloaded at first start and

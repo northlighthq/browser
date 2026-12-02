@@ -197,10 +197,15 @@ not made.
   with this rule off, was denied without a prompt); the rule matters for camera,
   microphone and screen capture, which CEF asks for separately and Chromium does not
   remember.
-- **Escape**: the escape chord, which the page never receives, also leaves page
-  fullscreen, declines the active tab's waiting dialogs and suppresses further ones on
-  that page, and its lock card offers "Close this tab", which closes it without running
-  its `beforeunload` handler.
+- **Escape**: the escape chord, which the page never receives, frees a page that
+  shows signs of trapping the user: the page is in fullscreen, one of its dialogs is
+  shown or waits, or it went over the dialog limit in that tab (counted with the
+  setting off too). Then the chord leaves page fullscreen, declines the active tab's
+  waiting dialogs and suppresses further ones on that page. A press on any other page,
+  to look at the lock card, changes nothing about its dialogs (decided 2026-12-02 by
+  the product owner: a site's `confirm()` must keep working after the user merely
+  checked its lock). The lock card offers "Close this tab" in both cases, which closes
+  the tab without running its `beforeunload` handler.
 - **Fullscreen and keyboard lock**: as found above, neither takes the window in CEF 158
   Alloy Views; no further measure is needed today. If a CEF update makes page
   fullscreen take the window, this ADR must be revisited (the escape still leaves it).

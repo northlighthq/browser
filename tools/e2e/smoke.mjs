@@ -167,6 +167,7 @@ await runSuite([
   security.lookalikeStopped,
   shield.threatListStops,
   security.dialogFloodStopped,
+  sitecards.escapeChordLeavesDialogs,
   sitecards.escapeChordFreesThePage,
   downloads.disguisedPrograms,
   passwords.offerToSave,
