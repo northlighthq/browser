@@ -8,6 +8,7 @@
 //! without following a symbolic link (a link could make the browser read any file the
 //! user can), and within the sizes a package allows.
 
+use crate::capabilities::{Capability, Grade};
 use crate::placement::host_for;
 use crate::supervisor::{PluginSpec, Program};
 use ipc::events::EventKind;
@@ -54,45 +55,50 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
         Some(logic) => {
             let module = read_inside(directory, logic.module.as_str(), MAX_FILE)
                 .map_err(|e| at(logic.module.as_str(), e))?;
-            // The manifest parser takes `.wasm` modules only so far; a `.js` one runs in
-            // a JavaScript host of its own once packages may hold one.
-            let program = Program::for_module(logic.module.as_str()).ok_or_else(|| {
-                at(
-                    logic.module.as_str(),
-                    "is neither a .wasm nor a .js module".to_string(),
-                )
-            })?;
-            let mut wake = BTreeSet::new();
-            for event in manifest.events.iter().filter(|e| e.wake) {
-                let kind = EventKind::ALL
-                    .iter()
-                    .find(|k| k.name() == event.kind)
-                    .ok_or_else(|| {
-                        at(
-                            MANIFEST,
-                            format!("{} is not an event kind of the bus", event.kind),
-                        )
-                    })?;
-                wake.insert(*kind);
-            }
-            let config = Json::new(serde_json::json!({}))
-                .map_err(|e| at(MANIFEST, format!("cannot build its configuration: {e}")))?;
-            Some(PluginSpec {
-                id: manifest.id.clone(),
-                kind: host_for(&manifest),
-                program,
-                module: Arc::from(module),
-                memory_mib: logic.memory_mib,
-                api: manifest.api,
-                wake,
-                config,
-            })
+            Some(spec_of(&manifest, module).map_err(|e| at(MANIFEST, e))?)
         }
     };
     Ok(Unpacked {
         directory: directory.to_path_buf(),
         manifest,
         spec,
+    })
+}
+
+/// What the plugin hosts need to run the logic of `manifest`, whose module's bytes are
+/// `module` (read from a package or a plugin directory and checked by the caller).
+/// Fails when the manifest has no logic or its module or events are not ones the
+/// hosts know.
+pub fn spec_of(manifest: &Manifest, module: Vec<u8>) -> Result<PluginSpec, String> {
+    let logic = manifest
+        .logic
+        .as_ref()
+        .ok_or_else(|| format!("plugin {} has no logic", manifest.id))?;
+    let program = Program::for_module(logic.module.as_str()).ok_or_else(|| {
+        format!(
+            "{} is neither a .wasm nor a .js module",
+            logic.module.as_str()
+        )
+    })?;
+    let mut wake = BTreeSet::new();
+    for event in manifest.events.iter().filter(|e| e.wake) {
+        let kind = EventKind::ALL
+            .iter()
+            .find(|k| k.name() == event.kind)
+            .ok_or_else(|| format!("{} is not an event kind of the bus", event.kind))?;
+        wake.insert(*kind);
+    }
+    let config = Json::new(serde_json::json!({}))
+        .map_err(|e| format!("cannot build its configuration: {e}"))?;
+    Ok(PluginSpec {
+        id: manifest.id.clone(),
+        kind: host_for(manifest),
+        program,
+        module: Arc::from(module),
+        memory_mib: logic.memory_mib,
+        api: manifest.api,
+        wake,
+        config,
     })
 }
 
@@ -148,12 +154,57 @@ fn read_inside(directory: &Path, path: &str, limit: usize) -> Result<Vec<u8>, St
     Ok(bytes)
 }
 
+/// Whether a developer may grant `capability` to plugin `plugin` with `plugin_grant`:
+/// only to an unpacked plugin (`installed` false; installed plugins get grants only
+/// through the consent of their install card and settings), never a sensitive
+/// capability, and only one its manifest lists (`listed`).
+pub fn check_dev_grant(
+    plugin: &str,
+    installed: bool,
+    listed: &BTreeSet<Capability>,
+    capability: Capability,
+) -> Result<(), String> {
+    if installed {
+        return Err(format!(
+            "plugin {plugin} is installed; its grants change only in its settings, with the user's consent"
+        ));
+    }
+    if capability.grade() == Grade::Sensitive {
+        return Err(format!(
+            "{} is sensitive and needs the consent of an installation; unpacked plugins cannot have it",
+            capability.name()
+        ));
+    }
+    if !listed.contains(&capability) {
+        return Err(format!(
+            "plugin {plugin} does not list {} in its manifest",
+            capability.name()
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::capabilities::Capability;
     use crate::placement::HostKind;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn development_grants_go_only_to_unpacked_plugins_for_listed_non_sensitive_capabilities() {
+        let listed: BTreeSet<Capability> = Capability::ALL.into_iter().collect();
+        for capability in Capability::ALL {
+            let unpacked = check_dev_grant("org.example.a", false, &listed, capability);
+            assert_eq!(
+                unpacked.is_ok(),
+                capability.grade() != Grade::Sensitive,
+                "{}",
+                capability.name()
+            );
+            assert!(check_dev_grant("org.example.a", true, &listed, capability).is_err());
+            assert!(check_dev_grant("org.example.a", false, &BTreeSet::new(), capability).is_err());
+        }
+    }
 
     /// The browser's catalogs as far as these tests need them.
     struct Catalog;

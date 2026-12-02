@@ -74,5 +74,19 @@ pub fn verify_installed<'a>(
     Ok(checked)
 }
 
+/// What the plugin hosts need to run the logic of a checked package; `None` for a
+/// package without logic (themes, declarative widgets).
+pub fn spec(checked: &Checked<'_>) -> Result<Option<crate::supervisor::PluginSpec>, String> {
+    let Some(logic) = &checked.manifest.logic else {
+        return Ok(None);
+    };
+    // `check_manifest` made sure every file the manifest names is in the package.
+    let module = checked
+        .package
+        .file(logic.module.as_str())
+        .ok_or_else(|| format!("its module {} is missing", logic.module.as_str()))?;
+    crate::unpacked::spec_of(&checked.manifest, module.to_vec()).map(Some)
+}
+
 #[cfg(test)]
 mod tests;

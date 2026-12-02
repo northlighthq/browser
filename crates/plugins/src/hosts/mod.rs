@@ -47,6 +47,8 @@ pub enum Command {
     /// A plugin with logic, unloaded, and its grants.
     AddPlugin(PluginSpec, Grants),
     SetGrants(String, Grants),
+    /// Stop a plugin for this session (`Supervisor::stop_plugin`).
+    StopPlugin(String, ipc::messages::UnloadReason),
     /// A batch of events from the bus, redacted for the plugin's grants.
     Events {
         plugin: String,
@@ -289,6 +291,9 @@ impl Io {
             }
             Input::Command(Command::SetGrants(plugin, grants)) => {
                 self.supervisor.set_grants(&plugin, grants, now)
+            }
+            Input::Command(Command::StopPlugin(plugin, reason)) => {
+                self.supervisor.stop_plugin(&plugin, reason, now)
             }
             Input::Command(Command::Events {
                 plugin,

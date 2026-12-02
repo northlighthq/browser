@@ -165,10 +165,49 @@ pub fn redact(event: &Event, receiver: &str, grants: &BTreeSet<Capability>) -> O
     Some(event)
 }
 
+/// The capabilities whose data a redacted `event` carries, for the audit counts: its
+/// base capability, and the grade of location it still holds (full address or origin).
+pub fn carried(event: &Event) -> Vec<Capability> {
+    let mut out = Vec::new();
+    if let Requirement::Capability(c) = event.kind().requirement() {
+        out.push(c);
+    }
+    let mut event = event.clone();
+    if let Some(location) = location_mut(&mut event) {
+        if location.url.is_some() || location.title.is_some() {
+            out.push(Capability::TabsUrls);
+        } else if location.origin.is_some() {
+            out.push(Capability::TabsOrigins);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use ipc::events::samples::sample_events;
+
+    #[test]
+    fn an_event_carries_the_grade_of_location_left_after_redaction() {
+        for event in sample_events() {
+            let all: BTreeSet<Capability> = Capability::ALL.into_iter().collect();
+            let Some(full) = redact(&event, "r", &all) else {
+                continue;
+            };
+            let base = match event.kind().requirement() {
+                Requirement::Capability(c) => c,
+                _ => continue,
+            };
+            let only_base = redact(&event, "r", &[base].into()).unwrap();
+            assert_eq!(carried(&only_base), [base], "{:?}", event.kind());
+            if location_mut(&mut event.clone()).is_some_and(|l| l.url.is_some()) {
+                assert_eq!(carried(&full), [base, Capability::TabsUrls]);
+                let origins = redact(&event, "r", &[base, Capability::TabsOrigins].into()).unwrap();
+                assert_eq!(carried(&origins), [base, Capability::TabsOrigins]);
+            }
+        }
+    }
 
     fn grants(list: &[Capability]) -> BTreeSet<Capability> {
         list.iter().copied().collect()

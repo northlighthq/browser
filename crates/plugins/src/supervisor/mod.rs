@@ -311,6 +311,9 @@ struct Plugin {
     grants: Grants,
     run: Run,
     disabled: Option<String>,
+    /// The browser stopped it (`stop_plugin`): turned off, uninstalled or being
+    /// replaced. A later `add_plugin` of the same id replaces it.
+    stopped: bool,
     /// Events that woke the plugin, delivered once it is loaded.
     held: Option<(u64, Vec<Event>)>,
     /// The batch delivered and not acknowledged.
@@ -417,8 +420,13 @@ impl Supervisor {
     /// Adds a plugin, unloaded. Refused when the id is taken or the module cannot be sent
     /// as one attachment (empty, or over 8 MiB).
     pub fn add_plugin(&mut self, mut spec: PluginSpec, grants: Grants) -> Result<(), String> {
-        if self.plugins.contains_key(&spec.id) {
-            return Err(format!("plugin {} is already added", spec.id));
+        if let Some(p) = self.plugins.get(&spec.id) {
+            // A stopped plugin is replaced: its new version or its reinstallation. An
+            // instance still unloading runs the old module until it ends; the next load
+            // uses the new one.
+            if !p.stopped {
+                return Err(format!("plugin {} is already added", spec.id));
+            }
         }
         if Attachment::of(&spec.module).is_none() {
             return Err(format!(
@@ -429,13 +437,18 @@ impl Supervisor {
         if !spec.program.shares() {
             spec.kind = HostKind::Dedicated;
         }
+        let run = self
+            .plugins
+            .remove(&spec.id)
+            .map_or(Run::Unloaded, |old| old.run);
         self.plugins.insert(
             spec.id.clone(),
             Plugin {
                 spec,
                 grants,
-                run: Run::Unloaded,
+                run,
                 disabled: None,
+                stopped: false,
                 held: None,
                 in_flight: None,
                 failures: VecDeque::new(),
@@ -1126,6 +1139,21 @@ impl Supervisor {
         });
         if let Some((instance, host)) = live {
             self.unload(plugin, instance, host, reason, now, &mut out);
+        }
+        out
+    }
+
+    /// Stops the plugin for this session: unloads its instance and loads it no more
+    /// (the user turned it off or uninstalled it, or it was changed outside the
+    /// browser). Adding it again replaces it.
+    pub fn stop_plugin(&mut self, plugin: &str, reason: UnloadReason, now: Instant) -> Vec<Action> {
+        let out = self.unload_plugin(plugin, reason, now);
+        if let Some(p) = self.plugins.get_mut(plugin) {
+            p.stopped = true;
+            p.held = None;
+            if p.disabled.is_none() {
+                p.disabled = Some("stopped by the browser".to_string());
+            }
         }
         out
     }

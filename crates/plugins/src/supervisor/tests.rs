@@ -1092,3 +1092,28 @@ fn the_deadline_follows_the_earliest_timer() {
     let ping = w.now + Duration::from_secs(5);
     assert_eq!(w.sup.next_deadline(), Some(ping));
 }
+
+#[test]
+fn a_stopped_plugin_is_not_woken_again_until_it_is_added_anew() {
+    let mut w = World::new();
+    w.wake(A);
+    assert_eq!(w.sup.state(A), Some(State::Loaded));
+    let out = w.sup.stop_plugin(A, UnloadReason::Uninstalled, w.now);
+    w.run(out);
+    // Events no longer wake it: the batch is released at once.
+    let out = w.wake(A);
+    assert_eq!(released(&out), [w.batch]);
+    assert!(matches!(w.sup.state(A), Some(State::Disabled(_))));
+    // Adding a plugin that runs (B) again is refused...
+    assert!(
+        w.sup
+            .add_plugin(spec(B, HostKind::Shared), Grants::default())
+            .is_err()
+    );
+    // ...and a stopped one is replaced: reinstalled or updated, it runs again.
+    w.sup
+        .add_plugin(spec(A, HostKind::Shared), Grants::default())
+        .unwrap();
+    w.wake(A);
+    assert_eq!(w.sup.state(A), Some(State::Loaded));
+}
