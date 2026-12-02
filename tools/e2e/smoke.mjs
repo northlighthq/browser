@@ -33,6 +33,7 @@ import * as dragdrop from "./checks/dragdrop.mjs";
 import * as focus from "./checks/focus.mjs";
 import * as gestures from "./checks/gestures.mjs";
 import * as groups from "./checks/groups.mjs";
+import * as install from "./checks/install.mjs";
 import * as layout from "./checks/layout.mjs";
 import * as menus from "./checks/menus.mjs";
 import * as navigation from "./checks/navigation.mjs";
@@ -207,12 +208,17 @@ await runSuite([
     plugins.idleUnloadAndWake,
     plugins.hostCgroup,
     plugins.revokedStopsEvents,
+    install.buildAndInstall,
+    install.grantsAndRevoke,
+    install.sensitiveGrantHolds,
   ]),
   shutdown.cleanExit,
   shutdown.noPrivateTraces,
   shutdown.noChromiumHistory,
   shutdown.noPlainPasswords,
+  ...(process.platform === "win32" ? [] : [install.tamperWhileStopped]),
   shutdown.restart,
+  ...(process.platform === "win32" ? [] : [install.disabledAfterTamper, install.uninstallDeletes]),
   sessions.containerCookiesAfterRestart,
   passwords.sealedContainerCookies,
   shutdown.windowCloseExits,

@@ -20,6 +20,10 @@ hold: UiHold | null,
  */
 notices: Array<string>, 
 /**
+ * Why the browser refused the last command of the category, if it did.
+ */
+refusal: string | null, 
+/**
  * No keyring exists: changes other programs make cannot be detected.
  */
 undetectable: boolean, };

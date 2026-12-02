@@ -20,6 +20,8 @@ pub(super) struct UiPlugins {
     hold: Option<UiHold>,
     /// What the user should know: plugins disabled at start-up or by the seal, errors.
     notices: Vec<String>,
+    /// Why the browser refused the last command of the category, if it did.
+    refusal: Option<String>,
     /// No keyring exists: changes other programs make cannot be detected.
     undetectable: bool,
 }
@@ -142,6 +144,7 @@ pub(super) fn push() {
             })
         }),
         notices: p.notices.clone(),
+        refusal: p.refusal.clone(),
         undetectable: p.keyring_at_start == Some(false) && passwords_keyring().is_none(),
     });
     send_to_ui(&message);

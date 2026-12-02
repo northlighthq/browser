@@ -1,0 +1,197 @@
+/* Settings, Plugins: each installed plugin's page, and the install card and
+   hold-to-confirm sheet drawn over the settings. */
+
+.plugin-page {
+  border-top: 1px solid var(--hairline);
+  padding-top: 8px;
+  margin-top: 8px;
+}
+
+.plugin-page[data-state="disabled"] .setting-label {
+  color: var(--text-3);
+}
+
+.plugin-reason,
+.plugin-refusal {
+  color: var(--error);
+}
+
+.plugin-refusal {
+  margin: 8px 0;
+}
+
+.plugin-notice,
+.plugin-undetectable {
+  margin: 4px 0;
+}
+
+.plugin-consent {
+  padding-left: 12px;
+}
+
+.plugin-consent-title {
+  margin: 10px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.plugin-grant[data-grade="high"] .setting-label,
+.plugin-grant[data-grade="critical"] .setting-label,
+.plugin-grant[data-grade="sensitive"] .setting-label {
+  font-weight: 600;
+}
+
+.plugin-actions {
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 0;
+}
+
+.plugin-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--neutral-wash);
+}
+
+.plugin-card {
+  width: min(560px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 20px;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sheet);
+}
+
+.plugin-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.plugin-card-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.plugin-card-version {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.plugin-card-description,
+.plugin-card-publisher {
+  margin: 8px 0;
+  color: var(--text-2);
+}
+
+.plugin-card-sentence {
+  margin: 8px 0;
+  font-weight: 600;
+}
+
+.plugin-card-sentence.warn,
+.plugin-hold-text .warn {
+  color: var(--warn);
+}
+
+.plugin-card-section {
+  margin: 10px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--well);
+}
+
+.plugin-card-section h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-2);
+}
+
+.plugin-card-section.emphasised {
+  border: 1px solid var(--warn);
+}
+
+.plugin-card-section.emphasised[data-grade="critical"],
+.plugin-card-section.emphasised[data-grade="sensitive"] {
+  border-color: var(--danger);
+}
+
+.plugin-card-section ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.plugin-card-section li {
+  margin: 3px 0;
+}
+
+.plugin-line-note,
+.plugin-line-details {
+  display: block;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.plugin-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.plugin-hold-text {
+  max-height: 240px;
+  overflow-y: auto;
+  margin: 10px 0;
+}
+
+.plugin-hold-button {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  margin-top: 8px;
+}
+
+.plugin-hold-button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--fill-active);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.plugin-hold-button.holding::after {
+  transform: scaleX(1);
+  transition: transform var(--hold-ms, 2000ms) linear;
+}
+
+.plugin-hold-typed {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.plugin-hold-typed .text-input {
+  flex: 1;
+}

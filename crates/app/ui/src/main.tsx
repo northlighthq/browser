@@ -22,6 +22,8 @@ import "./settings/builtin";
 import { performSetting } from "./settings/registry";
 import { SettingsView } from "./settings/view";
 import "./settings/shortcuts";
+import "./plugins/settings";
+import { onPlugins } from "./plugins/state";
 import { Sidebar } from "./sidebar/sidebar";
 import { CardLayer } from "./overlays/sitecard/layer";
 import { onSiteCard } from "./overlays/sitecard/state";
@@ -68,6 +70,8 @@ subscribe((message) => {
     onPasswordCard(message);
   } else if (message.type === "password_revealed") {
     onRevealed(message);
+  } else if (message.type === "plugins") {
+    onPlugins(message);
   } else if (message.type === "perform") {
     perform(message.action, message.target, message.value);
   } else if (message.type === "copy") {

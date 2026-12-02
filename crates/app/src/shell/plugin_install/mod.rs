@@ -92,6 +92,9 @@ struct Plugins {
     next_token: u32,
     audit: Audit,
     notices: Vec<String>,
+    /// Why the browser refused the category's last command, shown where the user acted.
+    /// Commands are answered before they run, so a refusal reaches the page this way.
+    refusal: Option<String>,
     /// Whether the profile had a Passwords keyring when the browser started.
     keyring_at_start: Option<bool>,
     /// The records file and records as read at start-up: what the seal is compared with
@@ -358,6 +361,7 @@ pub(super) fn run(action: PluginAction) -> Result<(), String> {
         PluginAction::Uninstall { plugin } => uninstall(&plugin),
         PluginAction::Refresh => Ok(()),
     };
+    with_plugins(|p| p.refusal = result.as_ref().err().cloned());
     push();
     result
 }
