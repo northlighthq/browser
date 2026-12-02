@@ -127,7 +127,15 @@ trait CredentialProvider {
   tools or official libraries in a helper process, like `sealer`, to keep their
   dependencies out of the browser executable); each needs its own decision record.
   Their unlock prompts are theirs or the browser's, never a plugin's.
-- Plugins can never be providers: a provider sees secrets.
+- Plugins can be providers only with the sensitive capability `credentials.provide`
+  (`docs/adr/0034-system-capabilities-brokered-by-the-browser.md`), which revises
+  ADR 0023 on this point: the plugin's entries appear in the browser's own dropdown,
+  attributed; the plugin learns an origin only when the user opens the dropdown there;
+  the browser fills; the secret passes from the plugin once per fill and is never
+  stored. The plugin never fills, never sees other providers' entries, and its user
+  names are checked as untrusted text. A Bitwarden or Vaultwarden client plugin (over
+  `net:user`) and 1Password through its `op` tool as a declared program are the
+  intended uses; built-in integrations remain possible.
 - Handles name their provider, so a plugin's handle keeps working when the user moves
   logins only if the provider stays the same; moving a login to another provider
   revokes its handles.

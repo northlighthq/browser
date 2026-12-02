@@ -37,8 +37,9 @@ CEF 158 or measured with the benchmark harness is marked UNVERIFIED.
 | [implementation-plan](plugins/implementation-plan.md) | Phased work packages with dependencies, acceptance criteria, tests and review requirements |
 | [open-questions](plugins/open-questions.md) | Questions settled by the product decisions, and those still open |
 
-Decision records: `docs/adr/0005-plugin-system.md` (superseded) and the records 0018 to
-0024 that this design adds (listed in [overview](plugins/overview.md)).
+Decision records: `docs/adr/0005-plugin-system.md` (superseded), the records 0018 to
+0024 that this design adds, and 0034 to 0036 on system capabilities, page modification
+and services between plugins (listed in [overview](plugins/overview.md)).
 
 ## Where the earlier sections went
 

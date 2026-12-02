@@ -63,19 +63,25 @@ their number, since other documents cite them by number.
    their own controls and what they fetched from their own hosts. Needed by D7.
 10. **Local model servers**: agents talking to a model server on loopback (Ollama and
     similar) are refused on the real profile by the network rules. Allow `net:localhost`
-    as a sensitive grant? Needed by A4.
+    as a sensitive grant? Needed by A4. `net:lan` (ADR 0034) covers private,
+    unique-local and link-local addresses, not loopback, so it does not answer this.
 11. **Files for agents**: may an agent read files it downloaded, or upload files it
-    generated? Both are refused now. Needed by A2.
+    generated? Both are refused now. Needed by A2. ADR 0034's `files.read` and
+    `files.write` give a route (the download folder as a granted folder), still
+    separate from the automation grant's `files` option.
 12. **Live new tab widgets**: the new tab page runs no script, so widgets there are
     snapshots. Accept, or give the page a way to update (script, or another view)?
     Needed by U5.
 13. **WebSockets** for plugins (agents with streaming providers use server-sent events,
-    which `net_fetch` streams already). Needed by U6.
+    which `net_fetch` streams already). Needed by U6. **Partly settled**: allowed to
+    granted `net:lan` hosts (ADR 0034); still open for `net:<host>`.
 14. **Built-in features as plugins**: should any built-in feature ship as a WASM plugin
     to keep the path exercised in daily use? Needed by X1.
 15. **Other platforms**: the plugin host's sandbox is Linux-only; Windows needs its own
     design (job objects, restricted tokens, AppContainer). Until then plugin logic is
-    unavailable there. Needed before a Windows release with plugins.
+    unavailable there. Needed before a Windows release with plugins. The same holds for
+    every system capability of ADR 0034 and for the helpers, which answer "not
+    supported on {os}".
 16. **API stability**: how many browser releases keep an old `api` version working?
     Needed before the first third-party plugin.
 17. **Reproducible builds for every registry entry**, or only for sensitive ones
@@ -100,3 +106,44 @@ their number, since other documents cite them by number.
     designed. Needed by P3.
 24. **Plugin web content**: the earlier design's surfaces (a plugin's own web page in a
     view) are dropped. Is there any case that needs them back? Needed only if requested.
+25. **Identity towards portals**: the browser's scope is named
+    `app-org.chromium.Chromium-<pid>.scope` so that Chromium's own scope attempt fails,
+    so portals probably see the browser as `org.chromium.Chromium` and their dialogs
+    name Chromium (UNVERIFIED, spike S7). Register a product id through
+    `org.freedesktop.host.portal.Registry` (which the portal project expects to
+    deprecate), rename the scope (and lose the trick), or accept "Chromium" in system
+    dialogs? Needed by Y1, Y3.
+26. **Kernel floor for declared programs**: ADR 0034 refuses programs without Landlock
+    ABI 9, because older kernels cannot keep the session bus out of the ruleset. Accept
+    that floor, or design a mount-namespace alternative for older kernels? Needed by Y5.
+27. **Unlocking a provider plugin's vault**: plugin components have no password field.
+    How does a Bitwarden client plugin ask for its master password: a browser-drawn
+    field with fixed wording ("<plugin>'s own password"), which could be used to phish
+    other passwords, or only through the provider's own unlock elsewhere (an API key in
+    settings, a desktop application)? Needed by Y8.
+28. **Saving to a provider**: may the save card offer to save a new login to a provider
+    plugin, which would send it the password? Proposed: no, the built-in store only, at
+    first. Needed by Y8.
+29. **Fills on pages with content scripts**: the dropdown says that a plugin's script
+    runs on the site (ADR 0035). Should fills be refused there by default instead, at
+    the cost of breaking password managers and page tools used together? Needed by W3.
+30. **Content scripts in protected containers**: off per container and plugin until the
+    user turns them on (proposed), or never? Needed by W3.
+31. **Response headers in request rules**: CEF's request handler changes request headers
+    before the load; changing response headers needs another path (UNVERIFIED). Are
+    response header rules wanted at all? Needed by W2.
+32. **Compute**: local inference and media processing need native speed. A `compute`
+    helper with a fixed set of operations (no plugin code in it), GPU access from a
+    sandboxed helper (UNVERIFIED), or nothing until a plugin asks? Needed only if
+    requested.
+33. **Audit persistence for system access**: question 6, extended to programs, D-Bus,
+    capture, input and content-script counts. Needed by Y0.
+34. **Schema language for services**: the closed subset of ADR 0036, or a standard
+    (a JSON Schema dialect, WIT) that SDKs in other languages already parse? Needed by
+    V1.
+35. **Several providers of one interface**: the user picks one per caller (proposed), or
+    one per interface for all callers? Needed by V1.
+36. **Credential Exchange for the vault**: import and export of saved passwords through
+    the FIDO Alliance's Credential Exchange Format (1.0 Proposed Standard) now, and
+    the protocol (CXP, a Working Draft) later? Not a plugin capability; needs its own
+    decision record.

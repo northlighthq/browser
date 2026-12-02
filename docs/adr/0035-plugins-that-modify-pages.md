@@ -1,0 +1,244 @@
+# 0035. Plugins that modify pages
+
+Status: Proposed
+Date: 2026-12-02
+
+Security-sensitive: lets plugins change pages, their requests and, through content
+scripts, run code in web renderers. Needs review by both maintainers before it is
+accepted or merged, and references `docs/plugins/threat-model.md`.
+
+## Context
+
+The plugin design kept plugins out of pages: "Plugins that block, redirect or modify web
+requests, or inject scripts or styles into pages (content scripts)" are out of scope
+(`docs/plugins/overview.md` section 9), and page access is only what the automation API
+and `page.read` offer. The product owner's decision of 2026-12-02 that plugins must be
+far more capable than Chrome extensions (ADR 0034) makes page modification necessary:
+it is what most extensions do (ADR 0024).
+
+Facts in this repository:
+
+- **Element hiding already exists** for the shield (ADR 0011): the render-process
+  handler asks the browser for rules when a frame's script context is created, and
+  adds them as a constructed style sheet (`document.adoptedStyleSheets`), which a
+  page's `style-src` does not govern. Rule texts are untrusted: selectors are parsed by
+  `adblock`'s CSS validation, and `cosmetic::rule` drops braces, comments, `;`,
+  backslashes, newlines and anything that loads a resource (`url(`, `image-set(`).
+- **Network checks already exist**: `shell/handlers/request.rs` checks every request of
+  a tab on the IO thread in `on_before_resource_load`, without touching the shell state
+  and without waiting for anything.
+- **The login script does not use an isolated world.** `passwords/logins/inject.rs`
+  runs in the page's own JavaScript world, installed from `on_context_created`, because
+  "CEF offers no isolated world" through its renderer API; it defends itself by taking
+  every built-in before page scripts run.
+- **DevTools isolated worlds work in CEF 158**: `shell/passwords/site_sealing.rs`
+  creates one with `Page.createIsolatedWorld` (`grantUniveralAccess: false`) in a hidden
+  browser and runs the site-data codec there with `Runtime.callFunctionOn`, passing data
+  only as arguments. ADR 0011 considered `Page.addScriptToEvaluateOnNewDocument` with a
+  `worldName` for element hiding and rejected it there: it needs a DevTools session per
+  tab and per out-of-process frame (`Target.setAutoAttach`), the Runtime domain to reach
+  each context, and experimental parameters.
+- ADR 0021 states that "CEF offers no isolated worlds; there is no safe way to run
+  plugin script in pages". The first half is true of CEF's renderer API; through
+  DevTools, isolated worlds exist (above). This record revises that fact for content
+  scripts; ADR 0021 itself is unchanged.
+- Agent input through DevTools is trusted input with user activation (ADR 0021);
+  events a script dispatches are not (`isTrusted` is false).
+
+Facts from the DevTools protocol definitions
+(`https://github.com/ChromeDevTools/devtools-protocol`, `pdl/domains/Page.pdl` and
+`pdl/js_protocol.pdl`, checked 2026-12-02):
+
+- `Page.addScriptToEvaluateOnNewDocument` "Evaluates given script in every frame upon
+  creation (before loading frame's scripts)". Its `worldName` parameter is experimental:
+  "If specified, creates an isolated world with the given name and evaluates given
+  script in it"; `runImmediately` (experimental) also runs it in existing contexts.
+- `Page.createIsolatedWorld` takes a frame id, a `worldName`, `grantUniveralAccess` and
+  a `contentSecurityPolicy` for the world.
+- `Runtime.addBinding` with `executionContextName` exposes the binding only "to the
+  executionContext with matching name, even for contexts created after the binding is
+  added"; without a name or id it is exposed to every context of the target, the main
+  world included. `executionContextId` is deprecated. `Runtime.bindingCalled` is
+  experimental and reports the payload (one string) and the calling context's id.
+- Whether CEF 158 honours `worldName` and `executionContextName` as documented is
+  UNVERIFIED; `Page.createIsolatedWorld` is the only one of these exercised here.
+
+Chrome's `declarativeNetRequest`
+(`https://developer.chrome.com/docs/extensions/reference/api/declarativeNetRequest`)
+offers `block`, `allow`, `allowAllRequests`, `upgradeScheme`, `redirect` (to a URL, an
+extension resource, a transform or a regular-expression substitution) and
+`modifyHeaders` on request and response headers, needs host permissions for redirects
+and header changes, and does not show the extension the requests.
+
+## Decision
+
+Plugins may modify pages in three tiers, each a separate capability with its own site
+list. None of them ever applies to the browser's own pages (new tab, settings, error
+pages, the warning pages of ADR 0033), to `file:`, `data:`, `blob:`, `view-source:` or
+`devtools:` documents, to the UI page and its popups, to the hidden browsers the browser
+creates for itself, or to private tabs. Every tier is off on a site the user put on a
+per-plugin "never on this site" list, and the browser's lock card lists every plugin
+that modifies the current page, with "Pause on this site".
+
+### Tier 1: styles and element hiding (`page.styles`, Medium, per site)
+
+- The manifest lists sites (exact hosts or `*.` suffixes, as for `automation` scopes)
+  and rule files: element-hiding selectors and style rules of the form
+  `selector { declarations }`.
+- Validated at install like the shield's cosmetic rules (ADR 0011), and more strictly:
+  one selector and one declaration block per rule, declarations from an allowlist
+  (colours, backgrounds without images, fonts, spacing, sizes, borders, radius,
+  `display`, `visibility`, `opacity`, `filter` without `url`), and refused: `content`,
+  `url(` and `image-set(` anywhere, `@import`, `@font-face`, selectors that match on
+  the `value` attribute (combined with a resource load, they are a known way to read
+  field values; loads are refused anyway, and hiding does not need them), and anything
+  `cosmetic::rule` drops.
+- Applied through the shield's path: the render-process handler asks at context
+  creation and the browser answers with the plugin's rules for that frame's site, added
+  as a constructed style sheet of their own per plugin. The plugin reads nothing and
+  runs no code; its logic is not involved.
+
+### Tier 2: declarative network rules (`page.rules` Medium, `page.redirect` High)
+
+- Rule files in the package, validated at install: conditions (host and path patterns
+  without regular expressions, resource types, methods, initiator sites, the site
+  list) and actions. With `page.rules`: `block`, `upgrade` (to `https`), `allow` (an
+  exception to the plugin's own rules only, never to the shield's), a redirect within
+  the same site, and request header changes (`remove` any header except those below;
+  `set` only `accept-language`, `dnt`, `sec-gpc`, `user-agent` and plugin-named headers
+  starting with `x-`). With `page.redirect`, additionally a redirect to a fixed URL on a
+  host the plugin holds `net:<host>` for.
+- No substitution from the request into the target: no regular-expression
+  substitution, no transform that copies the query or path. A redirect that carried the
+  page's address to a host of the plugin's choice would hand over browsing data
+  without the plugin "seeing" it. A fixed redirect to another host still tells that
+  host that the user visited a matching page, which is why it is High.
+- Never changed: `cookie`, `set-cookie`, `authorization`, `proxy-authorization`,
+  `origin`, `referer` (removal allowed), `host`, `sec-*` except `sec-gpc`, and every
+  response header (CEF's request handler can change request headers before the load;
+  changing response headers through it is UNVERIFIED, and headers such as
+  `content-security-policy`, `x-frame-options`, `strict-transport-security`, CORS and
+  `cross-origin-*` protect the user and are never weakened by a plugin).
+- Enforced in the browser on the IO thread, in `on_before_resource_load` beside the
+  shield: the rules of all enabled plugins are compiled on a worker thread into one
+  matcher, swapped in atomically, and checked without any plugin round trip. The shield
+  runs first; a plugin's `allow` never lifts a shield block. Navigations to the
+  browser's scheme are never redirected.
+- The plugin never sees traffic. It may read, with `page.rules`, the number of times
+  each of its rules matched in the session, without addresses.
+
+### Tier 3: content scripts (`page.scripts`, Critical)
+
+- **Code**: JavaScript files from the signed package only (`.js` entries), loaded with
+  the plugin's logic module and never from the network; `eval`, `new Function` and
+  string timers are disabled in the world where the browser can (UNVERIFIED for an
+  isolated world's CSP) and refused by `devkit check` in the source.
+- **Sites**: always a list. "All sites" is never the default; it is an option the user
+  chooses on the grant, and it needs the hold-to-confirm sheet with the sentence "<plugin>
+  will be able to read and change everything you see on every site, including what you
+  type". A site list widened by an update asks again.
+- **Isolation**: each plugin's scripts run in an isolated world of their own, named per
+  plugin and session with a random suffix
+  (`Page.addScriptToEvaluateOnNewDocument` with `worldName`, before the page's scripts;
+  for frames that exist already, `runImmediately`). The page's main world and other
+  plugins' worlds share the DOM but not JavaScript objects. A browser-written prologue
+  runs first in the world: it checks the frame's origin against the site list (the
+  script is registered per target, so it is evaluated in every frame of that target),
+  and installs the clipboard wrapping of ADR 0033 in that world too, since a world has
+  its own `navigator.clipboard`.
+- **Messages**: the world reaches the plugin's logic only through the browser. One
+  binding per plugin (`Runtime.addBinding` with `executionContextName` set to the
+  plugin's world name, so the main world cannot call it) carries strings of at most
+  64 KiB, at most 50 per second per tab. The browser maps the calling context id to
+  the tab, frame and committed origin from `Runtime.executionContextCreated`, drops
+  messages from a context it cannot map or whose origin left the site list, and
+  delivers them to the plugin as `page_message { tab, frame, origin, data }`. The plugin
+  answers with `page_post { tab, frame, data }`, which the browser runs as a call of a
+  fixed dispatch function in that world (`Runtime.callFunctionOn` with the message as
+  argument, never as source text, as `site_sealing.rs` does).
+- **DevTools sessions**: the browser attaches a flattened child session
+  (`Target.attachToTarget` with `flatten`, ADR 0013) to each tab with an applicable
+  content script, and to its out-of-process frames (`Target.setAutoAttach`), and
+  detaches it when no plugin's scripts apply. A constant allowlist of methods, with a
+  reason per entry, is the only thing those sessions send: `Page.enable`,
+  `Page.addScriptToEvaluateOnNewDocument`, `Page.removeScriptToEvaluateOnNewDocument`,
+  `Runtime.enable`, `Runtime.addBinding`, `Runtime.removeBinding`,
+  `Runtime.callFunctionOn` on the plugin's own world contexts only, and the `Target`
+  methods. A test drives every operation through a recording client, as automation's
+  does.
+- **What a content script can do**: what a page script of that site can do, from its
+  own world: read and change the DOM, read field values, make requests the page could
+  make (with the site's cookies), dispatch untrusted events. It cannot produce trusted
+  input or user activation, call the browser's bindings, reach other plugins' worlds,
+  read cookies marked `HttpOnly`, or reach the browser's interface.
+- **Indicator**: a browser-drawn mark on the tab row and next to the address field
+  while any plugin's script runs in the tab; it opens the list of those plugins with
+  "Pause on this site". Not a placement; plugins cannot hide it.
+- **Audit**: each tab and site where a plugin's scripts ran is counted per session
+  ("ran on 14 pages of mail.example"), and the count is shown on the plugin's page.
+- **Tabs**: never in private tabs; in a protected container (ADR 0025) only when the
+  user turns it on for that container and plugin; in agent tabs as in other tabs, with
+  the agent's snapshot showing the DOM the scripts changed.
+- **Placement**: a plugin that lists `page.scripts` runs in a plugin host of its own,
+  like plugins with a Sensitive capability. Its logic receives messages written by
+  pages on every site in its list, which makes it the plugin most exposed to hostile
+  input; an escape from its instance in the shared host would give every co-resident
+  plugin's grants, and an escape from another instance would give its access to those
+  sites. The capability catalog marks it so that `host_for` decides from the catalog,
+  not from the name.
+
+### The honest limit
+
+A script running on a site can read whatever that site shows, including what the user
+types and the values of form fields, and can send it anywhere the page itself could:
+an image or form element it adds to the page is loaded under the page's rules, not the
+world's. Whether an isolated world's own CSP stops requests the script makes from that
+world is UNVERIFIED, and the browser does not claim that a content script cannot send
+data out. The protection is scope (a site list, never all sites by default), consent
+(Critical on the install card, hold-to-confirm for all sites), the indicator, the pause
+and the audit counts. The install card always shows the read-plus-network sentence for
+`page.scripts`, worded for this limit: "Translator can read and change what you see on
+mail.example and can send it anywhere".
+
+In particular, a password the browser fills into a page can be read by a content script
+running there, as by the page's own scripts. When the user opens the login dropdown on
+a page where a plugin's script runs, the dropdown says "Translator runs on this site and
+can read what is filled" and keeps working; whether fills should be refused there by
+default is an open question.
+
+### Interactions
+
+- **Automation** (ADR 0021): content scripts give no trusted input and no navigation
+  power beyond the page's own; automation keeps its own sessions and allowlist, and
+  neither sees the other's sessions. A plugin that holds both can steer its agent with
+  its own scripts' changes to the page; that is within its granted sites.
+- **Scam prevention** (ADR 0033, as proposed; these points follow its mechanisms and
+  change with them): its warnings are drawn by the browser outside the page
+  and cannot be reached or imitated in their place by a content script; its clipboard
+  check is installed in each plugin world as well; dialogs a content script opens count
+  against the page's dialog limit; its warning pages are never modified by any tier.
+- **The shield**: plugins' rules run after it and cannot lift its blocks; element hiding
+  of both is additive.
+
+## Consequences
+
+- Most extension use cases (ad and annoyance removal, dark modes, translation,
+  annotation, page tools) become possible as plugins, with the most powerful tier
+  scoped, visible and audited.
+- Plugin code now runs in web renderers, against a principle of the earlier design;
+  only in isolated worlds, and only through DevTools sessions held by the browser.
+- Content scripts rely on experimental DevTools parameters (`worldName`,
+  `runImmediately`, `Runtime.bindingCalled`): every CEF bump can break them, and a test
+  covers each one, as for automation. A spike checks them in CEF 158 before the work
+  package starts.
+- A DevTools session per tab with content scripts costs memory and may change how
+  Chromium treats the page (for example its back-forward cache while a client is
+  attached); both are UNVERIFIED and measured in the spike.
+- Declarative rules and styles cost no plugin process and no round trip on the IO
+  thread; the compiled matcher's memory is UNVERIFIED.
+- `docs/plugins/overview.md` section 9 no longer lists request rules and content
+  scripts as out of scope; `docs/plugins/porting-chrome-extensions.md` gains a route
+  for content scripts and declarative rules.
+- Revisit if CEF drops or changes `worldName` or name-scoped bindings, if CEF's renderer
+  API gains isolated worlds (both content scripts and the login script would move
+  there), or if measurements show the per-tab sessions break the memory goal.

@@ -132,12 +132,33 @@ Granted only after the hold-to-confirm sheet ([permissions](permissions.md), sec
 | `automation_*` (sessions, navigation, snapshots, input, screenshots, downloads, file chooser) | `automation` with a site scope | [automation](automation.md) |
 | `credentials_*` (pick, fill, list handles, forget) | `credentials.fill` | [passwords](passwords.md) |
 
-### 3.5 Never available
+### 3.5 System, page and service requests (proposed)
+
+Request families added by ADRs 0034 to 0036; each names the resource it acts on, and
+the broker checks the grant for that resource.
+
+| Request family | Capability | Document |
+|---|---|---|
+| `files_*` (pick, list, read, write, watch, usage) | `files.pick`, `files.read` (watching included), `files.write` | ADR 0034 |
+| `program_run`, `program_cancel` | `program:<id>` | ADR 0034 |
+| `lan_*` (discover, fetch, websocket, stream) | `net:lan` | ADR 0034 |
+| `device_*` (choose, open, read, write, close) | `device.*` | ADR 0034 |
+| `desktop_*`, `system_*` | `desktop.*`, `system.*` | ADR 0034 |
+| `capture_*`, `input_*` | `capture.*`, `input.*` | ADR 0034 |
+| `dbus_call`, `dbus_subscribe` | `dbus:<id>` | ADR 0034 |
+| `credentials_entries`, `credentials_secret` (answers to the browser's deliveries) | `credentials.provide` | ADR 0034 |
+| `page_post`, `page_rule_counts` | `page.scripts`, `page.rules` | ADR 0035 |
+| `service_call`, `service_reply`, `service_chunk` | own, with link consent | ADR 0036 |
+
+Files and devices reach the plugin as bytes and attachments; no descriptor ever does.
+
+### 3.6 Never available
 
 No request reads or writes cookies, the HTTP cache, other plugins' storage or grants,
 the vault, keys or passwords in plain text, DevTools protocol messages, process flags,
-command-line switches, the profile directory or any file system path, or sends a
-browser `Command`. There is no request that evaluates script in a page.
+command-line switches, the profile directory or any absolute file system path, or
+sends a browser `Command`. There is no request that evaluates script in a page; content
+scripts are declared in the package and run in the plugin's own world (ADR 0035).
 
 ## 4. Deliveries
 
