@@ -287,6 +287,11 @@ executable and `vault` never do (`readelf -d target/debug/browser | grep NEEDED`
 libtss2). libfido2 is not needed to build: the FIDO2 method loads `libfido2.so.1` when
 first used.
 
+`cargo test` also needs Node, the JavaScript SDK's dependencies
+(`npm --prefix sdk/js ci`) and the `wasm32-unknown-unknown` target
+(`rustup target add wasm32-unknown-unknown`): the `devkit` tests build its templates,
+and fail saying what is missing.
+
 The hardware checks are not part of `cargo test` (which only compiles them): they need a
 security key, access to `/dev/tpmrm0` (group `tss` on Arch), or a working `swtpm`, and
 they ask for touches and PINs. Each works in a throwaway directory, prints `[ok]` or
