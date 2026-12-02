@@ -279,13 +279,34 @@ export function gt(value: BoundTo<number>, limit: number): Condition {
 
 /** The hooks of the widget copy the logic runtime is rendering. */
 export interface Hooks {
-  useState<T>(initial: T): [T, (next: T) => void];
+  useState<T>(initial: T): [T, SetState<T>];
   useEffect(effect: () => void | (() => void), deps: readonly unknown[] | undefined): void;
   useData<T>(source: string): T | undefined;
   useConfig<T>(): T;
   useStorage<T>(key: string): [T | undefined, (next: T) => void];
   useInterval(callback: () => void, ms: number): void;
+  useEvent(kind: string, handler: (event: any) => void): void;
+  useGrants(): readonly string[];
+  useMenu(): MenuOpener;
 }
+
+/** What a control's handler gets besides its value: the use's gesture token, which
+ * opens a modal or a menu within 2 s, once. */
+export interface Use {
+  gesture: string;
+}
+
+/** An entry of a plugin menu; `onChoose` runs when the user chooses it. */
+export interface MenuEntry {
+  key: string;
+  title: string;
+  checked?: boolean;
+  disabled?: boolean;
+  onChoose?: (use: Use) => void | Promise<void>;
+}
+
+/** Opens a menu at control `anchor` of the copy being rendered, during a gesture. */
+export type MenuOpener = (anchor: string, entries: readonly MenuEntry[], use: Use) => Promise<void>;
 
 let hooks: Hooks | undefined;
 
@@ -308,7 +329,14 @@ function active(name: string): Hooks {
 }
 
 /** A value kept across renders of the widget copy; setting it renders the copy again. */
-export function useState<T>(initial: T): [T, (next: T) => void] {
+/**
+ * Sets a piece of state: to `next`, or to what `next` returns for the current value. The
+ * function form counts every call when several run before the next render, as the
+ * handlers of one batch of events do.
+ */
+export type SetState<T> = (next: T | ((current: T) => T)) => void;
+
+export function useState<T>(initial: T): [T, SetState<T>] {
   return active("useState").useState(initial);
 }
 /**
@@ -340,5 +368,22 @@ export function useStorage<T>(key: string): [T | undefined, (next: T) => void] {
  */
 export function useInterval(callback: () => void, ms: number): void {
   active("useInterval").useInterval(callback, ms);
+}
+/**
+ * Calls `handler` with each event of `kind` the plugin receives (it must subscribe to
+ * the kind in its manifest, and hold the capability the kind needs); the handler of
+ * the latest render is the one called. The runtime acknowledges each batch after its
+ * handlers ran.
+ */
+export function useEvent(kind: string, handler: (event: any) => void): void {
+  active("useEvent").useEvent(kind, handler);
+}
+/** The capabilities granted to the plugin now; the copy renders again when they change. */
+export function useGrants(): readonly string[] {
+  return active("useGrants").useGrants();
+}
+/** A function that opens a menu at one of the copy's controls (`menu_open`). */
+export function useMenu(): MenuOpener {
+  return active("useMenu").useMenu();
 }
 

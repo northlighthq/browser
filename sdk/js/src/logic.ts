@@ -12,7 +12,7 @@
 // (renders that state changes ask for are batched in a promise job, which the host
 // runs before the invocation ends).
 
-import { withHooks, type Hooks } from "./core.ts";
+import { withHooks, type Hooks, type MenuEntry, type SetState, type Use } from "./core.ts";
 import { logicTree, type Control } from "./compile.ts";
 import { diff } from "./patch.ts";
 import { isWidget, type Widget } from "./widget.ts";
@@ -75,9 +75,24 @@ const REFUSALS: Record<number, string> = {
 const MIN_INTERVAL_MS = 1000;
 
 type Slot =
-  | { kind: "state"; value: unknown; set: (next: unknown) => void }
+  | { kind: "state"; value: unknown; set: SetState<unknown> }
   | { kind: "effect"; deps: readonly unknown[] | undefined; cleanup: (() => void) | undefined }
-  | { kind: "interval"; timer: string; ms: number; callback: () => void; armed: number | undefined };
+  | { kind: "interval"; timer: string; ms: number; callback: () => void; armed: number | undefined }
+  | { kind: "event"; event: string; handler: (event: any) => void };
+
+/** A modal the plugin opened: its controls and what to call when it closes. */
+interface Modal {
+  controls: Map<string, Control>;
+  onClose: ModalOptions["onClose"];
+}
+
+/** How a modal opens: its size, and the gesture of the control's use that opens it. */
+export interface ModalOptions {
+  size?: "small" | "medium" | "large";
+  use: Use;
+  /** Called when the modal closes for any reason but `closeModal`. */
+  onClose?: (reason: "action" | "dismissed" | "replaced") => void;
+}
 
 /** One placed copy of a widget, with its hooks and the last tree sent for it. */
 interface Copy {
@@ -89,6 +104,8 @@ interface Copy {
   /** The tree the browser holds, or `undefined` when the next one must be sent whole. */
   tree: WidgetNode | undefined;
   controls: Map<string, Control>;
+  /** The entries of the menu the copy opened last, by key. */
+  menu: Map<string, MenuEntry>;
   shown: boolean;
   removed: boolean;
 }
@@ -115,6 +132,8 @@ class Runtime {
   private readonly data = new Map<string, unknown>();
   private readonly dirty = new Set<Copy>();
   private config: unknown = {};
+  private granted: readonly string[] = [];
+  private readonly modals = new Map<string, Modal>();
   private nextCall = 1;
   private nextTimer = 1;
   private scheduled = false;
@@ -140,6 +159,7 @@ class Runtime {
   start(json: string): void {
     const start = JSON.parse(json) as Start;
     this.config = start.config;
+    this.granted = start.granted;
     for (const placed of start.widgets) {
       this.place(placed.widget, placed.instance_key, placed.size);
     }
@@ -176,6 +196,19 @@ class Runtime {
         this.config = delivery.config;
         this.copies.forEach((copy) => this.dirty.add(copy));
         break;
+      case "grants_changed":
+        this.granted = delivery.granted;
+        this.copies.forEach((copy) => this.dirty.add(copy));
+        break;
+      case "events":
+        this.events(delivery.batch, delivery.events);
+        break;
+      case "modal_closed": {
+        const modal = this.modals.get(delivery.modal);
+        this.modals.delete(delivery.modal);
+        modal?.onClose?.(delivery.reason);
+        break;
+      }
       case "widget":
         this.widgetEvent(delivery);
         break;
@@ -212,6 +245,73 @@ class Runtime {
     }
   }
 
+  /** Hands each event to the copies' handlers of its kind, then acknowledges the batch. */
+  private events(batch: number, events: readonly { kind: string }[]): void {
+    for (const event of events) {
+      for (const copy of [...this.copies.values()]) {
+        for (const slot of copy.slots) {
+          if (slot.kind === "event" && slot.event === event.kind) {
+            try {
+              slot.handler(event);
+            } catch (error) {
+              this.log("error", `the ${event.kind} handler of widget ${copy.widget.definition.id}: ${describe(error)}`);
+            }
+          }
+        }
+      }
+    }
+    this.request({ req: "ack", batch }).catch((error: unknown) => this.log("error", `ack of batch ${batch}: ${describe(error)}`));
+  }
+
+  /** Opens modal `key` with the tree `render` returns (`modal_open`). */
+  openModal(key: string, render: () => unknown, options: ModalOptions): Promise<void> {
+    const controls = new Map<string, Control>();
+    const tree = this.modalTree(key, render, controls);
+    this.modals.set(key, { controls, onClose: options.onClose });
+    return done(this.request({ req: "modal_open", modal: key, tree, size: options.size ?? "small", gesture: options.use.gesture }));
+  }
+
+  /** Replaces modal `key`'s tree (`modal_update`). */
+  updateModal(key: string, render: () => unknown): Promise<void> {
+    const modal = this.modals.get(key);
+    if (modal === undefined) {
+      return Promise.reject(new Error(`modal ${key} is not open`));
+    }
+    const controls = new Map<string, Control>();
+    const tree = this.modalTree(key, render, controls);
+    modal.controls = controls;
+    return done(this.request({ req: "modal_update", modal: key, tree }));
+  }
+
+  /** Closes modal `key` (`modal_close`); its `onClose` is not called. */
+  closeModal(key: string): Promise<void> {
+    this.modals.delete(key);
+    return done(this.request({ req: "modal_close", modal: key }));
+  }
+
+  private modalTree(key: string, render: () => unknown, controls: Map<string, Control>): WidgetNode {
+    const definition = { id: `modal ${key}`, title: key, placements: {} };
+    return withHooks(this.noHooks(key), () => logicTree(definition, render, controls));
+  }
+
+  /** A modal's tree is rendered once per open or update: hooks are for widget copies. */
+  private noHooks(key: string): Hooks {
+    const refuse = (): never => {
+      throw new Error(`modal ${key}: hooks are for widget copies; keep the modal's state in the copy that opens it`);
+    };
+    return {
+      useState: refuse,
+      useEffect: refuse,
+      useData: refuse,
+      useConfig: () => this.config as never,
+      useStorage: refuse,
+      useInterval: refuse,
+      useEvent: refuse,
+      useGrants: () => this.granted,
+      useMenu: refuse,
+    };
+  }
+
   private place(id: string, key: string, size: SizeClass): void {
     const widget = this.widgets.get(id);
     if (widget === undefined) {
@@ -226,6 +326,7 @@ class Runtime {
       rendered: false,
       tree: undefined,
       controls: new Map(),
+      menu: new Map(),
       shown: true,
       removed: false,
     };
@@ -280,8 +381,15 @@ class Runtime {
   }
 
   private action(delivery: Extract<Delivery, { d: "component_action" }>): void {
+    const use: Use = { gesture: delivery.gesture };
     if (delivery.widget === undefined) {
-      this.log("warn", `the logic runtime has no modals: action ${delivery.key} of modal ${delivery.modal}`);
+      const modal = delivery.modal === undefined ? undefined : this.modals.get(delivery.modal);
+      const control = modal?.controls.get(delivery.key);
+      if (control === undefined) {
+        this.log("warn", `action ${delivery.key} of modal ${delivery.modal}, which shows no such control`);
+        return;
+      }
+      this.call(control, delivery.value, use, delivery.key, `modal ${delivery.modal}`);
       return;
     }
     const id = delivery.widget;
@@ -296,12 +404,31 @@ class Runtime {
       }
       copy = copies[0];
     }
+    const entry = copy?.menu.get(delivery.key);
+    if (copy !== undefined && entry !== undefined && delivery.value === "press") {
+      copy.menu.clear();
+      const result: unknown = entry.onChoose?.(use);
+      if (result instanceof Promise) {
+        result.catch((error: unknown) => this.log("error", `menu entry ${delivery.key} of widget ${id}: ${describe(error)}`));
+      }
+      return;
+    }
     const control = copy?.controls.get(delivery.key);
     if (copy === undefined || control === undefined) {
       this.log("warn", `action ${delivery.key} of widget ${id}, which shows no such control`);
       return;
     }
-    const value = delivery.value;
+    this.call(control, delivery.value, use, delivery.key, `widget ${id}`);
+  }
+
+  /** Calls the handlers of `control` for `value`, each with `use` last. */
+  private call(
+    control: Control,
+    value: Extract<Delivery, { d: "component_action" }>["value"],
+    use: Use,
+    key: string,
+    place: string,
+  ): void {
     // The component that sends the value, and the handlers it calls in order. A text
     // field sends one `text` value (the protocol has no other), which both get.
     const [sender, calls]: [string | undefined, [string, unknown][]] =
@@ -315,7 +442,7 @@ class Runtime {
               ? ["TextInput", [["onChange", value.text], ["onSubmit", value.text]]]
               : [undefined, []];
     if (control.name !== sender) {
-      this.log("warn", `action ${delivery.key} of widget ${id} sent a value its <${control.name}> does not send`);
+      this.log("warn", `action ${key} of ${place} sent a value its <${control.name}> does not send`);
       return;
     }
     for (const [name, argument] of calls) {
@@ -323,9 +450,10 @@ class Runtime {
       if (typeof handler !== "function") {
         continue;
       }
-      const result: unknown = handler(argument);
+      // A button's handler gets the use only; the others get their value first.
+      const result: unknown = name === "onPress" ? handler(use) : handler(argument, use);
       if (result instanceof Promise) {
-        result.catch((error: unknown) => this.log("error", `${name} of ${delivery.key} in widget ${id}: ${describe(error)}`));
+        result.catch((error: unknown) => this.log("error", `${name} of ${key} in ${place}: ${describe(error)}`));
       }
     }
   }
@@ -383,12 +511,13 @@ class Runtime {
       return existing as Extract<Slot, { kind: K }>;
     };
     const hooks: Hooks = {
-      useState: <T>(initial: T): [T, (next: T) => void] => {
+      useState: <T>(initial: T): [T, SetState<T>] => {
         const state = slot("state", () => {
           const created: Extract<Slot, { kind: "state" }> = {
             kind: "state",
             value: initial,
-            set: (next) => {
+            set: (update) => {
+              const next = typeof update === "function" ? (update as (current: unknown) => unknown)(created.value) : update;
               if (!copy.removed && !Object.is(created.value, next)) {
                 created.value = next;
                 this.schedule(copy);
@@ -397,7 +526,7 @@ class Runtime {
           };
           return created;
         });
-        return [state.value as T, state.set];
+        return [state.value as T, state.set as SetState<T>];
       },
       useEffect: (effect, deps) => {
         const state = slot("effect", () => ({ kind: "effect", deps: undefined, cleanup: undefined }));
@@ -436,6 +565,29 @@ class Runtime {
         });
         state.callback = callback;
         state.ms = ms;
+      },
+      useEvent: (event, handler) => {
+        const state = slot("event", () => ({ kind: "event", event, handler }));
+        state.event = event;
+        state.handler = handler;
+      },
+      useGrants: () => this.granted,
+      useMenu: () => (anchor, entries, use) => {
+        copy.menu = new Map(entries.map((e) => [e.key, e]));
+        const items = entries.map((e) => ({
+          key: e.key,
+          title: e.title,
+          ...(e.checked === undefined ? {} : { checked: e.checked }),
+          ...(e.disabled === undefined ? {} : { disabled: e.disabled }),
+        }));
+        return done(
+          this.request({
+            req: "menu_open",
+            anchor: { widget: copy.widget.definition.id, instance_key: copy.key, key: anchor },
+            items,
+            gesture: use.gesture,
+          }),
+        );
       },
     };
     const source = copy.widget.definition.data;
@@ -533,6 +685,25 @@ function active(): Runtime {
     throw new Error("requests need the logic runtime: call logic() first");
   }
   return runtime;
+}
+
+/**
+ * Opens modal `key` with the tree `render` returns, framed by the browser with the
+ * plugin's name. Needs the use of one of the plugin's controls from the last 2 s
+ * (`options.use`), which it uses up; rejects with a `RequestError` otherwise (403).
+ */
+export function openModal(key: string, render: () => unknown, options: ModalOptions): Promise<void> {
+  return active().openModal(key, render, options);
+}
+
+/** Replaces the tree of the open modal `key`. */
+export function updateModal(key: string, render: () => unknown): Promise<void> {
+  return active().updateModal(key, render);
+}
+
+/** Closes modal `key`. */
+export function closeModal(key: string): Promise<void> {
+  return active().closeModal(key);
 }
 
 /** Writes a line to the browser's log of the plugin (rate-limited by the host). */
