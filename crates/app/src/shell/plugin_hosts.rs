@@ -1033,3 +1033,75 @@ wrap_task! {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCHEMA: &str = r#"{"settings": [
+        {"key": "servers", "type": "list", "item": "url", "label": "Servers", "grants_host": true},
+        {"key": "home", "type": "url", "label": "Home", "default": "https://home.example.org/"}
+    ]}"#;
+
+    /// A plugin whose settings name `api.example.org` and `other.example.org` for
+    /// `net:user`, and whose manifest grants `listed.example.org` by name.
+    fn plugin(granted: &[Capability], user_hosts: &[(&str, bool)]) -> Plugin {
+        let schema = Schema::parse(SCHEMA.as_bytes(), 1).unwrap();
+        let mut values = schema.defaults();
+        values.insert(
+            "servers".to_string(),
+            serde_json::json!(["https://api.example.org/v1", "https://other.example.org/"]),
+        );
+        Plugin {
+            name: "Fixture".to_string(),
+            listed: granted.iter().cloned().collect(),
+            listed_hosts: ["listed.example.org".to_string()].into(),
+            events: BTreeSet::new(),
+            switches: BTreeMap::new(),
+            grants: granted.iter().cloned().collect(),
+            net_hosts: ["listed.example.org".to_string()].into(),
+            user_hosts: user_hosts
+                .iter()
+                .map(|(h, allowed)| (h.to_string(), *allowed))
+                .collect(),
+            storage: StorageMode::Session,
+            settings: Some(schema),
+            values,
+            settings_error: None,
+            state: None,
+            message: None,
+            directory: PathBuf::from("/nonexistent"),
+        }
+    }
+
+    fn hosts(plugin: &Plugin) -> Vec<String> {
+        plugin.grants().net_hosts.into_iter().collect()
+    }
+
+    #[test]
+    fn a_host_from_settings_is_granted_only_once_allowed_and_while_named() {
+        let answers = [
+            ("api.example.org", true),
+            ("other.example.org", false),
+            // Allowed once, but no setting names it any more.
+            ("gone.example.org", true),
+        ];
+        assert_eq!(
+            hosts(&plugin(&[Capability::NetUser], &answers)),
+            ["api.example.org", "listed.example.org"]
+        );
+        // Nothing answered yet: only the host the manifest names.
+        assert_eq!(
+            hosts(&plugin(&[Capability::NetUser], &[])),
+            ["listed.example.org"]
+        );
+    }
+
+    #[test]
+    fn hosts_from_settings_need_net_user() {
+        assert_eq!(
+            hosts(&plugin(&[], &[("api.example.org", true)])),
+            ["listed.example.org"]
+        );
+    }
+}
