@@ -42,13 +42,34 @@ fn done(result: Result<(), String>) -> CallResult {
     }
 }
 
+/// Whether plugins may know of a tab of `session`: private tabs do not exist for them.
+fn plugins_see(session: Session) -> bool {
+    session.private_id().is_none()
+}
+
+/// Whether plugins may know of `group`: private groups do not exist for them.
+fn plugins_see_group(group: &Group) -> bool {
+    group.private.is_none()
+}
+
+/// What a plugin holding `grants` learns of a tab's location: `None` for a private
+/// tab (it does not exist for the plugin), the fields of its grade otherwise.
+fn location_for(session: Session, url: &str, title: &str, grants: &Grants) -> Option<Location> {
+    if !plugins_see(session) {
+        return None;
+    }
+    let mut location = Location::of_tab(url, title, false);
+    plugins::events::redact_location(&mut location, &grants.capabilities);
+    Some(location)
+}
+
 /// A tab plugins may know of: it exists and is not private.
 fn visible_tab(id: TabId) -> bool {
-    with_shell(|s| s.entries.contains_key(&id)) && !is_private_tab(id)
+    with_shell(|s| s.entries.get(&id).is_some_and(|e| plugins_see(e.session)))
 }
 
 fn visible_group(s: &Shell, id: GroupId) -> bool {
-    s.spaces.group(id).is_some_and(|g| g.private.is_none())
+    s.spaces.group(id).is_some_and(plugins_see_group)
 }
 
 /// Carries out `request` for `plugin`, which holds `grants`.
@@ -165,11 +186,7 @@ fn wire_value<T: serde::de::DeserializeOwned>(name: &str) -> Option<T> {
 
 fn info_of(s: &Shell, grants: &Grants, id: TabId) -> Option<TabInfo> {
     let entry = s.entries.get(&id)?;
-    if entry.session.private_id().is_some() {
-        return None;
-    }
-    let mut location = Location::of_tab(&entry.url, &entry.title, false);
-    plugins::events::redact_location(&mut location, &grants.capabilities);
+    let location = location_for(entry.session, &entry.url, &entry.title, grants)?;
     Some(TabInfo {
         tab: id,
         workspace: entry.workspace,
@@ -271,7 +288,7 @@ fn groups_list() -> CallResult {
         s.spaces
             .groups()
             .iter()
-            .filter(|g| g.private.is_none())
+            .filter(|g| plugins_see_group(g))
             .map(|g| GroupInfo {
                 group: g.id,
                 workspace: g.workspace,
@@ -308,5 +325,84 @@ fn workspace_create(name: &str) -> CallResult {
             CallResult::Ok(Response::Created { id: workspace })
         }
         Err(e) => failed(format!("cannot add a workspace: {e}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plugins::capabilities::Capability;
+
+    const URL: &str = "https://example.org/inbox?id=7";
+    const TITLE: &str = "Inbox";
+
+    fn grants(list: &[Capability]) -> Grants {
+        Grants {
+            capabilities: list.iter().copied().collect(),
+            net_hosts: Default::default(),
+        }
+    }
+
+    /// Every capability that reveals anything about a tab, all at once.
+    fn everything() -> Grants {
+        grants(&[
+            Capability::TabsRead,
+            Capability::TabsWrite,
+            Capability::TabsOrigins,
+            Capability::TabsUrls,
+            Capability::WorkspacesRead,
+            Capability::WorkspacesWrite,
+        ])
+    }
+
+    #[test]
+    fn private_tabs_do_not_exist_for_plugins_whatever_they_were_granted() {
+        let private = Session::Private { id: 3 };
+        assert!(!plugins_see(private));
+        assert_eq!(location_for(private, URL, TITLE, &everything()), None);
+        for session in [Session::Default, Session::Container { id: 2 }] {
+            assert!(plugins_see(session));
+            assert!(location_for(session, URL, TITLE, &everything()).is_some());
+        }
+    }
+
+    #[test]
+    fn a_tabs_location_has_the_fields_of_the_plugins_grade() {
+        let seen = |list: &[Capability]| {
+            let location = location_for(Session::Default, URL, TITLE, &grants(list)).unwrap();
+            let text = |t: Option<&str>| t.map(str::to_string);
+            (
+                text(location.origin.as_ref().map(|t| t.as_str())),
+                text(location.url.as_ref().map(|t| t.as_str())),
+                text(location.title.as_ref().map(|t| t.as_str())),
+            )
+        };
+        assert_eq!(seen(&[Capability::TabsRead]), (None, None, None));
+        assert_eq!(
+            seen(&[Capability::TabsRead, Capability::TabsOrigins]),
+            (Some("https://example.org".to_string()), None, None)
+        );
+        assert_eq!(
+            seen(&[Capability::TabsRead, Capability::TabsUrls]),
+            (
+                Some("https://example.org".to_string()),
+                Some(URL.to_string()),
+                Some(TITLE.to_string())
+            )
+        );
+    }
+
+    #[test]
+    fn private_groups_do_not_exist_for_plugins() {
+        let group = |private| Group {
+            id: 1,
+            workspace: 1,
+            name: "Group".to_string(),
+            color: spaces::Color::Blue,
+            collapsed: false,
+            private,
+        };
+        assert!(plugins_see_group(&group(None)));
+        assert!(!plugins_see_group(&group(Some(4))));
     }
 }
