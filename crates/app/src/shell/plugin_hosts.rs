@@ -1,6 +1,7 @@
 //! Plugins with logic, from the UI thread (Linux): unpacked plugins read at startup
-//! (`--load-plugin`, throwaway profiles only), their grants, and the event batches the
-//! bus hands them through the `plugin-io` thread (`plugins::hosts`).
+//! (`--load-plugin`, throwaway profiles only), installed plugins (`plugin_install`),
+//! their grants, and the event batches the bus hands them through the `plugin-io`
+//! thread (`plugins::hosts`).
 //!
 //! The UI thread never touches a host: it hands batches and grants to `plugin-io` and
 //! gets a batch back (`Output::Release`) when the plugin acknowledged or dropped it,
@@ -9,27 +10,34 @@
 //! An unpacked plugin is granted nothing when it loads. On a throwaway profile the
 //! developer grants it the capabilities its manifest lists with `plugin_grant`, one at a
 //! time; sensitive ones are refused, as they need the consent of an installation.
+//! Installed plugins get their grants only from `plugin_install`, which keeps what the
+//! user consented to; `plugin_grant` refuses them.
 
 use super::*;
 use crate::ui::manifests::BrowserVocabulary;
 use ipc::delivery::Theme;
+use ipc::messages::UnloadReason;
 use ipc::names::Locale;
 use plugins::broker::Grants;
-use plugins::capabilities::Grade;
 use plugins::hosts::{self, Command as HostCommand, Config, Handle, Output};
-use plugins::supervisor::{Appearance, Timings};
-use plugins::unpacked::{self, Unpacked};
+use plugins::supervisor::{Appearance, PluginSpec, Timings};
+use plugins::unpacked::{self, Unpacked, check_dev_grant};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-/// An unpacked plugin with logic, as the UI thread knows it.
+/// A plugin with logic, as the UI thread knows it.
 struct Plugin {
+    /// Installed (grants by consent only) rather than unpacked.
+    installed: bool,
     /// Every capability its manifest lists, required or optional: the ones it may be
     /// granted.
     listed: BTreeSet<Capability>,
     /// The event kinds it subscribed to.
     events: BTreeSet<EventKind>,
     grants: BTreeSet<Capability>,
+    net_hosts: BTreeSet<String>,
+    /// The user's event switches.
+    switches: BTreeMap<EventKind, bool>,
 }
 
 thread_local! {
@@ -117,8 +125,71 @@ fn add_plugins(read: Vec<Unpacked>) {
             plugin.spec.is_some()
         })
         .collect();
-    if with_logic.is_empty() {
+    if with_logic.is_empty() || !ensure_hosts() {
         return;
+    }
+    for plugin in with_logic {
+        let Unpacked {
+            directory,
+            manifest,
+            spec: Some(spec),
+        } = plugin
+        else {
+            continue;
+        };
+        let id = manifest.id.clone();
+        if PLUGINS.with(|p| p.borrow().contains_key(&id)) {
+            eprintln!(
+                "error: plugin {id} in {} is loaded already from another directory or installed",
+                directory.display()
+            );
+            continue;
+        }
+        let plugin = Plugin {
+            installed: false,
+            listed: listed_of(&manifest),
+            events: events_of(&manifest),
+            grants: BTreeSet::new(),
+            net_hosts: BTreeSet::new(),
+            switches: BTreeMap::new(),
+        };
+        BUS.with(|bus| bus.borrow_mut().subscribe(subscription(&id, &plugin)));
+        PLUGINS.with(|p| p.borrow_mut().insert(id.clone(), plugin));
+        if send(HostCommand::AddPlugin(spec, Grants::default())) {
+            eprintln!(
+                "plugin {id}: loaded unpacked from {}, with no capability granted",
+                directory.display()
+            );
+        }
+    }
+}
+
+/// The catalog capabilities `manifest` lists, required or optional.
+fn listed_of(manifest: &package::manifest::Manifest) -> BTreeSet<Capability> {
+    manifest
+        .required
+        .iter()
+        .chain(&manifest.optional)
+        .filter_map(|c| match c {
+            package::manifest::Capability::Named(name) => Capability::from_name(name),
+            package::manifest::Capability::Net(_) => None,
+        })
+        .collect()
+}
+
+/// The event kinds `manifest` subscribes to.
+fn events_of(manifest: &package::manifest::Manifest) -> BTreeSet<EventKind> {
+    manifest
+        .events
+        .iter()
+        .filter_map(|e| EventKind::ALL.iter().copied().find(|k| k.name() == e.kind))
+        .collect()
+}
+
+/// Starts `plugin-io` unless it runs already; false when it cannot start.
+fn ensure_hosts() -> bool {
+    if HOSTS.with(|hosts| hosts.borrow().is_some()) {
+        return true;
     }
     let directory = match std::env::current_exe() {
         Ok(exe) => match exe.parent() {
@@ -128,12 +199,12 @@ fn add_plugins(read: Vec<Unpacked>) {
                     "error: cannot find the plugin host next to {}",
                     exe.display()
                 );
-                return;
+                return false;
             }
         },
         Err(e) => {
             eprintln!("error: cannot find the browser's executable to start plugin hosts: {e}");
-            return;
+            return false;
         }
     };
     // Asked before each start on the `plugin-io` thread (it reads `/proc`): another
@@ -148,7 +219,7 @@ fn add_plugins(read: Vec<Unpacked>) {
         Ok(appearance) => appearance,
         Err(e) => {
             eprintln!("error: cannot start plugin hosts: {e}");
-            return;
+            return false;
         }
     };
     let config = Config {
@@ -161,54 +232,99 @@ fn add_plugins(read: Vec<Unpacked>) {
         Ok(handle) => handle,
         Err(e) => {
             eprintln!("error: cannot start plugin hosts: {e}");
-            return;
+            return false;
         }
     };
     HOSTS.with(|hosts| *hosts.borrow_mut() = Some(handle));
-    for plugin in with_logic {
-        let Unpacked {
-            directory,
-            manifest,
-            spec: Some(spec),
-        } = plugin
-        else {
-            continue;
-        };
-        let id = manifest.id.clone();
-        if PLUGINS.with(|p| p.borrow().contains_key(&id)) {
-            eprintln!(
-                "error: plugin {id} in {} is loaded already from another directory",
-                directory.display()
-            );
-            continue;
+    true
+}
+
+/// Adds an installed plugin with logic that is on, with what the user granted it.
+pub(super) fn add_installed(
+    spec: PluginSpec,
+    manifest: &package::manifest::Manifest,
+    grants: BTreeSet<Capability>,
+    net_hosts: BTreeSet<String>,
+    switches: BTreeMap<EventKind, bool>,
+) -> Result<(), String> {
+    let id = manifest.id.clone();
+    if PLUGINS.with(|p| p.borrow().get(&id).is_some_and(|p| !p.installed)) {
+        return Err(format!(
+            "plugin {id} is loaded unpacked; the installed one does not run beside it"
+        ));
+    }
+    if !ensure_hosts() {
+        return Err("the plugin hosts could not start".to_string());
+    }
+    let plugin = Plugin {
+        installed: true,
+        listed: listed_of(manifest),
+        events: events_of(manifest),
+        grants,
+        net_hosts,
+        switches,
+    };
+    let host_grants = Grants {
+        capabilities: plugin.grants.clone(),
+        net_hosts: plugin.net_hosts.clone(),
+    };
+    BUS.with(|bus| bus.borrow_mut().subscribe(subscription(&id, &plugin)));
+    PLUGINS.with(|p| p.borrow_mut().insert(id.clone(), plugin));
+    if send(HostCommand::AddPlugin(spec, host_grants)) {
+        Ok(())
+    } else {
+        Err("the plugin hosts stopped".to_string())
+    }
+}
+
+/// Sets what an installed plugin is granted, as the user consented.
+pub(super) fn set_installed_grants(
+    plugin: &str,
+    grants: BTreeSet<Capability>,
+    net_hosts: BTreeSet<String>,
+) {
+    let changed = PLUGINS.with(|p| {
+        let mut plugins = p.borrow_mut();
+        let found = plugins.get_mut(plugin).filter(|p| p.installed)?;
+        found.grants = grants;
+        found.net_hosts = net_hosts;
+        BUS.with(|bus| bus.borrow_mut().subscribe(subscription(plugin, found)));
+        Some(Grants {
+            capabilities: found.grants.clone(),
+            net_hosts: found.net_hosts.clone(),
+        })
+    });
+    if let Some(grants) = changed {
+        send(HostCommand::SetGrants(plugin.to_string(), grants));
+    }
+}
+
+/// Switches one event kind of an installed plugin on or off.
+pub(super) fn set_switch(plugin: &str, kind: EventKind, on: bool) -> Result<(), String> {
+    PLUGINS.with(|p| {
+        if let Some(found) = p.borrow_mut().get_mut(plugin).filter(|p| p.installed) {
+            found.switches.insert(kind, on);
         }
-        let listed = manifest
-            .required
-            .iter()
-            .chain(&manifest.optional)
-            .filter_map(|c| match c {
-                package::manifest::Capability::Named(name) => Capability::from_name(name),
-                package::manifest::Capability::Net(_) => None,
-            })
-            .collect();
-        let events = manifest
-            .events
-            .iter()
-            .filter_map(|e| EventKind::ALL.iter().copied().find(|k| k.name() == e.kind))
-            .collect();
-        let plugin = Plugin {
-            listed,
-            events,
-            grants: BTreeSet::new(),
-        };
-        BUS.with(|bus| bus.borrow_mut().subscribe(subscription(&id, &plugin)));
-        PLUGINS.with(|p| p.borrow_mut().insert(id.clone(), plugin));
-        if send(HostCommand::AddPlugin(spec, Grants::default())) {
-            eprintln!(
-                "plugin {id}: loaded unpacked from {}, with no capability granted",
-                directory.display()
-            );
+    });
+    if PLUGINS.with(|p| p.borrow().contains_key(plugin)) {
+        BUS.with(|bus| bus.borrow_mut().set_switch(plugin, kind, on))
+    } else {
+        Ok(())
+    }
+}
+
+/// Stops an installed plugin: no more events, its instance unloaded.
+pub(super) fn stop(plugin: &str, reason: UnloadReason) {
+    let removed = PLUGINS.with(|p| {
+        let mut plugins = p.borrow_mut();
+        match plugins.get(plugin) {
+            Some(found) if found.installed => plugins.remove(plugin).is_some(),
+            _ => false,
         }
+    });
+    if removed {
+        BUS.with(|bus| bus.borrow_mut().unsubscribe(plugin));
+        send(HostCommand::StopPlugin(plugin.to_string(), reason));
     }
 }
 
@@ -217,7 +333,7 @@ fn subscription(id: &str, plugin: &Plugin) -> Subscription {
         receiver: id.to_string(),
         grants: plugin.grants.clone(),
         events: plugin.events.clone(),
-        switches: Default::default(),
+        switches: plugin.switches.clone(),
     }
 }
 
@@ -225,30 +341,19 @@ fn subscription(id: &str, plugin: &Plugin) -> Subscription {
 pub(super) fn grant(plugin: &str, capability: &str, granted: bool) -> Result<(), String> {
     let capability = Capability::from_name(capability)
         .ok_or_else(|| format!("{capability:?} is not a capability"))?;
-    if capability.grade() == Grade::Sensitive {
-        return Err(format!(
-            "{} is sensitive and needs the consent of an installation; unpacked plugins cannot have it",
-            capability.name()
-        ));
-    }
     let grants = PLUGINS.with(|p| {
         let mut plugins = p.borrow_mut();
         let found = plugins
             .get_mut(plugin)
             .ok_or_else(|| format!("no unpacked plugin {plugin:?} is loaded"))?;
-        if !found.listed.contains(&capability) {
-            return Err(format!(
-                "plugin {plugin} does not list {} in its manifest",
-                capability.name()
-            ));
-        }
+        check_dev_grant(plugin, found.installed, &found.listed, capability)?;
         if granted {
             found.grants.insert(capability);
         } else {
             found.grants.remove(&capability);
         }
         BUS.with(|bus| bus.borrow_mut().subscribe(subscription(plugin, found)));
-        Ok(found.grants.clone())
+        Ok::<_, String>(found.grants.clone())
     })?;
     send(HostCommand::SetGrants(
         plugin.to_string(),
@@ -266,8 +371,12 @@ pub(super) fn grant(plugin: &str, capability: &str, granted: bool) -> Result<(),
 /// when it is not, or when the batch could not be handed over; the caller then
 /// acknowledges it itself.
 pub(super) fn deliver(receiver: &str, batch: u64, events: Vec<Event>) -> bool {
-    if !PLUGINS.with(|p| p.borrow().contains_key(receiver)) {
-        return false;
+    let installed = match PLUGINS.with(|p| p.borrow().get(receiver).map(|p| p.installed)) {
+        Some(installed) => installed,
+        None => return false,
+    };
+    if installed {
+        super::plugin_install::audit_delivery(receiver, &events);
     }
     send(HostCommand::Events {
         plugin: receiver.to_string(),

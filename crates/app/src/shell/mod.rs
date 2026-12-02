@@ -129,6 +129,8 @@ use warnings::*;
 mod inspector;
 #[cfg(target_os = "linux")]
 mod plugin_hosts;
+#[cfg(target_os = "linux")]
+mod plugin_install;
 mod preferences;
 mod privacy;
 mod shortcuts;
@@ -269,7 +271,10 @@ pub fn open(
     schedule_governor();
     // Refused before CEF starts on other platforms (`lib.rs`).
     #[cfg(target_os = "linux")]
-    plugin_hosts::start(plugin_dirs);
+    {
+        plugin_hosts::start(plugin_dirs);
+        plugin_install::start();
+    }
     #[cfg(not(target_os = "linux"))]
     drop(plugin_dirs);
     // Before the window, whose first tab reports itself.

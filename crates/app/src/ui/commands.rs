@@ -361,6 +361,11 @@ pub enum Command {
         capability: String,
         granted: bool,
     },
+    /// Installed plugins: installing a package file, the install card and the
+    /// hold-to-confirm sheets, and each plugin's page.
+    Plugins {
+        action: PluginAction,
+    },
     CancelDownload {
         id: u32,
     },
@@ -635,6 +640,66 @@ pub enum CardAction {
     },
 }
 
+/// The settings' Plugins category (`shell::plugin_install`).
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum PluginAction {
+    /// Opens a package file: the system's file chooser, or `path` on throwaway profiles
+    /// (automated tests).
+    Open {
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        path: Option<String>,
+    },
+    /// The install card's answer.
+    Answer { token: u32, install: bool },
+    /// What happened on the hold-to-confirm sheet on screen.
+    Hold { token: u32, step: HoldStep },
+    /// Grants or revokes a capability the plugin's manifest lists (by its name, or
+    /// `net:<host>`); a sensitive one is granted after its sheet.
+    Grant {
+        plugin: String,
+        capability: String,
+        granted: bool,
+    },
+    /// Switches one event kind the plugin subscribed to on or off.
+    Switch {
+        plugin: String,
+        kind: String,
+        on: bool,
+    },
+    /// Turns the plugin on or off.
+    Enable { plugin: String, on: bool },
+    /// Lets the browser check for the plugin's updates (once a source can be checked).
+    AutoUpdate { plugin: String, on: bool },
+    /// Shows the card for going back to the version kept for it.
+    RollBack { plugin: String },
+    /// Uninstalls the plugin and deletes its data.
+    Uninstall { plugin: String },
+    /// Sends the plugins' state again.
+    Refresh,
+}
+
+/// A report from the hold-to-confirm sheet.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(tag = "step", rename_all = "snake_case")]
+pub enum HoldStep {
+    /// The sheet is on screen; `overflows` when its text must be scrolled to its end.
+    Shown {
+        overflows: bool,
+    },
+    ReadToEnd,
+    Press,
+    Release,
+    /// The plugin's name was typed instead of holding.
+    Typed {
+        text: String,
+    },
+    Cancel,
+}
+
 /// The settings' "Passwords & keys" section. Keyring, slot and login ids are the hex
 /// strings the state lists.
 #[derive(Debug, PartialEq, Eq, Deserialize)]
@@ -881,6 +946,9 @@ pub fn announced(command: &Command) -> Announced {
         Command::PluginGrant { .. } => Silent(
             "a development grant to an unpacked plugin; the plugin is told through its own delivery, grants_changed",
         ),
+        Command::Plugins { .. } => Silent(
+            "which plugins are installed and what they may do is never passed on to plugins; a plugin learns of its own grants through grants_changed",
+        ),
         Command::SetSettingsOpen { .. } => Emits(&[K::SettingsOpened, K::SettingsClosed]),
         Command::UpdateFilterLists => {
             Silent("starts a download of the filter lists; no list or setting changes yet")
@@ -1072,6 +1140,40 @@ mod tests {
         assert!(parse(r#"{"cmd":"open_menu","target":{"kind":"page"},"x":0,"y":0}"#).is_err());
         assert!(parse(r#"{"cmd":"choose_menu_item","menu":3,"item":-1}"#).is_err());
         assert!(parse(r#"{"cmd":"open_menu","x":0,"y":0}"#).is_err());
+    }
+
+    #[test]
+    fn plugin_actions_parse_strictly() {
+        assert_eq!(
+            parse(r#"{"cmd":"plugins","action":{"do":"open"}}"#),
+            Ok(Command::Plugins {
+                action: PluginAction::Open { path: None }
+            })
+        );
+        assert_eq!(
+            parse(
+                r#"{"cmd":"plugins","action":{"do":"hold","token":3,"step":{"step":"typed","text":"Tab counter"}}}"#
+            ),
+            Ok(Command::Plugins {
+                action: PluginAction::Hold {
+                    token: 3,
+                    step: HoldStep::Typed {
+                        text: "Tab counter".into()
+                    }
+                }
+            })
+        );
+        for malformed in [
+            r#"{"cmd":"plugins","action":{"do":"answer","token":1}}"#,
+            r#"{"cmd":"plugins","action":{"do":"answer","token":-1,"install":true}}"#,
+            r#"{"cmd":"plugins","action":{"do":"hold","token":1,"step":{"step":"shown"}}}"#,
+            r#"{"cmd":"plugins","action":{"do":"hold","token":1,"step":"press"}}"#,
+            r#"{"cmd":"plugins","action":{"do":"uninstall"}}"#,
+            r#"{"cmd":"plugins","action":{"do":"install_everything"}}"#,
+            r#"{"cmd":"plugins","action":{"do":"open","path":7}}"#,
+        ] {
+            assert!(parse(malformed).is_err(), "{malformed}");
+        }
     }
 
     #[test]
@@ -1396,6 +1498,9 @@ mod tests {
                 plugin: "org.example.a".into(),
                 capability: "tabs.read".into(),
                 granted: true,
+            },
+            Command::Plugins {
+                action: PluginAction::Refresh,
             },
             Command::CancelDownload { id: 1 },
             Command::ShowDownloads,

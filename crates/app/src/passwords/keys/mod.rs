@@ -86,6 +86,22 @@ pub struct StoreRef {
     pub scope: Scope,
 }
 
+/// A sealed file to seal again in a rekey: its context, path and sealed bytes.
+type Restaged = (Vec<u8>, PathBuf, Vec<u8>);
+
+/// A file the browser seals under the Passwords keyring about installed plugins
+/// (`plugins::install::seal`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginFile {
+    /// The plugin-set seal: the digest of the install records.
+    Set,
+    /// A plugin's sensitive grants, bound to the plugin and its pinned key.
+    Grants {
+        id: String,
+        key: package::key::PublicKey,
+    },
+}
+
 /// Work for the vault's thread. `op` identifies the operation in the events it causes.
 #[derive(Debug)]
 pub enum Job {
@@ -170,6 +186,14 @@ pub enum Job {
         keyring: KeyringId,
         container: ContainerId,
     },
+    /// Seals `plain` under the Passwords keyring and writes it as `file`.
+    SealPluginFile {
+        op: u32,
+        file: PluginFile,
+        plain: Plain,
+    },
+    /// Opens `file` under the Passwords keyring: answered with [`Event::PluginFile`].
+    OpenPluginFile { op: u32, file: PluginFile },
     /// Answers on `done` once every job sent before it has run (at exit, so the process
     /// does not end in the middle of writing).
     Flush { done: Sender<()> },
@@ -467,6 +491,13 @@ pub enum Event {
         op: u32,
         container: ContainerId,
         data: Option<SiteData>,
+    },
+    /// An opened plugin file; `None` when there is none. A file that does not open
+    /// (sealed for another plugin, key or keyring, or changed) ends the operation with
+    /// an error instead.
+    PluginFile {
+        op: u32,
+        plain: Option<Plain>,
     },
     /// Something the user should know that is not an operation's result.
     Warning(String),
@@ -1001,6 +1032,8 @@ impl Keys {
                 | Job::OpenContainer { .. }
                 | Job::SealSiteData { .. }
                 | Job::OpenSiteData { .. }
+                | Job::SealPluginFile { .. }
+                | Job::OpenPluginFile { .. }
                 | Job::Flush { .. }
                 | Job::ReuseTags { .. }
                 | Job::Review { .. }
@@ -1018,6 +1051,8 @@ impl Keys {
             | Job::OpenContainer { op, .. }
             | Job::SealSiteData { op, .. }
             | Job::OpenSiteData { op, .. }
+            | Job::SealPluginFile { op, .. }
+            | Job::OpenPluginFile { op, .. }
             | Job::SaveLocked { op, .. }
             | Job::SetOptions { op, .. }
             | Job::Review { op, .. } => Some(*op),
@@ -1115,6 +1150,10 @@ impl Keys {
                     data,
                 })
             }),
+            Job::SealPluginFile { file, plain, .. } => self.seal_plugin_file(&file, &plain),
+            Job::OpenPluginFile { op, file } => self
+                .open_plugin_file(&file)
+                .map(|plain| out(Event::PluginFile { op, plain })),
             Job::Flush { done } => {
                 let _ = done.send(());
                 Ok(())
@@ -1450,6 +1489,17 @@ impl Keys {
                 Err(e) => return Err(other(e)),
             }
         }
+        // The plugin-set seal and plugins' sensitive grants are sealed under the
+        // Passwords keyring.
+        if self.passwords == Some(id) {
+            let (files, left) = self.sealed_plugin_files();
+            extra.extend(files);
+            for why in left {
+                out(Event::Warning(format!(
+                    "a sealed plugin file was not rotated and will no longer open: {why}"
+                )));
+            }
+        }
         let stores: Vec<(Vec<u8>, PathBuf, Vec<u8>)> = logins
             .into_iter()
             .map(|(scope, file, bytes)| (scope.context(), file, bytes))
@@ -1599,6 +1649,111 @@ impl Keys {
         let unlocked = self.unlocked.get(&keyring).ok_or(Failure::Locked)?;
         let file = container_site_data::path(&self.paths.root, keyring, container);
         container_site_data::load(&file, unlocked, container).map_err(other)
+    }
+
+    /// Every sealed plugin file as (context, file, sealed bytes), for a rekey: the
+    /// plugin-set seal and the sensitive grants of each installed plugin, and what could
+    /// not be included. The context of grants names the plugin's pinned key, read from
+    /// the install records. Any program of the user can write those files, so one that
+    /// cannot be read never stops the user's rekey: it is left as it is, and no longer
+    /// opens afterwards (the plugin loses its sensitive grants, the seal reads as
+    /// changed), which fails closed.
+    fn sealed_plugin_files(&self) -> (Vec<Restaged>, Vec<String>) {
+        let store = crate::installed::Store::of_profile(&self.paths.root);
+        let mut wanted = vec![Ok((
+            plugins::install::seal::SET_CONTEXT.to_vec(),
+            store.seal_file(),
+        ))];
+        match store.read_records() {
+            Ok((_, records)) => {
+                for installed in &records.installed {
+                    let id = &installed.record.id;
+                    wanted.push(store.grants_file(id).map(|path| {
+                        (
+                            plugins::install::seal::grants_context(id, &installed.key),
+                            path,
+                        )
+                    }));
+                }
+            }
+            Err(e) => wanted.push(Err(e)),
+        }
+        let mut files = Vec::new();
+        let mut left = Vec::new();
+        for item in wanted {
+            let (context, path) = match item {
+                Ok(item) => item,
+                Err(e) => {
+                    left.push(e);
+                    continue;
+                }
+            };
+            match crate::installed::read_no_follow(&path, plugins::install::seal::MAX_PLAIN + 1024)
+            {
+                Ok(bytes) => files.push((context, path, bytes)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => left.push(format!("cannot read {}: {e}", path.display())),
+            }
+        }
+        (files, left)
+    }
+
+    /// Where `file` is kept and the context it is sealed with.
+    fn plugin_file(&self, file: &PluginFile) -> Result<(PathBuf, Vec<u8>), Failure> {
+        let store = crate::installed::Store::of_profile(&self.paths.root);
+        Ok(match file {
+            PluginFile::Set => (
+                store.seal_file(),
+                plugins::install::seal::SET_CONTEXT.to_vec(),
+            ),
+            PluginFile::Grants { id, key } => (
+                store.grants_file(id).map_err(other)?,
+                plugins::install::seal::grants_context(id, key),
+            ),
+        })
+    }
+
+    /// The unlocked Passwords keyring, which plugin files are sealed under.
+    fn passwords_unlocked(&self) -> Result<&UnlockedKeyring, Failure> {
+        let id = self
+            .passwords
+            .ok_or_else(|| other("no keyring holds saved passwords yet"))?;
+        self.unlocked.get(&id).ok_or(Failure::Locked)
+    }
+
+    fn seal_plugin_file(&mut self, file: &PluginFile, plain: &Plain) -> Result<(), Failure> {
+        let (path, context) = self.plugin_file(file)?;
+        let id = self
+            .passwords
+            .ok_or_else(|| other("no keyring holds saved passwords yet"))?;
+        let unlocked = self.unlocked.get(&id).ok_or(Failure::Locked)?;
+        let sealed = self
+            .vault
+            .seal(unlocked, &context, &plain.0)
+            .map_err(other)?;
+        let store = crate::installed::Store::of_profile(&self.paths.root);
+        match file {
+            PluginFile::Set => store.prepare(None),
+            PluginFile::Grants { id, .. } => store.prepare(Some(id)),
+        }
+        .map_err(other)?;
+        store::write_private(&path, &sealed).map_err(other)
+    }
+
+    fn open_plugin_file(&mut self, file: &PluginFile) -> Result<Option<Plain>, Failure> {
+        let (path, context) = self.plugin_file(file)?;
+        let unlocked = self.passwords_unlocked()?;
+        let bytes =
+            match crate::installed::read_no_follow(&path, plugins::install::seal::MAX_PLAIN + 1024)
+            {
+                Ok(bytes) => bytes,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(other(format!("cannot read {}: {e}", path.display()))),
+            };
+        let plain = unlocked
+            .open(&context, &bytes)
+            .map_err(|e| other(format!("{} does not open: {e}", path.display())))?;
+        Ok(Some(Plain(plain)))
     }
 
     /// Opens a whole store, passwords included.

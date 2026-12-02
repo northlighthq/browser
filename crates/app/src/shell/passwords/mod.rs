@@ -39,6 +39,7 @@ mod autofill;
 mod cards;
 mod clipboard;
 mod manage;
+mod plugin_files;
 mod save_offer;
 mod sealed;
 mod site_sealing;
@@ -47,6 +48,7 @@ mod vault_card;
 
 pub(super) use cards::*;
 pub(super) use manage::*;
+pub(super) use plugin_files::*;
 use tpm_grant::*;
 pub(super) use vault_card::*;
 // Named apart from the glob imports: the site cards' functions of the same names come
@@ -193,6 +195,12 @@ enum After {
     /// Which sites saved the password of a login submitted in `tab`; the save offer
     /// waits for the answer and is not made when it warns.
     ReusedSubmit(Box<SubmitCheck>),
+    /// A sealed plugin file was sealed or asked for; what was opened waits in `plain`
+    /// for the operation's end.
+    PluginFile {
+        then: PluginFileDone,
+        plain: Option<crate::passwords::keys::Plain>,
+    },
 }
 
 /// A submitted login waiting for the password-reuse check before its save offer.
@@ -377,6 +385,8 @@ fn on_key_event(event: KeyEvent) {
                     .map(|k| k.id)
                     .collect()
             });
+            #[cfg(target_os = "linux")]
+            super::plugin_install::keyrings_known(passwords.is_some());
             with_shell(|s| {
                 s.passwords.passwords = passwords;
                 s.passwords.keyrings = keyrings;
@@ -398,6 +408,8 @@ fn on_key_event(event: KeyEvent) {
             }
             if !opened.is_empty() {
                 keyrings_unlocked(&opened);
+                #[cfg(target_os = "linux")]
+                super::plugin_install::keyring_unlocked(&opened);
             }
         }
         KeyEvent::ContainerState {
@@ -422,6 +434,7 @@ fn on_key_event(event: KeyEvent) {
                 site_data_arrived(container, data);
             }
         }
+        KeyEvent::PluginFile { op, plain, .. } => plugin_file_arrived(op, plain),
         KeyEvent::Warning(text) => {
             eprintln!("warning: {text}");
             with_shell(|s| s.passwords.message = Some(text));
@@ -623,6 +636,7 @@ fn done(op: u32, after: Option<After>, result: Result<(), Failure>) {
             } = *check;
             offer(tab, store, session, submitted);
         }
+        Some(After::PluginFile { then, plain }) => then(result.map(|()| plain)),
         Some(After::Quiet) | Some(After::List) | None => {
             if let Err(e) = result {
                 if e == Failure::Locked {

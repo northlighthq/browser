@@ -200,6 +200,13 @@ pub(super) fn run(command: Command) {
             "plugins are not supported on {}",
             std::env::consts::OS
         )),
+        #[cfg(target_os = "linux")]
+        Command::Plugins { action } => plugin_install::run(action),
+        #[cfg(not(target_os = "linux"))]
+        Command::Plugins { .. } => Err(format!(
+            "plugins are not supported on {}",
+            std::env::consts::OS
+        )),
         Command::CancelDownload { id } => cancel_download(id),
         Command::OpenDownload { id } => open_download(id),
         Command::DeleteDownload { id } => delete_download(id),

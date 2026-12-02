@@ -2059,3 +2059,135 @@ fn tags_missing_at_an_unlock_are_derived_and_a_refused_file_warns_once_and_is_re
     assert!(maybe_foreign(&mut worker, id, "evil.test", "Bank-pass-1"));
     assert!(!maybe_foreign(&mut worker, id, "bank.test", "Bank-pass-1"));
 }
+
+fn plugin_key(seed: u8) -> package::key::PublicKey {
+    package::key::SigningKey::from_seed(&[seed; 32]).public_key()
+}
+
+fn grants_of(id: &str, seed: u8) -> PluginFile {
+    PluginFile::Grants {
+        id: id.to_string(),
+        key: plugin_key(seed),
+    }
+}
+
+fn open_plugin(h: &mut Harness, file: PluginFile) -> Result<Option<Vec<u8>>, Failure> {
+    h.take();
+    h.run(Job::OpenPluginFile { op: 61, file })?;
+    Ok(h.take()
+        .into_iter()
+        .find_map(|e| match e {
+            Event::PluginFile { plain, .. } => Some(plain.map(|p| p.0.to_vec())),
+            _ => None,
+        })
+        .expect("the file was reported"))
+}
+
+fn seal_plugin(h: &mut Harness, file: PluginFile, plain: &[u8]) -> Result<(), Failure> {
+    h.run(Job::SealPluginFile {
+        op: 60,
+        file,
+        plain: Plain(Zeroizing::new(plain.to_vec())),
+    })
+}
+
+#[test]
+fn plugin_grants_open_only_for_their_plugin_and_key_and_never_while_locked() {
+    let mut h = Harness::new("plugin-grants");
+    assert!(
+        seal_plugin(&mut h, PluginFile::Set, b"seal").is_err(),
+        "nothing is sealed without a Passwords keyring"
+    );
+    let id = create_with_password(&mut h, "pw");
+    assert_eq!(open_plugin(&mut h, PluginFile::Set).unwrap(), None);
+    seal_plugin(&mut h, grants_of("org.example.a", 1), b"automation").unwrap();
+    assert_eq!(
+        open_plugin(&mut h, grants_of("org.example.a", 1)).unwrap(),
+        Some(b"automation".to_vec())
+    );
+    // Sealed for another key: a package signed by someone else cannot inherit them.
+    assert!(open_plugin(&mut h, grants_of("org.example.a", 2)).is_err());
+    // Copied into another plugin's directory: refused.
+    let store = crate::installed::Store::of_profile(&h.paths.root);
+    store.prepare(Some("org.example.b")).unwrap();
+    std::fs::copy(
+        store.grants_file("org.example.a").unwrap(),
+        store.grants_file("org.example.b").unwrap(),
+    )
+    .unwrap();
+    assert!(open_plugin(&mut h, grants_of("org.example.b", 1)).is_err());
+    // The plugin-set seal is not a grants file either.
+    std::fs::copy(
+        store.grants_file("org.example.a").unwrap(),
+        store.seal_file(),
+    )
+    .unwrap();
+    assert!(open_plugin(&mut h, PluginFile::Set).is_err());
+    h.run(Job::Lock { keyring: Some(id) }).unwrap();
+    assert_eq!(
+        open_plugin(&mut h, grants_of("org.example.a", 1)),
+        Err(Failure::Locked)
+    );
+    assert_eq!(
+        seal_plugin(&mut h, PluginFile::Set, b"seal"),
+        Err(Failure::Locked)
+    );
+}
+
+#[test]
+fn rotating_the_keys_keeps_plugin_files_even_with_unreadable_records() {
+    use plugins::install::records::{Record, Source};
+    let mut h = Harness::new("plugin-rotate");
+    let id = create_with_password(&mut h, "old");
+    let store = crate::installed::Store::of_profile(&h.paths.root);
+    let record = Record {
+        id: "org.example.a".to_string(),
+        version: "1.0.0".to_string(),
+        key: plugin_key(1).to_hex(),
+        package_sha256: "a".repeat(64),
+        source: Source::FILE,
+        installed: 1,
+        updated: 1,
+        enabled: true,
+        auto_update: false,
+        grants: Default::default(),
+        event_switches: Default::default(),
+        previous: None,
+    };
+    store.write_records(&[&record]).unwrap();
+    seal_plugin(&mut h, PluginFile::Set, b"set").unwrap();
+    seal_plugin(&mut h, grants_of("org.example.a", 1), b"grants").unwrap();
+    h.run(Job::Rotate {
+        op: 62,
+        keyring: id,
+        password: secret("new"),
+    })
+    .unwrap();
+    assert_eq!(
+        open_plugin(&mut h, PluginFile::Set).unwrap(),
+        Some(b"set".to_vec())
+    );
+    assert_eq!(
+        open_plugin(&mut h, grants_of("org.example.a", 1)).unwrap(),
+        Some(b"grants".to_vec())
+    );
+    // Records another program broke do not stop the user's rekey: the seal is kept,
+    // the grants are left as they were (they no longer open) and the user is told.
+    std::fs::write(store.root().join(crate::installed::RECORDS), b"{broken").unwrap();
+    h.take();
+    h.run(Job::Rotate {
+        op: 63,
+        keyring: id,
+        password: secret("newer"),
+    })
+    .unwrap();
+    assert!(h.take().iter().any(|e| matches!(
+        e,
+        Event::Warning(text) if text.contains("not rotated")
+    )));
+    assert_eq!(
+        open_plugin(&mut h, PluginFile::Set).unwrap(),
+        Some(b"set".to_vec())
+    );
+    assert!(open_plugin(&mut h, grants_of("org.example.a", 1)).is_err());
+}

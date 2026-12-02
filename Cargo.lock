@@ -134,6 +134,7 @@ dependencies = [
  "getrandom 0.4.3",
  "idna",
  "ipc",
+ "libc",
  "package",
  "plugins",
  "ring",

@@ -5,6 +5,7 @@
 
 mod developer;
 mod input;
+mod installed;
 mod memory;
 mod navigation;
 mod passwords;

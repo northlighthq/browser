@@ -1,0 +1,1025 @@
+//! Installed plugins on the UI thread (Linux; `docs/plugins/packages.md`, sections 5
+//! to 9, `permissions.md`): loading them at start-up, installing a package file the user
+//! chose through the install card and the hold-to-confirm sheets, the plugin's page
+//! (grants, event switches, turning it off, rolling back, uninstalling) and the
+//! plugin-set seal (`sealing`).
+//!
+//! Every decision is the browser's: the card and the sheets are built from the
+//! verified manifest (`plugins::consent`), arming and holding are timed with the times
+//! at which the browser received the page's reports, and a command about a card or
+//! sheet that is not the one on screen (`token`) is refused. Files are read and written
+//! on one worker thread (`crate::installed`), in the order the changes were made; the
+//! in-memory state is the truth for the running session and is written whole each time.
+
+use super::*;
+use crate::installed::{self, Candidate, Current, State as EntryState, Store};
+use crate::shell::passwords::{
+    open_plugin_file, passwords_keyring, seal_plugin_file, unlock_passwords_then,
+};
+use crate::ui::commands::{HoldStep, PluginAction};
+use ipc::messages::UnloadReason;
+use package::key::PublicKey;
+use package::manifest::{Capability as Listed, Manifest, Sites};
+use plugins::capabilities::Grade;
+use plugins::consent::audit::Audit;
+use plugins::consent::card::{self, HoldItem};
+use plugins::consent::hold::{self, Hold, Outcome};
+use plugins::events::KindRules;
+use plugins::install::records::{Record, Source};
+use plugins::install::update::{self, Kind};
+use plugins::supervisor::PluginSpec;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+mod sealing;
+mod ui;
+
+use sealing::{after_save, seal_grants};
+pub(super) use sealing::{keyring_unlocked, keyrings_known};
+use ui::push;
+
+/// Install is armed this long after the card is shown (packages.md, section 5).
+const ARMING: Duration = Duration::from_millis(500);
+
+/// An installed plugin, as the running browser knows it.
+struct Plugin {
+    record: Record,
+    key: PublicKey,
+    /// `None` when its package did not verify.
+    manifest: Option<Manifest>,
+    state: EntryState,
+    spec: Option<PluginSpec>,
+    themes: Vec<theme::Theme>,
+    /// Sensitive grants, known once the Passwords keyring was unlocked.
+    sensitive: BTreeSet<Capability>,
+}
+
+/// What a card or sheet on screen is about.
+enum Purpose {
+    Install {
+        candidate: Box<Candidate>,
+        /// The installed version it replaces.
+        replaces: Option<String>,
+        kind: Kind,
+    },
+    /// Granting a sensitive capability from the plugin's page.
+    Grant {
+        plugin: String,
+        capability: Capability,
+    },
+}
+
+/// The install card or the hold-to-confirm sheets on screen.
+struct Pending {
+    token: u32,
+    purpose: Purpose,
+    /// The plugin's name and automation sites, for the sheets.
+    name: String,
+    sites: Option<Sites>,
+    shown: Instant,
+    holds: Vec<HoldItem>,
+    /// The sheet on screen: its index in `holds`, and its state once the page reported
+    /// it shown.
+    hold: Option<(usize, Option<Hold>)>,
+}
+
+#[derive(Default)]
+struct Plugins {
+    list: BTreeMap<String, Plugin>,
+    pending: Option<Pending>,
+    next_token: u32,
+    audit: Audit,
+    notices: Vec<String>,
+    /// Whether the profile had a Passwords keyring when the browser started.
+    keyring_at_start: Option<bool>,
+    /// The records file and records as read at start-up: what the seal is compared with
+    /// at the first unlock.
+    loaded_file: Vec<u8>,
+    loaded_records: Vec<Record>,
+    /// The seal was compared this session.
+    seal_checked: bool,
+    /// Plugins whose sensitive grants changed while the keyring was locked: sealed
+    /// again at the next unlock rather than read back.
+    grants_dirty: BTreeSet<String>,
+}
+
+thread_local! {
+    static PLUGINS: RefCell<Plugins> = RefCell::new(Plugins::default());
+}
+
+fn with_plugins<T>(f: impl FnOnce(&mut Plugins) -> T) -> T {
+    PLUGINS.with(|p| f(&mut p.borrow_mut()))
+}
+
+fn store() -> Store {
+    Store::of_profile(&with_shell(|s| s.data_dir.clone()))
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+fn notice(text: String) {
+    eprintln!("warning: {text}");
+    with_plugins(|p| {
+        p.notices.push(text);
+        // The latest few: the page shows them, and the log has them all.
+        if p.notices.len() > 8 {
+            p.notices.remove(0);
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Threads
+// ---------------------------------------------------------------------------
+
+type Job = Box<dyn FnOnce() + Send>;
+
+static WORKER: Mutex<Option<mpsc::Sender<Job>>> = Mutex::new(None);
+
+/// Runs `job` on the plugin store's thread, after every job handed over before it.
+fn on_worker(job: Job) {
+    let Ok(mut worker) = WORKER.lock() else {
+        return eprintln!("error: the plugin store's thread is poisoned");
+    };
+    if let Some(sender) = worker.as_ref() {
+        match sender.send(job) {
+            Ok(()) => return,
+            Err(mpsc::SendError(job)) => {
+                *worker = None;
+                return start_worker(&mut worker, job);
+            }
+        }
+    }
+    start_worker(&mut worker, job);
+}
+
+fn start_worker(worker: &mut Option<mpsc::Sender<Job>>, first: Job) {
+    let (sender, receiver) = mpsc::channel::<Job>();
+    let started = std::thread::Builder::new()
+        .name("plugin-store".to_string())
+        .spawn(move || {
+            for job in receiver {
+                job();
+            }
+        });
+    match started {
+        Ok(_) => {
+            if sender.send(first).is_ok() {
+                *worker = Some(sender);
+            }
+        }
+        Err(e) => eprintln!("error: cannot start the plugin store's thread: {e}"),
+    }
+}
+
+wrap_task! {
+    struct OnUi {
+        job: Arc<Mutex<Option<Job>>>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let job = self.job.lock().ok().and_then(|mut j| j.take());
+            if let Some(job) = job {
+                job();
+            }
+        }
+    }
+}
+
+/// Runs `job` on the UI thread.
+fn to_ui(job: Job) {
+    let mut task = OnUi::new(Arc::new(Mutex::new(Some(job))));
+    if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+        eprintln!("error: cannot hand the plugin store's result to the UI thread");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Start-up
+// ---------------------------------------------------------------------------
+
+/// Reads and verifies the installed plugins on the store's thread and loads them.
+pub(super) fn start() {
+    let store = store();
+    on_worker(Box::new(move || {
+        let loaded = installed::load(&store);
+        to_ui(Box::new(move || loaded_now(loaded)));
+    }));
+}
+
+fn loaded_now(loaded: installed::Loaded) {
+    for problem in loaded.problems {
+        notice(problem);
+    }
+    let mut on = Vec::new();
+    with_plugins(|p| {
+        p.loaded_file = loaded.file;
+        p.loaded_records = loaded
+            .entries
+            .iter()
+            .map(|e| e.installed.record.clone())
+            .collect();
+    });
+    for entry in loaded.entries {
+        if let EntryState::Disabled(why) = &entry.state {
+            notice(why.clone());
+        }
+        let id = entry.installed.record.id.clone();
+        if entry.state == EntryState::On {
+            on.push(id.clone());
+        }
+        let plugin = Plugin {
+            record: entry.installed.record,
+            key: entry.installed.key,
+            manifest: entry.manifest,
+            state: entry.state,
+            spec: entry.spec,
+            themes: entry.themes,
+            sensitive: BTreeSet::new(),
+        };
+        with_plugins(|p| p.list.insert(id, plugin));
+    }
+    for id in on {
+        activate(&id);
+    }
+    // The Passwords keyring may be open already (it never is this early today).
+    if let Some((keyring, true)) = passwords_keyring() {
+        keyring_unlocked(&[keyring]);
+    }
+    push();
+}
+
+/// The non-sensitive grants of `record` as the hosts take them.
+fn grants_of(record: &Record) -> (BTreeSet<Capability>, BTreeSet<String>) {
+    let mut capabilities = BTreeSet::new();
+    let mut hosts = BTreeSet::new();
+    for grant in &record.grants {
+        match grant.strip_prefix("net:") {
+            Some(host) => {
+                hosts.insert(host.to_string());
+            }
+            None => {
+                if let Some(c) =
+                    Capability::from_name(grant).filter(|c| c.grade() != Grade::Sensitive)
+                {
+                    capabilities.insert(c);
+                }
+            }
+        }
+    }
+    (capabilities, hosts)
+}
+
+/// Runs plugin `id`: its logic in the hosts with its grants, its themes in the gallery.
+fn activate(id: &str) {
+    let Some((spec, manifest, record, sensitive, themes)) = with_plugins(|p| {
+        let plugin = p.list.get(id)?;
+        Some((
+            plugin.spec.clone(),
+            plugin.manifest.clone()?,
+            plugin.record.clone(),
+            plugin.sensitive.clone(),
+            plugin.themes.clone(),
+        ))
+    }) else {
+        return;
+    };
+    if let Some(spec) = spec {
+        let (mut capabilities, hosts) = grants_of(&record);
+        capabilities.extend(sensitive);
+        let switches = record
+            .event_switches
+            .iter()
+            .filter_map(|(kind, on)| {
+                EventKind::ALL
+                    .iter()
+                    .find(|k| k.name() == kind)
+                    .map(|k| (*k, *on))
+            })
+            .collect();
+        if let Err(e) = plugin_hosts::add_installed(spec, &manifest, capabilities, hosts, switches)
+        {
+            notice(format!("{} cannot run: {e}", manifest.name));
+        }
+    }
+    if !themes.is_empty() {
+        with_shell(|s| {
+            for theme in themes {
+                if !s.themes.iter().any(|t| t.id == theme.id) {
+                    s.themes.push(theme);
+                }
+            }
+        });
+        refresh_look();
+    }
+}
+
+/// Stops plugin `id`: its logic and its themes.
+fn deactivate(id: &str, reason: UnloadReason) {
+    plugin_hosts::stop(id, reason);
+    let themes: Vec<String> = with_plugins(|p| {
+        p.list
+            .get(id)
+            .map(|plugin| plugin.themes.iter().map(|t| t.id.clone()).collect())
+            .unwrap_or_default()
+    });
+    if !themes.is_empty() {
+        with_shell(|s| s.themes.retain(|t| !themes.contains(&t.id)));
+        refresh_look();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Commands
+// ---------------------------------------------------------------------------
+
+/// Runs a command of the Plugins category.
+pub(super) fn run(action: PluginAction) -> Result<(), String> {
+    let result = match action {
+        PluginAction::Open { path } => open(path),
+        PluginAction::Answer { token, install } => answer(token, install),
+        PluginAction::Hold { token, step } => hold_step(token, step),
+        PluginAction::Grant {
+            plugin,
+            capability,
+            granted,
+        } => grant(&plugin, &capability, granted),
+        PluginAction::Switch { plugin, kind, on } => switch(&plugin, &kind, on),
+        PluginAction::Enable { plugin, on } => enable(&plugin, on),
+        PluginAction::AutoUpdate { plugin, on } => change(&plugin, |r| r.auto_update = on),
+        PluginAction::RollBack { plugin } => roll_back(&plugin),
+        PluginAction::Uninstall { plugin } => uninstall(&plugin),
+        PluginAction::Refresh => Ok(()),
+    };
+    push();
+    result
+}
+
+/// Opens a package file: `path` on throwaway profiles (automated tests), otherwise the
+/// system's file chooser.
+fn open(path: Option<String>) -> Result<(), String> {
+    match path {
+        Some(path) => {
+            if !with_shell(|s| s.throwaway) {
+                return Err(
+                    "a package path is taken only on throwaway profiles; choose the file instead"
+                        .to_string(),
+                );
+            }
+            open_path(PathBuf::from(path));
+            Ok(())
+        }
+        None => open_chooser(),
+    }
+}
+
+fn open_chooser() -> Result<(), String> {
+    let host = with_shell(|s| s.ui_browser.clone())
+        .and_then(|b| b.host())
+        .ok_or("the browser's interface has no host to show a file chooser")?;
+    let mut filters = CefStringList::new();
+    filters.append(&format!(".{}", package::names::PACKAGE_EXTENSION));
+    let mut callback = PackageChosen::new();
+    host.run_file_dialog(
+        FileDialogMode::OPEN,
+        Some(&CefString::from("Install a plugin")),
+        None,
+        Some(&mut filters),
+        Some(&mut callback),
+    );
+    Ok(())
+}
+
+wrap_run_file_dialog_callback! {
+    struct PackageChosen {}
+
+    impl RunFileDialogCallback {
+        fn on_file_dialog_dismissed(&self, file_paths: Option<&mut CefStringList>) {
+            let chosen = file_paths.and_then(|list| {
+                let raw: *mut sys::_cef_string_list_t = list.into();
+                CefStringList::from(raw).into_iter().next()
+            });
+            if let Some(path) = chosen {
+                open_path(PathBuf::from(path));
+            }
+        }
+    }
+}
+
+/// Reads and verifies the package at `path` on the store's thread, then shows its card.
+fn open_path(path: PathBuf) {
+    let (signers, currents) = with_plugins(|p| {
+        let signers: Vec<(PublicKey, String)> = p
+            .list
+            .values()
+            .map(|i| {
+                let name = i.manifest.as_ref().map_or(&i.record.id, |m| &m.name);
+                (i.key, name.clone())
+            })
+            .collect();
+        let currents: BTreeMap<String, Current> = p
+            .list
+            .iter()
+            .filter_map(|(id, i)| Some((id.clone(), current_of(i)?)))
+            .collect();
+        (signers, currents)
+    });
+    on_worker(Box::new(move || {
+        let also = |key: &PublicKey| {
+            signers
+                .iter()
+                .filter(|(k, _)| k == key)
+                .map(|(_, n)| n.clone())
+                .collect()
+        };
+        let found = installed::candidate(&path, &also, &|id| currents.get(id).cloned());
+        to_ui(Box::new(move || {
+            match found {
+                Ok(candidate) => show_card(candidate, Kind::Update),
+                Err(e) => notice(format!("The package cannot be installed: {e}")),
+            }
+            push();
+        }));
+    }));
+}
+
+fn current_of(plugin: &Plugin) -> Option<Current> {
+    let mut grants = plugin.record.grants.clone();
+    grants.extend(plugin.sensitive.iter().map(|c| c.name().to_string()));
+    Some(Current {
+        manifest: plugin.manifest.clone()?,
+        pinned: plugin.key,
+        grants,
+    })
+}
+
+/// Shows the install card of `candidate`.
+fn show_card(candidate: Candidate, kind: Kind) {
+    let replaces = with_plugins(|p| {
+        p.list
+            .get(&candidate.manifest.id)
+            .map(|i| i.record.version.clone())
+    });
+    // An update asks again only for what it adds.
+    let holds = match &candidate.update {
+        None => candidate.card.holds.clone(),
+        Some(update) => candidate
+            .card
+            .holds
+            .iter()
+            .filter(|item| match item {
+                HoldItem::Capability { capability } => {
+                    update.diff.capabilities.contains(capability)
+                        || update.diff.now_required.contains(capability)
+                }
+                HoldItem::Piece { piece } => update.diff.pieces.contains(piece),
+            })
+            .cloned()
+            .collect(),
+    };
+    with_plugins(|p| {
+        p.next_token = p.next_token.wrapping_add(1).max(1);
+        p.pending = Some(Pending {
+            token: p.next_token,
+            name: candidate.manifest.name.clone(),
+            sites: candidate.manifest.automation_sites.clone(),
+            purpose: Purpose::Install {
+                candidate: Box::new(candidate),
+                replaces,
+                kind,
+            },
+            shown: Instant::now(),
+            holds,
+            hold: None,
+        });
+    });
+}
+
+fn answer(token: u32, install: bool) -> Result<(), String> {
+    let now = Instant::now();
+    let pending = with_plugins(|p| {
+        let pending = p
+            .pending
+            .as_ref()
+            .filter(|q| q.token == token && q.hold.is_none());
+        let Some(pending) = pending else {
+            return Err("that install card is no longer shown".to_string());
+        };
+        if install && now < pending.shown + ARMING {
+            return Err("Install is not armed yet".to_string());
+        }
+        if !install || pending.holds.is_empty() {
+            return Ok(p.pending.take());
+        }
+        if let Some(q) = p.pending.as_mut() {
+            q.hold = Some((0, None));
+        }
+        Ok(None)
+    })?;
+    if let Some(pending) = pending.filter(|_| install) {
+        finish(pending);
+    }
+    Ok(())
+}
+
+fn hold_step(token: u32, step: HoldStep) -> Result<(), String> {
+    let now = Instant::now();
+    let done = with_plugins(|p| {
+        let Some(pending) = p.pending.as_mut().filter(|q| q.token == token) else {
+            return Err("that sheet is no longer shown".to_string());
+        };
+        let Some((index, state)) = pending.hold.as_mut() else {
+            return Err("no sheet is shown".to_string());
+        };
+        let outcome = match (step, state.as_mut()) {
+            (HoldStep::Cancel, _) => {
+                p.pending = None;
+                return Ok(None);
+            }
+            (HoldStep::Shown { overflows }, None) => {
+                *state = Some(Hold::new(now, overflows));
+                Outcome::Pending
+            }
+            (HoldStep::Shown { .. }, Some(_)) => Outcome::Pending,
+            (_, None) => return Err("the sheet was not reported shown".to_string()),
+            (HoldStep::ReadToEnd, Some(hold)) => {
+                hold.read_to_end();
+                Outcome::Pending
+            }
+            (HoldStep::Press, Some(hold)) => hold.press(now),
+            (HoldStep::Release, Some(hold)) => hold.release(now),
+            (HoldStep::Typed { text }, Some(hold)) => hold.typed(&text, &pending.name, now),
+        };
+        match outcome {
+            Outcome::Confirmed => {
+                let next = *index + 1;
+                if next < pending.holds.len() {
+                    pending.hold = Some((next, None));
+                    Ok(None)
+                } else {
+                    Ok(p.pending.take())
+                }
+            }
+            Outcome::Refused(why) => Err(why.to_string()),
+            Outcome::Pending | Outcome::TooShort => Ok(None),
+        }
+    })?;
+    if let Some(pending) = done {
+        finish(pending);
+    }
+    Ok(())
+}
+
+/// Every card and sheet was confirmed.
+fn finish(pending: Pending) {
+    match pending.purpose {
+        Purpose::Install {
+            candidate, kind, ..
+        } => with_unlocked(Box::new(move || install(*candidate, kind))),
+        Purpose::Grant { plugin, capability } => {
+            with_unlocked(Box::new(move || set_sensitive(&plugin, capability, true)))
+        }
+    }
+}
+
+/// Runs `then` once the Passwords keyring is open, so the seal stays current: at once
+/// without a keyring or with it open, after the user unlocks it otherwise, never when
+/// they cancel.
+fn with_unlocked(then: Box<dyn FnOnce()>) {
+    match passwords_keyring() {
+        None | Some((_, true)) => then(),
+        Some((_, false)) => {
+            if let Err(e) = unlock_passwords_then(then) {
+                notice(format!("The Passwords keyring cannot be unlocked: {e}"));
+                push();
+            }
+        }
+    }
+}
+
+/// The capabilities of `manifest` granted at install: what it requires, sensitive ones
+/// apart.
+fn required_of(manifest: &Manifest) -> (BTreeSet<String>, BTreeSet<Capability>) {
+    let mut plain = BTreeSet::new();
+    let mut sensitive = BTreeSet::new();
+    for listed in &manifest.required {
+        match listed {
+            Listed::Named(name) => match Capability::from_name(name) {
+                Some(c) if c.grade() == Grade::Sensitive => {
+                    sensitive.insert(c);
+                }
+                _ => {
+                    plain.insert(name.clone());
+                }
+            },
+            Listed::Net(host) => {
+                plain.insert(format!("net:{host}"));
+            }
+        }
+    }
+    (plain, sensitive)
+}
+
+/// Installs, updates or rolls back to `candidate`.
+fn install(candidate: Candidate, kind: Kind) {
+    let (required, sensitive) = required_of(&candidate.manifest);
+    if !sensitive.is_empty() && passwords_keyring().is_none() {
+        notice(format!(
+            "{} needs a sensitive capability, which is kept only in a keyring. Set up Passwords & keys first.",
+            candidate.manifest.name
+        ));
+        return push();
+    }
+    let id = candidate.manifest.id.clone();
+    let version = candidate.manifest.version.to_string();
+    let now = now_ms();
+    let old = with_plugins(|p| {
+        p.list
+            .get(&id)
+            .map(|i| (i.record.clone(), i.sensitive.clone()))
+    });
+    let (record, sensitive) = match (&old, &candidate.update) {
+        (Some((old, kept)), Some(update)) => {
+            let listed = update::listed(&candidate.manifest);
+            let mut grants: BTreeSet<String> = old
+                .grants
+                .iter()
+                .filter(|g| listed.contains(*g) && !update.revoke.contains(*g))
+                .cloned()
+                .collect();
+            grants.extend(required);
+            let mut all_sensitive: BTreeSet<Capability> = kept
+                .iter()
+                .filter(|c| listed.contains(c.name()))
+                .copied()
+                .collect();
+            all_sensitive.extend(sensitive);
+            let record = update::next_record(
+                old,
+                kind,
+                &version,
+                &candidate.sha256,
+                &candidate.key,
+                grants,
+                now,
+            );
+            (record, all_sensitive)
+        }
+        _ => (
+            Record {
+                id: id.clone(),
+                version: version.clone(),
+                key: candidate.key.to_hex(),
+                package_sha256: candidate.sha256.clone(),
+                source: Source::FILE,
+                installed: now,
+                updated: now,
+                enabled: true,
+                auto_update: false,
+                grants: required,
+                event_switches: BTreeMap::new(),
+                previous: None,
+            },
+            sensitive,
+        ),
+    };
+    if old.is_some() {
+        deactivate(&id, UnloadReason::Disabled);
+    }
+    let keep: Vec<String> = std::iter::once(version.clone())
+        .chain(record.previous.as_ref().map(|p| p.version.clone()))
+        .collect();
+    let name = candidate.manifest.name.clone();
+    let Candidate {
+        bytes,
+        manifest,
+        key,
+        spec,
+        themes,
+        ..
+    } = candidate;
+    with_plugins(|p| {
+        p.list.insert(
+            id.clone(),
+            Plugin {
+                record,
+                key,
+                manifest: Some(manifest),
+                state: EntryState::On,
+                spec,
+                themes,
+                sensitive: sensitive.clone(),
+            },
+        )
+    });
+    let keeper = store();
+    let (write_id, write_version) = (id.clone(), version.clone());
+    on_worker(Box::new(move || {
+        if let Err(e) = keeper.write_package(&write_id, &write_version, &bytes) {
+            to_ui(Box::new(move || {
+                notice(format!("The package could not be kept: {e}"));
+                push();
+            }));
+        }
+    }));
+    save();
+    let pruner = store();
+    let prune_id = id.clone();
+    on_worker(Box::new(move || {
+        let keep: Vec<&str> = keep.iter().map(String::as_str).collect();
+        if let Err(e) = pruner.prune_packages(&prune_id, &keep) {
+            eprintln!("warning: {e}");
+        }
+    }));
+    if !sensitive.is_empty() || old.is_some_and(|(_, kept)| !kept.is_empty()) {
+        seal_grants(&id, &key, &sensitive);
+    }
+    activate(&id);
+    let verb = match kind {
+        Kind::Rollback => "rolled back to",
+        Kind::Update if with_plugins(|p| p.list[&id].record.previous.is_some()) => "updated to",
+        Kind::Update => "installed,",
+    };
+    notice(format!("{name} {verb} version {version}"));
+    push();
+}
+
+/// Writes the records as they are in memory, then seals them.
+fn save() {
+    let records: Vec<Record> =
+        with_plugins(|p| p.list.values().map(|i| i.record.clone()).collect());
+    let store = store();
+    on_worker(Box::new(move || {
+        let list: Vec<&Record> = records.iter().collect();
+        let written = store.write_records(&list);
+        to_ui(Box::new(move || match written {
+            Ok(file) => after_save(file, records),
+            Err(e) => {
+                notice(format!("The plugin list could not be saved: {e}"));
+                push();
+            }
+        }));
+    }));
+}
+
+/// Changes plugin `id`'s record with `f` and saves.
+fn change(id: &str, f: impl FnOnce(&mut Record)) -> Result<(), String> {
+    with_plugins(|p| {
+        let plugin = p
+            .list
+            .get_mut(id)
+            .ok_or_else(|| format!("{id} is not installed"))?;
+        f(&mut plugin.record);
+        Ok::<(), String>(())
+    })?;
+    save();
+    Ok(())
+}
+
+fn listed_by(id: &str) -> Result<(Manifest, PublicKey), String> {
+    with_plugins(|p| {
+        let plugin = p
+            .list
+            .get(id)
+            .ok_or_else(|| format!("{id} is not installed"))?;
+        let manifest = plugin
+            .manifest
+            .clone()
+            .ok_or_else(|| format!("{id} is disabled: its package did not verify"))?;
+        Ok((manifest, plugin.key))
+    })
+}
+
+fn grant(id: &str, name: &str, granted: bool) -> Result<(), String> {
+    let (manifest, _) = listed_by(id)?;
+    if !update::listed(&manifest).contains(name) {
+        return Err(format!("{} does not list {name}", manifest.name));
+    }
+    let capability = Capability::from_name(name);
+    if let Some(c) = capability.filter(|c| c.grade() == Grade::Sensitive) {
+        if !granted {
+            set_sensitive(id, c, false);
+            return Ok(());
+        }
+        if passwords_keyring().is_none() {
+            return Err(format!(
+                "{} is kept only in a keyring; set up Passwords & keys first",
+                c.name()
+            ));
+        }
+        with_plugins(|p| {
+            p.next_token = p.next_token.wrapping_add(1).max(1);
+            p.pending = Some(Pending {
+                token: p.next_token,
+                purpose: Purpose::Grant {
+                    plugin: id.to_string(),
+                    capability: c,
+                },
+                name: manifest.name.clone(),
+                sites: manifest.automation_sites.clone(),
+                shown: Instant::now(),
+                holds: vec![HoldItem::Capability {
+                    capability: c.name().to_string(),
+                }],
+                hold: Some((0, None)),
+            });
+        });
+        return Ok(());
+    }
+    let apply = {
+        let id = id.to_string();
+        let name = name.to_string();
+        move || {
+            let changed = change(&id, |r| {
+                if granted {
+                    r.grants.insert(name.clone());
+                } else {
+                    r.grants.remove(&name);
+                }
+            });
+            if let Err(e) = changed {
+                notice(e);
+            }
+            refresh_grants(&id);
+            push();
+        }
+    };
+    if granted {
+        // Granting asks to unlock, so the seal stays current; revoking never waits.
+        with_unlocked(Box::new(apply));
+    } else {
+        apply();
+    }
+    Ok(())
+}
+
+/// Grants or revokes sensitive capability `c` of plugin `id`.
+fn set_sensitive(id: &str, c: Capability, granted: bool) {
+    let found = with_plugins(|p| {
+        let plugin = p.list.get_mut(id)?;
+        if granted {
+            plugin.sensitive.insert(c);
+        } else {
+            plugin.sensitive.remove(&c);
+        }
+        Some((plugin.key, plugin.sensitive.clone()))
+    });
+    if let Some((key, sensitive)) = found {
+        seal_grants(id, &key, &sensitive);
+        refresh_grants(id);
+    }
+    push();
+}
+
+/// Hands plugin `id`'s grants to the hosts.
+fn refresh_grants(id: &str) {
+    let Some((record, sensitive, on)) = with_plugins(|p| {
+        p.list.get(id).map(|i| {
+            (
+                i.record.clone(),
+                i.sensitive.clone(),
+                i.state == EntryState::On,
+            )
+        })
+    }) else {
+        return;
+    };
+    if on {
+        let (mut capabilities, hosts) = grants_of(&record);
+        capabilities.extend(sensitive);
+        plugin_hosts::set_installed_grants(id, capabilities, hosts);
+    }
+}
+
+fn switch(id: &str, kind: &str, on: bool) -> Result<(), String> {
+    let (manifest, _) = listed_by(id)?;
+    let event = EventKind::ALL
+        .iter()
+        .copied()
+        .find(|k| k.name() == kind && manifest.events.iter().any(|e| e.kind == kind))
+        .ok_or_else(|| format!("{} does not subscribe to {kind}", manifest.name))?;
+    change(id, |r| {
+        r.event_switches.insert(kind.to_string(), on);
+    })?;
+    plugin_hosts::set_switch(id, event, on)
+}
+
+fn enable(id: &str, on: bool) -> Result<(), String> {
+    listed_by(id)?;
+    if !on {
+        deactivate(id, UnloadReason::Disabled);
+    }
+    let id = id.to_string();
+    let apply = move || {
+        if let Err(e) = change(&id, |r| r.enabled = on) {
+            notice(e);
+            return push();
+        }
+        with_plugins(|p| {
+            if let Some(plugin) = p.list.get_mut(&id) {
+                plugin.state = if on { EntryState::On } else { EntryState::Off };
+            }
+        });
+        if on {
+            activate(&id);
+        }
+        push();
+    };
+    if on {
+        // Turning a plugin on asks to unlock, so the seal stays current.
+        with_unlocked(Box::new(apply));
+    } else {
+        apply();
+    }
+    Ok(())
+}
+
+fn roll_back(id: &str) -> Result<(), String> {
+    let (record, current) = with_plugins(|p| {
+        let plugin = p
+            .list
+            .get(id)
+            .ok_or_else(|| format!("{id} is not installed"))?;
+        let current = current_of(plugin)
+            .ok_or_else(|| format!("{id} is disabled: its package did not verify"))?;
+        Ok::<_, String>((plugin.record.clone(), current))
+    })?;
+    if record.previous.is_none() {
+        return Err("no earlier version is kept".to_string());
+    }
+    let store = store();
+    on_worker(Box::new(move || {
+        let found = installed::rollback(&store, &record, current);
+        to_ui(Box::new(move || {
+            match found {
+                Ok(candidate) => show_card(candidate, Kind::Rollback),
+                Err(e) => notice(format!("Cannot roll back: {e}")),
+            }
+            push();
+        }));
+    }));
+    Ok(())
+}
+
+fn uninstall(id: &str) -> Result<(), String> {
+    if !with_plugins(|p| p.list.contains_key(id)) {
+        return Err(format!("{id} is not installed"));
+    }
+    deactivate(id, UnloadReason::Uninstalled);
+    let removed = with_plugins(|p| {
+        p.grants_dirty.remove(id);
+        p.list.remove(id)
+    });
+    save();
+    let store = store();
+    let owned = id.to_string();
+    on_worker(Box::new(move || {
+        if let Err(e) = store.remove_plugin(&owned) {
+            to_ui(Box::new(move || {
+                notice(format!("Its files could not all be deleted: {e}"));
+                push();
+            }));
+        }
+    }));
+    if let Some(plugin) = removed {
+        let name = plugin.manifest.map_or(plugin.record.id, |m| m.name);
+        notice(format!("{name} was uninstalled and its data deleted"));
+    }
+    Ok(())
+}
+
+/// Counts what an installed plugin was handed, for the audit, and warns about bursts.
+pub(super) fn audit_delivery(plugin: &str, events: &[Event]) {
+    let now = Instant::now();
+    let mut alerts = Vec::new();
+    with_plugins(|p| {
+        for event in events {
+            for capability in plugins::events::carried(event) {
+                if capability.grade() >= Grade::High
+                    && let Some(alert) = p.audit.record(plugin, capability, 1, now)
+                {
+                    alerts.push(alert);
+                }
+            }
+        }
+    });
+    if alerts.is_empty() {
+        return;
+    }
+    for alert in alerts {
+        notice(format!(
+            "{} read {} items of {} within ten minutes",
+            alert.plugin,
+            alert.reads,
+            alert.capability.name()
+        ));
+    }
+    push();
+}
