@@ -989,6 +989,43 @@ fn wake_ups_are_limited_to_six_a_minute() {
 }
 
 #[test]
+fn a_host_that_stops_reading_is_killed_once_as_hung_and_its_plugins_reload_later() {
+    let mut w = World::new();
+    w.wake(A);
+    w.wake(B);
+    let host = w.sup.host_of(A).unwrap();
+    let out = w.sup.stalled(host);
+    assert_eq!(killed(&out), [host]);
+    w.run(out);
+    // Its queue stays full until it is gone: one kill is enough.
+    assert!(killed(&w.sup.stalled(host)).is_empty());
+    w.exit(host, Exit::Signal(9));
+    // Nothing was running: no plugin is blamed, both load again on their next wake.
+    let p = &w.sup.plugins;
+    assert_eq!((p[A].failures.len(), p[B].failures.len()), (0, 0));
+    assert_eq!(w.sup.state(A), Some(State::Unloaded));
+    w.wake(A);
+    assert_eq!(w.sup.state(A), Some(State::Loaded));
+    assert_ne!(w.sup.host_of(A), Some(host));
+}
+
+#[test]
+fn a_host_that_starts_after_shutdown_is_killed_without_init() {
+    let mut w = World::new();
+    w.auto = false;
+    let out = w.wake(A);
+    let host = spawns(&out)[0].id;
+    let out = w.sup.shutdown(w.now);
+    w.run(out);
+    let out = w.sup.spawned(host, Ok(()), w.now);
+    assert_eq!(killed(&out), [host]);
+    assert!(
+        !out.iter().any(|a| matches!(a, Action::Send { .. })),
+        "{out:?}"
+    );
+}
+
+#[test]
 fn a_failed_spawn_leaves_the_plugin_unloaded_and_drops_its_batch() {
     let mut w = World::new();
     w.auto = false;

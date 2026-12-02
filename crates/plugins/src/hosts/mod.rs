@@ -1,0 +1,833 @@
+//! The plugin hosts' processes and sockets (Linux): the `plugin-io` thread that runs
+//! the [`Supervisor`] and carries out its actions (`docs/plugins/ipc.md`, section 1).
+//!
+//! One thread owns the browser's end of every host's socket, the hosts' stderr pipes
+//! and their process descriptors, and waits on all of them with `poll`. It decodes and
+//! checks every frame (`ipc`'s decoder), hands messages to the supervisor, and writes
+//! queued frames without ever blocking: a host whose queue reaches 1,024 frames or
+//! 32 MiB is not reading and is killed as hung. Hosts are started by short-lived
+//! launcher threads ([`launch`]), so a start (which waits for `execve`) never holds up
+//! the other hosts' traffic, and never runs on a CEF thread.
+//!
+//! The thread never calls CEF: what concerns the browser (a batch the bus may follow
+//! with the next one) goes to the caller's sink, which posts it to the UI thread.
+
+pub mod launch;
+
+use crate::broker::Grants;
+use crate::supervisor::{
+    Action, Appearance, Exit, HostId, HostSpec, PluginSpec, Severity, Supervisor, Timings,
+};
+use ipc::codec::{Decoder, encode};
+use ipc::events::Event;
+use ipc::limits::PROTOCOL;
+use ipc::messages::{HostMessage, LogLevel};
+use launch::{Child, Placement};
+use std::collections::{BTreeMap, VecDeque};
+use std::io::{ErrorKind, Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread::JoinHandle;
+use std::time::Instant;
+
+/// Frames queued for one host before it counts as not reading.
+pub const QUEUE_FRAMES: usize = 1024;
+/// Bytes queued for one host before it counts as not reading.
+pub const QUEUE_BYTES: usize = 32 * 1024 * 1024;
+/// Longest stderr line of a host passed on, in bytes; the rest is cut.
+const MAX_STDERR_LINE: usize = 500;
+/// Stderr lines passed on per host; then the host's further output is dropped.
+const MAX_STDERR_LINES: u32 = 200;
+
+/// What the browser tells the `plugin-io` thread.
+#[derive(Debug)]
+pub enum Command {
+    /// A plugin with logic, unloaded, and its grants.
+    AddPlugin(PluginSpec, Grants),
+    SetGrants(String, Grants),
+    /// A batch of events from the bus, redacted for the plugin's grants.
+    Events {
+        plugin: String,
+        batch: u64,
+        events: Vec<Event>,
+    },
+    Appearance(Appearance),
+    /// Shut every host down and end the thread.
+    Shutdown,
+}
+
+/// What the `plugin-io` thread tells the browser.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Output {
+    /// The plugin's batch is done (acknowledged or dropped): the bus may send the next.
+    Release { plugin: String, batch: u64 },
+    /// A host process started.
+    Started {
+        host: HostId,
+        pid: libc::pid_t,
+        placement: Placement,
+    },
+    /// Something to tell the user about a plugin (`Some`) or the hosts (`None`).
+    Report {
+        plugin: Option<String>,
+        severity: Severity,
+        text: String,
+    },
+    /// A line the plugin logged; untrusted text.
+    Log {
+        plugin: String,
+        level: LogLevel,
+        text: String,
+    },
+}
+
+impl Output {
+    /// The line the browser prints for this output, if any: reports with the `error:`
+    /// and `warning:` prefixes of the browser's log, and plugin log lines only when
+    /// `logs` is set (unpacked plugins under development). Text from a plugin or a host
+    /// has its control characters replaced, so it cannot forge other lines of the log.
+    pub fn line(&self, logs: bool) -> Option<String> {
+        match self {
+            Output::Release { .. } | Output::Started { .. } => None,
+            Output::Report {
+                plugin,
+                severity,
+                text,
+            } => {
+                let prefix = match severity {
+                    Severity::Info => "",
+                    Severity::Warning => "warning: ",
+                    Severity::Error => "error: ",
+                };
+                let text = printable(text);
+                Some(match plugin {
+                    Some(plugin) => format!("{prefix}plugin {plugin}: {text}"),
+                    None => format!("{prefix}plugins: {text}"),
+                })
+            }
+            Output::Log {
+                plugin,
+                level,
+                text,
+            } => logs.then(|| {
+                let level = match level {
+                    LogLevel::Debug => "debug",
+                    LogLevel::Info => "info",
+                    LogLevel::Warn => "warn",
+                    LogLevel::Error => "error",
+                };
+                format!("plugin {plugin} log {level}: {}", printable(text))
+            }),
+        }
+    }
+}
+
+/// How hosts are started.
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// The directory holding the host executables: the browser's own.
+    pub directory: PathBuf,
+    /// `<scope>/plugins`, where each host gets a cgroup of its own, or why there is none
+    /// (no scope of the browser's own); hosts then run where the browser runs.
+    pub cgroups: Result<PathBuf, String>,
+    pub timings: Timings,
+    pub appearance: Appearance,
+}
+
+enum Input {
+    Command(Command),
+    Spawned(HostId, Result<Child, String>),
+}
+
+/// The browser's handle on the `plugin-io` thread.
+pub struct Handle {
+    sender: Sender<Input>,
+    wake: Arc<OwnedFd>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Handle {
+    /// Hands `command` to the thread. Fails when the thread has ended.
+    pub fn send(&self, command: Command) -> Result<(), String> {
+        self.sender
+            .send(Input::Command(command))
+            .map_err(|_| "the plugin-io thread has stopped".to_string())?;
+        poke(&self.wake);
+        Ok(())
+    }
+
+    /// Shuts every host down and waits for the thread to end.
+    pub fn shutdown(mut self) {
+        let _ = self.send(Command::Shutdown);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn poke(wake: &OwnedFd) {
+    let one: u64 = 1;
+    // SAFETY: writing eight bytes from a valid u64 to an eventfd this process owns. A
+    // full counter (never reached) would only make the write fail, and a poke then is
+    // redundant anyway.
+    unsafe { libc::write(wake.as_raw_fd(), (&one as *const u64).cast(), 8) };
+}
+
+/// Starts the `plugin-io` thread. `sink` receives what concerns the browser, on that
+/// thread; it must not block.
+pub fn start(config: Config, sink: impl Fn(Output) + Send + 'static) -> Result<Handle, String> {
+    // SAFETY: creating an eventfd; the result is checked.
+    let fd = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
+    if fd < 0 {
+        return Err(format!(
+            "cannot create the plugin-io wake-up: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    // SAFETY: a fresh descriptor owned by nothing else.
+    let wake = Arc::new(unsafe { OwnedFd::from_raw_fd(fd) });
+    let (sender, receiver) = mpsc::channel();
+    let io = Io {
+        supervisor: Supervisor::new(config.timings, config.appearance.clone()),
+        config,
+        hosts: BTreeMap::new(),
+        pending_kills: Vec::new(),
+        sender: sender.clone(),
+        wake: wake.clone(),
+        cgroups_warned: false,
+        stopping: false,
+        started: Vec::new(),
+    };
+    let thread = std::thread::Builder::new()
+        .name("plugin-io".to_string())
+        .spawn(move || io.run(&receiver, &sink))
+        .map_err(|e| format!("cannot start the plugin-io thread: {e}"))?;
+    Ok(Handle {
+        sender,
+        wake,
+        thread: Some(thread),
+    })
+}
+
+/// A running host's descriptors and buffers.
+struct Process {
+    child: Child,
+    decoder: Decoder<HostMessage>,
+    out: VecDeque<Vec<u8>>,
+    /// Bytes of the front frame already written.
+    written: usize,
+    queued: usize,
+    socket_open: bool,
+    stderr_open: bool,
+    stderr_line: Vec<u8>,
+    stderr_lines: u32,
+    leaf: Option<PathBuf>,
+}
+
+struct Io {
+    supervisor: Supervisor,
+    config: Config,
+    hosts: BTreeMap<HostId, Process>,
+    /// Hosts to kill as soon as their start is reported.
+    pending_kills: Vec<HostId>,
+    sender: Sender<Input>,
+    wake: Arc<OwnedFd>,
+    cgroups_warned: bool,
+    stopping: bool,
+    /// Hosts started since the sink last heard of them.
+    started: Vec<Output>,
+}
+
+impl Io {
+    fn run(mut self, receiver: &Receiver<Input>, sink: &dyn Fn(Output)) {
+        loop {
+            let now = Instant::now();
+            loop {
+                match receiver.try_recv() {
+                    Ok(input) => {
+                        let actions = self.input(input, now);
+                        for output in self.started.drain(..) {
+                            sink(output);
+                        }
+                        self.apply(actions, sink);
+                    }
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    // Every handle is gone: the browser is exiting.
+                    Err(mpsc::TryRecvError::Disconnected) => return,
+                }
+            }
+            if self.stopping && self.hosts.is_empty() {
+                return;
+            }
+            self.flush_all(sink);
+            let actions = self.supervisor.tick(Instant::now());
+            self.apply(actions, sink);
+            self.wait(sink);
+        }
+    }
+
+    fn input(&mut self, input: Input, now: Instant) -> Vec<Action> {
+        match input {
+            Input::Command(Command::AddPlugin(spec, grants)) => {
+                let id = spec.id.clone();
+                match self.supervisor.add_plugin(spec, grants) {
+                    Ok(()) => Vec::new(),
+                    Err(e) => vec![Action::Report {
+                        plugin: Some(id),
+                        severity: Severity::Error,
+                        text: e,
+                    }],
+                }
+            }
+            Input::Command(Command::SetGrants(plugin, grants)) => {
+                self.supervisor.set_grants(&plugin, grants, now)
+            }
+            Input::Command(Command::Events {
+                plugin,
+                batch,
+                events,
+            }) => self.supervisor.events(&plugin, batch, events, now),
+            Input::Command(Command::Appearance(appearance)) => {
+                self.supervisor.set_appearance(appearance);
+                Vec::new()
+            }
+            Input::Command(Command::Shutdown) => {
+                self.stopping = true;
+                self.supervisor.shutdown(now)
+            }
+            Input::Spawned(host, Ok(child)) => {
+                self.started.push(Output::Started {
+                    host,
+                    pid: child.pid,
+                    placement: child.placement,
+                });
+                let leaf = self.supervisor.host_spec(host).and_then(|spec| {
+                    let base = self.config.cgroups.as_ref().ok()?;
+                    (child.placement != Placement::None).then(|| base.join(spec.cgroup_leaf()))
+                });
+                self.hosts.insert(
+                    host,
+                    Process {
+                        child,
+                        decoder: Decoder::new(),
+                        out: VecDeque::new(),
+                        written: 0,
+                        queued: 0,
+                        socket_open: true,
+                        stderr_open: true,
+                        stderr_line: Vec::new(),
+                        stderr_lines: 0,
+                        leaf,
+                    },
+                );
+                let mut actions = self.supervisor.spawned(host, Ok(()), now);
+                if let Some(i) = self.pending_kills.iter().position(|h| *h == host) {
+                    self.pending_kills.remove(i);
+                    actions.push(Action::Kill(host));
+                }
+                actions
+            }
+            Input::Spawned(host, Err(e)) => {
+                self.pending_kills.retain(|h| *h != host);
+                self.supervisor.spawned(host, Err(e), now)
+            }
+        }
+    }
+
+    fn apply(&mut self, actions: Vec<Action>, sink: &dyn Fn(Output)) {
+        let mut queue: VecDeque<Action> = actions.into();
+        while let Some(action) = queue.pop_front() {
+            match action {
+                Action::Spawn(spec) => queue.extend(self.spawn(spec)),
+                Action::Send {
+                    host,
+                    message,
+                    attachment,
+                } => {
+                    let Some(process) = self.hosts.get_mut(&host) else {
+                        continue;
+                    };
+                    if !process.socket_open {
+                        continue;
+                    }
+                    match encode(&message, attachment.as_deref()) {
+                        Ok(frames) => {
+                            process.queued += frames.len();
+                            process.out.push_back(frames);
+                            if process.out.len() > QUEUE_FRAMES || process.queued > QUEUE_BYTES {
+                                queue.extend(self.supervisor.stalled(host));
+                            }
+                        }
+                        Err(e) => eprintln!(
+                            "error: cannot send {} to {host}: {e}",
+                            message.kind().name()
+                        ),
+                    }
+                }
+                Action::Kill(host) => match self.hosts.get(&host) {
+                    Some(process) => kill(&process.child),
+                    None => self.pending_kills.push(host),
+                },
+                Action::Release { plugin, batch } => sink(Output::Release { plugin, batch }),
+                Action::Log {
+                    plugin,
+                    level,
+                    text,
+                } => sink(Output::Log {
+                    plugin,
+                    level,
+                    text,
+                }),
+                Action::Report {
+                    plugin,
+                    severity,
+                    text,
+                } => sink(Output::Report {
+                    plugin,
+                    severity,
+                    text,
+                }),
+            }
+        }
+    }
+
+    /// Starts a host on a launcher thread, which reports back through the channel.
+    fn spawn(&mut self, spec: HostSpec) -> Vec<Action> {
+        let executable = self.config.directory.join(spec.program.executable());
+        let mut actions = Vec::new();
+        let cgroup = match &self.config.cgroups {
+            Ok(base) => Some(base.join(spec.cgroup_leaf())),
+            Err(reason) => {
+                if !self.cgroups_warned {
+                    self.cgroups_warned = true;
+                    actions.push(Action::Report {
+                        plugin: None,
+                        severity: Severity::Warning,
+                        text: format!(
+                            "hosts run in the browser's own cgroup, so their memory is not accounted separately: {reason}"
+                        ),
+                    });
+                }
+                None
+            }
+        };
+        let base = self.config.cgroups.clone().ok();
+        let sender = self.sender.clone();
+        let wake = self.wake.clone();
+        let host = spec.id;
+        let started = std::thread::Builder::new()
+            .name("plugin-launch".to_string())
+            .spawn(move || {
+                let result = prepare_cgroup(base.as_ref(), cgroup.as_ref()).and_then(|()| {
+                    launch::launch(
+                        &executable,
+                        &["--ipc-fd=3".to_string(), format!("--protocol={PROTOCOL}")],
+                        cgroup.as_deref(),
+                    )
+                });
+                if sender.send(Input::Spawned(host, result)).is_ok() {
+                    poke(&wake);
+                }
+            });
+        if let Err(e) = started {
+            actions.extend(self.supervisor.spawned(
+                host,
+                Err(format!("cannot start a launcher thread: {e}")),
+                Instant::now(),
+            ));
+        }
+        actions
+    }
+
+    /// Writes queued frames to every host that can take them.
+    fn flush_all(&mut self, sink: &dyn Fn(Output)) {
+        let hosts: Vec<HostId> = self.hosts.keys().copied().collect();
+        for host in hosts {
+            let actions = self.flush(host);
+            self.apply(actions, sink);
+        }
+    }
+
+    fn flush(&mut self, host: HostId) -> Vec<Action> {
+        let Some(process) = self.hosts.get_mut(&host) else {
+            return Vec::new();
+        };
+        while process.socket_open {
+            let Some(front) = process.out.front() else {
+                break;
+            };
+            match (&process.child.socket).write(&front[process.written..]) {
+                Ok(n) => {
+                    process.written += n;
+                    if process.written == front.len() {
+                        process.queued -= front.len();
+                        process.out.pop_front();
+                        process.written = 0;
+                    }
+                }
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                // The host closed its end: it is exiting, and its exit is reported
+                // through its process descriptor.
+                Err(_) => {
+                    process.socket_open = false;
+                    process.out.clear();
+                    process.queued = 0;
+                }
+            }
+        }
+        Vec::new()
+    }
+
+    /// Waits for any descriptor or the supervisor's next deadline, then handles what is
+    /// ready.
+    fn wait(&mut self, sink: &dyn Fn(Output)) {
+        let mut fds = vec![libc::pollfd {
+            fd: self.wake.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        }];
+        // Per entry: host and which descriptor (0 socket, 1 stderr, 2 process).
+        let mut owners = vec![(HostId(0), 3u8)];
+        for (host, p) in &self.hosts {
+            if p.socket_open {
+                let mut events = libc::POLLIN;
+                if !p.out.is_empty() {
+                    events |= libc::POLLOUT;
+                }
+                fds.push(libc::pollfd {
+                    fd: p.child.socket.as_raw_fd(),
+                    events,
+                    revents: 0,
+                });
+                owners.push((*host, 0));
+            }
+            if p.stderr_open {
+                fds.push(libc::pollfd {
+                    fd: p.child.stderr.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                });
+                owners.push((*host, 1));
+            }
+            fds.push(libc::pollfd {
+                fd: p.child.pidfd.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            });
+            owners.push((*host, 2));
+        }
+        let timeout = match self.supervisor.next_deadline() {
+            Some(at) => {
+                let ms = at.saturating_duration_since(Instant::now()).as_millis();
+                // Rounded up, so a deadline is never polled for just before it is due.
+                libc::c_int::try_from(ms + 1).unwrap_or(libc::c_int::MAX)
+            }
+            None => -1,
+        };
+        // SAFETY: `fds` is a valid array of `fds.len()` pollfd structures.
+        let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) };
+        if n < 0 {
+            let error = std::io::Error::last_os_error();
+            if error.kind() != ErrorKind::Interrupted {
+                eprintln!("error: plugin-io cannot wait: {error}");
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            return;
+        }
+        for (fd, (host, which)) in fds.iter().zip(owners) {
+            if fd.revents == 0 {
+                continue;
+            }
+            let actions = match which {
+                3 => {
+                    let mut count = 0u64;
+                    // SAFETY: reading the eventfd's eight-byte counter into a u64.
+                    unsafe {
+                        libc::read(self.wake.as_raw_fd(), (&mut count as *mut u64).cast(), 8)
+                    };
+                    Vec::new()
+                }
+                0 => {
+                    let mut actions = self.read_socket(host);
+                    actions.extend(self.flush(host));
+                    actions
+                }
+                1 => {
+                    self.read_stderr(host);
+                    Vec::new()
+                }
+                _ => self.reap(host),
+            };
+            self.apply(actions, sink);
+        }
+    }
+
+    fn read_socket(&mut self, host: HostId) -> Vec<Action> {
+        let mut actions = Vec::new();
+        let Some(process) = self.hosts.get_mut(&host) else {
+            return actions;
+        };
+        let mut buffer = [0u8; 64 * 1024];
+        loop {
+            let n = match (&process.child.socket).read(&mut buffer) {
+                Ok(0) => {
+                    // The host closed its end. Between messages it is exiting; inside a
+                    // frame it broke the protocol.
+                    process.socket_open = false;
+                    if let Err(v) = process.decoder.finish() {
+                        actions.extend(self.supervisor.violation(host, &v.to_string()));
+                    }
+                    return actions;
+                }
+                Ok(n) => n,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => return actions,
+                Err(_) => {
+                    process.socket_open = false;
+                    return actions;
+                }
+            };
+            let mut input = &buffer[..n];
+            while !input.is_empty() {
+                match process.decoder.feed(input) {
+                    Ok((used, decoded)) => {
+                        input = &input[used..];
+                        if let Some(decoded) = decoded {
+                            actions.extend(self.supervisor.message(
+                                host,
+                                decoded.message,
+                                Instant::now(),
+                            ));
+                        }
+                    }
+                    Err(v) => {
+                        process.socket_open = false;
+                        actions.extend(self.supervisor.violation(host, &v.to_string()));
+                        return actions;
+                    }
+                }
+            }
+        }
+    }
+
+    fn read_stderr(&mut self, host: HostId) {
+        let Some(process) = self.hosts.get_mut(&host) else {
+            return;
+        };
+        let mut buffer = [0u8; 4096];
+        loop {
+            match (&process.child.stderr).read(&mut buffer) {
+                Ok(0) => {
+                    process.stderr_open = false;
+                    return;
+                }
+                Ok(n) => {
+                    for &byte in &buffer[..n] {
+                        if byte == b'\n' {
+                            if process.stderr_lines < MAX_STDERR_LINES {
+                                let line = String::from_utf8_lossy(&process.stderr_line);
+                                eprintln!("{host}: {}", printable(&line));
+                            } else if process.stderr_lines == MAX_STDERR_LINES {
+                                eprintln!("{host}: further output dropped");
+                            }
+                            process.stderr_lines = process.stderr_lines.saturating_add(1);
+                            process.stderr_line.clear();
+                        } else if process.stderr_line.len() < MAX_STDERR_LINE {
+                            process.stderr_line.push(byte);
+                        }
+                    }
+                }
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(_) => return,
+            }
+        }
+    }
+
+    /// The host's process descriptor is readable: it exited. Reaps it and removes its
+    /// cgroup.
+    fn reap(&mut self, host: HostId) -> Vec<Action> {
+        let Some(process) = self.hosts.get(&host) else {
+            return Vec::new();
+        };
+        let mut status = 0;
+        // SAFETY: waiting for our own child, which has exited, without blocking.
+        let pid = unsafe { libc::waitpid(process.child.pid, &mut status, libc::WNOHANG) };
+        if pid == 0 {
+            return Vec::new();
+        }
+        let exit = if pid < 0 {
+            eprintln!(
+                "error: cannot reap {host}: {}",
+                std::io::Error::last_os_error()
+            );
+            Exit::Signal(0)
+        } else if libc::WIFEXITED(status) {
+            Exit::Code(libc::WEXITSTATUS(status))
+        } else {
+            Exit::Signal(libc::WTERMSIG(status))
+        };
+        let Some(mut process) = self.hosts.remove(&host) else {
+            return Vec::new();
+        };
+        // Whatever it wrote before exiting is still in the socket and the pipe.
+        if process.socket_open {
+            self.hosts.insert(host, process);
+            let mut actions = self.read_socket(host);
+            self.read_stderr(host);
+            let Some(p) = self.hosts.remove(&host) else {
+                return actions;
+            };
+            process = p;
+            actions.extend(self.finish_exit(host, process, exit));
+            return actions;
+        }
+        self.finish_exit(host, process, exit)
+    }
+
+    fn finish_exit(&mut self, host: HostId, process: Process, exit: Exit) -> Vec<Action> {
+        if let Some(leaf) = &process.leaf
+            && let Err(e) = std::fs::remove_dir(leaf)
+        {
+            eprintln!("warning: cannot remove {}: {e}", leaf.display());
+        }
+        drop(process);
+        self.supervisor.exited(host, exit, Instant::now())
+    }
+}
+
+/// Creates `<scope>/plugins` (with the memory controller for its children) once, and
+/// the host's own cgroup below it.
+fn prepare_cgroup(base: Option<&PathBuf>, leaf: Option<&PathBuf>) -> Result<(), String> {
+    let (Some(base), Some(leaf)) = (base, leaf) else {
+        return Ok(());
+    };
+    match std::fs::create_dir(base) {
+        Ok(()) => {
+            let control = base.join("cgroup.subtree_control");
+            std::fs::write(&control, "+memory")
+                .map_err(|e| format!("cannot write +memory to {}: {e}", control.display()))?;
+        }
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(format!("cannot create {}: {e}", base.display())),
+    }
+    match std::fs::create_dir(leaf) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(format!("cannot create {}: {e}", leaf.display())),
+    }
+}
+
+fn kill(child: &Child) {
+    // SAFETY: signalling our own child through its process descriptor, which cannot
+    // name another process even after the child exited.
+    let rc = unsafe {
+        libc::syscall(
+            libc::SYS_pidfd_send_signal,
+            child.pidfd.as_raw_fd(),
+            libc::SIGKILL,
+            std::ptr::null::<libc::siginfo_t>(),
+            0u32,
+        )
+    };
+    if rc != 0 {
+        let error = std::io::Error::last_os_error();
+        // Already exited: its exit is on its way.
+        if error.raw_os_error() != Some(libc::ESRCH) {
+            eprintln!("error: cannot kill a plugin host: {error}");
+        }
+    }
+}
+
+/// Text from a plugin or a host, with control characters replaced, so that it cannot
+/// forge other lines of the browser's log.
+fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
+impl Drop for Io {
+    fn drop(&mut self) {
+        for process in self.hosts.values() {
+            kill(&process.child);
+        }
+        for process in self.hosts.values() {
+            let mut status = 0;
+            // SAFETY: reaping our own killed children.
+            unsafe { libc::waitpid(process.child.pid, &mut status, 0) };
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn report(plugin: Option<&str>, severity: Severity, text: &str) -> Output {
+        Output::Report {
+            plugin: plugin.map(str::to_string),
+            severity,
+            text: text.to_string(),
+        }
+    }
+
+    #[test]
+    fn reports_carry_the_logs_prefixes_and_name_the_plugin() {
+        let cases = [
+            (Severity::Error, "error: plugin org.example.a: failed: trap"),
+            (
+                Severity::Warning,
+                "warning: plugin org.example.a: failed: trap",
+            ),
+            (Severity::Info, "plugin org.example.a: failed: trap"),
+        ];
+        for (severity, line) in cases {
+            let output = report(Some("org.example.a"), severity, "failed: trap");
+            assert_eq!(output.line(false).as_deref(), Some(line));
+        }
+        assert_eq!(
+            report(None, Severity::Error, "plugin host 1 was stopped")
+                .line(false)
+                .as_deref(),
+            Some("error: plugins: plugin host 1 was stopped")
+        );
+    }
+
+    #[test]
+    fn plugin_text_cannot_start_a_line_of_its_own() {
+        let forged = "ok\nerror: guard: refusing to start\r\x1b[2K";
+        let log = Output::Log {
+            plugin: "org.example.a".to_string(),
+            level: LogLevel::Info,
+            text: forged.to_string(),
+        };
+        let line = log.line(true).unwrap();
+        assert!(!line.chars().any(char::is_control), "{line:?}");
+        let line = report(Some("org.example.a"), Severity::Info, forged)
+            .line(false)
+            .unwrap();
+        assert!(!line.chars().any(char::is_control), "{line:?}");
+    }
+
+    #[test]
+    fn plugin_logs_are_printed_only_when_asked_and_releases_never() {
+        let log = Output::Log {
+            plugin: "org.example.a".to_string(),
+            level: LogLevel::Warn,
+            text: "careful".to_string(),
+        };
+        assert_eq!(log.line(false), None);
+        assert_eq!(
+            log.line(true).as_deref(),
+            Some("plugin org.example.a log warn: careful")
+        );
+        let release = Output::Release {
+            plugin: "org.example.a".to_string(),
+            batch: 1,
+        };
+        assert_eq!(release.line(true), None);
+    }
+}

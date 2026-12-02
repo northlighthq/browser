@@ -12,10 +12,14 @@ pub mod bus;
 pub mod capabilities;
 pub mod components;
 pub mod events;
+#[cfg(target_os = "linux")]
+pub mod hosts;
 pub mod layout;
 pub mod pieces;
 pub mod placement;
 pub mod supervisor;
+#[cfg(target_os = "linux")]
+pub mod unpacked;
 
 pub use ipc::{GroupId, TabId, WorkspaceId};
 

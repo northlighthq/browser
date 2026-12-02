@@ -606,6 +606,11 @@ impl Supervisor {
             return out;
         };
         match result {
+            // Stopped before it started (the browser is exiting): it has nothing to
+            // unload, and anything but `init` would be a violation for it.
+            Ok(()) if matches!(h.state, HostState::Stopping { .. }) => {
+                out.push(Action::Kill(host));
+            }
             Ok(()) => {
                 h.state = HostState::Starting { since: now };
                 out.push(Action::Send {
@@ -912,6 +917,18 @@ impl Supervisor {
         let mut out = Vec::new();
         if self.hosts.get(&host).is_some_and(|h| h.doom.is_none()) {
             self.kill(host, Doom::Violation(reason.to_string()), &mut out);
+        }
+        out
+    }
+
+    /// `host` is not reading: its outgoing queue is full. It is treated as hung.
+    pub fn stalled(&mut self, host: HostId) -> Vec<Action> {
+        let mut out = Vec::new();
+        if let Some(h) = self.hosts.get(&host)
+            && h.doom.is_none()
+        {
+            let blame = h.last_running.iter().flatten().map(|r| r.instance).next();
+            self.kill(host, Doom::NoPong { blame }, &mut out);
         }
         out
     }

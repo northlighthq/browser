@@ -1,0 +1,16 @@
+{
+  "manifest_version": 1,
+  "id": "org.example.e2e.events",
+  "name": "Event fixture",
+  "version": "0.1.0",
+  "api": 1,
+  "description": "Logs every delivery and acknowledges every batch of events.",
+  "publisher": { "name": "End-to-end test" },
+  "icon": "icon.png",
+  "logic": { "module": "logic.wasm" },
+  "capabilities": { "optional": ["tabs.read", "tabs.origins"] },
+  "events": [
+    { "kind": "tab.created", "wake": true },
+    { "kind": "tab.closed", "wake": false }
+  ]
+}
