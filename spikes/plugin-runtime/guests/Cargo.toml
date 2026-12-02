@@ -1,0 +1,22 @@
+# Spike guests: WebAssembly modules implementing the plugin ABI of
+# `docs/plugins/host-api.md` (exports `memory`, `nl_alloc`, `nl_start`, `nl_handle`;
+# imports from module `nl`). Built with `--target wasm32-unknown-unknown`.
+[workspace]
+resolver = "3"
+members = ["nl", "tpl-widget", "tpl-logic", "tpl-agent", "qjs"]
+
+# The templates' profile from `docs/plugins/developer-experience.md`.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+# The JavaScript engine is shipped by the browser, not written by authors: built for
+# speed like `rquickjs-sys` natively (cc passes the package's opt-level to clang).
+[profile.release.package.qjs]
+opt-level = 3
+[profile.release.package.rquickjs-sys]
+opt-level = 3
+[profile.release.package.rquickjs-core]
+opt-level = 3

@@ -74,7 +74,10 @@ Status: **same** (direct equivalent), **partial**, **different** (another mechan
 
 Running the extension's JavaScript inside WASM (an embedded JavaScript engine compiled
 to WASM) would avoid the rewrite at the cost of an engine per instance; it is not
-supported by the SDK (open question).
+supported by the SDK (open question). Measured with QuickJS-ng under wasmi: 552 KiB
+per instance and 18 times the time of native QuickJS on computation
+(`results/plugin-runtime-s1-2026-12-02/`), and extension code would still need the
+browser APIs it calls.
 
 ## 4. The `port` tool
 
