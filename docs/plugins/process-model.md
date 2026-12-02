@@ -243,8 +243,8 @@ stay disabled. Never a silent no-op.
   failed are dropped until the browser unloads it.
 - **A JavaScript engine** (QuickJS-ng through `rquickjs`, native, plan row J3) is a
   separate executable: one host process per JavaScript plugin, never shared, built from
-  the same crate's `sandbox`, `scheduler` and `abi` and the `server` loop (today written
-  for wasmi; made generic over `scheduler::Runtime` when the second runtime arrives),
+  the same crate's `sandbox`, `scheduler` and `abi` and the `server` loop (generic over
+  `scheduler::Runtime`; each executable passes its runtime as a `server::Engine`),
   with a second implementation of `Runtime`, started with one worker and
   `max_instances` 1. Its filter and measurement are its own: a native engine may need
   calls wasmi does not.

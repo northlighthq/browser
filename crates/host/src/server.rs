@@ -7,14 +7,17 @@
 //! instance that is not loaded), ends the host with a non-zero status and no answer.
 //! The browser treats the exit like any host crash. Loads and deliveries go to the
 //! [`Scheduler`]'s workers, which run them and write what the guests send.
+//!
+//! The loop does not know the runtime: it serves any [`Runtime`], described by an
+//! [`Engine`], so that every host executable has the same sandbox, framing and protocol
+//! state (`docs/plugins/process-model.md`, section 4).
 
 use crate::args::Args;
 use crate::sandbox::{self, Layers};
-use crate::scheduler::{self, Load, Outbox, Queued, Scheduler};
-use crate::wasm::{self, Wasm};
+use crate::scheduler::{self, Load, Outbox, Queued, Runtime, Scheduler};
 use ipc::codec::{Decoder, ReadError};
 use ipc::limits::PROTOCOL;
-use ipc::messages::{BrowserMessage, HostMessage, Runtime, Sandbox};
+use ipc::messages::{self, BrowserMessage, HostMessage, Sandbox};
 use ipc::text::{List, Text};
 use std::fs::File;
 use std::io::Write;
@@ -24,11 +27,22 @@ use std::time::Instant;
 
 const MIB: usize = 1024 * 1024;
 
+/// A runtime as a host executable serves it.
+pub struct Engine<R> {
+    /// The runtime's name in `ready`.
+    pub name: &'static str,
+    /// The runtime's version in `ready`.
+    pub version: &'static str,
+    /// Creates the runtime. Called before the sandbox, so it may do what the filter
+    /// would refuse; nothing it creates may need a call the filter refuses later.
+    pub new: fn() -> Result<R, String>,
+}
+
 /// Runs the host on the socket `args.ipc_fd` until the browser shuts it down or closes
 /// the socket. `Err` says why the host must exit with a failure status: a sandbox layer
 /// that is required could not be set up, the socket broke, or the browser broke the
 /// protocol.
-pub fn run(args: Args) -> Result<(), String> {
+pub fn run<R: Runtime>(args: Args, engine: Engine<R>) -> Result<(), String> {
     if args.protocol != PROTOCOL {
         return Err(format!(
             "the browser speaks protocol {}, this host speaks {PROTOCOL}",
@@ -37,7 +51,7 @@ pub fn run(args: Args) -> Result<(), String> {
     }
     check_socket(args.ipc_fd)?;
     // Before the sandbox: nothing about creating the engine needs the filter's leave.
-    let runtime = Wasm::new()?;
+    let runtime = (engine.new)()?;
     // SAFETY: `check_socket` showed the descriptor is open, and nothing else in this
     // process owns it: the sandbox closes every other inherited descriptor and the host
     // opens none.
@@ -51,7 +65,7 @@ pub fn run(args: Args) -> Result<(), String> {
     }));
     let (layers, scheduler) = sandbox::enter(args.ipc_fd, || Scheduler::start(runtime, socket))?;
     warn_reduced(&layers);
-    serve(socket, &scheduler, &layers)
+    serve(socket, &scheduler, &layers, &engine)
 }
 
 /// The browser hands the host one end of a Unix stream socket pair; anything else as
@@ -121,10 +135,11 @@ fn send(socket: &'static Socket, message: &HostMessage) -> Result<(), String> {
     socket.write(&scheduler::frames(message)?)
 }
 
-fn serve(
+fn serve<R: Runtime>(
     socket: &'static Socket,
-    scheduler: &Scheduler<Wasm, &'static Socket>,
+    scheduler: &Scheduler<R, &'static Socket>,
     layers: &Layers,
+    engine: &Engine<R>,
 ) -> Result<(), String> {
     let mut decoder = Decoder::<BrowserMessage>::new();
     let mut initialized = false;
@@ -143,7 +158,7 @@ fn serve(
             (BrowserMessage::Init { limits, .. }, false) => {
                 initialized = true;
                 scheduler.configure(&limits)?;
-                send(socket, &ready(layers)?)?;
+                send(socket, &ready(layers, engine)?)?;
             }
             (_, false) => return Err(format!("protocol violation: {kind} before init")),
             (BrowserMessage::Init { .. }, true) => {
@@ -204,13 +219,13 @@ fn serve(
     }
 }
 
-fn ready(layers: &Layers) -> Result<HostMessage, String> {
+fn ready<R>(layers: &Layers, engine: &Engine<R>) -> Result<HostMessage, String> {
     let text = |s: &str| Text::new(s).map_err(|_| format!("runtime text {s} is too long"));
     Ok(HostMessage::Ready {
         protocol: PROTOCOL,
-        runtime: Runtime {
-            name: text(wasm::NAME)?,
-            version: text(wasm::VERSION)?,
+        runtime: messages::Runtime {
+            name: text(engine.name)?,
+            version: text(engine.version)?,
         },
         sandbox: Sandbox {
             // `enter` fails without the filter, so a host that answers has it.

@@ -24,4 +24,4 @@ mod server;
 pub mod wasm;
 
 #[cfg(target_os = "linux")]
-pub use server::run;
+pub use server::{Engine, run};
