@@ -11,8 +11,12 @@ All notable changes to this project are documented in this file. The format is b
   that names the site the password was saved for and the site of the page, before the
   form is sent; sending it there warns too, and the browser does not offer to save it.
   "Close tab" closes the page; "Dismiss" stops the warning for those two sites until
-  the browser closes. The check works while saved passwords are unlocked, compares
-  in the browser only and can be turned off in Settings › Privacy › Scam protection.
+  the browser closes. While saved passwords are locked, leaving a password field or
+  sending a login checks what was typed against short tags of the saved passwords, and
+  a match warns that it may be a password saved for another site; one check in about
+  650 with 100 saved passwords warns about a password that is not one of them. The
+  check compares in the browser only and can be turned off in Settings › Privacy ›
+  Scam protection, which also deletes the tags.
 - When a page puts a command on the clipboard that hides what it does (a hidden
   window, encoded instructions, a download run by a Windows system tool, a fake
   "I am not a robot" comment, or spaces that push the command out of sight), the

@@ -86,7 +86,7 @@ registerCategory({
           kind: "toggle",
           id: "scam-password-reuse",
           label: "Warn when a saved password is typed on another site",
-          note: "Compared in this browser while saved passwords are unlocked; nothing is sent",
+          note: "Compared in this browser, never sent; while locked, by short tags that can match wrongly",
           value: () => ui.settings.scam.password_reuse,
           set: (password_reuse) => setScam({ password_reuse }),
         },

@@ -130,6 +130,9 @@ pub(super) struct Shell {
     /// Pairs of page site and saved site whose password-reuse warning the user
     /// dismissed; memory only.
     pub(super) reuse_dismissed: Vec<(String, String)>,
+    /// Page sites whose "may be" password-reuse warning (while the saved passwords are
+    /// locked) the user dismissed; memory only.
+    pub(super) reuse_maybe_dismissed: Vec<String>,
     /// Tabs and what the user chose to continue to in them after the browser stopped it:
     /// a look-alike site, a host on a threat list; memory only.
     pub(super) continued: Vec<(TabId, String)>,

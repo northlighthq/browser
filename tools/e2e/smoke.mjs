@@ -180,6 +180,7 @@ await runSuite([
   passwords.keptDropdownCloses,
   passwords.fillFailureShown,
   passwords.unlockFromDropdown,
+  passwords.passwordOnAnotherSiteLocked,
   passwords.passwordOnAnotherSite,
   passwords.dropdownAboveField,
   passwords.recoveryCode,

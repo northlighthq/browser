@@ -239,11 +239,15 @@ note, then default). Notes are kept to one line, so each switch stays beside its
 
 **Scam protection** (`docs/adr/0033-scam-prevention.md`)
 
-- *Warn when a saved password is typed on another site* — "Compared in this browser
-  while saved passwords are unlocked; nothing is sent". On. Typed characters are kept
-  in memory per tab (at most 128) and compared with the saved passwords in the
-  passwords' worker thread; dismissals last until the browser closes and are never
-  written to the profile.
+- *Warn when a saved password is typed on another site* — "Compared in this browser,
+  never sent; while locked, by short tags that can match wrongly". On. Typed characters are kept in memory per tab
+  (at most 128) and compared with the saved passwords in the passwords' worker thread;
+  dismissals last until the browser closes and are never written to the profile. For
+  the check while locked, the profile keeps `passwords/<keyring>.tags` beside the
+  sealed stores: a salt, a 16-bit tag per saved password and an id per site, both from
+  Argon2id, no password, user name or site name (ADR 0033 section 7). It is written
+  when a login is saved or changed and at each unlock, and deleted, salt included,
+  when the setting is turned off.
 - *Remove commands that pages copy to run* — "Only commands that hide what they do;
   the sidebar says what was removed". On. A script in every page of a tab reports text
   the page writes to the clipboard to the browser process, which judges it there; the

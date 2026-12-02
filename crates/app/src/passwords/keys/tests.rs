@@ -1,6 +1,7 @@
 //! The vault thread's logic with fake hardware methods and a throwaway directory.
 
 use super::*;
+use crate::passwords::logins::tags::Tags as TagsFile;
 use std::cell::RefCell;
 use vault::{Enrollment, Kek, MethodKind, PinKind, Random, SlotContext};
 
@@ -1806,4 +1807,255 @@ fn hint_files_found_with_hints_off_are_deleted_at_the_unlock() {
         worker.run(job, &|_| {});
     }
     assert!(!dir.exists());
+}
+
+// ---------------------------------------------------------------------------------
+// Saved-password tags for the check while locked
+// ---------------------------------------------------------------------------------
+
+/// Runs the tag jobs the vault's thread sent, as the tags' thread would.
+fn pump_tags(worker: &mut tags::TagFiles, rx: &Receiver<TagJob>) -> Vec<Event> {
+    let events = RefCell::new(Vec::new());
+    let out = |e: Event| events.borrow_mut().push(e);
+    while let Ok(job) = rx.try_recv() {
+        worker.run(job, &out);
+    }
+    events.into_inner()
+}
+
+/// Whether the tags' thread says `typed` on a page of `site` may be a password saved in
+/// `scope` for another site, and its warnings.
+fn check_tags_in(
+    worker: &mut tags::TagFiles,
+    id: KeyringId,
+    scope: Scope,
+    site: &str,
+    typed: &str,
+) -> (bool, Vec<String>) {
+    let events = RefCell::new(Vec::new());
+    let out = |e: Event| events.borrow_mut().push(e);
+    worker.run(
+        TagJob::Check {
+            op: 9,
+            keyring: id,
+            scope,
+            site: site.into(),
+            typed: Secret::new(typed.into()),
+        },
+        &out,
+    );
+    let events = events.into_inner();
+    let foreign = events
+        .iter()
+        .find_map(|e| match e {
+            Event::MaybeReused { foreign, .. } => Some(*foreign),
+            _ => None,
+        })
+        .expect("every check is answered");
+    (foreign, warnings(&events))
+}
+
+/// Whether `typed` on a page of `site` may be a main-store password of another site.
+fn maybe_foreign(worker: &mut tags::TagFiles, id: KeyringId, site: &str, typed: &str) -> bool {
+    check_tags_in(worker, id, Scope::Main, site, typed).0
+}
+
+fn tags_path(h: &Harness, id: KeyringId) -> PathBuf {
+    crate::passwords::logins::tags::path(&h.paths.logins, id)
+}
+
+fn tags_file(h: &Harness, id: KeyringId) -> Option<TagsFile> {
+    std::fs::read(tags_path(h, id))
+        .ok()
+        .map(|bytes| TagsFile::decode(&bytes).unwrap())
+}
+
+/// A text whose tag no saved login has, so no check may match it. (Any text shares a
+/// tag with a given saved password once in 65 536 times; picking one that does not keeps
+/// the test exact.)
+fn untagged_text(tags: &TagsFile, base: &str) -> String {
+    (0..)
+        .map(|i| format!("{base}-{i}"))
+        .find(|t| {
+            let tag = tags.tag(t).unwrap();
+            !tags.entries.iter().any(|e| e.tag == tag)
+        })
+        .unwrap()
+}
+
+#[test]
+fn saved_password_tags_follow_saves_edits_and_deletes_and_answer_while_locked() {
+    let mut h = Harness::new("tags");
+    let (tx, rx) = mpsc::channel();
+    h.keys.tags = Some(tx);
+    let mut worker = tags::TagFiles::new(h.paths.logins.clone());
+    h.run(Job::ReuseTags { on: true }).unwrap();
+    let id = create_with_password(&mut h, "pw");
+    save(
+        &mut h,
+        id,
+        "https://login.bank.test/",
+        "alice",
+        "Bank-pass-1",
+    );
+    save(&mut h, id, "https://mail.test/", "alice", "Mail-pass-22");
+    save(&mut h, id, "https://short.test/", "alice", "1234567");
+    assert!(warnings(&pump_tags(&mut worker, &rx)).is_empty());
+    let file = tags_file(&h, id).expect("a tags file");
+    // A tag per password of 8 characters or more, with its site's id; never the
+    // password, the user name or the site.
+    let mut sites: Vec<_> = file.entries.iter().map(|e| e.site).collect();
+    sites.sort();
+    let mut expected = vec![
+        file.site_id("bank.test").unwrap(),
+        file.site_id("mail.test").unwrap(),
+    ];
+    expected.sort();
+    assert_eq!(sites, expected);
+    let bytes = std::fs::read(tags_path(&h, id)).unwrap();
+    for text in [
+        "Bank-pass",
+        "Mail-pass",
+        "alice",
+        "1234567",
+        "bank",
+        "mail.test",
+    ] {
+        assert!(!contains(&bytes, text), "{text}");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(tags_path(&h, id))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    // Locked: answered from the tags alone.
+    h.run(Job::Lock { keyring: None }).unwrap();
+    assert!(maybe_foreign(&mut worker, id, "evil.test", "Bank-pass-1"));
+    assert!(maybe_foreign(&mut worker, id, "evil.test", "Mail-pass-22"));
+    // On its own site (or one where the same password is saved too): no warning.
+    assert!(!maybe_foreign(&mut worker, id, "bank.test", "Bank-pass-1"));
+    assert!(!maybe_foreign(&mut worker, id, "mail.test", "Mail-pass-22"));
+    let other = untagged_text(&file, "Unsaved-pass");
+    assert!(!maybe_foreign(&mut worker, id, "evil.test", &other));
+    // Too short to be compared, whatever its tag.
+    assert!(!maybe_foreign(&mut worker, id, "evil.test", "1234567"));
+    // A container's logins are another scope: not compared with the main one's.
+    assert!(
+        !check_tags_in(
+            &mut worker,
+            id,
+            Scope::Container(3),
+            "evil.test",
+            "Bank-pass-1"
+        )
+        .0
+    );
+
+    // A changed password gets a new tag; a deleted login loses its own.
+    unlock(&mut h, id, "pw");
+    pump_tags(&mut worker, &rx);
+    let bank = usernames(&mut h, id, "https://login.bank.test/")[0].0;
+    let mail = usernames(&mut h, id, "https://mail.test/")[0].0;
+    h.run(Job::Logins {
+        op: 60,
+        store: store(id),
+        job: LoginJob::Edit {
+            id: bank,
+            username: "alice".into(),
+            password: Some(Secret::new("Bank-pass-2".into())),
+            note: None,
+        },
+    })
+    .unwrap();
+    h.run(Job::Logins {
+        op: 61,
+        store: store(id),
+        job: LoginJob::Delete { id: mail },
+    })
+    .unwrap();
+    pump_tags(&mut worker, &rx);
+    let file = tags_file(&h, id).unwrap();
+    assert_eq!(file.entries.len(), 1);
+    assert_eq!(file.entries[0].tag, file.tag("Bank-pass-2").unwrap());
+    assert_eq!(file.entries[0].site, file.site_id("bank.test").unwrap());
+    assert!(maybe_foreign(&mut worker, id, "evil.test", "Bank-pass-2"));
+    // A store write that changes no password (a fill's "used" time) derives nothing.
+    password_of(&mut h, id, bank);
+    assert!(
+        rx.try_recv().is_err(),
+        "no tag job for an unchanged password"
+    );
+
+    // Turned off, the file goes, salt included, and nothing more is derived.
+    h.run(Job::ReuseTags { on: false }).unwrap();
+    pump_tags(&mut worker, &rx);
+    assert!(!tags_path(&h, id).exists());
+    save(&mut h, id, "https://new.test/", "alice", "New-pass-333");
+    assert!(rx.try_recv().is_err(), "no tags while the check is off");
+}
+
+#[test]
+fn tags_missing_at_an_unlock_are_derived_and_a_refused_file_warns_once_and_is_replaced() {
+    let mut h = Harness::new("tags-unlock");
+    let (tx, rx) = mpsc::channel();
+    h.keys.tags = Some(tx);
+    let mut worker = tags::TagFiles::new(h.paths.logins.clone());
+    let id = create_with_password(&mut h, "pw");
+    // Saved while the check was off (or before tags existed): no file.
+    save(&mut h, id, "https://bank.test/", "alice", "Bank-pass-1");
+    save(&mut h, id, "https://mail.test/", "bob", "Mail-pass-22");
+    pump_tags(&mut worker, &rx);
+    assert!(tags_file(&h, id).is_none());
+    h.run(Job::Lock { keyring: None }).unwrap();
+    // Turned on while locked: nothing to compare with until the next unlock.
+    h.run(Job::ReuseTags { on: true }).unwrap();
+    pump_tags(&mut worker, &rx);
+    assert!(tags_file(&h, id).is_none());
+    assert!(!maybe_foreign(&mut worker, id, "evil.test", "Bank-pass-1"));
+    unlock(&mut h, id, "pw");
+    pump_tags(&mut worker, &rx);
+    let file = tags_file(&h, id).expect("tags derived at the unlock");
+    assert_eq!(file.entries.len(), 2);
+    // Another unlock keeps them: same salt, same tags.
+    h.run(Job::Lock { keyring: None }).unwrap();
+    unlock(&mut h, id, "pw");
+    pump_tags(&mut worker, &rx);
+    assert_eq!(tags_file(&h, id).unwrap(), file);
+
+    // A corrupt file: refused whole, one warning, nothing compared, no crash.
+    h.run(Job::Lock { keyring: None }).unwrap();
+    let path = tags_path(&h, id);
+    let good = std::fs::read(&path).unwrap();
+    let corrupt = &good[..good.len() - 3];
+    crate::passwords::logins::store::write_private(&path, corrupt).unwrap();
+    let (foreign, warned) = check_tags_in(&mut worker, id, Scope::Main, "evil.test", "Bank-pass-1");
+    assert!(!foreign);
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert!(warned[0].contains("refused"), "{}", warned[0]);
+    let (_, again) = check_tags_in(&mut worker, id, Scope::Main, "evil.test", "Bank-pass-1");
+    assert!(again.is_empty(), "warned twice: {again:?}");
+    // A file others can read is refused too, even when its contents are good.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        crate::passwords::logins::store::write_private(&path, &good).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(!maybe_foreign(&mut worker, id, "evil.test", "Bank-pass-1"));
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        crate::passwords::logins::store::write_private(&path, corrupt).unwrap();
+    }
+    // The next unlock writes a new file under a new salt.
+    unlock(&mut h, id, "pw");
+    pump_tags(&mut worker, &rx);
+    let rebuilt = tags_file(&h, id).expect("a new tags file");
+    assert_eq!(rebuilt.entries.len(), 2);
+    assert_ne!(rebuilt.salt, file.salt);
+    h.run(Job::Lock { keyring: None }).unwrap();
+    assert!(maybe_foreign(&mut worker, id, "evil.test", "Bank-pass-1"));
+    assert!(!maybe_foreign(&mut worker, id, "bank.test", "Bank-pass-1"));
 }

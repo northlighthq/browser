@@ -137,6 +137,10 @@ pub(super) fn answer_warning(id: u32, answer: WarningAnswer) -> Result<(), Strin
                         s.reuse_dismissed
                             .push((warning.site.clone(), saved.clone()));
                     }
+                    // A "may be" warning names no saved site (`reuse_found`).
+                    if warning.related.is_empty() {
+                        s.reuse_maybe_dismissed.push(warning.site.clone());
+                    }
                     // The same pair's other warnings go too.
                     s.warnings.retain(|w| {
                         !(w.site == warning.site
@@ -192,14 +196,23 @@ pub(super) fn answer_warning(id: u32, answer: WarningAnswer) -> Result<(), Strin
 
 /// Replaces the scam-protection choices.
 pub(super) fn set_scam_protection(choices: crate::security::scam::Choices) -> Result<(), String> {
-    with_shell(|s| s.scam = choices);
+    let reuse_changed = with_shell(|s| {
+        let changed = s.scam.password_reuse != choices.password_reuse;
+        s.scam = choices;
+        changed
+    });
+    if reuse_changed {
+        passwords::reuse_tags_changed();
+    }
     passwords::refresh_list();
     settings_changed(Setting::Privacy)
 }
 
 /// Handles a key of a tab's page for the password-reuse check (see `reuse`): typed
 /// characters are kept per tab, and once enough are there their end is compared with
-/// the saved passwords. Called from the tab's keyboard handler for every key event.
+/// the saved passwords. Tab or Enter in a password field compares its text with the
+/// saved passwords' tags while they are locked. Called from the tab's keyboard handler
+/// for every key event.
 pub(super) fn typed_key(browser: Option<&Browser>, event: &KeyEvent) {
     let Some(browser) = browser else { return };
     if !with_shell(|s| s.scam.password_reuse) {
@@ -207,6 +220,23 @@ pub(super) fn typed_key(browser: Option<&Browser>, event: &KeyEvent) {
     }
     const CONTROL_ALT: u32 = (1 << 2) | (1 << 3);
     let Some(tab) = tab_of(browser) else { return };
+    if event.type_ == KeyEventType::RAWKEYDOWN && reuse::key_leaves(event.windows_key_code) {
+        let left = with_shell(|s| {
+            let entry = s.entries.get_mut(&tab)?;
+            let typed = entry.typed.leave_field();
+            entry.typed.leave();
+            Some((typed?, entry.session, entry.url.clone()))
+        });
+        if let Some((typed, session, url)) = left {
+            passwords::check_reuse_locked(
+                tab,
+                session,
+                &url,
+                crate::passwords::keys::Secret(typed),
+            );
+        }
+        return;
+    }
     let check = with_shell(|s| {
         let entry = s.entries.get_mut(&tab)?;
         match event.type_ {
@@ -238,10 +268,46 @@ pub(super) fn typed_key(browser: Option<&Browser>, event: &KeyEvent) {
     }
 }
 
-/// The keys worker named the sites that saved the password typed (`sent` false) or
-/// submitted on `url` in `tab`: warns if that is worth it (see `reuse::sites_to_warn`).
-/// Returns whether it warned.
-pub(super) fn reuse_found(tab: TabId, url: &str, sent: bool, matched: &[String]) -> bool {
+/// The login script reported that a login field of `tab` got the focus (`password`: a
+/// password field): the keys typed next are that field's (see `reuse::Typed`).
+pub(super) fn login_field_focused(tab: TabId, password: bool) {
+    with_shell(|s| {
+        if let Some(entry) = s.entries.get_mut(&tab) {
+            entry.typed.focus_field(password);
+        }
+    });
+}
+
+/// The login script reported that the login field of `tab` lost the focus: a password
+/// field's text is compared with the saved passwords' tags while they are locked, once
+/// per text (a scroll also reports this while the field keeps the focus).
+pub(super) fn login_field_left(tab: TabId) {
+    let left = with_shell(|s| {
+        if !s.scam.password_reuse {
+            return None;
+        }
+        let entry = s.entries.get_mut(&tab)?;
+        Some((entry.typed.leave_field()?, entry.session, entry.url.clone()))
+    });
+    if let Some((typed, session, url)) = left {
+        passwords::check_reuse_locked(tab, session, &url, crate::passwords::keys::Secret(typed));
+    }
+}
+
+/// What a password-reuse check found.
+#[derive(Clone, Copy)]
+pub(super) enum Matched<'a> {
+    /// The sites whose saved password it is (the keyring is unlocked).
+    Sites(&'a [String]),
+    /// Its tag matched a login of another site, and none of the page's own, while the
+    /// keyring is locked (`logins::tags`): it may be a password saved there.
+    Maybe,
+}
+
+/// A check of the password typed (`sent` false) or submitted on `url` in `tab` found
+/// `matched`: warns if that is worth it (see `reuse::sites_to_warn`). Returns whether it
+/// warned.
+pub(super) fn reuse_found(tab: TabId, url: &str, sent: bool, matched: Matched) -> bool {
     let Some(page_site) = crate::security::sites::site_of(url) else {
         return false;
     };
@@ -256,17 +322,30 @@ pub(super) fn reuse_found(tab: TabId, url: &str, sent: bool, matched: &[String])
     {
         return false;
     }
-    let dismissed = with_shell(|s| s.reuse_dismissed.clone());
-    let sites = reuse::sites_to_warn(&page_site, matched, &dismissed);
-    if sites.is_empty() {
-        return false;
-    }
+    let (sites, text) = match matched {
+        Matched::Sites(matched) => {
+            let dismissed = with_shell(|s| s.reuse_dismissed.clone());
+            let sites = reuse::sites_to_warn(&page_site, matched, &dismissed);
+            if sites.is_empty() {
+                return false;
+            }
+            let text = reuse::warning_text(&sites, &page_site, sent);
+            (sites, text)
+        }
+        Matched::Maybe => {
+            if with_shell(|s| s.reuse_maybe_dismissed.contains(&page_site)) {
+                return false;
+            }
+            // No saved site to name: a warning without one is a "may be" (see
+            // `answer_warning`).
+            (Vec::new(), reuse::maybe_warning_text(&page_site, sent))
+        }
+    };
     let kind = if sent {
         WarningKind::PasswordSent
     } else {
         WarningKind::PasswordTyped
     };
-    let text = reuse::warning_text(&sites, &page_site, sent);
     warn(tab, kind, page_site, text, sites, None, None);
     true
 }

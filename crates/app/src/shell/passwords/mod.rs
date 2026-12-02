@@ -184,6 +184,12 @@ enum After {
         tab: TabId,
         url: String,
     },
+    /// Which sites have the tag of the password typed into a field left on `url` in
+    /// `tab`, while the keyring is locked (see `logins::tags`).
+    MaybeReused {
+        tab: TabId,
+        url: String,
+    },
     /// Which sites saved the password of a login submitted in `tab`; the save offer
     /// waits for the answer and is not made when it warns.
     ReusedSubmit(Box<SubmitCheck>),
@@ -462,28 +468,16 @@ fn on_key_event(event: KeyEvent) {
                 show_dropdown_rows(logins);
             }
         }
-        KeyEvent::Reused { op, sites } => {
-            // Taken: `Done` then finds no operation, which ends quietly when it succeeded.
-            let after = with_shell(|s| s.passwords.afters.remove(&op));
-            match after {
-                Some(After::Reused { tab, url }) => {
-                    reuse_found(tab, &url, false, &sites);
-                }
-                Some(After::ReusedSubmit(check)) => {
-                    let SubmitCheck {
-                        tab,
-                        url,
-                        store,
-                        session,
-                        submitted,
-                    } = *check;
-                    if !reuse_found(tab, &url, true, &sites) {
-                        offer(tab, store, session, submitted);
-                    }
-                }
-                _ => {}
-            }
-        }
+        KeyEvent::Reused { op, sites } => reuse_answered(op, Matched::Sites(&sites)),
+        // The tags' thread sends no `Done`: the operation ends here.
+        KeyEvent::MaybeReused { op, foreign } => reuse_answered(
+            op,
+            if foreign {
+                Matched::Maybe
+            } else {
+                Matched::Sites(&[])
+            },
+        ),
         KeyEvent::Check { op, outcome } => {
             if with_shell(|s| matches!(s.passwords.afters.get(&op), Some(After::Offer))) {
                 offer_checked(outcome);
@@ -561,6 +555,31 @@ fn on_key_event(event: KeyEvent) {
     }
 }
 
+/// The answer of check `op` arrived (the sites holding its password, or a tag's match
+/// while locked): warns, and offers a submitted login for saving unless that warned.
+fn reuse_answered(op: u32, matched: Matched) {
+    // Taken: `Done` then finds no operation, which ends quietly when it succeeded.
+    let after = with_shell(|s| s.passwords.afters.remove(&op));
+    match after {
+        Some(After::Reused { tab, url } | After::MaybeReused { tab, url }) => {
+            reuse_found(tab, &url, false, matched);
+        }
+        Some(After::ReusedSubmit(check)) => {
+            let SubmitCheck {
+                tab,
+                url,
+                store,
+                session,
+                submitted,
+            } = *check;
+            if !reuse_found(tab, &url, true, matched) {
+                offer(tab, store, session, submitted);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn done(op: u32, after: Option<After>, result: Result<(), Failure>) {
     match after {
         Some(After::Card) => card_done(op, result),
@@ -586,7 +605,7 @@ fn done(op: u32, after: Option<After>, result: Result<(), Failure>) {
         }
         // The check could not run (the keyring was locked meanwhile): no warning, and
         // the login is offered as without the check.
-        Some(After::Reused { .. }) => {
+        Some(After::Reused { .. } | After::MaybeReused { .. }) => {
             if let Some(e) = result.as_ref().err().filter(|e| **e != Failure::Locked) {
                 eprintln!("warning: the password-reuse check failed: {e}");
             }
@@ -818,6 +837,59 @@ fn reuse_store(s: &Shell, session: Session) -> Option<StoreRef> {
     is_unlocked(s, store.keyring).then_some(store)
 }
 
+/// The store whose saved-password tags a tab's password is compared with while it is
+/// locked (`logins::tags`): as `reuse_store`, but only a store of the Passwords keyring
+/// (protected containers' keyrings have no tags), and only while it is locked.
+fn tag_store(s: &Shell, session: Session) -> Option<StoreRef> {
+    let store = match store_of(s, session) {
+        Ok(store) => store,
+        Err(_) => s.passwords.passwords.map(|keyring| StoreRef {
+            keyring,
+            scope: Scope::Main,
+        }),
+    }?;
+    (s.passwords.passwords == Some(store.keyring) && !is_unlocked(s, store.keyring))
+        .then_some(store)
+}
+
+/// A password field of `tab` (on `url`) was left with `typed` in it while the saved
+/// passwords are locked: its tag is compared with the saved passwords' tags. A tab has
+/// one comparison waiting at most; more are dropped, so a page cannot make the browser
+/// derive tags in a loop.
+pub(in crate::shell) fn check_reuse_locked(tab: TabId, session: Session, url: &str, typed: Secret) {
+    let store = with_shell(|s| {
+        let waiting = s
+            .passwords
+            .afters
+            .values()
+            .any(|a| matches!(a, After::MaybeReused { tab: t, .. } if *t == tab));
+        if waiting || !s.scam.password_reuse {
+            return None;
+        }
+        tag_store(s, session)
+    });
+    let (Some(store), Some(site)) = (store, crate::security::sites::site_of(url)) else {
+        return;
+    };
+    let op = next_op(After::MaybeReused {
+        tab,
+        url: url.to_string(),
+    });
+    if let Err(e) = keys::check_tags(op, store.keyring, store.scope, site, typed) {
+        eprintln!("warning: {e}");
+        with_shell(|s| s.passwords.afters.remove(&op));
+    }
+}
+
+/// Tells the vault's thread whether saved-password tags are kept (the password-reuse
+/// check is on).
+pub(in crate::shell) fn reuse_tags_changed() {
+    if with_shell(|s| s.passwords.running) {
+        let on = with_shell(|s| s.scam.password_reuse);
+        submit(Job::ReuseTags { on });
+    }
+}
+
 /// Asks the keys worker which sites saved the password `typed` ends with, typed on `url`
 /// in `tab` (see `warnings::typed_key`). Nothing happens while the keyring is locked.
 pub(in crate::shell) fn check_reuse(
@@ -842,7 +914,8 @@ pub(in crate::shell) fn check_reuse(
 }
 
 /// A login was submitted: compared with the saved passwords first when the check is on
-/// and the keyring unlocked, then offered for saving unless that warned.
+/// (while the keyring is locked, with their tags), then offered for saving unless that
+/// warned.
 pub(super) fn submitted_login(
     tab: TabId,
     url: String,
@@ -850,13 +923,43 @@ pub(super) fn submitted_login(
     session: Session,
     submitted: capture::Submitted,
 ) {
-    let check = with_shell(|s| {
-        s.scam
-            .password_reuse
-            .then(|| reuse_store(s, session))
-            .flatten()
+    let (check, locked) = with_shell(|s| {
+        if !s.scam.password_reuse {
+            return (None, None);
+        }
+        (reuse_store(s, session), tag_store(s, session))
     });
     let Some(check_store) = check else {
+        let site = crate::security::sites::site_of(&url);
+        if let (Some(tags), Some(site)) = (
+            locked.filter(|_| crate::passwords::logins::tags::taggable(&submitted.password)),
+            site,
+        ) {
+            let typed = Secret::new(submitted.password.as_str().to_string());
+            let op = next_op(After::ReusedSubmit(Box::new(SubmitCheck {
+                tab,
+                url,
+                store,
+                session,
+                submitted,
+            })));
+            if let Err(e) = keys::check_tags(op, tags.keyring, tags.scope, site, typed) {
+                eprintln!("warning: {e}");
+                if let Some(After::ReusedSubmit(check)) =
+                    with_shell(|s| s.passwords.afters.remove(&op))
+                {
+                    let SubmitCheck {
+                        tab,
+                        store,
+                        session,
+                        submitted,
+                        ..
+                    } = *check;
+                    offer(tab, store, session, submitted);
+                }
+            }
+            return;
+        }
         return offer(tab, store, session, submitted);
     };
     let typed = Secret::new(submitted.password.as_str().to_string());
