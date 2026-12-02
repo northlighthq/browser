@@ -55,7 +55,7 @@ use ipc::messages::{
 use ipc::names::{CapabilityName, Locale};
 use ipc::request::{CallResult, ErrorCode, MenuItem, PluginRequest, Response};
 use ipc::text::List;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -64,6 +64,7 @@ use std::time::{Duration, Instant};
 mod tests;
 mod widgets;
 
+use widgets::Drawn;
 pub use widgets::{
     ActionPlace, GESTURE_LIFETIME, MAX_UPDATES_PER_SECOND, ModalAction, TokenSource,
 };
@@ -358,9 +359,8 @@ struct Plugin {
     paused_until: Option<Instant>,
     /// Its placed copies of logic widgets.
     placed: Vec<PlacedWidget>,
-    /// Per placed copy (widget, instance key), the last tree the browser accepted, as
-    /// JSON, which patches apply to.
-    trees: BTreeMap<(String, String), serde_json::Value>,
+    /// Per placed copy (widget, instance key), the last tree the browser accepted.
+    trees: BTreeMap<(String, String), Drawn>,
     /// Gesture tokens minted for it and when; each opens one modal or menu.
     gestures: VecDeque<(String, Instant)>,
     /// Deliveries waiting for its instance to load.
@@ -442,6 +442,8 @@ pub struct Supervisor {
     shared_paused_until: Option<Instant>,
     /// The plugin modal on screen: plugin and modal key. One at a time.
     modal: Option<(String, String)>,
+    /// The keys of the controls the modal on screen shows.
+    modal_controls: HashSet<String>,
     /// Where gesture tokens come from; without one, controls cannot reach plugins.
     tokens: Option<TokenSource>,
 }
@@ -461,6 +463,7 @@ impl Supervisor {
             shared_disabled: false,
             shared_paused_until: None,
             modal: None,
+            modal_controls: HashSet::new(),
             tokens: None,
         }
     }

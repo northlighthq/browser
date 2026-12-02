@@ -15,6 +15,7 @@ use ipc::delivery::{ComponentValue, ModalClosed, WidgetEvent};
 use ipc::names::{InstanceKey, Key, Token, WidgetId};
 use ipc::request::{MenuAnchor, ModalSize};
 use serde_json::Value;
+use std::collections::HashSet;
 
 /// How long a gesture token opens a modal or a menu.
 pub const GESTURE_LIFETIME: Duration = Duration::from_secs(2);
@@ -55,6 +56,14 @@ pub enum ActionPlace {
         instance_key: InstanceKey,
     },
     Modal(Key),
+}
+
+/// A tree the browser accepted: as JSON, which patches apply to, and the keys of its
+/// controls, the only keys a use of a control in it may name.
+#[derive(Debug, Clone)]
+pub(super) struct Drawn {
+    json: Value,
+    controls: HashSet<String>,
 }
 
 /// A tree, or a patch of the last one.
@@ -141,6 +150,33 @@ impl Supervisor {
         now: Instant,
     ) -> Vec<Action> {
         let mut out = Vec::new();
+        let shown = match &place {
+            ActionPlace::Widget {
+                widget,
+                instance_key,
+            } => self.plugins.get(plugin).is_some_and(|p| {
+                p.placed
+                    .iter()
+                    .any(|c| c.widget == *widget && c.instance_key == *instance_key)
+                    && p.trees
+                        .get(&(widget.to_string(), instance_key.to_string()))
+                        .is_some_and(|d| d.controls.contains(key.as_str()))
+            }),
+            ActionPlace::Modal(modal) => {
+                self.modal
+                    .as_ref()
+                    .is_some_and(|(p, m)| p == plugin && m == modal.as_str())
+                    && self.modal_controls.contains(key.as_str())
+            }
+        };
+        if !shown {
+            out.push(report(
+                Some(plugin),
+                Severity::Warning,
+                "a control's use was dropped: the plugin's interface no longer shows it".into(),
+            ));
+            return out;
+        }
         let token = match self.tokens.as_mut().map(|mint| mint()) {
             Some(Ok(token)) => token,
             Some(Err(e)) => {
@@ -218,6 +254,7 @@ impl Supervisor {
             .get(plugin)?
             .trees
             .get(&(widget.to_string(), instance_key.to_string()))
+            .map(|d| &d.json)
     }
 
     /// Carries out a granted request other than `ack`.
@@ -317,16 +354,19 @@ impl Supervisor {
                             "the copy has no tree to patch; send it whole",
                         )
                     })?;
-                    crate::patch::apply(last, patch).map_err(|e| {
+                    crate::patch::apply(&last.json, patch).map_err(|e| {
                         refused(plugin, copy, &format!("the patch does not apply: {e}"), out)
                     })?
                 }
             };
-            let node = checked(&next).map_err(|e| refused(plugin, copy, &e, out))?;
-            accepted.push((copy.clone(), next, node));
+            let (node, controls) = checked(&next).map_err(|e| refused(plugin, copy, &e, out))?;
+            accepted.push((copy.clone(), next, node, controls));
         }
-        for ((widget, instance_key), json, node) in accepted {
-            p.trees.insert((widget.clone(), instance_key.clone()), json);
+        for ((widget, instance_key), json, node, controls) in accepted {
+            p.trees.insert(
+                (widget.clone(), instance_key.clone()),
+                Drawn { json, controls },
+            );
             out.push(Action::Tree {
                 plugin: plugin.to_string(),
                 widget,
@@ -357,7 +397,7 @@ impl Supervisor {
             ));
         }
         self.use_gesture(plugin, gesture, now)?;
-        let node = checked(tree)
+        let (node, controls) = checked(tree)
             .map_err(|e| broker::error(ErrorCode::Invalid, &format!("modal tree refused: {e}")))?;
         if let Some((_, old)) = self.modal.take()
             && let Ok(old) = Key::new(old)
@@ -369,6 +409,7 @@ impl Supervisor {
             self.send_delivery(plugin, delivery, now, out);
         }
         self.modal = Some((plugin.to_string(), modal.to_string()));
+        self.modal_controls = controls;
         out.push(Action::Modal(ModalAction::Open {
             plugin: plugin.to_string(),
             modal: modal.to_string(),
@@ -388,8 +429,9 @@ impl Supervisor {
     ) -> Result<(), ipc::request::Error> {
         self.own_modal(plugin, modal)?;
         self.count_update(plugin, now)?;
-        let node = checked(tree)
+        let (node, controls) = checked(tree)
             .map_err(|e| broker::error(ErrorCode::Invalid, &format!("modal tree refused: {e}")))?;
+        self.modal_controls = controls;
         out.push(Action::Modal(ModalAction::Update {
             plugin: plugin.to_string(),
             modal: modal.to_string(),
@@ -446,14 +488,11 @@ impl Supervisor {
                 "the anchor names no single placed copy of the widget",
             ));
         };
-        let tree = p
+        let shown = p
             .trees
             .get(&(copy.widget.to_string(), copy.instance_key.to_string()))
-            .and_then(|t| serde_json::from_value::<WidgetNode>(t.clone()).ok());
-        let controls = tree
-            .and_then(|t| layout::validate(&t).ok())
-            .unwrap_or_default();
-        if !controls.contains(anchor.key.as_str()) {
+            .is_some_and(|d| d.controls.contains(anchor.key.as_str()));
+        if !shown {
             return Err(broker::error(
                 ErrorCode::NotFound,
                 "the anchor is not a control the copy shows",
@@ -602,12 +641,14 @@ impl Supervisor {
     }
 }
 
-/// A tree as JSON, read and validated.
-fn checked(tree: &Value) -> Result<Arc<WidgetNode>, String> {
-    let node: WidgetNode =
-        serde_json::from_value(tree.clone()).map_err(|e| format!("not a widget tree: {e}"))?;
-    layout::validate(&node).map_err(|e| e.to_string())?;
-    Ok(Arc::new(node))
+/// A tree as JSON, read and validated, and the keys of its controls. The error never
+/// repeats text of the tree: the JSON reader's own messages quote what it could not
+/// read, and the answer and the log line would carry the plugin's text.
+fn checked(tree: &Value) -> Result<(Arc<WidgetNode>, HashSet<String>), String> {
+    let node: WidgetNode = serde_json::from_value(tree.clone())
+        .map_err(|_| "not a tree of the component vocabulary".to_string())?;
+    let controls = layout::validate(&node).map_err(|e| e.to_string())?;
+    Ok((Arc::new(node), controls))
 }
 
 /// The answer to a refused tree, with a line for the developer: the plugin keeps
