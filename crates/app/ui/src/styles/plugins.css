@@ -78,6 +78,11 @@ body.compact .widget-library {
   white-space: nowrap;
 }
 
+.cm-stack.cm-row {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
 .plugin-frame-dev {
   flex: none;
   margin-left: auto;

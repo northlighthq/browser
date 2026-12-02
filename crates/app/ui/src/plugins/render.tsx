@@ -24,7 +24,8 @@ export function PluginNode(props: { node: WidgetNode; act: Act }): JSX.Element {
   const children = (nodes: WidgetNode[]) => <For each={nodes}>{(child) => <PluginNode node={child} act={props.act} />}</For>;
   switch (n.kind) {
     case "stack":
-      return <div class={`cm-stack ${n.direction} gap-${n.gap}`}>{children(n.children)}</div>;
+      // `row` is the sidebar rows' class: a row of components is `cm-row`.
+      return <div class={`cm-stack ${n.direction === "row" ? "cm-row" : "column"} gap-${n.gap}`}>{children(n.children)}</div>;
     case "grid":
       return (
         <div class="pw-grid" ref={(el) => el.style.setProperty("--columns", String(n.columns))}>
@@ -111,7 +112,11 @@ export function PluginNode(props: { node: WidgetNode; act: Act }): JSX.Element {
       );
     case "button":
       return (
-        <button class={`button cm-button tone-${n.tone}`} data-key={n.key} onClick={() => props.act(n.key, { kind: "press" })}>
+        <button
+          class={`button cm-button ${n.tone === "accent" ? "primary" : `tone-${n.tone}`}`}
+          data-key={n.key}
+          onClick={() => props.act(n.key, { kind: "press" })}
+        >
           {text(n.label)}
         </button>
       );
