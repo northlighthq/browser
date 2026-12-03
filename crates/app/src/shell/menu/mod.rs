@@ -154,6 +154,7 @@ fn ui_menu_parts(
                 .set("tab.active", s.tabs.active() == Some(*id))
                 .set("tab.pinned", entry.pinned)
                 .set("tab.muted", entry.muted)
+                .set("tab.keep_active", entry.keep_active)
                 .set("tab.audible", entry.audible)
                 .set("tab.grouped", entry.group.is_some())
                 .set("tab.private", entry.session.private_id().is_some())

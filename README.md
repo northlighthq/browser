@@ -17,7 +17,8 @@ Chrome's or Google's user interface.
 ## What works today
 
 - A single slim bar: back, forward, reload/stop, address bar and tabs.
-- Tabs: open, close, switch, cycle; popups and `target=_blank` links open as tabs.
+- Tabs: open, close, switch, cycle; `target=_blank` links and popups without a size open
+  as tabs, sized `window.open` popups (sign-in, payment) in a window of their own.
 - Address bar: URLs, bare host names and search queries. `javascript:` and `data:` input
   is treated as a search; input with a user name and password (`user:pass@host`) is
   refused rather than searched or opened.
@@ -29,9 +30,21 @@ Chrome's or Google's user interface.
   (no CPU use, state kept). When the browser exceeds its memory budget
   (`--memory-budget-mb`, default 1024 MiB), the memory of background tabs is compressed
   into zram (Linux, zram swap only) and, if that is not enough, the least recently used
-  tabs are discarded and reload when you return to them. Tabs playing audio, loading or holding
-  typed input are protected. A discarded tab's running service worker is stopped, so its
-  process exits within seconds; it restarts when the site is used again.
+  tabs are discarded and reload when you return to them (with a libcef built with the
+  browser's patch, ADR 0037, a discarded tab keeps its history, scroll position and form
+  contents; with a stock libcef they are lost). Only tabs unused for 12 hours
+  are discarded, and only while 100 or more tabs are open (`--discard-after-minutes`,
+  `--discard-min-tabs`), unless the whole system runs out of memory (under 5 % of RAM
+  available and under 10 % of swap free): then the least recently used tabs go first,
+  whatever their age, so the kernel does not kill tabs instead. Tabs playing audio
+  (with the patched libcef, until a minute after they went silent; with a stock libcef,
+  any tab that started audio until it navigates), loading or holding typed input are
+  protected, pinned tabs are never discarded, tabs of
+  a site open in several tabs are frozen only while the site holds no Web Lock or
+  IndexedDB database, and "Keep tab active" in a tab's menu (a bolt on its icon) keeps a
+  tab from being frozen, compressed or discarded. A discarded tab's running service
+  worker is stopped, so its process exits within seconds; it restarts when the site is
+  used again.
 - Keyboard shortcuts: `Ctrl+T`, `Ctrl+Shift+N`, `Ctrl+W`, `Ctrl+L`, `Ctrl+Tab`,
   `Ctrl+Shift+Tab`, `Ctrl+R`/`F5`, `Alt+Left`, `Alt+Right`.
 - Private tabs and private groups: cookies, storage and cache kept in memory, apart

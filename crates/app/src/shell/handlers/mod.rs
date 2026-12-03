@@ -26,8 +26,9 @@ use jsdialog::*;
 pub(super) use keyboard::*;
 pub(super) use life_span::*;
 use load::*;
-use permission::*;
-use request::*;
+// Pop-up windows ask and block as tabs do (`popup_windows`).
+pub(super) use permission::PromptPermissionHandler;
+pub(super) use request::TabRequestHandler;
 
 wrap_browser_view_delegate! {
     pub(super) struct TabViewDelegate {
@@ -53,6 +54,31 @@ wrap_browser_view_delegate! {
             });
             if bound.is_none() {
                 eprintln!("error: browser created for unknown tab {}", self.tab);
+            }
+        }
+
+        fn delegate_for_popup_browser_view(
+            &self,
+            _browser_view: Option<&mut BrowserView>,
+            _settings: Option<&BrowserSettings>,
+            _client: Option<&mut Client>,
+            is_devtools: i32,
+        ) -> Option<BrowserViewDelegate> {
+            if is_devtools != 0 {
+                return None;
+            }
+            popup_delegate(self.tab)
+        }
+
+        fn on_popup_browser_view_created(
+            &self,
+            _browser_view: Option<&mut BrowserView>,
+            popup_browser_view: Option<&mut BrowserView>,
+            is_devtools: i32,
+        ) -> i32 {
+            match popup_browser_view.filter(|_| is_devtools == 0) {
+                Some(popup) => i32::from(show_popup(popup)),
+                None => 0,
             }
         }
 

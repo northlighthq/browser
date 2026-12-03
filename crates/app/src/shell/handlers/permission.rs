@@ -5,7 +5,7 @@
 use super::*;
 
 wrap_permission_handler! {
-    pub(super) struct PromptPermissionHandler;
+    pub(in crate::shell) struct PromptPermissionHandler;
 
     impl PermissionHandler {
         // Requests the UI can describe (`prompts`) are asked about; anything else, a

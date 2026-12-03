@@ -60,6 +60,8 @@ actions! {
     TabUnpin = "tab.unpin",
     TabMute = "tab.mute",
     TabUnmute = "tab.unmute",
+    TabKeepActive = "tab.keep_active",
+    TabAllowSleep = "tab.allow_sleep",
     TabNewGroup = "tab.new_group",
     TabUngroup = "tab.ungroup",
     /// Takes a workspace parameter.

@@ -45,6 +45,13 @@ pub(super) struct Shell {
     /// The windows the UI page is opening, in order, from `on_before_popup` until their
     /// views exist: at startup it may open the top bar and the surface back to back.
     pub(super) opening: std::collections::VecDeque<Popup>,
+    /// Pages' pop-ups waiting for their view delegate (see `take_popup`).
+    pub(super) popup_requests: std::collections::VecDeque<PopupRequest>,
+    /// Pop-ups waiting for their view, by key, in order (see `show_popup`).
+    pub(super) popup_views: std::collections::VecDeque<u32>,
+    /// Open pop-up windows by key (see `popup_windows`).
+    pub(super) popups: HashMap<u32, PopupWindow>,
+    pub(super) next_popup: u32,
     /// What the surface shows now (see `SurfaceUse`).
     pub(super) surface_use: Option<SurfaceUse>,
     /// The overlay that covers the surface while it gets its size (see `add_veil`), and
@@ -182,6 +189,8 @@ pub(super) struct Shell {
     /// The open context menu, or the last one (see `OpenMenu`).
     pub(super) menu: Option<OpenMenu>,
     pub(super) next_menu: u32,
+    /// Id of the next DevTools message of a tab's lock question (see `lock_probe`).
+    pub(super) next_probe_message: i32,
     /// The open site card, or the last one (see `OpenCard`).
     pub(super) card: Option<OpenCard>,
     /// Answers to permission requests while the browser runs, for the lock card.
@@ -250,14 +259,24 @@ pub(super) struct TabEntry {
     pub(super) frozen: bool,
     /// The user pinned this tab; the UI lists pinned tabs above the others.
     pub(super) pinned: bool,
+    /// The user marked this tab "keep active": the memory governor leaves it alone.
+    pub(super) keep_active: bool,
     /// The page's favicon as a PNG `data:` URL, re-encoded by the browser process.
     pub(super) favicon: Option<String>,
     /// The browser is being closed to discard the tab; keep the tab entry.
     pub(super) discarding: bool,
+    /// The page was discarded in place (`system::contents`): the browser and its view
+    /// stay, its renderer is gone, and the page reloads from its history entry when the
+    /// tab wakes. DevTools calls to the page wait until then.
+    pub(super) discarded_in_place: bool,
     /// The page started an audio stream since it last navigated.
     pub(super) played_audio: bool,
-    /// Audio streams are playing now (`played_audio` remembers any since navigation).
+    /// The page sounds now, as far as the browser can tell (see
+    /// `tab_governor::poll_audible`; `played_audio` remembers any stream since navigation).
     pub(super) audible: bool,
+    /// When the page last sounded or started an audio stream; the governor leaves it
+    /// awake for a while after (`tab_governor::AUDIBLE_GRACE`).
+    pub(super) last_audible: Option<Instant>,
     pub(super) muted: bool,
     /// Zoom level requested for this tab (see `zoom`).
     pub(super) zoom: f64,
@@ -270,6 +289,9 @@ pub(super) struct TabEntry {
     /// The last characters typed into the page's editable fields, compared with saved
     /// passwords (see `reuse`); cleared when the page navigates.
     pub(super) typed: crate::security::reuse::Typed,
+    /// The last question to the page about its locks (see `lock_probe`), since it
+    /// last navigated.
+    pub(super) lock_probe: Option<LockProbe>,
     pub(super) background_since: Option<Instant>,
     /// Cookie jar and storage of the tab, fixed for its life (see `session`).
     pub(super) session: Session,
@@ -296,16 +318,20 @@ impl TabEntry {
             can_go_forward: false,
             frozen: false,
             pinned: false,
+            keep_active: false,
             favicon: None,
             discarding: false,
+            discarded_in_place: false,
             played_audio: false,
             audible: false,
+            last_audible: None,
             muted: false,
             zoom: 0.0,
             workspace: 0,
             group: None,
             user_input: false,
             typed: Default::default(),
+            lock_probe: None,
             background_since: None,
             devtools: None,
             devtools_browser: None,

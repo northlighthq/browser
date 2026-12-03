@@ -70,6 +70,10 @@ impl Monitor {
     fn reclaim_available(&self) -> bool {
         match *self {}
     }
+
+    fn under_pressure(&self) -> bool {
+        match *self {}
+    }
 }
 
 /// Moves a page to a Page Lifecycle state ("frozen" or "active") through DevTools.
@@ -140,9 +144,53 @@ pub(super) fn schedule_governor() {
     }
 }
 
+/// How long a tab counts as playing audio after it last sounded, when the browser can
+/// tell (`contents::is_audible`): pauses between tracks or in a call keep it awake.
+const AUDIBLE_GRACE: Duration = Duration::from_secs(60);
+
+/// With the patched libcef, asks Chromium whether the tabs that started an audio stream
+/// sound now: updates their speaker icon and when they last sounded. A tab that sounded
+/// keeps being asked until it is silent, also after it navigated.
+fn poll_audible(now: Instant) {
+    if !contents::can_tell_audible() {
+        return;
+    }
+    let tabs: Vec<(TabId, i32)> = with_shell(|s| {
+        s.entries
+            .iter()
+            .filter(|(_, e)| (e.played_audio || e.audible) && !e.discarded_in_place)
+            .filter_map(|(&id, e)| Some((id, e.browser.as_ref()?.identifier())))
+            .collect()
+    });
+    let mut changed = false;
+    for (tab, browser_id) in tabs {
+        let Some(audible) = contents::is_audible(browser_id) else {
+            continue;
+        };
+        let flipped = with_shell(|s| {
+            let entry = s.entries.get_mut(&tab)?;
+            if audible {
+                entry.last_audible = Some(now);
+            }
+            let flipped = entry.audible != audible;
+            entry.audible = audible;
+            Some(flipped)
+        });
+        if flipped == Some(true) {
+            changed = true;
+            emit(EventKind::TabAudible, || Event::TabAudible { tab, audible });
+        }
+    }
+    if changed {
+        push_state();
+    }
+}
+
 /// Collects tab facts, asks the policy what to do and applies it.
 fn govern() {
     let now = Instant::now();
+    expire_lock_probes(now);
+    poll_audible(now);
     let decided = with_shell(|s| {
         if s.closing {
             return None;
@@ -158,27 +206,50 @@ fn govern() {
         let facts: Vec<TabFacts> = s
             .entries
             .iter()
-            .map(|(&id, e)| TabFacts {
-                id,
-                // The tab shown in split view is on screen too.
-                active: active == Some(id) || s.split == Some(id),
-                frozen: e.frozen,
-                discarded: e.discarded() || e.discarding,
-                audible: e.played_audio,
-                loading: e.loading || e.browser.is_none(),
-                user_input: e.user_input,
-                same_origin_tabs: governor::origin(&e.url)
-                    .and_then(|o| origins.get(&(e.session, o)).copied())
-                    .unwrap_or(1),
-                background_for: e
-                    .background_since
-                    .map_or(Duration::ZERO, |since| now.duration_since(since)),
+            .map(|(&id, e)| {
+                let (since_probe, probe_free) = e
+                    .lock_probe
+                    .as_ref()
+                    .map_or((None, false), |p| p.facts(now));
+                TabFacts {
+                    id,
+                    // The tab shown in split view is on screen too.
+                    active: active == Some(id) || s.split == Some(id),
+                    frozen: e.frozen,
+                    discarded: e.discarded() || e.discarding || e.discarded_in_place,
+                    audible: if contents::can_tell_audible() {
+                        e.last_audible
+                            .is_some_and(|at| now.duration_since(at) < AUDIBLE_GRACE)
+                    } else {
+                        e.played_audio
+                    },
+                    loading: e.loading || e.browser.is_none(),
+                    user_input: e.user_input,
+                    pinned: e.pinned,
+                    keep_active: e.keep_active,
+                    same_origin_tabs: governor::origin(&e.url)
+                        .and_then(|o| origins.get(&(e.session, o)).copied())
+                        .unwrap_or(1),
+                    since_probe,
+                    probe_free,
+                    background_for: e
+                        .background_since
+                        .map_or(Duration::ZERO, |since| now.duration_since(since)),
+                }
             })
             .collect();
         let used = s.memory.as_ref().and_then(Monitor::governed);
         let since_last_discard = s.last_discard.map(|at| now.duration_since(at));
         let can_compress = can_compress(s, &facts, used, now);
-        let actions = governor::decide(&s.policy, &facts, used, since_last_discard, can_compress);
+        let pressure = s.memory.as_ref().is_some_and(Monitor::under_pressure);
+        let actions = governor::decide(
+            &s.policy,
+            &facts,
+            used,
+            since_last_discard,
+            can_compress,
+            pressure,
+        );
         // A tab compressed after it was frozen is compressed again only after its next
         // freeze; its frames are asked for once the state is no longer borrowed.
         s.compressed_frozen.retain(|id| {
@@ -212,19 +283,22 @@ fn govern() {
         }
         let mut work = Vec::new();
         // Workers are stopped only once their discarded page is gone: a page that is
-        // still closing can send one more request and restart its worker.
+        // still closing can send one more request and restart its worker. A page
+        // discarded in place is asked to go at once, so its worker is stopped at the
+        // next tick.
         let mut stop_workers = Vec::new();
         let mut waiting = Vec::new();
         for id in std::mem::take(&mut s.worker_stops) {
             match s.entries.get(&id) {
                 Some(e) if e.discarding => waiting.push(id),
-                Some(e) if e.discarded() => {
+                Some(e) if e.discarded() || e.discarded_in_place => {
                     let live: Vec<&str> = s
                         .entries
                         .values()
                         .filter(|other| {
                             other.browser.is_some()
                                 && !other.discarding
+                                && !other.discarded_in_place
                                 && other.session == Session::Default
                         })
                         .map(|other| other.url.as_str())
@@ -239,7 +313,7 @@ fn govern() {
         let mut compress = None;
         for action in actions {
             let id = match action {
-                Action::Freeze(id) | Action::Discard(id) => id,
+                Action::Freeze(id) | Action::Discard(id) | Action::Probe(id) => id,
                 Action::Compress(bytes) => {
                     if s.memory.is_some() {
                         // Their frames are asked for once the state is no longer borrowed.
@@ -268,7 +342,16 @@ fn govern() {
             match action {
                 Action::Freeze(_) => entry.frozen = true,
                 Action::Discard(_) => {
-                    entry.discarding = true;
+                    // A patched libcef discards the page in place (see `discard`).
+                    if contents::can_discard_in_place() {
+                        entry.discarded_in_place = true;
+                        entry.frozen = false;
+                        entry.lock_probe = None;
+                        entry.played_audio = false;
+                        entry.last_audible = None;
+                    } else {
+                        entry.discarding = true;
+                    }
                     s.last_discard = Some(now);
                     // The DevTools session on the UI browser sees the workers of the
                     // default session only; stopping by origin there would hit that
@@ -278,7 +361,7 @@ fn govern() {
                         s.worker_stops.push(id);
                     }
                 }
-                Action::Compress(_) => {}
+                Action::Compress(_) | Action::Probe(_) => {}
             }
             work.push((action, browser));
         }
@@ -318,21 +401,18 @@ fn govern() {
                 }
             });
         }
-        let changed = !work.is_empty();
+        let changed = work.iter().any(|(a, _)| !matches!(a, Action::Probe(_)));
         for (action, browser) in work {
             match action {
                 Action::Freeze(tab) => {
                     set_lifecycle_state(&browser, "frozen");
                     emit(EventKind::TabSlept, || Event::TabSlept { tab });
                 }
-                // Forced close: skips beforeunload, which would block an unattended discard.
-                // Tabs with typed input are never discarded (see the governor policy).
                 Action::Discard(tab) => {
-                    if let Some(host) = browser.host() {
-                        host.close_browser(1);
-                    }
+                    discard(tab, &browser);
                     emit(EventKind::TabDiscarded, || Event::TabDiscarded { tab });
                 }
+                Action::Probe(tab) => start_lock_probe(tab, &browser, now),
                 Action::Compress(_) => {}
             }
         }
@@ -345,6 +425,37 @@ fn govern() {
             push_state();
         }
         schedule_governor();
+    }
+}
+
+/// Discards `tab`'s page. With a patched libcef the page is discarded in place: its
+/// renderer goes and its history, scroll position and form contents stay, and its
+/// DevTools close as when the browser closes. Otherwise, or if that fails, the browser
+/// is closed, forced: closing skips beforeunload, which would block an unattended
+/// discard (tabs with typed input are never discarded, see the governor policy).
+fn discard(tab: TabId, browser: &Browser) {
+    let in_place = with_shell(|s| s.entries.get(&tab).is_some_and(|e| e.discarded_in_place));
+    if in_place {
+        match contents::discard_in_place(browser.identifier()) {
+            Some(true) => {
+                close_devtools(tab);
+                return;
+            }
+            refused => {
+                eprintln!(
+                    "warning: cannot discard tab {tab} in place ({refused:?}); closing its browser instead"
+                );
+                with_shell(|s| {
+                    if let Some(entry) = s.entries.get_mut(&tab) {
+                        entry.discarded_in_place = false;
+                        entry.discarding = true;
+                    }
+                });
+            }
+        }
+    }
+    if let Some(host) = browser.host() {
+        host.close_browser(1);
     }
 }
 

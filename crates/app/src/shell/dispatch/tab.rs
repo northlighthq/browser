@@ -182,6 +182,23 @@ pub(super) fn set_muted(id: TabId, muted: bool) -> Result<(), String> {
     }
 }
 
+/// Marks tab `id` "keep active" (`keep`), waking it if it sleeps, or removes the mark.
+pub(super) fn set_keep_active(id: TabId, keep: bool) -> Result<(), String> {
+    let found = with_shell(|s| {
+        let entry = s.entries.get_mut(&id)?;
+        entry.keep_active = keep;
+        Some(())
+    });
+    if found.is_none() {
+        return Err(format!("cannot keep tab {id} active: no such tab"));
+    }
+    if keep {
+        wake_kept(id);
+    }
+    push_state();
+    Ok(())
+}
+
 /// Bookmarks the page of tab `id`, or removes its bookmark (see `bookmarks`). Pages of
 /// private tabs and protected containers are refused: bookmarks are kept in the clear
 /// in the settings file, so they would record where those sessions went.

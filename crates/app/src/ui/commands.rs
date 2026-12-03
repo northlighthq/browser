@@ -241,6 +241,12 @@ pub enum Command {
         id: TabId,
         muted: bool,
     },
+    /// Marks a tab "keep active", so the memory governor never freezes, compresses or
+    /// discards it (a sleeping tab is woken), or removes the mark.
+    SetKeepActive {
+        id: TabId,
+        keep: bool,
+    },
     /// Narrows the sidebar to icons, or widens it back.
     SetCompact {
         compact: bool,
@@ -1005,6 +1011,9 @@ pub fn announced(command: &Command) -> Announced {
             Emits(&[K::NavigationZoomChanged])
         }
         Command::SetMuted { .. } => Emits(&[K::TabMuted]),
+        Command::SetKeepActive { .. } => {
+            Silent("a mark for the memory governor; a woken tab reports itself (tab.woke)")
+        }
         Command::SetCompact { .. } => Emits(&[K::WindowCompactChanged]),
         Command::SetReplacements { .. } => Silent(
             "the user's escape from plugins that replace pieces of the interface: no plugin is told, it only stops drawing them",
@@ -1649,6 +1658,7 @@ mod tests {
             Command::ZoomReset,
             Command::ReopenClosedTab,
             Command::SetMuted { id: 1, muted: true },
+            Command::SetKeepActive { id: 1, keep: true },
             Command::SetCompact { compact: true },
             Command::SetReplacements { enabled: false },
             Command::MinimizeWindow,

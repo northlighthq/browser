@@ -157,6 +157,9 @@ All notable changes to this project are documented in this file. The format is b
   file sealed with a passphrase), `pack` writes a plugin directory into a package and
   `sign` signs it (`docs/plugins/packages.md`). The browser does not install packages
   yet.
+- "Keep tab active" in a tab's menu: the tab is never frozen, compressed or discarded to
+  save memory, and its icon carries a bolt. "Let tab sleep" removes the mark.
+
 - Saved passwords: "Save new logins while locked" (on by default). A login saved while
   the saved passwords are locked is encrypted without unlocking them and added at the
   next unlock; it can be filled only after that. A notice says how many were added,
@@ -487,6 +490,42 @@ All notable changes to this project are documented in this file. The format is b
   switches at once. The new tab and error pages take the theme's colours (their cards
   are a shade lighter in the dark theme than before), and DevTools in the dock follow
   the theme's colours as well as its light or dark choice.
+- `window.open` with a size (a sign-in or payment window) opens a pop-up window of its
+  own instead of a tab. A line above the page shows the site it is on, and "Not
+  secure" for a plain HTTP page; the window title ends with it too. The pop-up shares
+  its opener's session and can answer it. Links it opens become tabs; downloads and
+  permission requests from it are refused.
+
+- The address bar shows the whole address while it is not being edited: the host as
+  before, the path dimmed, the query and fragment more so. A piece that looks like a
+  token or a long id is shortened to "…" and shown whole when hovered; while the
+  pointer is over the bar, each piece takes a faint tint of its kind. Clicking edits the whole address, as
+  before.
+- Tabs are discarded (and reload when you return) far less: only tabs unused for 12
+  hours, only while 100 or more tabs are open, and never pinned tabs. Until then
+  background tabs stay frozen and compressed with their state. `--discard-after-minutes`
+  and `--discard-min-tabs` change both limits.
+  When the whole system runs out of memory (under 5 % of RAM available and under 10 %
+  of swap free), the least recently used tabs are discarded whatever their age, so
+  that the kernel does not kill tabs instead; pinned tabs, tabs kept active and tabs
+  with typed input still stay.
+- Background tabs of a site open in several tabs (articles, papers, wiki pages) are
+  frozen and compressed like any other, instead of staying awake: just before, the
+  page is asked whether it holds a Web Lock or has an IndexedDB database, which a
+  frozen page would keep from its other tabs. Sites that do stay awake and are asked
+  again every 10 minutes. The question runs where the page's scripts can neither see
+  nor change it, and only two counts come back.
+- With a libcef built with the browser's patch (ADR 0037), a discarded tab comes back
+  where it was left: its back and forward history, scroll position and form contents
+  are kept, and only its page and renderer process go. With a stock libcef the browser
+  says so on standard error and discards as before. Checked on a non-official build of
+  the patched libcef (ADR 0037); UNVERIFIED on an official one.
+- With the patched libcef, the browser also knows when a tab sounds: its speaker icon
+  and "Mute tab" appear while it plays and go when it stops, and a tab that has been
+  silent for a minute can be frozen again. With a stock libcef, a tab that started
+  audio stays awake until it navigates, and shows no speaker. Checked on a non-official
+  build of the patched libcef; UNVERIFIED on an official one.
+
 - Background tabs use less memory on Linux with zram swap. A sleeping tab (frozen in
   the background) has its memory compressed 35 s after it was left, even while the
   browser is within its memory budget; this needs the browser's own cgroup per page
@@ -620,6 +659,10 @@ All notable changes to this project are documented in this file. The format is b
 ### Fixed
 
 - The settings page's scroll bar is visible in the light theme; it was white on white.
+- Locking a protected container at level "everything" no longer aborts a libcef built
+  from source; the stock libcef only logged an error for it.
+- A window with private tabs no longer aborts a libcef built from source with the
+  browser's patches (ADR 0037).
 - Menus, site cards, password cards and address suggestions open sooner, without waiting
   for a picture of what is under them. They no longer cast a shadow past their edges; a
   thin border sets them apart, and menus have smaller corners.

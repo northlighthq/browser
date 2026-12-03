@@ -1,0 +1,99 @@
+diff --git a/libcef/browser/browser_host_base.cc b/libcef/browser/browser_host_base.cc
+index b6ae75703..d22b1feb0 100644
+--- a/libcef/browser/browser_host_base.cc
++++ b/libcef/browser/browser_host_base.cc
+@@ -7,6 +7,8 @@
+ #include <tuple>
+ 
+ #include "base/logging.h"
++#include "base/feature_list.h"
++#include "base/functional/callback_helpers.h"
+ #include "cef/libcef/browser/browser_guest_util.h"
+ #include "cef/libcef/browser/browser_info_manager.h"
+ #include "cef/libcef/browser/browser_platform_delegate.h"
+@@ -33,9 +35,12 @@
+ #include "content/public/browser/download_manager.h"
+ #include "content/public/browser/download_request_utils.h"
+ #include "content/public/browser/file_select_listener.h"
++#include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/navigation_entry.h"
+ #include "content/public/browser/render_view_host.h"
+ #include "content/public/browser/render_widget_host.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/common/content_features.h"
+ #include "ui/base/resource/resource_scale_factor.h"
+ #include "ui/gfx/image/image_skia.h"
+ #include "ui/shell_dialogs/select_file_policy.h"
+@@ -1740,3 +1745,72 @@ bool CefBrowserHostBase::EnsureFileDialogManager() {
+   }
+   return true;
+ }
++
++// Discarding a browser's page in place, and whether it sounds.
++//
++// content::WebContents::Discard releases the page's documents (and with them the
++// renderer process, once it hosts nothing else) while the WebContents and its
++// NavigationController stay in the browser process. The navigation entries keep the
++// back/forward list and each entry's page state (scroll position, form contents), and
++// the page reloads from them when the browser is shown again, or when
++// cef_browser_host_load_if_discarded asks for it. CEF exposes no API for this, so the
++// embedder looks these symbols up at run time and falls back to closing the browser
++// when they are missing (a stock libcef). The names start with `cef_` so that
++// libcef.lst exports them. Discard needs the WebContentsDiscard feature (enabled by
++// default only on Android); without it these functions refuse instead of reaching
++// the NOTREACHED in WebContentsImpl::Discard.
++
++namespace {
++
++content::WebContents* WebContentsForBrowserId(int browser_id) {
++  if (!CEF_CURRENTLY_ON_UIT()) {
++    return nullptr;
++  }
++  auto browser = CefBrowserHostBase::GetBrowserForBrowserId(browser_id);
++  return browser ? browser->GetWebContents() : nullptr;
++}
++
++}  // namespace
++
++// Returns 1 when the page was discarded, 0 for an unknown browser, a page already
++// discarded, the feature disabled or a call off the UI thread.
++extern "C" CEF_EXPORT int cef_browser_host_discard_contents(int browser_id) {
++  if (!base::FeatureList::IsEnabled(features::kWebContentsDiscard)) {
++    return 0;
++  }
++  content::WebContents* web_contents = WebContentsForBrowserId(browser_id);
++  if (!web_contents || web_contents->WasDiscarded()) {
++    return 0;
++  }
++  web_contents->Discard(base::DoNothing());
++  return 1;
++}
++
++// Reloads a discarded page from its navigation entry while the browser stays hidden.
++// Returns 1 when a load was started, 0 when the page needed none, -1 for an unknown
++// browser or off the UI thread.
++extern "C" CEF_EXPORT int cef_browser_host_load_if_discarded(int browser_id) {
++  content::WebContents* web_contents = WebContentsForBrowserId(browser_id);
++  if (!web_contents) {
++    return -1;
++  }
++  content::NavigationController& controller = web_contents->GetController();
++  if (!controller.NeedsReload()) {
++    return 0;
++  }
++  controller.LoadIfNecessary();
++  return 1;
++}
++
++// Whether browser `browser_id` plays sound now (content::WebContents::
++// IsCurrentlyAudible, which stays true for a moment after the sound stops). CEF reports
++// audio streams only to a CefAudioHandler that captures them, which mutes the browser's
++// own playback, so a browser that plays audio normally has no other way to know when a
++// tab stops sounding. Returns -1 for an unknown browser or off the UI thread.
++extern "C" CEF_EXPORT int cef_browser_host_is_currently_audible(int browser_id) {
++  content::WebContents* web_contents = WebContentsForBrowserId(browser_id);
++  if (!web_contents) {
++    return -1;
++  }
++  return web_contents->IsCurrentlyAudible() ? 1 : 0;
++}

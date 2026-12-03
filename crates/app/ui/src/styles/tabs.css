@@ -362,3 +362,18 @@ body.compact .new-tab-row .new-container {
   display: flex;
   flex: none;
 }
+
+/* A tab kept active: a bolt on the icon's top corner, clear of the container's dot. */
+.keep-active-mark {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--ground);
+  color: var(--ui-accent);
+  animation: badge-in 200ms var(--spring);
+}

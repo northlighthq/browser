@@ -402,7 +402,7 @@ wrap_task! {
 
 /// Gives the window the placeholder icon (see `icon`). Without it the desktop shows a
 /// generic one, so a failure is only a warning.
-fn set_app_icon(window: &Window) {
+pub(super) fn set_app_icon(window: &Window) {
     let Some(mut image) = image_create() else {
         eprintln!("warning: cannot create the window icon");
         return;
@@ -496,12 +496,15 @@ wrap_window_delegate! {
                 all.extend(s.dock.splitter_browser.clone());
                 all.extend(s.top_bar_browser.clone());
                 all.extend(s.surface_browser.clone());
+
                 // Its DevTools observers are CEF objects: released here, not after CEF
                 // shut down with the thread-local shell.
                 s.surface_use = None;
                 s.devtools_styles.clear();
                 all
             });
+            let mut browsers = browsers;
+            browsers.extend(popup_browsers());
             if browsers.is_empty() {
                 return 1;
             }

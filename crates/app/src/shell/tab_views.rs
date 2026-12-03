@@ -216,7 +216,7 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
                     asleep: s
                         .entries
                         .values()
-                        .filter(|e| e.frozen || e.discarded())
+                        .filter(|e| e.frozen || e.discarded() || e.discarded_in_place)
                         .count(),
                     tabs: s.entries.len(),
                 },
@@ -573,30 +573,55 @@ wrap_task! {
     }
 }
 
-/// Brings a tab back to life without activating it: recreates a discarded tab and
-/// resumes a frozen one. Used for the tab shown in split view.
+/// Brings a tab back to life without activating it: recreates or reloads a discarded tab
+/// and resumes a frozen one. Used for the tab shown in split view.
 pub(super) fn wake(id: TabId) {
-    let found = with_shell(|s| {
-        let entry = s.entries.get_mut(&id)?;
-        entry.background_since = None;
-        let resume = entry.frozen.then(|| entry.browser.clone()).flatten();
-        entry.frozen = false;
-        Some((entry.discarded().then(|| entry.url.clone()), resume))
-    });
-    let Some((recreate, resume)) = found else {
-        return;
-    };
-    revive(id, recreate, resume);
+    wake_in_background(id, true);
 }
 
-/// Recreates a discarded tab's view from `recreate` (its address) or resumes a frozen
-/// tab's `resume` browser, and reports that the tab woke.
-fn revive(id: TabId, recreate: Option<String>, resume: Option<Browser>) {
-    let woke = recreate.is_some() || resume.is_some();
+/// Like `wake`, for a tab the user marked "keep active": it stays in the background, so
+/// its background time is kept and counts again once the mark is removed.
+pub(super) fn wake_kept(id: TabId) {
+    wake_in_background(id, false);
+}
+
+/// `wake`, resetting the tab's background time when it is `shown`.
+fn wake_in_background(id: TabId, shown: bool) {
+    let found = with_shell(|s| {
+        let entry = s.entries.get_mut(&id)?;
+        if shown {
+            entry.background_since = None;
+        }
+        let resume = entry.frozen.then(|| entry.browser.clone()).flatten();
+        entry.frozen = false;
+        let reload = std::mem::take(&mut entry.discarded_in_place)
+            .then(|| entry.browser.clone())
+            .flatten();
+        Some((entry.discarded().then(|| entry.url.clone()), resume, reload))
+    });
+    let Some((recreate, resume, reload)) = found else {
+        return;
+    };
+    revive(id, recreate, resume, reload);
+}
+
+/// Recreates a discarded tab's view from `recreate` (its address), reloads the page of a
+/// tab discarded in place in its `reload` browser or resumes a frozen tab's `resume`
+/// browser, and reports that the tab woke.
+fn revive(id: TabId, recreate: Option<String>, resume: Option<Browser>, reload: Option<Browser>) {
+    let woke = recreate.is_some() || resume.is_some() || reload.is_some();
     if let Some(url) = recreate
         && let Err(e) = create_view(id, &url)
     {
         eprintln!("error: {e}");
+    }
+    // Showing the view would reload the page too (Chromium reloads a discarded page when
+    // it becomes visible); a tab woken in the background stays hidden, so the load is
+    // asked for in every case.
+    if let Some(browser) = reload
+        && contents::load_if_discarded(browser.identifier()).is_none()
+    {
+        eprintln!("error: cannot reload the discarded page of tab {id}");
     }
     if let Some(browser) = resume {
         set_lifecycle_state(&browser, "active");
@@ -650,12 +675,15 @@ pub(super) fn activate(id: TabId, focus: bool) {
         entry.background_since = None;
         let resume = entry.frozen.then(|| entry.browser.clone()).flatten();
         entry.frozen = false;
-        Some((entry.discarded().then(|| entry.url.clone()), resume))
+        let reload = std::mem::take(&mut entry.discarded_in_place)
+            .then(|| entry.browser.clone())
+            .flatten();
+        Some((entry.discarded().then(|| entry.url.clone()), resume, reload))
     });
-    let Some((recreate, resume)) = found else {
+    let Some((recreate, resume, reload)) = found else {
         return;
     };
-    revive(id, recreate, resume);
+    revive(id, recreate, resume, reload);
     let (activated, workspace, split_closed) = changes;
     if let Some(tab) = searched {
         emit(EventKind::FindEnded, || Event::FindEnded { tab });
@@ -759,6 +787,8 @@ fn detach_tab(browser_id: i32) {
             entry.frozen = false;
             entry.user_input = false;
             entry.played_audio = false;
+            entry.last_audible = None;
+            entry.lock_probe = None;
             entry.loading = false;
             entry.browser = None;
             entry.view.take()

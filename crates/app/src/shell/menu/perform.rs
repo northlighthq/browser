@@ -162,6 +162,10 @@ pub(super) fn perform(
             id: tab.ok_or_else(|| need("a tab"))?,
             muted: action == MenuAction::TabMute,
         }),
+        MenuAction::TabKeepActive | MenuAction::TabAllowSleep => run(Command::SetKeepActive {
+            id: tab.ok_or_else(|| need("a tab"))?,
+            keep: action == MenuAction::TabKeepActive,
+        }),
         MenuAction::TabNewGroup => run(Command::NewGroup {
             tab: tab.ok_or_else(|| need("a tab"))?,
         }),

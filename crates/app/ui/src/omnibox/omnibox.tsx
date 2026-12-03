@@ -2,8 +2,8 @@
 // bar (`bar`) the suggestions are drawn on the surface over the page, below the field,
 // and the page never moves.
 
-import { createEffect, createSignal, on, Show } from "solid-js";
-import { addressKind, shownAddress } from "../app/address";
+import { createEffect, createSignal, For, on, Show } from "solid-js";
+import { addressKind, addressParts, shownAddress } from "../app/address";
 import { send } from "../app/bridge";
 import { escapeRequest, focusAddress } from "../app/focus";
 import { SearchIcon } from "../components/icons";
@@ -152,6 +152,7 @@ export function Omnibox(props: { bar?: boolean }) {
         <Show when={addressKind(ui.url, focused()) !== "search"} fallback={<SearchIcon />}>
           <SiteButton bar={!!props.bar} />
         </Show>
+        <div class="address-field" classList={{ drawn: !focused() && addressParts(ui.url).length > 0 }}>
         <input
           ref={address}
           type="text"
@@ -212,6 +213,35 @@ export function Omnibox(props: { bar?: boolean }) {
             }
           }}
         />
+        {/* The whole address while the field is not focused: the host as it is, the
+            rest dimmed, each piece tinted under the pointer. The field keeps the host as
+            its value for screen readers; a press here edits it, as one on the field. */}
+        <Show when={!focused() && addressParts(ui.url).length > 0}>
+          <div
+            class="address-parts"
+            aria-hidden="true"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              address.focus();
+            }}
+            // Native, so that the document's menu handler never sees this element: the
+            // field's own menu opens, as for a right-click on the field.
+            on:contextmenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              address.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: e.clientX, clientY: e.clientY }));
+            }}
+          >
+            <For each={addressParts(ui.url)}>
+              {(part) => (
+                <span class={`address-part part-${part.kind}`} title={part.full}>
+                  {part.text}
+                </span>
+              )}
+            </For>
+          </div>
+        </Show>
+        </div>
         <Show when={ui.zoom !== 100}>
           <ZoomButton />
         </Show>

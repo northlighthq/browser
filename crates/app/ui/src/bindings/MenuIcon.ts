@@ -3,4 +3,4 @@
 /**
  * Icons a menu item can show in the UI page's menus; native menus show none.
  */
-export type MenuIcon = "plus" | "pin" | "speaker" | "muted" | "split" | "group" | "copy" | "link" | "close" | "folder" | "gear" | "sidebar" | "sun" | "back" | "workspace" | "home" | "briefcase" | "book" | "code" | "star" | "heart" | "private" | "container" | "lock" | "forward" | "reload" | "search" | "download" | "edit" | "trash" | "collapse" | "expand";
+export type MenuIcon = "plus" | "pin" | "speaker" | "muted" | "split" | "group" | "copy" | "link" | "close" | "folder" | "gear" | "sidebar" | "sun" | "back" | "workspace" | "home" | "briefcase" | "book" | "code" | "star" | "heart" | "private" | "container" | "lock" | "forward" | "reload" | "search" | "download" | "edit" | "trash" | "collapse" | "expand" | "bolt";

@@ -23,6 +23,44 @@ export const backAndForward = check("back and forward", async () => {
   await waitFor("title Two", async () => (await activeTitle()) === "Fixture Two");
 });
 
+export const addressDrawnWhole = check("the address field shows the whole address, the host plain, the rest dimmed and random pieces shortened, all tinted under the pointer", async () => {
+  const token = "a8f5f167f44f4964e6c998dee827110c";
+  const url = `${origin}/two.html?ref=docs&token=${token}#top`;
+  await command({ cmd: "open_tab", url });
+  const tab = await waitFor("its tab", async () => (await uiState()).tabs.find((t) => t.url === url && !t.loading));
+  const host = new URL(origin).host;
+  const drawn = () => ui.eval(`document.querySelector(".address-parts")?.textContent ?? ""`);
+  await waitFor("the address drawn", async () => (await drawn()) === `${host}/two.html?ref=docs&token=…#top`);
+  const look = () =>
+    ui.eval(`[...document.querySelectorAll(".address-part")].map((e) => ({ kind: e.className.split(" ")[1].slice(5), text: e.textContent, title: e.title, color: getComputedStyle(e).color }))`);
+  const parts = await look();
+  const of = (text) => parts.find((p) => p.text === text);
+  if (of(host)?.kind !== "host" || of("two.html")?.kind !== "path") throw new Error(`parts ${JSON.stringify(parts)}`);
+  if (of("…")?.title !== token) throw new Error(`the shortened piece keeps ${JSON.stringify(of("…"))}`);
+  if (of(host).color === of("two.html").color || of("two.html").color === of("docs").color)
+    throw new Error(`host, path and query look alike: ${of(host).color} ${of("two.html").color} ${of("docs").color}`);
+  const at = (text) =>
+    ui.eval(`(() => { const e = [...document.querySelectorAll(".address-part")].find((e) => e.textContent === ${JSON.stringify(text)});
+      const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  const [px, py] = await at("two.html");
+  await ui.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py });
+  // Over the bar, every piece takes its tint, not only the one under the pointer.
+  await waitFor("the whole address tinted", async () => {
+    const now = await look();
+    return ["two.html", host, "docs"].every((t) => now.find((p) => p.text === t)?.color !== of(t).color);
+  });
+  // A press on the drawn address edits the whole address, as one on the field.
+  await ui.send("Input.dispatchMouseEvent", { type: "mousePressed", x: px, y: py, button: "left", clickCount: 1 });
+  await ui.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: px, y: py, button: "left", clickCount: 1 });
+  await waitFor("the field edits the whole address", () =>
+    ui.eval(`(() => { const f = document.querySelector(".omnibox input"); return document.activeElement === f && f.value === ${JSON.stringify(url)}
+      && !document.querySelector(".address-parts"); })()`));
+  await ui.eval(`document.activeElement.blur()`);
+  await ui.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
+  await command({ cmd: "close_tab", id: tab.id });
+  await waitFor("its tab closed", async () => !(await uiState()).tabs.some((t) => t.id === tab.id));
+});
+
 export const hoverShowsLinkTarget = check("the link under the pointer is shown in the sidebar", async () => {
   const url = `${origin}/menu.html#hover`;
   await command({ cmd: "open_tab", url });
@@ -47,6 +85,29 @@ export const windowOpenOpensTab = check("window.open from a page opens a tab", a
   s.close();
   await waitFor("2 tabs", async () => (await uiState()).tabs.length === 2);
   await waitFor("popup title", async () => (await activeTitle()) === "Fixture One");
+});
+
+export const popupWindows = check("window.open with a size opens a pop-up window, not a tab, that answers its opener", async () => {
+  const opener = (await targets()).find((t) => t.url.startsWith(`${origin}/two.html`));
+  const s = new Session(opener.webSocketDebuggerUrl);
+  const tabs = (await uiState()).tabs.length;
+  const signIn = `${origin}/one.html?popup`;
+  await s.eval(`window.got = null; addEventListener("message", (e) => { window.got = e.data; });
+    window.pop = window.open(${JSON.stringify(signIn)}, "signin", "width=480,height=560"); true`, true);
+  const popup = await waitFor("the pop-up's page", async () => (await targets()).find((t) => t.url === signIn));
+  if ((await uiState()).tabs.length !== tabs) throw new Error("the pop-up opened as a tab");
+  const p = new Session(popup.webSocketDebuggerUrl);
+  await p.eval(`window.opener.postMessage("signed-in", "*"); true`);
+  await waitFor("the opener got the answer", async () => (await s.eval("window.got")) === "signed-in");
+  p.close();
+  await s.eval("window.pop.close(); true");
+  await waitFor("the pop-up closed", async () => !(await targets()).some((t) => t.url === signIn));
+  // Without a click Blink opens nothing, window or tab.
+  const unasked = `${origin}/one.html?unasked`;
+  await s.eval(`window.open(${JSON.stringify(unasked)}, "w", "width=300,height=300"); window.open(${JSON.stringify(unasked)}); true`);
+  await new Promise((r) => setTimeout(r, 1000));
+  if ((await targets()).some((t) => t.url === unasked) || (await uiState()).tabs.length !== tabs) throw new Error("a page opened a window without a click");
+  s.close();
 });
 
 export const unreachableShowsErrorPage = check("unreachable address shows the error page and keeps the URL", async () => {

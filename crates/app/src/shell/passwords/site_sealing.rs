@@ -24,9 +24,10 @@
 //! (`container_site_data::CODEC`) with the origin's data.
 //!
 //! DevTools answers arrive on the UI thread, sometimes inside `send_dev_tools_message`
-//! before it returns, so a message's id is recorded before it is sent. An export's
-//! result is copied at once and parsed on a thread of its own, never on the UI thread;
-//! nothing of it is logged.
+//! before it returns, so a message's id is recorded before it is sent. Answers and
+//! events are handled in a posted task, never inside the observer (`post_answer`). An
+//! export's result is copied at once and parsed on a thread of its own, never on the UI
+//! thread; nothing of it is logged.
 
 use super::*;
 use crate::passwords::keys::Plain;
@@ -928,7 +929,13 @@ fn check_loaded(id: ContainerId) {
 }
 
 /// A DevTools command of the hidden browser of `id` was answered.
-fn method_result(id: ContainerId, generation: u32, message: i32, success: bool, result: &[u8]) {
+fn method_result(
+    id: ContainerId,
+    generation: u32,
+    message: i32,
+    success: bool,
+    result: Zeroizing<Vec<u8>>,
+) {
     let found = with_shell(|s| {
         let job = s
             .passwords
@@ -964,7 +971,7 @@ fn method_result(id: ContainerId, generation: u32, message: i32, success: bool, 
         run_answered(id, result);
         return;
     }
-    let Ok(value) = serde_json::from_slice::<serde_json::Value>(result) else {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&result) else {
         fail(id, "DevTools answered something that is not JSON");
         return;
     };
@@ -1117,7 +1124,7 @@ fn run_codec(id: ContainerId) {
 }
 
 /// The codec answered for the current origin of `id`.
-fn run_answered(id: ContainerId, result: &[u8]) {
+fn run_answered(id: ContainerId, result: Zeroizing<Vec<u8>>) {
     let found = with_shell(|s| {
         let job = s.passwords.site_jobs.get_mut(&id)?;
         let current = job.current.take()?;
@@ -1131,19 +1138,16 @@ fn run_answered(id: ContainerId, result: &[u8]) {
         return;
     };
     match parser {
-        // Copied at once and parsed on the parsing thread, labelled with the origin of
-        // the document the browser created, never with anything the page returned.
+        // Parsed on the parsing thread, labelled with the origin of the document the
+        // browser created, never with anything the page returned.
         Some(parser) => {
-            if parser
-                .send(Parse::Origin(origin, Zeroizing::new(result.to_vec())))
-                .is_err()
-            {
+            if parser.send(Parse::Origin(origin, result)).is_err() {
                 fail(id, "the site data's parsing thread stopped");
                 return;
             }
         }
         None => {
-            let threw = serde_json::from_slice::<serde_json::Value>(result)
+            let threw = serde_json::from_slice::<serde_json::Value>(&result)
                 .map_or(true, |v| v.get("exceptionDetails").is_some());
             if threw {
                 fail(id, "a site's storage refused its data");
@@ -1291,12 +1295,68 @@ wrap_dev_tools_message_observer! {
             success: i32,
             result: Option<&[u8]>,
         ) {
-            method_result(self.container, self.generation, message_id, success == 1, result.unwrap_or_default());
+            // Copied at once: the answer may hold site data.
+            let result = Zeroizing::new(result.unwrap_or_default().to_vec());
+            post_answer(self.container, self.generation, Answer::Result { message: message_id, success: success == 1, result });
         }
 
         fn on_dev_tools_event(&self, _browser: Option<&mut Browser>, method: Option<&CefString>, params: Option<&[u8]>) {
             let method = method.map(|m| m.to_string()).unwrap_or_default();
-            devtools_event(self.container, self.generation, &method, params.unwrap_or_default());
+            let params = params.unwrap_or_default().to_vec();
+            post_answer(self.container, self.generation, Answer::Event { method, params });
+        }
+    }
+}
+
+/// What the hidden browser's DevTools said, handled in a task of its own.
+enum Answer {
+    Result {
+        message: i32,
+        success: bool,
+        result: Zeroizing<Vec<u8>>,
+    },
+    Event {
+        method: String,
+        params: Vec<u8>,
+    },
+}
+
+/// Hands `answer` to a posted task. CEF calls the observer while it walks its list of
+/// DevTools observers, and a command sent from there (the next step of a job) can make
+/// Chromium notify that list again before the walk ends: re-entering it fails
+/// Chromium's `ObserverList` re-entrancy check, which aborts the browser in a libcef
+/// that is not an official build. Tasks keep the order in which they were posted.
+fn post_answer(container: ContainerId, generation: u32, answer: Answer) {
+    let mut task = SiteAnswerTask::new(container, generation, Arc::new(Mutex::new(Some(answer))));
+    if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+        eprintln!("error: cannot post an answer about a container's site data");
+        fail(
+            container,
+            "cannot hand on the hidden browser's DevTools answer",
+        );
+    }
+}
+
+wrap_task! {
+    struct SiteAnswerTask {
+        container: ContainerId,
+        generation: u32,
+        // Taken once by `execute`.
+        answer: Arc<Mutex<Option<Answer>>>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let answer = self.answer.lock().ok().and_then(|mut a| a.take());
+            match answer {
+                Some(Answer::Result { message, success, result }) => {
+                    method_result(self.container, self.generation, message, success, result);
+                }
+                Some(Answer::Event { method, params }) => {
+                    devtools_event(self.container, self.generation, &method, &params);
+                }
+                None => {}
+            }
         }
     }
 }

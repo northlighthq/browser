@@ -44,6 +44,7 @@ use crate::security::sitecard::{
     SiteAddress, SslFacts, StorageUse,
 };
 use crate::settings::{self, AddressBar, Settings, SidebarSide};
+use crate::system::contents;
 #[cfg(target_os = "linux")]
 use crate::system::scope;
 use crate::ui::commands::{self, Command};
@@ -104,10 +105,14 @@ use ui_state::*;
 
 // Tabs: their views, their CEF handlers, workspaces, and what keeps them small.
 mod handlers;
+mod lock_probe;
+mod popup_windows;
 mod tab_governor;
 mod tab_views;
 mod workspaces;
 use handlers::*;
+use lock_probe::*;
+use popup_windows::*;
 use tab_governor::*;
 use tab_views::*;
 use workspaces::*;

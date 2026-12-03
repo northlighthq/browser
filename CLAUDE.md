@@ -47,7 +47,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       browser), ui_state.rs (`UiState` pushed to the page), renderer.rs;
                       tab_views.rs (create, activate, close tabs), handlers/ (tab client
                       in mod.rs, one file per CEF handler family), workspaces.rs,
-                      tab_governor.rs (freeze, compress, discard); overlay/ (the surface;
+                      tab_governor.rs (freeze, compress, discard), lock_probe.rs (asks
+                      a page about its locks before freezing); overlay/ (the surface;
                       snapshots, veil, dropdown), menu/, site_cards/, prompt_queue.rs,
                       passwords/ (cards, autofill, vault card, settings section, sealed
                       containers); inspector/ (DevTools; dock, bridge, theme),
@@ -64,6 +65,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
   src/system/         process setup: app.rs (CEF App shared by all processes; hands off
                       to `shell`), profile.rs (XDG profile location, pure, tested),
                       scope.rs (own systemd scope, one cgroup per renderer, Linux),
+                      contents.rs (what a patched libcef adds: discarding a page in
+                      place, whether it sounds; looked up at run time; ADR 0037),
                       heap.rs (glibc malloc tuning), tuning.rs (Chromium switches)
   src/security/       guard.rs (startup hardening: switch and environment checks),
                       privacy.rs (privacy defaults: switches, features and per-context
@@ -92,6 +95,7 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       and site data; codec.js exports and imports site data), zoom.rs
                       (zoom steps); pure, tested
   src/memory/         governor.rs (which background tabs to freeze or discard),
+                      locks.rs (the question about a page's locks, its answers),
                       memstat.rs (Linux), workers.rs (service workers of discarded tabs)
   src/navigation/     omnibox.rs (input to URL), search.rs (custom engines, templates,
                       keywords), suggest.rs (remote suggestions), history.rs (session

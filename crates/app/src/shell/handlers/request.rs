@@ -13,7 +13,7 @@ use super::*;
 const BLOCKED_REFRESH_MS: i64 = 500;
 
 wrap_request_handler! {
-    pub(super) struct TabRequestHandler;
+    pub(in crate::shell) struct TabRequestHandler;
 
     impl RequestHandler {
         // Called on the UI thread before a frame of a tab navigates, redirects included.
