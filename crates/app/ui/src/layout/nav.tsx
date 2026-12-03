@@ -1,17 +1,32 @@
-// Home, back, forward and reload or stop: at the left of the top bar.
+// Home, back, forward and reload or stop, in the top bar: home at its left; the others
+// beside it, or at the start of the address field when the address bar is in the top
+// bar (as in other browsers, where they lead into the address).
 
 import { Show } from "solid-js";
 import { send } from "../app/bridge";
 import { BackIcon, CloseIcon, ForwardIcon, HomeIcon, ReloadIcon } from "../components/icons";
 import { ui } from "../app/store";
 
-/** Home, back, forward and reload, at the left of the top bar. */
-export function Nav() {
+/** Home (`home`) and back, forward and reload (`history`), as asked. */
+export function Nav(props: { home?: boolean; history?: boolean }) {
   return (
-    <nav class="nav">
-      <button class="icon" title="Home" aria-label="Home" onClick={() => send({ cmd: "home" })}>
-        <HomeIcon />
-      </button>
+    <nav class="nav" classList={{ history: !props.home }}>
+      <Show when={props.home}>
+        <button class="icon" title="Home" aria-label="Home" onClick={() => send({ cmd: "home" })}>
+          <HomeIcon />
+        </button>
+      </Show>
+      <Show when={props.history}>
+        <HistoryButtons />
+      </Show>
+    </nav>
+  );
+}
+
+/** Back, forward and reload or stop. */
+function HistoryButtons() {
+  return (
+    <>
       <button class="icon back" title="Back (Alt+Left)" aria-label="Back" disabled={!ui.canGoBack} onClick={() => send({ cmd: "back" })}>
         <BackIcon />
       </button>
@@ -28,6 +43,6 @@ export function Nav() {
           <CloseIcon size={13} />
         </Show>
       </button>
-    </nav>
+    </>
   );
 }

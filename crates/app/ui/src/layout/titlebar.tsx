@@ -28,22 +28,27 @@ function WindowButtons() {
 }
 
 /**
- * The top bar: the window's title bar across its whole width. The navigation buttons at
- * the left, the address field in the middle when the settings put it there, and the
- * window buttons at the right where the window has no frame of its own. Its empty space
- * moves the window (`app-region: drag` in styles/topbar.css).
+ * The top bar: the window's title bar across its whole width. Home at the left; back,
+ * forward and reload beside it, or, when the settings put the address field here, at
+ * the start of the page area, leading into the long address field; the window buttons
+ * at the right where the window has no frame of its own. Its empty space moves the
+ * window (`app-region: drag` in styles/topbar.css).
  */
 export function TopBar(props: { doc: Document }) {
   bodyClass(props.doc, "light", () => ui.light);
   createEffect(() => applyLook(props.doc));
   bodyClass(props.doc, "right", () => ui.settings.sidebarSide === "right");
   bodyClass(props.doc, "sidebar-compact", () => ui.compact);
+  bodyClass(props.doc, "window-buttons", () => ui.windowButtons);
   return (
     <div class="topbar-row">
-      <Nav />
+      <Nav home history={!topBarShown()} />
       <div class="topbar-middle">
-        <Show when={topBarShown() && !ui.settingsOpen}>
-          <Omnibox bar />
+        <Show when={topBarShown()}>
+          <Nav history />
+          <Show when={!ui.settingsOpen}>
+            <Omnibox bar />
+          </Show>
         </Show>
       </div>
       <Show when={ui.windowButtons}>
