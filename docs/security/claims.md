@@ -290,6 +290,23 @@ Plugins installed from a signed package file in Settings, Plugins (Linux). Unit 
 | Revoking a grant of an installed plugin stops its events; uninstalling deletes its directory and record, and its kept settings and store are not written again afterwards. | Verified | end-to-end: "its grants show in its category, are audited, and revoking one stops its events", "uninstalling deletes the plugin's files and record"; `installed::tests::uninstalling_deletes_the_plugins_directory`, `plugin_hosts::tests::an_uninstalled_plugins_files_are_not_written_again`, `supervisor::tests::requests::stopping_a_plugin_writes_its_store_at_once_unless_it_was_uninstalled` |
 | An installed plugin that is turned off keeps its settings category, where its grants can still be given and revoked and are written to its record; a disabled one's grants can only be revoked. | Verified for a turned-off plugin; UNVERIFIED for a disabled one (the refusal has no test) | end-to-end: "a turned-off plugin keeps its category, where its grants still change" |
 
+## Marketplaces (`docs/adr/0037-marketplaces-as-signed-git-repositories.md`, `docs/plugins/marketplaces.md`)
+
+Marketplaces in Settings, Plugins (Linux) and `devkit marketplace`. Unit tests:
+`cargo test -p package --lib index::`, `cargo test -p plugins --lib install::marketplaces`
+and `cargo test -p app --lib installed::`; integration: `cargo test -p devkit --test cli
+marketplace`; the end-to-end checks are in `tools/e2e/checks/marketplaces.mjs`.
+
+| Claim | Status | Tests |
+| --- | --- | --- |
+| An index is accepted only with a 64-byte signature that verifies strictly with the pinned key over the index's own domain and exact bytes, and only if it names that key; any changed byte, another key, another index's signature and package or key rotation signatures are refused. | Verified | `index::tests::refuses_an_index_with_any_byte_changed`, `index::tests::refuses_a_signature_with_any_byte_changed_or_of_another_length`, `index::tests::refuses_an_index_signed_by_another_key`, `index::tests::refuses_an_index_that_names_another_key_than_the_one_that_signed_it`, `index::tests::refuses_a_valid_signature_of_another_index`, `index::tests::refuses_signatures_made_for_packages_or_key_rotations`; end-to-end: "a third-party marketplace is added with its fingerprint, browsed and installed from through the card" (forged signature) |
+| A marketplace is added only if the fingerprint the user gave, short or full, names the key that signed its index. | Verified | `index::tests::opens_an_index_whose_key_has_the_given_fingerprint_in_any_form`, `index::tests::refuses_a_fingerprint_that_is_not_the_index_key`; end-to-end: the same check (wrong fingerprint) |
+| An index older than the last accepted one, one reusing its serial with other contents, and an expired one are refused, and a refused index is not used. | Verified | `index::tests::refuses_an_older_serial_and_a_reused_one_with_other_contents`, `index::tests::an_index_is_fresh_until_it_expires`; end-to-end: the same check (older index on Refresh) |
+| The index and the list of marketplaces are parsed as hostile input: unknown, duplicate, missing and `null` fields, arrays for objects, other formats, out-of-range numbers, bad text and every limit are refused. | Verified | `index::tests::*`, `marketplaces::tests::refuses_a_file_that_is_not_what_the_browser_writes`, `marketplaces::tests::bounds_the_number_of_marketplaces`; fuzz target `index` |
+| A package from a marketplace reaches the install card only if it is exactly the listed file (size and SHA-256) and, verified, the listed id, version and publisher key; every check of a package file and the pinned key still apply. | Verified (unit; the end-to-end check installs a listed package but does not serve a different one) | `marketplaces::tests::a_download_must_be_exactly_the_listed_package`, `marketplaces::tests::a_verified_package_must_be_the_listed_plugin_version_and_publisher` |
+| The install card of a plugin from a marketplace other than the official one says it comes from a third-party marketplace, with the host the user added it from, and that the browser's maintainers have not reviewed it. | Verified | end-to-end: the same check |
+| A marketplace is fetched only when the user adds, opens or installs from it: not at start-up, not when the settings open, not when it is removed; requests carry no cookie or referrer. | Verified | end-to-end: the same check, and "an added marketplace stays listed after a restart and is not fetched at start-up" |
+
 ## Plugin widgets, modals and menus (`docs/plugins/components.md`, `docs/plugins/widgets.md`)
 
 What a plugin draws in the interface and how its controls reach it. Unit tests:
