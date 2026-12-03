@@ -105,11 +105,10 @@ export function Fold(props: { id: string; title: string; folded: boolean; summar
   );
 }
 
-/** The verdict at the top of a card: a large state icon in the card's accent, one line. */
-export function Hero(props: { icon: JSX.Element; title: string; site: string; session: CardSession; note?: string }) {
+/** The verdict at the top of a card: one line, in the card's accent when it warns. */
+export function Hero(props: { title: string; site: string; session: CardSession; note?: string }) {
   return (
     <header class="card-hero">
-      <span class="card-hero-icon">{props.icon}</span>
       <div class="card-hero-text">
         <h2>{props.title}</h2>
         <p class="card-site">

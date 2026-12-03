@@ -6,7 +6,7 @@ import type { LockCard } from "../../bindings/LockCard";
 import type { UiSiteCard } from "../../bindings/UiSiteCard";
 import { send } from "../../app/bridge";
 import { ui } from "../../app/store";
-import { CloseIcon, CopyIcon, InsecureIcon, SiteIcon, TrashIcon } from "../../components/icons";
+import { CloseIcon, CopyIcon, TrashIcon } from "../../components/icons";
 import { CountUp, failed, Fold, Hero, ready, sessionNote, Stat, StatText } from "./parts";
 
 /** Subject alternative names shown before "Show all". */
@@ -35,11 +35,6 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
   return (
     <>
       <Hero
-        icon={
-          <Show when={security() === "secure"} fallback={<InsecureIcon />}>
-            <SiteIcon />
-          </Show>
-        }
         title={SECURITY_TITLES[security()]}
         site={props.card.site}
         session={props.card.session}

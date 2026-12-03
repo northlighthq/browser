@@ -3,7 +3,6 @@
 import { For, Show } from "solid-js";
 import type { ShieldCard } from "../../bindings/ShieldCard";
 import type { UiSiteCard } from "../../bindings/UiSiteCard";
-import { ShieldIcon } from "../../components/icons";
 import { CountUp, Fold, Hero, sessionNote, Stat } from "./parts";
 import { Component } from "./components";
 
@@ -14,7 +13,7 @@ export function ShieldBody(props: { card: UiSiteCard; shield: ShieldCard }) {
     !s().enabled ? "Blocking is off" : s().allowed ? "Ads allowed on this site" : s().requests === 0 ? "Nothing to block" : "Trackers blocked";
   return (
     <>
-      <Hero icon={<ShieldIcon />} title={title()} site={props.card.site} session={props.card.session} />
+      <Hero title={title()} site={props.card.site} session={props.card.session} />
       <div class="card-stats">
         <Stat value={s().requests} label={s().requests === 1 ? "request" : "requests"} />
         <Stat value={s().hosts} label={s().hosts === 1 ? "host" : "hosts"} />
