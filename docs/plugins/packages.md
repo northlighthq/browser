@@ -549,7 +549,8 @@ a temporary file and a rename.
 
 Deviations from section 6: the previous version is kept under its own version's name
 rather than as `previous.package`, so a rollback is the same load as any other; only
-file installs exist (`source` `{"file": true}`); `placements` are not recorded yet.
+file installs are recorded (`source` `{"file": true}`), and a plugin installed from a
+marketplace is recorded the same way (ADR 0037); `placements` are not recorded yet.
 A version change of a format is a new `format` number, and a file of an unknown format
 disables what it describes rather than being guessed at.
 
@@ -567,7 +568,8 @@ contributions are registered at once; logic loads only on a wake-up.
   it, shows updates for plugins installed from it.
 - With `auto_update` on (per plugin, user's choice), the browser checks at most once a
   day, on a worker thread, through the plugin's source: the marketplace index it came
-  from, or `update.release_url`:
+  from, or `update.release_url` (ADR 0037 drops the daily marketplace fetch: updates
+  from a marketplace are found when the user opens it). A release descriptor:
 
   ```json
   { "id": "org.example.weather", "version": "1.3.0",

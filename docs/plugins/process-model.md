@@ -397,7 +397,7 @@ place.
 | `plugins` | library | Browser-side plugin logic without CEF: contribution registry, grant store and consent text, broker table (`required_capability`), rate limits, audit log, lifecycle state machine, host placement (`host_for`), host supervisor for the shared and dedicated hosts (spawning through an injected launcher), handle tables, placement validation, data-source scheduler; moves in `events.rs`, `bus.rs` and `components.rs` from `app` | `ipc`, `package` | `cef` (CEF work is done by `app` through traits) |
 | `host` | executable `plugin-host` and library | Sandbox setup, wasmi runtime, scheduler, ABI glue | `ipc`, `wasmi`, `landlock`, `libc`, `serde_json` | `cef`, `package` (it never sees packages, only module bytes) |
 | `sdk` | library for authors | Guest-side ABI glue, typed API, macros, test harness | `ipc` (guest feature) | everything browser-side |
-| `devkit` | executable (name provisional, from the product name) | Author and registry CLI: new, build, pack, sign, check, dev, port, registry | `package`, `ipc` | `cef` |
+| `devkit` | executable (name provisional, from the product name) | Author and marketplace CLI: new, build, pack, sign, check, dev, port, marketplace | `package`, `ipc` | `cef` |
 
 `ipc`, `package`, `sdk`, `devkit` and `host` are licensed MIT or Apache-2.0 at the
 user's choice, so that authors and other tools can use them whatever the browser's

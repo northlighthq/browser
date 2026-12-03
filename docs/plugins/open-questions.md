@@ -8,7 +8,7 @@ earlier questions is kept in section 1.
 | # | Question | State |
 |---|---|---|
 | 1 | Distribution: store or curated list, who runs it, who reviews? | **Settled**: marketplaces are static signed indexes anyone can run; the official registry is a repository fed by pull requests, checked by CI and approved by a maintainer, with manual review and both maintainers for sensitive plugins ([marketplaces](marketplaces.md)) |
-| 2 | Signing authority: author keys only, or also a project key? | **Settled**: publisher keys sign packages and are pinned on first install; marketplace keys sign indexes; there is no project key for packages ([packages](packages.md), section 3). The registry's key is a GitHub Actions secret in a protected environment (section 2, question 3) |
+| 2 | Signing authority: author keys only, or also a project key? | **Settled**: publisher keys sign packages and are pinned on first install; marketplace keys sign indexes; there is no project key for packages ([packages](packages.md), section 3). A marketplace's key signs its index on a maintainer's machine (section 2, question 3) |
 | 3 | Do third-party code plugins ship before `vault` exists? | **Superseded**: the vault is wired into the browser. Plugin logic on the real profile waits for the gates in the implementation plan; sensitive grants and sealed stores need a keyring |
 | 4 | Licence of the SDK and the manifest format | **Settled**: the SDK, `ipc`, `package` and the protocol and manifest specification are MIT or Apache-2.0 (section 2, question 1) |
 | 5 | Clipboard or primary selection for the middle-click gesture | **Answered** earlier: the clipboard |
@@ -32,10 +32,10 @@ their number, since other documents cite them by number.
    official registry's id. All but the ABI prefix live in `package::names`. Needed before
    any public release.
 3. **Registry key custody**: a GitHub Actions secret in a protected environment,
-   offline signing by a maintainer, or a hardware key? **Settled**: a GitHub Actions
-   secret in a protected environment that requires a maintainer's approval for every
-   run, the weekly re-signing included ([marketplaces](marketplaces.md), section 6.4).
-   Needed by D5.
+   offline signing by a maintainer, or a hardware key? **Settled** (ADR 0037): offline
+   signing by a maintainer with a devkit key file; the signed index is committed
+   ([marketplaces](marketplaces.md), section 5). Who holds the official marketplace's
+   key, and its review process, are open until it is published.
 4. **A separate host for sensitive plugins**: should plugins holding `automation` or
    `credentials.fill` get a plugin host process of their own, so that an escape from
    another plugin's instance cannot use their grants? Costs one more process while such

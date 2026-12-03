@@ -1,241 +1,207 @@
-# Plugins: marketplaces without servers
+# Plugins: marketplaces as signed Git repositories
 
-Status: proposed design. Decision record: `docs/adr/0020-install-scheme-and-marketplaces.md`.
-Index types and verification: crate `package` (`package::index`). Registry tooling:
-`devkit registry`.
+Status: proposed design, implemented on Linux except where section 8 says otherwise.
+Decision record: `docs/adr/0037-marketplaces-as-signed-git-repositories.md` (it
+supersedes the marketplace part of ADR 0020). Index format and checks: crate `package`
+(`package::index`). The user's list: `plugins::install::marketplaces`. Browser side:
+`app::shell::plugin_install::market`. Maintainers' tool: `devkit marketplace`.
 
 ## 1. Model
 
-- A marketplace is a Git repository whose CI publishes two static files over HTTPS
-  (for example on GitHub Pages): `index.json` and `index.json.sig`. Packages live
-  wherever their publishers host them (GitHub Releases or any static HTTPS host).
+- A marketplace is a Git repository. The browser reads its files over plain HTTPS from
+  a base URL (for GitHub, `https://raw.githubusercontent.com/<owner>/<repo>/HEAD/`); it
+  has no Git client and runs no server code. Anyone can host one.
 - Two signatures, two roles:
-  - the **marketplace key** signs the index: "these entries, at this time, are what this
-    marketplace lists";
+  - the **marketplace key** signs the index: "these plugins, at this serial, until this
+    date, are what this marketplace lists";
   - the **publisher key** signs each package ([packages](packages.md), section 3): "this
     is my plugin". The browser checks both; the index alone never makes a package
     trusted.
-- Anyone can run a marketplace. The browser ships with one, the official registry, and
-  users add others by URL and key after a dialog.
-- No server code, accounts, ratings, install counts or telemetry.
+- The browser lists the official marketplace (section 7) and the ones the user added
+  with an address and a key fingerprint.
+- No accounts, ratings, install counts or telemetry.
 
-## 2. Index format
+## 2. Repository layout
 
-`index.json`, UTF-8 JSON, at most 8 MiB, parsed with unknown fields refused:
+```
+index.json                                  the index (section 3), written by devkit
+index.json.sig                              64 bytes: its Ed25519 signature
+packages/<id>/<id>-<version>.nlplugin       one signed package per listed plugin
+README.md                                   written by devkit: the address and fingerprint
+```
+
+A package's path is derived from the plugin's id and version, never read from the
+index, so every request stays under the base URL. Only the current version of each
+plugin is listed and kept; earlier versions remain in the repository's history.
+
+## 3. Index format
+
+`index.json`, UTF-8 JSON of at most 4 MiB, parsed with unknown, duplicate, missing and
+`null` fields refused and objects never read from arrays:
 
 ```json
 {
   "format": 1,
-  "marketplace": {
-    "id": "org.example.registry",
-    "name": "Example registry",
-    "homepage": "https://registry.example.org",
-    "key": "<fingerprint of the signing key>"
-  },
-  "serial": 1842,
-  "generated": "2026-11-30T12:00:00Z",
-  "expires": "2026-12-14T12:00:00Z",
-  "next_key": null,
+  "name": "Example plugins",
+  "key": "<64 lowercase hex: the marketplace's public key>",
+  "serial": 7,
+  "generated": "2026-12-03T10:00:00Z",
+  "expires": "2027-03-03T10:00:00Z",
   "plugins": [
     {
       "id": "org.example.weather",
       "name": "Weather",
-      "summary": "Current weather for a city you choose.",
-      "categories": ["widgets"],
-      "publisher": { "name": "Example Org", "key": "<64 hex public key>" },
-      "source": "https://github.com/example/weather",
-      "icon": { "url": "https://registry.example.org/icons/org.example.weather.png", "sha256": "<64 hex>" },
-      "versions": [
-        {
-          "version": "1.2.0",
-          "api": 1,
-          "package_url": "https://github.com/example/weather/releases/download/v1.2.0/org.example.weather-1.2.0.nlplugin",
-          "sha256": "<64 hex>",
-          "size": 412345,
-          "capabilities": ["net:api.example.org", "notify"],
-          "sensitive": [],
-          "review": "maintainer",
-          "released": "2026-11-28"
-        }
-      ],
-      "revoked": []
+      "description": "Current weather for a city you choose.",
+      "publisher": "Example Org",
+      "key": "<64 lowercase hex: the publisher's public key>",
+      "version": "1.2.0",
+      "sha256": "<64 lowercase hex: SHA-256 of the package file>",
+      "size": 412345
     }
-  ],
-  "revoked_keys": []
+  ]
 }
 ```
 
 | Field | Rules |
 |---|---|
 | `format` | `1`; others refused |
-| `marketplace.key` | Must equal the fingerprint of the key that verifies `index.json.sig` |
-| `serial` | Unsigned, strictly increasing with every publication |
-| `generated`, `expires` | RFC 3339 UTC; `expires` at most 30 days after `generated` |
-| `next_key` | Optional public key of a successor marketplace key; announces a rotation (section 5) |
-| `plugins` | At most 5,000; ids unique; fields bounded as in the manifest (name 48, summary 140 characters, plain text) |
-| `versions` | At most 20 per plugin, strictly ordered newest first; `package_url` https; `capabilities` and `sensitive` must equal what the package's manifest declares (checked at install, mismatch refuses) |
-| `review` | `maintainer` (a maintainer approved it), `sensitive-review` (manual review of a sensitive plugin, section 6.3), or `automated` (CI only, for marketplaces that allow it) |
-| `revoked` | `[{ "version": "<version or *>", "reason": "<at most 200 characters>" }]` |
-| `revoked_keys` | Publisher key fingerprints the marketplace no longer trusts, with reasons |
+| `name` | Plain text (the manifest's rules), 1 to 48 characters |
+| `key` | A canonical Ed25519 key of large order; must be the pinned key |
+| `serial` | 1 to 2^53 - 1; raised by every signing |
+| `generated`, `expires` | `YYYY-MM-DDTHH:MM:SSZ` only; `expires` after `generated`, at most 180 days later |
+| `plugins` | At most 2,000; ids unique |
+| `id` | A plugin id (`manifest::check_id`) |
+| `name`, `description`, `publisher` | Plain text, at most 48, 280 and 64 characters, as the package's manifest states them |
+| `version` | A plugin version in its canonical form |
+| `sha256`, `size` | Of the package file; `size` 1 to 16 MiB |
 
-`index.json.sig` is 64 raw bytes: the Ed25519 signature over `plugin marketplace index v1`,
-a zero byte, and the exact bytes of `index.json`.
+`index.json.sig` is 64 raw bytes: the Ed25519 signature (strict verification) over
+`plugin marketplace index v1`, a zero byte and the exact bytes of `index.json`. The
+domain differs from the package and key rotation domains.
 
-## 3. Adding a marketplace
+## 4. In the browser
 
-- From the settings ("Plugins", "Marketplaces", "Add") by pasting an index URL and a key
-  fingerprint, or from a link `northlight://add-marketplace?index=...&key=...`
-  (gesture, frame, rate and block rules as for install links, [packages](packages.md),
-  section 4.2).
-- The dialog, before any download, shows who asks, the index host in large type and the
-  full URL, and the fingerprint. The fingerprint is required: a marketplace is pinned to
-  its key from the first fetch, never by trust on first use of whatever the server
-  sends.
-- After Continue the browser fetches the index, verifies it with that key and shows the
-  marketplace's name, its plugin count and: "Anyone can run a marketplace. Plugins from
-  it are signed by their publishers; the browser's maintainers have not reviewed them."
-  Add or Cancel.
-- Removing a marketplace keeps the plugins installed from it; their updates then come
-  only through "Check for updates" with `update.release_url`, if they declare one.
-- The official registry is compiled in (URL and key as constants) and can be hidden but
-  not edited; admin policy can restrict marketplaces ([permissions](permissions.md),
-  section 8).
+Settings › Plugins › Marketplaces:
 
-## 4. Fetching, caching and privacy
+- **List**: the official marketplace first, then the ones the user added, each with
+  its host and key fingerprint, Browse, and Remove for added ones. Removing a
+  marketplace keeps the plugins installed from it.
+- **Add**: the user enters the address (a base URL, or a GitHub repository's page,
+  which becomes its raw-file URL at the default branch) and the key fingerprint, in
+  the short or full form `devkit key show` prints. The form says that anyone can run a
+  marketplace and that the browser's maintainers have not reviewed its plugins. The
+  browser fetches the index and its signature and adds the marketplace only if the
+  fingerprint names the index's key and that key signed it (never trust on first use);
+  the key is pinned from then on. A key change is refused: the user removes the
+  marketplace and adds it with the new fingerprint.
+- **Browse**: the marketplace's plugins with name, version, description, publisher and
+  key; installed ones say so, and a newer version offers "Update to <version>". The
+  index is fetched once per session; Refresh fetches it again.
+- **Install**: the browser downloads `packages/<id>/<id>-<version>.nlplugin`, checks it
+  is exactly the listed file (size and SHA-256), runs every check of a package file,
+  and checks that its id and version are the listed ones and that it is signed by the
+  listed publisher key. Then the install card, the update decision and the pinned-key
+  rules apply as for a package file. The card names the source: "From the official
+  marketplace", or "From a third-party marketplace at <host>, which calls itself
+  "<name>". The browser's maintainers have not reviewed it.", where the host comes
+  from the address the user added.
 
-- **When**: only when the user opens the marketplace view or presses Refresh, when the
-  user presses "Check for updates", and once a day for plugins from that marketplace
-  that have automatic updates on. Never at start-up, never in the background otherwise.
-  The daily fetch for automatic updates goes beyond "fetch only when the marketplace is
-  opened"; it is this design's reading of the two decisions together, since an update
-  cannot be found without the index, and it happens only for users who turned
-  automatic updates on for a plugin.
-- **How**: the plugin network client on a worker thread: `https` only, no cookies, no
-  referrer, a generic user agent, no `ETag`/`If-None-Match` (an ETag can be a
-  per-client identifier); `If-Modified-Since` with the server's last `Last-Modified` is
-  sent. At most once per 10 minutes per marketplace unless the user presses Refresh.
-  Size limit 8 MiB, 30 s timeout, at most 3 redirects, each `https`.
-- **Checks**, in order: signature with the pinned key; `marketplace.key` matches;
-  `serial` greater than the last accepted one (equal is accepted only for identical
-  bytes); `expires` in the future, with one day of tolerance for clock skew. An older
-  serial is refused as a rollback and shown. An expired index is shown with "This
-  marketplace's list is out of date; it may be withheld from you", and installs and
-  updates from it are disabled until a fresh one arrives (freeze protection).
-- **Cache**: the last accepted `index.json` and signature in
-  `<profile>/plugins/marketplaces/<marketplace id>/`, and the last serial in the
-  marketplace record. They list public information; the fact that a marketplace was
-  added is a preference, like the others in the settings file.
-- **Icons**: fetched only for entries on screen, from the URL in the index, checked
-  against the digest, re-encoded, cached in memory for the session. This tells the icon
-  host which entries were looked at; marketplaces are advised to host icons next to the
-  index.
-- **Search, filtering and sorting** happen locally over the cached index.
-- **What a host learns**: the user's IP address and the time of each fetch, and which
-  packages were downloaded (static hosts such as GitHub count release downloads). The
-  browser sends nothing else: no identifiers, no list of installed plugins, no counters.
-- **Pinned keys win**: if an index entry names a publisher key different from the key
-  pinned for an installed plugin, the entry is shown as "signed by a different key" and
-  cannot update or replace the plugin.
-- **Revocations**: a revoked version or key disables matching installed plugins with
-  "Weather 1.2.0 was withdrawn by Example registry: <reason>"; the user may re-enable it.
-  Revocations are seen only when the index is fetched (section 4, "When"); see
-  [open-questions](open-questions.md) on a revocation check without opening the view.
+Checks on every fetched index, on the plugin store's thread, in order: the signature
+with the pinned key (or the key the fingerprint names, when adding), the index's key,
+every field, `serial` not lower than the last accepted one and equal only with the same
+bytes (rollback), and `expires` in the future (freeze). A refused index is reported
+where the user acted and not used, and an index accepted earlier in the session is
+dropped with it. The user's list, each pinned key and the last accepted serial and
+digest are kept in `<profile>/plugins/marketplaces.json` (format in
+`plugins::install::marketplaces`), read strictly: a file that does not validate is
+reported and the list starts empty.
 
-## 5. Marketplace key rotation
+## 5. Maintaining a marketplace
 
-An index signed by the current key may carry `next_key`. Once the browser has accepted
-such an index, it also accepts indexes signed by `next_key` (and then pins it, dropping
-the old key) when their serial is higher. Without a prior `next_key`, a key change
-needs the user to add the marketplace again. The official registry's key is also
-compiled in; rotating it ships in a browser release as well.
-
-## 6. The official registry
-
-### 6.1 Repository layout
-
-```
-registry/
-  publishers/<fingerprint>.toml   publisher name, public key, GitHub accounts allowed to submit,
-                                  optional previous keys with rotation statements
-  plugins/<id>.toml               id, publisher fingerprint, categories, source repository,
-                                  versions: [{ version, package_url, sha256 }], revocations
-  icons/<id>.png                  64 px PNG
-  .github/workflows/check.yml     runs on pull requests
-  .github/workflows/publish.yml   runs on main; builds, signs and deploys the index
-  CODEOWNERS                      maintainers own plugins/, publishers/ and the workflows
+```sh
+devkit key new market.key                       # the marketplace's key; keep it offline
+devkit marketplace init <dir> --name "Example plugins" --key market.key
+devkit marketplace add <dir> <signed package> --key market.key
+devkit marketplace sign <dir> --key market.key  # after hand edits, and before it expires
+devkit marketplace check <dir> [--fingerprint <fingerprint>]
 ```
 
-### 6.2 Submitting
+- `init` writes an empty index signed by the key, valid for `--days` (default 90, at
+  most 180), and a README with the address hint and the key's fingerprint, which users
+  need to add the marketplace.
+- `add` checks the package as an install would (signed, valid layout, digests and
+  manifest), refuses a version that is not newer than the listed one and a publisher
+  key that is not the listed one or one it rotated to
+  ([packages](packages.md), section 3), copies it to its path, removes the previous
+  version's file, raises the serial and signs. Publishers usually send the signed
+  package in a pull request; a maintainer reviews it and runs `add`.
+- `sign` checks every listed package and that no unlisted file is in `packages/`,
+  raises the serial, renews `expires` and signs. Removing a plugin is a hand edit of
+  `index.json` and its file, followed by `sign`.
+- `check` verifies the signature (with the fingerprint given, so CI notices a key
+  change), the expiry and every package against its entry, and refuses unlisted files.
+  It fits a CI job on pull requests.
 
-A publisher opens a pull request that adds or changes one `plugins/<id>.toml` (and, the
-first time, its `publishers/<fingerprint>.toml`). One plugin per pull request. A
-maintainer approves and merges; CI cannot merge.
+The marketplace key never needs to be in CI: signing happens on a maintainer's machine
+and the signed files are committed. A marketplace must be signed again at least every
+180 days, or the browser refuses its index until it is.
 
-### 6.3 CI checks (`devkit registry check`)
+## 6. Fetching and privacy
 
-Every check uses the same `package` code the browser uses.
+- **When**: only when the user adds a marketplace, opens one (once per session unless
+  Refresh is pressed), or installs from one. Never at start-up or in the background;
+  the automatic-update switch does not fetch. Updates are discovered when the user
+  opens a marketplace.
+- **How**: `navigation::fetch`, the request search suggestions use: Chromium's network
+  stack in a separate in-memory request context, no cookies, credentials, cache or
+  referrer, redirects end the request, Chromium's user agent, the system's proxy.
+  Bounded bodies: 4 MiB for the index, 64 bytes for the signature, the listed size for a
+  package. One fetch at a time.
+- **What a host learns**: the user's IP address and the time of each request, and which
+  packages were downloaded. The browser sends nothing else: no identifiers, no list of
+  installed plugins.
 
-| Check | Fails when |
-|---|---|
-| Layout | More than one plugin changed; files outside `plugins/`, `publishers/`, `icons/` changed by a non-maintainer |
-| Submitter | The pull request's author is not listed in the publisher file (first submissions: flagged for a maintainer to confirm the publisher) |
-| Download | Package missing, over 16 MiB, size or SHA-256 differs from the entry |
-| Container and signature | Layout invalid, signature invalid, key differs from the publisher's and no valid rotation statement links them |
-| Manifest | Invalid; `id` differs from the file name; `api` unsupported by the current browser release |
-| Version | Not strictly higher than the last listed version |
-| Identity | Name equal or confusable with another plugin's (lowercased, letters and digits only, plus Unicode confusable skeletons); id prefix reserved |
-| Module | Not valid WebAssembly; imports anything other than the `nl` functions; over 8 MiB |
-| Permissions | Computes the difference with the previous version and labels the pull request: `capabilities-added`, `new-host`, `high-grade`, `sensitive` |
-| Icon | Not a PNG, not 64 px, over 32 KiB |
+## 7. The official marketplace
 
-Labels decide the review:
+The GitHub repository `northlighthq/plugins`, read at
+`https://raw.githubusercontent.com/northlighthq/plugins/HEAD/`. Its URL and key are
+compiled in (`plugins::install::marketplaces::OFFICIAL_URL`, `OFFICIAL_KEY`), so it
+needs no fingerprint and cannot be removed; its plugins' cards say "From the official
+marketplace". Until its maintainers publish it and its key is set in a release, the
+build has no key: the entry is listed as not available and never fetched. Rotating its
+key ships in a browser release.
 
-- every pull request: one maintainer approval;
-- `sensitive` (automation or credential use): manual review of the source at the tagged
-  commit, and a reproducible build: the reviewer runs `devkit build --reproducible` on
-  the tag with the pinned toolchain and the module's digest must equal the package's.
-  Both maintainers approve;
-- `capabilities-added` and `new-host` on an update: the reviewer confirms the reason in
-  the pull request description.
+It uses the layout of section 2 and the commands of section 5. How entries are reviewed
+before a maintainer runs `devkit marketplace add` (for example the checks ADR 0020
+proposed for the registry: confusable names, permission differences, reproducible
+builds for sensitive plugins) is open.
 
-CI cannot detect malicious behaviour in a module; review and the browser's
-capabilities are the defences. The registry says so on its homepage.
+## 8. Not implemented yet
 
-### 6.4 Publishing
+Each is decided when it is needed: icons and categories in the index; revocations of
+versions and publisher keys; marketplace key rotation (ADR 0020's `next_key`);
+`add-marketplace` install links ([packages](packages.md), section 4.1); admin policy
+for marketplaces ([permissions](permissions.md), section 8); recording an installed
+plugin's marketplace in its install record; checking installed plugins for updates
+without opening their marketplace; search and filters over a marketplace's list.
 
-On a merge to `main`, `publish.yml` builds `index.json` from the TOML files (serial =
-previous serial + 1, `expires` = now + 14 days, `review` from the labels), signs it with
-`devkit registry sign`, and deploys it with the signature to GitHub Pages. A scheduled
-run re-signs an unchanged index every 7 days.
+## 9. Tests
 
-The signing key is a GitHub Actions secret in a protected environment that only the
-publish workflow on `main` can use, and every run, the scheduled re-signing included,
-waits for a maintainer's approval in that environment. Holding it in CI is a risk:
-whoever controls the workflow and gets a run approved can sign an index. Its reach is
-limited: it cannot sign packages, cannot change pinned publisher keys, and serials and
-expiry stop replay.
-
-Because the re-signing waits for approval too, an index signed on day 0 expires on day
-14 unless a maintainer approves a run by then: the scheduled run on day 7 leaves a week
-to approve it. An index that expires anyway is shown as out of date and installs and
-updates from the registry are disabled until a fresh one arrives (section 4); installed
-plugins keep working.
-
-### 6.5 Withdrawing
-
-A maintainer adds a revocation entry by pull request (with the reason), which the next
-index carries. Publishers can ask for their own versions to be withdrawn.
-
-## 7. Tests
-
-- unit (`package::index`): signature with any byte changed, wrong key, valid signature
-  of another index; serial lower, equal with different bytes, equal with same bytes;
-  expired, expiring beyond 30 days, clock skew at the tolerance; `next_key` rotation
-  accepted once and only with a higher serial; every field limit; duplicate ids;
-  versions out of order; capabilities in the index differing from the manifest;
-- unit: the confusable-name check with look-alike letters, case and punctuation;
-- integration (`devkit registry check`): each failing row of the table with a fixture
-  pull request;
-- e2e: opening the marketplace view makes exactly one index request (fixture server)
-  and none happen at start-up or while the view is closed; an index request carries no
-  cookie, referrer or `If-None-Match`; a rolled-back index is refused with a notice.
+- unit (`package::index`): a hand-written index read and written back byte for byte;
+  any byte of the index or signature changed, signatures of other lengths, another key,
+  a valid signature of another index, package and rotation signatures replayed; the
+  fingerprint in every form and near misses; unknown, duplicate, missing and `null`
+  fields, arrays for objects, other formats; every limit; times in one form only; base
+  URLs, including GitHub pages and hostile ones; expiry and rollback. A fuzz target
+  (`cargo +nightly fuzz run index` in `crates/package`).
+- unit (`plugins::install::marketplaces`): the list file read strictly, adding and
+  removing, the official URL refused as an added one, downloads that differ from the
+  listed size or digest, packages of another id, version or publisher.
+- integration (`devkit`): init, add, replace, refusals (older or equal versions,
+  another publisher key, unsigned packages, the wrong marketplace key), a changed
+  package, unlisted files, hand edits, an expired index, usage errors.
+- e2e (`tools/e2e/checks/marketplaces.mjs`, against a marketplace built with devkit and
+  served by the HTTPS fixture): nothing fetched before the user acts or at start-up;
+  a wrong fingerprint refused; adding, browsing without a second fetch, installing
+  through the card with the third-party notice; no cookie or referrer on any request;
+  an older index and a forged signature refused on Refresh.
