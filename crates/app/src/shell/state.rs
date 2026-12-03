@@ -220,8 +220,12 @@ pub(super) struct TabEntry {
     pub(super) discarded_in_place: bool,
     /// The page started an audio stream since it last navigated.
     pub(super) played_audio: bool,
-    /// Audio streams are playing now (`played_audio` remembers any since navigation).
+    /// The page sounds now, as far as the browser can tell (see
+    /// `tab_governor::poll_audible`; `played_audio` remembers any stream since navigation).
     pub(super) audible: bool,
+    /// When the page last sounded or started an audio stream; the governor leaves it
+    /// awake for a while after (`tab_governor::AUDIBLE_GRACE`).
+    pub(super) last_audible: Option<Instant>,
     pub(super) muted: bool,
     /// Zoom level requested for this tab (see `zoom`).
     pub(super) zoom: f64,
@@ -266,6 +270,7 @@ impl TabEntry {
             discarded_in_place: false,
             played_audio: false,
             audible: false,
+            last_audible: None,
             muted: false,
             zoom: 0.0,
             workspace: 0,

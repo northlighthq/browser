@@ -350,6 +350,11 @@ All notable changes to this project are documented in this file. The format is b
   are kept, and only its page and renderer process go. With a stock libcef the browser
   says so on standard error and discards as before. UNVERIFIED on a release build of
   the patched libcef; checked on a development build.
+- With the patched libcef, the browser also knows when a tab sounds: its speaker icon
+  and "Mute tab" appear while it plays and go when it stops, and a tab that has been
+  silent for a minute can be frozen again. With a stock libcef, a tab that started
+  audio stays awake until it navigates, and shows no speaker. UNVERIFIED on a release
+  build of the patched libcef.
 
 - Background tabs use less memory on Linux with zram swap. A sleeping tab (frozen in
   the background) has its memory compressed 35 s after it was left, even while the

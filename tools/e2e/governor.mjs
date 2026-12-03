@@ -4,7 +4,8 @@
 // tabs never discarded and tabs kept active never put to sleep, freezing tabs of a site
 // open in several tabs only while the site holds no lock, stopping the service worker
 // of a discarded tab, and, with the patched libcef, a tab discarded in place coming back
-// with its history, scroll position and form contents.
+// with its history, scroll position and form contents, and the speaker icon and freezing
+// following a tab's sound.
 //
 // Usage: node tools/e2e/governor.mjs [path/to/browser]
 // Requires Node.js >= 22, zram as the only swap, and per-renderer cgroups: a process
@@ -365,6 +366,53 @@ const c = await serve("Page C");
     if (errors.length) results.push(["no error output when discarding in place", `FAIL: ${errors.join(" | ")}`]);
     await br.stop();
     site.close();
+  }
+}
+
+// ------------------------------------------------------------ sound
+// With the patched libcef the browser knows whether a tab sounds now: its speaker icon
+// follows the sound, and a tab that went silent can be frozen. The tab is muted, so the
+// tone is never heard; Chromium still measures it.
+{
+  const tone = createServer((req, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(`<!doctype html><title>Tone</title><script>
+window.play = () => { const c = new AudioContext(); const o = c.createOscillator(); const g = c.createGain();
+  g.gain.value = 0.2; o.connect(g).connect(c.destination); o.start(); window.silence = () => c.close(); return true; };
+</script>`);
+  });
+  await new Promise((r) => tone.listen(0, "127.0.0.1", r));
+  const br = await launch([], `http://127.0.0.1:${tone.address().port}/`);
+  try {
+    await waitFor("first tab", async () => (await br.state()).tabs[0]?.title === "Tone");
+    const patched = !br.stderr().includes("this libcef lacks the browser's patch");
+    const names = ["a tab's speaker icon follows its sound", "a tab that went silent is frozen"];
+    if (!patched) {
+      for (const name of names) results.push([name, "SKIP: needs the patched libcef (docs/adr/0037-patched-libcef-for-discarding-in-place.md)"]);
+    } else {
+      const id = (await br.state()).tabs[0].id;
+      const audible = async () => (await br.state()).tabs.find((t) => t.id === id)?.audible;
+      const session = new Session((await br.targets()).find((t) => t.title === "Tone").webSocketDebuggerUrl);
+      await check(names[0], async () => {
+        await br.command({ cmd: "set_muted", id, muted: true });
+        // AudioContext needs a user gesture to start.
+        await session.send("Runtime.evaluate", { expression: "play()", userGesture: true, returnByValue: true });
+        await waitFor("audible", audible, 10000);
+        await session.eval("silence()");
+        await waitFor("silent", async () => (await audible()) === false, 10000);
+      });
+      await check(names[1], async () => {
+        await br.command({ cmd: "open_tab", url: a.url });
+        // Frozen 30 s after it was left and 60 s after it last sounded.
+        await waitFor("frozen", async () => (await br.state()).tabs.find((t) => t.id === id)?.sleeping, 90000);
+      });
+      session.close();
+    }
+  } finally {
+    const errors = br.stderr().split("\n").filter((l) => /^error:/.test(l));
+    if (errors.length) results.push(["no error output with sound", `FAIL: ${errors.join(" | ")}`]);
+    await br.stop();
+    tone.close();
   }
 }
 

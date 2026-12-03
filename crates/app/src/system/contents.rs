@@ -1,17 +1,21 @@
 //! What a patched libcef adds to the CEF API for a browser's web contents: discarding
-//! its page in place and loading it again.
+//! its page in place, loading it again, and whether it sounds now.
 //!
 //! CEF 158 has no API to discard a page while keeping its history: closing the browser
 //! loses the back/forward list, the scroll position and the contents of forms. Chromium
 //! itself can (`content::WebContents::Discard`): the page's documents go, and with them
 //! its renderer process once that hosts nothing else, while the navigation entries and
 //! their page state stay in the browser process; the page reloads from them when shown.
+//! CEF also reports audio streams only to a handler that captures them, which mutes the
+//! page, so a tab that plays sound normally cannot be seen to stop; Chromium knows
+//! (`content::WebContents::IsCurrentlyAudible`).
 //!
 //! A libcef built with the project's patch (`patches/cef/discard-in-place.patch`, ADR
 //! 0037) exports these as `cef_browser_host_*` functions taking a browser identifier.
 //! They are looked up at run time, so the browser runs on a stock libcef too: the
-//! lookups then return `None`, discarding closes the tab's browser as before, and the
-//! browser says so once on standard error.
+//! lookups then return `None`, discarding closes the tab's browser as before, a tab
+//! that started an audio stream counts as sounding until it navigates, and the browser
+//! says so once on standard error.
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod exports {
@@ -28,6 +32,7 @@ mod exports {
     pub struct Exports {
         pub discard: Option<ById>,
         pub load_if_discarded: Option<ById>,
+        pub audible: Option<ById>,
     }
 
     fn find(name: &CStr) -> Option<ById> {
@@ -49,15 +54,20 @@ mod exports {
             let exports = Exports {
                 discard: find(c"cef_browser_host_discard_contents"),
                 load_if_discarded: find(c"cef_browser_host_load_if_discarded"),
+                audible: find(c"cef_browser_host_is_currently_audible"),
             };
-            // The patch adds both; a library with only one is not the project's.
-            if exports.discard.is_none() || exports.load_if_discarded.is_none() {
+            // The patch adds all three; a library with only some is not the project's.
+            if exports.discard.is_none()
+                || exports.load_if_discarded.is_none()
+                || exports.audible.is_none()
+            {
                 eprintln!(
-                    "warning: this libcef lacks the browser's patch: discarded tabs lose their history, scroll position and form contents"
+                    "warning: this libcef lacks the browser's patch: discarded tabs lose their history, scroll position and form contents, and a tab that played audio counts as sounding until it navigates"
                 );
                 return Exports {
                     discard: None,
                     load_if_discarded: None,
+                    audible: None,
                 };
             }
             exports
@@ -113,5 +123,38 @@ pub fn load_if_discarded(browser_id: i32) -> Option<bool> {
     {
         let _ = browser_id;
         None
+    }
+}
+
+/// Whether browser `browser_id` sounds now (Chromium keeps it audible for a moment after
+/// the sound stops). `None` without the patched libcef, for an unknown browser or off
+/// the UI thread.
+pub fn is_audible(browser_id: i32) -> Option<bool> {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        let audible = exports::get().audible?;
+        // SAFETY: the export takes any integer and checks it and the thread itself.
+        match unsafe { audible(browser_id) } {
+            1 => Some(true),
+            0 => Some(false),
+            _ => None,
+        }
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    {
+        let _ = browser_id;
+        None
+    }
+}
+
+/// Whether `is_audible` can answer (the patched libcef is loaded).
+pub fn can_tell_audible() -> bool {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        exports::get().audible.is_some()
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    {
+        false
     }
 }

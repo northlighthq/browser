@@ -144,10 +144,53 @@ pub(super) fn schedule_governor() {
     }
 }
 
+/// How long a tab counts as playing audio after it last sounded, when the browser can
+/// tell (`contents::is_audible`): pauses between tracks or in a call keep it awake.
+const AUDIBLE_GRACE: Duration = Duration::from_secs(60);
+
+/// With the patched libcef, asks Chromium whether the tabs that started an audio stream
+/// sound now: updates their speaker icon and when they last sounded. A tab that sounded
+/// keeps being asked until it is silent, also after it navigated.
+fn poll_audible(now: Instant) {
+    if !contents::can_tell_audible() {
+        return;
+    }
+    let tabs: Vec<(TabId, i32)> = with_shell(|s| {
+        s.entries
+            .iter()
+            .filter(|(_, e)| (e.played_audio || e.audible) && !e.discarded_in_place)
+            .filter_map(|(&id, e)| Some((id, e.browser.as_ref()?.identifier())))
+            .collect()
+    });
+    let mut changed = false;
+    for (tab, browser_id) in tabs {
+        let Some(audible) = contents::is_audible(browser_id) else {
+            continue;
+        };
+        let flipped = with_shell(|s| {
+            let entry = s.entries.get_mut(&tab)?;
+            if audible {
+                entry.last_audible = Some(now);
+            }
+            let flipped = entry.audible != audible;
+            entry.audible = audible;
+            Some(flipped)
+        });
+        if flipped == Some(true) {
+            changed = true;
+            emit(EventKind::TabAudible, || Event::TabAudible { tab, audible });
+        }
+    }
+    if changed {
+        push_state();
+    }
+}
+
 /// Collects tab facts, asks the policy what to do and applies it.
 fn govern() {
     let now = Instant::now();
     expire_lock_probes(now);
+    poll_audible(now);
     let decided = with_shell(|s| {
         if s.closing {
             return None;
@@ -174,7 +217,12 @@ fn govern() {
                     active: active == Some(id) || s.split == Some(id),
                     frozen: e.frozen,
                     discarded: e.discarded() || e.discarding || e.discarded_in_place,
-                    audible: e.played_audio,
+                    audible: if contents::can_tell_audible() {
+                        e.last_audible
+                            .is_some_and(|at| now.duration_since(at) < AUDIBLE_GRACE)
+                    } else {
+                        e.played_audio
+                    },
                     loading: e.loading || e.browser.is_none(),
                     user_input: e.user_input,
                     pinned: e.pinned,
@@ -299,6 +347,8 @@ fn govern() {
                         entry.discarded_in_place = true;
                         entry.frozen = false;
                         entry.lock_probe = None;
+                        entry.played_audio = false;
+                        entry.last_audible = None;
                     } else {
                         entry.discarding = true;
                     }

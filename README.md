@@ -35,8 +35,10 @@ Chrome's or Google's user interface.
   are discarded, and only while 100 or more tabs are open (`--discard-after-minutes`,
   `--discard-min-tabs`), unless the whole system runs out of memory (under 5 % of RAM
   available and under 10 % of swap free): then the least recently used tabs go first,
-  whatever their age, so the kernel does not kill tabs instead. Tabs playing audio,
-  loading or holding typed input are protected, pinned tabs are never discarded, tabs of
+  whatever their age, so the kernel does not kill tabs instead. Tabs playing audio
+  (with the patched libcef, until a minute after they went silent; with a stock libcef,
+  any tab that started audio until it navigates), loading or holding typed input are
+  protected, pinned tabs are never discarded, tabs of
   a site open in several tabs are frozen only while the site holds no Web Lock or
   IndexedDB database, and "Keep tab active" in a tab's menu (a bolt on its icon) keeps a
   tab from being frozen, compressed or discarded. A discarded tab's running service

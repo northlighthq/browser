@@ -10,7 +10,10 @@ wrap_audio_handler! {
         // false keeps normal playback (true would capture and mute it); the call itself
         // tells us the tab plays audio, which protects it from freezing and discarding.
         fn audio_parameters(&self, browser: Option<&mut Browser>, _params: Option<&mut AudioParameters>) -> i32 {
-            mark_tab(browser, |e| e.played_audio = true);
+            mark_tab(browser, |e| {
+                e.played_audio = true;
+                e.last_audible = Some(Instant::now());
+            });
             0
         }
 
