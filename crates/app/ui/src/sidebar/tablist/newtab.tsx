@@ -5,7 +5,7 @@ import { send } from "../../app/bridge";
 import { BoxIcon, IncognitoIcon, PinIcon, PlusIcon } from "../../components/icons";
 import { drag, target } from "../../app/interact";
 import { onPerform } from "../../overlays/menu/actions";
-import { unpinnedIn } from "./state";
+import { acceptsRows, dropInList, setSlot, slotFromY, unpinnedIn } from "./state";
 
 /** How long after a drag starts the pin zone may arm: the dragged row folds away in
  * 170 ms (styles/drag.css), and the rows below it, this one included, rise meanwhile. */
@@ -64,9 +64,17 @@ export function NewTabRow() {
       <button
         ref={(el) => {
           zone = el;
+          // Until the zone arms, a drop here is a drop in the list: the row rose under
+          // a pointer that meant the place below the last tab.
           target(el, {
-            accepts: (p) => armed() && unpinnedIn(p).length > 0,
-            drop: (p) => unpinnedIn(p).forEach((id) => send({ cmd: "set_pinned", id, pinned: true })),
+            accepts: (p) => (armed() ? unpinnedIn(p).length > 0 : acceptsRows(p)),
+            over: (p, _x, y) => {
+              if (!armed()) setSlot(slotFromY(y, p));
+            },
+            drop: (p, _x, y) => {
+              if (armed()) unpinnedIn(p).forEach((id) => send({ cmd: "set_pinned", id, pinned: true }));
+              else dropInList(p, y);
+            },
           });
         }}
         class="row new-tab"
