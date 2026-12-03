@@ -339,6 +339,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- The new tab page is centred, across and down, over a new photo of a cabin in winter
+  fog: the clock and date above the search box, bookmarks and pinned tabs as tiles
+  below it, and the blocked and sleeping counts in one quiet line at the bottom. The
+  search box is a frosted field with the search engine's name beside it, and it now
+  shows the search engine's suggestions as you type, joined to the box. Recent sites and the note shown
+  before any site was visited are gone.
 - Search suggestions from the search engine are on by default; they can be turned off
   in the search settings. Addresses, paths, things that look like secrets and anything
   typed in a private tab are still never sent.

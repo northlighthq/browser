@@ -8,7 +8,7 @@
 
 use super::*;
 
-/// Recent sites shown on the new tab page: two rows at common window widths.
+/// Bookmarks shown on the new tab page: two rows at common window widths.
 const NEW_TAB_SITES: usize = 8;
 
 pub(super) const NEW_TAB_URL: &str = "about:blank";
@@ -148,9 +148,9 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
             let engine = default_engine(s);
             let template = Template::parse(engine.search_url)
                 .map_err(|e| format!("cannot show the new tab page: the search URL {e}"))?;
-            // Only the profile's own session lists recent sites: a private tab or a
-            // container must not show what was browsed elsewhere.
-            let (marks, pinned, sites) = if session == Session::Default {
+            // Only the profile's own session lists bookmarks and pinned tabs: a private
+            // tab or a container must not show what was browsed elsewhere.
+            let (marks, pinned) = if session == Session::Default {
                 let pinned: Vec<error_page::Pinned> = s
                     .tabs
                     .ids()
@@ -167,8 +167,8 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
                         favicon: e.favicon.as_deref(),
                     })
                     .collect();
-                // History keeps no favicons: a recent site shows the one of an open
-                // tab of the profile's session on the same host, if any.
+                // A bookmark saved before it kept a favicon shows the one of an open tab
+                // of the profile's session on the same host, if any.
                 let favicon_of = |url: &str| {
                     let host = history::host_of(url);
                     s.entries
@@ -178,14 +178,6 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
                         })
                         .find_map(|e| e.favicon.as_deref())
                 };
-                let recent = history::recent_sites(&s.history, NEW_TAB_SITES)
-                    .into_iter()
-                    .map(|v| error_page::Pinned {
-                        title: &v.title,
-                        url: &v.url,
-                        favicon: favicon_of(&v.url),
-                    })
-                    .collect();
                 let marks = s
                     .bookmarks
                     .iter()
@@ -193,19 +185,19 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
                     .map(|b| error_page::Pinned {
                         title: &b.title,
                         url: &b.url,
-                        favicon: favicon_of(&b.url),
+                        // The one kept with the bookmark, else an open tab's.
+                        favicon: b.favicon.as_deref().or_else(|| favicon_of(&b.url)),
                     })
                     .collect();
-                (marks, pinned, recent)
+                (marks, pinned)
             } else {
-                (Vec::new(), Vec::new(), Vec::new())
+                (Vec::new(), Vec::new())
             };
             Ok::<_, String>(error_page::new_tab(
                 template,
                 engine.name,
                 &marks,
                 &pinned,
-                &sites,
                 error_page::NewTabStats {
                     blocked: s
                         .entries

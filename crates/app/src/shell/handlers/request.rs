@@ -113,7 +113,7 @@ wrap_resource_request_handler! {
 }
 
 /// The new tab page's photo (`error_page::PHOTO_URL`), part of the executable.
-const PHOTO: &[u8] = include_bytes!("../../../assets/new-tab-braies.jpg");
+const PHOTO: &[u8] = include_bytes!("../../../assets/new-tab-cabin.jpg");
 
 wrap_resource_handler! {
     struct PhotoHandler {
