@@ -18,7 +18,6 @@ export function ShieldBody(props: { card: UiSiteCard; shield: ShieldCard }) {
         <Stat value={s().requests} label={s().requests === 1 ? "request" : "requests"} />
         <Stat value={s().hosts} label={s().hosts === 1 ? "host" : "hosts"} />
         <Stat value={s().thirdPartyHosts} label="third-party" tone={s().thirdPartyHosts > 0 && protecting() ? "warn" : undefined} />
-        <Stat value={s().cosmeticRules} label="hiding rules" />
       </div>
       <For each={s().sections}>
         {(section) => (

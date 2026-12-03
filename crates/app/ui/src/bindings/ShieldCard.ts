@@ -22,4 +22,4 @@ hidingOff: boolean, requests: number,
 /**
  * Distinct blocked hosts, and how many of them are third-party.
  */
-hosts: number, thirdPartyHosts: number, cosmeticRules: number, sections: Array<UiSection>, };
+hosts: number, thirdPartyHosts: number, sections: Array<UiSection>, };
