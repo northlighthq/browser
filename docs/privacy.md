@@ -209,7 +209,9 @@ Exceptions, each justified:
 1. **Filter lists** (`easylist.to` and the others the user enabled), daily. The user
    sees and controls them in Settings, Privacy; they carry no identifier but the IP
    address and a fixed User-Agent.
-2. **Search suggestions**, only when the user turns them on (ADR 0010).
+2. **Search suggestions** while the user types in the address bar or the new tab page's
+   search box: on by default, off in the search settings; never for private tabs or
+   input that looks like an address, a path or a secret (ADR 0010).
 3. **Component updates: off by default (pending confirmation).** They are the only
    source of the CRLSet, Chromium's revocation list for a small set of high-value
    certificates. With the updater off from the first start the browser has **no CRLSet

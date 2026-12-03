@@ -47,6 +47,9 @@ Shipped behaviour (`suggest.rs`, `shell/`):
   what is sent and to whom and a switch to turn them off. Local suggestions (open
   tabs, this session's history) work either way. The checks below are what keeps the
   default acceptable: addresses, paths, secrets and private sessions never leave.
+- The new tab page's search box shows the same suggestions: the page asks the browser
+  at `https://new-tab.invalid/suggest`, which only the browser's own new tab page in a
+  tab of the profile's session gets an answer from, under the same checks.
 - Input is sent only if it passes `suggest::check`: not in a private session (the
   active tab's session, `active_tab_is_private` in `shell/`; without an active tab
   nothing is sent), at most 80 characters, no control or invisible formatting characters, not

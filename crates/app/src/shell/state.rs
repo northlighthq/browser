@@ -125,6 +125,10 @@ pub(super) struct Shell {
     pub(super) suggest_generation: u64,
     /// The remote suggestion request for the current input, waiting or running.
     pub(super) suggest_pending: Option<PendingSuggest>,
+    /// Suggestion requests of new tab pages' search boxes, by their own generation
+    /// number (`suggestions::answer_new_tab`).
+    pub(super) new_tab_suggest: HashMap<u64, NewTabSuggest>,
+    pub(super) new_tab_suggest_generation: u64,
     /// Settings the UI shows and changes (see `settings::Settings`).
     pub(super) search: EngineId,
     pub(super) custom_engines: Vec<CustomEngine>,

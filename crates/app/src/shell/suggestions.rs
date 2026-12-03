@@ -203,6 +203,149 @@ fn suggestions_arrived(generation: u64, outcome: suggest::Outcome) {
     }
 }
 
+/// Where a new tab page's suggestion answer goes: the body its resource handler serves
+/// (`shell/handlers/request.rs`), and the callback that lets it continue.
+#[derive(Clone)]
+pub(super) struct NewTabReply {
+    pub(super) body: Arc<Mutex<Option<Vec<u8>>>>,
+    pub(super) callback: Callback,
+}
+
+impl NewTabReply {
+    /// Answers with `found` as a JSON array of strings (empty: nothing to suggest).
+    fn send(&self, found: &[String]) {
+        let json = match serde_json::to_vec(found) {
+            Ok(json) => json,
+            Err(e) => {
+                eprintln!("error: cannot encode search suggestions: {e}");
+                b"[]".to_vec()
+            }
+        };
+        match self.body.lock() {
+            Ok(mut body) => *body = Some(json),
+            Err(_) => eprintln!("error: the new tab page's suggestion answer is unusable"),
+        }
+        self.callback.cont();
+    }
+}
+
+/// A new tab page's remote suggestion request, running.
+pub(super) struct NewTabSuggest {
+    reply: NewTabReply,
+    query: String,
+    request: Option<Urlrequest>,
+}
+
+/// Answers the search box of the new tab page in the tab of `browser_id` about `input`,
+/// with the engine's suggestions under the address bar's rules: only when remote
+/// suggestions are on, only for a tab that still shows the new tab page, never from a
+/// private session, and only input `suggest::request` lets go. Anything else gets an
+/// empty answer at once. The page debounces and supersedes its own requests.
+pub(super) fn answer_new_tab(browser_id: i32, input: &str, reply: NewTabReply) {
+    let started = with_shell(|s| {
+        if !s.remote_suggestions {
+            return None;
+        }
+        let entry = s.entries.values().find(|e| {
+            e.browser
+                .as_ref()
+                .is_some_and(|b| b.identifier() == browser_id)
+        })?;
+        if entry.url != NEW_TAB_URL {
+            return None;
+        }
+        let private = entry.session.private_id().is_some();
+        let ask = suggest::request(input, private, default_engine(s), &s.custom_engines)?;
+        let (url, query) = (ask.url, ask.query.to_string());
+        s.new_tab_suggest_generation += 1;
+        let generation = s.new_tab_suggest_generation;
+        s.new_tab_suggest.insert(
+            generation,
+            NewTabSuggest {
+                reply: reply.clone(),
+                query,
+                request: None,
+            },
+        );
+        Some((generation, url))
+    });
+    let Some((generation, url)) = started else {
+        reply.send(&[]);
+        return;
+    };
+    match suggest::fetch(&url, generation, new_tab_suggestions_arrived) {
+        Ok(request) => {
+            // Answered while starting: the request is done.
+            let running = with_shell(|s| match s.new_tab_suggest.get_mut(&generation) {
+                Some(p) => {
+                    p.request = Some(request);
+                    true
+                }
+                None => false,
+            });
+            if running {
+                let mut task = NewTabSuggestTimeout::new(generation);
+                if post_delayed_task(ThreadId::UI, Some(&mut task), suggest::TIMEOUT_MS) != 1 {
+                    eprintln!("error: cannot schedule the new tab page's suggestion timeout");
+                }
+            }
+        }
+        Err(e) => {
+            with_shell(|s| s.new_tab_suggest.remove(&generation));
+            eprintln!("warning: no search suggestions for the new tab page: {e}");
+            reply.send(&[]);
+        }
+    }
+}
+
+/// Hands the engine's answer to the new tab page that asked for it.
+fn new_tab_suggestions_arrived(generation: u64, outcome: suggest::Outcome) {
+    let Some(pending) = with_shell(|s| s.new_tab_suggest.remove(&generation)) else {
+        return;
+    };
+    match outcome.and_then(|body| suggest::parse(&body, &pending.query)) {
+        Ok(found) => pending.reply.send(&found),
+        Err(e) => {
+            eprintln!("warning: no search suggestions for the new tab page: {e}");
+            pending.reply.send(&[]);
+        }
+    }
+}
+
+wrap_task! {
+    struct NewTabSuggestTimeout {
+        generation: u64,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let pending = with_shell(|s| s.new_tab_suggest.remove(&self.generation));
+            if let Some(pending) = pending {
+                if let Some(request) = pending.request {
+                    request.cancel();
+                }
+                pending.reply.send(&[]);
+            }
+        }
+    }
+}
+
+// Starts `answer_new_tab` on the UI thread, where the shell's state lives; the new tab
+// page's resource handler asks from the IO thread.
+wrap_task! {
+    pub(super) struct NewTabSuggestTask {
+        browser_id: i32,
+        input: String,
+        reply: NewTabReply,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            answer_new_tab(self.browser_id, &self.input, self.reply.clone());
+        }
+    }
+}
+
 wrap_task! {
     struct SuggestTask {
         generation: u64,
