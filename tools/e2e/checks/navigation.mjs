@@ -23,6 +23,40 @@ export const backAndForward = check("back and forward", async () => {
   await waitFor("title Two", async () => (await activeTitle()) === "Fixture Two");
 });
 
+export const addressDrawnWhole = check("the address field shows the whole address, the host plain, the rest dimmed and random pieces shortened, tinted under the pointer", async () => {
+  const token = "a8f5f167f44f4964e6c998dee827110c";
+  const url = `${origin}/two.html?ref=docs&token=${token}#top`;
+  await command({ cmd: "open_tab", url });
+  const tab = await waitFor("its tab", async () => (await uiState()).tabs.find((t) => t.url === url && !t.loading));
+  const host = new URL(origin).host;
+  const drawn = () => ui.eval(`document.querySelector(".address-parts")?.textContent ?? ""`);
+  await waitFor("the address drawn", async () => (await drawn()) === `${host}/two.html?ref=docs&token=…#top`);
+  const look = () =>
+    ui.eval(`[...document.querySelectorAll(".address-part")].map((e) => ({ kind: e.className.split(" ")[1].slice(5), text: e.textContent, title: e.title, color: getComputedStyle(e).color }))`);
+  const parts = await look();
+  const of = (text) => parts.find((p) => p.text === text);
+  if (of(host)?.kind !== "host" || of("two.html")?.kind !== "path") throw new Error(`parts ${JSON.stringify(parts)}`);
+  if (of("…")?.title !== token) throw new Error(`the shortened piece keeps ${JSON.stringify(of("…"))}`);
+  if (of(host).color === of("two.html").color || of("two.html").color === of("docs").color)
+    throw new Error(`host, path and query look alike: ${of(host).color} ${of("two.html").color} ${of("docs").color}`);
+  const at = (text) =>
+    ui.eval(`(() => { const e = [...document.querySelectorAll(".address-part")].find((e) => e.textContent === ${JSON.stringify(text)});
+      const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  const [px, py] = await at("two.html");
+  await ui.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py });
+  await waitFor("the path tinted", async () => (await look()).find((p) => p.text === "two.html")?.color !== of("two.html").color);
+  // A press on the drawn address edits the whole address, as one on the field.
+  await ui.send("Input.dispatchMouseEvent", { type: "mousePressed", x: px, y: py, button: "left", clickCount: 1 });
+  await ui.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: px, y: py, button: "left", clickCount: 1 });
+  await waitFor("the field edits the whole address", () =>
+    ui.eval(`(() => { const f = document.querySelector(".omnibox input"); return document.activeElement === f && f.value === ${JSON.stringify(url)}
+      && !document.querySelector(".address-parts"); })()`));
+  await ui.eval(`document.activeElement.blur()`);
+  await ui.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
+  await command({ cmd: "close_tab", id: tab.id });
+  await waitFor("its tab closed", async () => !(await uiState()).tabs.some((t) => t.id === tab.id));
+});
+
 export const hoverShowsLinkTarget = check("the link under the pointer is shown in the sidebar", async () => {
   const url = `${origin}/menu.html#hover`;
   await command({ cmd: "open_tab", url });
