@@ -3,6 +3,7 @@
 pub(crate) mod bookmarks;
 pub(crate) mod downloads;
 pub(crate) mod error_page;
+pub(crate) mod fetch;
 pub(crate) mod history;
 pub(crate) mod omnibox;
 pub(crate) mod search;
