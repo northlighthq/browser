@@ -123,8 +123,11 @@ memory is back; scrolling reads more, which these figures do not cover.
 
 - With the 4 GiB budget the probe arm ends 186 MiB further over the budget. The extra
   memory is in the web renderers (1431 against 1287 MiB governed). The renderers with
-  the most resident memory in both arms are those of YouTube tabs, which are never
-  frozen because they once played audio, and of pages embedding YouTube players. One
+  the most resident memory in both arms are those of YouTube tabs, of which four of the
+  five watch pages stay awake, and of pages embedding YouTube players. The run does not
+  record why those tabs stay awake: a tab that started an audio stream is protected
+  until it navigates, and the audio service ran in every run, but in the probe arm
+  their IndexedDB databases would keep them awake too. One
   possible cause: once 75 more tabs are compressed after their freeze, the budget's
   reclaim finds less cold memory in the renderers it may target, frees less than a
   quarter of what it asks for and backs off for 60 s (`shell/tab_governor.rs`,

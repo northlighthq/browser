@@ -32,9 +32,11 @@ A second gap has the same shape. CEF reports audio streams only to a `CefAudioHa
 and a handler that accepts a stream captures it, which mutes the page. The browser
 therefore cannot see when a tab starts or stops sounding: the speaker icon and "Mute
 tab" never appear, and the governor protects any tab that ever played audio until it
-navigates. In `results/lock-probe-research180-2026-12-03`, the renderers with the most
-resident memory were those of YouTube tabs protected that way. Chromium knows whether a
-page sounds now (`WebContents::IsCurrentlyAudible`).
+navigates. In `results/lock-probe-research180-2026-12-03`, four of the five YouTube
+watch pages stayed awake and their renderers held the most resident memory; the run does
+not record whether audio protection or, in the lock probe's arm, their IndexedDB
+databases kept them awake. Chromium knows whether a page sounds now
+(`WebContents::IsCurrentlyAudible`).
 
 ## Decision
 
