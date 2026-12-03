@@ -2,6 +2,7 @@
 import type { UiHold } from "./UiHold";
 import type { UiInstallCard } from "./UiInstallCard";
 import type { UiInstalledPlugin } from "./UiInstalledPlugin";
+import type { UiMarketplaces } from "./UiMarketplaces";
 
 /**
  * Everything the Plugins category and its sheets draw.
@@ -26,4 +27,4 @@ refusal: string | null,
 /**
  * No keyring exists: changes other programs make cannot be detected.
  */
-undetectable: boolean, };
+undetectable: boolean, marketplaces: UiMarketplaces, };

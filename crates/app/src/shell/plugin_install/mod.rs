@@ -2,7 +2,8 @@
 //! to 9, `permissions.md`): loading them at start-up, installing a package file the user
 //! chose through the install card and the hold-to-confirm sheets, the plugin's page
 //! (grants, event switches, turning it off, rolling back, uninstalling) and the
-//! plugin-set seal (`sealing`).
+//! plugin-set seal (`sealing`), and marketplaces: the user's list, browsing one and
+//! installing from it through the same card (`market`, ADR 0037).
 //!
 //! Every decision is the browser's: the card and the sheets are built from the
 //! verified manifest (`plugins::consent`), arming and holding are timed with the times
@@ -35,6 +36,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+mod market;
 mod sealing;
 mod ui;
 
@@ -70,6 +72,8 @@ enum Purpose {
         /// The installed version it replaces.
         replaces: Option<String>,
         kind: Kind,
+        /// The marketplace it comes from; `None` for a package file.
+        origin: Option<market::Origin>,
     },
     /// Granting a sensitive capability from the plugin's page.
     Grant {
@@ -113,6 +117,7 @@ struct Plugins {
     /// Plugins whose sensitive grants changed while the keyring was locked: sealed
     /// again at the next unlock rather than read back.
     grants_dirty: BTreeSet<String>,
+    market: market::Market,
 }
 
 thread_local! {
@@ -220,7 +225,11 @@ pub(super) fn start() {
     let store = store();
     on_worker(Box::new(move || {
         let loaded = installed::load(&store);
-        to_ui(Box::new(move || loaded_now(loaded)));
+        let marketplaces = store.read_marketplaces();
+        to_ui(Box::new(move || {
+            market::loaded(marketplaces);
+            loaded_now(loaded);
+        }));
     }));
 }
 
@@ -389,6 +398,11 @@ pub(super) fn run(action: PluginAction) -> Result<(), String> {
         PluginAction::AutoUpdate { plugin, on } => change(&plugin, |r| r.auto_update = on),
         PluginAction::RollBack { plugin } => roll_back(&plugin),
         PluginAction::Uninstall { plugin } => uninstall(&plugin),
+        PluginAction::AddMarketplace { url, fingerprint } => market::add(&url, &fingerprint),
+        PluginAction::RemoveMarketplace { url } => market::remove(&url),
+        PluginAction::OpenMarketplace { url, refresh } => market::open(&url, refresh),
+        PluginAction::CloseMarketplace => market::close(),
+        PluginAction::InstallListed { url, plugin } => market::install(&url, &plugin),
         PluginAction::Refresh => Ok(()),
     };
     with_plugins(|p| p.refusal = result.as_ref().err().cloned());
@@ -447,9 +461,12 @@ wrap_run_file_dialog_callback! {
     }
 }
 
-/// Reads and verifies the package at `path` on the store's thread, then shows its card.
-fn open_path(path: PathBuf) {
-    let (signers, currents) = with_plugins(|p| {
+/// What a candidate is compared with: the installed plugins' keys with their names
+/// ("also signs"), and the installed plugins a candidate could replace.
+type Known = (Vec<(PublicKey, String)>, BTreeMap<String, Current>);
+
+fn known() -> Known {
+    with_plugins(|p| {
         let signers: Vec<(PublicKey, String)> = p
             .list
             .values()
@@ -464,19 +481,29 @@ fn open_path(path: PathBuf) {
             .filter_map(|(id, i)| Some((id.clone(), current_of(i)?)))
             .collect();
         (signers, currents)
-    });
+    })
+}
+
+/// The installed plugins `key` signs, by name, in `known`.
+fn also_signs(known: &Known, key: &PublicKey) -> Vec<String> {
+    known
+        .0
+        .iter()
+        .filter(|(k, _)| k == key)
+        .map(|(_, n)| n.clone())
+        .collect()
+}
+
+/// Reads and verifies the package at `path` on the store's thread, then shows its card.
+fn open_path(path: PathBuf) {
+    let known = known();
     on_worker(Box::new(move || {
-        let also = |key: &PublicKey| {
-            signers
-                .iter()
-                .filter(|(k, _)| k == key)
-                .map(|(_, n)| n.clone())
-                .collect()
-        };
-        let found = installed::candidate(&path, &also, &|id| currents.get(id).cloned());
+        let found = installed::candidate(&path, &|key| also_signs(&known, key), &|id| {
+            known.1.get(id).cloned()
+        });
         to_ui(Box::new(move || {
             match found {
-                Ok(candidate) => show_card(candidate, Kind::Update),
+                Ok(candidate) => show_card(candidate, Kind::Update, None),
                 Err(e) => notice(format!("The package cannot be installed: {e}")),
             }
             push();
@@ -494,8 +521,8 @@ fn current_of(plugin: &Plugin) -> Option<Current> {
     })
 }
 
-/// Shows the install card of `candidate`.
-fn show_card(candidate: Candidate, kind: Kind) {
+/// Shows the install card of `candidate`, from the marketplace `origin` names if any.
+fn show_card(candidate: Candidate, kind: Kind, origin: Option<market::Origin>) {
     let replaces = with_plugins(|p| {
         p.list
             .get(&candidate.manifest.id)
@@ -528,6 +555,7 @@ fn show_card(candidate: Candidate, kind: Kind) {
                 candidate: Box::new(candidate),
                 replaces,
                 kind,
+                origin,
             },
             shown: Instant::now(),
             holds,
@@ -1017,7 +1045,7 @@ fn roll_back(id: &str) -> Result<(), String> {
         let found = installed::rollback(&store, &record, current);
         to_ui(Box::new(move || {
             match found {
-                Ok(candidate) => show_card(candidate, Kind::Rollback),
+                Ok(candidate) => show_card(candidate, Kind::Rollback, None),
                 Err(e) => notice(format!("Cannot roll back: {e}")),
             }
             push();

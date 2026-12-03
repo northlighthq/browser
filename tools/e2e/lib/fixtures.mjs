@@ -364,6 +364,10 @@ export let loginUrl = null;
 // through --ignore-certificate-errors-spki-list, which the startup guard allows only on
 // a throwaway profile.
 export const suggestLog = [];
+// A plugin marketplace served from a directory under /marketplace/ on the HTTPS server
+// (the marketplace checks build it with devkit), with each request logged. `overrides`
+// serves other bytes for a file, as a host serving an old or forged copy would.
+export const marketplace = { dir: null, log: [], overrides: new Map() };
 const escapeHtml = (t) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 let certDir = null;
 export let secure = null;
@@ -389,6 +393,22 @@ export async function startFixtures() {
     certFingerprint = new X509Certificate(cert).fingerprint256;
     secureServer = createSecureServer({ key: readFileSync(join(certDir, "key.pem")), cert }, (req, res) => {
       const url = new URL(req.url, "https://127.0.0.1");
+      if (url.pathname.startsWith("/marketplace/")) {
+        const path = url.pathname.slice("/marketplace/".length);
+        marketplace.log.push({ path, headers: req.headers });
+        const segments = path.split("/");
+        let body = marketplace.overrides.get(path) ?? null;
+        if (!body && marketplace.dir && path && segments.every((s) => s && s !== "." && s !== "..")) {
+          try {
+            body = readFileSync(join(marketplace.dir, ...segments));
+          } catch {
+            body = null;
+          }
+        }
+        res.writeHead(body ? 200 : 404, body ? { "content-type": "application/octet-stream" } : {});
+        res.end(body ?? undefined);
+        return;
+      }
       const q = url.searchParams.get("q") ?? "";
       if (url.pathname === "/search") {
         res.writeHead(200, { "content-type": "text/html" });

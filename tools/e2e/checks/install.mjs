@@ -84,7 +84,7 @@ function buildPackage() {
 }
 
 /** Opens Settings on its Plugins category. */
-async function openPlugins() {
+export async function openPlugins() {
   await ok({ cmd: "set_settings_open", open: true });
   await waitFor("the Plugins category", () =>
     ui.eval(`(() => { const b = [...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Plugins"));
@@ -92,7 +92,7 @@ async function openPlugins() {
   );
 }
 
-const closeSettings = () => ok({ cmd: "set_settings_open", open: false });
+export const closeSettings = () => ok({ cmd: "set_settings_open", open: false });
 
 /** The plugin's entry in the Plugins category as drawn: its state and reason. */
 const page = () =>
@@ -138,7 +138,7 @@ const tidy = (body) => async () => {
 };
 
 /** Unlocks the Passwords keyring through the card an action opened, if it opened one. */
-async function unlockIfAsked(done) {
+export async function unlockIfAsked(done) {
   const asked = await waitFor("installed, or the unlock card", async () => {
     if (await done()) return "done";
     const card = await surf.eval(`document.querySelectorAll(".password-card:not(.closing) input").length === 1`);

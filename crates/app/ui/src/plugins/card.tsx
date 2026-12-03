@@ -55,6 +55,15 @@ function InstallCardView(props: { card: UiInstallCard }) {
           </button>
           {card().also_signs.length > 0 ? ` also signs ${card().also_signs.join(", ")}` : " is new to this browser"}
         </p>
+        <Show when={props.card.source}>
+          {(source) => (
+            <p class="plugin-card-sentence plugin-card-source" classList={{ warn: !source().official }} data-official={source().official ? "yes" : "no"}>
+              {source().official
+                ? "From the official marketplace."
+                : `From a third-party marketplace at ${source().host}, which calls itself “${source().name}”. The browser's maintainers have not reviewed it.`}
+            </p>
+          )}
+        </Show>
         <Show when={card().kind === "theme"}>
           <p class="plugin-card-sentence">Changes how the browser looks; cannot run code or read anything.</p>
         </Show>

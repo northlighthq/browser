@@ -24,6 +24,7 @@ pub(super) struct UiPlugins {
     refusal: Option<String>,
     /// No keyring exists: changes other programs make cannot be detected.
     undetectable: bool,
+    marketplaces: market::UiMarketplaces,
 }
 
 /// One installed plugin, as its page shows it.
@@ -81,6 +82,8 @@ pub(super) struct UiInstallCard {
     changes: Vec<String>,
     /// Install is armed this long after the card is shown, in ms.
     arming_ms: u32,
+    /// The marketplace the package comes from; `None` for a package file.
+    source: Option<market::UiCardSource>,
 }
 
 /// A hold-to-confirm sheet.
@@ -115,6 +118,7 @@ pub(super) fn push() {
                 Purpose::Install {
                     candidate,
                     replaces,
+                    origin,
                     ..
                 } if pending.hold.is_none() => Some(UiInstallCard {
                     token: pending.token,
@@ -126,6 +130,7 @@ pub(super) fn push() {
                         .map(|u| u.diff.lines())
                         .unwrap_or_default(),
                     arming_ms: ARMING.as_millis() as u32,
+                    source: origin.as_ref().map(market::UiCardSource::from),
                 }),
                 _ => None,
             }),
@@ -145,6 +150,7 @@ pub(super) fn push() {
         notices: p.notices.clone(),
         refusal: p.refusal.clone(),
         undetectable: p.keyring_at_start == Some(false) && passwords_keyring().is_none(),
+        marketplaces: market::ui(p),
     });
     send_to_ui(&message);
 }

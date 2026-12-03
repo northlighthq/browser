@@ -1,4 +1,4 @@
-// Settings, Plugins: install a package file, the installed plugins (state, updates,
+// Settings, Plugins: install a package file, marketplaces (`marketplaces.tsx`), the installed plugins (state, updates,
 // roll back, uninstall, and a link to the plugin's own category, where its grants,
 // events and audit counts are) and what the browser noticed about them. The install
 // card and hold-to-confirm sheets are drawn by the settings view (`PluginSheets`).
@@ -10,6 +10,7 @@ import { BoxIcon } from "../components/icons";
 import { registerCategory, type SettingsSection } from "../settings/registry";
 import { showSettingsCategory } from "../settings/view";
 import { plugins, refusal, runPlugin } from "./installed";
+import { Marketplaces } from "./marketplaces";
 
 const [confirming, setConfirming] = createSignal<string | null>(null);
 
@@ -116,6 +117,7 @@ function PluginsCategory() {
           Choose a file…
         </button>
       </div>
+      <Marketplaces />
       <Show when={plugins()?.undetectable}>
         <p class="setting-note plugin-undetectable">
           Changes made to your plugins by other programs cannot be detected. Set up a keyring to detect them.

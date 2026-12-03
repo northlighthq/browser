@@ -101,6 +101,46 @@ fn ids_and_versions_cannot_leave_the_plugins_directory() {
 }
 
 #[test]
+fn marketplaces_are_written_private_and_read_back_and_never_through_a_link() {
+    use plugins::install::marketplaces::{List, Marketplace};
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let profile = Profile::new("marketplaces");
+    let store = Store::of_profile(&profile.0);
+    assert_eq!(store.read_marketplaces().unwrap(), List::default());
+    let mut list = List::default();
+    list.add(Marketplace {
+        url: "https://plugins.example.org/".to_string(),
+        key: signing(1).public_key(),
+        name: "Example plugins".to_string(),
+        last: package::index::Accepted {
+            serial: 2,
+            sha256: [7; 32],
+        },
+    })
+    .unwrap();
+    store.write_marketplaces(&list).unwrap();
+    assert_eq!(store.read_marketplaces().unwrap(), list);
+    let mode = fs::metadata(store.root().join(MARKETPLACES))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o077, 0, "{mode:o}");
+    // A file that does not validate is an error, not an empty list.
+    fs::write(store.root().join(MARKETPLACES), b"{\"format\": 2}").unwrap();
+    assert!(store.read_marketplaces().is_err());
+    // A file that is a link is not followed.
+    fs::remove_file(store.root().join(MARKETPLACES)).unwrap();
+    let elsewhere = profile.0.join("elsewhere.json");
+    fs::write(&elsewhere, serialize_list(&list)).unwrap();
+    symlink(&elsewhere, store.root().join(MARKETPLACES)).unwrap();
+    assert!(store.read_marketplaces().is_err());
+}
+
+fn serialize_list(list: &plugins::install::marketplaces::List) -> Vec<u8> {
+    plugins::install::marketplaces::serialize(list).unwrap()
+}
+
+#[test]
 fn symbolic_links_are_not_followed() {
     use std::os::unix::fs::symlink;
     let profile = Profile::new("links");

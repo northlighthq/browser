@@ -763,6 +763,23 @@ pub enum PluginAction {
     RollBack { plugin: String },
     /// Uninstalls the plugin and deletes its data.
     Uninstall { plugin: String },
+    /// Adds the marketplace at `url` (a base URL or a GitHub repository's page) once its
+    /// index verifies with the key whose `fingerprint` the user gave.
+    AddMarketplace { url: String, fingerprint: String },
+    /// Removes a marketplace the user added; plugins installed from it stay.
+    RemoveMarketplace { url: String },
+    /// Shows a marketplace's plugins, fetching its index unless it was fetched this
+    /// session; `refresh` fetches it again.
+    OpenMarketplace {
+        url: String,
+        #[serde(default)]
+        refresh: bool,
+    },
+    /// Closes the marketplace shown.
+    CloseMarketplace,
+    /// Downloads the package the open marketplace lists for `plugin` and shows its
+    /// install card.
+    InstallListed { url: String, plugin: String },
     /// Sends the plugins' state again.
     Refresh,
 }
@@ -1261,6 +1278,28 @@ mod tests {
         );
         assert_eq!(
             parse(
+                r#"{"cmd":"plugins","action":{"do":"open_marketplace","url":"https://example.org/"}}"#
+            ),
+            Ok(Command::Plugins {
+                action: PluginAction::OpenMarketplace {
+                    url: "https://example.org/".into(),
+                    refresh: false
+                }
+            })
+        );
+        assert_eq!(
+            parse(
+                r#"{"cmd":"plugins","action":{"do":"install_listed","url":"https://example.org/","plugin":"org.example.weather"}}"#
+            ),
+            Ok(Command::Plugins {
+                action: PluginAction::InstallListed {
+                    url: "https://example.org/".into(),
+                    plugin: "org.example.weather".into()
+                }
+            })
+        );
+        assert_eq!(
+            parse(
                 r#"{"cmd":"plugins","action":{"do":"hold","token":3,"step":{"step":"typed","text":"Tab counter"}}}"#
             ),
             Ok(Command::Plugins {
@@ -1280,6 +1319,9 @@ mod tests {
             r#"{"cmd":"plugins","action":{"do":"uninstall"}}"#,
             r#"{"cmd":"plugins","action":{"do":"install_everything"}}"#,
             r#"{"cmd":"plugins","action":{"do":"open","path":7}}"#,
+            r#"{"cmd":"plugins","action":{"do":"add_marketplace","url":"https://example.org/"}}"#,
+            r#"{"cmd":"plugins","action":{"do":"open_marketplace","url":"https://example.org/","refresh":"yes"}}"#,
+            r#"{"cmd":"plugins","action":{"do":"install_listed","url":"https://example.org/"}}"#,
         ] {
             assert!(parse(malformed).is_err(), "{malformed}");
         }

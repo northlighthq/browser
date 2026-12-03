@@ -9,6 +9,8 @@
 //!   <id>/<version>.package     the verified package, as chosen, for the installed
 //!                              version and the one kept for "Roll back"
 //!   <id>/grants.sealed         sensitive grants, sealed under the Passwords keyring
+//!   marketplaces.json          the user's marketplaces, their pinned keys and the last
+//!                              index accepted from each (`plugins::install::marketplaces`)
 //! ```
 //!
 //! The profile is writable by any program of the user, so nothing read here is trusted:
@@ -23,6 +25,7 @@ pub use load::*;
 
 use crate::passwords::logins::store::{private_dir, write_private};
 use package::container::MAX_PACKAGE;
+use plugins::install::marketplaces;
 use plugins::install::records::{self, MAX_FILE, Record, Records};
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -36,6 +39,8 @@ pub const RECORDS: &str = "installed.json";
 pub const SEAL: &str = "seal";
 /// A plugin's sealed sensitive grants, in its directory.
 pub const GRANTS: &str = "grants.sealed";
+/// The user's marketplaces' file name.
+pub const MARKETPLACES: &str = "marketplaces.json";
 
 /// The installed plugins of one profile.
 #[derive(Debug, Clone)]
@@ -111,6 +116,29 @@ impl Store {
         write_private(&file, &bytes)
             .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
         Ok(bytes)
+    }
+
+    /// The user's marketplaces; none when the file does not exist. Fails when the file
+    /// cannot be read or does not validate.
+    pub fn read_marketplaces(&self) -> Result<marketplaces::List, String> {
+        refuse_link(&self.root)?;
+        let file = self.root.join(MARKETPLACES);
+        let bytes = match read_no_follow(&file, marketplaces::MAX_FILE) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return Ok(marketplaces::List::default());
+            }
+            Err(e) => return Err(format!("cannot read {}: {e}", file.display())),
+        };
+        marketplaces::parse(&bytes).map_err(|e| format!("{} {e}", file.display()))
+    }
+
+    /// Writes the user's marketplaces.
+    pub fn write_marketplaces(&self, list: &marketplaces::List) -> Result<(), String> {
+        let bytes = marketplaces::serialize(list)?;
+        self.ensure_root()?;
+        let file = self.root.join(MARKETPLACES);
+        write_private(&file, &bytes).map_err(|e| format!("cannot write {}: {e}", file.display()))
     }
 
     /// Reads `id`'s package of `version`, at most a package's size.

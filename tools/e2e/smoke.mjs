@@ -35,6 +35,7 @@ import * as gestures from "./checks/gestures.mjs";
 import * as groups from "./checks/groups.mjs";
 import * as install from "./checks/install.mjs";
 import * as layout from "./checks/layout.mjs";
+import * as marketplaces from "./checks/marketplaces.mjs";
 import * as menus from "./checks/menus.mjs";
 import * as navigation from "./checks/navigation.mjs";
 import * as passwords from "./checks/passwords.mjs";
@@ -229,6 +230,7 @@ await runSuite([
     install.sensitiveGrantHolds,
     install.offKeepsCategory,
     install.demoPackage,
+    marketplaces.addBrowseInstall,
   ]),
   shutdown.cleanExit,
   shutdown.noPrivateTraces,
@@ -236,7 +238,7 @@ await runSuite([
   shutdown.noPlainPasswords,
   ...(process.platform === "win32" ? [] : [install.tamperWhileStopped]),
   shutdown.restart,
-  ...(process.platform === "win32" ? [] : [install.disabledAfterTamper, install.uninstallDeletes]),
+  ...(process.platform === "win32" ? [] : [install.disabledAfterTamper, install.uninstallDeletes, marketplaces.notFetchedAtStart]),
   sessions.containerCookiesAfterRestart,
   passwords.sealedContainerCookies,
   shutdown.windowCloseExits,

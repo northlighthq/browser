@@ -195,3 +195,28 @@
 .plugin-hold-typed .text-input {
   flex: 1;
 }
+
+/* Marketplaces: the list, the form that adds one, and the plugins of the one opened. */
+
+.marketplace-form {
+  margin: 6px 0;
+}
+
+.marketplace-busy {
+  margin: 4px 0;
+}
+
+.marketplace-view {
+  border-top: 1px solid var(--hairline);
+  padding-top: 8px;
+  margin-top: 8px;
+}
+
+.marketplace-third-party {
+  margin: 4px 0 8px;
+  color: var(--warn);
+}
+
+.listed-plugin .button:disabled {
+  opacity: 0.6;
+}

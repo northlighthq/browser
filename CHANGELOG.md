@@ -25,6 +25,21 @@ All notable changes to this project are documented in this file. The format is b
   for is asked again. A plugin whose files were changed by another program is disabled
   at the next start with the reason; when the Passwords keyring is unlocked, plugins
   added or changed outside the browser are turned off and named.
+- Linux: Settings › Plugins › Marketplaces lists plugin marketplaces: Git repositories
+  whose list of plugins is signed by the marketplace's key. A marketplace is added with
+  its address (a GitHub repository's page works) and its key fingerprint, and is
+  refused if the list is not signed by that key, is older than one seen before, or has
+  expired. Browse shows its plugins and which are installed or have a newer version;
+  Install downloads the package, which must be exactly the one listed and signed by the
+  listed publisher, and shows the usual install card, which says when the plugin comes
+  from a third-party marketplace and that the browser's maintainers have not reviewed
+  it. A marketplace is fetched only when it is added, opened or installed from, never
+  at start-up or in the background. The official marketplace is listed but not yet
+  available.
+- For marketplace maintainers: `devkit marketplace init`, `add`, `sign` and `check`
+  create a marketplace repository, list a signed package in it (newer versions only,
+  from the same publisher key), sign its list again before it expires, and check a
+  checkout the way the browser will.
 - For plugin authors: `devkit new` writes a plugin project from a template (a JSX
   widget, or Rust compiled to WebAssembly), `devkit build` builds it into a directory
   ready to pack, and `devkit check` checks that directory and lists what only the
