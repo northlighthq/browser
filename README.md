@@ -17,7 +17,8 @@ Chrome's or Google's user interface.
 ## What works today
 
 - A single slim bar: back, forward, reload/stop, address bar and tabs.
-- Tabs: open, close, switch, cycle; popups and `target=_blank` links open as tabs.
+- Tabs: open, close, switch, cycle; `target=_blank` links and popups without a size open
+  as tabs, sized `window.open` popups (sign-in, payment) in a window of their own.
 - Address bar: URLs, bare host names and search queries. `javascript:` and `data:` input
   is treated as a search; input with a user name and password (`user:pass@host`) is
   refused rather than searched or opened.

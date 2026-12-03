@@ -83,6 +83,29 @@ export const windowOpenOpensTab = check("window.open from a page opens a tab", a
   await waitFor("popup title", async () => (await activeTitle()) === "Fixture One");
 });
 
+export const popupWindows = check("window.open with a size opens a pop-up window, not a tab, that answers its opener", async () => {
+  const opener = (await targets()).find((t) => t.url.startsWith(`${origin}/two.html`));
+  const s = new Session(opener.webSocketDebuggerUrl);
+  const tabs = (await uiState()).tabs.length;
+  const signIn = `${origin}/one.html?popup`;
+  await s.eval(`window.got = null; addEventListener("message", (e) => { window.got = e.data; });
+    window.pop = window.open(${JSON.stringify(signIn)}, "signin", "width=480,height=560"); true`, true);
+  const popup = await waitFor("the pop-up's page", async () => (await targets()).find((t) => t.url === signIn));
+  if ((await uiState()).tabs.length !== tabs) throw new Error("the pop-up opened as a tab");
+  const p = new Session(popup.webSocketDebuggerUrl);
+  await p.eval(`window.opener.postMessage("signed-in", "*"); true`);
+  await waitFor("the opener got the answer", async () => (await s.eval("window.got")) === "signed-in");
+  p.close();
+  await s.eval("window.pop.close(); true");
+  await waitFor("the pop-up closed", async () => !(await targets()).some((t) => t.url === signIn));
+  // Without a click Blink opens nothing, window or tab.
+  const unasked = `${origin}/one.html?unasked`;
+  await s.eval(`window.open(${JSON.stringify(unasked)}, "w", "width=300,height=300"); window.open(${JSON.stringify(unasked)}); true`);
+  await new Promise((r) => setTimeout(r, 1000));
+  if ((await targets()).some((t) => t.url === unasked) || (await uiState()).tabs.length !== tabs) throw new Error("a page opened a window without a click");
+  s.close();
+});
+
 export const unreachableShowsErrorPage = check("unreachable address shows the error page and keeps the URL", async () => {
   await command({ cmd: "navigate", input: "http://127.0.0.1:1/" });
   await waitFor("url kept", async () => (await uiState()).url === "http://127.0.0.1:1/");

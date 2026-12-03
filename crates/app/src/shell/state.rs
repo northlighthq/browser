@@ -45,6 +45,13 @@ pub(super) struct Shell {
     /// The windows the UI page is opening, in order, from `on_before_popup` until their
     /// views exist: at startup it may open the top bar and the surface back to back.
     pub(super) opening: std::collections::VecDeque<Popup>,
+    /// Pages' pop-ups waiting for their view delegate (see `take_popup`).
+    pub(super) popup_requests: std::collections::VecDeque<PopupRequest>,
+    /// Pop-ups waiting for their view, by key, in order (see `show_popup`).
+    pub(super) popup_views: std::collections::VecDeque<u32>,
+    /// Open pop-up windows by key (see `popup_windows`).
+    pub(super) popups: HashMap<u32, PopupWindow>,
+    pub(super) next_popup: u32,
     /// What the surface shows now (see `SurfaceUse`).
     pub(super) surface_use: Option<SurfaceUse>,
     /// The overlay that covers the surface while it gets its size (see `add_veil`), and

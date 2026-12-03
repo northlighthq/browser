@@ -14,6 +14,12 @@ pub(in crate::shell) fn open_from(opener: Option<&Browser>, url: String) {
         eprintln!("error: refused to open a page from an unknown tab");
         return;
     };
+    open_in_session(url, session, group);
+}
+
+/// Opens `url` in a new tab of `session` and `group`, from a task: CEF is asking about
+/// a pop-up while this runs. Runs on the UI thread.
+pub(in crate::shell) fn open_in_session(url: String, session: Session, group: Option<GroupId>) {
     let mut task = OpenTabTask::new(url, session, group);
     if post_task(ThreadId::UI, Some(&mut task)) != 1 {
         eprintln!("error: cannot post opening a tab to the UI thread");
@@ -49,17 +55,24 @@ wrap_life_span_handler! {
             _popup_id: i32,
             target_url: Option<&CefString>,
             _target_frame_name: Option<&CefString>,
-            _target_disposition: WindowOpenDisposition,
+            target_disposition: WindowOpenDisposition,
             _user_gesture: i32,
-            _popup_features: Option<&PopupFeatures>,
+            popup_features: Option<&PopupFeatures>,
             _window_info: Option<&mut WindowInfo>,
-            _client: Option<&mut Option<Client>>,
+            client: Option<&mut Option<Client>>,
             _settings: Option<&mut BrowserSettings>,
             _extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut i32>,
         ) -> i32 {
-            // Popups and target=_blank links open as tabs in this window, in the
-            // opener's session.
+            // `window.open` with window features opens a pop-up window (see
+            // `popup_windows`); other pop-ups and target=_blank links open as tabs in
+            // this window, in the opener's session.
+            if let Some(client) = client
+                && take_popup(browser.as_deref(), target_disposition, popup_features)
+            {
+                *client = Some(PopupClient::new());
+                return 0;
+            }
             let url = target_url.map(|u| u.to_string()).unwrap_or_default();
             if !url.is_empty() {
                 open_from(browser.as_deref(), url);

@@ -65,6 +65,7 @@ await runSuite([
   tabs.reorderPinnedFirst,
   tabs.closeSelectsNeighbour,
   navigation.windowOpenOpensTab,
+  navigation.popupWindows,
   navigation.unreachableShowsErrorPage,
   security.noBridgeInWebContent,
   shield.adRequestsBlocked,

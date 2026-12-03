@@ -331,6 +331,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- `window.open` with a size (a sign-in or payment window) opens a pop-up window of its
+  own instead of a tab. A line above the page shows the site it is on, and "Not
+  secure" for a plain HTTP page; the window title ends with it too. The pop-up shares
+  its opener's session and can answer it. Links it opens become tabs; downloads and
+  permission requests from it are refused.
+
 - The address bar shows the whole address while it is not being edited: the host as
   before, the path dimmed, the query and fragment more so. A piece that looks like a
   token or a long id is shortened to "…" and shown whole when hovered; each piece takes
