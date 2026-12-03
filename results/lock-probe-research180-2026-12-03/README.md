@@ -53,6 +53,8 @@ against 15.9 %).** Kept, with the caveats under "Side effects" and "Not explaine
   (`0x0007`); CEF 158 (Chromium 158.0.8127.89). Runs between 02:47 and 04:28 local
   time (`date` in `run.json` is UTC).
 - n = 3 per group; medians and [min-max]; no percentiles or confidence intervals.
+- Not measured: the default budget (1 GiB), which a user with 180 tabs runs unless they
+  change it; with it the governor is over budget the whole time.
 
 ## Results
 
