@@ -56,12 +56,18 @@ on a stock libcef.
 
   No Chromium file and no CEF API header changes, so the API hash and the bindings stay
   as they are.
+- A second patch (`patches/cef/theme-observer-once.patch`) fixes a CEF bug the browser
+  meets whenever a window holds tabs of a private session and of the profile it comes
+  from: `CefWidgetImpl` observed the `ThemeService` of each associated profile, and an
+  off-the-record profile shares its original profile's service (`ThemeServiceFactory`
+  redirects it), so the same observer was added twice. It now observes each service
+  once.
 - The browser looks the functions up with `dlsym` at run time
   (`crates/app/src/system/contents.rs`). When they exist it enables
   `WebContentsDiscard` in the browser process and discards in place; when they do not,
   it says so once on standard error and closes the browser as before.
-- Build: check out CEF `23f1736e` (branch 8127) with `automate-git.py`, apply the patch
-  to the `cef` directory, and build `cef` and `chrome_sandbox` with these GN arguments:
+- Build: check out CEF `23f1736e` (branch 8127) with `automate-git.py`, apply both
+  patches to the `cef` directory, and build `cef` and `chrome_sandbox` with these GN arguments:
 
   ```
   is_official_build=false is_debug=false is_component_build=false
@@ -96,16 +102,19 @@ on a stock libcef.
   discarded page's renderer alive (`TransientKeepAlivePolicy`, from the field-trial
   testing configuration) until the feature was disabled by hand, and failed the heap
   test.
-- The build above is not fit for use: it is not an official build, and outside official
-  builds Chromium makes its dump-without-crash checks (`DUMP_WILL_BE_CHECK`,
-  `DUMP_WILL_BE_NOTREACHED`) fatal (`GetDumpSeverity` in `base/check.cc`). The browser
-  already fails one of them on the stock libcef, which logs it as an error and goes on:
-  attaching a private tab's view reports "Observers can only be added once!" from
-  `CefWidgetImpl::AddAssociatedProfile`. The source build aborts there, so
-  `tools/e2e/smoke.mjs` fails from its first private tab on (32 of 150 checks passed).
-  A libcef for use needs `is_official_build=true` (as CEF's released builds), which
-  needs more memory and time to link; not yet built or checked: UNVERIFIED. The
-  checks the browser fails are worth fixing on their own.
+- Outside official builds Chromium makes its dump-without-crash checks
+  (`DUMP_WILL_BE_CHECK`, `DUMP_WILL_BE_NOTREACHED`) fatal (`GetDumpSeverity` in
+  `base/check.cc`); a stock libcef logs them as errors and goes on. Built with the
+  discard patch alone, the browser aborted at its first private tab (the duplicate theme
+  observer above; `tools/e2e/smoke.mjs` passed 32 of 150 checks), and with both patches
+  when a protected container at level "everything" locked: the site-data job sent its
+  next DevTools command from inside CEF's DevTools observer, re-entering CEF's observer
+  list (the stock libcef logged it 52 times per smoke run). The job now handles answers
+  in a posted task. With both patches and that fix, `tools/e2e/smoke.mjs` passes 150 of
+  150 checks and `tools/e2e/governor.mjs` every check. A check of this kind on a path
+  the tests do not cover still aborts a non-official build; an official build
+  (`is_official_build=true`, as CEF's released builds) would only log it, but needs
+  more memory and time to link and has not been built: UNVERIFIED.
 - What changes for the browser: none of its load, address or title handlers runs when a
   page is discarded in place; the tab keeps its browser and view; its DevTools target
   stays, and DevTools calls to it wait until the page loads again, so the governor sends

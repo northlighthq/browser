@@ -1,0 +1,72 @@
+diff --git a/libcef/browser/views/widget_impl.cc b/libcef/browser/views/widget_impl.cc
+index a4a2e03cf..7e78d27cd 100644
+--- a/libcef/browser/views/widget_impl.cc
++++ b/libcef/browser/views/widget_impl.cc
+@@ -35,6 +35,18 @@ void CefWidgetImpl::Initialized() {
+ #endif
+ }
+ 
++bool CefWidgetImpl::ObservesThemeService(ThemeService* theme_service) const {
++  // Off-the-record profiles share their original profile's ThemeService
++  // (ThemeServiceFactory redirects them to the original), so one service can
++  // belong to several associated profiles and must be observed only once.
++  for (const auto& entry : associated_profiles_) {
++    if (ThemeServiceFactory::GetForProfile(entry.first) == theme_service) {
++      return true;
++    }
++  }
++  return false;
++}
++
+ void CefWidgetImpl::AddAssociatedProfile(Profile* profile) {
+   DCHECK(profile);
+   ProfileMap::iterator it = associated_profiles_.find(profile);
+@@ -46,12 +58,13 @@ void CefWidgetImpl::AddAssociatedProfile(Profile* profile) {
+ 
+   auto* current_profile = GetThemeProfile();
+ 
+-  associated_profiles_.insert(std::make_pair(profile, 1));
+-
+-  if (auto* theme_service = ThemeServiceFactory::GetForProfile(profile)) {
++  auto* theme_service = ThemeServiceFactory::GetForProfile(profile);
++  if (theme_service && !ObservesThemeService(theme_service)) {
+     theme_service->AddObserver(this);
+   }
+ 
++  associated_profiles_.insert(std::make_pair(profile, 1));
++
+   auto* new_profile = GetThemeProfile();
+   if (new_profile != current_profile) {
+     // Switching to a different theme.
+@@ -76,7 +89,8 @@ void CefWidgetImpl::RemoveAssociatedProfile(Profile* profile) {
+ 
+   associated_profiles_.erase(it);
+ 
+-  if (auto* theme_service = ThemeServiceFactory::GetForProfile(profile)) {
++  auto* theme_service = ThemeServiceFactory::GetForProfile(profile);
++  if (theme_service && !ObservesThemeService(theme_service)) {
+     theme_service->RemoveObserver(this);
+   }
+ 
+diff --git a/libcef/browser/views/widget_impl.h b/libcef/browser/views/widget_impl.h
+index 5bbd9438b..3aeb193cb 100644
+--- a/libcef/browser/views/widget_impl.h
++++ b/libcef/browser/views/widget_impl.h
+@@ -17,6 +17,7 @@
+ 
+ class CefWindowView;
+ class Profile;
++class ThemeService;
+ 
+ // Widget specialization to implement theme support for Alloy style. The
+ // global NativeTheme (native/OS theme) will be used unless this Widget contains
+@@ -92,6 +93,9 @@ class CefWidgetImpl : public views::Widget,
+   using ProfileMap = std::map<raw_ptr<Profile>, size_t>;
+   ProfileMap associated_profiles_;
+ 
++  // Whether an associated profile already uses |theme_service|.
++  bool ObservesThemeService(ThemeService* theme_service) const;
++
+   CefColorProviderTracker color_provider_tracker_{this};
+ 
+   base::WeakPtrFactory<CefWidgetImpl> weak_ptr_factory_{this};
