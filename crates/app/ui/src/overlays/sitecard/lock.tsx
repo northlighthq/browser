@@ -39,7 +39,10 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
         site={props.card.site}
         session={props.card.session}
       />
-      <p class="card-summary">{l().connection.summary}</p>
+      {/* A secure connection says so in the title and the figures; the others explain. */}
+      <Show when={security() !== "secure"}>
+        <p class="card-summary">{l().connection.summary}</p>
+      </Show>
       <Show when={props.card.escape}>
         <div class="card-escape">
           <p>
@@ -70,7 +73,6 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
             </Show>
           )}
         </Show>
-        <Show when={cookies()}>{(c) => <Stat value={c().total} label={c().total === 1 ? "cookie" : "cookies"} />}</Show>
       </div>
       <Show when={l().connection.problems.length > 0 || l().connection.mixedContent || l().connection.obsoleteProtocol}>
         <div class="card-problems">
