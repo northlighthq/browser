@@ -303,9 +303,11 @@ label.setting:hover {
   cursor: pointer;
 }
 
+/* Stacked rows; a single short line sits in the middle of the row's least height. */
 .setting.column {
   flex-direction: column;
   align-items: stretch;
+  justify-content: center;
   gap: 8px;
 }
 
