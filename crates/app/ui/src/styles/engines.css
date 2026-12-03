@@ -116,7 +116,7 @@
 
 .engine-field span {
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   font-weight: 550;
 }
 

@@ -19,6 +19,8 @@
      uses it with a short duration, so the interface keeps up with what changes at once
      (the page, the window) instead of arriving late. */
   --spring: cubic-bezier(0.22, 1.18, 0.36, 1);
+  /* The sidebar's width; matches SIDEBAR_WIDTH in shell/window.rs. */
+  --sidebar-width: 272px;
 }
 
 /* Light theme: the same structure on warm off-white. `--ground` matches

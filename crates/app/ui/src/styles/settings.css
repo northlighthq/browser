@@ -16,7 +16,7 @@ body:has(.settings) {
 .settings {
   display: grid;
   flex: 1;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   min-height: 0;
 }
 
@@ -37,17 +37,17 @@ body.light .settings-page {
 .settings-footer {
   gap: 10px;
   height: auto;
-  padding: 8px 6px;
+  padding: 10px 8px;
 }
 
 .avatar.large {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
 }
 
 .avatar.large svg {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
 }
 
 .settings-account {
@@ -79,12 +79,12 @@ body.light .settings-page {
 
 .settings-nav-title {
   margin-left: 4px;
-  font-size: 15px;
+  font-size: calc(15px * var(--ui-scale));
   font-weight: 650;
 }
 
 .settings-categories .settings-category {
-  height: 36px;
+  height: 38px;
 }
 
 .settings-categories .settings-category {
@@ -179,7 +179,7 @@ body.right .settings-nav {
 
 /* With the sidebar on the right, the settings follow it. */
 body.right .settings {
-  grid-template-columns: minmax(0, 1fr) 248px;
+  grid-template-columns: minmax(0, 1fr) var(--sidebar-width);
 }
 
 body.right .settings-nav {
@@ -242,7 +242,7 @@ body.right .settings-page {
 
 .settings-title h1 {
   margin: 0;
-  font-size: 26px;
+  font-size: calc(26px * var(--ui-scale));
   font-weight: 650;
   letter-spacing: -0.01em;
 }
@@ -255,7 +255,7 @@ body.right .settings-page {
 .settings-section h2 {
   margin: 0 0 8px 2px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-scale));
   font-weight: 600;
 }
 
@@ -280,7 +280,7 @@ body.right .settings-page {
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
-  min-height: 52px;
+  min-height: 56px;
   padding: 10px 12px;
   border-radius: 8px;
   transition: background-color var(--fast) ease;
@@ -311,7 +311,7 @@ label.setting:hover {
 
 .setting-note {
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   line-height: 1.35;
 }
 
@@ -323,7 +323,7 @@ label.setting:hover {
 
 .setting-error {
   color: #e2716c;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   animation: row-in 200ms var(--spring);
 }
 
@@ -344,7 +344,7 @@ label.setting:hover {
 .text-input {
   flex: 1;
   min-width: 0;
-  height: 30px;
+  height: 32px;
   padding: 0 9px;
   border: 0;
   border-radius: 7px;
@@ -411,7 +411,7 @@ label.setting:hover {
 }
 
 .segment {
-  height: 26px;
+  height: 28px;
   padding: 0 12px;
   border: 0;
   border-radius: 6px;

@@ -8,7 +8,7 @@
 use super::*;
 
 /// Width of the sidebar UI view (navigation, address bar and tabs), in DIP.
-pub(super) const SIDEBAR_WIDTH: i32 = 248;
+pub(super) const SIDEBAR_WIDTH: i32 = 272;
 
 /// Width of the sidebar in compact mode (icons only), in DIP.
 pub(super) const COMPACT_SIDEBAR_WIDTH: i32 = 52;

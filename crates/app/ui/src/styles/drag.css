@@ -42,7 +42,7 @@ body.dragging * {
   border-radius: 9px;
   background: var(--ui-accent);
   color: #fff;
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   font-weight: 650;
 }
 

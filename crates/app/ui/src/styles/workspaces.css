@@ -65,8 +65,8 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-width: 28px;
-  height: 30px;
+  min-width: 32px;
+  height: 34px;
   padding: 0 8px;
   overflow: hidden;
   border-radius: 9px;
@@ -97,7 +97,7 @@
 
 .switch-label {
   overflow: hidden;
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-scale));
   font-weight: 600;
   white-space: nowrap;
   text-overflow: ellipsis;

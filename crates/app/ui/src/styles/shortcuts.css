@@ -92,7 +92,7 @@
   padding: 0 10px;
   box-shadow: inset 0 0 0 1.5px var(--ui-accent);
   color: var(--text);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   animation:
     badge-in 200ms var(--spring),
     listen 1.4s 200ms ease-in-out infinite;
@@ -117,7 +117,7 @@
   border-radius: 7px;
   background: var(--fill);
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   animation: row-in 200ms var(--spring);
 }
 

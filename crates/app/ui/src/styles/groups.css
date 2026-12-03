@@ -60,7 +60,7 @@ body.light .tab.in-group {
   border-radius: 9px;
   background: var(--fill-active);
   color: var(--text-3);
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   text-align: center;
   animation: badge-in 180ms var(--spring);
 }

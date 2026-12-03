@@ -351,6 +351,9 @@ All notable changes to this project are documented in this file. The format is b
 - Icons are drawn a little bolder.
 - A tab kept active is marked with a yellow lightning bolt instead of a small blue one.
 
+- The interface is larger: text, tab rows, pinned tiles, the sidebar's footer and the
+  settings grow a step at the normal density (compact keeps the earlier sizes), and the
+  sidebar is wider.
 - Submenus open a little apart from their menu instead of overlapping its edge.
 - A menu goes at once when an item is chosen, as native menus do, and fades out when
   dismissed.

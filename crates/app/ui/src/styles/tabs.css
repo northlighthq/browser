@@ -44,7 +44,7 @@
   flex: none;
   align-items: center;
   gap: 10px;
-  height: 32px;
+  height: 34px;
   padding: 0 5px 0 10px;
   border-radius: 8px;
   color: var(--text-2);
@@ -339,13 +339,14 @@ body.compact .tab.private .private-badge {
 .new-tab-row .new-private,
 .new-tab-row .new-container {
   position: absolute;
-  top: 5px;
-  right: 5px;
+  top: calc(50% - 11px);
+  right: 6px;
   color: var(--text-4);
 }
 
+/* 8 px apart, so their hover and open backgrounds never touch. */
 .new-tab-row .new-container {
-  right: 31px;
+  right: 36px;
 }
 
 .new-tab-row:hover .new-private,
