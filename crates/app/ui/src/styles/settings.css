@@ -373,7 +373,7 @@ label.setting:hover {
   margin: 0;
   border-radius: 11px;
   appearance: none;
-  background: var(--fill-active);
+  background: var(--switch-off);
   cursor: pointer;
   transition: background-color 220ms ease;
 }

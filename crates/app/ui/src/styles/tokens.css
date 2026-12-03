@@ -150,6 +150,8 @@ body {
   --listen: color-mix(in srgb, var(--ui-accent) 35%, transparent);
   --bookmark: #f2b632;
   --knob: #fff;
+  /* A switch's track while it is off (settings.css). */
+  --switch-off: var(--fill-active);
   --dot-edge: rgba(0, 0, 0, 0.12);
   --grip: rgba(128, 128, 128, 0.35);
   --grip-active: rgba(160, 160, 160, 0.75);
@@ -182,6 +184,8 @@ body.light {
   --bar-field-hover: rgba(255, 255, 255, 0.75);
   --bolt: #ffb800;
   --bolt-edge: #a86b00;
+  /* The light theme's active fill is as pale as its surface: a track must show. */
+  --switch-off: rgba(0, 0, 0, 0.14);
   --suggestion-selected: rgba(0, 0, 0, 0.06);
   --chip: rgba(0, 0, 0, 0.06);
   --well: rgba(0, 0, 0, 0.08);
