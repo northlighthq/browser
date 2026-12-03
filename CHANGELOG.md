@@ -157,6 +157,16 @@ All notable changes to this project are documented in this file. The format is b
   file sealed with a passphrase), `pack` writes a plugin directory into a package and
   `sign` signs it (`docs/plugins/packages.md`). The browser does not install packages
   yet.
+- Site permissions can be remembered: a permission prompt has a "Remember for this site"
+  switch (off by default; "Allow" and "Block" then apply this time only). A site whose
+  camera, microphone, notifications, clipboard or multiple downloads were remembered as
+  allowed is not asked again for them; one remembered as blocked is denied without
+  asking. The lock card lists remembered answers as "Always allowed" or "Always blocked",
+  each with a button that forgets it. Answers are kept in `site-permissions.json` in the
+  profile for the profile's own session and plain containers; private tabs remember them
+  until the private session ends and protected containers until they lock. Screen and
+  system audio capture and pointer lock are asked every time.
+
 - "Keep tab active" in a tab's menu: the tab is never frozen, compressed or discarded to
   save memory, and its icon carries a bolt. "Let tab sleep" removes the mark.
 
@@ -496,6 +506,9 @@ All notable changes to this project are documented in this file. The format is b
   its opener's session and can answer it. Links it opens become tabs; downloads and
   permission requests from it are refused.
 
+- Location requests are denied without asking, and the lock card says the browser has
+  no location service: Chromium cannot find a position without a network location
+  service, so an "Allow" granted nothing.
 - The address bar shows the whole address while it is not being edited: the host as
   before, the path dimmed, the query and fragment more so. A piece that looks like a
   token or a long id is shortened to "…" and shown whole when hovered; while the
@@ -659,6 +672,10 @@ All notable changes to this project are documented in this file. The format is b
 ### Fixed
 
 - The settings page's scroll bar is visible in the light theme; it was white on white.
+- An answer to a location, notification, clipboard or multiple-downloads prompt given
+  once is no longer remembered for the site: Chromium kept it in the profile and answered
+  the site's later requests itself, across restarts. Answers it kept that way before this
+  version are cleared at startup.
 - Locking a protected container at level "everything" no longer aborts a libcef built
   from source; the stock libcef only logged an error for it.
 - A window with private tabs no longer aborts a libcef built from source with the
@@ -781,6 +798,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- `--enable-media-stream` and `--use-fake-ui-for-media-stream` are refused on the real
+  profile: either grants camera, microphone and screen capture requests without asking.
 - `--log-net-log`, `--net-log-capture-mode` and `--net-log-max-size-mb` are refused on
   the real profile: they let a program that starts the browser record its network
   traffic, cookies and credentials included, to a file.

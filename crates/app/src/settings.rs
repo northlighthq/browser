@@ -431,7 +431,7 @@ impl Writer {
 /// Starts a thread named `name` that hands what is sent to it to `write`, one value at a
 /// time and in order; values that queued up while `write` ran are skipped for the newest.
 /// The thread ends once every sender is dropped and the newest value is written.
-fn spawn_latest<T: Send + 'static>(
+pub(crate) fn spawn_latest<T: Send + 'static>(
     name: &str,
     mut write: impl FnMut(T) + Send + 'static,
 ) -> std::io::Result<(std::sync::mpsc::Sender<T>, std::thread::JoinHandle<()>)> {

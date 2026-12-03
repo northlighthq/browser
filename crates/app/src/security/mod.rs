@@ -8,6 +8,7 @@ pub(crate) mod disguise;
 pub(crate) mod flood;
 pub(crate) mod guard;
 pub(crate) mod lookalike;
+pub(crate) mod permissions;
 pub(crate) mod privacy;
 pub(crate) mod prompts;
 pub(crate) mod reuse;

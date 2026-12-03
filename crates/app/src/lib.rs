@@ -206,6 +206,10 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     }
     // For removing Chromium's history again after shutdown.
     let containers = settings.containers.clone();
+    // Read before CEF starts, like the settings; the window takes them when it opens.
+    if let Some(p) = &paths {
+        shell::load_site_permissions(&p.root, &settings.containers);
+    }
     let mut app = system::app::BrowserApp::new(
         start_url(&raw_args),
         policy,
@@ -262,6 +266,7 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     shell::finish_settings();
     #[cfg(target_os = "linux")]
     shell::stop_plugins();
+    shell::finish_site_permissions();
     shutdown();
     remove_chromium_history(&paths.root, &containers);
     0

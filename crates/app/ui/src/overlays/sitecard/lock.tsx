@@ -258,13 +258,34 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
       </Show>
       <Show when={l().cookies.state !== "none"}>
         <Fold id="lock.permissions" title="Permissions" folded={true} summary={l().permissions.length > 0 ? String(l().permissions.length) : "None asked"}>
-          <Show when={l().permissions.length > 0} fallback={<p class="card-quiet">No requests from this site while the browser runs.</p>}>
+          <Show when={l().permissions.length > 0} fallback={<p class="card-quiet">No requests from this site while the browser runs, and nothing remembered.</p>}>
             <dl class="card-facts permissions">
               <For each={l().permissions}>
                 {(p) => (
                   <>
                     <dt>{p.what.charAt(0).toUpperCase() + p.what.slice(1)}</dt>
-                    <dd classList={{ "card-good": p.allowed }}>{p.allowed ? "Allowed" : p.automatic ? "Denied without asking" : "Blocked"}</dd>
+                    <Show
+                      when={p.remembered}
+                      fallback={
+                        <dd classList={{ "card-good": p.allowed }} title={p.reason ?? undefined}>
+                          {p.allowed ? "Allowed" : p.reason ? "Not available" : p.automatic ? "Denied without asking" : "Blocked"}
+                        </dd>
+                      }
+                    >
+                      {(permission) => (
+                        <dd class="remembered" classList={{ "card-good": p.allowed }}>
+                          {p.allowed ? "Always allowed" : "Always blocked"}
+                          <button
+                            class="card-icon-button"
+                            title="Forget this answer; the site is asked again"
+                            aria-label={`Forget the answer to "${p.what}"`}
+                            onClick={() => send({ cmd: "forget_permission", card: props.card.token, permission: permission() })}
+                          >
+                            <CloseIcon size={11} />
+                          </button>
+                        </dd>
+                      )}
+                    </Show>
                   </>
                 )}
               </For>

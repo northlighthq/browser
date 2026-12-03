@@ -12,6 +12,7 @@
 
 use crate::security::certificate::{self, AltNames, Validity};
 use crate::security::cookies::CookieList;
+use crate::security::permissions::Permission;
 use plugins::components::{
     ComponentError, Direction, Gap, ListItem, Node, Owner, Section, Sections, SiteFacts, SiteField,
     TextSize, Tone, facts_for, validate,
@@ -837,7 +838,8 @@ pub enum Pending<T> {
     None,
 }
 
-/// An answer the user gave a permission request from this site, in this session.
+/// An answer to a permission request from this site, in this session: one the user
+/// remembered for the site, or one given while the browser runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(rename_all = "camelCase")]
@@ -845,8 +847,14 @@ pub struct PermissionAnswer {
     /// What was asked: `use your camera`.
     pub what: String,
     pub allowed: bool,
-    /// Denied without asking: the browser cannot describe what was requested.
+    /// Denied without asking: the browser cannot describe or provide what was
+    /// requested.
     pub automatic: bool,
+    /// Why it was denied without asking, when the browser cannot provide it.
+    pub reason: Option<String>,
+    /// The permission, when the answer is remembered for the site and can be forgotten
+    /// (`Command::ForgetPermission`).
+    pub remembered: Option<Permission>,
 }
 
 /// What the lock card shows.

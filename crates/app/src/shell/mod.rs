@@ -37,6 +37,7 @@ use crate::navigation::search::{self, CustomEngine, CustomRef, EngineId, Templat
 use crate::navigation::suggest;
 use crate::security::certificate;
 use crate::security::cookies::{self, CookieFields, CookieList};
+use crate::security::permissions::{self, Permission, Verdict};
 use crate::security::prompts;
 use crate::security::shield::{self, inject, lists::FilterList};
 use crate::security::sitecard::{
@@ -123,11 +124,14 @@ mod overlay;
 mod passwords;
 mod prompt_queue;
 mod site_cards;
+mod site_permissions;
 mod warnings;
 use menu::*;
 use overlay::*;
 use prompt_queue::*;
 use site_cards::*;
+use site_permissions::*;
+pub use site_permissions::{finish_site_permissions, load_site_permissions};
 use warnings::*;
 
 // Features behind the address bar, the settings and the hotkeys.
@@ -266,6 +270,7 @@ pub fn open(
         plugin_widgets::restore_placements(&prefs.plugin_widgets);
         s.throwaway = throwaway;
         s.safe_mode = safe_mode;
+        s.site_permissions = take_loaded_site_permissions();
     });
     // Before any unlock can be asked for: whether saved logins get tags.
     passwords::reuse_tags_changed();
@@ -277,6 +282,12 @@ pub fn open(
     }
     // Before the first tab: its browser takes the default session's preferences.
     apply_privacy_everywhere(&prefs.privacy);
+    match request_context_get_global_context() {
+        Some(global) => apply_site_permissions(&global, Session::Default),
+        None => eprintln!(
+            "warning: no global request context; remembered site permissions of the default session are not set"
+        ),
+    }
     schedule_governor();
     // Refused before CEF starts on other platforms (`lib.rs`).
     #[cfg(target_os = "linux")]

@@ -50,6 +50,13 @@ const DANGEROUS_SWITCHES: &[&str] = &[
     // can attach a debugger or profiler, or read its memory (unlocked keyrings, saved
     // passwords being filled) through ptrace or /proc/<pid>/mem. See `deny_ptrace`.
     "allow-ptrace",
+    // Permission bypass: CEF grants every camera, microphone and screen capture
+    // request without asking the browser (`--enable-media-stream`, see
+    // `CefPermissionHandler::OnRequestMediaAccessPermission`), and Chromium's fake
+    // media UI accepts them in place of the user. Either would let a program that
+    // starts the browser watch and listen through it.
+    "enable-media-stream",
+    "use-fake-ui-for-media-stream",
     // Test double: makes the browser report that the user cannot open the TPM and
     // replaces the administrator command that would fix it with one that runs nothing.
     // Harmless in itself, but a real profile must only ever show the system's state.

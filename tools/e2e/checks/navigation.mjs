@@ -180,18 +180,24 @@ export const pageDialogs = check("page dialogs are asked in the browser UI and a
   if (answer !== true) throw new Error(`confirm returned ${answer}`);
 });
 
-export const permissionRequests = check("permission requests are asked and can be blocked", async () => {
+export const permissionRequests = check("permission requests are asked and can be blocked; location is denied without asking", async () => {
   const page = (await targets()).find((t) => t.url === `${origin}/one.html`);
   const s = new Session(page.webSocketDebuggerUrl);
-  await s.eval(`navigator.geolocation.getCurrentPosition(
-    () => { window.geo = "granted"; }, (e) => { window.geo = "error " + e.code; }); true`);
+  await s.eval(`navigator.mediaDevices.getUserMedia({ video: true }).then(
+    () => { window.cam = "granted"; }, (e) => { window.cam = "error " + e.name; }); true`);
   const prompt = await waitFor("permission shown", async () => (await uiState()).prompt);
-  if (prompt.kind !== "permission" || prompt.message !== "know your location") {
+  if (prompt.kind !== "permission" || prompt.message !== "use your camera") {
     throw new Error(`unexpected prompt ${JSON.stringify(prompt)}`);
   }
   await command({ cmd: "answer_prompt", id: prompt.id, accept: false, text: "" });
-  // PERMISSION_DENIED is error code 1.
-  const geo = await waitFor("denied", async () => s.eval("window.geo"));
+  const cam = await waitFor("denied", async () => s.eval("window.cam"));
+  if (cam !== "error NotAllowedError") throw new Error(`the camera request ended with ${cam}`);
+  // The browser has no location service, so an "Allow" would grant nothing: the
+  // request is denied (PERMISSION_DENIED, error code 1) without a prompt.
+  await s.eval(`navigator.geolocation.getCurrentPosition(
+    () => { window.geo = "granted"; }, (e) => { window.geo = "error " + e.code; }); true`);
+  const geo = await waitFor("location denied", async () => s.eval("window.geo"));
   s.close();
   if (geo !== "error 1") throw new Error(`geolocation ended with ${geo}`);
+  if ((await uiState()).prompt) throw new Error("the location request was asked");
 });

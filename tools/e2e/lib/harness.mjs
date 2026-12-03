@@ -109,6 +109,10 @@ function spawnBrowser(url, extra = []) {
       ...(windows
         ? []
         : [`--load-plugin=${pluginFixture}`, `--load-plugin=${widgetPluginFixture}`, `--load-plugin=${requestsFixture}`]),
+      // A camera and a microphone made up by Chromium, so the media permission checks
+      // never touch the machine's devices. It replaces the devices only: every request
+      // still goes through the browser's permission prompt.
+      "--use-fake-device-for-media-stream",
       ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []),
       ...(display?.args ?? []),
       ...extra,

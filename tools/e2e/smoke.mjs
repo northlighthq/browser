@@ -42,6 +42,7 @@ import * as passwords from "./checks/passwords.mjs";
 import * as plugins from "./checks/plugins.mjs";
 import * as widgets from "./checks/widgets.mjs";
 import * as pluginRequests from "./checks/plugin-requests.mjs";
+import * as permissions from "./checks/permissions.mjs";
 import * as privacy from "./checks/privacy.mjs";
 import * as search from "./checks/search.mjs";
 import * as security from "./checks/security.mjs";
@@ -109,6 +110,10 @@ await runSuite([
   tabs.reopenClosedTab,
   navigation.pageDialogs,
   navigation.permissionRequests,
+  permissions.answeredOnce,
+  permissions.rememberedAllow,
+  permissions.rememberedBlock,
+  permissions.privateRemembered,
   privacy.gpcEverywhere,
   privacy.privacySettingsApply,
   privacy.privacySettingsPage,
@@ -239,8 +244,11 @@ await runSuite([
   shutdown.noChromiumHistory,
   shutdown.noPlainPasswords,
   ...(process.platform === "win32" ? [] : [install.tamperWhileStopped]),
+  // Not a check: puts an answer into Chromium's preferences while the browser is stopped.
+  permissions.plantChromiumAnswer,
   shutdown.restart,
   ...(process.platform === "win32" ? [] : [install.disabledAfterTamper, install.uninstallDeletes, marketplaces.notFetchedAtStart]),
+  permissions.afterRestart,
   sessions.containerCookiesAfterRestart,
   passwords.sealedContainerCookies,
   shutdown.windowCloseExits,
