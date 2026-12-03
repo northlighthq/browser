@@ -306,11 +306,19 @@ label.setting:hover {
   gap: 8px;
 }
 
+/* The text gives way first: a long note wraps beside its control, which goes below it
+   only when the row is too narrow for both. */
 .setting-text {
   display: flex;
+  flex: 1 1 240px;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+
+/* In a stacked row that basis would be a height. */
+.setting.column > .setting-text {
+  flex: none;
 }
 
 .setting-label {
