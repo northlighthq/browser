@@ -72,6 +72,19 @@ function targetOf(el: Element): [MenuTarget, HTMLElement | null] {
 }
 
 /**
+ * What a press landed on while its menu was open. A button that opens a menu with a
+ * click (the profile button, the container picker) closes it with the next click; the
+ * press itself already moved the pointer off the menu, so only the press can tell.
+ */
+let pressedInvoker: Element | null = null;
+
+/** Notes, from a document's `pointerdown` (capturing), whether the press was on what
+ * the open menu belongs to. */
+export function notePress(e: PointerEvent) {
+  pressedInvoker = (e.target as Element | null)?.closest?.(".menu-target") ?? null;
+}
+
+/**
  * Opens the menu for whatever was right-clicked (or chosen with the menu key or
  * Shift+F10). Installed on the document, and on the top bar's (`topBar`), so no element
  * of this page ever shows Chromium's own menu.
@@ -82,6 +95,12 @@ export function onContextMenu(e: MouseEvent, topBar = false) {
   const el = e.target && (e.target as Node).nodeType === Node.ELEMENT_NODE ? (e.target as Element) : doc.body;
   if (el.closest(".menu")) return;
   const [target, row] = targetOf(el);
+  // A click on a button (sent as an untrusted event) whose menu was open closes it.
+  if (!e.isTrusted && row !== null && row === pressedInvoker) {
+    pressedInvoker = null;
+    dismiss();
+    return;
+  }
   // Keyboard-opened menus report no pointer position: open below the focused element.
   fromKeyboard = e.clientX === 0 && e.clientY === 0;
   let { clientX: x, clientY: y } = e;
