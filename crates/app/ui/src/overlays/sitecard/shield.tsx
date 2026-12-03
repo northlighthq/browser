@@ -3,7 +3,7 @@
 import { For, Show } from "solid-js";
 import type { ShieldCard } from "../../bindings/ShieldCard";
 import type { UiSiteCard } from "../../bindings/UiSiteCard";
-import { CountUp, Fold, Hero, sessionNote, Stat } from "./parts";
+import { Count, Fold, Hero, sessionNote, Stat } from "./parts";
 import { Component } from "./components";
 
 export function ShieldBody(props: { card: UiSiteCard; shield: ShieldCard }) {
@@ -29,7 +29,7 @@ export function ShieldBody(props: { card: UiSiteCard; shield: ShieldCard }) {
             plugin={section.plugin}
             summary={
               section.id === "browser.hosts" && s().hosts > 0 ? (
-                <CountUp value={s().hosts} />
+                <Count value={s().hosts} />
               ) : section.id === "browser.site" ? (
                 protecting() ? (s().hidingOff ? "Blocking, not hiding" : "On") : "Off"
               ) : undefined

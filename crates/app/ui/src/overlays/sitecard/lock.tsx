@@ -7,7 +7,7 @@ import type { UiSiteCard } from "../../bindings/UiSiteCard";
 import { send } from "../../app/bridge";
 import { ui } from "../../app/store";
 import { CloseIcon, CopyIcon, TrashIcon } from "../../components/icons";
-import { CountUp, failed, Fold, Hero, ready, sessionNote, Stat, StatText } from "./parts";
+import { Count, failed, Fold, Hero, ready, sessionNote, Stat, StatText } from "./parts";
 
 /** Subject alternative names shown before "Show all". */
 const NAMES_SHOWN = 4;
@@ -152,7 +152,7 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
         )}
       </Show>
       <Show when={l().cookies.state !== "none"}>
-        <Fold id="lock.cookies" title="Cookies" folded={false} summary={cookies() ? <CountUp value={cookies()?.total ?? 0} /> : undefined}>
+        <Fold id="lock.cookies" title="Cookies" folded={false} summary={cookies() ? <Count value={cookies()?.total ?? 0} /> : undefined}>
           <Switch>
             <Match when={l().cookies.state === "loading"}>
               <p class="card-quiet">Reading…</p>

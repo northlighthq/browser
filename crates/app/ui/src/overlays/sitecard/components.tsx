@@ -4,7 +4,7 @@
 import { For, type JSX, Show } from "solid-js";
 import type { Node } from "../../bindings/Node";
 import { send } from "../../app/bridge";
-import { CountUp } from "./parts";
+import { Count } from "./parts";
 
 /**
  * Draws a component tree of a section (docs/plugins.md, section 10.2), validated by the
@@ -35,7 +35,7 @@ export function Component(props: { node: Node; section: string; token: number; i
               {n.label}
             </span>
             <span class="cm-meter-value">
-              <CountUp value={n.value} />
+              <Count value={n.value} />
             </span>
           </div>
           <div class="cm-meter-track">
