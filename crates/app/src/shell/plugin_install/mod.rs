@@ -43,7 +43,7 @@ mod ui;
 use sealing::{after_save, seal_grants};
 pub(super) use sealing::{keyring_unlocked, keyrings_known};
 pub(super) use ui::categories_not_loaded;
-use ui::push;
+pub(super) use ui::push;
 
 /// Install is armed this long after the card is shown (packages.md, section 5).
 const ARMING: Duration = Duration::from_millis(500);

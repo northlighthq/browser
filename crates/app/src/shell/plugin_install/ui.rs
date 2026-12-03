@@ -101,8 +101,13 @@ pub(super) struct UiHold {
     hold_ms: u32,
 }
 
-/// Sends the plugins' state to the UI page.
-pub(super) fn push() {
+/// Sends the plugins' state to the UI page. Before the page listens there is no one to
+/// send it to: the installed plugins load while the page starts, and the page gets the
+/// state when it subscribes (`ui_page`).
+pub(in crate::shell) fn push() {
+    if with_shell(|s| s.subscriber.is_none()) {
+        return;
+    }
     let now = Instant::now();
     let message = with_plugins(|p| UiPlugins {
         kind: "plugins",
