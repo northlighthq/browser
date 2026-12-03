@@ -173,7 +173,7 @@ fn govern() {
                     // The tab shown in split view is on screen too.
                     active: active == Some(id) || s.split == Some(id),
                     frozen: e.frozen,
-                    discarded: e.discarded() || e.discarding,
+                    discarded: e.discarded() || e.discarding || e.discarded_in_place,
                     audible: e.played_audio,
                     loading: e.loading || e.browser.is_none(),
                     user_input: e.user_input,
@@ -235,19 +235,22 @@ fn govern() {
         }
         let mut work = Vec::new();
         // Workers are stopped only once their discarded page is gone: a page that is
-        // still closing can send one more request and restart its worker.
+        // still closing can send one more request and restart its worker. A page
+        // discarded in place is asked to go at once, so its worker is stopped at the
+        // next tick.
         let mut stop_workers = Vec::new();
         let mut waiting = Vec::new();
         for id in std::mem::take(&mut s.worker_stops) {
             match s.entries.get(&id) {
                 Some(e) if e.discarding => waiting.push(id),
-                Some(e) if e.discarded() => {
+                Some(e) if e.discarded() || e.discarded_in_place => {
                     let live: Vec<&str> = s
                         .entries
                         .values()
                         .filter(|other| {
                             other.browser.is_some()
                                 && !other.discarding
+                                && !other.discarded_in_place
                                 && other.session == Session::Default
                         })
                         .map(|other| other.url.as_str())
@@ -291,7 +294,14 @@ fn govern() {
             match action {
                 Action::Freeze(_) => entry.frozen = true,
                 Action::Discard(_) => {
-                    entry.discarding = true;
+                    // A patched libcef discards the page in place (see `discard`).
+                    if contents::can_discard_in_place() {
+                        entry.discarded_in_place = true;
+                        entry.frozen = false;
+                        entry.lock_probe = None;
+                    } else {
+                        entry.discarding = true;
+                    }
                     s.last_discard = Some(now);
                     // The DevTools session on the UI browser sees the workers of the
                     // default session only; stopping by origin there would hit that
@@ -348,12 +358,8 @@ fn govern() {
                     set_lifecycle_state(&browser, "frozen");
                     emit(EventKind::TabSlept, || Event::TabSlept { tab });
                 }
-                // Forced close: skips beforeunload, which would block an unattended discard.
-                // Tabs with typed input are never discarded (see the governor policy).
                 Action::Discard(tab) => {
-                    if let Some(host) = browser.host() {
-                        host.close_browser(1);
-                    }
+                    discard(tab, &browser);
                     emit(EventKind::TabDiscarded, || Event::TabDiscarded { tab });
                 }
                 Action::Probe(tab) => start_lock_probe(tab, &browser, now),
@@ -369,6 +375,37 @@ fn govern() {
             push_state();
         }
         schedule_governor();
+    }
+}
+
+/// Discards `tab`'s page. With a patched libcef the page is discarded in place: its
+/// renderer goes and its history, scroll position and form contents stay, and its
+/// DevTools close as when the browser closes. Otherwise, or if that fails, the browser
+/// is closed, forced: closing skips beforeunload, which would block an unattended
+/// discard (tabs with typed input are never discarded, see the governor policy).
+fn discard(tab: TabId, browser: &Browser) {
+    let in_place = with_shell(|s| s.entries.get(&tab).is_some_and(|e| e.discarded_in_place));
+    if in_place {
+        match contents::discard_in_place(browser.identifier()) {
+            Some(true) => {
+                close_devtools(tab);
+                return;
+            }
+            refused => {
+                eprintln!(
+                    "warning: cannot discard tab {tab} in place ({refused:?}); closing its browser instead"
+                );
+                with_shell(|s| {
+                    if let Some(entry) = s.entries.get_mut(&tab) {
+                        entry.discarded_in_place = false;
+                        entry.discarding = true;
+                    }
+                });
+            }
+        }
+    }
+    if let Some(host) = browser.host() {
+        host.close_browser(1);
     }
 }
 

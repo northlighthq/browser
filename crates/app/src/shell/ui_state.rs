@@ -306,7 +306,7 @@ pub(super) fn send_pending_state() {
                         title: &e.title,
                         url: &e.url,
                         loading: e.loading,
-                        sleeping: e.frozen || e.discarded(),
+                        sleeping: e.frozen || e.discarded() || e.discarded_in_place,
                         pinned: e.pinned,
                         keep_active: e.keep_active,
                         audible: e.audible,

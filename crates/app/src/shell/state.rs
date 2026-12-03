@@ -214,6 +214,10 @@ pub(super) struct TabEntry {
     pub(super) favicon: Option<String>,
     /// The browser is being closed to discard the tab; keep the tab entry.
     pub(super) discarding: bool,
+    /// The page was discarded in place (`system::contents`): the browser and its view
+    /// stay, its renderer is gone, and the page reloads from its history entry when the
+    /// tab wakes. DevTools calls to the page wait until then.
+    pub(super) discarded_in_place: bool,
     /// The page started an audio stream since it last navigated.
     pub(super) played_audio: bool,
     /// Audio streams are playing now (`played_audio` remembers any since navigation).
@@ -259,6 +263,7 @@ impl TabEntry {
             keep_active: false,
             favicon: None,
             discarding: false,
+            discarded_in_place: false,
             played_audio: false,
             audible: false,
             muted: false,

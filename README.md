@@ -29,7 +29,9 @@ Chrome's or Google's user interface.
   (no CPU use, state kept). When the browser exceeds its memory budget
   (`--memory-budget-mb`, default 1024 MiB), the memory of background tabs is compressed
   into zram (Linux, zram swap only) and, if that is not enough, the least recently used
-  tabs are discarded and reload when you return to them. Only tabs unused for 12 hours
+  tabs are discarded and reload when you return to them (with a libcef built with the
+  browser's patch, ADR 0037, a discarded tab keeps its history, scroll position and form
+  contents; with a stock libcef they are lost). Only tabs unused for 12 hours
   are discarded, and only while 100 or more tabs are open (`--discard-after-minutes`,
   `--discard-min-tabs`), unless the whole system runs out of memory (under 5 % of RAM
   available and under 10 % of swap free): then the least recently used tabs go first,

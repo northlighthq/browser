@@ -4,6 +4,7 @@ use crate::memory::governor::Policy;
 use crate::security::privacy;
 use crate::settings::Settings;
 use crate::shell;
+use crate::system::contents;
 #[cfg(target_os = "linux")]
 use crate::system::scope;
 use crate::system::tuning;
@@ -44,11 +45,16 @@ wrap_app! {
                 .copied()
                 .collect();
             merge_feature_switch(command_line, "disable-features", &disabled);
-            let enabled: Vec<&str> = tuning::ENABLED_FEATURES
+            let mut enabled: Vec<&str> = tuning::ENABLED_FEATURES
                 .iter()
                 .chain(&privacy.enabled_features)
                 .copied()
                 .collect();
+            // Chromium discards a page in place only with this feature, which is enabled by
+            // default on Android only; without the patched libcef nothing uses it.
+            if contents::can_discard_in_place() {
+                enabled.push("WebContentsDiscard");
+            }
             merge_feature_switch(command_line, "enable-features", &enabled);
         }
 

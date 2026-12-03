@@ -2,8 +2,9 @@
 // tab only once Chromium's background purge is over, discarding under a memory budget
 // (also once another program moved the browser's processes out of its scope), pinned
 // tabs never discarded and tabs kept active never put to sleep, freezing tabs of a site
-// open in several tabs only while the site holds no lock, and stopping the service worker
-// of a discarded tab.
+// open in several tabs only while the site holds no lock, stopping the service worker
+// of a discarded tab, and, with the patched libcef, a tab discarded in place coming back
+// with its history, scroll position and form contents.
 //
 // Usage: node tools/e2e/governor.mjs [path/to/browser]
 // Requires Node.js >= 22, zram as the only swap, and per-renderer cgroups: a process
@@ -168,7 +169,21 @@ async function launch(extraArgs, startUrl) {
     await Promise.race([exited, sleep(5000)]);
     rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   };
-  return { pid: child.pid, targets, allTargets, state, command, stop, stderr: () => stderr };
+  // Whether the tab titled `title` has a page. A tab discarded by closing its browser has
+  // no page target; one discarded in place (with the patched libcef, see
+  // crates/app/src/system/contents.rs) keeps its target, but no renderer answers it until
+  // the tab wakes. A frozen page still answers DevTools.
+  const hasPage = async (title) => {
+    const target = (await targets()).find((t) => t.title === title);
+    if (!target) return false;
+    const session = new Session(target.webSocketDebuggerUrl);
+    try {
+      return await Promise.race([session.send("Page.getFrameTree").then(() => true), sleep(2000).then(() => false)]);
+    } finally {
+      session.close();
+    }
+  };
+  return { pid: child.pid, targets, allTargets, state, command, stop, hasPage, stderr: () => stderr };
 }
 
 const results = [];
@@ -257,10 +272,10 @@ const c = await serve("Page C");
     await check("over budget, background tabs are discarded", async () => {
       await waitFor("a discarded tab", async () => {
         const s = await br.state();
-        const sleeping = s.tabs.filter((t) => t.sleeping && t.id !== s.active);
-        const titles = (await br.targets()).map((t) => t.title);
-        // Discarded tabs have no page target any more.
-        return sleeping.some((t) => !titles.includes(t.title));
+        for (const t of s.tabs.filter((t) => t.sleeping && t.id !== s.active)) {
+          if (!(await br.hasPage(t.title))) return true;
+        }
+        return false;
       }, 30000);
     });
 
@@ -274,7 +289,7 @@ const c = await serve("Page C");
       const s = await br.state();
       const victim = s.tabs.find((t) => t.sleeping && t.id !== s.active);
       await br.command({ cmd: "activate", id: victim.id, focus: true });
-      await waitFor("reloaded", async () => (await br.targets()).some((t) => t.title === victim.title));
+      await waitFor("reloaded", async () => br.hasPage(victim.title));
       await waitFor("awake", async () => (await br.state()).tabs.find((t) => t.id === victim.id)?.sleeping === false);
     });
 
@@ -295,6 +310,64 @@ const c = await serve("Page C");
   }
 }
 
+// ------------------------------------------------------------ discarding in place
+// With the patched libcef a discarded page leaves its renderer but keeps its history
+// entries, whose page state Chromium restores when the tab reloads.
+{
+  const site = createServer((req, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(`<!doctype html><title>Long ${req.url}</title><body style="height:5000px"><input id=field>
+<script>window.loadedAt = performance.timeOrigin;</script></body>`);
+  });
+  await new Promise((r) => site.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${site.address().port}`;
+  const br = await launch(DISCARD_EAGERLY, `${url}/one`);
+  try {
+    await waitFor("first tab", async () => (await br.state()).tabs[0]?.title === "Long /one");
+    const patched = !br.stderr().includes("this libcef lacks the browser's patch");
+    if (!patched) {
+      results.push(["a tab discarded in place comes back with its history, scroll position and form contents",
+        "SKIP: needs the patched libcef (docs/adr/0037-patched-libcef-for-discarding-in-place.md)"]);
+    } else {
+      await check("a tab discarded in place comes back with its history, scroll position and form contents", async () => {
+        const id = (await br.state()).tabs[0].id;
+        const page = async () => new Session((await br.targets()).find((t) => t.title.startsWith("Long")).webSocketDebuggerUrl);
+        let session = await page();
+        await session.eval(`location.href = "${url}/two"`);
+        session.close();
+        await waitFor("second page", async () => (await br.state()).tabs[0]?.title === "Long /two");
+        session = await page();
+        const before = await waitFor("scrolled and typed", () => session.call(() => {
+          scrollTo(0, 1500);
+          document.getElementById("field").value = "typed text";
+          return scrollY === 1500 ? window.loadedAt : null;
+        }, []));
+        session.close();
+        await br.command({ cmd: "open_tab", url: a.url });
+        await waitFor("discarded", async () => (await br.state()).tabs.find((t) => t.id === id)?.sleeping
+          && !(await br.hasPage("Long /two")), 60000);
+        await br.command({ cmd: "activate", id, focus: true });
+        await waitFor("reloaded", () => br.hasPage("Long /two"));
+        session = await page();
+        const after = await waitFor("restored", () => session.call(() => (
+          document.readyState === "complete" && scrollY > 0
+            ? { loadedAt: window.loadedAt, history: history.length, y: scrollY, field: document.getElementById("field").value }
+            : null), []), 15000);
+        session.close();
+        if (after.loadedAt === before) throw new Error("the page was not reloaded");
+        if (after.history !== 2) throw new Error(`history has ${after.history} entries, not 2`);
+        if (after.y !== 1500) throw new Error(`scrolled to ${after.y}, not 1500`);
+        if (after.field !== "typed text") throw new Error(`the field holds "${after.field}"`);
+      });
+    }
+  } finally {
+    const errors = br.stderr().split("\n").filter((l) => /^error:/.test(l));
+    if (errors.length) results.push(["no error output when discarding in place", `FAIL: ${errors.join(" | ")}`]);
+    await br.stop();
+    site.close();
+  }
+}
+
 // ------------------------------------------------------------ pinned and kept-active tabs
 {
   const br = await launch(DISCARD_EAGERLY, a.url);
@@ -306,7 +379,7 @@ const c = await serve("Page C");
     await waitFor("three tabs", async () => (await tab("Page C")) !== undefined);
     await br.command({ cmd: "set_pinned", id: (await tab("Page A")).id, pinned: true });
     await br.command({ cmd: "set_keep_active", id: (await tab("Page B")).id, keep: true });
-    const live = async (title) => (await br.targets()).some((t) => t.title === title);
+    const live = (title) => br.hasPage(title);
 
     await check("over budget, a pinned tab is frozen but not discarded, and a tab kept active never sleeps", async () => {
       if (!(await tab("Page B")).keep_active) throw new Error("Page B is not marked kept active");
@@ -394,7 +467,7 @@ navigator.locks.query = async () => ({ held: [], pending: [] });`);
       await waitFor("worker page discarded", async () => {
         const s = await br.state();
         const tab = s.tabs.find((t) => t.title === "Worker page");
-        return tab?.sleeping && !(await br.targets()).some((t) => t.title === "Worker page");
+        return tab?.sleeping && !(await br.hasPage("Worker page"));
       }, 30000);
       if (!(await waitFor("worker stopped", async () => !(await workerRunning()), 5000).catch(() => false))) {
         throw new Error("the worker was still running 5 s after the discard");
@@ -404,7 +477,8 @@ navigator.locks.query = async () => ({ held: [], pending: [] });`);
     await check("a reloaded tab is served by its restarted service worker", async () => {
       const s = await br.state();
       await br.command({ cmd: "activate", id: s.tabs.find((t) => t.title === "Worker page").id, focus: true });
-      const target = await waitFor("reloaded", async () => (await br.targets()).find((t) => t.title === "Worker page"));
+      await waitFor("reloaded", async () => br.hasPage("Worker page"));
+      const target = (await br.targets()).find((t) => t.title === "Worker page");
       const session = new Session(target.webSocketDebuggerUrl);
       try {
         const body = await waitFor("controlled fetch", async () => {
@@ -449,9 +523,10 @@ navigator.locks.query = async () => ({ held: [], pending: [] });`);
       for (const s of [a, b, c]) await br.command({ cmd: "open_tab", url: s.url });
       await waitFor("a discarded tab", async () => {
         const s = await br.state();
-        const sleeping = s.tabs.filter((t) => t.sleeping && t.id !== s.active);
-        const titles = (await br.targets()).map((t) => t.title);
-        return sleeping.some((t) => !titles.includes(t.title));
+        for (const t of s.tabs.filter((t) => t.sleeping && t.id !== s.active)) {
+          if (!(await br.hasPage(t.title))) return true;
+        }
+        return false;
       }, 30000);
     });
   } finally {
@@ -465,9 +540,13 @@ navigator.locks.query = async () => ({ held: [], pending: [] });`);
 
 for (const s of [a, b, c]) s.server.close();
 let failed = 0;
+let skipped = 0;
 for (const [name, status] of results) {
-  if (status !== "PASS") failed++;
-  console.log(`${status === "PASS" ? "PASS" : "FAIL"}  ${name}${status === "PASS" ? "" : `\n      ${status}`}`);
+  const kind = status === "PASS" ? "PASS" : status.startsWith("SKIP") ? "SKIP" : "FAIL";
+  if (kind === "FAIL") failed++;
+  if (kind === "SKIP") skipped++;
+  console.log(`${kind}  ${name}${kind === "PASS" ? "" : `\n      ${status}`}`);
 }
-console.log(`\n${results.length - failed}/${results.length} passed`);
+const ran = results.length - skipped;
+console.log(`\n${ran - failed}/${ran} passed${skipped ? `, ${skipped} skipped` : ""}`);
 process.exit(failed ? 1 : 0);

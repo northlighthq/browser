@@ -44,6 +44,7 @@ use crate::security::sitecard::{
     SiteAddress, SslFacts, StorageUse,
 };
 use crate::settings::{self, Accent, AddressBar, Corners, Density, Settings, SidebarSide};
+use crate::system::contents;
 #[cfg(target_os = "linux")]
 use crate::system::scope;
 use crate::ui::commands::{self, Command};

@@ -345,6 +345,11 @@ All notable changes to this project are documented in this file. The format is b
   frozen page would keep from its other tabs. Sites that do stay awake and are asked
   again every 10 minutes. The question runs where the page's scripts can neither see
   nor change it, and only two counts come back.
+- With a libcef built with the browser's patch (ADR 0037), a discarded tab comes back
+  where it was left: its back and forward history, scroll position and form contents
+  are kept, and only its page and renderer process go. With a stock libcef the browser
+  says so on standard error and discards as before. UNVERIFIED on a release build of
+  the patched libcef; checked on a development build.
 
 - Background tabs use less memory on Linux with zram swap. A sleeping tab (frozen in
   the background) has its memory compressed 35 s after it was left, even while the

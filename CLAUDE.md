@@ -53,6 +53,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
   src/system/         process setup: app.rs (CEF App shared by all processes; hands off
                       to `shell`), profile.rs (XDG profile location, pure, tested),
                       scope.rs (own systemd scope, one cgroup per renderer, Linux),
+                      contents.rs (what a patched libcef adds: discarding a page in
+                      place, looked up at run time; ADR 0037),
                       heap.rs (glibc malloc tuning), tuning.rs (Chromium switches)
   src/security/       guard.rs (startup hardening: switch and environment checks),
                       privacy.rs (privacy defaults: switches, features and per-context
