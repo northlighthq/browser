@@ -27,20 +27,12 @@
 /* Bookmarked: the ribbon unfolds forward from the top edge, like a tag dropping. */
 .tab .ribbon.on svg {
   transform-origin: 50% 0;
-  animation: ribbon-unfold 520ms cubic-bezier(0.2, 1.4, 0.4, 1);
+  animation: ribbon-unfold 140ms ease-out;
 }
 
 @keyframes ribbon-unfold {
-  0% {
+  from {
     opacity: 0;
-    transform: perspective(40px) rotateX(-88deg) scaleY(0.4);
-  }
-  55% {
-    opacity: 1;
-    transform: perspective(40px) rotateX(18deg) scaleY(1.06);
-  }
-  100% {
-    transform: none;
   }
 }
 

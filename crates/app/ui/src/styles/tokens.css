@@ -15,12 +15,16 @@
   --focus: rgba(255, 255, 255, 0.3);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --fast: 120ms;
-  /* The browser's spring: a quick settle with a slight overshoot. Every moving part
-     uses it with a short duration, so the interface keeps up with what changes at once
-     (the page, the window) instead of arriving late. */
-  --spring: cubic-bezier(0.22, 1.18, 0.36, 1);
+  /* The browser's motion: fast out, gentle settle, no overshoot, as native controls
+     move. Every moving part uses it with a short duration, so the interface keeps up
+     with what changes at once (the page, the window) instead of arriving late. */
+  --spring: cubic-bezier(0.2, 0, 0, 1);
   /* The sidebar's width; matches SIDEBAR_WIDTH in shell/window.rs. */
   --sidebar-width: 272px;
+  /* Things appearing: a quick start that settles softly, long enough to be seen. */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Only what the user throws or drags (sheets) overshoots and settles. */
+  --bounce: cubic-bezier(0.34, 1.5, 0.64, 1);
 }
 
 /* Light theme: the same structure on a warm grey. No surface is pure white, which glares

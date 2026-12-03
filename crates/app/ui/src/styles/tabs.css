@@ -70,13 +70,13 @@
 
 .tab {
   position: relative;
-  animation: tab-in 230ms var(--spring);
+  animation: tab-in 220ms var(--ease-out);
 }
 
 @keyframes tab-in {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.96);
+    transform: translateY(-4px);
   }
 }
 

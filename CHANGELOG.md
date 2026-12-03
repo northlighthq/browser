@@ -371,8 +371,13 @@ All notable changes to this project are documented in this file. The format is b
   secondary text are darker, and settings cards stand out from their backdrop.
 - Menus have a fill of their own and a visible edge and separators, so they stand
   apart from the sidebar and from dark pages.
+- Calmer motion: nothing bounces any more but sheets. Menus unfold, submenus come out
+  of their row and the settings slide in with a soft settle; cards fade in where they
+  stay, and the address field no longer pulses when focused. Sheets follow a drag with
+  resistance and spring back when released.
 - Changing the theme, density, corners, accent colour or glass moves sizes and colours
   to their new values instead of switching at once.
+- The profile button shows its menu is open by looking pressed instead of a ring.
 - `window.open` with a size (a sign-in or payment window) opens a pop-up window of its
   own instead of a tab. A line above the page shows the site it is on, and "Not
   secure" for a plain HTTP page; the window title ends with it too. The pop-up shares

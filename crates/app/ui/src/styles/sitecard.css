@@ -118,7 +118,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
 
 @keyframes hero-icon-in {
   from {
-    transform: scale(0.6) rotate(-8deg);
+    opacity: 0;
   }
 }
 
@@ -340,7 +340,6 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
 @keyframes fold-in {
   from {
     opacity: 0;
-    transform: translateY(-4px);
   }
 }
 

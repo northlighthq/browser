@@ -67,7 +67,7 @@ body.light .settings-page {
   gap: 8px;
   min-height: 0;
   padding: 8px;
-  animation: nav-in 220ms var(--spring);
+  animation: nav-in 240ms var(--ease-out);
 }
 
 @keyframes nav-in {
@@ -94,14 +94,14 @@ body.light .settings-page {
   font: inherit;
   text-align: left;
   cursor: pointer;
-  animation: row-in 240ms var(--spring) backwards;
-  animation-delay: calc(var(--i, 0) * 16ms);
+  animation: row-in 220ms var(--ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * 14ms);
 }
 
 @keyframes row-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(4px);
   }
 }
 
@@ -129,13 +129,13 @@ body.light .settings-page {
   overflow-y: auto;
   border-radius: 10px;
   box-shadow: inset 0 0 0 1px var(--hairline);
-  animation: page-in 340ms var(--spring);
+  animation: page-in 280ms var(--ease-out);
 }
 
 @keyframes page-in {
   from {
     opacity: 0;
-    transform: translateX(calc(var(--side, 1) * 24px)) scale(0.97);
+    transform: translateX(calc(var(--side, 1) * 16px));
   }
 }
 
@@ -145,7 +145,7 @@ body.right .settings-page {
 
 /* Opening the settings: the navigation slides in from its edge. */
 .settings-nav {
-  animation: nav-in 300ms var(--spring);
+  animation: nav-in 240ms var(--ease-out);
 }
 
 @keyframes nav-in {
@@ -216,17 +216,17 @@ body.right .settings-page {
   padding: clamp(16px, 5vw, 32px) clamp(12px, 4vw, 28px) 40px;
 }
 
-/* A category's title and sections enter one after another. */
+/* A category's title and sections rise one after another. */
 .settings-content > * {
-  animation: section-in 360ms var(--spring) backwards;
-  animation-delay: calc(var(--i, 0) * 40ms);
+  animation: section-in 280ms var(--ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * 30ms);
 }
 
 /* Down the list the new category rises from below; up the list it comes from above. */
 @keyframes section-in {
   from {
     opacity: 0;
-    transform: translateY(calc(var(--dir, 1) * 22px));
+    transform: translateY(calc(var(--dir, 1) * 10px));
   }
 }
 
@@ -358,7 +358,6 @@ label.setting:hover {
   box-shadow: inset 0 0 0 1px var(--focus);
   color: var(--text);
   font: inherit;
-  animation: focus-pop 220ms var(--spring);
 }
 
 /* An on/off switch drawn from a checkbox. */

@@ -134,17 +134,6 @@
   color: color-mix(in oklab, var(--bar) 55%, var(--text-2));
 }
 
-.omnibox:has(input:focus),
-.settings-search:has(input:focus) {
-  animation: focus-pop 220ms var(--spring);
-}
-
-@keyframes focus-pop {
-  50% {
-    transform: scale(1.015);
-  }
-}
-
 /* Zoom badge in the address bar */
 
 .zoom {
