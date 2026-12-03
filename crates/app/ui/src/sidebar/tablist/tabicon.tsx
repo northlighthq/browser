@@ -4,7 +4,7 @@
 import { Match, Show, Switch } from "solid-js";
 import type { Container } from "../../bindings/Container";
 import type { UiTab } from "../../bindings/UiTab";
-import { BoltFillIcon, GlobeIcon } from "../../components/icons";
+import { GlobeIcon, LightningMark } from "../../components/icons";
 import { faviconOf, ui } from "../../app/store";
 
 /** The container a tab is in, if any. */
@@ -37,7 +37,7 @@ export function TabIcon(props: { tab: UiTab }) {
       </Switch>
       <Show when={props.tab.keep_active}>
         <span class="keep-active-mark" role="img" aria-label="Kept active">
-          <BoltFillIcon size={8} />
+          <LightningMark />
         </span>
       </Show>
       <Show when={containerOf(props.tab)}>

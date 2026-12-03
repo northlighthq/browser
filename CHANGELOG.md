@@ -13,7 +13,7 @@ All notable changes to this project are documented in this file. The format is b
   tabs, always in the same place, or after the last tab.
 
 - "Keep tab active" in a tab's menu: the tab is never frozen, compressed or discarded to
-  save memory, and its icon carries a bolt. "Let tab sleep" removes the mark.
+  save memory, and its icon carries a yellow lightning bolt. "Let tab sleep" removes the mark.
 - Zoom controls in the page's context menu: a "Zoom" row with
   buttons to zoom out, back to 100 % and in, which leave the menu open and show each
   step. The zoom shortcuts are in the buttons' tooltips.
@@ -349,6 +349,8 @@ All notable changes to this project are documented in this file. The format is b
   in the search settings. Addresses, paths, things that look like secrets and anything
   typed in a private tab are still never sent.
 - Icons are drawn a little bolder.
+- A tab kept active is marked with a yellow lightning bolt instead of a small blue one.
+
 - Submenus open a little apart from their menu instead of overlapping its edge.
 - A menu goes at once when an item is chosen, as native menus do, and fades out when
   dismissed.

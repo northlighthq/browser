@@ -368,16 +368,37 @@ body.compact .new-tab-row .new-container {
 }
 
 /* A tab kept active: a bolt on the icon's top corner, clear of the container's dot. */
+/* A yellow lightning bolt over the favicon's corner: a halo in the ground's colour
+   separates it from the favicon, a darker edge keeps it visible on the light theme. */
 .keep-active-mark {
   position: absolute;
-  top: -4px;
-  right: -4px;
+  top: -5px;
+  right: -6px;
   display: grid;
   place-items: center;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--ground);
-  color: var(--ui-accent);
   animation: badge-in 200ms var(--spring);
+}
+
+.lightning {
+  display: block;
+  overflow: visible;
+}
+
+.lightning-halo {
+  fill: none;
+  stroke: var(--ground);
+  stroke-width: 4;
+  stroke-linejoin: round;
+}
+
+.lightning-bolt {
+  fill: #ffc629;
+  stroke: #d99200;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+
+body.light .lightning-bolt {
+  fill: #ffb800;
+  stroke: #a86b00;
 }

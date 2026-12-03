@@ -109,10 +109,15 @@ export const BoltIcon = () => (
   </Icon>
 );
 
-export const BoltFillIcon = (props: { size: number }) => (
-  <Icon size={props.size}>
-    <path d="M213.85,125.46l-112,120a8,8,0,0,1-13.69-7l14.66-73.33L45.19,143.49a8,8,0,0,1-3-13l112-120a8,8,0,0,1,13.69,7L153.18,90.9l57.63,21.61a8,8,0,0,1,3,12.95Z" />
-  </Icon>
+/**
+ * The mark of a tab kept active: a yellow lightning bolt, outlined in the ground's
+ * colour so it stands apart from the favicon it overlaps. Drawn here, not Phosphor's.
+ */
+export const LightningMark = () => (
+  <svg class="lightning" width="11" height="13" viewBox="0 0 22 26" aria-hidden="true">
+    <path class="lightning-halo" d="M13.5 1.5 3 15h7l-2 9.5L19 10.5h-7.2z" />
+    <path class="lightning-bolt" d="M13.5 1.5 3 15h7l-2 9.5L19 10.5h-7.2z" />
+  </svg>
 );
 
 export const MutedIcon = () => (
