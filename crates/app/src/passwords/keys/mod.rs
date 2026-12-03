@@ -17,11 +17,13 @@
 
 mod hints;
 mod policy;
+mod tags;
 mod throttle;
 mod tpm;
 
 pub use hints::HintJob;
 pub use policy::{AUTO_LOCK_MINUTES, DEFAULT_AUTO_LOCK_MINUTES, Method, auto_lock_minutes};
+pub use tags::TagJob;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fmt;
@@ -82,6 +84,22 @@ pub enum Purpose {
 pub struct StoreRef {
     pub keyring: KeyringId,
     pub scope: Scope,
+}
+
+/// A sealed file to seal again in a rekey: its context, path and sealed bytes.
+type Restaged = (Vec<u8>, PathBuf, Vec<u8>);
+
+/// A file the browser seals under the Passwords keyring about installed plugins
+/// (`plugins::install::seal`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginFile {
+    /// The plugin-set seal: the digest of the install records.
+    Set,
+    /// A plugin's sensitive grants, bound to the plugin and its pinned key.
+    Grants {
+        id: String,
+        key: package::key::PublicKey,
+    },
 }
 
 /// Work for the vault's thread. `op` identifies the operation in the events it causes.
@@ -168,9 +186,21 @@ pub enum Job {
         keyring: KeyringId,
         container: ContainerId,
     },
+    /// Seals `plain` under the Passwords keyring and writes it as `file`.
+    SealPluginFile {
+        op: u32,
+        file: PluginFile,
+        plain: Plain,
+    },
+    /// Opens `file` under the Passwords keyring: answered with [`Event::PluginFile`].
+    OpenPluginFile { op: u32, file: PluginFile },
     /// Answers on `done` once every job sent before it has run (at exit, so the process
     /// does not end in the middle of writing).
     Flush { done: Sender<()> },
+    /// Whether the password-reuse check is on, which keeps saved-password tags for it
+    /// (`logins::tags`): on, they are brought in line with the stores of the Passwords
+    /// keyring when it is unlocked; off, they are deleted.
+    ReuseTags { on: bool },
     /// Saved logins.
     Logins {
         op: u32,
@@ -259,8 +289,17 @@ pub enum LoginJob {
         filled: Option<i64>,
         origin: Option<Origin>,
     },
+    /// The sites whose saved password `typed` ends with (`whole`: equals); see
+    /// `security::reuse`. Only the sites are answered, never a password.
+    Reused {
+        typed: Secret,
+        whole: bool,
+    },
     /// Every login, without passwords.
     List,
+    /// The origin of every login, and nothing else: what the scam checks keep in
+    /// memory while they need to know the sites of saved logins.
+    Origins,
     Edit {
         id: LoginId,
         username: String,
@@ -399,6 +438,18 @@ pub enum Event {
         op: u32,
         outcome: CheckOutcome,
     },
+    /// The sites (registrable domains) that saved the password a `Reused` job named.
+    Reused {
+        op: u32,
+        sites: Vec<String>,
+    },
+    /// Whether the password a tag check named ([`check_tags`]) may be one saved for
+    /// another site than the page's: its tag matched, and no login of the page's site
+    /// has that tag.
+    MaybeReused {
+        op: u32,
+        foreign: bool,
+    },
     Password {
         op: u32,
         username: String,
@@ -407,6 +458,11 @@ pub enum Event {
     List {
         store: StoreRef,
         entries: Vec<Entry>,
+    },
+    /// The origin of each login of `store`, as an `Origins` job asked; no user name.
+    Origins {
+        store: StoreRef,
+        origins: Vec<Origin>,
     },
     /// A login from the save card was sealed until the next unlock.
     Queued {
@@ -436,6 +492,13 @@ pub enum Event {
         container: ContainerId,
         data: Option<SiteData>,
     },
+    /// An opened plugin file; `None` when there is none. A file that does not open
+    /// (sealed for another plugin, key or keyring, or changed) ends the operation with
+    /// an error instead.
+    PluginFile {
+        op: u32,
+        plain: Option<Plain>,
+    },
     /// Something the user should know that is not an operation's result.
     Warning(String),
     /// Like `Warning`, but the window shows it at once, not only the settings: what
@@ -451,6 +514,7 @@ struct Channels {
     jobs: Sender<Job>,
     answers: Sender<(u32, Option<Secret>)>,
     hints: Sender<HintJob>,
+    tags: Sender<TagJob>,
 }
 
 static CHANNELS: Mutex<Option<Channels>> = Mutex::new(None);
@@ -513,12 +577,26 @@ pub fn start(paths: Paths, notify: Notify) -> Result<(), String> {
             }
         })
         .map_err(|e| format!("cannot start the user-name hints' thread: {e}"))?;
+    let (tag_jobs, tag_rx) = mpsc::channel();
+    let tag_out = out.clone();
+    let tag_dir = paths.logins.clone();
+    std::thread::Builder::new()
+        .name("tags".into())
+        .spawn(move || {
+            let mut files = tags::TagFiles::new(tag_dir);
+            while let Ok(job) = tag_rx.recv() {
+                files.run(job, &tag_out);
+            }
+        })
+        .map_err(|e| format!("cannot start the saved-password tags' thread: {e}"))?;
     let vault_hints = hint_jobs.clone();
+    let vault_tags = tag_jobs.clone();
     std::thread::Builder::new()
         .name("vault".into())
         .spawn(move || {
             let mut keys = Keys::new(Vault::new(store, OsRandom), paths, Box::new(Devices));
             keys.hints = Some(vault_hints);
+            keys.tags = Some(vault_tags);
             keys.describe(&out);
             while let Ok(job) = job_rx.recv() {
                 keys.run(job, &out, &answer_rx);
@@ -532,8 +610,39 @@ pub fn start(paths: Paths, notify: Notify) -> Result<(), String> {
         jobs,
         answers,
         hints: hint_jobs,
+        tags: tag_jobs,
     });
     Ok(())
+}
+
+/// Asks the tags' thread whether `typed`, on a page of `site`, may be a password saved
+/// in `scope` of `keyring` for another site, answered with [`Event::MaybeReused`] for
+/// `op`. It does not wait behind the vault's thread, and works while the keyring is
+/// locked.
+///
+/// # Errors
+/// The thread is not running.
+pub fn check_tags(
+    op: u32,
+    keyring: KeyringId,
+    scope: Scope,
+    site: String,
+    typed: Secret,
+) -> Result<(), String> {
+    let channels = CHANNELS
+        .lock()
+        .map_err(|_| "the vault's channels are poisoned".to_string())?;
+    let channels = channels.as_ref().ok_or("the key vault is not running")?;
+    channels
+        .tags
+        .send(TagJob::Check {
+            op,
+            keyring,
+            scope,
+            site,
+            typed,
+        })
+        .map_err(|_| "the saved-password tags' thread has stopped".to_string())
 }
 
 /// Asks the hints' thread for the user-name hints of `origin` in `scope` of `keyring`,
@@ -744,6 +853,16 @@ fn changed_sites(before: Option<&Index>, after: &Index) -> Vec<(Origin, Vec<(Log
     changed
 }
 
+/// A login as the tags' thread needs it; `None` for a login whose origin names no site.
+fn plain(scope: Scope, login: &Login) -> Option<tags::Plain> {
+    Some(tags::Plain {
+        scope,
+        login: login.id,
+        site: crate::security::sites::site_of(&login.origin.to_string())?,
+        password: Zeroizing::new(login.password.as_str().to_string()),
+    })
+}
+
 /// The vault thread's state and logic.
 pub struct Keys {
     vault: Vault<DirStore, OsRandom>,
@@ -763,6 +882,10 @@ pub struct Keys {
     /// The hints' thread, which writes hints after a store changed (`None` in tests that
     /// do not look at hints).
     hints: Option<Sender<HintJob>>,
+    /// The tags' thread (`None` in tests that do not look at tags).
+    tags: Option<Sender<TagJob>>,
+    /// The password-reuse check is on: the Passwords keyring's logins get tags.
+    reuse_tags: bool,
 }
 
 /// File holding the Passwords keyring's id, in the logins directory.
@@ -794,6 +917,8 @@ impl Keys {
             options: HashMap::new(),
             pinned: HashMap::new(),
             hints: None,
+            tags: None,
+            reuse_tags: false,
         };
         keys.passwords = keys.read_passwords_id();
         keys
@@ -907,7 +1032,10 @@ impl Keys {
                 | Job::OpenContainer { .. }
                 | Job::SealSiteData { .. }
                 | Job::OpenSiteData { .. }
+                | Job::SealPluginFile { .. }
+                | Job::OpenPluginFile { .. }
                 | Job::Flush { .. }
+                | Job::ReuseTags { .. }
                 | Job::Review { .. }
         );
         let op = match &job {
@@ -923,10 +1051,12 @@ impl Keys {
             | Job::OpenContainer { op, .. }
             | Job::SealSiteData { op, .. }
             | Job::OpenSiteData { op, .. }
+            | Job::SealPluginFile { op, .. }
+            | Job::OpenPluginFile { op, .. }
             | Job::SaveLocked { op, .. }
             | Job::SetOptions { op, .. }
             | Job::Review { op, .. } => Some(*op),
-            Job::Lock { .. } | Job::Flush { .. } => None,
+            Job::Lock { .. } | Job::Flush { .. } | Job::ReuseTags { .. } => None,
         };
         let result = match job {
             Job::Unlock {
@@ -1020,8 +1150,16 @@ impl Keys {
                     data,
                 })
             }),
+            Job::SealPluginFile { file, plain, .. } => self.seal_plugin_file(&file, &plain),
+            Job::OpenPluginFile { op, file } => self
+                .open_plugin_file(&file)
+                .map(|plain| out(Event::PluginFile { op, plain })),
             Job::Flush { done } => {
                 let _ = done.send(());
+                Ok(())
+            }
+            Job::ReuseTags { on } => {
+                self.set_reuse_tags(on);
                 Ok(())
             }
             Job::SaveLocked {
@@ -1351,6 +1489,17 @@ impl Keys {
                 Err(e) => return Err(other(e)),
             }
         }
+        // The plugin-set seal and plugins' sensitive grants are sealed under the
+        // Passwords keyring.
+        if self.passwords == Some(id) {
+            let (files, left) = self.sealed_plugin_files();
+            extra.extend(files);
+            for why in left {
+                out(Event::Warning(format!(
+                    "a sealed plugin file was not rotated and will no longer open: {why}"
+                )));
+            }
+        }
         let stores: Vec<(Vec<u8>, PathBuf, Vec<u8>)> = logins
             .into_iter()
             .map(|(scope, file, bytes)| (scope.context(), file, bytes))
@@ -1502,6 +1651,111 @@ impl Keys {
         container_site_data::load(&file, unlocked, container).map_err(other)
     }
 
+    /// Every sealed plugin file as (context, file, sealed bytes), for a rekey: the
+    /// plugin-set seal and the sensitive grants of each installed plugin, and what could
+    /// not be included. The context of grants names the plugin's pinned key, read from
+    /// the install records. Any program of the user can write those files, so one that
+    /// cannot be read never stops the user's rekey: it is left as it is, and no longer
+    /// opens afterwards (the plugin loses its sensitive grants, the seal reads as
+    /// changed), which fails closed.
+    fn sealed_plugin_files(&self) -> (Vec<Restaged>, Vec<String>) {
+        let store = crate::installed::Store::of_profile(&self.paths.root);
+        let mut wanted = vec![Ok((
+            plugins::install::seal::SET_CONTEXT.to_vec(),
+            store.seal_file(),
+        ))];
+        match store.read_records() {
+            Ok((_, records)) => {
+                for installed in &records.installed {
+                    let id = &installed.record.id;
+                    wanted.push(store.grants_file(id).map(|path| {
+                        (
+                            plugins::install::seal::grants_context(id, &installed.key),
+                            path,
+                        )
+                    }));
+                }
+            }
+            Err(e) => wanted.push(Err(e)),
+        }
+        let mut files = Vec::new();
+        let mut left = Vec::new();
+        for item in wanted {
+            let (context, path) = match item {
+                Ok(item) => item,
+                Err(e) => {
+                    left.push(e);
+                    continue;
+                }
+            };
+            match crate::installed::read_no_follow(&path, plugins::install::seal::MAX_PLAIN + 1024)
+            {
+                Ok(bytes) => files.push((context, path, bytes)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => left.push(format!("cannot read {}: {e}", path.display())),
+            }
+        }
+        (files, left)
+    }
+
+    /// Where `file` is kept and the context it is sealed with.
+    fn plugin_file(&self, file: &PluginFile) -> Result<(PathBuf, Vec<u8>), Failure> {
+        let store = crate::installed::Store::of_profile(&self.paths.root);
+        Ok(match file {
+            PluginFile::Set => (
+                store.seal_file(),
+                plugins::install::seal::SET_CONTEXT.to_vec(),
+            ),
+            PluginFile::Grants { id, key } => (
+                store.grants_file(id).map_err(other)?,
+                plugins::install::seal::grants_context(id, key),
+            ),
+        })
+    }
+
+    /// The unlocked Passwords keyring, which plugin files are sealed under.
+    fn passwords_unlocked(&self) -> Result<&UnlockedKeyring, Failure> {
+        let id = self
+            .passwords
+            .ok_or_else(|| other("no keyring holds saved passwords yet"))?;
+        self.unlocked.get(&id).ok_or(Failure::Locked)
+    }
+
+    fn seal_plugin_file(&mut self, file: &PluginFile, plain: &Plain) -> Result<(), Failure> {
+        let (path, context) = self.plugin_file(file)?;
+        let id = self
+            .passwords
+            .ok_or_else(|| other("no keyring holds saved passwords yet"))?;
+        let unlocked = self.unlocked.get(&id).ok_or(Failure::Locked)?;
+        let sealed = self
+            .vault
+            .seal(unlocked, &context, &plain.0)
+            .map_err(other)?;
+        let store = crate::installed::Store::of_profile(&self.paths.root);
+        match file {
+            PluginFile::Set => store.prepare(None),
+            PluginFile::Grants { id, .. } => store.prepare(Some(id)),
+        }
+        .map_err(other)?;
+        store::write_private(&path, &sealed).map_err(other)
+    }
+
+    fn open_plugin_file(&mut self, file: &PluginFile) -> Result<Option<Plain>, Failure> {
+        let (path, context) = self.plugin_file(file)?;
+        let unlocked = self.passwords_unlocked()?;
+        let bytes =
+            match crate::installed::read_no_follow(&path, plugins::install::seal::MAX_PLAIN + 1024)
+            {
+                Ok(bytes) => bytes,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(other(format!("cannot read {}: {e}", path.display()))),
+            };
+        let plain = unlocked
+            .open(&context, &bytes)
+            .map_err(|e| other(format!("{} does not open: {e}", path.display())))?;
+        Ok(Some(Plain(plain)))
+    }
+
     /// Opens a whole store, passwords included.
     fn open_store(&mut self, store: StoreRef) -> Result<Logins, Failure> {
         let keyring = self.unlocked.get(&store.keyring).ok_or(Failure::Locked)?;
@@ -1515,7 +1769,17 @@ impl Keys {
     fn write_store(&mut self, store: StoreRef, logins: &Logins) -> Result<(), Failure> {
         let keyring = self.unlocked.get(&store.keyring).ok_or(Failure::Locked)?;
         let file = store::path(&self.paths.logins, store.keyring, store.scope);
+        // What the store held, to tag only the logins whose password changed.
+        let before = self.tags_kept(store.keyring).then(|| {
+            store::load(&file, keyring, store.scope).unwrap_or_else(|e| {
+                eprintln!("warning: every saved password of a store is tagged again: {e}");
+                Logins::default()
+            })
+        });
         store::save(&file, &mut self.vault, keyring, store.scope, logins).map_err(store_failure)?;
+        if let Some(before) = before {
+            self.send_tag_changes(store, &before, logins);
+        }
         let after = Index::of(logins);
         if self.options.get(&store.keyring).is_some_and(|o| o.hints) {
             let before = self.indexes.get(&(store.keyring, store.scope));
@@ -1529,6 +1793,101 @@ impl Keys {
         }
         self.indexes.insert((store.keyring, store.scope), after);
         Ok(())
+    }
+
+    /// Whether the logins of `keyring` get tags: it is the Passwords keyring and the
+    /// password-reuse check is on.
+    fn tags_kept(&self, keyring: KeyringId) -> bool {
+        self.reuse_tags && self.passwords == Some(keyring) && self.tags.is_some()
+    }
+
+    fn send_tags(&self, job: TagJob) {
+        if let Some(tags) = &self.tags
+            && tags.send(job).is_err()
+        {
+            eprintln!("warning: the saved-password tags' thread has stopped");
+        }
+    }
+
+    /// Sends the tags' thread the logins of `store` added or changed between `before`
+    /// and `after`, and those removed.
+    fn send_tag_changes(&self, store: StoreRef, before: &Logins, after: &Logins) {
+        let changed: Vec<tags::Plain> = after
+            .logins
+            .iter()
+            .filter(|l| {
+                !before.logins.iter().any(|b| {
+                    b.id == l.id
+                        && b.origin == l.origin
+                        && b.password.as_str() == l.password.as_str()
+                })
+            })
+            .filter_map(|l| plain(store.scope, l))
+            .collect();
+        let removed: Vec<(Scope, LoginId)> = before
+            .logins
+            .iter()
+            .filter(|b| !after.logins.iter().any(|l| l.id == b.id))
+            .map(|b| (store.scope, b.id))
+            .collect();
+        if !changed.is_empty() {
+            self.send_tags(TagJob::Put {
+                keyring: store.keyring,
+                logins: changed,
+            });
+        }
+        if !removed.is_empty() {
+            self.send_tags(TagJob::Remove {
+                keyring: store.keyring,
+                logins: removed,
+            });
+        }
+    }
+
+    /// Sends the tags' thread every login of the Passwords keyring `id`, which must be
+    /// unlocked, to bring the tags file in line with the stores.
+    fn reconcile_tags(&mut self, id: KeyringId) {
+        if !self.tags_kept(id) {
+            return;
+        }
+        let Some(keyring) = self.unlocked.get(&id) else {
+            return;
+        };
+        let stores = match store::stores_of(&self.paths.logins, id) {
+            Ok(stores) => stores,
+            Err(e) => {
+                eprintln!("warning: the saved-password tags were not checked: {e}");
+                return;
+            }
+        };
+        let mut logins = Vec::new();
+        for (scope, file) in stores {
+            match store::load(&file, keyring, scope) {
+                Ok(store) => logins.extend(store.logins.iter().filter_map(|l| plain(scope, l))),
+                Err(e) => {
+                    // A store that does not open is not known: its tags stay as they are.
+                    eprintln!("warning: the saved-password tags were not checked: {e}");
+                    return;
+                }
+            }
+        }
+        self.send_tags(TagJob::Reconcile {
+            keyring: id,
+            logins,
+        });
+    }
+
+    /// Turns tags on or off (the password-reuse check's setting).
+    fn set_reuse_tags(&mut self, on: bool) {
+        self.reuse_tags = on;
+        let Some(id) = self.passwords else {
+            return;
+        };
+        if on {
+            self.reconcile_tags(id);
+        } else if self.tags.is_some() {
+            self.send_tags(TagJob::Forget { keyring: id });
+        }
     }
 
     fn send_hints(&self, job: HintJob) {
@@ -1586,6 +1945,25 @@ impl Keys {
                     }
                 };
                 out(Event::Check { op, outcome });
+            }
+            LoginJob::Reused { typed, whole } => {
+                let logins = self.open_store(store)?;
+                let saved: Vec<(String, &str)> = logins
+                    .logins
+                    .iter()
+                    .filter_map(|l| {
+                        let site = crate::security::sites::site_of(&l.origin.to_string())?;
+                        Some((site, l.password.as_str()))
+                    })
+                    .collect();
+                let sites = crate::security::reuse::matching_sites(
+                    typed.as_str(),
+                    whole,
+                    saved
+                        .iter()
+                        .map(|(site, password)| (site.as_str(), *password)),
+                );
+                out(Event::Reused { op, sites });
             }
             LoginJob::Save {
                 origin,
@@ -1651,6 +2029,15 @@ impl Keys {
             LoginJob::List => {
                 let entries = self.index(store)?.entries.clone();
                 out(Event::List { store, entries });
+            }
+            LoginJob::Origins => {
+                let origins = self
+                    .index(store)?
+                    .entries
+                    .iter()
+                    .map(|e| e.origin.clone())
+                    .collect();
+                out(Event::Origins { store, origins });
             }
             LoginJob::Edit {
                 id,
@@ -1944,6 +2331,7 @@ impl Keys {
         }
         let fresh = self.drain_queue(id, swapped.as_deref(), out);
         self.sync_inbox_key(id, out);
+        self.reconcile_tags(id);
         match self.load_review(id) {
             Ok(list) if !list.entries.is_empty() => self.send_review(id, &list, fresh, out),
             Ok(_) => {}

@@ -1,0 +1,47 @@
+{
+  "kind": "window",
+  "children": [
+    {
+      "kind": "top_bar",
+      "height": 48,
+      "children": [
+        { "kind": "nav_buttons" },
+        { "kind": "placement", "id": "titlebar.leading" },
+        { "kind": "spacer" },
+        { "kind": "omnibox" },
+        { "kind": "spacer" }
+      ]
+    },
+    {
+      "kind": "row",
+      "children": [
+        { "kind": "row", "children": [{ "kind": "page" }, { "kind": "dock" }] },
+        {
+          "kind": "when",
+          "test": { "bind": "/window/width", "op": "eq", "value": "narrow" },
+          "then": {
+            "kind": "sidebar",
+            "width": 200,
+            "children": [{ "kind": "tab_list" }, { "kind": "footer" }]
+          },
+          "else": {
+            "kind": "when",
+            "test": { "bind": "/settings/compact", "op": "eq", "value": true },
+            "then": { "kind": "sidebar", "width": 64, "children": [{ "kind": "tab_list" }] },
+            "else": {
+              "kind": "sidebar",
+              "width": 320,
+              "children": [
+                { "kind": "placement", "id": "sidebar.top" },
+                { "kind": "tab_list" },
+                { "kind": "footer" },
+                { "kind": "workspaces" },
+                { "kind": "downloads" }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

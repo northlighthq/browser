@@ -8,7 +8,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { origin, privateToken, loginPassword, loginUser, lockedPassword, lockedUser, vaultPassword, sealedToken, sealedPage } from "../lib/fixtures.mjs";
-import { sleep, profile, child, exited, waitFor, check, step, relaunch, uiState, command } from "../lib/harness.mjs";
+import { sleep, profile, child, exited, stderr, waitFor, check, step, relaunch, uiState, command } from "../lib/harness.mjs";
 
 export const cleanExit = check("closing every tab exits the browser cleanly", async () => {
   // With DevTools open, which close with their tab.
@@ -104,3 +104,11 @@ export const noSealedTraces = check("a protected container's cookies and tab add
 // Not a check: starts the browser again on the profile the checks above searched, for
 // the checks of what lasts across a restart.
 export const restart = step(() => relaunch(`${origin}/one.html`));
+
+// Not a check: starts the browser again on the same profile in safe mode, for the
+// checks of safe mode. Its standard error so far, to tell this launch's lines apart.
+export let beforeSafeMode = "";
+export const restartInSafeMode = step(async () => {
+  beforeSafeMode = stderr;
+  await relaunch(`${origin}/one.html`, ["--safe-mode"]);
+});

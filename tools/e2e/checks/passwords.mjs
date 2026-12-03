@@ -3,8 +3,11 @@
 //
 // Order: a sequence. "a submitted login offers to save" saves the only login and sets up
 // the Passwords keyring; every later check uses them. "a locked keyring is unlocked"
-// and "a recovery code" lock and unlock it, and "a protected container opens" locks
-// every keyring and unlocks the Passwords keyring again for the checks after it. "a login
+// and "a recovery code" lock and unlock it, as does "a saved password typed or sent on
+// another site while the saved passwords are locked"; "a protected container opens"
+// locks every keyring and unlocks the Passwords keyring again for the checks after it.
+// That check, and "a saved password typed or sent on another site" after it, rely on
+// the password check being on, as it is by default. "a login
 // saved while locked" adds a second login on the fixture's site, which "with hints on"
 // fills from a hint.
 // shutdown.mjs searches the profile for the passwords after exit.
@@ -12,7 +15,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
-import { origin, loginUrl, loginPassword, vaultPassword, loginUser, lockedPassword, lockedUser, sealedToken, sealedPage, sealedPassphrase, siteDataHosts, siteDataMarkers, siteDataExitMarker, siteDataBigMarker, siteDataPassphrase, siteDataReports, internalRequests, connections } from "../lib/fixtures.mjs";
+import { origin, cardOrigin, loginUrl, loginPassword, vaultPassword, loginUser, lockedPassword, lockedUser, sealedToken, sealedPage, sealedPassphrase, siteDataHosts, siteDataMarkers, siteDataExitMarker, siteDataBigMarker, siteDataPassphrase, siteDataReports, internalRequests, connections } from "../lib/fixtures.mjs";
 import { sleep, profile, windows, stderr, shownTarget, waitFor, check, ui, surf, uiState, command, atRest, activeTitle, display, child } from "../lib/harness.mjs";
 import { centerOf, leftClick, click } from "../lib/input.mjs";
 import { emptySpace } from "../lib/sidebar.mjs";
@@ -119,7 +122,7 @@ const changedGradually = (samples, what) => {
 };
 
 /** What the clipboard holds, read as Chromium allows a page to: while it handles a real press. */
-const clipboardText = async () => {
+export const clipboardText = async () => {
   await ui.eval(`window.__clip = undefined; document.addEventListener("mousedown", () => {
     const take = (e) => { window.__clip = e.clipboardData.getData("text/plain"); e.preventDefault(); };
     document.addEventListener("paste", take, { capture: true, once: true });
@@ -553,6 +556,178 @@ export const unlockFromDropdown = check("a locked keyring is unlocked from the d
     if (values.join("") !== "") throw new Error(`filled by keys without Enter: ${values}`);
   } finally {
     page.close();
+  }
+});
+
+/** Clicks the button of the scam warning sheet whose text is `label`. */
+export const clickWarning = async (label) => {
+  await atRest(ui);
+  const at = await ui.call((label) => {
+    const b = [...document.querySelectorAll(".sheet.warning button")].find((b) => b.textContent.trim() === label);
+    if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, label);
+  if (!at) throw new Error(`no "${label}" in the warning sheet`);
+  await leftClick(ui, at);
+};
+
+/** The scam warning drawn in the sidebar, once shown. */
+const drawnWarning = () => ui.eval(`document.querySelector(".sheet.warning")?.innerText ?? null`);
+
+export const passwordOnAnotherSiteLocked = check("a saved password typed or sent on another site while the saved passwords are locked is warned about as one it may be, and nothing offers to save it", async () => {
+  // The same pages as the check after this one, with the keyring locked: the browser
+  // compares the saved passwords' tags (ADR 0033 section 7), which name no site, so the
+  // warning names only the page. Both warnings are closed with "Close tab": a dismissal
+  // would last until the browser closes.
+  const keyring = await passwordsKeyring();
+  if (!keyring?.unlocked) throw new Error("needs the Passwords keyring unlocked");
+  const tags = join(profile, "passwords", `${keyring.id}.tags`);
+  if (!existsSync(tags)) throw new Error("no saved-password tags with the password check on");
+  for (const text of [loginUser, loginPassword, origin.replace(/^https?:\/\//, "")]) {
+    if (readPresent(tags).includes(Buffer.from(text))) throw new Error(`${JSON.stringify(text)} found in the tags file`);
+  }
+  const foreign = `${cardOrigin}/login.html`;
+  const before = (await uiState()).active;
+  await command({ cmd: "passwords", action: { do: "lock" } });
+  await waitFor("locked", async () => !(await passwordsKeyring())?.unlocked);
+  const opened = [];
+  const openForeign = async () => {
+    await command({ cmd: "open_tab", url: foreign });
+    await waitFor("foreign login page", async () => (await activeTitle()) === "Login");
+    opened.push((await uiState()).active);
+    return pageSession(foreign);
+  };
+  const noSaveOffer = async () => {
+    const end = Date.now() + 1500;
+    while (Date.now() < end) {
+      const card = await drawnPassword();
+      if (card?.text.includes("Save password")) throw new Error(`a save offer for a password that may be saved for another site: ${card.text}`);
+      await sleep(100);
+    }
+  };
+  const closeWarnedTab = async () => {
+    const tabs = (await uiState()).tabs.length;
+    await clickWarning("Close tab");
+    await waitFor("tab closed", async () => (await uiState()).tabs.length === tabs - 1 && !(await uiState()).warning);
+  };
+  let page = null;
+  try {
+    // Sent: filled without keys and submitted.
+    page = await openForeign();
+    await typeInPage(page, "#user", loginUser);
+    await typeInPage(page, "#pass", loginPassword);
+    await leftClick(page, await centerOf(page, "#go"));
+    const sent = await waitFor("sent warning", async () => (await uiState()).warning);
+    if (sent.kind !== "password_sent" || sent.site !== "localhost"
+      || sent.text !== "What you sent to localhost may be a password you saved for another site. If so, change it on that site now.") {
+      throw new Error(`warning: ${JSON.stringify(sent)}`);
+    }
+    await waitFor("warning sheet", async () => (await drawnWarning())?.includes("may be a password you saved"));
+    await noSaveOffer();
+    await closeWarnedTab();
+    page.close();
+    page = null;
+
+    // Typed: real keys into the password field, then Tab leaves it. Nothing is
+    // compared while it is typed.
+    const keyboard = nativeKeyboard();
+    page = await openForeign();
+    await leftClick(page, await centerOf(page, "#pass"));
+    keyboard.type(loginPassword);
+    await waitFor("typed into the page", async () => (await page.eval("pass.value")) === loginPassword);
+    await sleep(1000);
+    if ((await uiState()).warning) throw new Error(`warned before the field was left: ${JSON.stringify((await uiState()).warning)}`);
+    keyboard.press("Tab");
+    const typed = await waitFor("typed warning", async () => (await uiState()).warning);
+    if (typed.kind !== "password_typed" || typed.site !== "localhost"
+      || typed.text !== "What you typed may be a password you saved for another site. This page is localhost.") {
+      throw new Error(`warning: ${JSON.stringify(typed)}`);
+    }
+    if (await page.eval(`location.pathname !== "/login.html"`)) throw new Error("the form was sent by leaving the field");
+    await closeWarnedTab();
+    page.close();
+    page = null;
+
+    // On the site it is saved for, the same password leaves its field without a
+    // warning: the page's site is matched against the tags' site ids.
+    await command({ cmd: "open_tab", url: loginUrl });
+    await waitFor("own login page", async () => (await activeTitle()) === "Login");
+    opened.push((await uiState()).active);
+    page = await pageSession(loginUrl);
+    await leftClick(page, await centerOf(page, "#pass"));
+    keyboard.type(loginPassword);
+    await waitFor("typed into its own site", async () => (await page.eval("pass.value")) === loginPassword);
+    keyboard.press("Tab");
+    // Two derivations (the tag, then the page's site) take well under this.
+    await sleep(2500);
+    if ((await uiState()).warning) throw new Error(`warned on the password's own site: ${JSON.stringify((await uiState()).warning)}`);
+    if ((await passwordsKeyring())?.unlocked) throw new Error("the check unlocked the keyring");
+  } finally {
+    page?.close();
+    for (const id of opened) {
+      if ((await uiState()).tabs.some((t) => t.id === id)) await command({ cmd: "close_tab", id });
+    }
+    if (!(await passwordsKeyring())?.unlocked) await unlockPasswords(keyring.id);
+    await command({ cmd: "activate", id: before, focus: true });
+  }
+});
+
+export const passwordOnAnotherSite = check("a saved password typed or sent on another site is warned about in the sidebar, and nothing offers to save it", async () => {
+  // The login is saved for 127.0.0.1; the same form on localhost is another site. The
+  // typed case needs the real keyboard: the browser watches the keys the window gets,
+  // which DevTools input never passes through.
+  if (!(await passwordsKeyring())?.unlocked) throw new Error("needs the Passwords keyring unlocked");
+  const foreign = `${cardOrigin}/login.html`;
+  // The checks after this one use the tab that was active before it.
+  const before = (await uiState()).active;
+  const openForeign = async () => {
+    await command({ cmd: "open_tab", url: foreign });
+    await waitFor("foreign login page", async () => (await activeTitle()) === "Login");
+    return pageSession(foreign);
+  };
+  // Sent: filled without keys and submitted.
+  let page = await openForeign();
+  try {
+    await typeInPage(page, "#user", loginUser);
+    await typeInPage(page, "#pass", loginPassword);
+    await leftClick(page, await centerOf(page, "#go"));
+    const warning = await waitFor("sent warning", async () => (await uiState()).warning);
+    if (warning.kind !== "password_sent" || warning.site !== "localhost"
+      || warning.text !== "You sent the password you saved for 127.0.0.1 to localhost. If this is not 127.0.0.1, change that password there now.") {
+      throw new Error(`warning: ${JSON.stringify(warning)}`);
+    }
+    await waitFor("warning sheet", async () => (await drawnWarning())?.includes("You sent the password"));
+    await staysQuiet(1500, "a save offer for a password saved for another site");
+    const tabs = (await uiState()).tabs.length;
+    await clickWarning("Close tab");
+    await waitFor("tab closed", async () => (await uiState()).tabs.length === tabs - 1 && !(await uiState()).warning);
+  } finally {
+    page.close();
+  }
+  // Typed: each key on the real keyboard; the warning comes before any submit.
+  const keyboard = nativeKeyboard();
+  page = await openForeign();
+  try {
+    await leftClick(page, await centerOf(page, "#pass"));
+    keyboard.type(loginPassword);
+    await waitFor("typed into the page", async () => (await page.eval("pass.value")) === loginPassword);
+    const warning = await waitFor("typed warning", async () => (await uiState()).warning);
+    if (warning.kind !== "password_typed"
+      || warning.text !== "You typed the password you saved for 127.0.0.1. This page is localhost, not 127.0.0.1.") {
+      throw new Error(`warning: ${JSON.stringify(warning)}`);
+    }
+    await waitFor("warning sheet", async () => (await drawnWarning())?.includes("localhost"));
+    // Dismissed, the pair of sites does not warn again this session.
+    await clickWarning("Dismiss");
+    await waitFor("dismissed", async () => !(await uiState()).warning && (await drawnWarning()) === null);
+    await page.eval(`pass.value = "", pass.focus(), true`);
+    keyboard.type(loginPassword);
+    await waitFor("typed again", async () => (await page.eval("pass.value")) === loginPassword);
+    await sleep(1500);
+    if ((await uiState()).warning) throw new Error(`warned again after a dismissal: ${JSON.stringify((await uiState()).warning)}`);
+  } finally {
+    page.close();
+    await command({ cmd: "close_tab", id: null });
+    await command({ cmd: "activate", id: before, focus: true });
   }
 });
 

@@ -12,6 +12,7 @@ use crate::input::menus::{self, Context};
 use package::manifest::Vocabulary;
 use plugins::capabilities::{Capability, Grade};
 use plugins::events::{EventKind, KindRules, Requirement};
+use plugins::pieces::Piece;
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
 use serde::de::value::{Error as ValueError, StrDeserializer};
@@ -69,6 +70,11 @@ impl Vocabulary for BrowserVocabulary {
             return Err(format!("is not written as the browser writes it: {chord}"));
         }
         keymap::plugin_may_bind(chord)
+    }
+
+    /// A piece of `plugins::pieces`' catalog, written as it writes it.
+    fn is_piece(&self, name: &str) -> bool {
+        Piece::from_name(name).is_some()
     }
 }
 
@@ -130,14 +136,26 @@ mod tests {
     }
 
     #[test]
-    fn capabilities_outside_todays_catalog_are_refused() {
-        // Planned capabilities (permissions.md) are refused until the catalog has them.
+    fn every_capability_of_the_catalog_is_accepted() {
+        for capability in Capability::ALL {
+            let mut manifest = with("/capabilities/optional/0", json!(capability.name()));
+            if capability == Capability::Automation {
+                manifest["scopes"] = json!({ "automation": { "sites": ["example.org"] } });
+            }
+            let result = check(&manifest);
+            assert!(result.is_ok(), "{}: {result:?}", capability.name());
+        }
+    }
+
+    #[test]
+    fn names_outside_the_catalog_are_refused() {
         for name in [
-            "notify",
-            "tabs.write",
-            "automation",
-            "credentials.fill",
-            "net:user",
+            "tabs",
+            "Notify",
+            "automation.all",
+            "credentials",
+            "net:",
+            "history",
         ] {
             let error = check(&with("/capabilities/optional/0", json!(name))).unwrap_err();
             assert!(error.starts_with("capabilities.optional[0]"), "{error}");
@@ -146,6 +164,18 @@ mod tests {
 
     #[test]
     fn every_capability_name_is_known_and_graded() {
+        // Browsing data: addresses, history, downloads, blocked hosts, the pages a
+        // replaced piece draws, page snapshots, the clipboard, agent sessions and
+        // logins (High and above).
+        for capability in Capability::ALL {
+            let name = capability.name();
+            assert!(BrowserVocabulary.is_capability(name), "{name}");
+            assert_eq!(
+                BrowserVocabulary.reveals_browsing_data(name),
+                capability.grade() >= Grade::High,
+                "{name}"
+            );
+        }
         for (name, reveals) in [
             ("browser.events", false),
             ("tabs.read", false),
@@ -154,8 +184,8 @@ mod tests {
             ("tabs.urls", true),
             ("downloads.read", true),
             ("shield.read", true),
+            ("automation", true),
         ] {
-            assert!(BrowserVocabulary.is_capability(name), "{name}");
             assert_eq!(
                 BrowserVocabulary.reveals_browsing_data(name),
                 reveals,
@@ -249,6 +279,44 @@ mod tests {
                 error.starts_with("contributes.hotkeys[0].suggested"),
                 "{bad}: {error}"
             );
+        }
+    }
+
+    fn replacing(pieces: Value) -> Value {
+        let mut manifest = example();
+        manifest["replaces"] = pieces;
+        manifest
+    }
+
+    #[test]
+    fn every_piece_of_the_catalog_may_be_replaced() {
+        // ADR 0032's catalog, written out by hand.
+        let all = [
+            "tab_list",
+            "groups",
+            "workspaces",
+            "sidebar_panels",
+            "footer",
+            "new_tab_page",
+            "downloads",
+            "menus",
+            "find_bar",
+            "settings_sections",
+            "window_controls",
+            "error_pages",
+            "omnibox",
+            "site_cards",
+            "prompts",
+            "passwords",
+            "hold_to_confirm",
+            "agent_indicator",
+        ];
+        assert_eq!(all.len(), Piece::ALL.len());
+        let manifest = check(&replacing(json!(all))).unwrap();
+        assert_eq!(manifest.replaces, all);
+        for bad in ["Omnibox", "address_bar", "lock", "tab-list", "tabs", ""] {
+            let error = check(&replacing(json!([bad]))).unwrap_err();
+            assert!(error.starts_with("replaces[0]: "), "{bad}: {error}");
         }
     }
 }

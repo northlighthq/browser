@@ -1,0 +1,16 @@
+{
+  "manifest_version": 1,
+  "id": "org.example.e2e.widget",
+  "name": "Widget fixture",
+  "version": "0.1.0",
+  "api": 1,
+  "description": "One logic widget whose controls count, send a refused patch, open a modal and open a menu.",
+  "publisher": { "name": "End-to-end test" },
+  "icon": "icon.png",
+  "logic": { "module": "logic.js" },
+  "capabilities": { "optional": ["tabs.read"] },
+  "events": [{ "kind": "tab.created", "wake": false }],
+  "contributes": {
+    "widgets": [{ "id": "probe", "file": "probe.json" }]
+  }
+}

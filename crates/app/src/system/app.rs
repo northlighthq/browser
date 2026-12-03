@@ -17,9 +17,7 @@ wrap_app! {
         data_dir: std::path::PathBuf,
         settings: Settings,
         reserved_containers: Vec<u32>,
-        // Print events to stderr (`--log-events`, throwaway profiles only).
-        log_events: bool,
-        throwaway: bool,
+        launch: shell::Launch,
     }
 
     impl App {
@@ -65,8 +63,7 @@ wrap_app! {
                 self.data_dir.clone(),
                 self.settings.clone(),
                 self.reserved_containers.clone(),
-                self.log_events,
-                self.throwaway,
+                self.launch.clone(),
             ))
         }
 
@@ -83,9 +80,7 @@ wrap_browser_process_handler! {
         data_dir: std::path::PathBuf,
         settings: Settings,
         reserved_containers: Vec<u32>,
-        // Print events to stderr (`--log-events`, throwaway profiles only).
-        log_events: bool,
-        throwaway: bool,
+        launch: shell::Launch,
     }
 
     impl BrowserProcessHandler {
@@ -101,8 +96,7 @@ wrap_browser_process_handler! {
                 &self.data_dir,
                 self.settings.clone(),
                 &self.reserved_containers,
-                self.log_events,
-                self.throwaway,
+                self.launch.clone(),
             );
         }
 

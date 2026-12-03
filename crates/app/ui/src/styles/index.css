@@ -20,12 +20,15 @@
 @import "./workspaces.css";
 @import "./settings.css";
 @import "./layout-preview.css";
+@import "./themes.css";
 @import "./shortcuts.css";
 @import "./row-ghost.css";
 @import "./engines.css";
 @import "./containers.css";
 @import "./sitecard.css";
+@import "./plugins.css";
 @import "./dock.css";
 @import "./passwords.css";
 @import "./bookmarks.css";
+@import "./plugin-install.css";
 @import "./appearance.css";

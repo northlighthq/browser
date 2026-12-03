@@ -117,7 +117,7 @@ body.compact .footer .switch {
   background: var(--surface);
   box-shadow:
     inset 0 0 0 1px var(--hairline),
-    0 4px 12px rgba(0, 0, 0, 0.3);
+    0 4px 12px var(--shadow-status);
   color: var(--text-3);
   pointer-events: none;
   font-size: calc(11px * var(--ui-scale));

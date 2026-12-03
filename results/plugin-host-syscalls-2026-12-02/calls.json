@@ -1,0 +1,602 @@
+{
+ "calls": {
+  "brk": {
+   "traces": 4,
+   "count": 6
+  },
+  "exit_group": {
+   "traces": 35,
+   "count": 35
+  },
+  "futex": {
+   "traces": 54,
+   "count": 311
+  },
+  "getrandom": {
+   "traces": 1,
+   "count": 1
+  },
+  "mmap": {
+   "traces": 2,
+   "count": 5
+  },
+  "mremap": {
+   "traces": 1,
+   "count": 4
+  },
+  "munmap": {
+   "traces": 1,
+   "count": 3
+  },
+  "read": {
+   "traces": 61,
+   "count": 479
+  },
+  "write": {
+   "traces": 62,
+   "count": 215
+  }
+ },
+ "killed": [],
+ "traces": [
+  {
+   "host": "args",
+   "calls": {}
+  },
+  {
+   "host": "args",
+   "calls": {}
+  },
+  {
+   "host": "args",
+   "calls": {}
+  },
+  {
+   "host": "args",
+   "calls": {}
+  },
+  {
+   "host": "args",
+   "calls": {}
+  },
+  {
+   "host": "bounds",
+   "calls": {
+    "brk": 2,
+    "futex": 33,
+    "read": 45,
+    "write": 17
+   }
+  },
+  {
+   "host": "busy",
+   "calls": {
+    "futex": 8,
+    "read": 15,
+    "write": 4
+   }
+  },
+  {
+   "host": "clocks",
+   "calls": {
+    "futex": 7,
+    "getrandom": 1,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "closed",
+   "calls": {
+    "exit_group": 1,
+    "futex": 4,
+    "read": 3,
+    "write": 1
+   }
+  },
+  {
+   "host": "dedicated",
+   "calls": {
+    "exit_group": 1,
+    "futex": 6,
+    "read": 10,
+    "write": 5
+   }
+  },
+  {
+   "host": "dumpable",
+   "calls": {
+    "futex": 5,
+    "read": 3,
+    "write": 1
+   }
+  },
+  {
+   "host": "forwards",
+   "calls": {
+    "exit_group": 1,
+    "futex": 9,
+    "read": 11,
+    "write": 6
+   }
+  },
+  {
+   "host": "fuel",
+   "calls": {
+    "futex": 9,
+    "read": 11,
+    "write": 4
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 1,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "futex": 2,
+    "read": 1,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "futex": 1,
+    "read": 1,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "futex": 2,
+    "read": 1,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "futex": 1,
+    "read": 1,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "futex": 2,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "futex": 2,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "futex": 2,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "futex": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "futex": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "futex": 2,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "futex": 5,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "futex": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 3,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "futex": 1,
+    "read": 2,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "read": 3,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile",
+   "calls": {
+    "exit_group": 1,
+    "futex": 2,
+    "read": 1,
+    "write": 3
+   }
+  },
+  {
+   "host": "hostile-after-init",
+   "calls": {
+    "exit_group": 1,
+    "futex": 5,
+    "read": 4,
+    "write": 4
+   }
+  },
+  {
+   "host": "hostile-after-init",
+   "calls": {
+    "exit_group": 1,
+    "futex": 3,
+    "read": 3,
+    "write": 4
+   }
+  },
+  {
+   "host": "hostile-after-init",
+   "calls": {
+    "exit_group": 1,
+    "futex": 7,
+    "read": 4,
+    "write": 4
+   }
+  },
+  {
+   "host": "hostile-after-init",
+   "calls": {
+    "exit_group": 1,
+    "futex": 5,
+    "read": 4,
+    "write": 4
+   }
+  },
+  {
+   "host": "hostile-after-init",
+   "calls": {
+    "exit_group": 1,
+    "futex": 6,
+    "read": 4,
+    "write": 4
+   }
+  },
+  {
+   "host": "large",
+   "calls": {
+    "brk": 2,
+    "futex": 12,
+    "mmap": 4,
+    "mremap": 4,
+    "munmap": 3,
+    "read": 78,
+    "write": 3
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "futex": 7,
+    "read": 8,
+    "write": 3
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "futex": 5,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "futex": 7,
+    "read": 8,
+    "write": 3
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "futex": 6,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "futex": 8,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "futex": 5,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "futex": 6,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "futex": 7,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "futex": 5,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "futex": 5,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "futex": 6,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "futex": 7,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "futex": 6,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "futex": 5,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "futex": 6,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "futex": 7,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "load-failed",
+   "calls": {
+    "futex": 7,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "memory",
+   "calls": {
+    "brk": 1,
+    "futex": 13,
+    "mmap": 1,
+    "read": 15,
+    "write": 5
+   }
+  },
+  {
+   "host": "no-seccomp",
+   "calls": {
+    "exit_group": 1,
+    "write": 3
+   }
+  },
+  {
+   "host": "not-a-socket",
+   "calls": {}
+  },
+  {
+   "host": "not-a-socket",
+   "calls": {}
+  },
+  {
+   "host": "outstanding",
+   "calls": {
+    "futex": 7,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "ping",
+   "calls": {
+    "exit_group": 1,
+    "futex": 5,
+    "read": 10,
+    "write": 4
+   }
+  },
+  {
+   "host": "random",
+   "calls": {
+    "futex": 7,
+    "read": 9,
+    "write": 3
+   }
+  },
+  {
+   "host": "ready",
+   "calls": {
+    "exit_group": 1,
+    "futex": 4,
+    "read": 3,
+    "write": 1
+   }
+  },
+  {
+   "host": "reduced",
+   "calls": {
+    "exit_group": 1,
+    "futex": 5,
+    "read": 3,
+    "write": 7
+   }
+  },
+  {
+   "host": "unload",
+   "calls": {
+    "exit_group": 1,
+    "futex": 8,
+    "read": 12,
+    "write": 5
+   }
+  },
+  {
+   "host": "usage",
+   "calls": {
+    "futex": 4,
+    "read": 7,
+    "write": 2
+   }
+  },
+  {
+   "host": "workers",
+   "calls": {
+    "brk": 1,
+    "exit_group": 1,
+    "futex": 9,
+    "read": 18,
+    "write": 4
+   }
+  }
+ ]
+}

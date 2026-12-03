@@ -5,6 +5,7 @@
 
 mod developer;
 mod input;
+mod installed;
 mod memory;
 mod navigation;
 mod passwords;
@@ -60,6 +61,18 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         }
     } else {
         (None, false)
+    };
+    // Refused on the real profile by the preflight's switch check.
+    let plugin_dirs = if is_browser_process {
+        match unpacked_plugin_dirs(&switches) {
+            Ok(dirs) => dirs,
+            Err(message) => {
+                eprintln!("{message}");
+                return FAILURE;
+            }
+        }
+    } else {
+        Vec::new()
     };
 
     // Made non-dumpable once CEF has started its zygotes (`app`), not here: the zygote
@@ -178,18 +191,32 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     {
         policy.budget_bytes = mb * 1024 * 1024;
     }
-    // Refused on the real profile by `security::guard::check_switches`.
-    let log_events = switches.iter().any(|s| s.name == "log-events");
+    let launch = shell::Launch {
+        // Refused on the real profile by `security::guard::check_switches`.
+        log_events: switches.iter().any(|s| s.name == "log-events"),
+        throwaway,
+        // Subprocesses draw no interface; the switch is the browser process's.
+        safe_mode: is_browser_process && security::guard::safe_mode(&switches),
+        plugin_dirs,
+    };
+    if launch.safe_mode {
+        eprintln!(
+            "warning: safe mode: no plugin replaces any part of the interface and no theme arranges the window"
+        );
+    }
     // For removing Chromium's history again after shutdown.
     let containers = settings.containers.clone();
+    // Read before CEF starts, like the settings; the window takes them when it opens.
+    if let Some(p) = &paths {
+        shell::load_site_permissions(&p.root, &settings.containers);
+    }
     let mut app = system::app::BrowserApp::new(
         start_url(&raw_args),
         policy,
         data_dir,
         settings,
         reserved_containers,
-        log_events,
-        throwaway,
+        launch,
     );
 
     // Subprocesses run to completion here; the browser process gets -1.
@@ -237,6 +264,9 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     }
     // A change saved just before the window closed still reaches the disk.
     shell::finish_settings();
+    #[cfg(target_os = "linux")]
+    shell::stop_plugins();
+    shell::finish_site_permissions();
     shutdown();
     remove_chromium_history(&paths.root, &containers);
     0
@@ -284,6 +314,25 @@ pub(crate) fn seed_preferences(
     let text = serde_json::to_string(prefs)
         .map_err(|e| format!("cannot serialize the first preferences: {e}"))?;
     std::fs::write(&file, text).map_err(|e| format!("cannot write {}: {e}", file.display()))
+}
+
+/// The absolute directories of the unpacked plugins to load (`--load-plugin`).
+fn unpacked_plugin_dirs(
+    switches: &[security::guard::Switch],
+) -> Result<Vec<std::path::PathBuf>, String> {
+    let dirs = security::guard::plugin_dirs(switches).map_err(|e| format!("error: {e}"))?;
+    if !dirs.is_empty() && !cfg!(target_os = "linux") {
+        return Err(format!(
+            "error: plugins are not supported on {}",
+            std::env::consts::OS
+        ));
+    }
+    dirs.into_iter()
+        .map(|dir| {
+            std::path::absolute(&dir)
+                .map_err(|e| format!("error: invalid --load-plugin {}: {e}", dir.display()))
+        })
+        .collect()
 }
 
 /// Profile resolution and startup checks for the browser process.

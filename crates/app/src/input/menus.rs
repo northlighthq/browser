@@ -169,6 +169,8 @@ pub const FACT_KEYS: &[&str] = &[
     "tab.private",
     "group.private",
     "containers",
+    // A loaded plugin offers widgets to place.
+    "widgets",
     // Interface state.
     "compact",
     "theme.light",
@@ -689,6 +691,8 @@ pub enum SettingKind {
     Choice,
     Range,
     Folder,
+    String,
+    List,
     Custom,
 }
 
@@ -699,6 +703,8 @@ impl SettingKind {
             SettingKind::Choice => "choice",
             SettingKind::Range => "range",
             SettingKind::Folder => "folder",
+            SettingKind::String => "string",
+            SettingKind::List => "list",
             SettingKind::Custom => "custom",
         }
     }
@@ -1111,6 +1117,7 @@ const ENTRIES: &[Entry] = &[
     item(C::ContainerPicker, 2, A::ContainersManage, "Manage containers…").icon(I::Gear),
     submenu(C::Profile, 0, "Theme", Generator::Theme).icon(I::Sun),
     item(C::Profile, 0, A::SidebarToggleCompact, "Compact sidebar").icon(I::Sidebar),
+    item(C::Profile, 0, A::WidgetsArrange, "Arrange widgets").when("widgets").icon(I::Sidebar),
     item(C::Profile, 1, A::KeyringsLockAll, "Lock everything").icon(I::Lock),
     // The address bar: edit entries, like the system's, have no icons.
     item(C::AddressBar, 0, A::EditUndo, "Undo"),

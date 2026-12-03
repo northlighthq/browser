@@ -1,17 +1,12 @@
 //! The main window: its views, its delegate, and what the desktop sees of it (title, icon,
 //! background).
 //!
-//! The window is a column: the top bar (when the address bar is at the top) above a row of
-//! the sidebar (the UI page's view) and the page column. Rearranging the layout only
-//! reorders or hides these views; the UI page's view is never recreated.
+//! The window is a column: the top bar above a row of the sidebar (the UI page's view)
+//! and the page column. The layout in use decides the regions' sizes, the sidebar's and
+//! the dock's sides and which region holds each piece (`arrange`); applying it only
+//! reorders and resizes these views, and the UI page's view is never recreated.
 
 use super::*;
-
-/// Width of the sidebar UI view (navigation, address bar and tabs), in DIP.
-pub(super) const SIDEBAR_WIDTH: i32 = 272;
-
-/// Width of the sidebar in compact mode (icons only), in DIP.
-pub(super) const COMPACT_SIDEBAR_WIDTH: i32 = 52;
 
 /// The window draws its own title bar (the top bar, with the window buttons) instead of
 /// the system's frame. Windows only: there CEF turns the top bar's draggable regions into
@@ -19,26 +14,184 @@ pub(super) const COMPACT_SIDEBAR_WIDTH: i32 = 52;
 /// the compositor's, which also keeps Wayland's server-side decorations.
 pub(super) const FRAMELESS: bool = cfg!(windows);
 
-/// Window background behind the page, as ARGB, in the dark and light themes. They match
-/// `--ground` in `ui/src/styles/tokens.css`.
-const WINDOW_BACKGROUND: u32 = 0xFF1C_1C1E;
-
-const LIGHT_BACKGROUND: u32 = 0xFFE6_E4DF;
-
 pub(super) const WINDOW_SIZE: Size = Size {
     width: 1280,
     height: 800,
 };
 
-/// The light theme is on; the window background follows it (see `background`).
+/// The light variant of the theme is shown (see `refresh_look`).
 pub(super) static LIGHT_THEME: AtomicBool = AtomicBool::new(false);
 
-/// The window background in the current theme.
+/// The window's background behind the pages, as ARGB: the look's `ground`, or a step
+/// of the fade towards it (see `fade_ground`). Until the settings are read, the
+/// built-in dark theme's.
+static GROUND: AtomicU32 = AtomicU32::new(0xFF1C_1C1E);
+
+/// The window background now.
 pub(super) fn background() -> u32 {
+    GROUND.load(Ordering::Relaxed)
+}
+
+/// How long a theme switch cross-fades, and its curve: the UI page's (`body.fade` and
+/// `--ease` in `ui/src/styles/tokens.css`), so the window's ground and the page corners
+/// move with the page.
+const THEME_FADE: Duration = Duration::from_millis(240);
+const THEME_FADE_CURVE: theme::Curve = theme::Curve([0.2, 0.8, 0.2, 1.0]);
+/// One step of the fade: about a frame at 60 Hz.
+const FADE_STEP: Duration = Duration::from_millis(16);
+
+/// The fade under way: its start, its two colours, and a number that a newer fade
+/// changes, so the steps of an older one stop.
+static FADE: Mutex<Option<(Instant, theme::Rgba, theme::Rgba, u64)>> = Mutex::new(None);
+static FADE_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// The system asks for reduced motion (reported by the UI page): the ground switches
+/// at once.
+pub(super) static REDUCED_MOTION: AtomicBool = AtomicBool::new(false);
+
+fn argb_colour(argb: u32) -> theme::Rgba {
+    let [a, r, g, b] = argb.to_be_bytes();
+    theme::Rgba { r, g, b, a }
+}
+
+/// Moves the window's ground to `to`: over `THEME_FADE`, or at once with reduced motion.
+/// Every native surface that shows the ground is repainted at each step.
+pub(super) fn fade_ground(to: theme::Rgba) {
+    let from = argb_colour(background());
+    let generation = FADE_GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
+    if from == to || REDUCED_MOTION.load(Ordering::Relaxed) {
+        GROUND.store(to.argb(), Ordering::Relaxed);
+        return repaint_ground();
+    }
+    match FADE.lock() {
+        Ok(mut fade) => *fade = Some((Instant::now(), from, to, generation)),
+        Err(_) => {
+            eprintln!("warning: the theme fade's state is poisoned; switching at once");
+            GROUND.store(to.argb(), Ordering::Relaxed);
+            return repaint_ground();
+        }
+    }
+    fade_step(generation);
+}
+
+/// Gives the ground the look's colour at once, stopping any fade: at startup, before
+/// the window exists.
+pub(super) fn snap_ground() {
+    if let Some(ground) = with_shell(|s| s.look.as_ref().map(|l| l.colour(theme::Colour::Ground))) {
+        FADE_GENERATION.fetch_add(1, Ordering::Relaxed);
+        GROUND.store(ground.argb(), Ordering::Relaxed);
+    }
+}
+
+/// One step of the fade `generation`; posts the next until the fade is done.
+fn fade_step(generation: u64) {
+    let Some((start, from, to)) = FADE.lock().ok().and_then(|fade| match *fade {
+        Some((start, from, to, g)) if g == generation => Some((start, from, to)),
+        _ => None,
+    }) else {
+        return;
+    };
+    let t = start.elapsed().as_secs_f64() / THEME_FADE.as_secs_f64();
+    GROUND.store(
+        from.mix(to, THEME_FADE_CURVE.y_at(t)).argb(),
+        Ordering::Relaxed,
+    );
+    repaint_ground();
+    if t < 1.0 {
+        schedule(FadeStepTask::new(generation), FADE_STEP.as_millis() as i64);
+    }
+}
+
+wrap_task! {
+    struct FadeStepTask {
+        generation: u64,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            fade_step(self.generation);
+        }
+    }
+}
+
+/// Fills the native surfaces that show the ground with `background`: the window, the
+/// page panels, the page corners and the dock's.
+fn repaint_ground() {
+    let (window, content, masks) =
+        with_shell(|s| (s.window.clone(), s.content.clone(), s.corner_masks.clone()));
+    if let Some(window) = window {
+        View::from(&window).set_background_color(background());
+    }
+    if let Some(content) = content {
+        View::from(&content).set_background_color(background());
+    }
+    for mask in masks {
+        repaint_mask(&mask.overlay, mask.corner);
+    }
+    let (panels, dock_masks) = with_shell(|s| {
+        let d = &s.dock;
+        let panels: Vec<View> = [&s.stage, &d.spacer, &d.panel, &d.column]
+            .into_iter()
+            .filter_map(|p| p.as_ref().map(View::from))
+            .collect();
+        (panels, d.masks.clone())
+    });
+    for panel in panels {
+        panel.set_background_color(background());
+    }
+    for (corner, mask) in dock_masks {
+        repaint_mask(&mask, corner);
+    }
+}
+
+/// Resolves the look again after the theme, the overrides or the variant changed, and
+/// moves every surface to it: the UI page (pushed state), the native ground with its
+/// fade, and DevTools' sheet. The caller pushes the state and saves the settings.
+pub(super) fn apply_look() {
+    refresh_look();
+    if let Some(ground) = with_shell(|s| s.look.as_ref().map(|l| l.colour(theme::Colour::Ground))) {
+        fade_ground(ground);
+    }
+    let devtools: Vec<Browser> = with_shell(|s| {
+        s.entries
+            .values()
+            .filter_map(|e| e.devtools_browser.clone())
+            .collect()
+    });
+    for browser in &devtools {
+        theme_devtools(browser);
+        restyle_devtools(browser);
+    }
+}
+
+/// The variant shown now.
+pub(super) fn variant() -> theme::Variant {
     if LIGHT_THEME.load(Ordering::Relaxed) {
-        LIGHT_BACKGROUND
+        theme::Variant::Light
     } else {
-        WINDOW_BACKGROUND
+        theme::Variant::Dark
+    }
+}
+
+/// The look the browser draws with now; before the settings are read, the built-in
+/// theme's.
+pub(super) fn look_of(s: &Shell) -> theme::Look {
+    s.look
+        .clone()
+        .unwrap_or_else(|| theme::builtin::default_look(variant()))
+}
+
+/// Resolves the look of the current variant from the chosen theme and the overrides,
+/// keeps it in the shell state and reports what could not be used.
+pub(super) fn refresh_look() {
+    let variant = variant();
+    let warnings = with_shell(|s| {
+        let (look, warnings) = looks::resolve(&s.themes, &s.theme, &s.theme_overrides, variant);
+        s.look = Some(look);
+        warnings
+    });
+    for warning in warnings {
+        eprintln!("warning: {warning}");
     }
 }
 
@@ -115,7 +268,7 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
     let mut panel_delegate = ContentPanelDelegate::new();
     let content =
         panel_create(Some(&mut panel_delegate)).ok_or("cannot create the content panel")?;
-    let side = with_shell(|s| s.sidebar_side);
+    let side = with_shell(|s| sidebar_side_shown(s));
     let margins = page_margins(side, false);
     let content_layout = content
         .set_to_box_layout(Some(&page_layout(margins)))
@@ -164,10 +317,21 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
     new_tab(start_url, Open::Normal, None)
 }
 
-/// Applies the layout settings: the sidebar's side, the top bar shown or hidden, and
-/// the page margins that go with them. The pages and their corners follow in the next
-/// layout (see `ContentPanelDelegate`).
+/// Arranges the window again by the layout in use (see `arrange`) and applies it.
 pub(super) fn apply_layout() {
+    let dock_before = with_shell(|s| {
+        let before = s.dock.side;
+        arrange(s);
+        before
+    });
+    lay_out_window(dock_before);
+}
+
+/// Applies the arrangement: the sidebar's side and width, the top bar's height, the
+/// dock's side, and the page margins that go with them. `dock_before` is the side the
+/// dock was on. The pages and their corners follow in the next layout (see
+/// `ContentPanelDelegate`).
+fn lay_out_window(dock_before: DockSide) {
     let (window, row, ui_view, content, top_bar, side) = with_shell(|s| {
         (
             s.window.clone(),
@@ -175,7 +339,7 @@ pub(super) fn apply_layout() {
             s.ui_view.clone(),
             s.content.clone(),
             s.top_bar.clone(),
-            s.sidebar_side,
+            sidebar_side_shown(s),
         )
     });
     let (Some(window), Some(row), Some(_)) = (window, row, content) else {
@@ -187,18 +351,52 @@ pub(super) fn apply_layout() {
             // -1: the last place.
             SidebarSide::Right => -1,
         };
-        row.reorder_child_view(Some(&mut View::from(&ui_view)), index);
+        let mut view = View::from(&ui_view);
+        row.reorder_child_view(Some(&mut view), index);
+        // Its preferred width is the arrangement's (see `UiViewDelegate`).
+        view.invalidate_layout();
     }
     // The top bar is the window's title bar: always shown, with the address field in it
-    // or in the sidebar (`AddressBar`).
+    // or in the sidebar as the arrangement has it. Its preferred height is the
+    // arrangement's (see `TopBarViewDelegate`).
     if let Some(bar) = &top_bar {
-        View::from(bar).set_visible(1);
+        let bar = View::from(bar);
+        bar.set_visible(1);
+        bar.invalidate_layout();
     }
     window.layout();
     set_page_margins(true);
-    if with_shell(|s| s.dock.panel.is_some()) {
+    let (dock, dock_now) = with_shell(|s| (s.dock.panel.is_some(), s.dock.side));
+    if dock {
         // The dock's margins follow the page area's.
         set_stage_layout();
+        if dock_now != dock_before {
+            arrange_dock();
+        }
+    }
+}
+
+/// Arranges the window again and applies the arrangement only when it changed: after
+/// the window's size changed (a layout that reads the window's width class) or another
+/// theme was chosen (a theme's own layout).
+pub(super) fn rearrange() {
+    let (changed, dock_before) = with_shell(|s| {
+        let before = s.dock.side;
+        (arrange(s), before)
+    });
+    if changed {
+        lay_out_window(dock_before);
+        push_state();
+    }
+}
+
+wrap_task! {
+    struct RearrangeTask {}
+
+    impl Task {
+        fn execute(&self) {
+            rearrange();
+        }
     }
 }
 
@@ -324,6 +522,15 @@ wrap_window_delegate! {
 
         fn is_frameless(&self, _window: Option<&mut Window>) -> i32 {
             i32::from(FRAMELESS)
+        }
+
+        // Posted: the layout it may cause changes the window's views, which is not done
+        // from inside CEF's own bounds notification.
+        fn on_window_bounds_changed(&self, _window: Option<&mut Window>, _new_bounds: Option<&Rect>) {
+            let mut task = RearrangeTask::new();
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot schedule arranging the window for its new size");
+            }
         }
 
         fn on_window_activation_changed(&self, _window: Option<&mut Window>, active: i32) {

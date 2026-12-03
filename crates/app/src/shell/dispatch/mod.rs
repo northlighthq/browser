@@ -6,12 +6,17 @@ use super::*;
 mod appearance;
 mod navigation;
 mod options;
+#[cfg(target_os = "linux")]
+mod plugin;
 mod shortcut;
 mod space;
 mod tab;
 use appearance::*;
+pub(super) use appearance::{overridden, theme_refusal};
 use navigation::*;
 use options::*;
+#[cfg(target_os = "linux")]
+pub(super) use plugin::carry;
 use shortcut::*;
 use space::*;
 pub(super) use tab::set_pinned;
@@ -60,6 +65,7 @@ pub(super) fn run(command: Command) {
             close_tab(id);
             Ok(())
         }
+        Command::CloseTabUnprompted => close_card_tab_unprompted(),
         Command::Activate { id, focus } => {
             activate(id, focus);
             Ok(())
@@ -140,6 +146,7 @@ pub(super) fn run(command: Command) {
         Command::ToggleMaximizeWindow => toggle_maximize_window(),
         Command::CloseWindow => close_window(),
         Command::SetCompact { compact } => set_compact(compact),
+        Command::SetReplacements { enabled } => set_replacements(enabled),
         Command::SetAddressBar { position } => set_address_bar(position),
         Command::SetSidebarSide { side } => set_sidebar_side(side),
         Command::SetNewTabPosition { position } => set_new_tab_position(position),
@@ -149,9 +156,23 @@ pub(super) fn run(command: Command) {
             corners,
             glass,
         } => set_appearance(accent, density, corners, glass),
-        Command::AnswerPrompt { id, accept, text } => answer_prompt(id, accept, &text),
+        Command::AnswerPrompt {
+            id,
+            accept,
+            text,
+            remember,
+        } => answer_prompt(id, accept, &text, remember),
         Command::Suggest { input } => update_suggestions(input),
         Command::SetTheme { light } => set_theme(light),
+        Command::ChooseTheme { id } => choose_theme(&id),
+        Command::SetThemeOverride {
+            light,
+            token,
+            value,
+        } => set_theme_override(light, &token, value.as_deref()),
+        Command::ResetThemeOverrides => reset_theme_overrides(),
+        Command::ExportTheme { name } => export_theme(&name),
+        Command::SetReducedMotion { reduced } => set_reduced_motion(reduced),
         Command::SetFollowSystemTheme { follow } => set_follow_system_theme(follow),
         Command::SetSettingsOpen { open } => {
             show_settings(open);
@@ -169,6 +190,8 @@ pub(super) fn run(command: Command) {
         Command::SetRemoteSuggestions { enabled } => set_remote_suggestions(enabled),
         Command::SetAdBlocking { enabled } => set_ad_blocking(enabled),
         Command::SetPrivacy { privacy } => set_privacy(privacy),
+        Command::SetScamProtection { scam } => set_scam_protection(scam),
+        Command::AnswerWarning { id, answer } => answer_warning(id, answer),
         Command::SetFilterList { list, enabled } => set_filter_list(list, enabled),
         Command::UpdateFilterLists => {
             shield::update_now();
@@ -177,6 +200,72 @@ pub(super) fn run(command: Command) {
         Command::SetSiteAllowed { allowed } => set_site_allowed(allowed),
         Command::SetDownloadDir { path } => set_download_dir(path),
         Command::SetMemoryBudget { mib } => set_memory_budget(mib),
+        #[cfg(target_os = "linux")]
+        Command::PluginGrant {
+            plugin,
+            capability,
+            granted,
+        } => plugin_hosts::grant(&plugin, &capability, granted),
+        #[cfg(target_os = "linux")]
+        Command::PluginSetting { plugin, key, value } => {
+            plugin_hosts::set_setting(&plugin, &key, &value)
+        }
+        #[cfg(target_os = "linux")]
+        Command::PluginHost {
+            plugin,
+            host,
+            allow,
+        } => plugin_hosts::answer_host(&plugin, &host, allow),
+        #[cfg(target_os = "linux")]
+        Command::PluginEvent { plugin, kind, on } => plugin_hosts::switch_event(&plugin, &kind, on),
+        #[cfg(target_os = "linux")]
+        Command::PluginNotice { id, command } => {
+            plugin_hosts::answer_notice(id, command.as_deref())
+        }
+        #[cfg(not(target_os = "linux"))]
+        Command::PluginGrant { .. }
+        | Command::PluginSetting { .. }
+        | Command::PluginHost { .. }
+        | Command::PluginEvent { .. }
+        | Command::PluginNotice { .. } => Err(format!(
+            "plugins are not supported on {}",
+            std::env::consts::OS
+        )),
+        #[cfg(target_os = "linux")]
+        Command::Plugins { action } => plugin_install::run(action),
+        #[cfg(not(target_os = "linux"))]
+        Command::Plugins { .. } => Err(format!(
+            "plugins are not supported on {}",
+            std::env::consts::OS
+        )),
+        Command::PlacePluginWidget {
+            plugin,
+            widget,
+            placement,
+            size,
+        } => plugin_widgets::place(&plugin, &widget, &placement, &size),
+        Command::ChangePluginWidget {
+            instance_key,
+            placement,
+            size,
+        } => plugin_widgets::change(&instance_key, &placement, &size),
+        Command::RemovePluginWidget { instance_key } => plugin_widgets::remove(&instance_key),
+        Command::PluginAction {
+            instance_key,
+            modal,
+            key,
+            value,
+        } => plugin_widgets::action(instance_key, modal, key, value),
+        Command::LayoutPluginModal { token, height } => plugin_widgets::layout_modal(token, height),
+        Command::ClosePluginModal { token, refocus } => {
+            plugin_widgets::close_modal(token, refocus);
+            Ok(())
+        }
+        Command::OpenPluginMenu {
+            token,
+            anchor,
+            top_bar,
+        } => plugin_widgets::open_menu_at(token, anchor, top_bar),
         Command::CancelDownload { id } => cancel_download(id),
         Command::OpenDownload { id } => open_download(id),
         Command::DeleteDownload { id } => delete_download(id),
@@ -245,6 +334,7 @@ pub(super) fn run(command: Command) {
             on,
         } => card_action(card, &section, &key, on),
         Command::DeleteCookie { card, index } => delete_card_cookie(card, index),
+        Command::ForgetPermission { card, permission } => forget_card_permission(card, permission),
         Command::ClearSiteStorage { card, storage } => clear_card_storage(card, storage),
         Command::CopyCertificate { card, index } => copy_card_certificate(card, index),
         Command::PasswordCard { token, action } => passwords::card_action(token, action),

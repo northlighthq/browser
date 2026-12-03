@@ -9,6 +9,7 @@ use super::*;
 
 mod lock;
 mod site_data;
+pub(super) use lock::forget_card_permission;
 use lock::*;
 pub(super) use site_data::*;
 
@@ -51,6 +52,8 @@ pub(super) struct OpenCard {
     /// Shown: sent to the UI page once, complete or at its deadline; every change is
     /// sent from then on.
     shown: bool,
+    /// Opened by the escape chord: the lock card offers to turn replacements off.
+    escape: bool,
 }
 
 /// The open card as the state names it, so the UI page knows which card to draw.
@@ -83,6 +86,9 @@ struct UiSiteCard<'a> {
     max_height: i32,
     shield: Option<&'a ShieldCard>,
     lock: Option<&'a LockCard>,
+    /// Opened by the escape chord (`escape`): the card offers to turn plugins'
+    /// replacements of the interface off or back on.
+    escape: bool,
 }
 
 fn card_session(s: &Shell, session: Session) -> CardSession {
@@ -122,6 +128,10 @@ pub(super) fn open_site_card(
     field: (i32, i32, i32, i32),
     top_bar: bool,
 ) -> Result<(), String> {
+    // Only the browser marks a card as the escape chord's: the next card the UI page
+    // asks for after the chord, taken before anything can refuse it, so a refused open
+    // never leaves the mark for a later card.
+    let escape = with_shell(|s| std::mem::take(&mut s.escape_pending)) && kind == CardKind::Lock;
     let anchor = ui_area(anchor).map_err(|e| format!("cannot open a site card: {e}"))?;
     let field = ui_area(field).map_err(|e| format!("cannot open a site card: {e}"))?;
     // A menu, the suggestions or another card make way.
@@ -199,6 +209,7 @@ pub(super) fn open_site_card(
             listed_cookies: Vec::new(),
             pems: Vec::new(),
             shown: false,
+            escape,
         });
     });
     // The state names the card first: the UI page takes its contents only for the
@@ -219,6 +230,53 @@ pub(super) fn open_site_card(
             schedule(CardDeadlineTask::new(token), CARD_DATA_DEADLINE_MS);
         }
     }
+    Ok(())
+}
+
+/// The escape chord (`keymap::ESCAPE`) was pressed: asks the UI page to open the lock
+/// card of the active tab from the browser's own address bar, marked so that it offers
+/// to turn plugins' replacements of the interface off. The settings, which cover the
+/// address bar, close; the UI page widens a compact sidebar first, as for Ctrl+L, since
+/// the address bar needs the room.
+pub(super) fn escape() {
+    escape_page();
+    if with_shell(|s| s.settings_open) {
+        show_settings(false);
+    }
+    let subscriber = with_shell(|s| {
+        s.escape_pending = s.subscriber.is_some();
+        s.subscriber.clone()
+    });
+    match subscriber {
+        Some(subscriber) => send(&subscriber, r#"{"type":"escape"}"#),
+        None => eprintln!(
+            "error: cannot show the lock card for the escape chord: the UI page is not connected"
+        ),
+    }
+}
+
+/// Closes the tab of the escape chord's lock card at once, without running its page's
+/// `beforeunload` handler: the card offers it for a page that keeps the user from
+/// leaving. Refused for any other card.
+pub(super) fn close_card_tab_unprompted() -> Result<(), String> {
+    let tab = with_shell(|s| {
+        s.card
+            .as_ref()
+            .filter(|c| c.open && c.kind == CardKind::Lock && c.escape)
+            .map(|c| c.tab)
+    })
+    .ok_or("cannot close the lock card's tab: no lock card of the escape chord is open")?;
+    dismiss_card();
+    close_tab_unprompted(tab);
+    Ok(())
+}
+
+/// Turns plugins' replacements of the interface off or back on (the escape chord's
+/// lock card). Safe mode leaves the setting as it is and replaces nothing either way.
+pub(super) fn set_replacements(enabled: bool) -> Result<(), String> {
+    with_shell(|s| s.consent.set_enabled(enabled));
+    push_state();
+    save_settings();
     Ok(())
 }
 
@@ -283,6 +341,7 @@ pub(super) fn send_card(token: u32) {
             max_height: card.max_height,
             shield: card.shield.as_ref(),
             lock: card.lock.as_ref(),
+            escape: card.escape,
         }))
     });
     match message {

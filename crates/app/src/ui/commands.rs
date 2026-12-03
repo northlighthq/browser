@@ -5,15 +5,29 @@ use crate::input::actions::Action;
 use crate::input::keymap::Gesture;
 use crate::input::menus::MenuTarget;
 use crate::navigation::search::EngineId;
+use crate::security::permissions::Permission;
 use crate::security::shield::lists::FilterList;
 use crate::security::sitecard::{CardKind, StorageType};
-use crate::settings::{Accent, AddressBar, Corners, Density, NewTabPosition, SidebarSide};
+use crate::settings::{AddressBar, NewTabPosition, SidebarSide};
+use crate::ui::theme::{Accent, Corners, Density};
 use crate::workspace::session::ContainerId;
 use crate::workspace::spaces::{Color, GroupId, Icon, WorkspaceId};
 use crate::workspace::tabs::TabId;
 #[cfg(test)]
 use plugins::events::EventKind;
 use serde::Deserialize;
+
+/// What a plugin's control sent: a button or menu item, a switch's new state, a
+/// select's option or a text field's text.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PluginInput {
+    Press {},
+    Toggle { on: bool },
+    Select { option: String },
+    Text { text: String },
+}
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
@@ -76,6 +90,9 @@ pub enum Command {
     CloseTab {
         id: Option<TabId>,
     },
+    /// Closes the tab of the escape chord's lock card without running its page's
+    /// `beforeunload` handler.
+    CloseTabUnprompted,
     /// Shows a tab. With `focus` false the keyboard focus stays where it is: a press on
     /// a tab row activates it at once, and moving the focus to the page then would
     /// release the mouse capture of the press and cancel a drag that starts with it.
@@ -235,6 +252,11 @@ pub enum Command {
     SetCompact {
         compact: bool,
     },
+    /// Lets plugins draw the pieces of the interface the user accepted for them, or
+    /// turns every replacement off (the escape chord's lock card).
+    SetReplacements {
+        enabled: bool,
+    },
     /// Minimizes the window (the top bar's own window buttons, where the window has no
     /// frame of its own).
     MinimizeWindow,
@@ -246,12 +268,13 @@ pub enum Command {
     SetAddressBar {
         position: AddressBar,
     },
-    /// Sets the interface's look: accent colour, density, corners and glass.
+    /// Makes the appearance controls' choices that are given (accent colour, density,
+    /// corners, glass) as overrides of the theme; `None` leaves a control as it is.
     SetAppearance {
-        accent: Accent,
-        density: Density,
-        corners: Corners,
-        glass: bool,
+        accent: Option<Accent>,
+        density: Option<Density>,
+        corners: Option<Corners>,
+        glass: Option<bool>,
     },
     /// Puts the sidebar on the left or the right of the window.
     SetSidebarSide {
@@ -268,6 +291,31 @@ pub enum Command {
     /// Switches between the dark and the light theme.
     SetTheme {
         light: bool,
+    },
+    /// Chooses an installed theme by its id (`ui::theme`); the user's overrides stay.
+    ChooseTheme {
+        id: String,
+    },
+    /// Overrides `token` (its name in `theme.json`) in the light or dark variant with
+    /// `value`, written as `theme.json` writes it (JSON text), or removes the override
+    /// with `None`. Refused, naming the variant, the token and the rule, when the look
+    /// would break a rule.
+    SetThemeOverride {
+        light: bool,
+        token: String,
+        value: Option<String>,
+    },
+    /// Removes every override of both variants: the chosen theme as it is.
+    ResetThemeOverrides,
+    /// Writes the theme as it looks, the chosen theme with the overrides, as a
+    /// `theme.json` named `name` to the download folder.
+    ExportTheme {
+        name: String,
+    },
+    /// The system asks for reduced motion, or no longer does (the UI page reports it):
+    /// the browser's own fades then switch at once.
+    SetReducedMotion {
+        reduced: bool,
     },
     /// Follows the system's light or dark preference (the UI page reports it with
     /// `SetTheme`), or keeps the chosen theme.
@@ -329,6 +377,92 @@ pub enum Command {
         #[cfg_attr(test, ts(type = "number | null"))]
         mib: Option<u64>,
     },
+    /// Grants or revokes a capability its manifest lists to an unpacked plugin
+    /// (`--load-plugin`, throwaway profiles only); sensitive capabilities are refused,
+    /// and so is any installed plugin (its grants change through `Plugins`, by consent).
+    PluginGrant {
+        plugin: String,
+        capability: String,
+        granted: bool,
+    },
+    /// Installed plugins: installing a package file, the install card and the
+    /// hold-to-confirm sheets, and each plugin's page.
+    Plugins {
+        action: PluginAction,
+    },
+    /// Places a copy of a plugin's widget; the browser checks the placement and size
+    /// against the widget's file and the placement's limits.
+    PlacePluginWidget {
+        plugin: String,
+        widget: String,
+        placement: String,
+        size: String,
+    },
+    /// Moves or resizes a placed copy of a plugin's widget.
+    ChangePluginWidget {
+        instance_key: String,
+        placement: String,
+        size: String,
+    },
+    RemovePluginWidget {
+        instance_key: String,
+    },
+    /// Control `key` of a plugin's widget copy `instance_key`, or of the plugin modal
+    /// on surface use `modal`, was used. Only keys the copy or modal last drew reach
+    /// the plugin.
+    PluginAction {
+        #[serde(default)]
+        instance_key: Option<String>,
+        #[serde(default)]
+        modal: Option<u32>,
+        key: String,
+        value: PluginInput,
+    },
+    /// The height plugin modal `token` was drawn at (DIP); the browser places it.
+    LayoutPluginModal {
+        token: u32,
+        height: i32,
+    },
+    /// Plugin modal `token` was closed by the user (Escape, its close button, a click
+    /// outside it, the focus leaving it).
+    ClosePluginModal {
+        token: u32,
+        #[serde(default)]
+        refocus: bool,
+    },
+    /// The control plugin menu `token` opens from is at `anchor` (x, y, width, height
+    /// in the UI page's document, or the top bar's when `top_bar`, in DIP).
+    OpenPluginMenu {
+        token: u32,
+        anchor: (i32, i32, i32, i32),
+        #[serde(default)]
+        top_bar: bool,
+    },
+    /// Changes one of a plugin's settings to `value`, JSON text checked against the
+    /// plugin's schema.
+    PluginSetting {
+        plugin: String,
+        key: String,
+        value: String,
+    },
+    /// The user's answer for a host one of a plugin's settings names (`net:user`).
+    PluginHost {
+        plugin: String,
+        host: String,
+        allow: bool,
+    },
+    /// Turns one of the event kinds a plugin subscribed to on or off; an installed
+    /// plugin's switch is kept in its install record.
+    PluginEvent {
+        plugin: String,
+        kind: String,
+        on: bool,
+    },
+    /// Dismisses a plugin's notice, or chooses its button for `command`.
+    PluginNotice {
+        id: u32,
+        command: Option<String>,
+    },
     CancelDownload {
         id: u32,
     },
@@ -343,11 +477,24 @@ pub enum Command {
     DeleteDownload {
         id: u32,
     },
-    /// Answers a page dialog or permission request; `text` is a `prompt()` reply.
+    /// Answers a page dialog or permission request; `text` is a `prompt()` reply. With
+    /// `remember`, a permission request's answer is remembered for the site (see
+    /// `security::permissions`).
     AnswerPrompt {
         id: u32,
         accept: bool,
         text: String,
+        #[serde(default)]
+        remember: bool,
+    },
+    /// Answers a scam warning (`docs/adr/0033-scam-prevention.md`).
+    AnswerWarning {
+        id: u32,
+        answer: crate::security::scam::WarningAnswer,
+    },
+    /// Replaces the scam-protection choices (Settings, Privacy); they apply at once.
+    SetScamProtection {
+        scam: crate::security::scam::Choices,
     },
     /// Runs a bindable action, as a hotkey or a menu entry bound to it does. Actions
     /// that need data only a gesture supplies (the clipboard) are refused.
@@ -486,6 +633,12 @@ pub enum Command {
         card: u32,
         index: u32,
     },
+    /// Forgets the answer remembered for `permission` of the site lock card `card`
+    /// shows; the site is asked again.
+    ForgetPermission {
+        card: u32,
+        permission: Permission,
+    },
     /// Clears one storage type of the site of lock card `card`.
     ClearSiteStorage {
         card: u32,
@@ -592,6 +745,83 @@ pub enum CardAction {
     Fill {
         row: u32,
     },
+}
+
+/// The settings' Plugins category (`shell::plugin_install`).
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum PluginAction {
+    /// Opens a package file: the system's file chooser, or `path` on throwaway profiles
+    /// (automated tests).
+    Open {
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        path: Option<String>,
+    },
+    /// The install card's answer.
+    Answer { token: u32, install: bool },
+    /// What happened on the hold-to-confirm sheet on screen.
+    Hold { token: u32, step: HoldStep },
+    /// Grants or revokes a capability the plugin's manifest lists (by its name, or
+    /// `net:<host>`); a sensitive one is granted after its sheet.
+    Grant {
+        plugin: String,
+        capability: String,
+        granted: bool,
+    },
+    /// Switches one event kind the plugin subscribed to on or off.
+    Switch {
+        plugin: String,
+        kind: String,
+        on: bool,
+    },
+    /// Turns the plugin on or off.
+    Enable { plugin: String, on: bool },
+    /// Lets the browser check for the plugin's updates (once a source can be checked).
+    AutoUpdate { plugin: String, on: bool },
+    /// Shows the card for going back to the version kept for it.
+    RollBack { plugin: String },
+    /// Uninstalls the plugin and deletes its data.
+    Uninstall { plugin: String },
+    /// Adds the marketplace at `url` (a base URL or a GitHub repository's page) once its
+    /// index verifies with the key whose `fingerprint` the user gave.
+    AddMarketplace { url: String, fingerprint: String },
+    /// Removes a marketplace the user added; plugins installed from it stay.
+    RemoveMarketplace { url: String },
+    /// Shows a marketplace's plugins, fetching its index unless it was fetched this
+    /// session; `refresh` fetches it again.
+    OpenMarketplace {
+        url: String,
+        #[serde(default)]
+        refresh: bool,
+    },
+    /// Closes the marketplace shown.
+    CloseMarketplace,
+    /// Downloads the package the open marketplace lists for `plugin` and shows its
+    /// install card.
+    InstallListed { url: String, plugin: String },
+    /// Sends the plugins' state again.
+    Refresh,
+}
+
+/// A report from the hold-to-confirm sheet.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(tag = "step", rename_all = "snake_case")]
+pub enum HoldStep {
+    /// The sheet is on screen; `overflows` when its text must be scrolled to its end.
+    Shown {
+        overflows: bool,
+    },
+    ReadToEnd,
+    Press,
+    Release,
+    /// The plugin's name was typed instead of holding.
+    Typed {
+        text: String,
+    },
+    Cancel,
 }
 
 /// The settings' "Passwords & keys" section. Keyring, slot and login ids are the hex
@@ -745,7 +975,7 @@ pub fn announced(command: &Command) -> Announced {
         Command::NewTab | Command::OpenTab { .. } | Command::ReopenClosedTab => {
             Emits(&[K::TabCreated, K::TabActivated])
         }
-        Command::CloseTab { .. } => Emits(&[K::TabClosed]),
+        Command::CloseTab { .. } | Command::CloseTabUnprompted => Emits(&[K::TabClosed]),
         Command::Activate { .. } | Command::NextTab | Command::PreviousTab => {
             Emits(&[K::TabActivated, K::WorkspaceSwitched, K::SplitClosed])
         }
@@ -800,6 +1030,9 @@ pub fn announced(command: &Command) -> Announced {
             Silent("a mark for the memory governor; a woken tab reports itself (tab.woke)")
         }
         Command::SetCompact { .. } => Emits(&[K::WindowCompactChanged]),
+        Command::SetReplacements { .. } => Silent(
+            "the user's escape from plugins that replace pieces of the interface: no plugin is told, it only stops drawing them",
+        ),
         Command::MinimizeWindow | Command::ToggleMaximizeWindow | Command::CloseWindow => {
             Silent("the window's own buttons; a native frame's buttons produce no events either")
         }
@@ -807,7 +1040,16 @@ pub fn announced(command: &Command) -> Announced {
             Silent("address-bar input is typed text, which never produces events")
         }
         Command::SetTheme { .. } => Emits(&[K::WindowThemeChanged]),
-        Command::SetFollowSystemTheme { .. }
+        Command::SetReducedMotion { .. } => {
+            Silent("a system preference the UI page reports; no setting changes")
+        }
+        Command::ExportTheme { .. } => {
+            Silent("writes a file the user asked for; no setting changes")
+        }
+        Command::ChooseTheme { .. }
+        | Command::SetThemeOverride { .. }
+        | Command::ResetThemeOverrides
+        | Command::SetFollowSystemTheme { .. }
         | Command::SetSearchEngine { .. }
         | Command::SaveSearchEngine { .. }
         | Command::RemoveSearchEngine { .. }
@@ -818,6 +1060,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetAppearance { .. }
         | Command::SetAdBlocking { .. }
         | Command::SetPrivacy { .. }
+        | Command::SetScamProtection { .. }
         | Command::SetFilterList { .. }
         | Command::SetDownloadDir { .. }
         | Command::SetMemoryBudget { .. }
@@ -827,6 +1070,35 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetGesture { .. } => Emits(&[K::SettingsChanged]),
         Command::RecordShortcut { .. } => {
             Silent("waits for a key; the binding it makes reports settings.changed")
+        }
+        Command::PluginGrant { .. } => Silent(
+            "a development grant to an unpacked plugin; the plugin is told through its own delivery, grants_changed",
+        ),
+        Command::Plugins { .. } => Silent(
+            "which plugins are installed and what they may do is never passed on to plugins; a plugin learns of its own grants through grants_changed",
+        ),
+        Command::PlacePluginWidget { .. }
+        | Command::ChangePluginWidget { .. }
+        | Command::RemovePluginWidget { .. } => Silent(
+            "where plugins' widgets sit is not in the event catalog; the plugin is told through its own widget deliveries",
+        ),
+        Command::PluginAction { .. }
+        | Command::LayoutPluginModal { .. }
+        | Command::ClosePluginModal { .. }
+        | Command::OpenPluginMenu { .. } => Silent(
+            "the use of a plugin's own interface reaches only that plugin, through its own deliveries",
+        ),
+        Command::PluginSetting { .. } => Silent(
+            "a plugin's own setting; the plugin is told through its own delivery, config_changed",
+        ),
+        Command::PluginHost { .. } => Silent(
+            "a host for a plugin's net:user grant; the plugin is told through grants_changed",
+        ),
+        Command::PluginEvent { .. } => {
+            Silent("which events a plugin receives; plugins are not told of other plugins")
+        }
+        Command::PluginNotice { .. } => {
+            Silent("a plugin's notice; a button runs the plugin's command, delivered to the plugin")
         }
         Command::SetSettingsOpen { .. } => Emits(&[K::SettingsOpened, K::SettingsClosed]),
         Command::UpdateFilterLists => {
@@ -843,6 +1115,9 @@ pub fn announced(command: &Command) -> Announced {
         }
         Command::AnswerPrompt { .. } => {
             Silent("page dialogs and permission requests would reveal what sites ask for")
+        }
+        Command::AnswerWarning { .. } => {
+            Silent("scam warnings would reveal which sites the user uses and was warned about")
         }
         Command::RunAction { .. } => {
             Silent("runs the action's own command, which reports its events")
@@ -875,6 +1150,7 @@ pub fn announced(command: &Command) -> Announced {
         }
         Command::ClearSiteData { .. }
         | Command::DeleteCookie { .. }
+        | Command::ForgetPermission { .. }
         | Command::ClearSiteStorage { .. } => Silent(
             "which sites the user clears data of is browsing data, which is not in the event catalog; tabs and settings are unchanged",
         ),
@@ -1016,6 +1292,167 @@ mod tests {
         assert!(parse(r#"{"cmd":"open_menu","target":{"kind":"page"},"x":0,"y":0}"#).is_err());
         assert!(parse(r#"{"cmd":"choose_menu_item","menu":3,"item":-1}"#).is_err());
         assert!(parse(r#"{"cmd":"open_menu","x":0,"y":0}"#).is_err());
+    }
+
+    #[test]
+    fn plugin_actions_parse_strictly() {
+        assert_eq!(
+            parse(r#"{"cmd":"plugins","action":{"do":"open"}}"#),
+            Ok(Command::Plugins {
+                action: PluginAction::Open { path: None }
+            })
+        );
+        assert_eq!(
+            parse(
+                r#"{"cmd":"plugins","action":{"do":"open_marketplace","url":"https://example.org/"}}"#
+            ),
+            Ok(Command::Plugins {
+                action: PluginAction::OpenMarketplace {
+                    url: "https://example.org/".into(),
+                    refresh: false
+                }
+            })
+        );
+        assert_eq!(
+            parse(
+                r#"{"cmd":"plugins","action":{"do":"install_listed","url":"https://example.org/","plugin":"org.example.weather"}}"#
+            ),
+            Ok(Command::Plugins {
+                action: PluginAction::InstallListed {
+                    url: "https://example.org/".into(),
+                    plugin: "org.example.weather".into()
+                }
+            })
+        );
+        assert_eq!(
+            parse(
+                r#"{"cmd":"plugins","action":{"do":"hold","token":3,"step":{"step":"typed","text":"Tab counter"}}}"#
+            ),
+            Ok(Command::Plugins {
+                action: PluginAction::Hold {
+                    token: 3,
+                    step: HoldStep::Typed {
+                        text: "Tab counter".into()
+                    }
+                }
+            })
+        );
+        for malformed in [
+            r#"{"cmd":"plugins","action":{"do":"answer","token":1}}"#,
+            r#"{"cmd":"plugins","action":{"do":"answer","token":-1,"install":true}}"#,
+            r#"{"cmd":"plugins","action":{"do":"hold","token":1,"step":{"step":"shown"}}}"#,
+            r#"{"cmd":"plugins","action":{"do":"hold","token":1,"step":"press"}}"#,
+            r#"{"cmd":"plugins","action":{"do":"uninstall"}}"#,
+            r#"{"cmd":"plugins","action":{"do":"install_everything"}}"#,
+            r#"{"cmd":"plugins","action":{"do":"open","path":7}}"#,
+            r#"{"cmd":"plugins","action":{"do":"add_marketplace","url":"https://example.org/"}}"#,
+            r#"{"cmd":"plugins","action":{"do":"open_marketplace","url":"https://example.org/","refresh":"yes"}}"#,
+            r#"{"cmd":"plugins","action":{"do":"install_listed","url":"https://example.org/"}}"#,
+        ] {
+            assert!(parse(malformed).is_err(), "{malformed}");
+        }
+    }
+
+    #[test]
+    fn a_plugin_action_names_one_control_and_a_known_kind_of_value() {
+        assert_eq!(
+            parse(
+                r#"{"cmd":"plugin_action","instance_key":"k1","key":"inc","value":{"kind":"press"}}"#
+            ),
+            Ok(Command::PluginAction {
+                instance_key: Some("k1".into()),
+                modal: None,
+                key: "inc".into(),
+                value: PluginInput::Press {},
+            })
+        );
+        assert_eq!(
+            parse(
+                r#"{"cmd":"plugin_action","modal":3,"key":"on","value":{"kind":"toggle","on":true}}"#
+            ),
+            Ok(Command::PluginAction {
+                instance_key: None,
+                modal: Some(3),
+                key: "on".into(),
+                value: PluginInput::Toggle { on: true },
+            })
+        );
+        for bad in [
+            r#"{"cmd":"plugin_action","key":"inc","value":{"kind":"script"}}"#,
+            r#"{"cmd":"plugin_action","key":"inc","value":{"kind":"press","extra":1}}"#,
+            r#"{"cmd":"plugin_action","key":"inc","value":{"kind":"toggle"}}"#,
+            r#"{"cmd":"plugin_action","key":"inc"}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_plugin_grant_needs_the_plugin_the_capability_and_a_boolean() {
+        assert_eq!(
+            parse(
+                r#"{"cmd":"plugin_grant","plugin":"org.example.a","capability":"tabs.read","granted":false}"#
+            ),
+            Ok(Command::PluginGrant {
+                plugin: "org.example.a".into(),
+                capability: "tabs.read".into(),
+                granted: false,
+            })
+        );
+        for malformed in [
+            r#"{"cmd":"plugin_grant","plugin":"org.example.a","capability":"tabs.read"}"#,
+            r#"{"cmd":"plugin_grant","plugin":"org.example.a","granted":true}"#,
+            r#"{"cmd":"plugin_grant","capability":"tabs.read","granted":true}"#,
+            r#"{"cmd":"plugin_grant","plugin":"org.example.a","capability":"tabs.read","granted":"yes"}"#,
+            r#"{"cmd":"plugin_grant","plugin":1,"capability":"tabs.read","granted":true}"#,
+        ] {
+            assert!(parse(malformed).is_err(), "{malformed}");
+        }
+    }
+
+    #[test]
+    fn permission_answers_are_remembered_only_when_asked_for() {
+        assert_eq!(
+            parse(r#"{"cmd":"answer_prompt","id":2,"accept":true,"text":""}"#),
+            Ok(Command::AnswerPrompt {
+                id: 2,
+                accept: true,
+                text: String::new(),
+                remember: false,
+            })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"answer_prompt","id":2,"accept":false,"text":"","remember":true}"#),
+            Ok(Command::AnswerPrompt {
+                id: 2,
+                accept: false,
+                text: String::new(),
+                remember: true,
+            })
+        );
+        assert!(
+            parse(r#"{"cmd":"answer_prompt","id":2,"accept":true,"text":"","remember":"yes"}"#)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn forgetting_a_permission_names_a_known_one() {
+        assert_eq!(
+            parse(r#"{"cmd":"forget_permission","card":4,"permission":"camera"}"#),
+            Ok(Command::ForgetPermission {
+                card: 4,
+                permission: Permission::Camera,
+            })
+        );
+        for odd in [
+            r#"{"cmd":"forget_permission","card":4,"permission":"Camera"}"#,
+            r#"{"cmd":"forget_permission","card":4,"permission":"teleport"}"#,
+            r#"{"cmd":"forget_permission","card":4}"#,
+            r#"{"cmd":"forget_permission","card":-1,"permission":"camera"}"#,
+        ] {
+            assert!(parse(odd).is_err(), "{odd}");
+        }
     }
 
     #[test]
@@ -1197,10 +1634,10 @@ mod tests {
                 position: NewTabPosition::Top,
             },
             Command::SetAppearance {
-                accent: Accent::Green,
-                density: Density::Compact,
-                corners: Corners::Round,
-                glass: false,
+                accent: Some(Accent::Green),
+                density: Some(Density::Compact),
+                corners: None,
+                glass: Some(false),
             },
             Command::SaveSearchEngine {
                 id: None,
@@ -1215,6 +1652,7 @@ mod tests {
                 url: "https://a.test/".into(),
             },
             Command::CloseTab { id: None },
+            Command::CloseTabUnprompted,
             Command::Activate { id: 1, focus: true },
             Command::MoveTab {
                 id: 1,
@@ -1294,11 +1732,21 @@ mod tests {
             Command::SetMuted { id: 1, muted: true },
             Command::SetKeepActive { id: 1, keep: true },
             Command::SetCompact { compact: true },
+            Command::SetReplacements { enabled: false },
             Command::MinimizeWindow,
             Command::ToggleMaximizeWindow,
             Command::CloseWindow,
             Command::Suggest { input: "a".into() },
             Command::SetTheme { light: true },
+            Command::ChooseTheme { id: "a.b".into() },
+            Command::SetThemeOverride {
+                light: true,
+                token: "accent".into(),
+                value: Some("\"#123456\"".into()),
+            },
+            Command::ResetThemeOverrides,
+            Command::ExportTheme { name: "a".into() },
+            Command::SetReducedMotion { reduced: true },
             Command::SetFollowSystemTheme { follow: true },
             Command::SetSettingsOpen { open: true },
             Command::SetSearchEngine {
@@ -1313,6 +1761,14 @@ mod tests {
             Command::SetSiteAllowed { allowed: true },
             Command::SetDownloadDir { path: None },
             Command::SetMemoryBudget { mib: None },
+            Command::PluginGrant {
+                plugin: "org.example.a".into(),
+                capability: "tabs.read".into(),
+                granted: true,
+            },
+            Command::Plugins {
+                action: PluginAction::Refresh,
+            },
             Command::CancelDownload { id: 1 },
             Command::ShowDownloads,
             Command::OpenDownload { id: 1 },
@@ -1321,6 +1777,14 @@ mod tests {
                 id: 1,
                 accept: true,
                 text: String::new(),
+                remember: true,
+            },
+            Command::AnswerWarning {
+                id: 1,
+                answer: crate::security::scam::WarningAnswer::Dismiss,
+            },
+            Command::SetScamProtection {
+                scam: crate::security::scam::Choices::default(),
             },
             Command::RunAction {
                 action: Action::Reload,
@@ -1397,6 +1861,10 @@ mod tests {
                 on: Some(false),
             },
             Command::DeleteCookie { card: 1, index: 0 },
+            Command::ForgetPermission {
+                card: 1,
+                permission: Permission::Camera,
+            },
             Command::ClearSiteStorage {
                 card: 1,
                 storage: StorageType::Indexeddb,
@@ -1487,6 +1955,10 @@ mod tests {
             },
             Command::ClearSiteData { card: 1 },
             Command::DeleteCookie { card: 1, index: 0 },
+            Command::ForgetPermission {
+                card: 1,
+                permission: Permission::Camera,
+            },
             Command::ClearSiteStorage {
                 card: 1,
                 storage: StorageType::LocalStorage,
@@ -1557,6 +2029,7 @@ mod tests {
                 id: 1,
                 accept: true,
                 text: "secret".into(),
+                remember: false,
             },
         ] {
             assert!(

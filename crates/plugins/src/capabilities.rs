@@ -1,15 +1,17 @@
 //! Capabilities: the named rights a plugin (or one of the browser's own receivers and
-//! sections) is granted, in one catalog for events and contributions alike.
+//! sections) is granted, in one catalog for events, contributions and requests alike.
 //!
 //! One catalog means one name, one grade and one grant per right, whichever part of the
 //! plugin API asks for it: the `tabs.origins` an event receiver holds is the
 //! `tabs.origins` a shield card section needs. A capability's grade decides how consent
-//! is asked and whether events that need it are on by default.
+//! is asked, whether events that need it are on by default and, for the sensitive grade,
+//! that the plugin runs in a plugin host of its own (`placement`). The catalog is the
+//! table of `docs/plugins/permissions.md`, section 2, except `net:<host>`, which names a
+//! host and is not a value of this enum (`broker::Need::Net`).
 
 use serde::{Deserialize, Serialize};
 
-/// A named right a plugin holds. Only the capabilities events and shield card sections
-/// use; the request capabilities of the plugin API come with plugin hosts.
+/// A named right a plugin holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS), ts(export, export_to = crate::SDK_BINDINGS))]
 pub enum Capability {
@@ -17,18 +19,42 @@ pub enum Capability {
     /// sidebar gestures.
     #[serde(rename = "browser.events")]
     BrowserEvents,
+    /// Status-area notices, attributed to the plugin.
+    #[serde(rename = "notify")]
+    Notify,
+    /// Writing text to the clipboard during a gesture on the plugin's own control.
+    #[serde(rename = "clipboard.write")]
+    ClipboardWrite,
+    /// Applying the plugin's own themes or token overrides at run time.
+    #[serde(rename = "theme.apply")]
+    ThemeApply,
     /// Tab identifiers and state, without addresses or titles.
     #[serde(rename = "tabs.read")]
     TabsRead,
+    /// Opening, closing, moving, pinning, muting and activating tabs; never private ones.
+    #[serde(rename = "tabs.write")]
+    TabsWrite,
     /// Workspace and group names, icons and colours.
     #[serde(rename = "workspaces.read")]
     WorkspacesRead,
+    /// Creating, renaming and restyling workspaces and groups.
+    #[serde(rename = "workspaces.write")]
+    WorkspacesWrite,
+    /// HTTPS to hosts the user enters in the plugin's settings, each confirmed.
+    #[serde(rename = "net:user")]
+    NetUser,
+    /// What the user types in the address bar after the plugin's keyword.
+    #[serde(rename = "omnibox.keyword")]
+    OmniboxKeyword,
     /// The origin (scheme, host, port) of tabs and navigations.
     #[serde(rename = "tabs.origins")]
     TabsOrigins,
     /// Full addresses of tabs and navigations, which can carry session tokens.
     #[serde(rename = "tabs.urls")]
     TabsUrls,
+    /// The session's visited pages.
+    #[serde(rename = "history.read")]
+    HistoryRead,
     /// Download file names, sizes and states.
     #[serde(rename = "downloads.read")]
     DownloadsRead,
@@ -36,37 +62,81 @@ pub enum Capability {
     /// hosts, which are browsing data.
     #[serde(rename = "shield.read")]
     ShieldRead,
+    /// Drawing the ordinary interface pieces it replaces with HTML (ADR 0032).
+    #[serde(rename = "ui.html")]
+    UiHtml,
+    /// A structured snapshot of the tab the user invoked the plugin on, once per gesture.
+    #[serde(rename = "page.read")]
+    PageRead,
+    /// Clipboard text, read during a click on the plugin's own control.
+    #[serde(rename = "clipboard.read")]
+    ClipboardRead,
+    /// Driving tabs as an agent within a site scope.
+    #[serde(rename = "automation")]
+    Automation,
+    /// Asking the browser to fill saved logins through handles.
+    #[serde(rename = "credentials.fill")]
+    CredentialsFill,
 }
 
-/// How much a capability reveals; it decides how consent is asked and whether events
-/// that need it are on by default.
+/// How much a capability reveals or allows; it decides how consent is asked, whether
+/// events that need it are on by default, and where the plugin runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Grade {
     Low,
     Medium,
     High,
+    Critical,
+    /// Granted only through the hold-to-confirm sheet; a plugin whose manifest lists one
+    /// runs in a plugin host of its own (process-model, section 1.1).
+    Sensitive,
 }
 
 impl Capability {
-    #[cfg(test)]
-    pub const ALL: [Capability; 7] = [
+    /// The whole catalog, so that rules over capabilities can be checked for each.
+    pub const ALL: [Capability; 20] = [
         Capability::BrowserEvents,
+        Capability::Notify,
+        Capability::ClipboardWrite,
+        Capability::ThemeApply,
         Capability::TabsRead,
+        Capability::TabsWrite,
         Capability::WorkspacesRead,
+        Capability::WorkspacesWrite,
+        Capability::NetUser,
+        Capability::OmniboxKeyword,
         Capability::TabsOrigins,
         Capability::TabsUrls,
+        Capability::HistoryRead,
         Capability::DownloadsRead,
         Capability::ShieldRead,
+        Capability::UiHtml,
+        Capability::PageRead,
+        Capability::ClipboardRead,
+        Capability::Automation,
+        Capability::CredentialsFill,
     ];
 
     pub fn grade(self) -> Grade {
         match self {
-            Capability::BrowserEvents => Grade::Low,
-            Capability::TabsRead | Capability::WorkspacesRead => Grade::Medium,
+            Capability::BrowserEvents
+            | Capability::Notify
+            | Capability::ClipboardWrite
+            | Capability::ThemeApply => Grade::Low,
+            Capability::TabsRead
+            | Capability::TabsWrite
+            | Capability::WorkspacesRead
+            | Capability::WorkspacesWrite
+            | Capability::NetUser
+            | Capability::OmniboxKeyword => Grade::Medium,
             Capability::TabsOrigins
             | Capability::TabsUrls
+            | Capability::HistoryRead
             | Capability::DownloadsRead
-            | Capability::ShieldRead => Grade::High,
+            | Capability::ShieldRead
+            | Capability::UiHtml => Grade::High,
+            Capability::PageRead | Capability::ClipboardRead => Grade::Critical,
+            Capability::Automation | Capability::CredentialsFill => Grade::Sensitive,
         }
     }
 
@@ -74,13 +144,31 @@ impl Capability {
     pub fn name(self) -> &'static str {
         match self {
             Capability::BrowserEvents => "browser.events",
+            Capability::Notify => "notify",
+            Capability::ClipboardWrite => "clipboard.write",
+            Capability::ThemeApply => "theme.apply",
             Capability::TabsRead => "tabs.read",
+            Capability::TabsWrite => "tabs.write",
             Capability::WorkspacesRead => "workspaces.read",
+            Capability::WorkspacesWrite => "workspaces.write",
+            Capability::NetUser => "net:user",
+            Capability::OmniboxKeyword => "omnibox.keyword",
             Capability::TabsOrigins => "tabs.origins",
             Capability::TabsUrls => "tabs.urls",
+            Capability::HistoryRead => "history.read",
             Capability::DownloadsRead => "downloads.read",
             Capability::ShieldRead => "shield.read",
+            Capability::UiHtml => "ui.html",
+            Capability::PageRead => "page.read",
+            Capability::ClipboardRead => "clipboard.read",
+            Capability::Automation => "automation",
+            Capability::CredentialsFill => "credentials.fill",
         }
+    }
+
+    /// The capability named exactly `name`, as manifests and the protocol spell it.
+    pub fn from_name(name: &str) -> Option<Capability> {
+        Capability::ALL.into_iter().find(|c| c.name() == name)
     }
 }
 
@@ -95,6 +183,49 @@ mod tests {
             assert_eq!(json, capability.name(), "{capability:?}");
             let back: Capability = serde_json::from_value(json).unwrap();
             assert_eq!(back, capability);
+            assert_eq!(Capability::from_name(capability.name()), Some(capability));
         }
+    }
+
+    #[test]
+    fn names_are_matched_exactly() {
+        for name in [
+            "Automation",
+            "automation ",
+            " tabs.read",
+            "TABS.READ",
+            "net:",
+            "net:example.org",
+            "credentials",
+            "",
+        ] {
+            assert_eq!(Capability::from_name(name), None, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn the_catalog_has_each_capability_once() {
+        let mut names: Vec<&str> = Capability::ALL.iter().map(|c| c.name()).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), Capability::ALL.len());
+    }
+
+    #[test]
+    fn grades_follow_the_permissions_table() {
+        // permissions.md, section 2: only these two need the hold-to-confirm sheet.
+        let sensitive: Vec<Capability> = Capability::ALL
+            .into_iter()
+            .filter(|c| c.grade() == Grade::Sensitive)
+            .collect();
+        assert_eq!(
+            sensitive,
+            [Capability::Automation, Capability::CredentialsFill]
+        );
+        assert_eq!(Capability::PageRead.grade(), Grade::Critical);
+        assert_eq!(Capability::ClipboardRead.grade(), Grade::Critical);
+        assert_eq!(Capability::TabsUrls.grade(), Grade::High);
+        assert_eq!(Capability::NetUser.grade(), Grade::Medium);
+        assert_eq!(Capability::Notify.grade(), Grade::Low);
     }
 }

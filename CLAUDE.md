@@ -35,6 +35,9 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       process titles name each process
   src/lib.rs          browser-process preflight, CEF init and message loop
   src/settings.rs     preferences in settings.json, validated on load (tested)
+  src/installed/      installed plugins' files in <profile>/plugins: records, kept
+                      packages, verification at load, update and rollback candidates
+                      (tested)
   src/shell/          the browser window: mod.rs holds the module tree and `open`; the
                       submodules share one namespace (each starts with `use super::*`).
                       state.rs (thread-local `Shell`, `with_shell`), dispatch/ (the
@@ -49,7 +52,16 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       snapshots, veil, dropdown), menu/, site_cards/, prompt_queue.rs,
                       passwords/ (cards, autofill, vault card, settings section, sealed
                       containers); inspector/ (DevTools; dock, bridge, theme),
-                      suggestions.rs, shortcuts.rs, preferences.rs, privacy.rs
+                      suggestions.rs, shortcuts.rs, preferences.rs, privacy.rs;
+                      plugin_hosts.rs (Linux: unpacked and installed plugins, their
+                      grants, event batches to and from `plugins::hosts`, kept settings
+                      and stores, notices), dispatch/plugin.rs (Linux: the plugin
+                      requests only the browser carries out), plugin_ui.rs (plugins as
+                      the UI page shows them: settings categories, notices),
+                      plugin_widgets.rs (plugins' widgets, placements, modals and menus
+                      in the interface); plugin_install/ (Linux: installing, updating,
+                      uninstalling, the install card and hold sheets, the plugin-set
+                      seal)
   src/system/         process setup: app.rs (CEF App shared by all processes; hands off
                       to `shell`), profile.rs (XDG profile location, pure, tested),
                       scope.rs (own systemd scope, one cgroup per renderer, Linux),
@@ -90,12 +102,15 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       history, memory only), bookmarks.rs, error_page.rs (error and new
                       tab pages), downloads.rs
   src/input/          actions.rs (bindable actions by stable name), keymap.rs (hotkeys in
-                      layers, gestures), menus.rs (context menus of every surface,
-                      `when` predicates), menu_actions.rs (menu actions by stable id)
+                      layers, gestures, the escape chord), menus.rs (context menus of
+                      every surface, `when` predicates), menu_actions.rs (menu actions
+                      by stable id)
   src/ui/             commands.rs (browser commands from the UI and the events each
                       emits), surface.rs (menu and card placement), corners.rs (rounded
                       page corners), icon.rs (window icon), manifests.rs (the catalogs
-                      plugin manifests are checked against); pure, tested
+                      plugin manifests are checked against), theme.rs (the user's theme
+                      overrides, their settings migration, a look as CSS custom
+                      properties); pure, tested
   src/developer/      devtools.rs (DevTools' connection rules), dock.rs (dock size,
                       splitter and motion math); pure, tested
   build.rs            refuses a missing or stale UI build
@@ -123,12 +138,24 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       reports right-clicks to the browser; actions.ts runs the page's own
                       actions), sitecard/ (shield and lock cards), passwords/ (vault
                       prompts, save card, login dropdown, "Passwords & keys" settings)
+  ui/src/plugins/     plugins' pieces: state.ts (trees, layout mode), render.tsx (the
+                      component vocabulary), slot.tsx (framed copies per placement,
+                      widget library), modal.tsx (plugin modals on the surface);
+                      installed plugins: settings.tsx (Settings, Plugins: install, the
+                      installed plugins, roll back, uninstall), card.tsx (the install
+                      card and hold-to-confirm sheets, drawn by the settings view),
+                      consent.tsx (grants, events and audit in a plugin category's
+                      browser area), installed.ts (their state)
   ui/src/settings/    settings view shown over the whole window: registry, items, view,
                       one file per built-in category, engines.tsx (search engines),
-                      shortcuts.tsx ("Shortcuts" category)
+                      shortcuts.tsx ("Shortcuts" category), themes.tsx (theme gallery,
+                      accent swatches, the editor and export; docs/themes.md),
+                      plugins.tsx (one category per plugin and the browser's area)
   ui/src/styles/      the page's CSS, one file per area; index.css imports them in
                       cascade order (move a rule only where its order cannot matter);
-                      appearance.css holds the accent, density and corner variables
+                      appearance.css holds the accent, density and corner variables;
+                      every colour is a token in tokens.css or appearance.css (the UI
+                      build fails on a colour written in any other style file)
 crates/vault/         keyrings with several unlock methods, sealed data (pure, injected
                       storage and randomness; used by `keys` in the browser): password and
                       recovery codes, FIDO2 hmac-secret (libfido2 loaded with dlopen),
@@ -143,28 +170,111 @@ crates/vault/         keyrings with several unlock methods, sealed data (pure, i
 crates/sealer/        TPM helper process, the only executable linking tpm2-tss (tss-esapi);
                       one request on stdin, one response on stdout
   examples/           manual hardware check: tpm_check.rs
+crates/host/          plugin host processes (ADR 0018), never linked into the browser:
+                      `plugin-host` (main.rs, WebAssembly) and `plugin-host-js`
+                      (main_js.rs, JavaScript, one process per plugin); args.rs (command
+                      line), sandbox/ (its own sandbox in the kernel's order: namespaces,
+                      Landlock, rlimits; filter.rs the hand-written seccomp filter and
+                      each executable's allowlist), server.rs (the protocol loop on fd
+                      3), scheduler.rs (worker threads, inboxes, the `Runtime` trait),
+                      abi.rs (per-instance guest bookkeeping: outstanding calls, log
+                      rate, usage), wasm.rs (wasmi and the plugin ABI), js/ (QuickJS-ng
+                      through rquickjs: the JavaScript ABI, deadline and traps in mod.rs,
+                      memory.rs the allocator with the memory limit, source.rs the
+                      source check); MIT OR Apache-2.0
+  tests/              host.rs drives both real executables; runtime.rs runs test modules
+                      (text format) in `plugin-host`; js.rs runs JavaScript modules in
+                      `plugin-host-js`; sandbox.rs (own `main`) makes every forbidden
+                      system call in a sandboxed child, with each executable's filter
 crates/ipc/           plugin protocol between browser, plugin host and plugins: frame
                       codec, messages, requests with `validate`, event wire types, limits
                       (`docs/plugins/ipc.md`); pure: no I/O of its own, no CEF; MIT OR
                       Apache-2.0
   bindings/           plugin SDK types generated from the Rust types by `cargo test`
   fuzz/               `cargo +nightly fuzz` target for the decoders (own workspace)
-crates/package/       plugin packages: manifest and package checks (no types yet); pure:
-                      no I/O of its own, no CEF; MIT OR Apache-2.0
+crates/package/       plugin packages: manifest, container reader and writer, Ed25519
+                      signing and verification, key rotation chains, sealed publisher
+                      key files; pure: no I/O of its own, no CEF; MIT OR Apache-2.0
+  fuzz/               `cargo +nightly fuzz` targets for the manifest, container and
+                      rotation parsers (own workspace)
+crates/devkit/        plugin authors' CLI (`new`, `build`, `check`, `key new|show|rotate`,
+                      `pack`, `sign`): file and terminal I/O around `package`, Node and
+                      cargo builds; templates/ for `new`; MIT OR Apache-2.0
+crates/theme/         themes (ADR 0029): token catalog, `theme.json` parser, contrast and
+                      hue rules, layering into a resolved look, the built-in themes
+                      (`themes/*.json`) and accent swatches; layouts (ADR 0031,
+                      `src/layout.rs`): the tree, its checks in every combination of the
+                      settings it reads, the arrangement the window's views draw, and the
+                      browser's own layout (`layouts/default.json`); pure: no I/O, no CEF;
+                      MIT OR Apache-2.0
 crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF work):
   src/capabilities.rs one capability catalog for events and contributions, grades (pure,
                       tested)
   src/events.rs       capability each event kind needs, redaction (kinds and payloads
                       are `ipc::events`) (pure, tested)
   src/bus.rs          event subscriptions, per-receiver queues and batching (pure, tested)
+  src/layout.rs       widget layouts: the full vocabulary with bindings, `each` and
+                      `when`, validated (pure, tested)
+  src/patch.rs        keyed patches applied to a copy's last tree (pure, tested)
+  src/resolve.rs      bindings resolved into the literal tree the UI page draws (pure,
+                      tested)
+  src/widgets.rs      widget files, the placement catalog, placing and restoring copies
+                      (pure, tested)
   src/components.rs   declarative component model and the shield card's contribution
                       point (`shield.sections`): validation, required capabilities (pure,
                       tested)
+  src/pieces.rs       pieces of the interface plugins may replace (ADR 0032), their
+                      grades, and the user's consent per plugin and piece (pure, tested)
+  src/placement.rs    `host_for`: the shared host or one of its own (pure, tested)
+  src/broker.rs       what each plugin request needs and the grant check (pure, tested)
+  src/supervisor/     which host runs which instance, liveness, crashes, wake-ups and
+                      idle unloading, as actions for the caller (pure, injected clock);
+                      widgets.rs logic widgets' trees, gesture tokens, modals and menus
+                      requests.rs answers requests (storage, timers, config, rate
+                      limits) and hands the rest to the caller
+  src/store.rs, timers.rs, gesture.rs, rate.rs
+                      a plugin's key-value store, timers, gesture tokens, rate limits
+                      (pure, tested)
+  src/settings.rs     settings schemas, value checks, declarative migrations (pure,
+                      tested; golden migrations in settings/tests.rs)
+  src/net.rs          Linux: `net_fetch` with `ureq` (address, host and redirect
+                      rules pure and tested; tests/net.rs against local TLS)
+  src/hosts/          Linux: the `plugin-io` thread carrying the supervisor's actions out
+                      (sockets, stderr, process descriptors); launch.rs starts a host
+                      with `clone3` inside its cgroup
+  src/unpacked.rs     Linux: reads a plugin directory (`--load-plugin`) with the
+                      package's rules
+  src/consent/        the install card's content, hold-to-confirm decisions, optional
+                      capability asks, audit counts (pure, tested)
+  src/install/        install records, update decisions, the plugin-set seal and
+                      sealed grants' plaintext, verifying a package (pure, tested)
+  tests/              hosts.rs runs the real `plugin-host` and `plugin-host-js`;
+                      requests.rs a real plugin's requests; fixture_plugin.rs checks
+                      the end-to-end fixture plugins (tools/e2e/fixtures/plugin and
+                      plugin-requests); widget_plugins.rs loads the widget fixture
+                      and the demo
+  examples/           manual check: cgroup_check.rs (a host starts inside its cgroup)
+sdk/js/               JavaScript SDK (npm, MIT OR Apache-2.0): JSX components for widgets
+                      and theme layouts (`src/layout.ts`), and bin/build.mjs, which compiles
+                      static widgets into widget files and layouts into `theme.json`
+                      layouts and bundles plugin logic; src/logic.ts the logic runtime
+                      (hooks, requests, rendering through src/compile.ts), src/patch.ts
+                      keyed patches; test/ golden fixtures that `plugins` and `theme`
+                      also validate, test/plugin/ logic fixtures (counter.tsx is
+                      bundled into crates/host/tests/fixtures/counter.js);
+                      bin/testing.mjs the plugin test harness
+examples/plugins/     demo-counter: a plugin with a logic widget written in JSX; build/
+                      is committed and checked against src/ by the SDK's tests
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: the list of
                       checks in run order
   lib/                its harness (launch, DevTools sessions, check runner), fixtures
                       (servers, test data, seeded profile) and input/menu/clipboard helpers
   checks/             the checks, one module per feature area
+  fixtures/plugin/    the plugin every launch loads (`--load-plugin`): logic.wat and the
+                      committed logic.wasm compiled from it (UPDATE_FIXTURES=1
+                      `cargo test -p plugins --test fixture_plugin` rewrites it)
+  fixtures/widget-plugin/  a second plugin every launch loads: one logic widget in
+                      hand-written JavaScript (checks/widgets.mjs places it)
 docs/adr/             architecture decision records, NNNN-title.md
 docs/security/        threat model and the register of public security claims
 results/              measurement runs: JSON plus a README per run
@@ -191,6 +301,7 @@ cargo test                                    # all unit and integration tests
 cargo fmt --all -- --check                    # formatting
 cargo clippy --all-targets -- -D warnings     # lints, warnings are errors
 cargo test -p app guard::                     # one crate, filtered by test path
+npm --prefix sdk/js ci && npm --prefix sdk/js run check && npm --prefix sdk/js test   # JavaScript SDK (cargo test -p devkit needs the ci)
 node tools/e2e/smoke.mjs                      # end-to-end test (Node >= 22; on Xvfb if installed, which also needs xdotool)
 BROWSER_E2E_DISPLAY=shared node tools/e2e/smoke.mjs   # the same on the desktop's display
 BROWSER_E2E_ONLY='<regex>' node tools/e2e/smoke.mjs   # only the checks whose name matches
@@ -203,6 +314,7 @@ node tools/bench/ui-state.mjs --label <name> [--binary <path>]   # messages to t
 cargo run -p vault --example fido2_check [-- --two-keys]   # manual: real security key(s)
 cargo run -p sealer --example tpm_check [-- --wrong-pin]   # manual: this machine's TPM
 cargo run -p sealer --example tpm_check -- --swtpm         # manual: two swtpm simulators
+target/debug/examples/cgroup_check                 # manual: a plugin host starts in its cgroup (build it with `cargo build -p host -p plugins --examples`; run from a delegated cgroup)
 ```
 
 Building the workspace needs tpm2-tss (headers and `.pc` files; the Arch package has
@@ -210,6 +322,11 @@ them), because the TPM helper (`sealer`) links it through `tss-esapi`; the brows
 executable and `vault` never do (`readelf -d target/debug/browser | grep NEEDED` lists no
 libtss2). libfido2 is not needed to build: the FIDO2 method loads `libfido2.so.1` when
 first used.
+
+`cargo test` also needs Node, the JavaScript SDK's dependencies
+(`npm --prefix sdk/js ci`) and the `wasm32-unknown-unknown` target
+(`rustup target add wasm32-unknown-unknown`): the `devkit` tests build its templates,
+and fail saying what is missing.
 
 The hardware checks are not part of `cargo test` (which only compiles them): they need a
 security key, access to `/dev/tpmrm0` (group `tss` on Arch), or a working `swtpm`, and
@@ -715,6 +832,13 @@ let a human decide (for example a separate `style:` commit).
   allowed by hash in its Content-Security-Policy; never add `'unsafe-inline'`, inline
   `style` attributes or remote resources. npm packages never run install scripts
   (`ui/.npmrc`), versions are exact and locked, and runtime dependencies stay minimal.
+- **Theme tokens live on the body:** `applyLook` sets the resolved theme's tokens as
+  custom properties on each document's body (CSSOM `setProperty`, which the policy
+  allows). A custom property declared on `:root` that uses a token resolves it with the
+  root's value and never follows the theme: declare derived tokens on `body` or below
+  (`tokens.css`). The colour tokens are registered with `@property` so they can fade;
+  a style file that reuses one of their names for another type breaks it (`--bar` in
+  `layout-preview.css` is a length and is therefore not registered).
 - **Link order:** libcef replaces `close()` and looks up libc's with
   `dlsym(RTLD_NEXT)`, so `libcef.so` must precede `libc.so.6` in the binary's `NEEDED`
   list (`readelf -d target/debug/browser | grep NEEDED`). The `#[link(name = "cef")]`

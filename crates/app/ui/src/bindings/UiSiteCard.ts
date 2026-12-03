@@ -21,4 +21,9 @@ anchor: [number, number, number, number],
 /**
  * The tallest the card may be, in DIP.
  */
-maxHeight: number, shield: ShieldCard | null, lock: LockCard | null, };
+maxHeight: number, shield: ShieldCard | null, lock: LockCard | null, 
+/**
+ * Opened by the escape chord (`escape`): the card offers to turn plugins'
+ * replacements of the interface off or back on.
+ */
+escape: boolean, };

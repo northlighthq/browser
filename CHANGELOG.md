@@ -11,6 +11,166 @@ All notable changes to this project are documented in this file. The format is b
   is not open; visiting a bookmarked page keeps the logo current.
 - "New tab button" in Appearance settings puts the sidebar's New tab row above the
   tabs, always in the same place, or after the last tab.
+- Linux: Settings › Plugins installs a plugin from a signed package file. Before
+  anything is installed, a card shows what the plugin may do, grouped by how much it
+  reveals, with the riskiest highlighted, which parts of the interface it replaces, the
+  events it listens to and the publisher key; a package that only holds themes says it
+  cannot run code or read anything. Settings › Plugins lists each installed plugin with
+  its state, Roll back and Uninstall, which deletes its data; a plugin with logic also
+  has its own settings category, where its permissions and event switches are (each
+  can be turned off at once, and what it was allowed is kept) and how much it read
+  this session. The category stays while the plugin is turned off or disabled, so
+  its permissions and switches can still be changed there; a disabled plugin's
+  permissions can only be taken away, and its own settings change only while it is
+  on. Installed plugins' widgets can be placed like those of a plugin loaded for
+  development. Allowing access to saved passwords asks to hold a button for two seconds or to
+  type the plugin's name, and is kept only in the Passwords keyring. Updates must be
+  signed by the same publisher key, or one it handed over to, and anything new they ask
+  for is asked again. A plugin whose files were changed by another program is disabled
+  at the next start with the reason; when the Passwords keyring is unlocked, plugins
+  added or changed outside the browser are turned off and named.
+- Linux: Settings › Plugins › Marketplaces lists plugin marketplaces: Git repositories
+  whose list of plugins is signed by the marketplace's key. A marketplace is added with
+  its address (a GitHub repository's page works) and its key fingerprint, and is
+  refused if the list is not signed by that key, is older than one seen before, or has
+  expired. Browse shows its plugins and which are installed or have a newer version;
+  Install downloads the package, which must be exactly the one listed and signed by the
+  listed publisher, and shows the usual install card, which says when the plugin comes
+  from a third-party marketplace and that the browser's maintainers have not reviewed
+  it. A marketplace is fetched only when it is added, opened or installed from, never
+  at start-up or in the background. The official marketplace is listed but not yet
+  available.
+- For marketplace maintainers: `devkit marketplace init`, `add`, `sign` and `check`
+  create a marketplace repository, list a signed package in it (newer versions only,
+  from the same publisher key), sign its list again before it expires, and check a
+  checkout the way the browser will.
+- For plugin authors: `devkit new` writes a plugin project from a template (a JSX
+  widget, or Rust compiled to WebAssembly), `devkit build` builds it into a directory
+  ready to pack, and `devkit check` checks that directory and lists what only the
+  browser can check at install. The JavaScript SDK bundles a plugin's logic module in
+  the same build and has a test harness that runs that logic in Node. `devkit build`
+  writes widgets into the directory the manifest names for them, so the demo plugin
+  in `examples/plugins/demo-counter` builds, packs and installs with it.
+- Linux, for plugin developers: `--load-plugin=<dir>` loads a plugin with logic from a
+  directory on a throwaway profile (it is refused on the real profile; at most eight
+  directories). The plugin runs in a sandboxed plugin host, alone in a host of its own
+  when it lists a sensitive capability; it is granted nothing until the UI page's
+  `plugin_grant` command grants a capability its manifest lists, and receives the events
+  it subscribed to with only the fields its grants allow (`plugin_grant` refuses
+  installed plugins, whose grants change only by the user's consent). It is loaded
+  when an event marked as waking it arrives and unloaded after 30 seconds without
+  activity; its log lines are printed to the browser's standard error. A plugin host
+  that hangs, crashes or breaks the protocol is stopped without affecting the others.
+- Linux, for plugin developers: plugins' widgets appear in the sidebar (top, bottom and
+  compact rail), the footer, the status line and the title bar, each in a frame that
+  names the plugin (and says "development" for an unpacked plugin). "Arrange widgets"
+  in the profile menu lists the loaded plugins' widgets to place, and lets you move,
+  resize and remove placed ones; placements are kept in the settings. Widgets update as
+  their plugin draws them; an update the browser refuses leaves the widget as it was.
+  A plugin can open a framed dialog over the window after a click on one of its
+  controls, which closes on Escape, a click outside it or a tab switch, and a menu at
+  one of its controls headed by the plugin's name. A focused text field in a plugin's
+  widget names the plugin the text goes to. While a plugin has a widget placed, its
+  timers may be as short as one second. A demo plugin is in
+  `examples/plugins/demo-counter`.
+- For plugin authors, the JavaScript SDK: logic widgets receive events (`useEvent`),
+  see their grants (`useGrants`), open modals (`openModal`) and menus (`useMenu`) from
+  a control's handler, and `bin/build.mjs --logic <module>` writes a plugin's logic and
+  its logic widgets' files.
+- Linux, for plugin developers: a loaded plugin's requests are carried out when it
+  holds their grant and answered 403 otherwise. It can keep values in its own store
+  (`local` stores are kept in the profile), set timers that wake it (at least one
+  minute apart while none of its widgets is visible), read its settings, show notices
+  in the sidebar that name it, list and change tabs, workspaces and groups (never
+  private ones), copy text and open its settings during a click on its own controls,
+  and fetch from the HTTPS hosts it was granted (public addresses only, no cookies, no
+  proxy). Requests are rate limited, and a plugin with more than 100 refused requests
+  in a minute is stopped.
+- Settings show a category for each loaded plugin: its own settings, checked by the
+  browser whenever they change, and an area the browser keeps with the plugin's state,
+  its store, switches to revoke each permission and to stop each kind of event, and
+  the servers named in its settings, each to allow or refuse.
+- Typing a saved password on a page of another site shows a warning in the sidebar
+  that names the site the password was saved for and the site of the page, before the
+  form is sent; sending it there warns too, and the browser does not offer to save it.
+  "Close tab" closes the page; "Dismiss" stops the warning for those two sites until
+  the browser closes. While saved passwords are locked, leaving a password field or
+  sending a login checks what was typed against short tags of the saved passwords, and
+  a match warns that it may be a password saved for another site; one check in about
+  650 with 100 saved passwords warns about a password that is not one of them. The
+  check compares in the browser only and can be turned off in Settings › Privacy ›
+  Scam protection, which also deletes the tags.
+- When a page puts a command on the clipboard that hides what it does (a hidden
+  window, encoded instructions, a download run by a Windows system tool, a fake
+  "I am not a robot" comment, or spaces that push the command out of sight), the
+  browser empties the clipboard and the sidebar shows the command and why it was
+  removed. Install commands such as rustup's or Scoop's stay. It can be turned off in
+  Settings › Privacy › Scam protection.
+- Addresses that imitate a site you use (a bookmark, a site with a saved password, or a
+  site you visited several pages of in this session) are not loaded: `paypa1.com` or
+  a Cyrillic `раураl.com` for `paypal.com`, or a name one character away. The
+  browser's own page says what it imitates and how, and the sidebar offers to go back,
+  continue (for that tab until the browser closes) or go to the real site. Names that
+  mix Latin with Cyrillic, Greek or Armenian letters are stopped too. It can be turned
+  off in Settings › Privacy › Scam protection.
+- A page that shows dialog after dialog (more than 3 in 10 seconds) is stopped: its
+  further dialogs are not shown until the tab shows another site, and the sidebar says
+  so and offers to close the tab. A request to use the camera, microphone or screen
+  that the user refused, or that already waits, is denied without asking again until
+  the tab shows another site. It can be turned off in Settings › Privacy › Scam
+  protection.
+- Downloads that are programs in disguise are marked in the downloads sheet, which
+  opens to say why: a program named like a document (`invoice.pdf.exe`), a name that
+  hides its type behind blanks or reverses with Unicode controls, a type that is
+  almost never a legitimate download (`.desktop` on Linux; `.lnk`, `.hta`, `.scr`,
+  `.pif`, `.cpl` on Windows), or a program from a site not used before in the session.
+  The file is saved all the same and never opened or deleted. It can be turned off in
+  Settings › Privacy › Scam protection.
+- Ctrl+Shift+L also frees a page that traps you: when the page is in fullscreen, has
+  a dialog open or waiting, or showed more than 3 dialogs in 10 seconds, it takes the
+  page out of fullscreen, declines its waiting dialogs and shows none of its later
+  ones. Pressed on any other page, it only shows the lock card and the page's dialogs
+  keep working. The lock card offers "Close this tab", which closes the tab without
+  asking the page.
+- Threat lists in Settings › Privacy: the Phishing URL Blocklist and the Malicious
+  URL Blocklist (malware-filter) and HaGeZi's Threat Intelligence Feeds. The Phishing
+  URL Blocklist is on by default in new profiles and is downloaded at first start and
+  then daily, like the ad and tracker lists; the other two are off, and each switch
+  shows the list's source and licence and why it is on or off. An address on a list
+  that is on is not loaded: the browser's page names the list and the date of its
+  copy, and the sidebar offers to go back or continue. Nothing is looked up online.
+- Ctrl+Shift+L shows the browser's own lock card for the page, whatever has the
+  keyboard focus, below the browser's own address bar (a compact sidebar widens for it
+  and the settings close), with a switch that turns plugins' replacements of the
+  interface off or back on. No plugin and no custom shortcut can take the chord, and
+  pages no longer receive it. Plugins cannot replace parts of the interface yet.
+- `--safe-mode` starts the browser with the whole interface its own: no plugin draws
+  any part of it and no theme rearranges the window, whatever the settings say, and the
+  browser prints a warning that it runs in safe mode. It is allowed on the real profile
+  and changes no setting. Plugins cannot replace parts of the interface and no built-in
+  theme rearranges the window yet, so today it changes nothing else you can see.
+- Themes: Settings › Appearance shows the installed themes, Default and the new Fjord,
+  Ember and Moss, each drawn in its own colours with your changes, and switches the
+  whole window to one with a click. "Customize" changes any value of the light or dark
+  variant as you type; a value that would make text hard to read or change the meaning
+  of the red, amber and green colours is refused, and the settings name the value and
+  the rule. "Export" saves the theme with your changes as a `theme.json` in the
+  download folder. The accent colours start with the theme's own, and Corners › Normal
+  keeps the theme's radii. See `docs/themes.md`.
+- `devkit`, a command-line tool for plugin authors, with its first commands: `key new`,
+  `key show` and `key rotate` make, show and rotate publisher signing keys (kept in a
+  file sealed with a passphrase), `pack` writes a plugin directory into a package and
+  `sign` signs it (`docs/plugins/packages.md`). The browser does not install packages
+  yet.
+- Site permissions can be remembered: a permission prompt has a "Remember for this site"
+  switch (off by default; "Allow" and "Block" then apply this time only). A site whose
+  camera, microphone, notifications, clipboard or multiple downloads were remembered as
+  allowed is not asked again for them; one remembered as blocked is denied without
+  asking. The lock card lists remembered answers as "Always allowed" or "Always blocked",
+  each with a button that forgets it. Answers are kept in `site-permissions.json` in the
+  profile for the profile's own session and plain containers; private tabs remember them
+  until the private session ends and protected containers until they lock. Screen and
+  system audio capture and pointer lock are asked every time.
 
 - "Keep tab active" in a tab's menu: the tab is never frozen, compressed or discarded to
   save memory, and its icon carries a yellow lightning bolt. "Let tab sleep" removes the mark.
@@ -377,19 +537,29 @@ All notable changes to this project are documented in this file. The format is b
   of their row and the settings slide in with a soft settle; cards fade in where they
   stay, and the address field no longer pulses when focused. Sheets follow a drag with
   resistance and spring back when released.
-- Changing the theme, density, corners, accent colour or glass moves sizes and colours
-  to their new values instead of switching at once.
 - The profile button shows its menu is open by looking pressed instead of a ring.
+- The accent colour, density, corners and glass of Settings › Appearance are kept as
+  overrides of the theme's values; settings from earlier versions are converted when
+  the browser starts. In the light theme the orange accent is slightly darker, so that
+  it stands out from white surfaces enough (3:1).
+- Switching between the light and dark theme cross-fades the whole window in a quarter
+  of a second, the window's edges and page corners included; with reduced motion it
+  switches at once. The new tab and error pages take the theme's colours (their cards
+  are a shade lighter in the dark theme than before), and DevTools in the dock follow
+  the theme's colours as well as its light or dark choice.
 - `window.open` with a size (a sign-in or payment window) opens a pop-up window of its
   own instead of a tab. A line above the page shows the site it is on, and "Not
   secure" for a plain HTTP page; the window title ends with it too. The pop-up shares
   its opener's session and can answer it. Links it opens become tabs; downloads and
   permission requests from it are refused.
 
+- Location requests are denied without asking, and the lock card says the browser has
+  no location service: Chromium cannot find a position without a network location
+  service, so an "Allow" granted nothing.
 - The address bar shows the whole address while it is not being edited: the host as
   before, the path dimmed, the query and fragment more so. A piece that looks like a
-  token or a long id is shortened to "…" and shown whole when hovered; each piece takes
-  a faint tint of its kind under the pointer. Clicking edits the whole address, as
+  token or a long id is shortened to "…" and shown whole when hovered; while the
+  pointer is over the bar, each piece takes a faint tint of its kind. Clicking edits the whole address, as
   before.
 - Tabs are discarded (and reload when you return) far less: only tabs unused for 12
   hours, only while 100 or more tabs are open, and never pinned tabs. Until then
@@ -408,13 +578,13 @@ All notable changes to this project are documented in this file. The format is b
 - With a libcef built with the browser's patch (ADR 0037), a discarded tab comes back
   where it was left: its back and forward history, scroll position and form contents
   are kept, and only its page and renderer process go. With a stock libcef the browser
-  says so on standard error and discards as before. Checked on a non-official build of
-  the patched libcef (ADR 0037); UNVERIFIED on an official one.
+  says so on standard error and discards as before. Checked on a non-official and an
+  official build of the patched libcef (ADR 0037).
 - With the patched libcef, the browser also knows when a tab sounds: its speaker icon
   and "Mute tab" appear while it plays and go when it stops, and a tab that has been
   silent for a minute can be frozen again. With a stock libcef, a tab that started
   audio stays awake until it navigates, and shows no speaker. Checked on a non-official
-  build of the patched libcef; UNVERIFIED on an official one.
+  and an official build of the patched libcef.
 
 - Background tabs use less memory on Linux with zram swap. A sleeping tab (frozen in
   the background) has its memory compressed 35 s after it was left, even while the
@@ -559,6 +729,11 @@ All notable changes to this project are documented in this file. The format is b
 - The active tab's highlight no longer stops at a stale place, or passes over the new
   tab row, when a tab is opened or closed.
 - A closing menu no longer leaves a box in the window's colour behind for a moment.
+- The settings page's scroll bar is visible in the light theme; it was white on white.
+- An answer to a location, notification, clipboard or multiple-downloads prompt given
+  once is no longer remembered for the site: Chromium kept it in the profile and answered
+  the site's later requests itself, across restarts. Answers it kept that way before this
+  version are cleared at startup.
 - Locking a protected container at level "everything" no longer aborts a libcef built
   from source; the stock libcef only logged an error for it.
 - A window with private tabs no longer aborts a libcef built from source with the
@@ -689,6 +864,8 @@ All notable changes to this project are documented in this file. The format is b
   zoomed sites in plain text in `Preferences`; the browser removes it there, including
   what earlier versions left, and keeps the zoom in memory only.
 
+- `--enable-media-stream` and `--use-fake-ui-for-media-stream` are refused on the real
+  profile: either grants camera, microphone and screen capture requests without asking.
 - `--log-net-log`, `--net-log-capture-mode` and `--net-log-max-size-mb` are refused on
   the real profile: they let a program that starts the browser record its network
   traffic, cookies and credentials included, to a file.

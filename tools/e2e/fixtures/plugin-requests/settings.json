@@ -1,0 +1,13 @@
+{
+  "settings": [
+    {
+      "key": "greeting",
+      "type": "string",
+      "label": "Greeting",
+      "note": "At most 20 characters",
+      "default": "Hello",
+      "max_length": 20
+    },
+    { "key": "loud", "type": "bool", "label": "Loud", "persist": "plain" }
+  ]
+}

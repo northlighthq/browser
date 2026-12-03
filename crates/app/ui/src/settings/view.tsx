@@ -7,6 +7,7 @@ import { createEffect, createMemo, createRoot, createSignal, For, onMount, Show 
 import { send } from "../app/bridge";
 import { moveHighlight } from "../app/highlight";
 import { BackIcon, SearchIcon, UserIcon } from "../components/icons";
+import { PluginSheets } from "../plugins/card";
 import { Item, noteOf } from "./items";
 import { registry, type SettingsCategory, type SettingsSection } from "./registry";
 import { ui } from "../app/store";
@@ -192,6 +193,9 @@ export function SettingsView() {
           {(entry) => <Page category={entry.category} sections={entry.sections} />}
         </Show>
       </main>
+      {/* Outside the pages: a page is drawn again when its sections change, which
+          would end a hold in progress. */}
+      <PluginSheets />
     </div>
   );
 }

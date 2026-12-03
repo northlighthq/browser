@@ -2,7 +2,8 @@
 //! `beforeunload`) and permission requests, shown by the UI page while their tab is active.
 //!
 //! Each CEF callback is answered exactly once: by the user's answer, or declined when its
-//! tab closes or navigates. Permission answers are remembered for the lock card.
+//! tab closes or navigates. Permission answers are noted for the lock card, and those the
+//! user chose to remember for the site are kept (`site_permissions`).
 
 use super::*;
 
@@ -33,9 +34,21 @@ pub(super) enum PromptKind {
 
 pub(super) enum PromptReply {
     Js(JsdialogCallback),
-    Permission(PermissionPromptCallback),
-    /// The callback and the media types requested, granted as a whole or not at all.
-    Media(MediaAccessCallback, u32),
+    /// The callback and what is asked for.
+    Permission(PermissionPromptCallback, Vec<Permission>),
+    /// The callback, the media types requested, granted as a whole or not at all, and
+    /// what they ask for.
+    Media(MediaAccessCallback, u32, Vec<Permission>),
+}
+
+impl Prompt {
+    /// What a permission request asks for; empty for a page dialog.
+    pub(super) fn permissions(&self) -> &[Permission] {
+        match &self.reply {
+            PromptReply::Js(_) => &[],
+            PromptReply::Permission(_, kinds) | PromptReply::Media(_, _, kinds) => kinds,
+        }
+    }
 }
 
 /// The prompt shown for the active tab.
@@ -48,6 +61,9 @@ pub(super) struct UiPrompt<'a> {
     pub(super) origin: &'a str,
     pub(super) message: &'a str,
     pub(super) default_text: &'a str,
+    /// How long the answer is kept if the user asks to remember it; `None` when it
+    /// cannot be remembered (a page dialog, screen capture).
+    pub(super) remember: Option<RememberScope>,
 }
 
 /// Queues a question for the user; the UI shows it when its tab is active.
@@ -75,42 +91,76 @@ pub(super) fn queue_prompt(
     push_state();
 }
 
-/// Sends the user's answer to the page or permission request.
-fn reply(reply: PromptReply, accept: bool, text: &str) {
-    match reply {
+/// Sends the user's answer to the page or permission request. A permission prompt's
+/// answer is recorded by Chromium, for the visit only unless `remembered` (see
+/// `site_permissions`).
+fn reply(prompt: Prompt, accept: bool, text: &str, remembered: bool) {
+    match prompt.reply {
         PromptReply::Js(callback) => callback.cont(i32::from(accept), Some(&CefString::from(text))),
-        PromptReply::Permission(callback) => callback.cont(if accept {
-            PermissionRequestResult::ACCEPT
-        } else {
-            PermissionRequestResult::DENY
-        }),
-        PromptReply::Media(callback, requested) if accept => callback.cont(requested),
-        PromptReply::Media(callback, _) => callback.cancel(),
+        PromptReply::Permission(callback, kinds) => {
+            callback.cont(if accept {
+                PermissionRequestResult::ACCEPT
+            } else {
+                PermissionRequestResult::DENY
+            });
+            if visit_only(prompt.tab, remembered) {
+                note_visit_answer(prompt.tab, &prompt.origin, &kinds);
+            }
+        }
+        PromptReply::Media(callback, requested, _) if accept => callback.cont(requested),
+        PromptReply::Media(callback, _, _) => callback.cancel(),
     }
 }
 
-/// Answers prompt `id`. Returns an error if no such prompt is waiting.
-pub(super) fn answer_prompt(id: u32, accept: bool, text: &str) -> Result<(), String> {
+/// Answers prompt `id`; with `remember`, a permission request's answer is remembered
+/// for the site. Returns an error if no such prompt is waiting, or if the answer could
+/// not be remembered (it then applies this time only).
+pub(super) fn answer_prompt(
+    id: u32,
+    accept: bool,
+    text: &str,
+    remember: bool,
+) -> Result<(), String> {
     let prompt = with_shell(|s| {
         let index = s.prompts.iter().position(|p| p.id == id)?;
         Some(s.prompts.remove(index))
     })
     .ok_or_else(|| format!("cannot answer prompt {id}: no such prompt"))?;
-    if prompt.kind == PromptKind::Permission {
-        remember_permission(prompt.tab, &prompt.origin, &prompt.message, accept, false);
+    let remembered = if prompt.kind == PromptKind::Permission && remember {
+        remember_answer(prompt.tab, &prompt.origin, prompt.permissions(), accept)
+            .map_err(|e| format!("cannot remember the answer for this site: {e}"))
+    } else {
+        Ok(())
+    };
+    // A remembered answer shows in the lock card as such, not as an answer given once.
+    let once = !remember || remembered.is_err();
+    if prompt.kind == PromptKind::Permission && once {
+        remember_permission(
+            prompt.tab,
+            &prompt.origin,
+            &prompt.message,
+            accept,
+            false,
+            None,
+        );
     }
-    reply(prompt.reply, accept, text);
+    if prompt.kind == PromptKind::Permission && !accept {
+        permission_refused(prompt.tab, &prompt.origin, &prompt.message);
+    }
+    reply(prompt, accept, text, !once);
     push_state();
-    Ok(())
+    remembered
 }
 
-/// Remembers an answer to a permission request of tab `tab`'s page for the lock card.
+/// Notes an answer to a permission request of tab `tab`'s page for the lock card, with
+/// why it was given without asking when the browser cannot provide what was asked.
 pub(super) fn remember_permission(
     tab: TabId,
     origin: &str,
     what: &str,
     allowed: bool,
     automatic: bool,
+    reason: Option<&'static str>,
 ) {
     with_shell(|s| {
         let Some(session) = s.entries.get(&tab).map(|e| e.session) else {
@@ -124,6 +174,7 @@ pub(super) fn remember_permission(
                 what: what.to_string(),
                 allowed,
                 automatic,
+                reason,
             },
         );
     });
@@ -141,7 +192,7 @@ pub(super) fn drop_prompts(which: impl Fn(&Prompt) -> bool) {
         return;
     }
     for prompt in dropped {
-        reply(prompt.reply, false, "");
+        reply(prompt, false, "", false);
     }
     push_state();
 }

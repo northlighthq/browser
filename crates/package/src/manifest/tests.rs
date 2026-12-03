@@ -48,6 +48,9 @@ const CONTEXTS: &[&str] = &["page", "link", "image", "selection", "tab", "sideba
 
 const FACTS: &[&str] = &["always", "true", "false", "link", "selection", "tab.pinned"];
 
+/// The pieces of ADR 0032 a plugin may replace, ordinary and trust.
+const PIECES: &[&str] = &["tab_list", "footer", "workspaces", "omnibox", "prompts"];
+
 impl Vocabulary for Fixture {
     fn is_capability(&self, name: &str) -> bool {
         // `test.*` stands for catalog entries of any length.
@@ -85,6 +88,11 @@ impl Vocabulary for Fixture {
         } else {
             Err(format!("{chord} is not a shortcut plugins may suggest"))
         }
+    }
+
+    fn is_piece(&self, name: &str) -> bool {
+        // `test.*` stands for catalog entries of any length.
+        PIECES.contains(&name) || name.starts_with("test.")
     }
 }
 
@@ -140,6 +148,7 @@ fn full() -> Value {
       "scopes": { "automation": { "sites": ["shop.example", "*.shop.example"] } },
       "storage": { "mode": "sealed", "quota_mib": 4 },
       "events": [{ "kind": "tab.created", "wake": true }],
+      "replaces": ["tab_list", "omnibox"],
       "contributes": {
         "commands": [{ "id": "run", "title": "Run agent" }],
         "widgets": [{ "id": "status", "file": "widgets/status.json" }],
@@ -149,7 +158,8 @@ fn full() -> Value {
           "icon": "menu.png", "when": "link", "receives": ["link.url"]
         }],
         "hotkeys": [{ "command": "run", "suggested": "Ctrl+Alt+A" }],
-        "settings": { "schema": "settings.json", "version": 2 }
+        "settings": { "schema": "settings.json", "version": 2 },
+        "themes": [{ "id": "dusk", "file": "themes/dusk.json" }]
       },
       "update": { "release_url": "https://example.org/agent/release.json" }
     })
@@ -310,6 +320,7 @@ fn every_field_present_parses() {
     assert_eq!(manifest.storage.mode, StorageMode::Sealed);
     assert_eq!(manifest.storage.quota_mib, 4);
     assert_eq!(manifest.contributes.menus[0].receives, ["link.url"]);
+    assert_eq!(manifest.replaces, ["tab_list", "omnibox"]);
     assert_eq!(
         manifest.contributes.menus[0]
             .icon
@@ -328,6 +339,7 @@ fn optional_fields_take_their_documented_defaults() {
     assert_eq!(manifest.storage.mode, StorageMode::Session);
     assert_eq!(manifest.storage.quota_mib, DEFAULT_QUOTA_MIB);
     assert!(manifest.events.is_empty());
+    assert!(manifest.replaces.is_empty());
     assert_eq!(manifest.contributes, Contributions::default());
     assert_eq!(manifest.homepage, None);
     assert_eq!(manifest.release_url, None);
@@ -859,10 +871,12 @@ fn only_shown_urls_may_have_a_fragment() {
 const PATH_FIELDS: &[(&str, &str)] = &[
     ("/icon", "png"),
     ("/logic/module", "wasm"),
+    ("/logic/module", "js"),
     ("/contributes/widgets/0/file", "json"),
     ("/contributes/data_sources/0/file", "json"),
     ("/contributes/menus/0/icon", "png"),
     ("/contributes/settings/schema", "json"),
+    ("/contributes/themes/0/file", "json"),
 ];
 
 #[test]
@@ -902,6 +916,7 @@ fn a_json_file_is_named_by_one_contribution_only() {
     let pointers = [
         "/contributes/widgets/0/file",
         "/contributes/data_sources/0/file",
+        "/contributes/themes/0/file",
         "/contributes/settings/schema",
     ];
     for (i, first) in pointers.iter().enumerate() {
@@ -922,6 +937,57 @@ fn a_json_file_is_named_by_one_contribution_only() {
 }
 
 // ------------------------------------------------------------------ logic
+
+#[test]
+fn a_logic_module_is_webassembly_or_javascript() {
+    for (module, ok) in [
+        ("m.wasm", true),
+        ("logic/m.js", true),
+        ("m.mjs", false),
+        ("m.ts", false),
+        ("m.json", false),
+        ("m.js.txt", false),
+    ] {
+        let manifest = with(&minimal(), "/logic", json!({ "module": module }));
+        assert_eq!(check(&manifest).is_ok(), ok, "{module}");
+    }
+}
+
+#[test]
+fn a_package_of_themes_alone_is_theme_only() {
+    let themes = with(
+        &minimal(),
+        "/contributes",
+        json!({ "themes": [{ "id": "dusk", "file": "themes/dusk.json" }] }),
+    );
+    assert!(check(&themes).unwrap().is_theme_only());
+    assert!(!check(&minimal()).unwrap().is_theme_only());
+    assert!(!check(&full()).unwrap().is_theme_only());
+    // Anything a plugin can do besides themes makes it a plugin.
+    for (pointer, value) in [
+        ("/logic", json!({ "module": "m.wasm" })),
+        ("/capabilities", json!({ "optional": ["tabs.read"] })),
+        (
+            "/contributes/commands",
+            json!([{ "id": "a", "title": "A" }]),
+        ),
+        (
+            "/contributes/widgets",
+            json!([{ "id": "a", "file": "a.json" }]),
+        ),
+        (
+            "/contributes/data_sources",
+            json!([{ "id": "a", "file": "a.json" }]),
+        ),
+        (
+            "/contributes/settings",
+            json!({ "schema": "s.json", "version": 1 }),
+        ),
+    ] {
+        let manifest = check(&with(&themes, pointer, value)).unwrap();
+        assert!(!manifest.is_theme_only(), "{pointer}");
+    }
+}
 
 #[test]
 fn memory_limit_at_and_past_its_bounds() {
@@ -1278,6 +1344,107 @@ fn quota_at_and_past_its_bounds() {
     }
 }
 
+// ------------------------------------------------------------------ replaced pieces
+
+#[test]
+fn replacing_pieces_needs_logic() {
+    let manifest = with(&minimal(), "/replaces", json!(["tab_list"]));
+    let error = refused_at(check(&manifest), "replaces");
+    assert!(error.to_string().contains("needs logic"), "{error}");
+    let with_logic = with(&manifest, "/logic", json!({ "module": "m.wasm" }));
+    assert_eq!(check(&with_logic).unwrap().replaces, ["tab_list"]);
+    // An empty list replaces nothing and needs nothing.
+    assert!(
+        check(&with(&minimal(), "/replaces", json!([])))
+            .unwrap()
+            .replaces
+            .is_empty()
+    );
+}
+
+#[test]
+fn every_piece_of_the_catalog_may_be_replaced_in_the_order_listed() {
+    let manifest = with(&full(), "/replaces", json!(PIECES));
+    assert_eq!(check(&manifest).unwrap().replaces, PIECES);
+    let reversed: Vec<&str> = PIECES.iter().rev().copied().collect();
+    let manifest = with(&full(), "/replaces", json!(reversed));
+    assert_eq!(check(&manifest).unwrap().replaces, reversed);
+}
+
+#[test]
+fn unknown_and_oddly_written_pieces_are_refused() {
+    for name in [
+        "Tab_list",
+        "TAB_LIST",
+        "tab-list",
+        "tablist",
+        "tab_list ",
+        " tab_list",
+        "tab_list\u{0}",
+        "",
+        "lock",
+        "omnibox.suggestions",
+        "*",
+        "tab_list,omnibox",
+    ] {
+        let error = refused_at(
+            check(&with(&full(), "/replaces/1", json!(name))),
+            "replaces[1]",
+        );
+        assert!(
+            error.to_string().contains("is not a piece"),
+            "{name:?}: {error}"
+        );
+        assert_printable(&error);
+    }
+    let long = format!("test.{}", "p".repeat(MAX_CAPABILITY_NAME - 5));
+    assert!(check(&with(&full(), "/replaces/1", json!(long))).is_ok());
+    let past = format!("{long}p");
+    refused_at(
+        check(&with(&full(), "/replaces/1", json!(past))),
+        "replaces[1]",
+    );
+}
+
+#[test]
+fn a_piece_is_listed_once() {
+    let manifest = with(
+        &full(),
+        "/replaces",
+        json!(["omnibox", "tab_list", "omnibox"]),
+    );
+    let error = refused_at(check(&manifest), "replaces[2]");
+    assert!(error.to_string().contains("a second time"), "{error}");
+}
+
+#[test]
+fn replaces_must_be_a_list_of_names() {
+    for bad in [
+        json!("tab_list"),
+        json!({ "tab_list": true }),
+        json!([["tab_list"]]),
+        json!([{ "piece": "tab_list" }]),
+        json!([1]),
+        json!([null]),
+        json!(true),
+    ] {
+        let manifest = with(&full(), "/replaces", bad.clone());
+        let error = check(&manifest).expect_err("accepted");
+        assert_printable(&error);
+    }
+}
+
+#[test]
+fn replaced_piece_count_at_and_past_the_limit() {
+    let pieces: Vec<String> = (0..=MAX_REPLACES).map(|i| format!("test.p{i}")).collect();
+    let at = with(&full(), "/replaces", json!(pieces[..MAX_REPLACES]));
+    assert_eq!(check(&at).unwrap().replaces.len(), MAX_REPLACES);
+    refused_at(
+        check(&with(&full(), "/replaces", json!(pieces))),
+        "replaces",
+    );
+}
+
 // ------------------------------------------------------------------ events
 
 #[test]
@@ -1344,16 +1511,18 @@ enum Kind {
     Menus,
     Hotkeys,
     Settings,
+    Themes,
 }
 
 impl Kind {
-    const ALL: [Kind; 6] = [
+    const ALL: [Kind; 7] = [
         Kind::Commands,
         Kind::Widgets,
         Kind::DataSources,
         Kind::Menus,
         Kind::Hotkeys,
         Kind::Settings,
+        Kind::Themes,
     ];
 
     /// How many contributions of this kind a parsed manifest holds. The destructuring
@@ -1367,6 +1536,7 @@ impl Kind {
             menus,
             hotkeys,
             settings,
+            themes,
         } = contributes;
         match self {
             Kind::Commands => commands.len(),
@@ -1375,6 +1545,7 @@ impl Kind {
             Kind::Menus => menus.len(),
             Kind::Hotkeys => hotkeys.len(),
             Kind::Settings => usize::from(settings.is_some()),
+            Kind::Themes => themes.len(),
         }
     }
 
@@ -1387,6 +1558,7 @@ impl Kind {
             Kind::Menus => "menus",
             Kind::Hotkeys => "hotkeys",
             Kind::Settings => "settings",
+            Kind::Themes => "themes",
         }
     }
 
@@ -1407,6 +1579,7 @@ impl Kind {
                 "hotkeys": [{ "command": "go", "suggested": "Ctrl+Shift+G" }]
             }),
             Kind::Settings => json!({ "settings": { "schema": "s.json", "version": 1 } }),
+            Kind::Themes => json!({ "themes": [{ "id": "t", "file": "t.json" }] }),
         };
         with(&minimal(), "/contributes", contributes)
     }
@@ -1611,6 +1784,28 @@ impl Kind {
                     "contributes.settings.version",
                 ),
             ],
+            Kind::Themes => vec![
+                (
+                    "/contributes/themes/0/id",
+                    json!("T"),
+                    "contributes.themes[0].id",
+                ),
+                (
+                    "/contributes/themes/0/file",
+                    json!("t.wasm"),
+                    "contributes.themes[0].file",
+                ),
+                (
+                    "/contributes/themes/1",
+                    json!({ "id": "t", "file": "u.json" }),
+                    "contributes.themes[1].id",
+                ),
+                (
+                    "/contributes/themes/1",
+                    json!({ "id": "u", "file": "t.json" }),
+                    "contributes.themes[1].file",
+                ),
+            ],
         }
     }
 }
@@ -1688,7 +1883,7 @@ fn many(kind: Kind, count: usize) -> Value {
     let list: Vec<Value> = (0..count)
         .map(|i| match kind {
             Kind::Commands => commands[i].clone(),
-            Kind::Widgets | Kind::DataSources => {
+            Kind::Widgets | Kind::DataSources | Kind::Themes => {
                 json!({ "id": format!("x{i}"), "file": format!("{}/{i}.json", kind.field()) })
             }
             Kind::Menus => json!({
@@ -1712,6 +1907,7 @@ fn every_contribution_list_has_its_limit() {
             Kind::Commands => MAX_COMMANDS,
             Kind::Widgets => MAX_WIDGETS,
             Kind::DataSources => MAX_DATA_SOURCES,
+            Kind::Themes => MAX_THEMES,
             Kind::Menus => MAX_MENUS,
             Kind::Hotkeys => MAX_HOTKEYS,
             // One settings schema per plugin: an object, not a list.
@@ -1826,4 +2022,42 @@ fn objects_written_as_arrays_are_refused() {
     ] {
         refused_at(check(&with(&minimal(), pointer, value)), "");
     }
+}
+
+#[test]
+fn the_logic_module_is_one_wasm_or_one_js_file() {
+    for module in ["m.wasm", "m.js", "logic/widgets.bundle.js", "a.wasm.js"] {
+        let manifest = check(&with(&minimal(), "/logic", json!({ "module": module }))).unwrap();
+        assert_eq!(manifest.logic.unwrap().module.as_str(), module);
+    }
+    for module in [
+        "m.mjs",
+        "m.cjs",
+        "m.ts",
+        "m.jsx",
+        "m.JS",
+        "m.Wasm",
+        ".js",
+        "logic/.js",
+        "m.js/",
+        "../m.js",
+        "/m.js",
+        "m.js\u{0}",
+        "m\u{202E}sj.js",
+        "m.js.txt",
+        "m.wat",
+        "plugin.json",
+    ] {
+        refused_at(
+            check(&with(&minimal(), "/logic", json!({ "module": module }))),
+            "logic.module",
+        );
+    }
+    let error = check(&with(&minimal(), "/logic", json!({ "module": "m.ts" }))).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("neither a .wasm nor a .js module"),
+        "{error}"
+    );
 }

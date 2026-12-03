@@ -9,12 +9,17 @@ import type { DockSide } from "./DockSide";
 import type { EngineId } from "./EngineId";
 import type { FilterStatus } from "./FilterStatus";
 import type { NewTabPosition } from "./NewTabPosition";
+import type { ScamChoices } from "./ScamChoices";
 import type { SidebarSide } from "./SidebarSide";
 
 /**
  * The settings as the UI shows them.
  */
 export type UiSettings = { search: EngineId, customEngines: Array<CustomEngine>, remoteSuggestions: boolean, followSystem: boolean, adBlocking: boolean, privacy: Choices, 
+/**
+ * Which scam protections are on.
+ */
+scam: ScamChoices, 
 /**
  * The filter lists and their state.
  */
@@ -26,4 +31,9 @@ downloadDir: string, customDownloadDir: boolean,
 /**
  * The memory budget in MiB; `None` where the platform has no memory budget.
  */
-memoryBudgetMb: number | null, addressBar: AddressBar, sidebarSide: SidebarSide, newTabPosition: NewTabPosition, dockSide: DockSide, accent: Accent, density: Density, corners: Corners, glass: boolean, };
+memoryBudgetMb: number | null, addressBar: AddressBar, sidebarSide: SidebarSide, newTabPosition: NewTabPosition, dockSide: DockSide, 
+/**
+ * The appearance controls' choices; `None` where the theme editor set values no
+ * choice of the control gives.
+ */
+accent: Accent | null, density: Density, corners: Corners | null, glass: boolean, };

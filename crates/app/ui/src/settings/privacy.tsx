@@ -5,6 +5,7 @@
 import { Show } from "solid-js";
 import type { Choices } from "../bindings/Choices";
 import type { FilterList } from "../bindings/FilterList";
+import type { ScamChoices } from "../bindings/ScamChoices";
 import type { WebRtc } from "../bindings/WebRtc";
 import { send } from "../app/bridge";
 import { LockIcon } from "../components/icons";
@@ -55,6 +56,8 @@ function ListsUpdate() {
 /** Changes some privacy choices; the browser gets them all at once. */
 const setPrivacy = (change: Partial<Choices>) => send({ cmd: "set_privacy", privacy: { ...ui.settings.privacy, ...change } });
 const privacy = () => ui.settings.privacy;
+/** Changes one scam protection; the browser gets them all at once. */
+const setScam = (change: Partial<ScamChoices>) => send({ cmd: "set_scam_protection", scam: { ...ui.settings.scam, ...change } });
 
 registerCategory({
   id: "privacy",
@@ -73,6 +76,51 @@ registerCategory({
           note: "Requests and page elements that the filter lists below match. The shield in the address bar allows ads on a site until the browser closes",
           value: () => ui.settings.adBlocking,
           set: (enabled) => send({ cmd: "set_ad_blocking", enabled }),
+        },
+      ],
+    },
+    {
+      title: "Scam protection",
+      items: [
+        {
+          kind: "toggle",
+          id: "scam-password-reuse",
+          label: "Warn when a saved password is typed on another site",
+          note: "Compared in this browser, never sent; while locked, by short tags that can match wrongly",
+          value: () => ui.settings.scam.password_reuse,
+          set: (password_reuse) => setScam({ password_reuse }),
+        },
+        {
+          kind: "toggle",
+          id: "scam-clipboard-commands",
+          label: "Remove commands that pages copy to run",
+          note: "Only commands that hide what they do; the sidebar says what was removed",
+          value: () => ui.settings.scam.clipboard_commands,
+          set: (clipboard_commands) => setScam({ clipboard_commands }),
+        },
+        {
+          kind: "toggle",
+          id: "scam-lookalikes",
+          label: "Warn about addresses that imitate sites you use",
+          note: "Compared with your bookmarks, saved passwords and this session's history; nothing is sent",
+          value: () => ui.settings.scam.lookalikes,
+          set: (lookalikes) => setScam({ lookalikes }),
+        },
+        {
+          kind: "toggle",
+          id: "scam-dialog-floods",
+          label: "Stop pages that flood you with dialogs",
+          note: "After 3 dialogs in 10 seconds, or a request you refused asked again in the tab",
+          value: () => ui.settings.scam.dialog_floods,
+          set: (dialog_floods) => setScam({ dialog_floods }),
+        },
+        {
+          kind: "toggle",
+          id: "scam-disguised-downloads",
+          label: "Mark downloads that are programs in disguise",
+          note: "Judged from the file's name and the site; the file is saved all the same and never opened",
+          value: () => ui.settings.scam.disguised_downloads,
+          set: (disguised_downloads) => setScam({ disguised_downloads }),
         },
       ],
     },
@@ -181,7 +229,7 @@ registerCategory({
     {
       title: "Filter lists",
       items: [
-        ...ui.settings.filters.lists.map(
+        ...ui.settings.filters.lists.filter((entry) => !entry.threat).map(
           (entry): SettingItem => ({
             kind: "toggle",
             id: `list-${entry.list}`,
@@ -193,6 +241,26 @@ registerCategory({
         ),
         { kind: "custom", id: "lists-update", label: "Update filter lists now", render: () => <ListsUpdate /> },
       ],
+    },
+    {
+      title: "Threat lists",
+      items: ui.settings.filters.lists
+        .filter((entry) => entry.threat)
+        .map(
+          (entry): SettingItem => ({
+            kind: "toggle",
+            id: `list-${entry.list}`,
+            label: entry.name,
+            // Off, the list's source and terms say why; on, its state, then its source
+            // and terms, which its licence asks to name.
+            note: () =>
+              listState(entry.list)?.enabled
+                ? [listNote(entry.list), entry.terms].filter(Boolean).join(". ")
+                : (entry.terms ?? listNote(entry.list)),
+            value: () => listState(entry.list)?.enabled ?? false,
+            set: (enabled) => send({ cmd: "set_filter_list", list: entry.list, enabled }),
+          }),
+        ),
     },
   ],
 });

@@ -37,6 +37,12 @@ macro_rules! actions {
 }
 
 actions! {
+    /// Opens the layout mode of plugins' widgets and the widget library (carried out
+    /// by the UI page).
+    WidgetsArrange = "widgets.arrange",
+    /// An item of a plugin's menu; takes the item's key as a text parameter and is
+    /// carried out by the plugin.
+    PluginItem = "plugin.item",
     TabNew = "tab.new",
     TabNewPrivate = "tab.new_private",
     TabNewPrivateGroup = "tab.new_private_group",

@@ -5,6 +5,7 @@ import { formatBytes } from "../../app/address";
 import type { LockCard } from "../../bindings/LockCard";
 import type { UiSiteCard } from "../../bindings/UiSiteCard";
 import { send } from "../../app/bridge";
+import { ui } from "../../app/store";
 import { CloseIcon, CopyIcon, InsecureIcon, SiteIcon, TrashIcon } from "../../components/icons";
 import { CountUp, failed, Fold, Hero, ready, sessionNote, Stat, StatText } from "./parts";
 
@@ -44,6 +45,23 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
         session={props.card.session}
       />
       <p class="card-summary">{l().connection.summary}</p>
+      <Show when={props.card.escape}>
+        <div class="card-escape">
+          <p>
+            <Show when={ui.safeMode}>Safe mode: no plugin draws any part of the interface now. </Show>
+            {ui.replacements ? "Plugins may draw the parts of the interface you accepted for them." : "Plugins draw no part of the interface."}
+          </p>
+          <button class="button" onClick={() => send({ cmd: "set_replacements", enabled: !ui.replacements })}>
+            {ui.replacements ? "Turn off" : "Turn back on"}
+          </button>
+        </div>
+        <div class="card-escape">
+          <p>The page's dialogs are no longer shown. Closing the tab here does not ask the page.</p>
+          <button class="button" onClick={() => send({ cmd: "close_tab_unprompted" })}>
+            Close this tab
+          </button>
+        </div>
+      </Show>
       <div class="card-stats">
         <StatText
           value={l().connection.protocol ?? l().connection.scheme.toUpperCase()}
@@ -240,13 +258,34 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
       </Show>
       <Show when={l().cookies.state !== "none"}>
         <Fold id="lock.permissions" title="Permissions" folded={true} summary={l().permissions.length > 0 ? String(l().permissions.length) : "None asked"}>
-          <Show when={l().permissions.length > 0} fallback={<p class="card-quiet">No requests from this site while the browser runs.</p>}>
+          <Show when={l().permissions.length > 0} fallback={<p class="card-quiet">No requests from this site while the browser runs, and nothing remembered.</p>}>
             <dl class="card-facts permissions">
               <For each={l().permissions}>
                 {(p) => (
                   <>
                     <dt>{p.what.charAt(0).toUpperCase() + p.what.slice(1)}</dt>
-                    <dd classList={{ "card-good": p.allowed }}>{p.allowed ? "Allowed" : p.automatic ? "Denied without asking" : "Blocked"}</dd>
+                    <Show
+                      when={p.remembered}
+                      fallback={
+                        <dd classList={{ "card-good": p.allowed }} title={p.reason ?? undefined}>
+                          {p.allowed ? "Allowed" : p.reason ? "Not available" : p.automatic ? "Denied without asking" : "Blocked"}
+                        </dd>
+                      }
+                    >
+                      {(permission) => (
+                        <dd class="remembered" classList={{ "card-good": p.allowed }}>
+                          {p.allowed ? "Always allowed" : "Always blocked"}
+                          <button
+                            class="card-icon-button"
+                            title="Forget this answer; the site is asked again"
+                            aria-label={`Forget the answer to "${p.what}"`}
+                            onClick={() => send({ cmd: "forget_permission", card: props.card.token, permission: permission() })}
+                          >
+                            <CloseIcon size={11} />
+                          </button>
+                        </dd>
+                      )}
+                    </Show>
                   </>
                 )}
               </For>

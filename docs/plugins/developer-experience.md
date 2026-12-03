@@ -44,6 +44,33 @@ published crate and binary names follow the product name (provisional).
   simulated browser that uses the real validation from `ipc` and `package`: grants,
   rate limits, component limits, fake tabs and pages, a scripted network. Plugins can be
   unit-tested and debugged with ordinary Rust tools.
+- **JavaScript and JSX**: an npm package (name provisional) for widgets and plugin
+  logic written in JSX and TypeScript (ADR 0030): the components' types, a build-time
+  JSX runtime that compiles static widgets to layouts, hooks for logic widgets, and a
+  test harness. `devkit build` runs it with Node when the plugin has a `package.json`;
+  its exact-pinned dependencies run no install scripts.
+
+  The package is in `sdk/js/` ([widgets](widgets.md), section 1.2): the components,
+  the JSX runtime (`jsxImportSource` is the package's name, read from its
+  `package.json` by the build, so a rename changes that file and the `tsconfig.json` and
+  imports of the plugin), `bin/build.mjs`, which writes widget files and bundles a
+  plugin's logic, and the logic runtime with hooks and requests. The sources
+  are TypeScript that esbuild bundles into each widget at build time; the build script
+  is plain JavaScript so Node runs it from an installed package. Its types import the
+  generated `crates/ipc/bindings/`, which in turn import `Tone`, `Gap`, `Direction` and
+  `TextSize` from the UI page's bindings (`crates/app/ui/src/bindings/`, where
+  `components` exports them), so the package is not yet self-contained: packing it for
+  npm (J4) copies those files in. Dependencies: esbuild (bundling TSX with the
+  source position of each element) and, for development, TypeScript, both exact and
+  locked, with `ignore-scripts`. Commands:
+
+  ```sh
+  npm --prefix sdk/js ci          # dependencies (once, and after lockfile changes)
+  npm --prefix sdk/js run check   # type-check the SDK and its fixtures
+  npm --prefix sdk/js test        # golden and error tests of the build, the logic runtime
+  cargo test -p plugins           # the browser's validator on the expected widget files
+  cargo test -p host --test js widget_   # the logic fixture in the JavaScript host
+  ```
 - **Other languages**: `ipc`'s types are exported as TypeScript with `ts-rs` (already used
   for the UI page's bindings) for AssemblyScript and for documentation; a JSON Schema
   export is a later dependency decision. Authors in other languages implement the ABI
@@ -63,7 +90,56 @@ published crate and binary names follow the product name (provisional).
 | `test` | Runs the plugin's tests against `sdk::testing` |
 | `link <package URL>` | Prints the install link and a plain HTML snippet for a website |
 | `port analyse`, `port scaffold` | [porting-chrome-extensions](porting-chrome-extensions.md) |
-| `registry check`, `registry build-index`, `registry sign` | [marketplaces](marketplaces.md) |
+| `marketplace init`, `marketplace add`, `marketplace sign`, `marketplace check` | A marketplace repository: its signed index and the packages it lists ([marketplaces](marketplaces.md)) |
+
+Implemented so far (crate `devkit`): `new <dir> --id <id> --template
+js-widget|wasm-rust [--name <name>]`, `build <dir> [--sdk <dir>]`, `check <dir>`,
+`key new <key-file>`, `key show <key-file>`,
+`key rotate --old <key-file> --new <key-file> --id <id> --out <file>`,
+`pack <dir> [--out <file>]`, `sign --key <key-file> <package>`, and
+`marketplace init <dir> --name <name> --key <key-file>`,
+`marketplace add <dir> <package> --key <key-file>`,
+`marketplace sign <dir> --key <key-file>` (each with `--days <n>`) and
+`marketplace check <dir> [--fingerprint <fingerprint>]`.
+
+- `new` writes a project from a template embedded in the tool: `js-widget` (a static
+  JSX widget, `package.json` and an `.npmrc` that keeps npm from running install
+  scripts) or `wasm-rust` (a `cdylib` crate that implements the ABI of
+  [host-api](host-api.md) by hand, with the release profile of section 1; there is no
+  Rust SDK yet).
+- `build` writes `<dir>/dist`, replacing only an earlier build. A JavaScript project
+  (a `package.json`, or neither a `package.json` nor a `Cargo.toml` and `--sdk` given)
+  is compiled by the SDK's `bin/build.mjs` with Node: every file in `src/widgets/` and
+  `src/widgets.tsx` to `<id>.json` in the directory of the manifest's widget files
+  (`widgets/` when it names none; widget files in several directories are refused),
+  and `src/logic.tsx` to the `.js` module the manifest names. The SDK is taken from
+  `node_modules/@northlight/widgets` or `--sdk`;
+  nothing is installed by the build. A Rust project (a `Cargo.toml`) is built with the
+  author's `cargo` for `wasm32-unknown-unknown` and its module copied under the name
+  the manifest gives. The files the manifest names that the build does not make are
+  copied, then `check` runs on the result.
+- `check` checks the container's rules, the manifest's structure and limits, every
+  file the manifest names and the imports of a WebAssembly module (only the host
+  functions of `nl`). The names the browser's catalogs decide (capabilities, event
+  kinds, menu contexts, hotkeys, pieces) and widget layouts need code that is not in
+  crates `devkit` can link today; `check` lists each name it could not decide, and the
+  browser checks them at install. It does not print the install card yet.
+- `@northlight/widgets/testing` (`sdk/js/bin/testing.mjs`) loads a plugin's logic in
+  Node with a recording host: `start`, `deliver`, `take` (the requests sent) and
+  `logs`. Node is not the plugin host: no limits or validators apply.
+
+- Passphrases are typed at the terminal without echo, or read from a file given with
+  `--passphrase-file` (for scripts); never from the command line. Key files are written
+  readable by their owner only and never overwritten.
+- `key rotate` writes a chain ([packages](packages.md), section 3.2): if the `--out`
+  file exists, the new statement is appended to its chain, which must end at the old
+  key.
+- `pack` packs every regular file of the directory and refuses, naming it, anything a
+  package cannot hold (links, special files, other extensions, uppercase names), so a
+  Rust plugin is packed from a directory holding only its built files. It reads only the
+  manifest's id and version (to name the package); `check` checks more, and the
+  browser checks the whole manifest at install. The package is written unsigned; `sign` signs
+  it in place.
 
 ## 3. Local development install
 
@@ -72,6 +148,38 @@ published crate and binary names follow the product name (provisional).
   spelling it already tests for switches.
 - Development plugins show a "development" badge in their frames and on the plugins
   page, are never written to `installed.json`, and are gone when the browser exits.
+  (Implemented: the badge in widget and modal frames.)
+- A demo plugin with a logic widget written in JSX is in
+  `examples/plugins/demo-counter`: a counter kept in the plugin's `local` store (it
+  survives the plugin being unloaded and the browser restarting on the same profile),
+  a line counting the tabs opened while the plugin runs, how long the widget has been
+  shown (a 1 s `useInterval`, which the browser allows because the widget is placed),
+  a "Notify me" button that shows a notice or why the request was refused, and a menu.
+  Its built files (`build/`) are committed; after changing `src/`, rebuild them and
+  type-check the sources:
+
+  ```sh
+  node sdk/js/bin/build.mjs --out examples/plugins/demo-counter/build \
+    --logic examples/plugins/demo-counter/src/logic.tsx examples/plugins/demo-counter/src/widgets.tsx
+  sdk/js/node_modules/.bin/tsc -p examples/plugins/demo-counter
+  ```
+
+  `devkit build <copy of the demo> --sdk sdk/js` builds the same files into the copy's
+  `dist/`, which `devkit pack` and `devkit sign` turn into a package that installs
+  through Settings, Plugins (the end-to-end check `demoPackage` in
+  `tools/e2e/checks/install.mjs` does this).
+
+  Run it on a throwaway profile; the counter is placed at the top of the sidebar:
+
+  ```sh
+  cargo run -p app -- --user-data-dir="$(mktemp -d /tmp/browser-dev-XXXX)" \
+    --load-plugin=examples/plugins/demo-counter https://example.org
+  ```
+
+  Grant `tabs.read` and `notify` with the switches in the plugin's settings category
+  ("Demo counter" in the settings). Without `notify` the button says the request was
+  refused (403); with it the notice appears in the sidebar, named after the plugin, at
+  most one per 10 s (429 otherwise).
 - Grants are asked as for installed plugins, including hold-to-confirm; end-to-end tests
   confirm through DevTools on the throwaway profile's UI page. There is no switch that
   pre-grants capabilities.
@@ -123,13 +231,15 @@ requests and the audit counts, but no payloads.
 ## 7. Publishing
 
 `devkit check`, `build --release`, `pack`, `sign`, then either host the package and put
-an install link on a website (`devkit link`), or open a pull request to a marketplace
-([marketplaces](marketplaces.md), section 6.2).
+an install link on a website (`devkit link`), or ask a marketplace's maintainers to list
+it, usually with a pull request that adds the signed package; they run
+`devkit marketplace add` ([marketplaces](marketplaces.md), section 5).
 
 ## 8. Tests
 
 - integration: `devkit new` for each template, then `check`, `build`, `pack`, `sign` and
-  `test` succeed in CI;
+  `test` succeed in CI (done without `test`: `crates/devkit/tests/cli.rs`; the
+  JavaScript template needs `npm --prefix sdk/js ci` first and fails saying so);
 - integration: `--reproducible` builds of a template on two runs give the same digest;
 - e2e: `devkit dev` loads a template, an edit to its widget file re-renders the widget
   without restarting, an invalid edit keeps the old widget and shows the error;

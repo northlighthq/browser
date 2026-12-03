@@ -72,6 +72,21 @@ export const inspectDocks = check("Inspect docks DevTools in the window; they fo
     await waitFor("DevTools in the other theme", async () => (await look()) === expected(!light));
     await command({ cmd: "set_theme", light });
     await waitFor("DevTools back in the first theme", async () => (await look()) === expected(light));
+    // They follow a theme too, and so do the dock's own documents. Fjord's panel colour:
+    // dark ground #151a21 mixed 27 % towards its surface #1f2630 is rgb(24, 29, 37);
+    // light, its surface #fbfcfe (ui::theme::devtools_sheet).
+    const fjord = light ? "rgb(251, 252, 254)" : "rgb(24, 29, 37)";
+    const header = new Session((await waitFor("dock header", async () => (await targets()).find((t) => t.title === "Developer tools"))).webSocketDebuggerUrl);
+    try {
+      await command({ cmd: "choose_theme", id: "builtin.fjord" });
+      await waitFor("DevTools in Fjord", async () => (await look()).startsWith(fjord + " "));
+      await waitFor("the dock header in Fjord", async () => (await header.eval("getComputedStyle(document.body).getPropertyValue('--ground')"))
+        === (light ? "rgb(233, 238, 244)" : "rgb(21, 26, 33)"));
+    } finally {
+      header.close();
+      await command({ cmd: "choose_theme", id: "builtin.default" });
+    }
+    await waitFor("DevTools back in the built-in theme", async () => (await look()) === expected(light));
 
     // A menu opened at the page's edge reaches over the dock: it is drawn on the
     // surface, with a snapshot of DevTools under it rather than a plain edge.

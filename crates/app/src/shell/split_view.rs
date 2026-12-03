@@ -63,7 +63,7 @@ pub(super) fn sync_divider() {
 /// Moves the split to the pointer's screen position, kept within `MIN_SPLIT` of either
 /// side; `None` puts it back in the middle.
 pub(super) fn drag_split(screen_x: Option<i32>) -> Result<(), String> {
-    let (content, side) = with_shell(|s| (s.content.clone(), s.sidebar_side));
+    let (content, side) = with_shell(|s| (s.content.clone(), sidebar_side_shown(s)));
     let content = content.ok_or("the window is not ready")?;
     let area = View::from(&content).bounds_in_screen();
     let usable = (area.width - 2 * PAGE_MARGIN).max(1);

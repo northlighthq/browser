@@ -37,15 +37,14 @@ use crate::navigation::search::{self, CustomEngine, CustomRef, EngineId, Templat
 use crate::navigation::suggest;
 use crate::security::certificate;
 use crate::security::cookies::{self, CookieFields, CookieList};
+use crate::security::permissions::{self, Permission, Verdict};
 use crate::security::prompts;
 use crate::security::shield::{self, inject, lists::FilterList};
 use crate::security::sitecard::{
     self, CardKind, CardSession, CertFacts, LockCard, Pending, PermissionAnswer, ShieldCard,
     SiteAddress, SslFacts, StorageUse,
 };
-use crate::settings::{
-    self, Accent, AddressBar, Corners, Density, NewTabPosition, Settings, SidebarSide,
-};
+use crate::settings::{self, AddressBar, NewTabPosition, Settings, SidebarSide};
 use crate::system::contents;
 #[cfg(target_os = "linux")]
 use crate::system::scope;
@@ -53,6 +52,7 @@ use crate::ui::commands::{self, Command};
 use crate::ui::corners::{self, Corner};
 use crate::ui::icon;
 use crate::ui::surface;
+use crate::ui::theme::{self as looks, Accent, Choice, Corners, Density, Overrides};
 use crate::workspace::session::{
     self, Container, ContainerId, Containers, Open, PrivateId, Session,
 };
@@ -72,7 +72,7 @@ use plugins::events::{Event, EventKind, Location, Setting};
 use serde::Serialize;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -124,38 +124,72 @@ mod overlay;
 mod passwords;
 mod prompt_queue;
 mod site_cards;
+mod site_permissions;
+mod warnings;
 use menu::*;
 use overlay::*;
 use prompt_queue::*;
 use site_cards::*;
+use site_permissions::*;
+pub use site_permissions::{finish_site_permissions, load_site_permissions};
+use warnings::*;
 
 // Features behind the address bar, the settings and the hotkeys.
 mod inspector;
 mod page_zoom;
+#[cfg(target_os = "linux")]
+mod plugin_hosts;
+#[cfg(target_os = "linux")]
+mod plugin_install;
+mod plugin_ui;
+mod plugin_widgets;
 mod preferences;
 mod privacy;
 mod shortcuts;
 mod suggestions;
 use inspector::*;
 use page_zoom::*;
+#[cfg(target_os = "linux")]
+pub use plugin_hosts::stop_plugins;
+use plugin_ui::*;
 pub use preferences::finish_settings;
 use preferences::*;
 use privacy::*;
 use shortcuts::*;
 use suggestions::*;
 
-/// Creates the main window with one tab. Must run on the UI thread. With `log_events`,
-/// events are printed to stderr (see `log_subscription`).
+/// How the browser was started, from its switches.
+#[derive(Debug, Clone)]
+pub struct Launch {
+    /// Print events to stderr (`--log-events`, throwaway profiles only; see
+    /// `log_subscription`).
+    pub log_events: bool,
+    /// The profile is a throwaway one (`guard::is_throwaway`).
+    pub throwaway: bool,
+    /// No plugin replaces a piece of the interface and no theme's layout is used
+    /// (`guard::safe_mode`).
+    pub safe_mode: bool,
+    /// Absolute directories of unpacked plugins to load (`guard::plugin_dirs`, throwaway
+    /// profiles only).
+    pub plugin_dirs: Vec<std::path::PathBuf>,
+}
+
+/// Creates the main window with one tab. Must run on the UI thread.
 pub fn open(
     start_url: &str,
     policy: Policy,
     data_dir: &std::path::Path,
     prefs: Settings,
     reserved_containers: &[ContainerId],
-    log_events: bool,
-    throwaway: bool,
+    launch: Launch,
 ) {
     debug_assert_ne!(currently_on(ThreadId::UI), 0);
+    let Launch {
+        log_events,
+        throwaway,
+        safe_mode,
+        plugin_dirs,
+    } = launch;
     if log_events {
         BUS.with(|bus| bus.borrow_mut().subscribe(log_subscription()));
     }
@@ -180,7 +214,21 @@ pub fn open(
     let ui_url = data_url(UI_HTML);
     let memory = memory_monitor();
     shield::set_enabled(prefs.ad_blocking);
+    let (themes, theme_warnings) = looks::installed();
+    for warning in theme_warnings {
+        eprintln!("warning: {warning}");
+    }
+    // Checked by the theme crate's tests; a broken one leaves no way to draw the window.
+    let own_layout = match theme::builtin::default_layout() {
+        Ok(layout) => layout,
+        Err(e) => {
+            eprintln!("error: the browser's own layout is refused: {e}");
+            quit_message_loop();
+            return;
+        }
+    };
     with_shell(|s| {
+        s.themes = themes;
         s.ui_url = ui_url;
         s.policy = policy;
         s.memory = memory;
@@ -189,12 +237,11 @@ pub fn open(
         s.address_bar = prefs.address_bar;
         s.sidebar_side = prefs.sidebar_side;
         s.new_tab_position = prefs.new_tab_position;
-        s.accent = prefs.accent;
-        s.density = prefs.density;
-        s.corners = prefs.corners;
-        s.glass = prefs.glass;
+        s.theme = prefs.theme.clone();
+        s.theme_overrides = prefs.theme_overrides.clone();
         // Validated by `Settings::sanitized`.
-        s.dock.side = prefs.dock_side;
+        s.dock.setting = prefs.dock_side;
+        s.own_layout = Some(own_layout);
         s.dock.share_right = prefs.dock_width;
         s.dock.share_bottom = prefs.dock_height;
         s.search = prefs.search;
@@ -204,6 +251,7 @@ pub fn open(
         s.follow_system = prefs.follow_system;
         s.ad_blocking = prefs.ad_blocking;
         s.privacy = prefs.privacy;
+        s.scam = prefs.scam;
         s.filters = shield::FilterStatus::starting(&prefs.filter_lists);
         s.filter_lists = prefs.filter_lists.clone();
         s.custom_download_dir = prefs.download_dir.clone();
@@ -220,18 +268,41 @@ pub fn open(
         s.settings_file = Some(settings::path(data_dir));
         // Validated by `Settings::sanitized`, which reported what it dropped.
         s.keymap = Keymap::restore(&prefs.shortcuts).0;
+        s.consent = plugins::pieces::Consent::restore(prefs.replacements, &prefs.replaced_pieces).0;
         s.gestures = Gestures::restore(&prefs.gestures).0;
+        plugin_widgets::restore_placements(&prefs.plugin_widgets);
         s.throwaway = throwaway;
+        s.safe_mode = safe_mode;
+        s.site_permissions = take_loaded_site_permissions();
     });
+    // Before any unlock can be asked for: whether saved logins get tags.
+    passwords::reuse_tags_changed();
+    refresh_look();
+    snap_ground();
+    with_shell(arrange);
     if prefs.download_dir.is_none() {
         find_default_download_dir();
     }
     // Before the first tab: its browser takes the default session's preferences.
     apply_privacy_everywhere(&prefs.privacy);
-    if let Some(global) = request_context_get_global_context() {
-        watch_zoom(&global, Session::Default);
+    match request_context_get_global_context() {
+        Some(global) => {
+            apply_site_permissions(&global, Session::Default);
+            watch_zoom(&global, Session::Default);
+        }
+        None => eprintln!(
+            "warning: no global request context; remembered site permissions of the default session are not set"
+        ),
     }
     schedule_governor();
+    // Refused before CEF starts on other platforms (`lib.rs`).
+    #[cfg(target_os = "linux")]
+    {
+        plugin_hosts::start(plugin_dirs);
+        plugin_install::start();
+    }
+    #[cfg(not(target_os = "linux"))]
+    drop(plugin_dirs);
     // Before the window, whose first tab reports itself.
     emit(EventKind::BrowserStarted, || Event::BrowserStarted {});
     let mut delegate = MainWindowDelegate::new(start_url.to_string());

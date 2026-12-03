@@ -33,10 +33,7 @@ pub(super) fn data_url(html: &str) -> String {
 
 pub(super) fn focus_address_bar() {
     let (view, subscriber) = with_shell(|s| {
-        let top_bar = s
-            .top_bar
-            .clone()
-            .filter(|_| s.address_bar == AddressBar::Top);
+        let top_bar = s.top_bar.clone().filter(|_| omnibox_in_top_bar(s));
         (top_bar.or_else(|| s.ui_view.clone()), s.subscriber.clone())
     });
     if let Some(view) = view {
@@ -128,6 +125,9 @@ impl BrowserSideHandler for UiQueryHandler {
                 // The UI page is ready: open the top bar if the settings put it there.
                 ensure_top_bar();
                 ensure_surface();
+                plugin_widgets::send_all_trees();
+                #[cfg(target_os = "linux")]
+                plugin_install::push();
             }
             Ok(Command::Subscribe) => fail(400, "subscribe must be a persistent query"),
             Ok(command) => match refusal(&command) {
@@ -153,10 +153,26 @@ impl BrowserSideHandler for UiQueryHandler {
     }
 }
 
-/// Why a command from the UI is refused before it runs, so the UI can show it. Only
-/// saving a search engine is checked here (the settings page shows the problem next to
-/// the form); `run` checks it again against the engines as they are by then.
+/// Why a command from the UI is refused before it runs, so the UI can show it: saving
+/// a search engine, and the theme commands whose refusals the settings page shows next
+/// to what the user changed (a rule the theme editor's value breaks, a theme the
+/// user's overrides do not fit, an export name). `run` checks them again against the
+/// state as it is by then.
 pub(super) fn refusal(command: &Command) -> Option<String> {
+    match command {
+        Command::SetThemeOverride {
+            light,
+            token,
+            value,
+        } => return overridden(*light, token, value.as_deref()).err(),
+        Command::ChooseTheme { id } => return theme_refusal(id),
+        Command::ExportTheme { name } => {
+            return with_shell(|s| {
+                looks::export(&s.themes, &s.theme, &s.theme_overrides, name).err()
+            });
+        }
+        _ => {}
+    }
     let Command::SaveSearchEngine {
         id,
         name,

@@ -13,13 +13,20 @@
   --text-4: rgba(255, 255, 255, 0.5);
   --text-off: rgba(255, 255, 255, 0.32);
   --focus: rgba(255, 255, 255, 0.3);
+  /* The theme's font, glass and shadow strength (set by the browser from the theme,
+     ui::theme::properties); these are the built-in theme's. */
+  --font: "Inter Variable", system-ui, sans-serif;
+  --glass-blur: 18px;
+  --glass-opacity: 0.72;
+  --shadow-strength: 1;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --fast: 120ms;
   /* The browser's motion: fast out, gentle settle, no overshoot, as native controls
      move. Every moving part uses it with a short duration, so the interface keeps up
      with what changes at once (the page, the window) instead of arriving late. */
   --spring: cubic-bezier(0.2, 0, 0, 1);
-  /* The sidebar's width; matches SIDEBAR_WIDTH in shell/window.rs. */
+  /* The sidebar's width until the arrangement sets it (titlebar.tsx); matches the
+     default layout's (crates/theme/layouts/default.json). */
   --sidebar-width: 272px;
   /* Things appearing: a quick start that settles softly, long enough to be seen. */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -29,7 +36,7 @@
 
 /* Light theme: the same structure on a warm grey. No surface is pure white, which glares
    next to pages; raised parts are a step lighter than the ground and carry a visible
-   edge. `--ground` matches LIGHT_BACKGROUND in shell/window.rs. */
+   edge. `--ground` matches the default theme's (crates/theme/src/builtin.rs). */
 
 body.light {
   --ground: #e6e4df;
@@ -44,24 +51,160 @@ body.light {
   --text-4: rgba(0, 0, 0, 0.58);
   --text-off: rgba(0, 0, 0, 0.34);
   --focus: rgba(0, 0, 0, 0.36);
+  --glass-opacity: 0.78;
 }
 
-/* Colours of workspaces and groups (spaces::Color), set through data-color. */
-[data-color="blue"] { --tint: #4f7fd9; }
+/* Colours of workspaces, groups and containers (spaces::Color). */
+:root {
+  --tint-blue: #4f7fd9;
+  --tint-green: #4a9a72;
+  --tint-yellow: #c4a13d;
+  --tint-orange: #c4703d;
+  --tint-red: #c9524d;
+  --tint-pink: #c65377;
+  --tint-purple: #8a63c9;
+  --tint-gray: #7d838d;
+}
 
-[data-color="green"] { --tint: #4a9a72; }
+/* Set through data-color. */
+[data-color="blue"] { --tint: var(--tint-blue); }
 
-[data-color="yellow"] { --tint: #c4a13d; }
+[data-color="green"] { --tint: var(--tint-green); }
 
-[data-color="orange"] { --tint: #c4703d; }
+[data-color="yellow"] { --tint: var(--tint-yellow); }
 
-[data-color="red"] { --tint: #c9524d; }
+[data-color="orange"] { --tint: var(--tint-orange); }
 
-[data-color="pink"] { --tint: #c65377; }
+[data-color="red"] { --tint: var(--tint-red); }
 
-[data-color="purple"] { --tint: #8a63c9; }
+[data-color="pink"] { --tint: var(--tint-pink); }
 
-[data-color="gray"] { --tint: #7d838d; }
+[data-color="purple"] { --tint: var(--tint-purple); }
+
+[data-color="gray"] { --tint: var(--tint-gray); }
+
+/* Colours of particular parts. Every colour of the style files is a token in this file
+   or in appearance.css: the UI build refuses a colour written anywhere else
+   (`colourLiterals` in vite.config.ts), so that changing these files changes the whole
+   interface. Overlays are white in the dark theme and black in the light one. They are
+   declared on the body, where the browser sets the theme's tokens: a custom property
+   declared on the root would resolve the tokens it uses with the root's values. */
+body {
+  /* Hovered and pressed controls. */
+  --button-hover: rgba(255, 255, 255, 0.12);
+  --button-primary: rgba(255, 255, 255, 0.9);
+  --button-primary-hover: #fff;
+  --on-button-primary: var(--ground);
+  --spinner-primary: rgba(0, 0, 0, 0.6);
+  --spinner-track-primary: rgba(0, 0, 0, 0.14);
+  --field-hover: rgba(255, 255, 255, 0.075);
+  --field-focus: rgba(255, 255, 255, 0.09);
+  --field-ring: rgba(255, 255, 255, 0.04);
+  --menu-hover: rgba(255, 255, 255, 0.08);
+  /* A menu's own fill, a step above the sidebar's and the cards', and an edge that
+     shows on dark pages and on the sidebar alike (menu.css). */
+  --menu-fill: #2c2c30;
+  --menu-edge: rgba(255, 255, 255, 0.13);
+  /* The address field in the top bar (topbar.css). */
+  --bar-field: rgba(255, 255, 255, 0.075);
+  --bar-field-edge: rgba(255, 255, 255, 0.06);
+  --bar-field-hover: rgba(255, 255, 255, 0.1);
+  /* The yellow bolt of a tab kept active, and its darker edge (tabs.css). */
+  --bolt: #ffc629;
+  --bolt-edge: #d99200;
+  --suggestion-selected: rgba(255, 255, 255, 0.1);
+  --chip: rgba(255, 255, 255, 0.08);
+  --well: rgba(255, 255, 255, 0.08);
+  --well-hover: rgba(255, 255, 255, 0.14);
+  --selection: rgba(255, 255, 255, 0.24);
+  --spinner-track: rgba(255, 255, 255, 0.14);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.12);
+  --scrollbar-thumb-card: rgba(255, 255, 255, 0.14);
+  --grabber: rgba(255, 255, 255, 0.16);
+  --group-card: rgba(255, 255, 255, 0.07);
+  --group-card-hover: rgba(255, 255, 255, 0.1);
+  /* Floating surfaces: the suggestions' frosted glass (the surface lightened, at the
+     theme's opacity), its edges, and shadows. */
+  --glass: color-mix(in srgb, color-mix(in srgb, var(--surface), #fff 9%) calc(var(--glass-opacity) * 100%), transparent);
+  --glass-edge: rgba(255, 255, 255, 0.1);
+  --edge-highlight: rgba(255, 255, 255, 0.08);
+  --shadow-float: color-mix(in srgb, #000 calc(45% * var(--shadow-strength)), transparent);
+  --shadow-sheet: color-mix(in srgb, #000 calc(45% * var(--shadow-strength)), transparent);
+  --shadow-raise: color-mix(in srgb, #000 calc(25% * var(--shadow-strength)), transparent);
+  --shadow-menu-near: color-mix(in srgb, #000 calc(30% * var(--shadow-strength)), transparent);
+  --shadow-menu-far: color-mix(in srgb, #000 calc(36% * var(--shadow-strength)), transparent);
+  /* The settings' veil over the backdrop picture, from top to bottom. */
+  --backdrop-top: color-mix(in srgb, color-mix(in srgb, var(--ground), #000 14%) 72%, transparent);
+  --backdrop-bottom: color-mix(in srgb, color-mix(in srgb, var(--ground), #000 14%) 86%, transparent);
+  /* Verdicts on a wash of their colour. */
+  --bad-wash: color-mix(in srgb, var(--bad) 10%, transparent);
+  --good-wash: color-mix(in srgb, var(--good) 16%, transparent);
+  /* The same in both themes. */
+  --neutral-wash: rgba(127, 127, 127, 0.12);
+  --tag: rgba(127, 127, 127, 0.14);
+  --danger: #c9524d;
+  --danger-fill: rgba(201, 82, 77, 0.85);
+  --on-danger: #fff;
+  --error: #e2716c;
+  --on-accent: #fff;
+  --listen: color-mix(in srgb, var(--ui-accent) 35%, transparent);
+  --bookmark: #f2b632;
+  --knob: #fff;
+  --dot-edge: rgba(0, 0, 0, 0.12);
+  --grip: rgba(128, 128, 128, 0.35);
+  --grip-active: rgba(160, 160, 160, 0.75);
+  --shadow-drag: color-mix(in srgb, #000 calc(45% * var(--shadow-strength)), transparent);
+  --shadow-tile: color-mix(in srgb, #000 calc(25% * var(--shadow-strength)), transparent);
+  --shadow-status: color-mix(in srgb, #000 calc(30% * var(--shadow-strength)), transparent);
+  --shadow-knob: color-mix(in srgb, #000 calc(35% * var(--shadow-strength)), transparent);
+  --shadow-segment: color-mix(in srgb, #000 calc(30% * var(--shadow-strength)), transparent);
+  /* The close button of a frameless window, as on Windows. */
+  --window-close: #c42b1c;
+  /* Opaque in a mask (a mask uses only the alpha); never shown. */
+  --mask-opaque: #000;
+}
+
+body.light {
+  --button-hover: rgba(0, 0, 0, 0.1);
+  --button-primary: rgba(0, 0, 0, 0.85);
+  --button-primary-hover: #000;
+  --on-button-primary: var(--surface);
+  --spinner-primary: #fff;
+  --spinner-track-primary: rgba(255, 255, 255, 0.25);
+  --field-hover: rgba(0, 0, 0, 0.07);
+  --field-focus: rgba(0, 0, 0, 0.07);
+  --field-ring: rgba(0, 0, 0, 0.04);
+  --menu-hover: rgba(0, 0, 0, 0.06);
+  --menu-fill: var(--surface);
+  --menu-edge: rgba(0, 0, 0, 0.16);
+  --bar-field: rgba(255, 255, 255, 0.55);
+  --bar-field-edge: rgba(0, 0, 0, 0.1);
+  --bar-field-hover: rgba(255, 255, 255, 0.75);
+  --bolt: #ffb800;
+  --bolt-edge: #a86b00;
+  --suggestion-selected: rgba(0, 0, 0, 0.06);
+  --chip: rgba(0, 0, 0, 0.06);
+  --well: rgba(0, 0, 0, 0.08);
+  --well-hover: rgba(0, 0, 0, 0.12);
+  --selection: rgba(0, 0, 0, 0.16);
+  --spinner-track: rgba(0, 0, 0, 0.12);
+  --scrollbar-thumb: rgba(0, 0, 0, 0.16);
+  --scrollbar-thumb-card: rgba(0, 0, 0, 0.16);
+  --grabber: rgba(0, 0, 0, 0.16);
+  --group-card: color-mix(in srgb, var(--surface) 75%, transparent);
+  --group-card-hover: var(--surface);
+  --glass: color-mix(in srgb, var(--surface) calc(var(--glass-opacity) * 100%), transparent);
+  --glass-edge: rgba(0, 0, 0, 0.08);
+  --edge-highlight: rgba(0, 0, 0, 0.04);
+  --shadow-float: color-mix(in srgb, #000 calc(16% * var(--shadow-strength)), transparent);
+  --shadow-sheet: color-mix(in srgb, #000 calc(12% * var(--shadow-strength)), transparent);
+  --shadow-raise: color-mix(in srgb, #000 calc(8% * var(--shadow-strength)), transparent);
+  --shadow-menu-near: color-mix(in srgb, #000 calc(8% * var(--shadow-strength)), transparent);
+  --shadow-menu-far: color-mix(in srgb, #000 calc(14% * var(--shadow-strength)), transparent);
+  --backdrop-top: color-mix(in srgb, color-mix(in srgb, var(--ground), #fff 62%) 78%, transparent);
+  --backdrop-bottom: color-mix(in srgb, color-mix(in srgb, var(--ground), #fff 62%) 90%, transparent);
+  --bad-wash: color-mix(in srgb, var(--bad) 7%, transparent);
+}
 
 /* Site cards: drawn on the surface like the menus, placed below their icon by the
    browser, and springing open from it. A verdict at the top in the card's accent (green
@@ -81,4 +224,43 @@ body.light {
   --good: #2f8a5b;
   --warn: #a8700a;
   --bar: #3f73d9;
+}
+
+/* A theme switch cross-fades the theme's colours: they are registered as colours, so
+   they can be transitioned, and the body moves to the new values, which every part of
+   the interface inherits. `--bar` is not registered: the layout preview uses a property
+   of that name for a length. The browser fades the parts it draws itself (the window's
+   ground, the page corners) with the same curve and duration (`THEME_FADE` in
+   shell/window.rs); with reduced motion both switch at once. The `fade` class is set
+   after the first look is applied, so the interface does not fade in from the built-in
+   theme when it opens. */
+@property --ground { syntax: "<color>"; inherits: true; initial-value: #1c1c1e; }
+@property --surface { syntax: "<color>"; inherits: true; initial-value: #27272a; }
+@property --fill { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --fill-hover { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --fill-active { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --hairline { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --text { syntax: "<color>"; inherits: true; initial-value: #fff; }
+@property --text-2 { syntax: "<color>"; inherits: true; initial-value: #fff; }
+@property --text-3 { syntax: "<color>"; inherits: true; initial-value: #fff; }
+@property --text-4 { syntax: "<color>"; inherits: true; initial-value: #fff; }
+@property --text-off { syntax: "<color>"; inherits: true; initial-value: #fff; }
+@property --focus { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --ui-accent { syntax: "<color>"; inherits: true; initial-value: #4f7fd9; }
+@property --good { syntax: "<color>"; inherits: true; initial-value: #6cc597; }
+@property --warn { syntax: "<color>"; inherits: true; initial-value: #e6b450; }
+@property --bad { syntax: "<color>"; inherits: true; initial-value: #ff7b72; }
+
+body.fade {
+  transition-property:
+    --ground, --surface, --fill, --fill-hover, --fill-active, --hairline, --text, --text-2,
+    --text-3, --text-4, --text-off, --focus, --ui-accent, --good, --warn, --bad;
+  transition-duration: 240ms;
+  transition-timing-function: var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.fade {
+    transition: none;
+  }
 }

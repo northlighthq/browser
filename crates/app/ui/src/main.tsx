@@ -9,7 +9,7 @@ import type { UiState } from "./bindings/UiState";
 import { send, subscribe } from "./app/bridge";
 import { bodyClass } from "./app/childdoc";
 import { mountDock } from "./layout/dock";
-import { requestAddressFocus, requestFind } from "./app/focus";
+import { requestAddressFocus, requestFind, setEscapeRequest } from "./app/focus";
 import { copyText } from "./app/clipboard";
 import { onPerform, perform } from "./overlays/menu/actions";
 import { MenuLayer } from "./overlays/menu/layer";
@@ -20,12 +20,17 @@ import "./overlays/passwords/settings";
 import { onPasswordCard } from "./overlays/passwords/state";
 import "./settings/builtin";
 import { performSetting } from "./settings/registry";
-import { SettingsView } from "./settings/view";
+import { SettingsView, showSettingsCategory } from "./settings/view";
 import "./settings/shortcuts";
+import "./plugins/settings";
+import { onPlugins } from "./plugins/installed";
+import "./settings/plugins";
 import { Sidebar } from "./sidebar/sidebar";
 import { CardLayer } from "./overlays/sitecard/layer";
 import { onSiteCard } from "./overlays/sitecard/state";
-import { applyLook, closeTab, setFavicons, setStatus, setUi, ui } from "./app/store";
+import { PluginModalLayer, onPluginModal, onPluginModalClosed } from "./plugins/modal";
+import { onPluginMenu, onPluginTree } from "./plugins/state";
+import { applyLook, closeTab, setFavicons, setStatus, setUi, sidebarRight, ui } from "./app/store";
 import "./styles/index.css";
 import { mountSurface, onSurface, current, playing, visible } from "./layout/surface";
 import { captureRows } from "./sidebar/tablist/glide";
@@ -64,16 +69,30 @@ subscribe((message) => {
     void onSurface(message);
   } else if (message.type === "site_card") {
     onSiteCard(message);
+  } else if (message.type === "plugin_tree") {
+    onPluginTree(message);
+  } else if (message.type === "plugin_modal") {
+    onPluginModal(message);
+  } else if (message.type === "plugin_modal_closed") {
+    onPluginModalClosed(message.token);
+  } else if (message.type === "plugin_menu") {
+    onPluginMenu(message);
   } else if (message.type === "password_card") {
     onPasswordCard(message);
   } else if (message.type === "password_revealed") {
     onRevealed(message);
+  } else if (message.type === "plugins") {
+    onPlugins(message);
   } else if (message.type === "perform") {
     perform(message.action, message.target, message.value);
   } else if (message.type === "copy") {
     copyText(message.text);
+  } else if (message.type === "settingsCategory") {
+    showSettingsCategory(message.id);
   } else if (message.type === "focus-find") {
     requestFind();
+  } else if (message.type === "escape") {
+    setEscapeRequest((n) => n + 1);
   } else {
     requestAddressFocus();
   }
@@ -92,6 +111,7 @@ function Surface(props: { doc: Document }) {
     <>
       <MenuLayer doc={props.doc} />
       <CardLayer doc={props.doc} />
+      <PluginModalLayer doc={props.doc} />
       <PasswordLayer doc={props.doc} />
       <div class="dropdown-layer" id="dropdown-layer" />
     </>
@@ -114,9 +134,18 @@ createRoot(() =>
   }),
 );
 
+// The browser fades the parts of a theme switch it draws itself unless the system asks
+// for reduced motion, which only this page can see.
+{
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const report = () => send({ cmd: "set_reduced_motion", reduced: reduced.matches });
+  report();
+  reduced.addEventListener("change", report);
+}
+
 // Layout classes for the styles; set here, as the settings follow the sidebar's side too.
 createRoot(() => {
-  bodyClass(document, "right", () => ui.settings.sidebarSide === "right");
+  bodyClass(document, "right", sidebarRight);
   bodyClass(document, "top-bar", topBarShown);
 });
 

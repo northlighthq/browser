@@ -27,9 +27,10 @@ pub(super) fn dismiss_menu() {
     if let Some(token) = token {
         close_menu(token, false);
     }
-    // A site card covers the same views from the same snapshots, so it closes for the
-    // same reasons.
+    // A site card or a plugin modal covers the same views from the same snapshots, so
+    // it closes for the same reasons.
     dismiss_card();
+    plugin_widgets::dismiss_modal();
     passwords::page_changed();
 }
 
@@ -64,6 +65,11 @@ pub(super) enum MenuSubject {
     },
     Page(Box<PageMenu>),
     Divider,
+    /// A menu a plugin opened from its widget copy `instance_key`.
+    Plugin {
+        plugin: String,
+        instance_key: String,
+    },
 }
 
 /// The open menu as the UI page sees it.
@@ -122,6 +128,7 @@ fn ui_menu_parts(
     };
     let contexts = target.describe(&mut facts, &mut data);
     facts.set("containers", !data.containers.is_empty());
+    facts.set("widgets", plugin_widgets::offers_widgets());
     let page_url = s
         .tabs
         .active()

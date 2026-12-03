@@ -27,8 +27,23 @@ pub(in crate::shell) struct StyleRun {
 /// `ui/devtools-theme.css`). Only CSS: no script runs in the frontend. The stylesheet
 /// stays when the protocol domains are turned off again, and follows the light and dark
 /// switch by itself (DevTools switch a class on their root). Run each time the frontend
-/// has loaded.
+/// has loaded, which makes a new stylesheet.
 fn style_devtools(browser: &Browser) {
+    with_shell(|s| s.devtools_sheets.remove(&browser.identifier()));
+    restyle_devtools(browser);
+}
+
+/// The text of the browser's stylesheet in DevTools: `DEVTOOLS_THEME` and, for a look
+/// other than the built-in one, the design tokens it gives (`ui::theme::devtools_sheet`).
+fn devtools_sheet_text() -> String {
+    let tokens = with_shell(|s| s.look.as_ref().map(looks::devtools_sheet)).unwrap_or_default();
+    format!("{DEVTOOLS_THEME}{tokens}")
+}
+
+/// Fills the browser's stylesheet in the DevTools frontend in `browser` with the
+/// current look, the one made when it loaded, or a new one if there is none yet. Run
+/// when the theme changes.
+pub(in crate::shell) fn restyle_devtools(browser: &Browser) {
     let Some(host) = browser.host() else { return };
     let mut observer = DevToolsStyleObserver::new(browser.identifier());
     let Some(registration) = host.add_dev_tools_message_observer(Some(&mut observer)) else {
@@ -104,7 +119,19 @@ fn style_answer(browser_id: i32, message_id: i32, success: bool, result: &str) {
     let Some(mut params) = dictionary_value_create() else {
         return style_failed(browser_id, "cannot create DevTools parameters");
     };
-    let (method, next) = if step == frame {
+    let known = with_shell(|s| s.devtools_sheets.get(&browser_id).cloned());
+    let (method, next) = if let (true, Some(sheet_id)) = (step == frame, known) {
+        // The stylesheet made when the frontend loaded is refilled.
+        params.set_string(
+            Some(&CefString::from("styleSheetId")),
+            Some(&CefString::from(sheet_id.as_str())),
+        );
+        params.set_string(
+            Some(&CefString::from("text")),
+            Some(&CefString::from(devtools_sheet_text().as_str())),
+        );
+        ("CSS.setStyleSheetText", 2)
+    } else if step == frame {
         let Some(frame_id) = value["frameTree"]["frame"]["id"].as_str() else {
             return style_failed(browser_id, "no frame in the frame tree");
         };
@@ -117,13 +144,14 @@ fn style_answer(browser_id: i32, message_id: i32, success: bool, result: &str) {
         let Some(sheet_id) = value["styleSheetId"].as_str() else {
             return style_failed(browser_id, "no stylesheet was created");
         };
+        with_shell(|s| s.devtools_sheets.insert(browser_id, sheet_id.to_string()));
         params.set_string(
             Some(&CefString::from("styleSheetId")),
             Some(&CefString::from(sheet_id)),
         );
         params.set_string(
             Some(&CefString::from("text")),
-            Some(&CefString::from(DEVTOOLS_THEME)),
+            Some(&CefString::from(devtools_sheet_text().as_str())),
         );
         ("CSS.setStyleSheetText", 2)
     } else {

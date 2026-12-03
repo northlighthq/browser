@@ -2,17 +2,18 @@
 //!
 //! Alloy-style browsers show a blank page on network errors, so the browser renders
 //! its own. The failed URL and error text come from the network and must be escaped.
-//! Both pages follow the browser's theme (`light`). The error page runs no script; the
+//! Both pages follow the browser's theme (its resolved look). The error page runs no script; the
 //! new tab page runs only its clock, allowed by hash in its Content-Security-Policy.
 
 use crate::navigation::history;
 use crate::navigation::search::Template;
+use theme::{Colour, Look, Variant};
 
 /// Builds the HTML for a failed navigation.
-pub fn render(failed_url: &str, error_text: &str, error_code: i32, light: bool) -> String {
+pub fn render(failed_url: &str, error_text: &str, error_code: i32, look: &Look) -> String {
     let url = escape(failed_url);
     let text = escape(error_text);
-    let style = page_style(light);
+    let style = page_style(look);
     // Only web and file addresses get a retry link; anything else could be a scheme
     // the address bar refuses on purpose.
     let retry = if ["http://", "https://", "file://"]
@@ -37,6 +38,28 @@ pub fn render(failed_url: &str, error_text: &str, error_code: i32, light: bool) 
          .retry:hover{{background:var(--fill-hover)}}\
          </style></head><body><main><h1>This page is not available</h1>\
          <code>{url}</code><p>{text} ({error_code})</p>{retry}</main></body></html>"
+    )
+}
+
+/// The browser's own page in place of an address it stopped: the address and why. What
+/// to do (go back, continue) is offered in the sidebar, never as a link here, so the
+/// page has nothing a script or a stray click could follow.
+pub fn stopped(blocked_url: &str, heading: &str, text: &str, look: &Look) -> String {
+    let url = escape(blocked_url);
+    let heading = escape(heading);
+    let text = escape(text);
+    let style = page_style(look);
+    format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\
+         <title>{heading}</title><style>{style}\
+         main{{max-width:480px;padding:32px;border-radius:16px;background:var(--card);\
+         box-shadow:inset 0 0 0 1px var(--line)}}\
+         h1{{margin:0 0 12px;font-size:20px;font-weight:600}}\
+         code{{display:block;margin:0 0 16px;color:var(--text-3);font-size:12.5px;word-break:break-all}}\
+         p{{margin:0 0 12px;color:var(--text-2)}}\
+         </style></head><body><main><h1>{heading}</h1>\
+         <code>{url}</code><p>{text}</p><p>The sidebar offers to go back or to continue.</p></main></body></html>"
     )
 }
 
@@ -179,11 +202,11 @@ pub fn new_tab(
     bookmarks: &[Pinned<'_>],
     pinned: &[Pinned<'_>],
     stats: NewTabStats,
-    light: bool,
+    look: &Look,
 ) -> String {
     let origin = escape(template.origin());
     let engine = escape(engine);
-    let style = page_style(light);
+    let style = page_style(look);
     let search = match template.form() {
         Some(form) => {
             let hidden: String = form
@@ -334,24 +357,34 @@ const SEARCH_ICON: &str = "<svg viewBox=\"0 0 256 256\" aria-hidden=\"true\"><pa
 
 /// Layout and colours shared by the browser's own pages; they match the browser UI's
 /// palette in `ui/src/styles/tokens.css`.
-fn page_style(light: bool) -> String {
-    let palette = if light {
-        "color-scheme:light;--ground:#e6e4df;--card:#f6f5f2;--line:rgba(0,0,0,.12);\
-         --text:rgba(0,0,0,.9);--text-2:rgba(0,0,0,.74);--text-3:rgba(0,0,0,.6);\
-         --text-4:rgba(0,0,0,.5);--fill:rgba(0,0,0,.06);--fill-hover:rgba(0,0,0,.1);\
-         --focus:rgba(0,0,0,.3);--glass:rgba(255,255,255,.62);\
-         --sheen:rgba(255,255,255,.7)"
-    } else {
-        "color-scheme:dark;--ground:#1c1c1e;--card:#232326;--line:rgba(255,255,255,.07);\
-         --text:rgba(255,255,255,.92);--text-2:rgba(255,255,255,.72);--text-3:rgba(255,255,255,.55);\
-         --text-4:rgba(255,255,255,.38);--fill:rgba(255,255,255,.1);--fill-hover:rgba(255,255,255,.16);\
-         --focus:rgba(255,255,255,.3);--glass:rgba(40,40,46,.55);\
-         --sheen:rgba(255,255,255,.06)"
+/// The pages' palette from the theme's `look`: its ground, surface (the cards), hairline
+/// and text; the fainter text levels as the text at 60 % and 41 %, which keeps the
+/// pages' own steps (0.55 and 0.38 of white over the dark ground). The fills, the
+/// glass and the sheen are overlays of the variant's polarity, as in the interface.
+/// Every value is written from a typed colour.
+fn page_style(look: &Look) -> String {
+    let colour = |c: Colour| look.colour(c).to_string();
+    let polarity = match look.variant {
+        Variant::Light => {
+            "color-scheme:light;--fill:rgba(0,0,0,.06);--fill-hover:rgba(0,0,0,.1);\
+             --focus:rgba(0,0,0,.3);--glass:rgba(255,255,255,.62);--sheen:rgba(255,255,255,.7)"
+        }
+        Variant::Dark => {
+            "color-scheme:dark;--fill:rgba(255,255,255,.1);--fill-hover:rgba(255,255,255,.16);\
+             --focus:rgba(255,255,255,.3);--glass:rgba(40,40,46,.55);--sheen:rgba(255,255,255,.06)"
+        }
     };
     format!(
-        ":root{{{palette}}}\
+        ":root{{{polarity};--ground:{};--card:{};--line:{};--text:{};--text-2:{};\
+         --text-3:color-mix(in srgb,var(--text) 60%,transparent);\
+         --text-4:color-mix(in srgb,var(--text) 41%,transparent)}}\
          body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;\
-         background:var(--ground);color:var(--text);font:14px/1.5 system-ui,sans-serif}}"
+         background:var(--ground);color:var(--text);font:14px/1.5 system-ui,sans-serif}}",
+        colour(Colour::Ground),
+        colour(Colour::Surface),
+        colour(Colour::Hairline),
+        colour(Colour::Text),
+        colour(Colour::Text2),
     )
 }
 
@@ -374,6 +407,30 @@ fn escape(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use theme::builtin::default_look;
+
+    fn dark() -> Look {
+        default_look(Variant::Dark)
+    }
+
+    fn variant(light: bool) -> Look {
+        default_look(if light { Variant::Light } else { Variant::Dark })
+    }
+
+    #[test]
+    fn pages_take_the_looks_colours() {
+        let (themes, _) = crate::ui::theme::installed();
+        let ember = crate::ui::theme::find(&themes, "builtin.ember")
+            .unwrap()
+            .look(Variant::Light);
+        let html = render("https://x.test", "e", -1, &ember);
+        // Ember's light ground and surface, as the theme file gives them.
+        assert!(html.contains("--ground:#f4ede4;--card:#fffbf6;"), "{html}");
+        // The built-in look keeps the pages' own palette: ground #1c1c1e, text at 0.92.
+        let html = render("https://x.test", "e", -1, &dark());
+        assert!(html.contains("--ground:#1c1c1e;"));
+        assert!(html.contains("--text:#ffffffeb;"));
+    }
 
     #[test]
     fn escapes_markup_in_url_and_text() {
@@ -381,7 +438,7 @@ mod tests {
             "https://x.test/<script>alert(1)</script>",
             "bad \"thing\" & 'more'",
             -105,
-            false,
+            &dark(),
         );
         assert!(!html.contains("<script>"));
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
@@ -390,12 +447,29 @@ mod tests {
 
     #[test]
     fn includes_error_code() {
-        assert!(render("https://x.test", "ERR_NAME_NOT_RESOLVED", -105, false).contains("(-105)"));
+        assert!(
+            render("https://x.test", "ERR_NAME_NOT_RESOLVED", -105, &dark()).contains("(-105)")
+        );
+    }
+
+    #[test]
+    fn a_stopped_page_escapes_everything_and_has_no_link_or_script() {
+        let html = stopped(
+            "https://x.test/<b>?a=\"1\"",
+            "<i>Heading</i>",
+            "a & b",
+            &dark(),
+        );
+        assert!(html.contains("<code>https://x.test/&lt;b&gt;?a=&quot;1&quot;</code>"));
+        assert!(html.contains("<h1>&lt;i&gt;Heading&lt;/i&gt;</h1>"));
+        assert!(html.contains("<p>a &amp; b</p>"));
+        assert!(!html.contains("<a ") && !html.contains("href"));
+        assert!(html.contains("default-src 'none'") && !html.contains("script-src"));
     }
 
     #[test]
     fn page_forbids_scripts() {
-        let html = render("https://x.test", "e", -1, false);
+        let html = render("https://x.test", "e", -1, &dark());
         assert!(html.contains("default-src 'none'"));
         assert!(!html.contains("script-src"));
     }
@@ -404,7 +478,7 @@ mod tests {
     fn retry_link_only_for_web_and_file_addresses() {
         for url in ["https://x.test/a", "http://x.test", "file:///tmp/a.html"] {
             assert!(
-                render(url, "e", -1, false).contains("class=\"retry\""),
+                render(url, "e", -1, &dark()).contains("class=\"retry\""),
                 "{url}"
             );
         }
@@ -414,7 +488,7 @@ mod tests {
             "chrome://settings",
         ] {
             assert!(
-                !render(url, "e", -1, false).contains("class=\"retry\""),
+                !render(url, "e", -1, &dark()).contains("class=\"retry\""),
                 "{url}"
             );
         }
@@ -422,7 +496,7 @@ mod tests {
 
     #[test]
     fn retry_link_escapes_the_address() {
-        let html = render("https://x.test/\"><script>", "e", -1, false);
+        let html = render("https://x.test/\"><script>", "e", -1, &dark());
         assert!(html.contains("href=\"https://x.test/&quot;&gt;&lt;script&gt;\""));
         assert!(!html.contains("<script>"));
     }
@@ -456,7 +530,7 @@ mod tests {
             &marks,
             &[],
             NewTabStats::default(),
-            false,
+            &dark(),
         );
         assert!(html.matches("<script").count() == 2 && !html.contains("<b>"));
         assert!(html.contains("href=\"https://a.test/&quot;&gt;&lt;script&gt;\""));
@@ -496,7 +570,7 @@ mod tests {
             &[],
             &pinned,
             NewTabStats::default(),
-            false,
+            &dark(),
         );
         assert!(html.contains("<img alt=\"\" src=\"data:image/png;base64,iVBORw0KGgo=\">"));
         // One favicon; the other image is the background photo.
@@ -518,7 +592,7 @@ mod tests {
             &[],
             &[],
             NewTabStats::default(),
-            false,
+            &dark(),
         );
         assert!(html.contains(&format!(
             "<img class=\"photo\" alt=\"\" src=\"{PHOTO_URL}\">"
@@ -547,7 +621,7 @@ mod tests {
             &marks,
             &pins,
             NewTabStats::default(),
-            false,
+            &dark(),
         );
         let (b, p) = (
             html.find("aria-label=\"Bookmarks\"").unwrap(),
@@ -560,7 +634,7 @@ mod tests {
             &[],
             &[],
             NewTabStats::default(),
-            false,
+            &dark(),
         );
         assert!(!none.contains("aria-label=\"Bookmarks\""));
     }
@@ -577,7 +651,7 @@ mod tests {
             &[],
             &[],
             NewTabStats::default(),
-            false,
+            &dark(),
         );
         assert!(html.contains(&format!(
             "script-src 'sha256-{CLOCK_HASH}' 'sha256-{SUGGEST_HASH}';"
@@ -605,7 +679,7 @@ mod tests {
             &[],
             &[],
             NewTabStats::default(),
-            false,
+            &dark(),
         );
         assert!(!html.contains(SUGGEST_HASH) && !html.contains("fetch("));
         assert!(html.contains("connect-src 'none';"));
@@ -647,7 +721,7 @@ mod tests {
             &[],
             &[],
             stats,
-            false,
+            &dark(),
         );
         assert!(html.contains("<strong>42</strong> ads and trackers blocked"));
         assert!(html.contains("<strong>3</strong> of 9 tabs asleep"));
@@ -681,7 +755,7 @@ mod tests {
             &[],
             &[],
             NewTabStats::default(),
-            false,
+            &dark(),
         );
         assert!(!html.contains("aria-label=\"Pinned tabs\""));
     }
@@ -694,7 +768,7 @@ mod tests {
             &[],
             &[],
             NewTabStats::default(),
-            false,
+            &dark(),
         );
         assert!(!html.contains("Recent"));
         assert!(!html.contains("Sites you visit"));
@@ -708,7 +782,7 @@ mod tests {
             &[],
             &[],
             NewTabStats::default(),
-            false,
+            &dark(),
         );
         assert!(html.contains("action=\"https://duckduckgo.com/\""));
         assert!(html.contains("name=\"q\""));
@@ -726,7 +800,7 @@ mod tests {
             &[],
             &[],
             NewTabStats::default(),
-            false,
+            &dark(),
         );
         assert!(html.contains("action=\"https://s.example:8443/find\""));
         assert!(html.contains("<input type=\"hidden\" name=\"lang\" value=\"en\">"));
@@ -742,7 +816,7 @@ mod tests {
             &[],
             &[],
             NewTabStats::default(),
-            false,
+            &dark(),
         );
         assert!(!html.contains("<form"));
         assert!(html.contains("address bar"));
@@ -757,7 +831,7 @@ mod tests {
             } else {
                 "color-scheme:dark"
             };
-            assert!(render("https://x.test", "e", -1, light).contains(scheme));
+            assert!(render("https://x.test", "e", -1, &variant(light)).contains(scheme));
             assert!(
                 new_tab(
                     template("https://duckduckgo.com/?q=%s"),
@@ -765,7 +839,7 @@ mod tests {
                     &[],
                     &[],
                     NewTabStats::default(),
-                    light
+                    &variant(light)
                 )
                 .contains(scheme)
             );

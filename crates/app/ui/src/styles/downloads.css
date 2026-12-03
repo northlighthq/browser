@@ -35,6 +35,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Why the file looks like a program in disguise: wrapped, never cut. */
+.download .download-warning {
+  margin-top: 2px;
+  color: var(--bad);
+  font-size: 11.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
 .download progress {
   width: 100%;
   height: 3px;
@@ -42,11 +51,11 @@
   border-radius: 2px;
   appearance: none;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--well);
 }
 
 .download progress::-webkit-progress-bar {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--well);
 }
 
 .download progress::-webkit-progress-value {
@@ -141,8 +150,8 @@
 .download-actions .delete.confirm {
   width: auto;
   padding: 0 8px;
-  background: #c9524d;
-  color: #fff;
+  background: var(--danger);
+  color: var(--on-danger);
   font-size: calc(11px * var(--ui-scale));
   font-weight: 600;
 }
@@ -153,6 +162,6 @@
   inset: 2px;
   border-radius: 50%;
   background: conic-gradient(var(--ui-accent) calc(var(--p, 0) * 1%), transparent 0);
-  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), var(--mask-opaque) calc(100% - 2px));
   pointer-events: none;
 }

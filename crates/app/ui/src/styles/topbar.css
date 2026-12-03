@@ -1,7 +1,7 @@
 /* The top bar (topbar.tsx): a document of its own above the page. */
 
 /* The top bar: a document of its own above the page (see topbar.tsx), edge to edge
-   with the page below it. Its height is TOP_BAR_HEIGHT; its suggestions are drawn on
+   with the page below it. Its height is the arrangement's; its suggestions are drawn on
    the surface over the page. */
 
 body.topbar {
@@ -10,14 +10,14 @@ body.topbar {
 }
 
 /* The top bar is the window's title bar: its empty space moves the window, and
-   everything that takes clicks opts out. Its height is TOP_BAR_HEIGHT in
-   shell/top_bar.rs. */
+   everything that takes clicks opts out. Its height is the arrangement's
+   (--top-bar-height, set by titlebar.tsx). */
 .topbar-row {
   display: flex;
   align-items: center;
   position: relative;
   gap: 8px;
-  height: 40px;
+  height: var(--top-bar-height);
   padding: 0 0 0 6px;
   app-region: drag;
   -webkit-app-region: drag;
@@ -30,10 +30,11 @@ body.topbar {
 }
 
 /* With the address bar here, the middle spans the page area (beside the sidebar,
-   SIDEBAR_WIDTH and COMPACT_SIDEBAR_WIDTH in shell/window.rs): back, forward and reload
-   at its start, then the address field taking most of the width, centred in the room
-   left. Room is kept free for the window buttons, or for home when the sidebar is on
-   the right, so neither is ever covered. The space around them moves the window. */
+   --sidebar-width as the arrangement has it, set by titlebar.tsx): back, forward and
+   reload at its start, then the address field taking most of the width, centred in
+   the room left. Room is kept free for the window buttons, or for home when the
+   sidebar is on the right, so neither is ever covered. The space around them moves
+   the window. */
 .topbar-middle {
   position: absolute;
   top: 0;
@@ -51,19 +52,11 @@ body.window-buttons .topbar-middle {
   padding-right: 154px;
 }
 
-body.sidebar-compact .topbar-middle {
-  left: 52px;
-}
-
 body.right .topbar-middle,
 body.right.window-buttons .topbar-middle {
   right: var(--sidebar-width);
   left: 44px;
   padding-right: 12px;
-}
-
-body.right.sidebar-compact .topbar-middle {
-  right: 52px;
 }
 
 .topbar-middle .nav {
@@ -84,22 +77,13 @@ body.right.sidebar-compact .topbar-middle {
 .topbar-row .omnibox {
   height: 30px;
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.075);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  background: var(--bar-field);
+  box-shadow: inset 0 0 0 1px var(--bar-field-edge);
   font-size: calc(13px * var(--ui-scale));
 }
 
 .topbar-row .omnibox:hover {
-  background: rgba(255, 255, 255, 0.1);
-}
-
-body.light .topbar-row .omnibox {
-  background: rgba(255, 255, 255, 0.55);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
-}
-
-body.light .topbar-row .omnibox:hover {
-  background: rgba(255, 255, 255, 0.75);
+  background: var(--bar-field-hover);
 }
 
 .topbar-row .window-buttons {
@@ -130,8 +114,8 @@ body.light .topbar-row .omnibox:hover {
 }
 
 .window-button.close:hover {
-  background: #c42b1c;
-  color: #fff;
+  background: var(--window-close);
+  color: var(--on-danger);
 }
 
 .topbar-row .nav {

@@ -135,7 +135,10 @@ pub(super) fn close_devtools(tab: TabId) {
 fn detach_devtools(browser_id: i32) {
     let is_it = |b: &Option<Browser>| b.as_ref().is_some_and(|b| b.identifier() == browser_id);
     // Applying their appearance ends with them.
-    let style = with_shell(|s| s.devtools_styles.remove(&browser_id));
+    let style = with_shell(|s| {
+        s.devtools_sheets.remove(&browser_id);
+        s.devtools_styles.remove(&browser_id)
+    });
     drop(style);
     let found = with_shell(|s| {
         if let Some(at) = s.dock.closing.iter().position(|(b, _)| is_it(b)) {
@@ -392,6 +395,9 @@ wrap_keyboard_handler! {
             let Some(event) = event.filter(|e| e.type_ == KeyEventType::RAWKEYDOWN) else {
                 return 0;
             };
+            if escape_chord(event) {
+                return 1;
+            }
             let chord = Chord::new(event.windows_key_code, event.modifiers);
             let toggle = with_shell(|s| {
                 matches!(s.keymap.lookup(chord), Some(Target::Action(actions::Action::ToggleDevTools)))

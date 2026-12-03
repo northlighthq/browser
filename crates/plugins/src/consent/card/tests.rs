@@ -1,0 +1,326 @@
+use super::*;
+use crate::consent::testing::{base, manifest, with_capabilities};
+use serde_json::json;
+
+fn facts() -> KeyFacts {
+    KeyFacts {
+        fingerprint: "EH7D-DX5B-KSRG-CYTL-7BKA".to_string(),
+        fingerprint_full: "EH7D".to_string(),
+        also_signs: Vec::new(),
+    }
+}
+
+fn lines(card: &InstallCard) -> Vec<&CardLine> {
+    card.grades.iter().flat_map(|g| &g.lines).collect()
+}
+
+#[test]
+fn every_capability_of_the_catalog_is_listed_in_its_grade_with_its_text() {
+    for capability in Capability::ALL {
+        for required in [true, false] {
+            let (req, opt) = if required {
+                (vec![capability.name()], vec![])
+            } else {
+                (vec![], vec![capability.name()])
+            };
+            let card = card(
+                &manifest(&with_capabilities(
+                    base("org.example.a", "1.0.0"),
+                    &req,
+                    &opt,
+                )),
+                &facts(),
+            );
+            assert_eq!(card.grades.len(), 1, "{capability:?}");
+            let group = &card.grades[0];
+            assert_eq!(group.grade, grade_name(capability.grade()));
+            assert_eq!(
+                group.emphasised,
+                capability.grade() >= Grade::High,
+                "{capability:?}"
+            );
+            let line = &group.lines[0];
+            assert_eq!(line.capability, capability.name());
+            assert_eq!(line.required, required);
+            assert!(!line.text.is_empty(), "{capability:?}");
+            assert_eq!(line.text, text(capability));
+            let sensitive = capability.grade() == Grade::Sensitive;
+            assert_eq!(line.asks_separately, sensitive, "{capability:?}");
+            // Only required sensitive capabilities are held right after Install; optional
+            // ones are held when the plugin asks for them.
+            let held = card.holds.contains(&HoldItem::Capability {
+                capability: capability.name().to_string(),
+            });
+            assert_eq!(held, sensitive && required, "{capability:?}");
+        }
+    }
+}
+
+#[test]
+fn grades_are_listed_lowest_first_and_each_once() {
+    let all: Vec<&str> = Capability::ALL.iter().map(|c| c.name()).collect();
+    let card = card(
+        &manifest(&with_capabilities(
+            base("org.example.a", "1.0.0"),
+            &all,
+            &[],
+        )),
+        &facts(),
+    );
+    let grades: Vec<&str> = card.grades.iter().map(|g| g.grade).collect();
+    assert_eq!(grades, ["low", "medium", "high", "critical", "sensitive"]);
+    assert_eq!(lines(&card).len(), Capability::ALL.len());
+}
+
+#[test]
+fn each_host_and_site_is_listed_one_by_one() {
+    let value = with_capabilities(
+        base("org.example.a", "1.0.0"),
+        &["net:api.example.org", "automation"],
+        &["net:cdn.example.org"],
+    );
+    let card = card(&manifest(&value), &facts());
+    let all = lines(&card);
+    let net: Vec<_> = all
+        .iter()
+        .filter(|l| l.capability.starts_with("net:"))
+        .collect();
+    assert_eq!(net.len(), 2);
+    assert_eq!(net[0].details, ["api.example.org"]);
+    assert!(net[0].required);
+    assert_eq!(net[1].details, ["cdn.example.org"]);
+    assert!(!net[1].required);
+    let automation = all.iter().find(|l| l.capability == "automation").unwrap();
+    assert_eq!(automation.details, ["shop.example", "*.shop.example"]);
+}
+
+#[test]
+fn reading_and_sending_are_said_in_one_sentence() {
+    for capability in Capability::ALL {
+        let reading = capability.grade() >= Grade::High && reads(capability).is_some();
+        for network in ["net:api.example.org", "net:user"] {
+            if capability == Capability::NetUser && network == "net:user" {
+                continue;
+            }
+            let value = with_capabilities(
+                base("org.example.a", "1.0.0"),
+                &[capability.name()],
+                &[network],
+            );
+            let card = card(&manifest(&value), &facts());
+            if reading {
+                assert_eq!(card.sentences.len(), 1, "{capability:?}");
+                let sentence = &card.sentences[0];
+                assert!(sentence.starts_with("Tab counter can read "), "{sentence}");
+                assert!(sentence.contains(reads(capability).unwrap()), "{sentence}");
+                let to = if network == "net:user" {
+                    "hosts you enter in its settings"
+                } else {
+                    "api.example.org"
+                };
+                assert!(sentence.ends_with(&format!("to {to}.")), "{sentence}");
+            } else if capability != Capability::NetUser {
+                assert!(
+                    card.sentences.is_empty(),
+                    "{capability:?}: {:?}",
+                    card.sentences
+                );
+            }
+        }
+        // Without a network capability there is nothing to send to.
+        let value = with_capabilities(base("org.example.a", "1.0.0"), &[capability.name()], &[]);
+        assert!(
+            card(&manifest(&value), &facts()).sentences.is_empty(),
+            "{capability:?}"
+        );
+    }
+}
+
+#[test]
+fn every_capability_of_grade_high_or_above_that_reads_says_what() {
+    // A reading capability without words for the sentence would vanish from it.
+    for capability in Capability::ALL {
+        let reads_data = matches!(
+            capability,
+            Capability::TabsOrigins
+                | Capability::TabsUrls
+                | Capability::HistoryRead
+                | Capability::DownloadsRead
+                | Capability::ShieldRead
+                | Capability::PageRead
+                | Capability::ClipboardRead
+                | Capability::Automation
+        );
+        assert_eq!(reads(capability).is_some(), reads_data, "{capability:?}");
+    }
+}
+
+#[test]
+fn several_readers_and_hosts_make_one_sentence() {
+    let value = with_capabilities(
+        base("org.example.a", "1.0.0"),
+        &["tabs.urls", "history.read", "net:a.example.org"],
+        &["net:b.example.org"],
+    );
+    let card = card(&manifest(&value), &facts());
+    assert_eq!(
+        card.sentences,
+        [
+            "Tab counter can read the addresses of your tabs and the pages you visited and send them to a.example.org and b.example.org."
+        ]
+    );
+}
+
+#[test]
+fn ordinary_pieces_are_listed_and_trust_pieces_each_get_a_sentence_and_a_hold() {
+    for piece in Piece::ALL {
+        let mut value = base("org.example.a", "1.0.0");
+        value["replaces"] = json!([piece.name()]);
+        let card = card(&manifest(&value), &facts());
+        match piece.grade() {
+            pieces::Grade::Ordinary => {
+                assert_eq!(card.pieces, [piece_label(piece)]);
+                assert!(card.trust_pieces.is_empty());
+                assert!(card.holds.is_empty());
+            }
+            pieces::Grade::Trust => {
+                assert!(card.pieces.is_empty());
+                assert_eq!(card.trust_pieces.len(), 1);
+                assert!(
+                    card.trust_pieces[0]
+                        .sentence
+                        .starts_with("Tab counter draws ")
+                );
+                assert!(
+                    card.trust_pieces[0].sentence.len()
+                        > "Tab counter draws ".len() + piece_label(piece).len() + 2,
+                    "{piece:?} needs its own sentence"
+                );
+                assert_eq!(
+                    card.holds,
+                    [HoldItem::Piece {
+                        piece: piece.name().to_string()
+                    }]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn declared_events_are_listed_with_what_they_need() {
+    let mut value = with_capabilities(base("org.example.a", "1.0.0"), &["tabs.read"], &[]);
+    value["events"] = json!([
+        { "kind": "tab.created", "wake": false },
+        { "kind": "download.started", "wake": true }
+    ]);
+    let card = card(&manifest(&value), &facts());
+    assert_eq!(card.events.len(), 2);
+    assert_eq!(card.events[0].kind, "tab.created");
+    assert_eq!(card.events[0].needs.as_deref(), Some("tabs.read"));
+    assert!(!card.events[0].off_by_default);
+    assert_eq!(card.events[1].needs.as_deref(), Some("downloads.read"));
+    assert!(card.events[1].off_by_default);
+}
+
+#[test]
+fn every_event_kind_a_manifest_may_list_is_shown_as_the_bus_treats_it() {
+    for kind in EventKind::ALL {
+        let Requirement::Capability(needs) = kind.requirement() else {
+            continue;
+        };
+        let mut value = base("org.example.a", "1.0.0");
+        value["events"] = json!([{ "kind": kind.name(), "wake": false }]);
+        let card = card(&manifest(&value), &facts());
+        assert_eq!(card.events[0].needs.as_deref(), Some(needs.name()));
+        assert_eq!(
+            card.events[0].off_by_default,
+            !kind.on_by_default(),
+            "{kind:?}"
+        );
+    }
+}
+
+#[test]
+fn the_memory_limit_is_shown_only_above_the_default() {
+    for (mib, shown) in [(8, None), (16, None), (17, Some(17)), (64, Some(64))] {
+        let mut value = base("org.example.a", "1.0.0");
+        value["logic"]["memory_mib"] = json!(mib);
+        assert_eq!(card(&manifest(&value), &facts()).memory_mib, shown, "{mib}");
+    }
+}
+
+#[test]
+fn a_package_of_themes_gets_the_theme_card() {
+    let mut value = base("org.example.dusk", "1.0.0");
+    value.as_object_mut().unwrap().remove("logic");
+    value["contributes"] = json!({ "themes": [{ "id": "dusk", "file": "dusk.json" }] });
+    let card = card(&manifest(&value), &facts());
+    assert_eq!(card.kind, InstallCardKind::Theme);
+    assert!(card.grades.is_empty());
+    assert!(plain_text(&card).contains(THEME_SENTENCE));
+    assert_eq!(card.adds, ["Themes: dusk"]);
+}
+
+#[test]
+fn a_plugin_with_themes_and_logic_gets_the_plugin_card() {
+    let mut value = base("org.example.dusk", "1.0.0");
+    value["contributes"] = json!({ "themes": [{ "id": "dusk", "file": "dusk.json" }] });
+    assert_eq!(
+        card(&manifest(&value), &facts()).kind,
+        InstallCardKind::Plugin
+    );
+}
+
+#[test]
+fn the_plain_text_names_every_capability_host_and_scope() {
+    let all: Vec<&str> = Capability::ALL
+        .iter()
+        .map(|c| c.name())
+        .chain(["net:api.example.org"])
+        .collect();
+    let mut value = with_capabilities(base("org.example.a", "1.0.0"), &all, &[]);
+    value["replaces"] = json!(["omnibox", "tab_list"]);
+    let text = plain_text(&card(&manifest(&value), &facts()));
+    for name in &all {
+        assert!(text.contains(&format!("  {name}: ")), "{name}\n{text}");
+    }
+    for expected in [
+        "api.example.org",
+        "*.shop.example",
+        "the tab list",
+        "address bar",
+        "EH7D-DX5B",
+    ] {
+        assert!(text.contains(expected), "{expected}\n{text}");
+    }
+}
+
+#[test]
+fn sheets_have_fixed_text_and_the_scope_one_by_one() {
+    let sites = Sites::Listed(vec![
+        Site::Host("shop.example".to_string()),
+        Site::Under("shop.example".to_string()),
+    ]);
+    let sheet = HoldItem::Capability {
+        capability: "automation".to_string(),
+    }
+    .sheet("Agent", Some(&sites));
+    assert_eq!(
+        sheet.title,
+        "Let Agent control your browser on these sites?"
+    );
+    assert_eq!(sheet.scope, ["shop.example", "*.shop.example"]);
+    assert!(sheet.risk.contains("purchases"));
+    assert_eq!(sheet.responsibility, RESPONSIBILITY);
+    let fill = HoldItem::Capability {
+        capability: "credentials.fill".to_string(),
+    }
+    .sheet("Agent", None);
+    assert!(fill.allows.contains("never sees the passwords"));
+    let piece = HoldItem::Piece {
+        piece: "omnibox".to_string(),
+    }
+    .sheet("Agent", None);
+    assert_eq!(piece.title, "Let Agent draw the address bar?");
+}

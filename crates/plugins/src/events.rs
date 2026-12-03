@@ -153,16 +153,41 @@ pub fn redact(event: &Event, receiver: &str, grants: &BTreeSet<Capability>) -> O
     }
     let mut event = event.clone();
     if let Some(location) = location_mut(&mut event) {
-        let urls = grants.contains(&Capability::TabsUrls);
-        if !urls {
-            location.url = None;
-            location.title = None;
-        }
-        if !urls && !grants.contains(&Capability::TabsOrigins) {
-            location.origin = None;
-        }
+        redact_location(location, grants);
     }
     Some(event)
+}
+
+/// The capabilities whose data a redacted `event` carries, for the audit counts: its
+/// base capability, and the grade of location it still holds (full address or origin).
+pub fn carried(event: &Event) -> Vec<Capability> {
+    let mut out = Vec::new();
+    if let Requirement::Capability(c) = event.kind().requirement() {
+        out.push(c);
+    }
+    let mut event = event.clone();
+    if let Some(location) = location_mut(&mut event) {
+        if location.url.is_some() || location.title.is_some() {
+            out.push(Capability::TabsUrls);
+        } else if location.origin.is_some() {
+            out.push(Capability::TabsOrigins);
+        }
+    }
+    out
+}
+
+/// Leaves in a tab's location only what `grants` show: the address and title with
+/// `tabs.urls`, the origin with `tabs.origins` or `tabs.urls`. Events and the
+/// `tabs_*` answers use the same rule.
+pub fn redact_location(location: &mut Location, grants: &BTreeSet<Capability>) {
+    let urls = grants.contains(&Capability::TabsUrls);
+    if !urls {
+        location.url = None;
+        location.title = None;
+    }
+    if !urls && !grants.contains(&Capability::TabsOrigins) {
+        location.origin = None;
+    }
 }
 
 #[cfg(test)]
@@ -170,22 +195,73 @@ mod tests {
     use super::*;
     use ipc::events::samples::sample_events;
 
+    #[test]
+    fn an_event_carries_the_grade_of_location_left_after_redaction() {
+        for event in sample_events() {
+            let all: BTreeSet<Capability> = Capability::ALL.into_iter().collect();
+            let Some(full) = redact(&event, "r", &all) else {
+                continue;
+            };
+            let base = match event.kind().requirement() {
+                Requirement::Capability(c) => c,
+                _ => continue,
+            };
+            let only_base = redact(&event, "r", &[base].into()).unwrap();
+            assert_eq!(carried(&only_base), [base], "{:?}", event.kind());
+            if location_mut(&mut event.clone()).is_some_and(|l| l.url.is_some()) {
+                assert_eq!(carried(&full), [base, Capability::TabsUrls]);
+                let origins = redact(&event, "r", &[base, Capability::TabsOrigins].into()).unwrap();
+                assert_eq!(carried(&origins), [base, Capability::TabsOrigins]);
+            }
+        }
+    }
+
     fn grants(list: &[Capability]) -> BTreeSet<Capability> {
         list.iter().copied().collect()
     }
 
-    /// Every subset of the capabilities, so rules are checked for every grant set.
+    /// The capabilities an event kind or one of its fields needs.
+    const EVENT_CAPABILITIES: [Capability; 7] = [
+        Capability::BrowserEvents,
+        Capability::TabsRead,
+        Capability::WorkspacesRead,
+        Capability::TabsOrigins,
+        Capability::TabsUrls,
+        Capability::DownloadsRead,
+        Capability::ShieldRead,
+    ];
+
+    /// Every subset of the event capabilities, each alone and together with every other
+    /// capability of the catalog, so rules are checked for every grant set that can
+    /// matter (every subset of the whole catalog would be 2^20 sets per event).
     fn every_grant_set() -> Vec<BTreeSet<Capability>> {
-        (0..1u32 << Capability::ALL.len())
-            .map(|mask| {
-                Capability::ALL
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, _)| mask & (1 << i) != 0)
-                    .map(|(_, c)| *c)
-                    .collect()
-            })
-            .collect()
+        let others: Vec<Capability> = Capability::ALL
+            .into_iter()
+            .filter(|c| !EVENT_CAPABILITIES.contains(c))
+            .collect();
+        let mut sets = Vec::new();
+        for mask in 0..1u32 << EVENT_CAPABILITIES.len() {
+            let set: BTreeSet<Capability> = EVENT_CAPABILITIES
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| mask & (1 << i) != 0)
+                .map(|(_, c)| *c)
+                .collect();
+            let mut with_others = set.clone();
+            with_others.extend(others.iter().copied());
+            sets.push(set);
+            sets.push(with_others);
+        }
+        sets
+    }
+
+    #[test]
+    fn every_event_requirement_is_one_of_the_event_capabilities() {
+        for &kind in EventKind::ALL {
+            if let Requirement::Capability(c) = kind.requirement() {
+                assert!(EVENT_CAPABILITIES.contains(&c), "{kind:?} needs {c:?}");
+            }
+        }
     }
 
     #[test]

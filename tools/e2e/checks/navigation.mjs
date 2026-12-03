@@ -26,7 +26,7 @@ export const backAndForward = check("back and forward", async () => {
   await waitFor("title Two", async () => (await activeTitle()) === "Fixture Two");
 });
 
-export const addressDrawnWhole = check("the address field shows the whole address, the host plain, the rest dimmed and random pieces shortened, tinted under the pointer", async () => {
+export const addressDrawnWhole = check("the address field shows the whole address, the host plain, the rest dimmed and random pieces shortened, all tinted under the pointer", async () => {
   const token = "a8f5f167f44f4964e6c998dee827110c";
   const url = `${origin}/two.html?ref=docs&token=${token}#top`;
   await command({ cmd: "open_tab", url });
@@ -47,7 +47,11 @@ export const addressDrawnWhole = check("the address field shows the whole addres
       const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
   const [px, py] = await at("two.html");
   await ui.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py });
-  await waitFor("the path tinted", async () => (await look()).find((p) => p.text === "two.html")?.color !== of("two.html").color);
+  // Over the bar, every piece takes its tint, not only the one under the pointer.
+  await waitFor("the whole address tinted", async () => {
+    const now = await look();
+    return ["two.html", host, "docs"].every((t) => now.find((p) => p.text === t)?.color !== of(t).color);
+  });
   // A press on the drawn address edits the whole address, as one on the field.
   await ui.send("Input.dispatchMouseEvent", { type: "mousePressed", x: px, y: py, button: "left", clickCount: 1 });
   await ui.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: px, y: py, button: "left", clickCount: 1 });
@@ -212,18 +216,24 @@ export const pageDialogs = check("page dialogs are asked in the browser UI and a
   if (answer !== true) throw new Error(`confirm returned ${answer}`);
 });
 
-export const permissionRequests = check("permission requests are asked and can be blocked", async () => {
+export const permissionRequests = check("permission requests are asked and can be blocked; location is denied without asking", async () => {
   const page = (await targets()).find((t) => t.url === `${origin}/one.html`);
   const s = new Session(page.webSocketDebuggerUrl);
-  await s.eval(`navigator.geolocation.getCurrentPosition(
-    () => { window.geo = "granted"; }, (e) => { window.geo = "error " + e.code; }); true`);
+  await s.eval(`navigator.mediaDevices.getUserMedia({ video: true }).then(
+    () => { window.cam = "granted"; }, (e) => { window.cam = "error " + e.name; }); true`);
   const prompt = await waitFor("permission shown", async () => (await uiState()).prompt);
-  if (prompt.kind !== "permission" || prompt.message !== "know your location") {
+  if (prompt.kind !== "permission" || prompt.message !== "use your camera") {
     throw new Error(`unexpected prompt ${JSON.stringify(prompt)}`);
   }
   await command({ cmd: "answer_prompt", id: prompt.id, accept: false, text: "" });
-  // PERMISSION_DENIED is error code 1.
-  const geo = await waitFor("denied", async () => s.eval("window.geo"));
+  const cam = await waitFor("denied", async () => s.eval("window.cam"));
+  if (cam !== "error NotAllowedError") throw new Error(`the camera request ended with ${cam}`);
+  // The browser has no location service, so an "Allow" would grant nothing: the
+  // request is denied (PERMISSION_DENIED, error code 1) without a prompt.
+  await s.eval(`navigator.geolocation.getCurrentPosition(
+    () => { window.geo = "granted"; }, (e) => { window.geo = "error " + e.code; }); true`);
+  const geo = await waitFor("location denied", async () => s.eval("window.geo"));
   s.close();
   if (geo !== "error 1") throw new Error(`geolocation ended with ${geo}`);
+  if ((await uiState()).prompt) throw new Error("the location request was asked");
 });

@@ -1,0 +1,210 @@
+/* Themes in the appearance settings: the gallery, and the editor of the overrides. */
+
+/* A settings row that wraps (`.setting`) sizes a grid inside it as if every track were
+   as narrow as it can be, which made the gallery's cards hundreds of pixels tall. */
+.setting.theme-setting {
+  flex-wrap: nowrap;
+}
+
+/* The gallery: one card per installed theme. Each card's preview holds its theme's
+   tokens as custom properties (set by the UI page), so it uses only those tokens, never
+   the derived ones the body computes from the window's theme. */
+.theme-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px;
+}
+
+.theme-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 5px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--fast) ease;
+}
+
+.theme-card:hover {
+  background: var(--fill-hover);
+}
+
+.theme-card.selected {
+  box-shadow: inset 0 0 0 2px var(--ui-accent);
+}
+
+.theme-card.refused {
+  opacity: 0.55;
+}
+
+.theme-card-name {
+  padding: 0 3px 2px;
+  font-weight: 550;
+}
+
+.theme-preview {
+  display: flex;
+  gap: 6px;
+  height: 78px;
+  padding: 7px;
+  border-radius: 8px;
+  background: var(--ground);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  transition: transform 200ms var(--spring);
+}
+
+.theme-card:hover .theme-preview {
+  transform: translateY(-1px);
+}
+
+.theme-preview-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 30%;
+}
+
+.theme-preview-row {
+  height: 10px;
+  border-radius: calc(var(--radius-m, 6px) / 2);
+  background: var(--fill);
+}
+
+.theme-preview-row.active {
+  background: var(--fill-active);
+  box-shadow: inset 2px 0 0 var(--ui-accent);
+}
+
+.theme-preview-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border-radius: calc(var(--radius-l, 12px) / 2);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.theme-preview-line {
+  width: 72%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--text);
+}
+
+.theme-preview-line.faint {
+  width: 48%;
+  background: var(--text-3);
+}
+
+.theme-preview-button {
+  width: 36px;
+  height: 11px;
+  margin-top: auto;
+  border-radius: calc(var(--radius-s, 6px) / 2);
+  background: var(--ui-accent);
+}
+
+/* The editor: a row per token, grouped. */
+.theme-editor-head {
+  justify-content: space-between;
+}
+
+.token-group h3 {
+  margin: 12px 2px 4px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.token-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22px 168px 64px;
+  gap: 4px 8px;
+  align-items: center;
+  padding: 3px 2px;
+}
+
+.token-name {
+  overflow: hidden;
+  color: var(--text-2);
+  font: 11.5px/1.2 ui-monospace, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.token-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--swatch, transparent);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.token-swatch.none {
+  visibility: hidden;
+}
+
+.token-input {
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  outline: none;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text);
+  font: 11.5px/1 ui-monospace, monospace;
+}
+
+.token-input:focus {
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+
+.token-input[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1px var(--error);
+}
+
+.token-input::placeholder {
+  color: var(--text-4);
+}
+
+.token-reset {
+  justify-self: end;
+}
+
+.token-error {
+  grid-column: 1 / -1;
+}
+
+.theme-editor-actions {
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.theme-export {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.export-name {
+  flex: 1;
+  height: 30px;
+  font: inherit;
+}
+
+.theme-exported {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

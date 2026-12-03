@@ -9,7 +9,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { origin, server } from "../lib/fixtures.mjs";
-import { sleep, profile, allTargets, targets, waitFor, Session, check, ui, surf, uiState, command } from "../lib/harness.mjs";
+import { sleep, profile, allTargets, targets, waitFor, Session, check, ui, surf, uiState, command, activeTitle } from "../lib/harness.mjs";
+import { clickWarning } from "./passwords.mjs";
 import { centerOf, press, leftClick } from "../lib/input.mjs";
 import { insideWindow, drawnCard, cardClosed } from "../lib/surface.mjs";
 
@@ -137,7 +138,13 @@ export const allowAdsOnSite = check("allowing ads on a site shows them until blo
 export const filterListsInSettings = check("filter lists are listed in the settings and can be turned off", async () => {
   const lists = (await uiState()).settings.filters.lists;
   const easylist = lists.find((l) => l.list === "easy_list");
-  if (lists.length !== 8 || !easylist?.enabled || easylist.updated === null || easylist.error) {
+  // Eight ad and tracker lists, and three threat lists, of which only the phishing list
+  // is on, with its stored copy.
+  const threats = lists.filter((l) => l.threat);
+  const phishing = threats.find((l) => l.list === "phishing_filter");
+  if (lists.length - threats.length !== 8 || threats.length !== 3 || threats.some((l) => l.enabled !== (l.list === "phishing_filter") || !l.terms)
+    || !phishing?.terms.includes("On by default: ") || phishing.updated === null || phishing.error
+    || !easylist?.enabled || easylist.updated === null || easylist.error) {
     throw new Error(`lists: ${JSON.stringify(lists)}`);
   }
   const url = `${origin}/cosmetic.html`;
@@ -146,9 +153,9 @@ export const filterListsInSettings = check("filter lists are listed in the setti
   await waitFor("cosmetic page", async () => (await uiState()).url === url);
   await command({ cmd: "set_filter_list", list: "easy_list", enabled: false });
   await command({ cmd: "set_filter_list", list: "easy_privacy", enabled: false });
-  await waitFor("both off", async () => (await uiState()).settings.filters.lists.every((l) => !l.enabled));
+  await waitFor("both off", async () => (await uiState()).settings.filters.lists.every((l) => l.enabled === (l.list === "phishing_filter")));
   const saved = await waitFor("saved", () => {
-    try { const j = JSON.parse(readFileSync(join(profile, "settings.json"), "utf8")); return j.filter_lists?.length === 0 && j; } catch { return null; }
+    try { const j = JSON.parse(readFileSync(join(profile, "settings.json"), "utf8")); return JSON.stringify(j.filter_lists) === JSON.stringify(["phishing_filter"]) && j; } catch { return null; }
   });
   if (!saved) throw new Error("filter lists not saved");
   await waitFor("rules dropped", async () => {
@@ -244,4 +251,35 @@ export const shieldCardSwitch = check("the shield card's switch stops hiding ele
   await expectVisibility(url, { generic: true, attribute: true, site: true, content: true });
   await toggleHide();
   await expectVisibility(url, hiddenAt127);
+});
+
+export const threatListStops = check("a site on the phishing threat list, on by default, is stopped with the browser's page, which names the list and its date", async () => {
+  // The profile holds a fresh copy (fixtures), as a download would leave it: it is not
+  // downloaded again for a day, so nothing is fetched. The list stays on at the end.
+  const port = new URL(origin).port;
+  const before = (await uiState()).active;
+  const ids = (await uiState()).tabs.map((t) => t.id);
+  try {
+    await waitFor("the threat list loaded", async () => {
+      const list = (await uiState()).settings.filters.lists.find((l) => l.list === "phishing_filter");
+      return list?.enabled && list.updated !== null && !list.error;
+    });
+    await command({ cmd: "new_tab" });
+    await waitFor("a new tab", async () => !ids.includes((await uiState()).active));
+    await command({ cmd: "navigate", input: `http://phish.localhost:${port}/one.html` });
+    const warning = await waitFor("threat warning", async () => (await uiState()).warning);
+    const text = /^phish\.localhost is on the Phishing URL Blocklist \(malware-filter\), updated \d{4}-\d\d-\d\d \d\d:\d\d UTC, as a phishing site\.$/;
+    if (warning.kind !== "threat_list" || warning.site !== "phish.localhost" || !text.test(warning.text) || !warning.stopped) {
+      throw new Error(`warning: ${JSON.stringify(warning)}`);
+    }
+    await waitFor("the browser's page", async () => (await activeTitle()) === "This site is on a threat list");
+    // The ad engine does not hold the threat list: the shield names only ad lists.
+    if ((await uiState()).settings.filters.lists.some((l) => l.list === "phishing_filter" && l.error)) throw new Error("the list failed");
+    await clickWarning("Continue to phish.localhost");
+    await waitFor("the site loaded", async () => (await activeTitle()) === "Fixture One" && !(await uiState()).warning);
+  } finally {
+    await command({ cmd: "set_filter_list", list: "phishing_filter", enabled: true });
+    if (!ids.includes((await uiState()).active)) await command({ cmd: "close_tab", id: null });
+    await command({ cmd: "activate", id: before, focus: true });
+  }
 });

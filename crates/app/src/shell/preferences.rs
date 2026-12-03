@@ -21,6 +21,9 @@ pub(super) fn show_settings(open: bool) {
     let (view, column, window, masks, divider, changed) = with_shell(|s| {
         let changed = s.settings_open != open;
         s.settings_open = open;
+        if !open {
+            s.theme_exported = None;
+        }
         (
             s.ui_view.clone(),
             s.column.clone(),
@@ -83,6 +86,7 @@ pub(super) fn save_settings() {
                 remote_suggestions: s.remote_suggestions,
                 ad_blocking: s.ad_blocking,
                 privacy: s.privacy,
+                scam: s.scam,
                 filter_lists: s.filter_lists.clone(),
                 download_dir: s.custom_download_dir.clone(),
                 memory_budget_mb: s.memory_budget_mb,
@@ -92,16 +96,17 @@ pub(super) fn save_settings() {
                 address_bar: s.address_bar,
                 sidebar_side: s.sidebar_side,
                 new_tab_position: s.new_tab_position,
-                accent: s.accent,
-                density: s.density,
-                corners: s.corners,
-                glass: s.glass,
-                dock_side: s.dock.side,
+                theme: s.theme.clone(),
+                theme_overrides: s.theme_overrides.clone(),
+                dock_side: s.dock.setting,
                 dock_width: s.dock.share_right,
                 dock_height: s.dock.share_bottom,
                 rejected: Vec::new(),
                 shortcuts: s.keymap.saved(),
                 gestures: s.gestures.saved(),
+                replacements: s.consent.enabled(),
+                replaced_pieces: s.consent.saved(),
+                plugin_widgets: plugin_widgets::saved_placements(),
                 auto_lock_minutes: s.passwords.auto_lock_minutes(),
             },
         )

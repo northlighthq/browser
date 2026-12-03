@@ -1,6 +1,8 @@
 //! Permission requests from pages. Alloy shows no prompts of its own, so each request is
-//! asked in the UI (see `prompt_queue`); one that `prompts` cannot describe is denied
-//! without asking.
+//! asked in the UI (see `prompt_queue`) unless the user remembered an answer for the
+//! site (`site_permissions`). A request that `prompts` cannot describe, for something
+//! the browser cannot provide, or one the page presses on the user
+//! (`permission_pressed`), is denied without asking.
 
 use super::*;
 
@@ -8,8 +10,8 @@ wrap_permission_handler! {
     pub(in crate::shell) struct PromptPermissionHandler;
 
     impl PermissionHandler {
-        // Requests the UI can describe (`prompts`) are asked about; anything else, or a
-        // request from a browser that is not a tab, is denied without asking.
+        // Media requests (camera, microphone, screen) are never recorded by Chromium:
+        // each one reaches this handler.
         fn on_request_media_access_permission(
             &self,
             browser: Option<&mut Browser>,
@@ -20,26 +22,29 @@ wrap_permission_handler! {
         ) -> i32 {
             let Some(callback) = callback else { return 1 };
             let origin = requesting_origin.map(|o| o.to_string()).unwrap_or_default();
-            match (browser.and_then(|b| tab_of(b)), prompts::media_words(requested_permissions)) {
-                (Some(tab), Ok(words)) => queue_prompt(
+            let tab = browser.and_then(|b| tab_of(b));
+            match request(tab, &origin, prompts::media_kinds(requested_permissions)) {
+                Request::Ask(tab, kinds)
+                    if permission_pressed(tab, &origin, &permissions::sentence(&kinds)) =>
+                {
+                    callback.cancel()
+                }
+                Request::Ask(tab, kinds) => queue_prompt(
                     tab,
                     PromptKind::Permission,
                     origin,
-                    prompts::sentence(&words),
+                    permissions::sentence(&kinds),
                     String::new(),
-                    PromptReply::Media(callback.clone(), requested_permissions),
+                    PromptReply::Media(callback.clone(), requested_permissions, kinds),
                 ),
-                (tab, result) => {
-                    log_denied(&origin, result.err().unwrap_or(0));
-                    if let Some(tab) = tab {
-                        remember_permission(tab, &origin, UNDESCRIBED_PERMISSION, false, true);
-                    }
-                    callback.cancel();
-                }
+                Request::Allow => callback.cont(requested_permissions),
+                Request::Deny => callback.cancel(),
             }
             1
         }
 
+        // Chromium records the answer to these as a content setting and answers later
+        // requests itself until `site_permissions` clears it.
         fn on_show_permission_prompt(
             &self,
             browser: Option<&mut Browser>,
@@ -50,21 +55,39 @@ wrap_permission_handler! {
         ) -> i32 {
             let Some(callback) = callback else { return 1 };
             let origin = requesting_origin.map(|o| o.to_string()).unwrap_or_default();
-            match (browser.and_then(|b| tab_of(b)), prompts::permission_words(requested_permissions)) {
-                (Some(tab), Ok(words)) => queue_prompt(
+            let tab = browser.and_then(|b| tab_of(b));
+            let kinds = prompts::permission_kinds(requested_permissions);
+            let described = kinds.clone().unwrap_or_default();
+            match request(tab, &origin, kinds) {
+                Request::Ask(tab, kinds)
+                    if permission_pressed(tab, &origin, &permissions::sentence(&kinds)) =>
+                {
+                    callback.cont(PermissionRequestResult::DENY);
+                    // Chromium recorded the denial; it lasts this visit only.
+                    note_visit_answer(tab, &origin, &described);
+                }
+                Request::Ask(tab, kinds) => queue_prompt(
                     tab,
                     PromptKind::Permission,
                     origin,
-                    prompts::sentence(&words),
+                    permissions::sentence(&kinds),
                     String::new(),
-                    PromptReply::Permission(callback.clone()),
+                    PromptReply::Permission(callback.clone(), kinds),
                 ),
-                (tab, result) => {
-                    log_denied(&origin, result.err().unwrap_or(0));
-                    if let Some(tab) = tab {
-                        remember_permission(tab, &origin, UNDESCRIBED_PERMISSION, false, true);
+                answer => {
+                    let allowed = answer == Request::Allow;
+                    callback.cont(if allowed {
+                        PermissionRequestResult::ACCEPT
+                    } else {
+                        PermissionRequestResult::DENY
+                    });
+                    // Chromium recorded the answer; it lasts the visit unless it is a
+                    // remembered one Chromium may keep.
+                    if let Some(tab) = tab
+                        && visit_only(tab, remembered_verdict(tab, &origin, &described) != Verdict::Ask)
+                    {
+                        note_visit_answer(tab, &origin, &described);
                     }
-                    callback.cont(PermissionRequestResult::DENY);
                 }
             }
             1
@@ -72,11 +95,49 @@ wrap_permission_handler! {
     }
 }
 
+/// What to do with a request.
+#[derive(PartialEq, Eq)]
+enum Request {
+    /// Ask the user in the tab.
+    Ask(TabId, Vec<Permission>),
+    /// Allowed without asking: every permission is remembered as allowed.
+    Allow,
+    /// Denied without asking: something remembered as blocked, something the browser
+    /// cannot describe or provide, or a request from a browser that is not a tab.
+    Deny,
+}
+
+/// Decides a request of `origin` from `tab` for `kinds` (the bits it could not describe
+/// on error), and notes an automatic denial for the lock card.
+fn request(tab: Option<TabId>, origin: &str, kinds: Result<Vec<Permission>, u32>) -> Request {
+    let kinds = match kinds {
+        Ok(kinds) => kinds,
+        Err(unknown) => {
+            eprintln!(
+                "warning: denied a permission request from {origin} for unsupported permissions {unknown:#x}"
+            );
+            if let Some(tab) = tab {
+                remember_permission(tab, origin, UNDESCRIBED_PERMISSION, false, true, None);
+            }
+            return Request::Deny;
+        }
+    };
+    let Some(tab) = tab else {
+        return Request::Deny;
+    };
+    if let Some((permission, why)) = kinds
+        .iter()
+        .find_map(|p| p.unavailable().map(|why| (p, why)))
+    {
+        remember_permission(tab, origin, permission.words(), false, true, Some(why));
+        return Request::Deny;
+    }
+    match remembered_verdict(tab, origin, &kinds) {
+        Verdict::Allow => Request::Allow,
+        Verdict::Block => Request::Deny,
+        Verdict::Ask => Request::Ask(tab, kinds),
+    }
+}
+
 /// What the lock card says a site asked for when the browser could not describe it.
 const UNDESCRIBED_PERMISSION: &str = "use something the browser cannot describe";
-
-fn log_denied(origin: &str, unknown: u32) {
-    eprintln!(
-        "warning: denied a permission request from {origin} for unsupported permissions {unknown:#x}"
-    );
-}

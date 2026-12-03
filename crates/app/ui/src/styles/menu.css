@@ -16,9 +16,6 @@
    cards', and an edge that shows on dark pages and on the sidebar alike (no shadow:
    the surface ends at the menu's box). */
 .menu {
-  --menu-hover: rgba(255, 255, 255, 0.08);
-  --menu-fill: #2c2c30;
-  --menu-edge: rgba(255, 255, 255, 0.13);
   position: fixed;
   top: var(--menu-y, 0);
   left: var(--menu-x, 0);
@@ -50,12 +47,6 @@
     opacity: 0;
     transform: translateY(-4px);
   }
-}
-
-body.light .menu {
-  --menu-hover: rgba(0, 0, 0, 0.06);
-  --menu-fill: var(--surface);
-  --menu-edge: rgba(0, 0, 0, 0.16);
 }
 
 .menu.sub {
@@ -185,7 +176,7 @@ body.light .menu {
   height: 10px;
   border-radius: 50%;
   background: var(--tint);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+  box-shadow: inset 0 0 0 1px var(--dot-edge);
 }
 
 /* Shortcuts are plain text at the row's end, as in native menus: the key caps the

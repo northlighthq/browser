@@ -7,12 +7,12 @@
 // While the dock slides in or out, the browser hides DevTools and the header fills the
 // whole dock: it then draws the dock's body and its four rounded corners itself.
 
-import type { JSX } from "solid-js";
+import { createEffect, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { send } from "../app/bridge";
 import { bodyClass, openChildDocument } from "../app/childdoc";
 import { CloseIcon, CodeIcon, PanelBottomIcon, PanelRightIcon } from "../components/icons";
-import { ui } from "../app/store";
+import { applyLook, ui } from "../app/store";
 
 declare global {
   // Called by the browser process (`ensure_dock_parts` in shell/inspector/dock_parts.rs)
@@ -50,7 +50,9 @@ export function mountDock() {
 
 function DockHeader(props: { doc: Document }) {
   bodyClass(props.doc, "light", () => ui.light);
-  const right = () => ui.settings.dockSide === "right";
+  createEffect(() => applyLook(props.doc));
+  // Where the dock is shown; the button moves it by changing the setting.
+  const right = () => ui.arrangement?.dockSide === "right";
   const moveLabel = () => (right() ? "Move developer tools below the page" : "Move developer tools beside the page");
   return (
     <div class="dock">
@@ -70,7 +72,7 @@ function DockHeader(props: { doc: Document }) {
             class="icon small"
             title={moveLabel()}
             aria-label={moveLabel()}
-            onClick={() => send({ cmd: "set_dock_side", side: right() ? "bottom" : "right" })}
+            onClick={() => send({ cmd: "set_dock_side", side: ui.settings.dockSide === "right" ? "bottom" : "right" })}
           >
             {right() ? <PanelBottomIcon /> : <PanelRightIcon />}
           </button>
@@ -95,6 +97,7 @@ function DockHeader(props: { doc: Document }) {
  */
 function DockSplitter(props: { doc: Document }) {
   bodyClass(props.doc, "light", () => ui.light);
+  createEffect(() => applyLook(props.doc));
   const body = props.doc.body;
   let dragging = false;
   const end = () => {

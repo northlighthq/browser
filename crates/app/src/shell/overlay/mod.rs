@@ -191,6 +191,8 @@ pub(super) fn begin_surface(
     // The same use takes new snapshots in place (the suggestions, while they show).
     let renew = with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.token == token));
     if !renew {
+        // A plugin modal on the surface is closed, and its plugin told.
+        plugin_widgets::dismiss_modal();
         end_surface();
     }
     let scale = with_shell(|s| s.window.as_ref().and_then(|w| w.display()))
@@ -451,7 +453,8 @@ pub(super) fn show_surface(token: u32, veil: Option<&str>) {
         // A menu or card closed meanwhile (a navigation, a tab switch) is not shown at all.
         let menu_open = s.menu.as_ref().is_some_and(|m| m.token == token && m.open)
             || s.card.as_ref().is_some_and(|c| c.token == token && c.open)
-            || passwords::owns_surface(s, token);
+            || passwords::owns_surface(s, token)
+            || plugin_widgets::owns_surface(token);
         let usage = s
             .surface_use
             .as_mut()
@@ -728,6 +731,10 @@ wrap_client! {
 
         fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
             Some(UiContextMenuHandler::new())
+        }
+
+        fn keyboard_handler(&self) -> Option<KeyboardHandler> {
+            Some(EscapeKeyHandler::new())
         }
     }
 }

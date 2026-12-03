@@ -21,35 +21,74 @@ events and shield sections.
 | `browser.events` | Low | Theme, window focus, settings opened and closed, startup and shutdown, sidebar gestures | Install card |
 | `notify` | Low | Status-area notices, attributed | Install card |
 | `clipboard.write` | Low | Write text during a gesture on its own control | Install card |
+| `theme.apply` | Low | Apply the plugin's own themes or token overrides at run time, validated and guarded like any theme, rate-limited ([ADR 0031](../adr/0031-theme-layouts-and-part-styles.md)) | Install card |
+| `device.gamepad` | Low | Gamepad input, sampled by the browser from the UI page at a bounded rate ([ADR 0034](../adr/0034-system-capabilities-brokered-by-the-browser.md); input while the window is unfocused UNVERIFIED) | Install card |
+| `desktop.tray`, `desktop.notifications`, `desktop.media` | Low | A tray item, system notifications with buttons, an MPRIS player of its own (ADR 0034) | Install card |
+| `system.power`, `system.network`, `system.disk` | Low | Battery and power profile; online, metered and connectivity (never network names or addresses); free space of its granted folders' volumes and the download folder (ADR 0034) | Install card |
 | `tabs.read` | Medium | Tab ids, order, pinned, muted, audible, sleeping, workspace and group membership. No addresses, no titles | Install card |
 | `tabs.write` | Medium | Open `http`/`https` tabs, close, move, pin, mute, activate; rate-limited; never private tabs | Install card |
 | `workspaces.read`, `workspaces.write` | Medium | Workspace and group names, icons, colours; create, rename, restyle | Install card |
 | `net:<host>` | Medium | HTTPS to that exact host ([storage-and-network](storage-and-network.md)) | Install card, each host listed |
 | `net:user` | Medium | HTTPS to hosts the user enters in the plugin's `url` settings marked `grants_host` (an LLM endpoint, a self-hosted server), each host confirmed in a prompt when the setting is saved | Install card ("hosts you enter in its settings"), then per host |
 | `omnibox.keyword` | Medium | What the user types in the address bar after the plugin's keyword and a space, nothing else | Install card, with the keyword |
+| `files.pick` | Medium | A file the user chooses in the system file chooser, read once or written once (ADR 0034) | Install card; each use is the user's choice in the chooser, during a gesture |
+| `device.midi` | Medium | One MIDI device, without system-exclusive messages (ADR 0034) | Per device, in the browser's chooser |
+| `desktop.shortcuts` | Medium | Global shortcuts through the desktop's portal (ADR 0034) | Per shortcut; the portal confirms the binding |
+| `desktop.autostart` | Medium | Start the browser with the session; never a plugin alone (ADR 0034) | A card when the plugin asks, during a gesture |
+| `page.styles` | Medium | Validated styles and element hiding on listed sites; reads nothing ([ADR 0035](../adr/0035-plugins-that-modify-pages.md)) | Install card, each site listed |
+| `page.rules` | Medium | Declarative request rules on listed sites: block, upgrade, same-site redirect, limited request header changes; never sees traffic (ADR 0035) | Install card, each site listed |
 | `tabs.origins` | High | Origin of each tab and navigation | Install card, emphasised |
 | `tabs.urls` | High | Full address and title of each tab and navigation; addresses can carry session tokens | Install card, emphasised |
 | `history.read` | High | The session's visited pages | Install card, emphasised |
 | `downloads.read` | High | Download names, sizes, states, source origins | Install card, emphasised |
 | `shield.read` | High | What blocking did on a page: counts, and blocked hosts with `tabs.origins` | Install card, emphasised |
+| `files.read` | High | Read files in one folder the user granted, and watch it for changes; relative paths only (ADR 0034) | Per folder, in the chooser and a card naming it |
+| `net:lan` | High | HTTP, HTTPS, WebSocket and TCP or TLS streams to one host or device on the local network; mDNS discovery through the browser's chooser (ADR 0034) | Per host or device, confirmed in a card |
+| `device.midi.sysex` | High | One MIDI device with system-exclusive messages (device configuration and firmware) (ADR 0034) | Per device, in the browser's chooser |
+| `device.bluetooth` | High | One Bluetooth LE device through BlueZ: connect, GATT reads, writes and notifications (ADR 0034) | Per device, in the browser's chooser after a scan the user started |
+| `page.redirect` | High | Redirects from listed sites to a fixed URL on a host it holds `net:` for (ADR 0035) | Install card, emphasised, each site listed |
+| `ui.html` | High | Draw the ordinary interface pieces it replaces with HTML, in a renderer of its own with an opaque origin and a browser-set CSP; never trust pieces ([ADR 0032](../adr/0032-experience-plugins-replace-interface-pieces.md)) | Install card, emphasised |
 | `page.read` | Critical | A structured snapshot of the tab the user invoked the plugin on, once per gesture | Install card, emphasised; used only after a gesture |
 | `clipboard.read` | Critical | Clipboard text, read by the UI page during a click on the plugin's own control | Install card, emphasised; used only during a gesture |
+| `files.write` | Critical | Write files in one folder the user granted, within a quota; implies `files.read` there (ADR 0034) | Per folder, in the chooser and a card naming it |
+| `device.hid`, `device.serial` | Critical | One HID device (never keyboards, mice or security keys) or one serial device, through a helper holding only it (ADR 0034) | Per device, in the browser's chooser |
+| `capture.camera`, `capture.microphone` | Critical | Frames or audio from Chromium's own capture, at bounded rates, with an indicator (ADR 0034) | Install card, emphasised; per use a card, then the system's consent if it asks |
+| `page.scripts` | Critical | JavaScript from its package in an isolated world of its own on listed sites, messages to its logic through the browser, a per-tab indicator (ADR 0035) | Install card, emphasised, each site listed; "all sites" only as a grant option with hold-to-confirm |
 | `automation` | Sensitive | Drive tabs as an agent within a site scope ([automation](automation.md)) | Hold-to-confirm |
 | `credentials.fill` | Sensitive | Ask the browser to fill saved logins through handles ([passwords](passwords.md)) | Hold-to-confirm |
+| `credentials.provide` | Sensitive | Be a credential source in the browser's login dropdown; learns an origin only when the user opens the dropdown there; hands over a secret once per fill (ADR 0034) | Hold-to-confirm |
+| `program:<id>` | Sensitive | Run one declared program with its declared arguments under a Landlock ruleset derived from the declaration (ADR 0034) | Hold-to-confirm per program; indicator while it runs |
+| `dbus:<id>` | Sensitive | Call the exact D-Bus methods and receive the signals one declared interface lists (ADR 0034) | Hold-to-confirm per interface; indicator while in use |
+| `capture.screen` | Sensitive | Screen or window capture through Chromium and the ScreenCast portal (ADR 0034) | Hold-to-confirm once; per use a card and the portal's picker; indicator |
+| `input.emulate`, `input.capture` | Sensitive | Emulate pointer and keyboard input (RemoteDesktop portal); capture local input behind pointer barriers (InputCapture portal) (ADR 0034) | Hold-to-confirm; the portal's dialog; indicator with Stop |
 
 A plugin whose manifest lists a capability of the Sensitive grade, as required or
 optional, runs in a plugin host process of its own and never shares one with another
 plugin ([process-model](process-model.md), section 1.1). The grade decides it, not the
-capability's name, so a capability graded sensitive later gets the same treatment.
+capability's name, so a capability graded sensitive later gets the same treatment. The
+catalog can also mark a capability below that grade as running alone; `page.scripts` is
+the one so marked, because its logic receives messages written by pages on every site
+in its list (ADR 0035). `host_for` reads the mark from the catalog, never the name.
+
+System capabilities (ADR 0034) are granted per resource: a folder, a file, a host, a
+device, a program, a D-Bus interface, a shortcut. The plugin's page and the "System
+access" settings list each grant with its resource and last use, and revoking one
+closes what the browser or a helper holds for it at once.
 
 Never available, by any grant: cookies, the HTTP cache, passwords and keys in plain
 text, the vault, other plugins' storage and grants, the keystroke stream, DevTools
-protocol access, process flags and switches, the profile directory and file system
-paths, browser `Command`s, script evaluation in pages, private tabs.
+protocol access, process flags and switches, the profile directory, absolute file system
+paths and any file outside a folder or file the user granted (ADR 0034), descriptors and
+sockets inside a plugin host, browser `Command`s, script evaluation in pages outside the
+plugin's own isolated world (ADR 0035), private tabs.
 
 Any High, Critical or sensitive reading capability combined with any `net:` capability is shown
 as one sentence on the install card: "Tab counter can read the addresses of your tabs
-and send them to api.example.org."
+and send them to api.example.org." `files.read` counts as a reading capability, and
+`net:lan` as a network one. `page.scripts` always shows a sentence of its own, with or
+without `net:`, because a content script can make the page send what it reads: "Translator
+can read and change what you see on mail.example and can send it anywhere". Services
+between plugins carry the same sentences across a link ([ADR 0036](../adr/0036-services-between-plugins-and-data-only-libraries.md)).
 
 ## 3. Grant options
 
@@ -62,14 +101,22 @@ Some capabilities carry options chosen at grant time and shown on the sheet:
 | `automation` | `files` | `ask` | File chooser policy: `ask` (the browser's own chooser each time), `never` ([automation](automation.md), section 6) |
 | `automation` | `downloads` | `ask` | `ask` each download, `allow` to the download folder, `never` |
 | `credentials.fill` | `ask_each_use` | on | Every fill asks; per login and site the user may later choose "don't ask again for this plugin" (another hold-to-confirm) |
+| `files.read`, `files.write` | `folder` | chosen in the chooser | The granted folder; refused for `/`, the home directory itself, system directories, the profile and other programs' configuration folders (ADR 0034) |
+| `files.write` | `quota_mib` | 100 | Bytes the plugin may write in that folder |
+| `net:lan` | `host` | confirmed in the card | An address with port in a private, unique-local or link-local range, or an mDNS device; the TLS certificate seen in the card is pinned |
+| `page.styles`, `page.rules`, `page.redirect`, `page.scripts` | `sites` | the sites the manifest lists | Exact hosts or `*.` suffixes, or all sites (`"*"`): allowed in the manifest for `page.styles` and `page.rules`, never for `page.redirect`, and for `page.scripts` only as the user's choice on the grant, with hold-to-confirm, never the default |
+| `page.scripts` | `containers` | none | Protected containers where its scripts may run; off for each until the user turns it on |
+| `program:<id>` | `max_runtime_s` | the declared value | Wall-clock limit per run, at most 3,600 |
 
 ## 4. Sensitive capabilities and hold-to-confirm
 
 ### 4.1 When
 
 The sheet appears after the install card for each sensitive capability the plugin
-requires (one sheet per capability), and when a plugin asks for an optional sensitive
-capability during a gesture. Declining a required one cancels the installation;
+requires (one sheet per capability, and per resource for `program:<id>` and
+`dbus:<id>`), when a plugin asks for an optional sensitive capability during a gesture,
+when the user chooses "all sites" for `page.scripts`, and when the user consents to a
+service link whose effects include a sensitive capability (ADR 0036). Declining a required one cancels the installation;
 declining an optional one leaves the plugin installed without it.
 
 ### 4.2 Content
@@ -83,7 +130,11 @@ the scope values:
    `automation`, "read the pages, click, type, open and close tabs, take screenshots,
    and download files on: example.org, *.shop.example". For `credentials.fill`,
    "ask the browser to sign you in with your saved passwords. It never sees the
-   passwords."
+   passwords." For `program:<id>`, the binary, its argument shape, the folders it may
+   read and write, the sockets it may reach, whether it has network access, and "This
+   program runs as you. What it does with this access, and any bug in it, is that
+   program's." For `page.scripts` on all sites, "read and change everything you see on
+   every site, including what you type".
 3. What can go wrong, fixed text: "An agent can make purchases, send messages and
    change settings on these sites as you."
 4. The scope and options of section 3, editable here.
@@ -124,6 +175,40 @@ Using a sensitive capability therefore needs that keyring unlocked in the sessio
 first request after start-up gets 423 and the browser shows "Agent needs your saved
 passwords and keys unlocked", naming the plugin. Same-user malware that writes the
 profile cannot grant a sensitive capability without unlocking the keyring.
+
+### 4.5 Implementation
+
+- The decisions are pure and tested in `plugins::consent`: `card` (the install card's
+  content from a verified manifest, by grade, with the read-plus-network sentence, one
+  sentence and one hold per trust piece of ADR 0032, the events and the theme-only
+  card), `hold` (the hold and typed-name decisions with an injected clock), `asks`
+  (optional capability prompts: gesture, rate) and `audit` (counts of High and
+  Critical reads). The browser side is `shell/plugin_install/`, the UI page side
+  `ui/src/plugins/`.
+- The card and the sheets are drawn over the settings view, not on the surface, and
+  outside any category (a category is drawn again whenever its state changes, which
+  would end a hold); Install and the hold control are armed by the browser's clock.
+- Settings, Plugins installs, lists, rolls back and uninstalls. Grants, event switches
+  and audit counts are in one place only: the browser's area of the plugin's own
+  settings category, which shows an installed plugin's consent (grades, the hold for a
+  sensitive grant, switches kept in its install record) and an unpacked plugin's
+  developer switches (`plugin_grant`, which refuses installed plugins). An installed
+  plugin that is turned off or disabled keeps its category, drawn from its install
+  record and verified manifest without loading it (`plugin_install::ui::
+  categories_not_loaded`): its grants and event switches change there as usual,
+  except that a disabled plugin's grants can only be revoked; its own settings need
+  it on. A disabled plugin whose package did not verify has no manifest to list
+  grants from, so it has no category; Uninstall in Settings, Plugins removes it.
+- The typed-name alternative is always shown under the hold control. A typed name
+  matches when it equals the plugin's name ignoring ASCII case and surrounding white
+  space; a non-ASCII letter must match exactly up to case (no look-alikes).
+- Sensitive grants are sealed under the Passwords keyring only; without one, granting
+  is refused with "set up Passwords & keys first" (no keyring is created from the
+  sheet yet). Revoking applies at once, while locked too.
+- Not done yet: cancelling on Escape, a tab switch or the window losing focus (only
+  the sheet's Cancel); asking for an optional capability at run time (the decision
+  exists in `consent::asks`, but plugins cannot send a capability request yet); the
+  sheet for `page.scripts` on all sites and for service links.
 
 ## 5. Other consent
 
@@ -178,6 +263,7 @@ not writable by the user; refused with the reason otherwise). Keys:
 | `install_scheme` | `on` or `off` (links from websites) |
 | `sensitive` | Per sensitive capability: `allow` or `deny` |
 | `max_grade` | Highest grade a plugin may hold |
+| `deny_capabilities` | Capability names refused whatever their grade (`program:*`, `dbus:*`, `net:lan`, `page.scripts`, ...); a manifest requiring one is refused, an optional one is never granted (ADR 0034) |
 | `reserved_chords` | Extra chords plugins cannot bind |
 
 Grants and settings stored in the profile never override policy.
@@ -192,10 +278,21 @@ Grants and settings stored in the profile never override policy.
   characters;
 - unit: a sensitive grant not sealed, sealed for another plugin id or another key is
   ignored;
-- unit: `host_for` places every manifest that lists a sensitive capability, required or
-  optional, in a dedicated host (iterating over the catalog's sensitive grade) and every
-  other manifest in the shared host;
+- unit: `host_for` places every manifest that lists a sensitive capability or one the
+  catalog marks as running alone, required or optional, in a dedicated host (iterating
+  over the catalog) and every other manifest in the shared host;
 - unit: policy refused when not root-owned or writable by others; every key applied;
+- unit: every system capability's grant names one resource, and a request for another
+  resource of the same capability is refused (iterating over the catalog);
+- unit: `deny_capabilities` refuses each listed name and pattern;
 - e2e: install with a sensitive capability shows the sheet; confirming by DevTools
   input on the UI page within the arming time fails, after it succeeds; an automation
   session cannot press the sheet's control; revocation ends an active session.
+
+Done: the card, hold, asks, audit and grant-binding units above
+(`plugins::consent`, `plugins::install::seal`); the browser-side check that
+`plugin_grant` grants only listed, non-sensitive capabilities to unpacked plugins
+(`unpacked::check_dev_grant`); e2e `tools/e2e/checks/install.mjs`: a sensitive grant
+opens the sheet, a look-alike of the name is refused, the name confirms, and the grant
+is sealed and absent from `installed.json`. Not done: the arming-time and automation
+e2e checks, policy and system capabilities (D6, Y0).

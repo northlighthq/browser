@@ -5,7 +5,7 @@
 import { createEffect, on, onCleanup, onMount, Show } from "solid-js";
 import { send } from "../app/bridge";
 import { FindBar } from "./findbar";
-import { findOpen, focusAddress, requestAddressFocus } from "../app/focus";
+import { escapeRequest, findOpen, focusAddress, requestAddressFocus } from "../app/focus";
 import { emptySpaceClicks, runGesture } from "../app/gestures";
 import { moveHighlight } from "../app/highlight";
 import { SearchIcon } from "../components/icons";
@@ -13,11 +13,11 @@ import { onPerform } from "../overlays/menu/actions";
 import { menuOpen } from "../overlays/menu/state";
 import { Omnibox } from "../omnibox/omnibox";
 import { DownloadsSheet } from "../sheets/downloads";
-import { LockedSavesSheet, NoticeSheet, PromptSheet, RestoreSheet } from "../sheets/prompt";
+import { LockedSavesSheet, NoticeSheet, PluginNoticeSheet, PromptSheet, RestoreSheet, WarningSheet } from "../sheets/prompt";
 import { createSheet } from "../sheets/sheet";
 import { WorkspacesSheet } from "../sheets/workspaces";
 import { deleteWorkspace, renameWorkspace } from "./spaces";
-import { status, ui } from "../app/store";
+import { placed, status, ui } from "../app/store";
 import { NewTabRow } from "./tablist/newtab";
 import { PinnedGrid } from "./tablist/pinned";
 import { TabRows } from "./tablist/rows";
@@ -25,17 +25,22 @@ import { acceptsRows, dropInList, rowsMoving, setSlot, shownTabs, slotFromY, vie
 import { target } from "../app/interact";
 import { topBarShown } from "../layout/topbar";
 import { Footer } from "./footer";
+import { PluginSlot, WidgetLibrary } from "../plugins/slot";
+import { setLayoutMode } from "../plugins/state";
 
 export function Sidebar() {
   const downloads = createSheet();
   let panel: HTMLElement | undefined;
-  let downloadsButton!: HTMLButtonElement;
+  // Absent while the layout in use does not place the downloads button.
+  let downloadsButton: HTMLButtonElement | undefined;
   const setCompact = (compact: boolean) => send({ cmd: "set_compact", compact });
   const emptyClicks = emptySpaceClicks();
 
   // The compact sidebar is too narrow for the address bar, the find bar, sheets and
   // prompts: anything that needs them widens it first (the top bar has its own room).
   createEffect(on(focusAddress, () => ui.compact && !topBarShown() && setCompact(false), { defer: true }));
+  // The escape chord's lock card opens from the address bar, which needs the room too.
+  createEffect(on(escapeRequest, () => ui.compact && !topBarShown() && setCompact(false), { defer: true }));
   createEffect(() => {
     if (ui.compact && (findOpen() || ui.prompt)) setCompact(false);
   });
@@ -127,8 +132,16 @@ export function Sidebar() {
     spaces.hide();
     downloads.show();
   };
+  // A download the browser warns about opens the sheet, once for each download.
+  const warned = new Set<number>();
+  createEffect(() => {
+    const fresh = ui.downloads.filter((d) => d.warning !== null && !warned.has(d.id));
+    for (const d of fresh) warned.add(d.id);
+    if (fresh.length > 0) showDownloads();
+  });
   // Menu entries that need the workspaces sheet open; it renders before the next task.
   onPerform("workspace.manage", showSpaces);
+  onPerform("widgets.arrange", () => setLayoutMode(true));
   onPerform("workspace.rename", (target) => {
     showSpaces();
     if (target?.kind === "workspace") setTimeout(() => renameWorkspace(target.id));
@@ -143,7 +156,7 @@ export function Sidebar() {
   // this document, but they take focus from it, which `blur` reports.
   const onPointerDown = (e: PointerEvent) => {
     const target = e.target as Element;
-    if (!(downloads.held() || panel?.contains(target) || downloadsButton.contains(target))) downloads.hide();
+    if (!(downloads.held() || panel?.contains(target) || downloadsButton?.contains(target))) downloads.hide();
     // A choice in a menu can open the workspaces sheet: the click that made it does
     // not count as a click outside.
     if (!(spaces.held() || spacesPanel?.contains(target) || spacesButton?.contains(target) || target.closest(".menu"))) spaces.hide();
@@ -168,7 +181,7 @@ export function Sidebar() {
 
   return (
     <>
-      <Show when={!topBarShown()}>
+      <Show when={placed("sidebar", "omnibox")}>
         <Omnibox />
         <button class="icon compact-only" title="Search or type a URL (Ctrl+L)" aria-label="Search or type a URL" onClick={requestAddressFocus}>
           <SearchIcon />
@@ -177,6 +190,9 @@ export function Sidebar() {
       <Show when={findOpen()}>
         <FindBar />
       </Show>
+      <WidgetLibrary />
+      <PluginSlot placement="sidebar.top" />
+      <PluginSlot placement="sidebar.compact" />
       <PinnedGrid />
       <div
         class="list"
@@ -216,21 +232,33 @@ export function Sidebar() {
       <Show when={ui.prompt} keyed>
         {(prompt) => <PromptSheet prompt={prompt} />}
       </Show>
-      <Show when={!ui.prompt && ui.notice}>{(notice) => <NoticeSheet notice={notice()} />}</Show>
-      <Show when={!ui.prompt && !ui.notice && ui.restoreOffer} keyed>
+      <Show when={!ui.prompt && ui.warning} keyed>
+        {(warning) => <WarningSheet warning={warning} />}
+      </Show>
+      <Show when={!ui.prompt && !ui.warning && ui.notice}>{(notice) => <NoticeSheet notice={notice()} />}</Show>
+      <Show when={!ui.prompt && !ui.warning && !ui.notice && ui.restoreOffer} keyed>
         {(offer) => <RestoreSheet offer={offer} />}
       </Show>
-      <Show when={!ui.prompt && !ui.notice && !ui.restoreOffer && ui.lockedSaves} keyed>
+      <Show when={!ui.prompt && !ui.warning && !ui.notice && !ui.restoreOffer && ui.lockedSaves} keyed>
         {(saves) => <LockedSavesSheet saves={saves} />}
+      </Show>
+      <Show
+        when={!ui.prompt && !ui.warning && !ui.notice && !ui.restoreOffer && !ui.lockedSaves && ui.pluginNotices.at(-1)}
+        keyed
+      >
+        {(notice) => <PluginNoticeSheet notice={notice} />}
       </Show>
       <Show when={ui.split !== null}>
         <button class="chip" title="Show one page" onClick={() => send({ cmd: "close_split" })}>
           Close split view
         </button>
       </Show>
+      <PluginSlot placement="sidebar.bottom" />
       <span class="status" classList={{ visible: status() !== "" }} title={status()} aria-live="polite">
         {status()}
       </span>
+      <PluginSlot placement="status" />
+      <PluginSlot placement="footer" />
       <Footer
         downloads={downloads}
         spaces={spaces}

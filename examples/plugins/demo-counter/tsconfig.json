@@ -1,0 +1,10 @@
+{
+  "extends": "../../../sdk/js/tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@northlight/widgets": ["../../../sdk/js/src/index.ts"],
+      "@northlight/widgets/*": ["../../../sdk/js/src/*.ts"]
+    }
+  },
+  "include": ["src"]
+}

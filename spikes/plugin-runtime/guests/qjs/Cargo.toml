@@ -1,0 +1,14 @@
+[package]
+name = "qjs"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+nl = { path = "../nl" }
+# QuickJS-ng 0.18.0, built for wasm32-unknown-unknown against the wasi-libc that
+# rquickjs-sys vendors; its only import is `env.__rquickjs_host_now_us`.
+rquickjs = { version = "=0.15.0", default-features = false, features = ["std"] }

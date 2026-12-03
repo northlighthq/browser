@@ -1,0 +1,1190 @@
+{
+ "name": "plugin-runtime-sandbox",
+ "date": "2026-12-02",
+ "environment": {
+  "kernel": "7.1.9-arch1-2",
+  "strace": "strace -- version 7.0",
+  "yamaPtraceScope": "1",
+  "commit": "30bdadad95ae94ded38c6292f2d7d2b7f0dd2b0c"
+ },
+ "traces": {
+  "wasmi/widget": {
+   "calls": {
+    "brk": 14,
+    "mmap": 8,
+    "mremap": 5,
+    "rt_sigprocmask": 2,
+    "getrandom": 1,
+    "munmap": 7,
+    "write": 1,
+    "exit_group": 1
+   },
+   "protExec": [],
+   "protExecCount": 0,
+   "threadsAfterSandboxPoint": 1,
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "growth operation limited",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "out of bounds memory access",
+     "path": "out-of-bounds load",
+     "trapped": true
+    },
+    {
+     "error": "all fuel consumed by WebAssembly",
+     "path": "fuel exhaustion",
+     "trapped": true
+    }
+   ]
+  },
+  "wasmi/js": {
+   "calls": {
+    "brk": 45,
+    "mmap": 11,
+    "mremap": 8,
+    "rt_sigprocmask": 2,
+    "getrandom": 1,
+    "munmap": 10,
+    "write": 1,
+    "exit_group": 1
+   },
+   "protExec": [],
+   "protExecCount": 0,
+   "threadsAfterSandboxPoint": 1,
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "growth operation limited",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "out of bounds memory access",
+     "path": "out-of-bounds load",
+     "trapped": true
+    },
+    {
+     "error": "all fuel consumed by WebAssembly",
+     "path": "endless loop (fuel or interrupt)",
+     "trapped": true
+    },
+    {
+     "error": "growth operation limited",
+     "path": "JavaScript heap limit",
+     "trapped": true
+    }
+   ]
+  },
+  "wasmi/logic": {
+   "calls": {
+    "brk": 7,
+    "mmap": 6,
+    "mremap": 5,
+    "munmap": 6,
+    "write": 1,
+    "exit_group": 1
+   },
+   "protExec": [],
+   "protExecCount": 0,
+   "threadsAfterSandboxPoint": 1,
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "growth operation limited",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "out of bounds memory access",
+     "path": "out-of-bounds load",
+     "trapped": true
+    }
+   ]
+  },
+  "wasmi/agent": {
+   "calls": {
+    "brk": 5,
+    "mmap": 6,
+    "mremap": 5,
+    "munmap": 7,
+    "write": 1,
+    "exit_group": 1
+   },
+   "protExec": [],
+   "protExecCount": 0,
+   "threadsAfterSandboxPoint": 1,
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "growth operation limited",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "out of bounds memory access",
+     "path": "out-of-bounds load",
+     "trapped": true
+    }
+   ]
+  },
+  "wasmi-lazy/widget": {
+   "calls": {
+    "brk": 13,
+    "mmap": 8,
+    "mremap": 5,
+    "rt_sigprocmask": 2,
+    "getrandom": 1,
+    "munmap": 7,
+    "write": 1,
+    "exit_group": 1
+   },
+   "protExec": [],
+   "protExecCount": 0,
+   "threadsAfterSandboxPoint": 1,
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "growth operation limited",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "out of bounds memory access",
+     "path": "out-of-bounds load",
+     "trapped": true
+    },
+    {
+     "error": "all fuel consumed by WebAssembly",
+     "path": "fuel exhaustion",
+     "trapped": true
+    }
+   ]
+  },
+  "wasmtime/widget": {
+   "calls": {
+    "brk": 32,
+    "mmap": 26,
+    "munmap": 21,
+    "mremap": 2,
+    "mprotect": 21,
+    "memfd_create": 1,
+    "write": 2,
+    "fcntl": 1,
+    "sigaltstack": 3,
+    "rt_sigreturn": 1,
+    "close": 1,
+    "exit_group": 1
+   },
+   "protExec": [
+    "mprotect(0x7f26ec687000, 311296, PROT_READ|PROT_EXEC) = 0",
+    "mprotect(0x7f26ecb7e000, 4096, PROT_READ|PROT_EXEC) = 0"
+   ],
+   "protExecCount": 2,
+   "threadsAfterSandboxPoint": 1,
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x45 - <unknown>!<wasm function 0>",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x4c - <unknown>!<wasm function 1>",
+     "path": "out-of-bounds load",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:   0xf5e2 - tpl_widget.wasm!bench_compute",
+     "path": "fuel exhaustion",
+     "trapped": true
+    }
+   ]
+  },
+  "wasmtime/js": {
+   "calls": {
+    "brk": 94,
+    "mmap": 35,
+    "munmap": 29,
+    "mremap": 5,
+    "mprotect": 1055,
+    "memfd_create": 1,
+    "write": 2,
+    "fcntl": 1,
+    "sigaltstack": 3,
+    "rt_sigreturn": 1,
+    "close": 1,
+    "exit_group": 1
+   },
+   "protExec": [
+    "mprotect(0x7f45ff54b000, 2793472, PROT_READ|PROT_EXEC) = 0",
+    "mprotect(0x7f460006f000, 4096, PROT_READ|PROT_EXEC) = 0"
+   ],
+   "protExecCount": 2,
+   "threadsAfterSandboxPoint": 1,
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x45 - <unknown>!<wasm function 0>",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x4c - <unknown>!<wasm function 1>",
+     "path": "out-of-bounds load",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:  0x1d8f5 - qjs.wasm!JS_CallInternal\n    1:  0x54827 - qjs.wasm!JS_Call\n ",
+     "path": "endless loop (fuel or interrupt)",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:  0xf6c40 - qjs.wasm!sbrk\n    1:  0xf4ab5 - qjs.wasm!dlmalloc\n    2:  0xf",
+     "path": "JavaScript heap limit",
+     "trapped": true
+    }
+   ]
+  },
+  "wasmtime-aot/widget": {
+   "calls": {
+    "brk": 32,
+    "mmap": 26,
+    "munmap": 21,
+    "mremap": 2,
+    "mprotect": 21,
+    "memfd_create": 1,
+    "write": 2,
+    "fcntl": 1,
+    "sigaltstack": 3,
+    "rt_sigreturn": 1,
+    "close": 1,
+    "exit_group": 1
+   },
+   "protExec": [
+    "mprotect(0x7f3575583000, 311296, PROT_READ|PROT_EXEC) = 0",
+    "mprotect(0x7f3575960000, 4096, PROT_READ|PROT_EXEC) = 0"
+   ],
+   "protExecCount": 2,
+   "threadsAfterSandboxPoint": 1,
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x45 - <unknown>!<wasm function 0>",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x4c - <unknown>!<wasm function 1>",
+     "path": "out-of-bounds load",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:   0xf5e2 - tpl_widget.wasm!bench_compute",
+     "path": "fuel exhaustion",
+     "trapped": true
+    }
+   ]
+  },
+  "wasmtime-aot/js": {
+   "calls": {
+    "brk": 94,
+    "mmap": 35,
+    "munmap": 29,
+    "mremap": 5,
+    "mprotect": 1055,
+    "memfd_create": 1,
+    "write": 2,
+    "fcntl": 1,
+    "sigaltstack": 3,
+    "rt_sigreturn": 1,
+    "close": 1,
+    "exit_group": 1
+   },
+   "protExec": [
+    "mprotect(0x7f1009d4b000, 2793472, PROT_READ|PROT_EXEC) = 0",
+    "mprotect(0x7f100a847000, 4096, PROT_READ|PROT_EXEC) = 0"
+   ],
+   "protExecCount": 2,
+   "threadsAfterSandboxPoint": 1,
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x45 - <unknown>!<wasm function 0>",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x4c - <unknown>!<wasm function 1>",
+     "path": "out-of-bounds load",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:  0x1d8f5 - qjs.wasm!JS_CallInternal\n    1:  0x54827 - qjs.wasm!JS_Call\n ",
+     "path": "endless loop (fuel or interrupt)",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:  0xf6c40 - qjs.wasm!sbrk\n    1:  0xf4ab5 - qjs.wasm!dlmalloc\n    2:  0xf",
+     "path": "JavaScript heap limit",
+     "trapped": true
+    }
+   ]
+  },
+  "pulley/widget": {
+   "calls": {
+    "brk": 31,
+    "mmap": 22,
+    "munmap": 17,
+    "mremap": 1,
+    "mprotect": 19,
+    "memfd_create": 1,
+    "write": 2,
+    "fcntl": 1,
+    "sigaltstack": 3,
+    "close": 1,
+    "exit_group": 1
+   },
+   "protExec": [],
+   "protExecCount": 0,
+   "threadsAfterSandboxPoint": 1,
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x45 - <unknown>!<wasm function 0>",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x4c - <unknown>!<wasm function 1>",
+     "path": "out-of-bounds load",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:   0xf5e2 - tpl_widget.wasm!bench_compute",
+     "path": "fuel exhaustion",
+     "trapped": true
+    }
+   ]
+  },
+  "pulley/js": {
+   "calls": {
+    "brk": 77,
+    "mmap": 32,
+    "munmap": 26,
+    "mremap": 7,
+    "mprotect": 1053,
+    "memfd_create": 1,
+    "write": 2,
+    "fcntl": 1,
+    "sigaltstack": 3,
+    "close": 1,
+    "exit_group": 1
+   },
+   "protExec": [],
+   "protExecCount": 0,
+   "threadsAfterSandboxPoint": 1,
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x45 - <unknown>!<wasm function 0>",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x4c - <unknown>!<wasm function 1>",
+     "path": "out-of-bounds load",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:  0x1d8f5 - qjs.wasm!JS_CallInternal\n    1:  0x54827 - qjs.wasm!JS_Call\n ",
+     "path": "endless loop (fuel or interrupt)",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:  0xf6c40 - qjs.wasm!sbrk\n    1:  0xf4ab5 - qjs.wasm!dlmalloc\n    2:  0xf",
+     "path": "JavaScript heap limit",
+     "trapped": true
+    }
+   ]
+  },
+  "native/js": {
+   "calls": {
+    "getrandom": 15,
+    "brk": 774,
+    "futex": 1,
+    "rt_sigprocmask": 2,
+    "mmap": 2,
+    "write": 1,
+    "exit_group": 1
+   },
+   "protExec": [],
+   "protExecCount": 0,
+   "threadsAfterSandboxPoint": 1,
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "error": "Exception generated by QuickJS",
+     "path": "endless loop (fuel or interrupt)",
+     "trapped": true
+    },
+    {
+     "error": "Exception generated by QuickJS",
+     "path": "JavaScript heap limit",
+     "trapped": true
+    }
+   ]
+  }
+ },
+ "union": {
+  "brk": [
+   "wasmi/widget",
+   "wasmi/js",
+   "wasmi/logic",
+   "wasmi/agent",
+   "wasmi-lazy/widget",
+   "wasmtime/widget",
+   "wasmtime/js",
+   "wasmtime-aot/widget",
+   "wasmtime-aot/js",
+   "pulley/widget",
+   "pulley/js",
+   "native/js"
+  ],
+  "mmap": [
+   "wasmi/widget",
+   "wasmi/js",
+   "wasmi/logic",
+   "wasmi/agent",
+   "wasmi-lazy/widget",
+   "wasmtime/widget",
+   "wasmtime/js",
+   "wasmtime-aot/widget",
+   "wasmtime-aot/js",
+   "pulley/widget",
+   "pulley/js",
+   "native/js"
+  ],
+  "mremap": [
+   "wasmi/widget",
+   "wasmi/js",
+   "wasmi/logic",
+   "wasmi/agent",
+   "wasmi-lazy/widget",
+   "wasmtime/widget",
+   "wasmtime/js",
+   "wasmtime-aot/widget",
+   "wasmtime-aot/js",
+   "pulley/widget",
+   "pulley/js"
+  ],
+  "rt_sigprocmask": [
+   "wasmi/widget",
+   "wasmi/js",
+   "wasmi-lazy/widget",
+   "native/js"
+  ],
+  "getrandom": [
+   "wasmi/widget",
+   "wasmi/js",
+   "wasmi-lazy/widget",
+   "native/js"
+  ],
+  "munmap": [
+   "wasmi/widget",
+   "wasmi/js",
+   "wasmi/logic",
+   "wasmi/agent",
+   "wasmi-lazy/widget",
+   "wasmtime/widget",
+   "wasmtime/js",
+   "wasmtime-aot/widget",
+   "wasmtime-aot/js",
+   "pulley/widget",
+   "pulley/js"
+  ],
+  "write": [
+   "wasmi/widget",
+   "wasmi/js",
+   "wasmi/logic",
+   "wasmi/agent",
+   "wasmi-lazy/widget",
+   "wasmtime/widget",
+   "wasmtime/js",
+   "wasmtime-aot/widget",
+   "wasmtime-aot/js",
+   "pulley/widget",
+   "pulley/js",
+   "native/js"
+  ],
+  "exit_group": [
+   "wasmi/widget",
+   "wasmi/js",
+   "wasmi/logic",
+   "wasmi/agent",
+   "wasmi-lazy/widget",
+   "wasmtime/widget",
+   "wasmtime/js",
+   "wasmtime-aot/widget",
+   "wasmtime-aot/js",
+   "pulley/widget",
+   "pulley/js",
+   "native/js"
+  ],
+  "mprotect": [
+   "wasmtime/widget",
+   "wasmtime/js",
+   "wasmtime-aot/widget",
+   "wasmtime-aot/js",
+   "pulley/widget",
+   "pulley/js"
+  ],
+  "memfd_create": [
+   "wasmtime/widget",
+   "wasmtime/js",
+   "wasmtime-aot/widget",
+   "wasmtime-aot/js",
+   "pulley/widget",
+   "pulley/js"
+  ],
+  "fcntl": [
+   "wasmtime/widget",
+   "wasmtime/js",
+   "wasmtime-aot/widget",
+   "wasmtime-aot/js",
+   "pulley/widget",
+   "pulley/js"
+  ],
+  "sigaltstack": [
+   "wasmtime/widget",
+   "wasmtime/js",
+   "wasmtime-aot/widget",
+   "wasmtime-aot/js",
+   "pulley/widget",
+   "pulley/js"
+  ],
+  "rt_sigreturn": [
+   "wasmtime/widget",
+   "wasmtime/js",
+   "wasmtime-aot/widget",
+   "wasmtime-aot/js"
+  ],
+  "close": [
+   "wasmtime/widget",
+   "wasmtime/js",
+   "wasmtime-aot/widget",
+   "wasmtime-aot/js",
+   "pulley/widget",
+   "pulley/js"
+  ],
+  "futex": [
+   "native/js"
+  ]
+ },
+ "filtered": {
+  "wasmi/widget": {
+   "exit": 0,
+   "guest": "widget",
+   "mode": "exercise",
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "growth operation limited",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "out of bounds memory access",
+     "path": "out-of-bounds load",
+     "trapped": true
+    },
+    {
+     "error": "all fuel consumed by WebAssembly",
+     "path": "fuel exhaustion",
+     "trapped": true
+    }
+   ],
+   "rt": "wasmi",
+   "sandbox": {
+    "landlock": "on, ABI 9",
+    "namespaces": "on",
+    "seccomp": "Kill, 57 instructions, exec refused",
+    "setup_ms": 1.7013779999999998,
+    "threads_at_entry": 1
+   },
+   "script_bytes": null,
+   "wasm_bytes": 168505
+  },
+  "wasmi/js": {
+   "exit": 0,
+   "guest": "js",
+   "mode": "exercise",
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "growth operation limited",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "out of bounds memory access",
+     "path": "out-of-bounds load",
+     "trapped": true
+    },
+    {
+     "error": "all fuel consumed by WebAssembly",
+     "path": "endless loop (fuel or interrupt)",
+     "trapped": true
+    },
+    {
+     "error": "growth operation limited",
+     "path": "JavaScript heap limit",
+     "trapped": true
+    }
+   ],
+   "rt": "wasmi",
+   "sandbox": {
+    "landlock": "on, ABI 9",
+    "namespaces": "on",
+    "seccomp": "Kill, 57 instructions, exec refused",
+    "setup_ms": 1.417193,
+    "threads_at_entry": 1
+   },
+   "script_bytes": 4474,
+   "wasm_bytes": 1207458
+  },
+  "wasmi/logic": {
+   "exit": 0,
+   "guest": "logic",
+   "mode": "exercise",
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "growth operation limited",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "out of bounds memory access",
+     "path": "out-of-bounds load",
+     "trapped": true
+    }
+   ],
+   "rt": "wasmi",
+   "sandbox": {
+    "landlock": "on, ABI 9",
+    "namespaces": "on",
+    "seccomp": "Kill, 57 instructions, exec refused",
+    "setup_ms": 1.6112380000000002,
+    "threads_at_entry": 1
+   },
+   "script_bytes": null,
+   "wasm_bytes": 123232
+  },
+  "wasmi/agent": {
+   "exit": 0,
+   "guest": "agent",
+   "mode": "exercise",
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "growth operation limited",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "out of bounds memory access",
+     "path": "out-of-bounds load",
+     "trapped": true
+    }
+   ],
+   "rt": "wasmi",
+   "sandbox": {
+    "landlock": "on, ABI 9",
+    "namespaces": "on",
+    "seccomp": "Kill, 57 instructions, exec refused",
+    "setup_ms": 1.570501,
+    "threads_at_entry": 1
+   },
+   "script_bytes": null,
+   "wasm_bytes": 133003
+  },
+  "wasmi-lazy/widget": {
+   "exit": 0,
+   "guest": "widget",
+   "mode": "exercise",
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "growth operation limited",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "out of bounds memory access",
+     "path": "out-of-bounds load",
+     "trapped": true
+    },
+    {
+     "error": "all fuel consumed by WebAssembly",
+     "path": "fuel exhaustion",
+     "trapped": true
+    }
+   ],
+   "rt": "wasmi-lazy",
+   "sandbox": {
+    "landlock": "on, ABI 9",
+    "namespaces": "on",
+    "seccomp": "Kill, 57 instructions, exec refused",
+    "setup_ms": 1.596661,
+    "threads_at_entry": 1
+   },
+   "script_bytes": null,
+   "wasm_bytes": 168505
+  },
+  "wasmtime/widget": {
+   "exit": 0,
+   "guest": "widget",
+   "mode": "exercise",
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x45 - <unknown>!<wasm function 0>",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x4c - <unknown>!<wasm function 1>",
+     "path": "out-of-bounds load",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:   0xf5e2 - tpl_widget.wasm!bench_compute",
+     "path": "fuel exhaustion",
+     "trapped": true
+    }
+   ],
+   "rt": "wasmtime",
+   "sandbox": {
+    "landlock": "on, ABI 9",
+    "namespaces": "on",
+    "seccomp": "Kill, 65 instructions, exec allowed",
+    "setup_ms": 1.662445,
+    "threads_at_entry": 1
+   },
+   "script_bytes": null,
+   "wasm_bytes": 168505
+  },
+  "wasmtime/js": {
+   "exit": 0,
+   "guest": "js",
+   "mode": "exercise",
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x45 - <unknown>!<wasm function 0>",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x4c - <unknown>!<wasm function 1>",
+     "path": "out-of-bounds load",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:  0x1d8f5 - qjs.wasm!JS_CallInternal\n    1:  0x54827 - qjs.wasm!JS_Call\n ",
+     "path": "endless loop (fuel or interrupt)",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:  0xf6c40 - qjs.wasm!sbrk\n    1:  0xf4ab5 - qjs.wasm!dlmalloc\n    2:  0xf",
+     "path": "JavaScript heap limit",
+     "trapped": true
+    }
+   ],
+   "rt": "wasmtime",
+   "sandbox": {
+    "landlock": "on, ABI 9",
+    "namespaces": "on",
+    "seccomp": "Kill, 65 instructions, exec allowed",
+    "setup_ms": 1.633431,
+    "threads_at_entry": 1
+   },
+   "script_bytes": 4474,
+   "wasm_bytes": 1207458
+  },
+  "wasmtime-aot/widget": {
+   "exit": 0,
+   "guest": "widget",
+   "mode": "exercise",
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x45 - <unknown>!<wasm function 0>",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x4c - <unknown>!<wasm function 1>",
+     "path": "out-of-bounds load",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:   0xf5e2 - tpl_widget.wasm!bench_compute",
+     "path": "fuel exhaustion",
+     "trapped": true
+    }
+   ],
+   "rt": "wasmtime-aot",
+   "sandbox": {
+    "landlock": "on, ABI 9",
+    "namespaces": "on",
+    "seccomp": "Kill, 65 instructions, exec refused",
+    "setup_ms": 1.8589550000000001,
+    "threads_at_entry": 1
+   },
+   "script_bytes": null,
+   "wasm_bytes": 168505
+  },
+  "wasmtime-aot/js": {
+   "exit": 0,
+   "guest": "js",
+   "mode": "exercise",
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x45 - <unknown>!<wasm function 0>",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x4c - <unknown>!<wasm function 1>",
+     "path": "out-of-bounds load",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:  0x1d8f5 - qjs.wasm!JS_CallInternal\n    1:  0x54827 - qjs.wasm!JS_Call\n ",
+     "path": "endless loop (fuel or interrupt)",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:  0xf6c40 - qjs.wasm!sbrk\n    1:  0xf4ab5 - qjs.wasm!dlmalloc\n    2:  0xf",
+     "path": "JavaScript heap limit",
+     "trapped": true
+    }
+   ],
+   "rt": "wasmtime-aot",
+   "sandbox": {
+    "landlock": "on, ABI 9",
+    "namespaces": "on",
+    "seccomp": "Kill, 65 instructions, exec refused",
+    "setup_ms": 1.837946,
+    "threads_at_entry": 1
+   },
+   "script_bytes": 4474,
+   "wasm_bytes": 1207458
+  },
+  "pulley/widget": {
+   "exit": 0,
+   "guest": "widget",
+   "mode": "exercise",
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x45 - <unknown>!<wasm function 0>",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x4c - <unknown>!<wasm function 1>",
+     "path": "out-of-bounds load",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:   0xf5e2 - tpl_widget.wasm!bench_compute",
+     "path": "fuel exhaustion",
+     "trapped": true
+    }
+   ],
+   "rt": "pulley",
+   "sandbox": {
+    "landlock": "on, ABI 9",
+    "namespaces": "on",
+    "seccomp": "Kill, 65 instructions, exec refused",
+    "setup_ms": 1.615447,
+    "threads_at_entry": 1
+   },
+   "script_bytes": null,
+   "wasm_bytes": 168505
+  },
+  "pulley/js": {
+   "exit": 0,
+   "guest": "js",
+   "mode": "exercise",
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "path": "grow 100 pages",
+     "trapped": false,
+     "value": 1
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x45 - <unknown>!<wasm function 0>",
+     "path": "grow past the limit",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:     0x4c - <unknown>!<wasm function 1>",
+     "path": "out-of-bounds load",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:  0x1d8f5 - qjs.wasm!JS_CallInternal\n    1:  0x54827 - qjs.wasm!JS_Call\n ",
+     "path": "endless loop (fuel or interrupt)",
+     "trapped": true
+    },
+    {
+     "error": "error while executing at wasm backtrace:\n    0:  0xf6c40 - qjs.wasm!sbrk\n    1:  0xf4ab5 - qjs.wasm!dlmalloc\n    2:  0xf",
+     "path": "JavaScript heap limit",
+     "trapped": true
+    }
+   ],
+   "rt": "pulley",
+   "sandbox": {
+    "landlock": "on, ABI 9",
+    "namespaces": "on",
+    "seccomp": "Kill, 65 instructions, exec refused",
+    "setup_ms": 1.612812,
+    "threads_at_entry": 1
+   },
+   "script_bytes": 4474,
+   "wasm_bytes": 1207458
+  },
+  "native/js": {
+   "exit": 0,
+   "guest": "js",
+   "mode": "exercise",
+   "paths": [
+    {
+     "ok": true,
+     "path": "5 loads, 200 deliveries, unload"
+    },
+    {
+     "error": "Exception generated by QuickJS",
+     "path": "endless loop (fuel or interrupt)",
+     "trapped": true
+    },
+    {
+     "error": "Exception generated by QuickJS",
+     "path": "JavaScript heap limit",
+     "trapped": true
+    }
+   ],
+   "rt": "native",
+   "sandbox": {
+    "landlock": "on, ABI 9",
+    "namespaces": "on",
+    "seccomp": "Kill, 57 instructions, exec refused",
+    "setup_ms": 1.637106,
+    "threads_at_entry": 1
+   },
+   "script_bytes": 4474,
+   "wasm_bytes": 0
+  }
+ },
+ "probe": {
+  "apparmor_restrict_unprivileged_userns": null,
+  "clone_into_cgroup": {
+   "child_cgroup": "0::/user.slice/user-1000.slice/user@1000.service/app.slice/nl-spike-probe-288336.scope/leaf-b",
+   "target": "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/nl-spike-probe-288336.scope/leaf-b"
+  },
+  "id_maps_after_pr_set_dumpable_0": "failed: /proc/self/setgroups: Permission denied (os error 13)",
+  "kernel": "7.1.9-arch1-2",
+  "landlock_abi": 9,
+  "landlock_ruleset": "ok: ABI 9: reading /etc/hostname fails with Permission denied (os error 13)",
+  "landlock_without_no_new_privs": "failed: landlock_restrict_self: Operation not permitted (os error 1)",
+  "lsm": "capability,landlock,lockdown,yama,apparmor,bpf",
+  "max_user_namespaces": "124283",
+  "namespaces_and_empty_root": "ok: user, net, ipc and mount namespaces with an empty read-only root",
+  "seccomp_without_no_new_privs": "failed: seccomp: Permission denied (os error 13)",
+  "unprivileged_userns_clone": "1",
+  "unshare_user_after_a_thread": "failed: unshare(CLONE_NEWUSER) with two threads: Invalid argument (os error 22)"
+ }
+}

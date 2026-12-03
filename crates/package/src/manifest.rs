@@ -52,6 +52,9 @@ pub const QUOTA_MIB: RangeInclusive<u32> = 1..=16;
 pub const DEFAULT_QUOTA_MIB: u32 = 1;
 /// Most event subscriptions.
 pub const MAX_EVENTS: usize = 128;
+/// Most pieces of the interface a plugin replaces; more than the browser's catalog
+/// has, so the catalog decides.
+pub const MAX_REPLACES: usize = 32;
 /// Longest id of a command, widget or data source, in bytes.
 pub const MAX_CONTRIBUTION_ID: usize = 32;
 /// Longest command or menu entry title, in characters.
@@ -62,6 +65,8 @@ pub const MAX_COMMANDS: usize = 64;
 pub const MAX_WIDGETS: usize = 32;
 /// Most data sources (the per-plugin budget of declarative data sources).
 pub const MAX_DATA_SOURCES: usize = 8;
+/// Most themes in `contributes.themes`.
+pub const MAX_THEMES: usize = 8;
 /// Most context menu entries.
 pub const MAX_MENUS: usize = 64;
 /// Most hotkey suggestions.
@@ -116,6 +121,8 @@ pub trait Vocabulary {
     /// Checks a suggested hotkey: well formed, in the browser's own spelling, and a
     /// chord plugins may bind; the error says why it is refused.
     fn check_hotkey(&self, chord: &str) -> Result<(), String>;
+    /// Whether `name` is a piece of the interface plugins may replace (ADR 0032).
+    fn is_piece(&self, name: &str) -> bool;
 }
 
 /// Why a manifest is refused: the first field that failed and what is wrong with it.
@@ -185,10 +192,56 @@ pub struct Manifest {
     pub storage: Storage,
     /// The event kinds the plugin subscribes to.
     pub events: Vec<EventSubscription>,
+    /// The pieces of the interface the plugin draws instead of the browser, each once,
+    /// as the manifest lists them. Only those the user accepts are replaced.
+    pub replaces: Vec<String>,
     /// What the plugin adds to the browser.
     pub contributes: Contributions,
     /// Where updates are announced, for plugins not installed from a marketplace.
     pub release_url: Option<String>,
+}
+
+impl Manifest {
+    /// Every file the manifest names, each once: the icon, the logic module, widget and
+    /// data source files, menu entry icons and the settings schema. Each must be in the
+    /// package, with the extension of the kind expected there.
+    pub fn files(&self) -> Vec<&PackagePath> {
+        let mut files = vec![&self.icon];
+        files.extend(self.logic.iter().map(|logic| &logic.module));
+        let contributes = &self.contributes;
+        files.extend(contributes.widgets.iter().map(|widget| &widget.file));
+        files.extend(contributes.data_sources.iter().map(|source| &source.file));
+        files.extend(
+            contributes
+                .menus
+                .iter()
+                .filter_map(|menu| menu.icon.as_ref()),
+        );
+        files.extend(contributes.settings.iter().map(|settings| &settings.schema));
+        files.extend(contributes.themes.iter().map(|theme| &theme.file));
+        let mut seen = HashSet::new();
+        files.retain(|path| seen.insert(*path));
+        files
+    }
+
+    /// Whether the package only contributes themes: no logic, capability, event,
+    /// replaced piece or other contribution. Such a package changes how the browser
+    /// looks and can neither run code nor read anything, which its install card says.
+    pub fn is_theme_only(&self) -> bool {
+        let c = &self.contributes;
+        !c.themes.is_empty()
+            && self.logic.is_none()
+            && self.required.is_empty()
+            && self.optional.is_empty()
+            && self.events.is_empty()
+            && self.replaces.is_empty()
+            && c.commands.is_empty()
+            && c.widgets.is_empty()
+            && c.data_sources.is_empty()
+            && c.menus.is_empty()
+            && c.hotkeys.is_empty()
+            && c.settings.is_none()
+    }
 }
 
 /// Who publishes the plugin, as the publisher states it.
@@ -200,10 +253,11 @@ pub struct Publisher {
     pub url: Option<String>,
 }
 
-/// The plugin's WebAssembly module and its memory limit.
+/// The plugin's logic module and its memory limit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Logic {
-    /// The `.wasm` module in the package.
+    /// The module in the package: a `.wasm` WebAssembly module, or a `.js` module built
+    /// by the JavaScript SDK (ADR 0030). Its extension decides which plugin host runs it.
     pub module: PackagePath,
     /// Memory limit in MiB, within [`MEMORY_MIB`].
     pub memory_mib: u32,
@@ -289,6 +343,9 @@ pub struct Contributions {
     pub hotkeys: Vec<HotkeyContribution>,
     /// The settings schema, if the plugin has settings.
     pub settings: Option<SettingsContribution>,
+    /// Themes (`theme.json` files, ADR 0029), checked by the theme parser when the
+    /// package is installed.
+    pub themes: Vec<FileContribution>,
 }
 
 /// A command menus, hotkeys and controls can run.
@@ -391,6 +448,8 @@ mod raw {
         #[serde(default)]
         pub events: Vec<Event>,
         #[serde(default)]
+        pub replaces: Vec<String>,
+        #[serde(default)]
         pub contributes: Contributes,
         #[serde(default, deserialize_with = "present")]
         pub update: Option<Update>,
@@ -472,6 +531,8 @@ mod raw {
         pub hotkeys: Vec<Hotkey>,
         #[serde(default, deserialize_with = "present")]
         pub settings: Option<Settings>,
+        #[serde(default)]
+        pub themes: Vec<FileRef>,
     }
 
     #[derive(Deserialize)]
@@ -549,17 +610,41 @@ pub fn parse(bytes: &[u8], vocabulary: &dyn Vocabulary) -> Result<Manifest, Mani
     Checker { vocabulary }.manifest(manifest)
 }
 
+/// Reads only a manifest's `id` and `version`, each checked by its own rule, for tools
+/// that name a package file (`<id>-<version>`) before the whole manifest is checked.
+/// It is not a check of the manifest: [`parse`] is.
+pub fn identity(bytes: &[u8]) -> Result<(String, Version), ManifestError> {
+    if bytes.len() > MAX_MANIFEST {
+        return Err(ManifestError::new(
+            "",
+            format!("the manifest is larger than {MAX_MANIFEST} bytes"),
+        ));
+    }
+    let tree: serde_json::Value = serde_json::from_slice(bytes).map_err(json_error)?;
+    let text = |field: &str| match tree.get(field) {
+        Some(serde_json::Value::String(text)) => Ok(text.clone()),
+        Some(_) => Err(ManifestError::new(field, "is not a string")),
+        None => Err(ManifestError::new(field, "is missing")),
+    };
+    let id = text("id")?;
+    at("id", check_id(&id))?;
+    let version = at("version", Version::parse(&text("version")?))?;
+    Ok((id, version))
+}
+
 /// Fields whose values are JSON arrays; every other value that is an array is refused.
 const LIST_FIELDS: &[&str] = &[
     "required",
     "optional",
     "sites",
     "events",
+    "replaces",
     "commands",
     "widgets",
     "data_sources",
     "menus",
     "hotkeys",
+    "themes",
     "receives",
 ];
 
@@ -619,7 +704,7 @@ fn check_contribution_id(id: &str) -> Result<(), String> {
 
 /// The plugin id: lowercase reverse-DNS, at least two labels of `[a-z0-9-]`, none
 /// starting or ending with `-`, and not reserved for the browser.
-fn check_id(id: &str) -> Result<(), String> {
+pub fn check_id(id: &str) -> Result<(), String> {
     if !ID_LEN.contains(&id.len()) {
         return Err(format!(
             "is not {} to {} bytes long",
@@ -667,6 +752,18 @@ fn check_ascii(text: &str, max: usize) -> Result<(), String> {
 
 struct Checker<'a> {
     vocabulary: &'a dyn Vocabulary,
+}
+
+/// The logic module's path: one `.wasm` or one `.js` file of the package (ADR 0030).
+fn logic_module(path: &str) -> Result<PackagePath, String> {
+    PackagePath::parse(path, FileKind::Wasm)
+        .or_else(|_| PackagePath::parse(path, FileKind::Js))
+        .map_err(|e| match crate::path::extension(path) {
+            Ok(extension) if extension != "wasm" && extension != "js" => {
+                "is neither a .wasm nor a .js module".to_string()
+            }
+            _ => e,
+        })
 }
 
 /// `result` with its error, if any, attributed to `field`.
@@ -719,10 +816,7 @@ impl Checker<'_> {
         let logic = match raw.logic {
             None => None,
             Some(logic) => {
-                let module = at(
-                    "logic.module",
-                    PackagePath::parse(&logic.module, FileKind::Wasm),
-                )?;
+                let module = at("logic.module", logic_module(&logic.module))?;
                 let memory_mib = logic.memory_mib.unwrap_or(DEFAULT_MEMORY_MIB);
                 if !MEMORY_MIB.contains(&memory_mib) {
                     return Err(ManifestError::new(
@@ -759,6 +853,7 @@ impl Checker<'_> {
             None => None,
         };
         let events = self.events(&raw.events, logic.is_some())?;
+        let replaces = self.replaces(&raw.replaces, logic.is_some())?;
         let contributes = self.contributions(&raw.contributes)?;
         let storage = self.storage(raw.storage.as_ref(), &required, &optional, &contributes)?;
         let release_url = match raw.update {
@@ -789,6 +884,7 @@ impl Checker<'_> {
             automation_sites,
             storage,
             events,
+            replaces,
             contributes,
             release_url,
         })
@@ -895,6 +991,42 @@ impl Checker<'_> {
         Ok(events)
     }
 
+    /// The pieces of the interface the plugin replaces: each a piece of the browser's
+    /// catalog, listed once. Replacing a piece needs logic: a piece shows the browser's
+    /// data and the user's actions on it reach the plugin's module.
+    fn replaces(&self, raw: &[String], has_logic: bool) -> Result<Vec<String>, ManifestError> {
+        if !raw.is_empty() && !has_logic {
+            return Err(ManifestError::new(
+                "replaces",
+                "needs logic: a replaced piece shows the browser's data and its actions reach the plugin's module",
+            ));
+        }
+        at_most("replaces", raw, MAX_REPLACES)?;
+        let mut pieces: Vec<String> = Vec::new();
+        for (i, name) in raw.iter().enumerate() {
+            let field = format!("replaces[{i}]");
+            let known =
+                check_ascii(name, MAX_CAPABILITY_NAME).is_ok() && self.vocabulary.is_piece(name);
+            if !known {
+                return Err(ManifestError::new(
+                    field,
+                    format!(
+                        "{} is not a piece of the interface this browser lets plugins replace",
+                        quote(name)
+                    ),
+                ));
+            }
+            if pieces.contains(name) {
+                return Err(ManifestError::new(
+                    field,
+                    format!("lists {} a second time", quote(name)),
+                ));
+            }
+            pieces.push(name.clone());
+        }
+        Ok(pieces)
+    }
+
     fn contributions(&self, raw: &raw::Contributes) -> Result<Contributions, ManifestError> {
         // A JSON file has one type, so each is named once across all contributions.
         let mut json_files = HashSet::new();
@@ -961,6 +1093,7 @@ impl Checker<'_> {
         };
         let widgets = file_contributions("widgets", &raw.widgets, MAX_WIDGETS)?;
         let data_sources = file_contributions("data_sources", &raw.data_sources, MAX_DATA_SOURCES)?;
+        let themes = file_contributions("themes", &raw.themes, MAX_THEMES)?;
 
         at_most("contributes.menus", &raw.menus, MAX_MENUS)?;
         let mut menus = Vec::new();
@@ -1108,6 +1241,7 @@ impl Checker<'_> {
             menus,
             hotkeys,
             settings,
+            themes,
         })
     }
 

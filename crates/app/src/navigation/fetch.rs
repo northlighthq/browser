@@ -1,0 +1,149 @@
+//! One-shot GET requests the browser makes for the user that keep nothing: search
+//! suggestions (`suggest`) and plugin marketplaces (`shell::plugin_install`).
+//!
+//! They go through a request context of their own, separate from the tabs', so they
+//! share no cookies, connections or TLS sessions with any page and cannot be tied to
+//! one. Chromium's network stack makes them, with its certificate verification and the
+//! system's proxy settings, like the tabs. The request runs on the CEF UI thread
+//! through CEF's asynchronous URL requests, so nothing blocks; its body is bounded
+//! while it arrives.
+
+use cef::*;
+use std::cell::RefCell;
+use std::sync::{Arc, Mutex};
+
+thread_local! {
+    /// The request context, created on first use on the UI thread.
+    static CONTEXT: RefCell<Option<RequestContext>> = const { RefCell::new(None) };
+}
+
+/// A request context that keeps nothing: with an empty cache path CEF keeps its state
+/// in memory, and no scheme may store cookies.
+fn context() -> Option<RequestContext> {
+    CONTEXT.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.is_none() {
+            let settings = RequestContextSettings {
+                cache_path: CefString::from(""),
+                persist_session_cookies: 0,
+                cookieable_schemes_list: CefString::from(""),
+                cookieable_schemes_exclude_defaults: 1,
+                ..Default::default()
+            };
+            *c = request_context_create_context(Some(&settings), None);
+        }
+        c.clone()
+    })
+}
+
+/// How a request ended: the body, or why it failed.
+pub type Outcome = Result<Vec<u8>, String>;
+
+/// What runs when a request ends, on the CEF UI thread.
+pub type Done = Box<dyn FnOnce(Outcome) + Send>;
+
+/// Starts a GET request for `url` asking for `accept`, refusing a body over `limit`
+/// bytes. Must run on the CEF UI thread; `done` is called there, once, with the
+/// outcome (an error too when the request is cancelled or the status is not 200). The
+/// caller must not hold state borrowed while calling this or `Urlrequest::cancel`,
+/// which can complete the request at once.
+///
+/// The request carries no cookies, credentials or referrer, does not use or fill a
+/// cache and does not follow redirects. Chromium adds its User-Agent (the same as the
+/// tabs send, so it does not single the request out), `Accept-Language`,
+/// `Accept-Encoding` and `Sec-Fetch-*`; nothing else is added.
+pub fn get(url: &str, accept: &str, limit: usize, done: Done) -> Result<Urlrequest, String> {
+    let mut context = context().ok_or("cannot create the request context")?;
+    let mut request = request_create().ok_or("cannot create a request")?;
+    request.set_url(Some(&CefString::from(url)));
+    request.set_method(Some(&CefString::from("GET")));
+    request.set_referrer(Some(&CefString::from("")), ReferrerPolicy::NO_REFERRER);
+    // Without UR_FLAG_ALLOW_STORED_CREDENTIALS no cookies or HTTP authentication are
+    // sent or stored. A redirect could leave https or the host the caller checked, so
+    // it ends the request.
+    let flags = sys::cef_urlrequest_flags_t::UR_FLAG_DISABLE_CACHE
+        | sys::cef_urlrequest_flags_t::UR_FLAG_STOP_ON_REDIRECT
+        | sys::cef_urlrequest_flags_t::UR_FLAG_NO_RETRY_ON_5XX;
+    // The flags fit in 8 bits. Their type is u32 on Linux and i32 on Windows, where C
+    // enums are `int`, so the cast does nothing there.
+    #[allow(clippy::unnecessary_cast)]
+    let flags = flags.0 as i32;
+    request.set_flags(flags);
+    request.set_header_by_name(
+        Some(&CefString::from("Accept")),
+        Some(&CefString::from(accept)),
+        1,
+    );
+    let mut client = OneShot::new(
+        Arc::new(Mutex::new(Some(Vec::new()))),
+        limit,
+        Arc::new(Mutex::new(Some(done))),
+    );
+    urlrequest_create(Some(&mut request), Some(&mut client), Some(&mut context))
+        .ok_or_else(|| "cannot start a request".to_string())
+}
+
+wrap_urlrequest_client! {
+    struct OneShot {
+        // The body so far; `None` once it grew past `limit`.
+        body: Arc<Mutex<Option<Vec<u8>>>>,
+        limit: usize,
+        // Taken when the request completes.
+        done: Arc<Mutex<Option<Done>>>,
+    }
+
+    impl UrlrequestClient {
+        fn on_download_data(&self, request: Option<&mut Urlrequest>, data: *const u8, data_length: usize) {
+            if data.is_null() {
+                return;
+            }
+            // SAFETY: CEF passes `data_length` readable bytes at `data`, valid for the
+            // duration of this call.
+            let chunk = unsafe { std::slice::from_raw_parts(data, data_length) };
+            let too_large = match self.body.lock() {
+                Ok(mut body) => match body.as_mut() {
+                    Some(b) if b.len() + chunk.len() <= self.limit => {
+                        b.extend_from_slice(chunk);
+                        false
+                    }
+                    Some(_) => {
+                        *body = None;
+                        true
+                    }
+                    None => false,
+                },
+                Err(_) => true,
+            };
+            // Cancelled outside the lock: cancelling can complete the request at once.
+            if too_large && let Some(request) = request {
+                request.cancel();
+            }
+        }
+
+        fn on_request_complete(&self, request: Option<&mut Urlrequest>) {
+            let body = match self.body.lock() {
+                Ok(mut body) => body.take(),
+                Err(_) => None,
+            };
+            let outcome = match request {
+                None => Err("CEF reported no request".to_string()),
+                Some(request) => {
+                    let http = request.response().map_or(0, |r| r.status());
+                    match body {
+                        None => Err(format!("the answer is larger than {} bytes", self.limit)),
+                        Some(_) if request.request_status() != UrlrequestStatus::SUCCESS => Err(format!(
+                            "the request failed with network error {}",
+                            request.request_error().get_raw()
+                        )),
+                        Some(_) if http != 200 => Err(format!("the server answered with HTTP status {http}")),
+                        Some(body) => Ok(body),
+                    }
+                }
+            };
+            let done = self.done.lock().ok().and_then(|mut d| d.take());
+            if let Some(done) = done {
+                done(outcome);
+            }
+        }
+    }
+}

@@ -24,6 +24,9 @@ const DANGEROUS_SWITCHES: &[&str] = &[
     "utility-cmd-prefix",
     "gpu-launcher",
     "js-flags",
+    // Runs an unsigned plugin from a directory of the caller's choice; a program that
+    // can start the browser could run its own code with the grants given to it.
+    "load-plugin",
     // Isolation weakening.
     "disable-web-security",
     "disable-site-isolation-trials",
@@ -47,6 +50,13 @@ const DANGEROUS_SWITCHES: &[&str] = &[
     // can attach a debugger or profiler, or read its memory (unlocked keyrings, saved
     // passwords being filled) through ptrace or /proc/<pid>/mem. See `deny_ptrace`.
     "allow-ptrace",
+    // Permission bypass: CEF grants every camera, microphone and screen capture
+    // request without asking the browser (`--enable-media-stream`, see
+    // `CefPermissionHandler::OnRequestMediaAccessPermission`), and Chromium's fake
+    // media UI accepts them in place of the user. Either would let a program that
+    // starts the browser watch and listen through it.
+    "enable-media-stream",
+    "use-fake-ui-for-media-stream",
     // Test double: makes the browser report that the user cannot open the TPM and
     // replaces the administrator command that would fix it with one that runs nothing.
     // Harmless in itself, but a real profile must only ever show the system's state.
@@ -195,6 +205,48 @@ fn check_switches_for(
     } else {
         Err(Refusal { switches: refused })
     }
+}
+
+/// Whether the browser starts in safe mode (`--safe-mode`): no plugin draws any piece of
+/// the interface in place of the browser, and no theme's layout is used, so the user
+/// always reaches the browser's own address bar, lock and prompts (ADR 0032). It only
+/// takes power away from plugins and themes, so it is allowed on the real profile and
+/// read generously: any spelling the parser accepts and any value (`=0` too) turn it
+/// on. After a bare `--` it is a positional argument, as for Chromium.
+pub fn safe_mode(switches: &[Switch]) -> bool {
+    switches.iter().any(|s| s.name == "safe-mode")
+}
+
+/// How many different directories `--load-plugin` may name: each unpacked plugin can
+/// start a plugin host of its own, so a command line cannot start an unbounded number
+/// of processes (`docs/plugins/developer-experience.md`, section 3).
+pub const MAX_UNPACKED_PLUGINS: usize = 8;
+
+/// The directories of unpacked plugins to load (`--load-plugin=<dir>`, repeatable), in
+/// order, each once. [`check_switches`] refuses the switch on the real profile, so this
+/// is only asked on a throwaway one. A switch without a directory, or more than
+/// [`MAX_UNPACKED_PLUGINS`] different directories, is refused rather than ignored, so a
+/// mistyped command line does not start without a plugin unnoticed.
+pub fn plugin_dirs(switches: &[Switch]) -> Result<Vec<PathBuf>, String> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for switch in switches.iter().filter(|s| s.name == "load-plugin") {
+        let dir = switch
+            .value
+            .as_deref()
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .ok_or_else(|| "--load-plugin needs a directory: --load-plugin=<dir>".to_string())?;
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    if dirs.len() > MAX_UNPACKED_PLUGINS {
+        return Err(format!(
+            "--load-plugin names {} directories; at most {MAX_UNPACKED_PLUGINS} are allowed",
+            dirs.len()
+        ));
+    }
+    Ok(dirs)
 }
 
 /// Whether the browser process must shut other programs of the user out of its memory
@@ -720,6 +772,187 @@ mod tests {
             _ => None,
         });
         assert_eq!(found, vec!["LD_PRELOAD"]);
+    }
+
+    #[test]
+    fn safe_mode_is_on_for_every_spelling_and_value_of_the_switch() {
+        for args in [
+            &["browser", "--safe-mode"][..],
+            &["browser", "-safe-mode"],
+            &["browser", "--SAFE-MODE"],
+            &["browser", "--Safe-Mode"],
+            &["browser", "-SAFE-mode"],
+            &["browser", "--safe-mode=0"],
+            &["browser", "--safe-mode=false"],
+            &["browser", "--safe-mode="],
+            &["browser", "https://example.org", "--safe-mode"],
+            &["browser", "--safe-mode", "--safe-mode=off"],
+            &[
+                "browser",
+                "--user-data-dir=/tmp/x",
+                "--safe-mode",
+                "--",
+                "--other",
+            ],
+        ] {
+            assert!(safe_mode(&parse_switches_for(args, false)), "{args:?}");
+            assert!(
+                safe_mode(&parse_switches_for(args, true)),
+                "{args:?} (Windows)"
+            );
+        }
+        // Windows also takes `/` as a prefix, in any case.
+        for arg in ["/safe-mode", "/SAFE-MODE", "/safe-mode=0"] {
+            assert!(
+                safe_mode(&parse_switches_for(["browser", arg], true)),
+                "{arg}"
+            );
+            assert!(
+                !safe_mode(&parse_switches_for(["browser", arg], false)),
+                "{arg}"
+            );
+        }
+    }
+
+    #[test]
+    fn safe_mode_is_off_without_the_exact_switch() {
+        for args in [
+            &["browser"][..],
+            &["browser", "safe-mode"],
+            &["browser", "--safe_mode"],
+            &["browser", "--safemode"],
+            &["browser", "--safe-modes"],
+            &["browser", "--safe-mode-off"],
+            &["browser", "---safe-mode"],
+            &["browser", "-- safe-mode"],
+            &["browser", "--no-safe-mode"],
+            // After `--` everything is positional, as for Chromium.
+            &["browser", "--", "--safe-mode"],
+            &["browser", "--", "/safe-mode"],
+        ] {
+            assert!(!safe_mode(&parse_switches_for(args, false)), "{args:?}");
+            assert!(
+                !safe_mode(&parse_switches_for(args, true)),
+                "{args:?} (Windows)"
+            );
+        }
+    }
+
+    #[test]
+    fn safe_mode_is_allowed_on_the_real_profile() {
+        for arg in ["--safe-mode", "--SAFE-MODE", "--safe-mode=1"] {
+            let switches = parse_switches(["browser", arg]);
+            assert_eq!(check_switches(&switches, &real_root()), Ok(()), "{arg}");
+            assert!(!is_throwaway(&switches, &real_root()));
+        }
+        let switches = parse_switches_for(["browser", "/safe-mode"], true);
+        assert_eq!(check_switches_for(&switches, &windows_root(), true), Ok(()));
+    }
+
+    #[test]
+    fn loading_a_plugin_is_refused_on_the_real_profile_however_it_is_written() {
+        let real = real_root().display().to_string();
+        let real_dir = format!("--user-data-dir={real}");
+        let inside = format!("--user-data-dir={real}/profile");
+        for args in [
+            vec!["--load-plugin=/tmp/p"],
+            vec!["-load-plugin=/tmp/p"],
+            vec!["--LOAD-PLUGIN=/tmp/p"],
+            vec!["--Load-Plugin=/tmp/p"],
+            vec!["--load-plugin"],
+            vec!["--load-plugin="],
+            vec!["--load-plugin=/tmp/p", "--load-plugin=/tmp/q"],
+            vec!["https://example.org", "--load-plugin=/tmp/p"],
+            vec!["--user-data-dir=", "--load-plugin=/tmp/p"],
+            vec![real_dir.as_str(), "--load-plugin=/tmp/p"],
+            vec![inside.as_str(), "--load-plugin=/tmp/p"],
+            // The last `--user-data-dir` wins: the real profile.
+            vec![
+                "--user-data-dir=/tmp/x",
+                real_dir.as_str(),
+                "--load-plugin=/tmp/p",
+            ],
+        ] {
+            for windows in [false, true] {
+                let switches = parse_switches_for(&args, windows);
+                assert_eq!(
+                    check_switches_for(&switches, &real_root(), false),
+                    Err(Refusal {
+                        switches: vec!["load-plugin".into()]
+                    }),
+                    "{args:?} must be refused (Windows parsing: {windows})"
+                );
+            }
+        }
+        for arg in ["/load-plugin=C:\\p", "/LOAD-PLUGIN=C:\\p", "/load-plugin"] {
+            let switches = parse_switches_for([arg], true);
+            assert!(
+                check_switches_for(&switches, &windows_root(), true).is_err(),
+                "{arg} must be refused on Windows"
+            );
+        }
+        // After `--` it is a positional argument, as in Chromium: nothing is loaded.
+        let switches = parse_switches(["--", "--load-plugin=/tmp/p"]);
+        assert_eq!(check_switches(&switches, &real_root()), Ok(()));
+        assert_eq!(plugin_dirs(&switches), Ok(vec![]));
+    }
+
+    #[test]
+    fn a_throwaway_profile_may_load_plugins_and_gets_every_directory_once_in_order() {
+        let switches = parse_switches([
+            "--user-data-dir=/tmp/throwaway",
+            "--load-plugin=/tmp/b",
+            "-LOAD-PLUGIN=/tmp/a",
+            "--load-plugin=/tmp/b",
+            "--load-plugin=relative/dir",
+        ]);
+        assert_eq!(check_switches(&switches, &real_root()), Ok(()));
+        assert_eq!(
+            plugin_dirs(&switches),
+            Ok(vec![
+                PathBuf::from("/tmp/b"),
+                PathBuf::from("/tmp/a"),
+                PathBuf::from("relative/dir"),
+            ])
+        );
+    }
+
+    #[test]
+    fn at_most_eight_different_plugin_directories_are_loaded() {
+        let args = |n: usize| {
+            let mut args = vec!["--user-data-dir=/tmp/x".to_string()];
+            args.extend((0..n).map(|i| format!("--load-plugin=/tmp/p{i}")));
+            args
+        };
+        assert_eq!(
+            plugin_dirs(&parse_switches(args(8))).map(|d| d.len()),
+            Ok(8)
+        );
+        let error = plugin_dirs(&parse_switches(args(9))).unwrap_err();
+        assert!(error.contains("9 directories; at most 8"), "{error}");
+        // The same directory named again does not count twice.
+        let mut repeated = args(8);
+        repeated.push("--load-plugin=/tmp/p0".to_string());
+        assert_eq!(
+            plugin_dirs(&parse_switches(repeated)).map(|d| d.len()),
+            Ok(8)
+        );
+    }
+
+    #[test]
+    fn a_load_plugin_switch_without_a_directory_is_refused() {
+        for args in [
+            &["--user-data-dir=/tmp/x", "--load-plugin"][..],
+            &["--user-data-dir=/tmp/x", "--load-plugin="],
+            &[
+                "--user-data-dir=/tmp/x",
+                "--load-plugin=/tmp/p",
+                "--load-plugin",
+            ],
+        ] {
+            let error = plugin_dirs(&parse_switches(args)).unwrap_err();
+            assert!(error.contains("--load-plugin=<dir>"), "{args:?}: {error}");
+        }
     }
 
     #[test]

@@ -12,4 +12,9 @@ name: string, received: number,
 /**
  * Negative when the server sent no size.
  */
-total: number, state: DownloadState, };
+total: number, state: DownloadState, 
+/**
+ * Why the file looks like a program in disguise (see `disguise`); the file is
+ * saved all the same and never opened.
+ */
+warning: string | null, };

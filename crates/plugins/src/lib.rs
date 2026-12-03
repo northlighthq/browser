@@ -1,16 +1,36 @@
 //! The browser's plugin logic that needs no CEF: the capabilities plugins are granted,
-//! the events they observe and the bus that delivers them, and the component model of
-//! their contributions.
+//! the events they observe and the bus that delivers them, the component model of
+//! their contributions, and the plugin hosts' placement, supervision and broker.
 //!
 //! The browser (`app`) owns the window, the tabs and every CEF call; it emits events and
 //! carries out what this crate decides. Keeping the decisions here, as pure logic with
 //! the clock and the browser's state passed in, lets them be tested without a browser
 //! and keeps CEF's threading rules out of them.
 
+pub mod broker;
 pub mod bus;
 pub mod capabilities;
 pub mod components;
+pub mod consent;
 pub mod events;
+pub mod gesture;
+#[cfg(target_os = "linux")]
+pub mod hosts;
+pub mod install;
+pub mod layout;
+pub mod net;
+pub mod patch;
+pub mod pieces;
+pub mod placement;
+pub mod rate;
+pub mod resolve;
+pub mod settings;
+pub mod store;
+pub mod supervisor;
+pub mod timers;
+#[cfg(target_os = "linux")]
+pub mod unpacked;
+pub mod widgets;
 
 pub use ipc::{GroupId, TabId, WorkspaceId};
 

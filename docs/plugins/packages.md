@@ -1,7 +1,8 @@
 # Plugins: manifest, packages, signing, install, update and uninstall
 
-Status: section 1 (the manifest) is implemented as section 1.1 describes; the rest is
-proposed design. Decision records: `docs/adr/0019-plugin-signing-and-trust.md`,
+Status: section 1 (the manifest) is implemented as section 1.1 describes, sections 2
+and 3 (the package container, signing and key rotation) as sections 2.1 and 3.3
+describe; the rest is proposed design. Decision records: `docs/adr/0019-plugin-signing-and-trust.md`,
 `docs/adr/0020-install-scheme-and-marketplaces.md`. Types and parsers: crate `package`.
 Sections 1 to 3 (manifest, package format, signing) are part of the protocol and
 manifest specification, licensed MIT or Apache-2.0 at the user's choice.
@@ -54,11 +55,19 @@ file. Signature domain strings are product-independent and never change with a r
 | `publisher.name` | 1 to 64 characters, plain text | Self-declared; the interface shows it as such next to the key fingerprint |
 | `publisher.url`, `homepage` | optional, `https`, at most 2,048 bytes | Shown, never fetched by the browser |
 | `icon` | path to a PNG in the package, at most 256 KiB | Decoded and re-encoded by the browser at 64 and 128 px |
-| `logic` | optional: `module` (path to the one `.wasm` file), `memory_mib` (1 to 64, default 16) | Without `logic` the plugin is declarative only and never loads in a plugin host |
+| `logic` | optional: `module` (path to the one `.wasm` file, or one `.js` module built by the JavaScript SDK, ADR 0030), `memory_mib` (1 to 64, default 16) | Without `logic` the plugin is declarative only and never loads in a plugin host |
 | `capabilities.required`, `.optional` | lists of capability names, at most 64 in total, no duplicates across both | `net:<host>`: a lowercase ASCII DNS name (IDN in punycode), no wildcard, no IP address, no port other than 443 |
 | `scopes` | object keyed by capability: `automation: { "sites": [...] }` | Sites: exact hosts or `*.` suffixes, at most 64; "all sites" is `["*"]` |
 | `events` | list of `{kind, wake}`, kinds from the catalog | Unknown kinds refused |
+| `replaces` | list of piece names from the catalog of ADR 0032, each once | Pieces of the interface the plugin draws instead of the browser; each is replaced only once the user accepted it |
 | `contributes` | see the linked documents | Every referenced file must exist in the package |
+| `contributes.themes` | list of `{id, file}`, at most 8, each a `theme.json` (ADR 0029) | A package that contributes only themes needs no capability and never loads in a plugin host (a theme package); plugins may contribute themes too, and apply them at run time with `theme.apply` (ADR 0031) |
+| `kind` | optional: `"plugin"` (default) or `"library"` | A library carries data only (section 1.2) |
+| `programs` | list of program declarations, at most 16 | Programs the plugin may run, each needing `program:<id>` (section 1.2, ADR 0034) |
+| `dbus` | list of interface declarations, at most 8 | D-Bus methods and signals the plugin may use, each needing `dbus:<id>` (section 1.2, ADR 0034) |
+| `exports`, `uses` | lists of interfaces, at most 16 each | Services offered to and used from other plugins (section 1.2, ADR 0036) |
+| `libraries` | list of `{id, version}` ranges, at most 16 | Library packages whose data the plugin references (section 1.2, ADR 0036) |
+| `contributes.page` | `styles`, `rules`, `scripts`, each a list of `{id, sites, file}` | Page modification (section 1.2, ADR 0035) |
 | `update.release_url` | optional, `https` | For plugins not installed from a marketplace (section 7) |
 
 Parsing rules (security-relevant; hostile-input tests in section 11):
@@ -87,8 +96,8 @@ Cargo workspace; `cargo +nightly fuzz run manifest` there).
 Where the table above is silent or ambiguous, the stricter reading was taken:
 
 - **Presence**: `description` (1 to 280 characters) and `icon` are required; `homepage`,
-  `publisher.url`, `logic`, `capabilities`, `scopes`, `storage`, `events`, `contributes`
-  and `update` are optional. An explicit `null` is refused for every field, and so is
+  `publisher.url`, `logic`, `capabilities`, `scopes`, `storage`, `events`, `replaces`,
+  `contributes` and `update` are optional. An explicit `null` is refused for every field, and so is
   an array anywhere but as the value of a list field (serde would otherwise read an
   object written as an array of its values).
 - **Plain text** (`name`, `description`, `publisher.name`, command and menu titles):
@@ -119,6 +128,11 @@ Where the table above is silent or ambiguous, the stricter reading was taken:
   sections use, so a manifest naming `notify`, `tabs.write`, `automation` or another
   capability of [permissions](permissions.md) section 2 is refused until the catalog has
   it (the example above uses `notify`).
+- **`logic.module`**: a `.wasm` or a `.js` path (`FileKind::Wasm`, `FileKind::Js`),
+  lowercase like every package path, so `.mjs`, `.ts` and `.JS` are refused. Its
+  extension decides the plugin host (`supervisor::Program::for_module`): `plugin-host`
+  for WebAssembly, `plugin-host-js` for JavaScript. The container does not accept `.js`
+  files yet (section 2), so a `.js` module loads only unpacked (`--load-plugin`).
 - **`scopes`**: only `automation`, present exactly when `automation` is listed (required
   or optional); 1 to 64 sites; `"*"` only alone; `*.example.org` means hosts under
   `example.org`.
@@ -128,6 +142,15 @@ Where the table above is silent or ambiguous, the stricter reading was taken:
   reveals browsing data (the browser's: High grade and above; `omnibox.keyword` must be
   added when the catalog gets it) or a menu entry that `receives` fields. Gestures, controls and
   `page_snapshot` cannot be declared in a manifest yet, so they are not checked.
+- **`replaces`**: a top-level list, not a contribution: it takes something away from
+  the browser rather than adding to it. It needs `logic` (a replaced piece shows the
+  browser's data, and actions on it reach the module); each piece once; at most 32,
+  more than the catalog has. Names are those of `plugins::pieces` written exactly
+  (`tab_list`, `omnibox`), checked through `Vocabulary::is_piece`; the grade of each
+  (ordinary or trust) is the browser's to apply when it asks for consent, not the
+  manifest's. Consent per plugin and piece is kept in the settings
+  (`replaced_pieces`), and `Consent::replaced` is the only answer to which pieces a
+  plugin draws.
 - **`events`**: need `logic` (events are deliveries to the module); each kind once; at
   most 128. The browser refuses kinds a plugin gets without subscribing
   (`contribution.hotkey_pressed`, `plugin.events_dropped`). Whether the manifest lists
@@ -146,12 +169,74 @@ Where the table above is silent or ambiguous, the stricter reading was taken:
 - **Hotkeys**: one per command, each chord once, written as the browser writes it
   (`Ctrl+Alt+W`, not `ctrl+alt+w`), and a chord `keymap::plugin_may_bind` allows.
 
+### 1.2 System, page and service fields (proposed)
+
+Proposed by ADRs 0034, 0035 and 0036; none is parsed yet, so `manifest::parse` refuses
+them as unknown fields until their work packages add them.
+
+```json
+{
+  "programs": [{
+    "id": "beets-import",
+    "binary": "/usr/bin/beet",
+    "args": ["import", "-q", "--", { "placeholder": "folder", "type": "file", "grant": "music" }],
+    "reads": ["~/Music"],
+    "writes": ["~/.config/beets", "~/.local/share/beets"],
+    "sockets": [],
+    "network": false,
+    "stdin": false,
+    "timeout_s": 600
+  }],
+  "dbus": [{
+    "id": "player",
+    "bus": "session",
+    "destination": "org.example.Player",
+    "path": "/org/example/Player",
+    "interface": "org.example.Player1",
+    "methods": [{ "name": "Play", "in": "", "out": "" }, { "name": "Seek", "in": "x", "out": "" }],
+    "signals": ["StateChanged"]
+  }],
+  "exports": [{ "interface": "com.example.llm/chat", "version": "1.2.0", "schema": "interfaces/chat.json" }],
+  "uses": [{ "interface": "com.example.llm/chat", "version": "^1.2", "required": false }],
+  "libraries": [{ "id": "com.example.icons", "version": "^2.0" }],
+  "contributes": {
+    "page": {
+      "styles": [{ "id": "dark", "sites": ["news.example"], "file": "page/dark.css" }],
+      "rules": [{ "id": "trackers", "sites": ["*"], "file": "page/rules.json" }],
+      "scripts": [{ "id": "notes", "sites": ["*.wiki.example"], "file": "page/notes.js", "frames": "top" }]
+    }
+  }
+}
+```
+
+| Field | Rules |
+|---|---|
+| `programs[].id` | The widget id rule (`[a-z0-9_-]`, 1 to 32); the capability is `program:<id>` and must be listed in `capabilities` |
+| `programs[].binary` | Absolute path, no `..`, at most 256 bytes; at approval and before each run the browser checks that it and every directory above it are owned by root and not writable by group or others |
+| `programs[].args` | At most 64 items: literal strings (no NUL, at most 256 bytes) and placeholders `{placeholder, type}` with `type` one of `string` (with `max_len` and `chars`: `alnum`, `text`), `integer` (with `min`, `max`), `enum` (with `values`), `file` (with `grant`, a granted folder); a placeholder before a literal `--` needs `option`, the option it is the value of; values never start with `-` |
+| `programs[].reads`, `.writes` | Paths under the home directory (`~/...`) or absolute; each shown on the sheet; refused: the folders ADR 0034 refuses as file grants, and the browser's profile |
+| `programs[].sockets` | Absolute paths of pathname UNIX sockets the program may connect to, each shown on the sheet |
+| `programs[].network`, `.stdin` | Booleans, default `false`; `stdin: true` lets the plugin pass at most 1 MiB |
+| `programs[].timeout_s` | 1 to 3,600, default 60 |
+| `dbus[].bus` | `session` or `system` |
+| `dbus[].destination`, `.path`, `.interface` | Exact names, no wildcards; destinations on the refused list of ADR 0034 are refused |
+| `dbus[].methods`, `.signals` | Exact member names; method signatures in D-Bus type notation, checked by the bus helper on every call and reply |
+| `exports[].interface` | `<reverse-dns prefix>/<name>`; the prefix must be the plugin id or a prefix of it, so publishers cannot claim each other's names |
+| `exports[].version`, `uses[].version` | A semver version; a range of `^`, `~` or an exact version |
+| `exports[].schema` | A JSON file in the package in the schema subset of ADR 0036 |
+| `libraries[]` | A library id and a version range; the library must be installed or installed with the plugin |
+| `contributes.page.*[].sites` | As `scopes.automation.sites`; `"*"` is allowed in `styles` and `rules`, refused for redirects (`page.redirect`), and in `scripts` only as a wish the user still chooses on the grant |
+| `contributes.page.styles[].file` | A `.css` file parsed and validated in Rust (ADR 0035, tier 1) |
+| `contributes.page.rules[].file` | A `.json` rule list (ADR 0035, tier 2), at most 5,000 rules per plugin |
+| `contributes.page.scripts[].file`, `.frames` | A `.js` file; `frames` is `top` (default) or `all` |
+| `kind: "library"` | Allowed fields: identity, `description`, `icon`, `publisher`, `contributes.themes`, `contributes.components`, `contributes.icons`; refused: `logic`, `capabilities`, `events`, `replaces`, `exports`, `uses`, `programs`, `dbus`, `storage` |
+
 Not implemented here:
 
-- Whether each named file exists in the package with that type is checked with the
-  container (work package P3). The contents of widget files, data source files and
-  settings schemas are checked by their own validators (U3, U6, U8), which installing a
-  package must call before it is accepted.
+- Whether each named file exists in the package is checked against the container by
+  `package::container::Package::check_manifest` (section 2.1). The contents of widget
+  files, data source files and settings schemas are checked by their own validators
+  (U3, U6, U8), which installing a package must call before it is accepted.
 - No field declares the `omnibox.keyword` keyword, gesture binding suggestions or shield
   card sections yet; until one is specified, a manifest containing them is refused for an
   unknown field.
@@ -185,14 +270,52 @@ package
   There are no directories, links or permissions.
 - The first entry is `plugin.json`. Allowed extensions: `.json`, `.png`, `.wasm` (at
   most one, the one `logic.module` names), `.txt` (licences). Others are refused.
+  Proposed additions: `.js` for JavaScript logic (ADR 0030) and content scripts
+  (ADR 0035), `.css` for page style rules (ADR 0035), added to
+  `container::EXTENSIONS` by the work packages that need them.
 - Contents are checked against their digests when the package is installed and when it
   is loaded; the browser reads files only through the verified container.
 
+### 2.1 Implementation
+
+`package::container` reads and writes the container: `read` checks the layout,
+`Container::verify` the signature, every digest and the key rotation chain (in the
+order of section 4.3), and `Package::check_manifest` the files against the parsed
+manifest. `write` makes an unsigned package and `sign` signs it; both run the reader's
+checks on what they produce. Fuzz targets for the reader and the rotation file are in
+`crates/package/fuzz/` (`cargo +nightly fuzz run container`, `... run rotation`).
+
+Where the format above is silent or ambiguous, the stricter reading was taken:
+
+- **One encoding**: the entries after `plugin.json` are sorted by the bytes of their
+  paths; the writer sorts them and the reader refuses any other order (which also
+  refuses a path listed twice). With the other rules, every accepted package has exactly
+  one layout, and writing the files that were read gives back the same bytes (the fuzz
+  target checks this).
+- **Size**: the 16 MiB limit is on the whole file, header included.
+- **Paths**: container paths follow the same rules as the manifest's paths
+  (`package::path`). Only lowercase ASCII is allowed, so two paths cannot be equal after
+  case folding; no separate check exists. A path may not also be the directory of
+  another path (`a.json` beside `a.json/b.json`), so a package can always be unpacked
+  into a directory.
+- **Extensions**: `container::EXTENSIONS` lists them in one place. Files the manifest
+  does not name are allowed (licences, a key rotation chain, files a widget refers to).
+  "At most one `.wasm`" is a layout rule; that it is the module `logic.module` names is
+  checked against the parsed manifest, and a declarative plugin may not carry one.
+- **Unsigned packages**: `devkit pack` writes the key and signature as zeros and
+  `devkit sign` fills them in. Verification refuses such a package as unsigned before it
+  looks at anything else.
+- **Against the manifest** (`check_manifest`): every file the manifest names
+  (`Manifest::files`) must be in the package; the manifest's path rules already fix
+  each file's extension. The icon is at most 256 KiB; its contents are not inspected
+  here (the browser decodes and re-encodes it). The manifest's own 64 KiB limit is
+  applied by `manifest::parse`. A key rotation chain must be about the manifest's id.
+- **Errors** name the entry and quote paths escaped to printable ASCII.
+
 ## 3. Signing
 
-- Algorithm: Ed25519 (RFC 8032), through `ring` (already a dependency of the browser:
-  `ring::signature::ED25519` to verify, `Ed25519KeyPair` to sign in `devkit`). No new
-  cryptographic dependency.
+- Algorithm: Ed25519 (RFC 8032), through `ed25519-dalek` with strict verification
+  (section 3.3).
 - Signed message: the domain string `plugin package v1` followed by a zero byte, then
   every byte of the package from `magic` up to and including `key`. Since each entry
   carries its file's SHA-256, the signature covers every file, the manifest included.
@@ -201,11 +324,11 @@ package
   of its base32 encoding in groups of four (`K7QF-2M4D-...`), and in full on the
   plugin's page.
 - Publisher keys are generated and kept by authors (`devkit key new`,
-  [developer-experience](developer-experience.md)). `ring` reads only unencrypted
-  PKCS#8, so the key file is the PKCS#8 document sealed with a passphrase the way the
-  vault seals data: Argon2id (the vault's password costs) and XChaCha20-Poly1305, with
-  the `argon2` and `chacha20poly1305` crates the workspace already uses. The unencrypted
-  document exists only in memory while signing.
+  [developer-experience](developer-experience.md)). The key file is the key's PKCS#8
+  document sealed with a passphrase the way the vault seals data: Argon2id (the vault's
+  password costs) and XChaCha20-Poly1305, with the `argon2` and `chacha20poly1305`
+  crates the workspace already uses. The unencrypted document exists only in memory
+  while signing.
 
 ### 3.1 Key pinning (trust on first use)
 
@@ -213,7 +336,7 @@ package
   The install card says whether this key is new to the browser or already signs other
   installed plugins.
 - Every later package for that id must be signed by the pinned key, or carry a valid
-  rotation statement from it (section 3.2). Anything else is refused as an update; the
+  rotation chain from it (section 3.2). Anything else is refused as an update; the
   user can only uninstall and install it as a new plugin, with a warning that the
   publisher's identity changed.
 - A marketplace index states each entry's key fingerprint, but it never overrides a
@@ -224,12 +347,63 @@ package
 Rotation refines the rule that updates are signed by the same key: without it, a
 publisher who must replace a key loses every user's pin.
 
-A package may contain `key-rotation.json`:
-`{ "id", "old_key", "new_key", "signature" }`, where `signature` is the old key's
-Ed25519 signature over `plugin key rotation v1`, a zero byte, the id's bytes, a zero
-byte, the old key and the new key. An update signed by the new key with a valid
-statement from the pinned key replaces the pin; the browser shows "the publisher of
-Weather changed its signing key". A lost key cannot be rotated; that is a new identity.
+A package may contain `key-rotation.json`, a chain of statements, oldest first: a JSON
+array of `{ "id", "old_key", "new_key", "signature" }`, where `signature` is the old
+key's Ed25519 signature over `plugin key rotation v1`, a zero byte, the id's bytes, a
+zero byte, the old key and the new key. Each statement starts at the key the previous
+one ends at, and the last ends at the key that signs the package. An update whose chain
+passes through the pinned key replaces the pin with the package's key; the browser
+shows "the publisher of Weather changed its signing key". A chain lets a user who
+skipped the versions signed by an intermediate key follow the publisher. A lost key
+cannot be rotated; that is a new identity.
+
+### 3.3 Implementation
+
+`package::key` holds public keys, signing keys and fingerprints; `package::rotation` the
+chain (`Rotation`) and the pinning decision (`accept_key`); `package::keyfile` the
+sealed key file. `devkit key new`, `key show`, `key rotate`, `pack` and `sign` use them
+and do only the file and terminal I/O.
+
+- **Library**: `ed25519-dalek` 3 rather than `ring`, which this section named before
+  it was implemented. Its `verify_strict` refuses signatures whose scalar is not
+  canonical (S at or above the group order) or whose commitment R has small order, and
+  `VerifyingKey::is_weak` refuses small-order public keys, which would verify forged
+  signatures; with `ring` these checks would have to be written by hand. It is pure
+  Rust, so the MIT or Apache-2.0 crate stays free of C and assembly, and it shares
+  `curve25519-dalek` with the `x25519-dalek` the vault already uses. New crates in the
+  build: `ed25519-dalek` (BSD-3-Clause), `ed25519`, `signature` and `sha2` (MIT or
+  Apache-2.0); SHA-256 comes from `sha2`.
+- **Public keys** are refused when their encoding is not canonical (a y coordinate at
+  or above 2^255 - 19, a second spelling of a valid point), when they are not a curve
+  point, or when the point has small order. A key is pinned and fingerprinted by its
+  32 bytes, so each key has one spelling.
+- **Fingerprint**: base32 as RFC 4648 defines it (uppercase, no padding). The short
+  form is the first 20 characters in groups of four (`EH7D-DX5B-KSRG-CYTL-7BKA`), the
+  full one all 52 characters in groups of four.
+- **Key file** (`keyfile`, 158 bytes): magic `PLUGKEY\0`, version 1, the Argon2id
+  costs, salt (16 bytes), XChaCha20-Poly1305 nonce (24), the public key in the clear
+  (so `key show` needs no passphrase) and the sealed 48-byte PKCS#8 document with its
+  tag; everything before the sealed document is associated data. New files use the
+  vault's costs (64 MiB, 3 passes, 4 lanes); costs below the vault's minimum or above
+  its maximum are refused before Argon2id runs. Passphrases are normalized to NFC, as
+  the vault does. The PKCS#8 document is the RFC 8410 version 1 form OpenSSL writes;
+  other forms are refused.
+- **Rotation chain**: section 3.2 described one statement; the file holds a chain so
+  that a user two rotations behind is not stranded. At most 16 statements and 16 KiB.
+  Keys and signatures are lowercase hex (uppercase is a second spelling and is
+  refused); unknown, duplicate, missing and `null` fields are refused, and so is a
+  statement written as an array. Every statement must be signed by its old key, name a
+  valid plugin id (the same in every statement), and hand over to a different key; no
+  key may appear twice in a chain (no cycles). The chain is checked whenever a package
+  carries one, whatever is pinned, and must end at the package's key; it must be about
+  the manifest's id. A package signed by the pinned key is accepted whatever its chain
+  says, so publishers can keep shipping the chain for users who have not updated.
+- **Pinning decision** (`accept_key(pinned, id, package)`): `Same` when the pinned key
+  signed the package; `Rotated` when the pinned key is the old key of a statement in the
+  package's chain; refused otherwise. Version and permission checks of updates are not
+  part of it (work package D3).
+
+## 4. Install sources
 
 ## 4. Install sources
 
@@ -315,6 +489,13 @@ Drawn by the browser on the surface, from the verified package only:
 - the memory limit when it is above the default;
 - what it adds: widgets and their placements, menu entries, suggested hotkeys,
   settings, address-bar keyword;
+- what it reaches outside the browser (ADR 0034): each declared program with its
+  binary, folders, sockets and network access; each D-Bus interface with its methods;
+  the kinds of folders, devices and hosts it will ask for (the resources themselves are
+  chosen later, one by one);
+- the sites each page tier applies to (ADR 0035);
+- each service it exports and uses, with the provider's name and whether it is
+  installed, and each library it needs (ADR 0036);
 - download size;
 - Install and Cancel; Install is armed 500 ms after the card is shown.
 
@@ -351,6 +532,28 @@ asks to unlock it so the plugin seal stays current (section 9).
 `installed.json` is parsed strictly (unknown fields refused, bounded counts); a record
 that does not validate disables that plugin with a warning and leaves the others.
 
+### 6.3 Implementation
+
+Pure decisions in `plugins::install` (records, update decisions, the seal's plaintext
+and comparison, `check` and `verify_installed`); files and sealing in the browser
+(`app::installed`, `shell/plugin_install/`, sealing through the vault's worker thread).
+Every file is read without following links and with a size bound, and written through
+a temporary file and a rename.
+
+| File | Format | Contents |
+|---|---|---|
+| `installed.json` | `{"format": 1, "plugins": [...]}` | One record per plugin: `id`, `version`, `key` (64 hex), `package_sha256`, `source` (`{"file": true}` only so far), `installed`, `updated` (ms since the epoch), `enabled`, `auto_update`, `grants` (non-sensitive only), `event_switches` (kind to on/off), `previous` (`version`, `package_sha256`) |
+| `seal` | vault-sealed `{"format": 1, "records": <SHA-256 of installed.json>, "plugins": {<id>: <SHA-256 of its canonical record>}}`, context `plugin set v1` | What the browser last wrote |
+| `<id>/grants.sealed` | vault-sealed `{"format": 1, "id", "key", "grants": [...]}`, context naming the plugin and its key | Sensitive grants |
+| `<id>/<version>.package` | the signed package as installed | The current and the previous version only |
+
+Deviations from section 6: the previous version is kept under its own version's name
+rather than as `previous.package`, so a rollback is the same load as any other; only
+file installs are recorded (`source` `{"file": true}`), and a plugin installed from a
+marketplace is recorded the same way (ADR 0039); `placements` are not recorded yet.
+A version change of a format is a new `format` number, and a file of an unknown format
+disables what it describes rather than being guessed at.
+
 ### 6.2 Loading at start-up
 
 For each enabled record: read the package, check layout, signature with the pinned key
@@ -365,7 +568,8 @@ contributions are registered at once; logic loads only on a wake-up.
   it, shows updates for plugins installed from it.
 - With `auto_update` on (per plugin, user's choice), the browser checks at most once a
   day, on a worker thread, through the plugin's source: the marketplace index it came
-  from, or `update.release_url`:
+  from, or `update.release_url` (ADR 0039 drops the daily marketplace fetch: updates
+  from a marketplace are found when the user opens it). A release descriptor:
 
   ```json
   { "id": "org.example.weather", "version": "1.3.0",
@@ -385,6 +589,13 @@ contributions are registered at once; logic loads only on a wake-up.
   is kept as `previous.package`, and "Roll back" reinstalls it (the version check is waived
   for that one step, and the key check is not).
 - Downgrades from any source other than "Roll back" are refused.
+
+Implemented: the update decision (`plugins::install::update`: version, key pinning and
+rotation chains, added capabilities, hosts, sites, pieces or memory need the card, the
+rest applies and revokes silently, one rollback) and rollback from the plugin's page.
+The `auto_update` switch is stored per plugin but nothing checks for updates yet (no
+release descriptor fetch); installing a file of a newer version goes through the same
+decision and card.
 
 ## 8. Uninstall
 
@@ -414,6 +625,14 @@ Same-user malware can write the profile. What the design does about it:
   programs cannot be detected. Set up a keyring to detect them."
 - Rolling `installed.json` and `seal` back together to an older authentic pair is not
   detected (the vault's known limit for rollback).
+
+Implemented with these choices: a change that adds something (install, update, a
+grant, turning a plugin on) waits for the Passwords keyring to be unlocked, so the seal
+can follow it; a change that removes something (revoking, turning off, uninstalling)
+applies at once and is sealed at the next unlock. The seal is compared once per
+session, at the first unlock, with the records read at start-up. A missing seal counts
+as "everything changed" only when a keyring existed at start-up; plugins found changed
+are turned off (not deleted) and the notice names them.
 
 ## 10. Development install
 

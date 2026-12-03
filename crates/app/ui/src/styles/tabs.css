@@ -17,7 +17,7 @@
 
 .list::-webkit-scrollbar-thumb {
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--scrollbar-thumb);
 }
 
 .tabs {
@@ -91,7 +91,7 @@
   background: var(--fill-active);
   box-shadow:
     inset 0 0 0 1px var(--hairline),
-    0 1px 2px rgba(0, 0, 0, 0.25);
+    0 1px 2px var(--shadow-raise);
   opacity: 0;
   pointer-events: none;
   transform: translateY(var(--y, 0));
@@ -118,7 +118,7 @@
   background: var(--fill-active);
   box-shadow:
     inset 0 0 0 1px var(--hairline),
-    0 1px 2px rgba(0, 0, 0, 0.25);
+    0 1px 2px var(--shadow-raise);
   transition:
     color var(--fast) ease,
     transform 180ms var(--spring),
@@ -130,7 +130,7 @@
 body.light .list.moving .tabs > .row.active {
   box-shadow:
     inset 0 0 0 1px var(--hairline),
-    0 1px 3px rgba(0, 0, 0, 0.08);
+    0 1px 3px var(--shadow-raise);
 }
 
 /* A drop lands: the drag's layout is let go at once and rows glide from where they were
@@ -181,7 +181,7 @@ body.light .list.moving .tabs > .row.active {
   width: 14px;
   height: 14px;
   margin: 1px;
-  border: 2px solid rgba(255, 255, 255, 0.14);
+  border: 2px solid var(--spinner-track);
   border-top-color: var(--text-2);
   border-radius: 50%;
   animation: spin 700ms linear infinite;
@@ -247,17 +247,17 @@ body.light .list.moving .tabs > .row.active {
 body.light .highlight {
   box-shadow:
     inset 0 0 0 1px var(--hairline),
-    0 1px 3px rgba(0, 0, 0, 0.08);
+    0 1px 3px var(--shadow-raise);
 }
 
 body.light .zoom,
 body.light .download progress,
 body.light .download progress::-webkit-progress-bar {
-  background: rgba(0, 0, 0, 0.08);
+  background: var(--well);
 }
 
 body.light .spinner {
-  border-color: rgba(0, 0, 0, 0.12);
+  border-color: var(--spinner-track);
   border-top-color: var(--text-2);
 }
 
@@ -393,13 +393,8 @@ body.compact .new-tab-row .new-container {
 }
 
 .lightning-bolt {
-  fill: #ffc629;
-  stroke: #d99200;
+  fill: var(--bolt);
+  stroke: var(--bolt-edge);
   stroke-width: 1.2;
   stroke-linejoin: round;
-}
-
-body.light .lightning-bolt {
-  fill: #ffb800;
-  stroke: #a86b00;
 }

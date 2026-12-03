@@ -5,13 +5,13 @@
    folder icon only. */
 .group-header,
 .tab.in-group {
-  --card: rgba(255, 255, 255, 0.07);
+  --card: var(--group-card);
   background: var(--card);
 }
 
 body.light .group-header,
 body.light .tab.in-group {
-  --card: rgba(255, 255, 255, 0.75);
+  --card: var(--group-card);
 }
 
 .group-header {
@@ -83,11 +83,11 @@ body[data-drag="tab"] .group-header.drag-over {
 }
 
 .tab.in-group:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--group-card-hover);
 }
 
 body.light .tab.in-group:hover {
-  background: #fff;
+  background: var(--group-card-hover);
 }
 
 .tab.in-group.group-end {

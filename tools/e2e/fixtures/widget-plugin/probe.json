@@ -1,0 +1,7 @@
+{
+  "id": "probe",
+  "title": "Probe",
+  "placements": { "sidebar.top": { "sizes": ["s", "m"] } },
+  "layouts": {},
+  "logic": true
+}

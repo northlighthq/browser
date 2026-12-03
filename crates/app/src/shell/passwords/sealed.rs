@@ -997,7 +997,10 @@ fn lock_step(lock: u32) {
 /// seals them first).
 fn finish_lock(keyring: Option<KeyringId>) {
     submit(Job::Lock { keyring });
-    with_shell(|s| s.passwords.logins.clear());
+    with_shell(|s| {
+        s.passwords.logins.clear();
+        s.passwords.origins.clear();
+    });
     close_dropdown();
     push_state();
 }
@@ -1041,6 +1044,9 @@ fn close_container_tabs(id: ContainerId) {
     let session = Session::Container { id };
     let tabs: Vec<(TabId, Option<Browser>)> = with_shell(|s| {
         s.permission_answers.retain(|a| a.session != session);
+        // Its remembered site permissions are kept in memory only, until it locks;
+        // what Chromium holds for the visits goes as its tabs close.
+        s.site_permissions.forget_session(session);
         s.passwords.offers.retain(|o| o.container != id);
         let tabs: Vec<(TabId, Option<Browser>)> = s
             .entries

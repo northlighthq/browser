@@ -8,7 +8,7 @@ import { createSignal, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { openChildDocument } from "../app/childdoc";
 import { notePress, onContextMenu } from "../overlays/menu/state";
-import { ui } from "../app/store";
+import { placed } from "../app/store";
 
 declare global {
   // Called by the browser process (`ensure_top_bar` in shell/top_bar.rs) as a user
@@ -24,8 +24,8 @@ const TOP_BAR_NAME = "browser-top-bar";
 /** The top bar's document, once it is open. */
 export const [topBarDoc, setTopBarDoc] = createSignal<Document | null>(null);
 
-/** The address bar and the navigation buttons are in the top bar, not the sidebar. */
-export const topBarShown = () => ui.settings.addressBar === "top";
+/** The address field is in the top bar, not the sidebar. */
+export const topBarShown = () => placed("topBar", "omnibox");
 
 /**
  * Lets the browser open the top bar, with `content` drawn into it. The browser asks

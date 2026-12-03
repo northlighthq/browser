@@ -8,12 +8,18 @@
 // its shield (left by the shield checks). "site cards open from the top bar too" opens
 // the lock card of the page the certificate check leaves. The HTTPS checks need openssl
 // (see fixtures.mjs). Every check puts the address field back in the sidebar.
+// The escape chord's checks open their own tabs and close them, and put the sidebar,
+// the address field and the replacements setting back; the one in safe mode runs after
+// shutdown.restartInSafeMode.
 
 import { X509Certificate } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { origin, secure, certFingerprint, certProblem, cardOrigin, secretCookieValue } from "../lib/fixtures.mjs";
-import { sleep, targets, waitFor, Session, check, ui, surf, uiState, command, atRest, activeTitle } from "../lib/harness.mjs";
-import { centerOf, press, leftClick } from "../lib/input.mjs";
-import { insideWindow, drawnCard, cardClosed, clickCardButton } from "../lib/surface.mjs";
+import { sleep, profile, display, findProgram, targets, waitFor, Session, check, ui, surf, uiState, command, atRest, activeTitle } from "../lib/harness.mjs";
+import { centerOf, press, leftClick, rightClick } from "../lib/input.mjs";
+import { nativeKeyboard } from "../lib/keyboard.mjs";
+import { insideWindow, drawnCard, drawnMenu, openMenu, cardClosed, clickCardButton } from "../lib/surface.mjs";
 
 export const iconsDoNotEditAddress = check("clicking the address bar's icons does not start editing the address", async () => {
   // Real mouse input on the lock and the shield, and beside the shield, in the sidebar
@@ -334,4 +340,244 @@ export const cardsFromTopBar = check("site cards open from the top bar too, belo
     bar.close();
     await command({ cmd: "set_address_bar", position: "sidebar" });
   }
+});
+
+// The escape chord, Ctrl+Shift+L, sent to `session` (DevTools key events reach the
+// browser's keyboard handlers before the page, as a user's keys do). DevTools
+// modifiers: Ctrl 2, Shift 8.
+const escapeChord = async (session) => {
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await session.send("Input.dispatchKeyEvent", { type, windowsVirtualKeyCode: 0x4c, nativeVirtualKeyCode: 0x4c, modifiers: 2 | 8 });
+  }
+};
+
+// The escape chord's lock card on screen: the browser marked it (`escape`), and it
+// shows the offer to turn replacements off or back on.
+const escapeCard = (what) => {
+  let seen = "";
+  return waitFor(`the escape chord's lock card ${what}`, async () => {
+    const ref = (await uiState()).card;
+    const drawn = ref?.card === "lock" ? await drawnCard() : null;
+    const data = drawn && JSON.parse(await ui.eval("JSON.stringify(globalThis.siteCard ?? null)"));
+    const offer = data?.escape && (await surf.eval(`document.querySelector(".site-card .card-escape")?.innerText ?? null`));
+    seen = `card ${JSON.stringify(ref)}, drawn ${!!drawn}, escape ${data?.escape}`;
+    return offer ? { ...drawn, site: data.site, offer } : null;
+  }).catch((e) => {
+    throw new Error(`${e.message}; ${seen}`);
+  });
+};
+
+const savedReplacements = () => {
+  try {
+    return JSON.parse(readFileSync(join(profile, "settings.json"), "utf8")).replacements;
+  } catch {
+    return undefined;
+  }
+};
+
+export const escapeChordEverywhere = check("Ctrl+Shift+L shows the browser's own lock card from the page, the UI page, a menu and the top bar, and turns replacements off and on", async () => {
+  const url = `${origin}/one.html?escape`;
+  await command({ cmd: "open_tab", url });
+  const tab = await waitFor("escape tab active", async () => { const x = await uiState(); return x.tabs.find((t) => t.id === x.active && t.url === url && !x.loading); });
+  const pageTarget = await waitFor("escape tab target", async () => (await targets()).find((t) => t.url === url));
+  const page = new Session(pageTarget.webSocketDebuggerUrl);
+  try {
+    // The page tries to take the chord for itself.
+    await page.eval(`window.__escapeSeen = 0; addEventListener("keydown", (e) => { if (e.keyCode === 76) { window.__escapeSeen++; e.preventDefault(); e.stopImmediatePropagation(); } }, true); 1`);
+    await escapeChord(page);
+    const fromPage = await escapeCard("from the page");
+    if (fromPage.site !== "127.0.0.1") throw new Error(`the card is about ${fromPage.site}`);
+    if (!insideWindow(fromPage)) throw new Error(`the card is cut off: ${JSON.stringify(fromPage)}`);
+    if ((await page.eval("window.__escapeSeen")) !== 0) throw new Error("the page saw the escape chord");
+    // Below the browser's own address field, which it hangs from.
+    const field = await ui.eval(`(() => { const r = document.querySelector(".omnibox").getBoundingClientRect(); return { bottom: r.bottom }; })()`);
+    if (fromPage.top < field.bottom) throw new Error(`the card covers the address field: ${fromPage.top} < ${field.bottom}`);
+
+    // Turned off and back on from the card, and saved each time.
+    if (!fromPage.offer.includes("Turn off")) throw new Error(`the offer reads "${fromPage.offer}"`);
+    await clickCardButton("Turn off");
+    await waitFor("replacements off", async () => (await uiState()).replacements === false && savedReplacements() === false);
+    await waitFor("offer to turn back on", () => surf.eval(`document.querySelector(".site-card .card-escape")?.innerText.includes("Turn back on") ?? false`));
+    await clickCardButton("Turn back on");
+    await waitFor("replacements on", async () => (await uiState()).replacements === true && savedReplacements() === true);
+    await press(surf, "Escape");
+    await cardClosed();
+
+    // From the UI page, with its own keyboard handler.
+    await escapeChord(ui);
+    await escapeCard("from the UI page");
+    await press(surf, "Escape");
+    await cardClosed();
+
+    // From a menu on the surface: the menu makes way for the card.
+    await rightClick(page, await centerOf(page, "body"));
+    await openMenu("page");
+    await waitFor("menu drawn", drawnMenu);
+    await escapeChord(surf);
+    await escapeCard("from a menu");
+    if ((await uiState()).menu !== null) throw new Error("the menu stayed open under the card");
+    await press(surf, "Escape");
+    await cardClosed();
+
+    // A lock card opened with a click is not the chord's.
+    await leftClick(ui, await centerOf(ui, ".omnibox .site-button"));
+    await waitFor("lock card from its icon", async () => (await uiState()).card?.card === "lock" && (await drawnCard()));
+    await atRest(surf);
+    if (await surf.eval(`!!document.querySelector(".site-card .card-escape")`)) throw new Error("a clicked lock card offers to turn replacements off");
+    await press(surf, "Escape");
+    await cardClosed();
+
+    // From the top bar, below its address field.
+    await command({ cmd: "set_address_bar", position: "top" });
+    const t = await waitFor("top bar", async () => (await targets()).find((t) => t.title === "Browser top bar"));
+    const bar = new Session(t.webSocketDebuggerUrl);
+    try {
+      await waitFor("address bar in the top bar", () => bar.eval("!!document.querySelector('.omnibox .site-button')"));
+      await atRest(bar);
+      await escapeChord(bar);
+      const fromBar = await escapeCard("from the top bar");
+      const barField = await bar.eval(`(() => { const r = document.querySelector(".omnibox").getBoundingClientRect(); return { bottom: r.bottom }; })()`);
+      if (fromBar.top < barField.bottom) throw new Error(`the card covers the top bar's address field: ${fromBar.top} < ${barField.bottom}`);
+      await press(surf, "Escape");
+      await cardClosed();
+    } finally {
+      bar.close();
+      await command({ cmd: "set_address_bar", position: "sidebar" });
+    }
+  } finally {
+    page.close();
+    if ((await uiState()).card) {
+      await press(surf, "Escape");
+      await cardClosed();
+    }
+    if ((await uiState()).replacements === false) await command({ cmd: "set_replacements", enabled: true });
+  }
+  await command({ cmd: "close_tab", id: tab.id });
+  await waitFor("escape tab closed", async () => !(await uiState()).tabs.some((t) => t.id === tab.id));
+});
+
+export const escapeChordLeavesDialogs = check("Ctrl+Shift+L on a page that traps nothing changes nothing about its dialogs: a confirm() after it is shown and answered", async () => {
+  const url = `${origin}/one.html?no-trap`;
+  const before = (await uiState()).active;
+  await command({ cmd: "open_tab", url });
+  const tab = await waitFor("tab active", async () => { const x = await uiState(); return x.tabs.find((t) => t.id === x.active && t.url === url && !x.loading); });
+  const pageTarget = await waitFor("tab target", async () => (await targets()).find((t) => t.url === url));
+  const page = new Session(pageTarget.webSocketDebuggerUrl);
+  try {
+    // Pressed only to look at the lock card: no fullscreen, no dialog, no flood.
+    await escapeChord(page);
+    await escapeCard("over a quiet page");
+    await press(surf, "Escape");
+    await cardClosed();
+    await page.eval(`setTimeout(() => { window.answer = confirm("Delete this draft?"); }, 0); true`);
+    const prompt = await waitFor("the page's confirm", async () => { const p = (await uiState()).prompt; return p?.kind === "confirm" && p; });
+    await command({ cmd: "answer_prompt", id: prompt.id, accept: true, text: "" });
+    await waitFor("the confirm answered yes", async () => (await page.eval("window.answer")) === true && !(await uiState()).prompt);
+  } finally {
+    page.close();
+    if ((await uiState()).card) {
+      await press(surf, "Escape");
+      await cardClosed();
+    }
+    if ((await uiState()).tabs.some((t) => t.id === tab.id)) await command({ cmd: "close_tab", id: tab.id });
+  }
+  await command({ cmd: "activate", id: before, focus: true });
+});
+
+export const escapeChordFreesThePage = check("Ctrl+Shift+L takes the page out of fullscreen, declines its waiting dialog, shows no more, and its lock card closes the tab without asking the page", async () => {
+  const url = `${origin}/one.html?trap`;
+  const before = (await uiState()).active;
+  await command({ cmd: "open_tab", url });
+  const tab = await waitFor("trap tab active", async () => { const x = await uiState(); return x.tabs.find((t) => t.id === x.active && t.url === url && !x.loading); });
+  const pageTarget = await waitFor("trap tab target", async () => (await targets()).find((t) => t.url === url));
+  const page = new Session(pageTarget.webSocketDebuggerUrl);
+  try {
+    // A tech-support page: fullscreen, "Leave this page?", then a dialog.
+    await page.eval(`addEventListener("beforeunload", (e) => { e.preventDefault(); e.returnValue = ""; }); document.documentElement.requestFullscreen().then(() => true, (e) => String(e))`, true);
+    await waitFor("page fullscreen", () => page.eval("!!document.fullscreenElement"));
+    await page.eval(`setTimeout(() => { window.answer = confirm("Call support now"); }, 0); true`);
+    await waitFor("the page's dialog", async () => (await uiState()).prompt?.kind === "confirm");
+    // The page waits for its dialog, so the chord comes from the UI page.
+    await escapeChord(ui);
+    await escapeCard("over the trap");
+    await waitFor("the dialog declined", async () => (await uiState()).prompt === null && (await page.eval("window.answer")) === false);
+    await waitFor("fullscreen left", async () => !(await page.eval("!!document.fullscreenElement")));
+    await page.eval(`setTimeout(() => { window.again = confirm("Call support now"); }, 0); true`);
+    await waitFor("no more dialogs", () => page.eval("window.again === false"));
+    if ((await uiState()).prompt) throw new Error("a dialog was shown after the escape chord");
+    await clickCardButton("Close this tab");
+    await waitFor("the tab closed without asking", async () => { const x = await uiState(); return !x.tabs.some((t) => t.id === tab.id) && !x.prompt; });
+  } finally {
+    page.close();
+    if ((await uiState()).card) {
+      await press(surf, "Escape");
+      await cardClosed();
+    }
+    if ((await uiState()).tabs.some((t) => t.id === tab.id)) await command({ cmd: "close_tab", id: tab.id });
+  }
+  await command({ cmd: "activate", id: before, focus: true });
+});
+
+export const escapeChordCompact = check("Ctrl+Shift+L in the compact sidebar widens it and shows the lock card, on a new tab too", async () => {
+  const url = `${origin}/one.html?escape-compact`;
+  await command({ cmd: "open_tab", url });
+  const tab = await waitFor("tab active", async () => { const x = await uiState(); return x.tabs.find((t) => t.id === x.active && t.url === url && !x.loading); });
+  const pageTarget = await waitFor("tab target", async () => (await targets()).find((t) => t.url === url));
+  const page = new Session(pageTarget.webSocketDebuggerUrl);
+  let blank = null;
+  try {
+    await command({ cmd: "set_compact", compact: true });
+    await waitFor("compact sidebar", async () => (await uiState()).compact && (await ui.eval("innerWidth")) === 52);
+    // The real keyboard where there is one: the focus is in the page.
+    const keyboard = display && findProgram("xdotool") ? nativeKeyboard() : null;
+    if (keyboard) keyboard.press("ctrl+shift+l");
+    else await escapeChord(page);
+    const card = await escapeCard("from the compact sidebar");
+    if ((await uiState()).compact) throw new Error("the sidebar stayed compact");
+    if (!insideWindow(card)) throw new Error(`the card is cut off: ${JSON.stringify(card)}`);
+    const field = await ui.eval(`(() => { const r = document.querySelector(".omnibox").getBoundingClientRect(); return { right: r.right, bottom: r.bottom, view: innerWidth }; })()`);
+    if (field.right > field.view) throw new Error(`the address field is cut off: ${JSON.stringify(field)}`);
+    if (card.top < field.bottom) throw new Error(`the card covers the address field: ${card.top} < ${field.bottom}`);
+    await press(surf, "Escape");
+    await cardClosed();
+    if (!keyboard) console.log("note: no own display or xdotool; the escape chord was sent through DevTools only");
+
+    // A new tab has no lock in the address bar: the card hangs from the bar's icon.
+    await command({ cmd: "new_tab" });
+    blank = await waitFor("new tab", async () => { const x = await uiState(); return x.tabs.find((t) => t.id === x.active && t.id !== tab.id && t.url === "about:blank"); });
+    // The new tab gives the address field the focus. The chord sent through DevTools to
+    // the focused field of the UI page opened no card (the real keyboard's does), so
+    // without the real keyboard the field is left first.
+    await waitFor("address field focused", () => ui.eval("document.activeElement?.matches('.omnibox input') ?? false"));
+    if (keyboard) {
+      keyboard.press("ctrl+shift+l");
+    } else {
+      await ui.eval("document.activeElement.blur(), 1");
+      await escapeChord(ui);
+    }
+    const onBlank = await escapeCard("on a new tab");
+    if (onBlank.site !== "about") throw new Error(`the card is about ${onBlank.site}`);
+    await press(surf, "Escape");
+    await cardClosed();
+  } finally {
+    page.close();
+    if ((await uiState()).card) {
+      await press(surf, "Escape");
+      await cardClosed();
+    }
+    await command({ cmd: "set_compact", compact: false });
+  }
+  for (const id of [blank?.id, tab.id].filter((id) => id !== undefined)) {
+    await command({ cmd: "close_tab", id });
+    await waitFor("tab closed", async () => !(await uiState()).tabs.some((t) => t.id === id));
+  }
+});
+
+// After shutdown.restartInSafeMode: the card says that safe mode is on.
+export const escapeChordInSafeMode = check("in safe mode the escape chord's lock card says so", async () => {
+  await escapeChord(ui);
+  const card = await escapeCard("in safe mode");
+  if (!card.offer.includes("Safe mode")) throw new Error(`the offer reads "${card.offer}"`);
+  await press(surf, "Escape");
+  await cardClosed();
 });

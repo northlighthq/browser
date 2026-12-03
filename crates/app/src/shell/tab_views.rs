@@ -212,7 +212,7 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
                         .count(),
                     tabs: s.entries.len(),
                 },
-                LIGHT_THEME.load(Ordering::Relaxed),
+                &look_of(s),
             ))
         })?;
         data_url(&html)
@@ -273,7 +273,7 @@ const CONTEXT_DEADLINE_MS: i64 = 10_000;
 /// `None` (memory only) for private sessions and protected containers at levels
 /// `Cookies` and `Everything`, whose cookies and storage must not reach the disk
 /// unencrypted (what they keep is sealed apart, see `passwords::sealed`).
-fn cache_path_of(s: &Shell, session: Session) -> Option<std::path::PathBuf> {
+pub(super) fn cache_path_of(s: &Shell, session: Session) -> Option<std::path::PathBuf> {
     match session {
         Session::Container { id } => s
             .containers
@@ -422,6 +422,7 @@ fn context_ready(session: Session) {
     }
     // GPC, cookies and the rest apply from the first request.
     apply_privacy(&context, session, &choices);
+    apply_site_permissions(&context, session);
     watch_zoom(&context, session);
     // A sealed container's tabs wait until its cookies are set again.
     if let Session::Container { id } = session
@@ -735,6 +736,16 @@ pub(super) fn activate(id: TabId, focus: bool) {
 /// `do_close`, where the view is detached (see `detach_tab`). A discarded tab has no
 /// browser and is removed directly.
 pub(super) fn close_tab(id: Option<TabId>) {
+    close(id, false);
+}
+
+/// Closes a tab at once, without running its page's `beforeunload` handler.
+pub(super) fn close_tab_unprompted(id: TabId) {
+    close(Some(id), true);
+}
+
+/// Closes tab `id` (the active tab if `None`); with `force`, without asking its page.
+fn close(id: Option<TabId>, force: bool) {
     dismiss_menu();
     if let Some(id) = id.or_else(|| with_shell(|s| s.tabs.active())) {
         passwords::tab_closed(id);
@@ -747,7 +758,7 @@ pub(super) fn close_tab(id: Option<TabId>) {
     match target {
         Some((_, Some(browser))) => {
             if let Some(host) = browser.host() {
-                host.close_browser(0);
+                host.close_browser(i32::from(force));
             }
         }
         Some((id, None)) => remove_tab(id),
@@ -798,8 +809,10 @@ fn detach_tab(browser_id: i32) {
 
 /// Removes a tab entry and selects the next tab; closes the window after the last tab.
 fn remove_tab(id: TabId) {
-    // Questions from the closing tab are declined.
+    // Questions from the closing tab are declined; its warnings go with it.
     drop_prompts(|p| p.tab == id);
+    drop_warnings(id);
+    with_shell(|s| s.pressure.remove(&id));
     let removed = with_shell(|s| {
         let entry = s.entries.remove(&id)?;
         if !s.closing && records_history(s, entry.session) {
@@ -815,6 +828,9 @@ fn remove_tab(id: TabId) {
             s.zoom_watches.remove(&entry.session);
             // What the session's sites were allowed ends with it.
             s.permission_answers.retain(|a| a.session != entry.session);
+            s.visit_answers
+                .retain(|(session, _, _)| *session != entry.session);
+            s.site_permissions.forget_session(entry.session);
         }
         if s.split == Some(id) {
             s.split = None;
@@ -865,6 +881,8 @@ fn remove_tab(id: TabId) {
     // Released outside the shell borrow: CEF objects may call back when they go.
     drop(ended);
     emit(EventKind::TabClosed, || Event::TabClosed { tab: id });
+    // What Chromium was told for a visit of a site no tab shows any more is forgotten.
+    release_visit_answers();
     if let (Some(content), Some(view)) = (content, view) {
         content.remove_child_view(Some(&mut View::from(&view)));
     }

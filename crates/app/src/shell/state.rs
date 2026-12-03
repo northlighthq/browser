@@ -62,11 +62,23 @@ pub(super) struct Shell {
     pub(super) sidebar_side: SidebarSide,
     /// Where the sidebar's new tab row is.
     pub(super) new_tab_position: NewTabPosition,
-    /// The interface's look (see `settings::Accent` and the others).
-    pub(super) accent: Accent,
-    pub(super) density: Density,
-    pub(super) corners: Corners,
-    pub(super) glass: bool,
+    /// The browser's own layout (`theme::builtin::default_layout`), read when the
+    /// browser starts.
+    pub(super) own_layout: Option<theme::layout::Layout>,
+    /// The window as the layout in use arranges it for the layout settings and the
+    /// window's width now (see `arrange`). Set before the window is created.
+    pub(super) arrangement: Option<theme::layout::Arrangement>,
+    /// The chosen theme's id, the themes there are to choose from and the user's
+    /// overrides (see `ui::theme`).
+    pub(super) theme: String,
+    pub(super) themes: Vec<theme::Theme>,
+    pub(super) theme_overrides: Overrides,
+    /// The look they resolve to in the current variant (see `refresh_look`); `None`
+    /// until the settings are read.
+    pub(super) look: Option<theme::Look>,
+    /// Where the last theme export went, or why it failed; shown in the settings
+    /// until they close.
+    pub(super) theme_exported: Option<Result<String, String>>,
     /// Corner masks, one set per page (two in split view).
     pub(super) corner_masks: Vec<CornerMask>,
     /// Share of the page area the left page takes in split view; `None`: half.
@@ -79,6 +91,9 @@ pub(super) struct Shell {
     /// DevTools frontends being given the browser's appearance, by browser id (see
     /// `style_devtools`).
     pub(super) devtools_styles: HashMap<i32, StyleRun>,
+    /// The stylesheet holding the browser's appearance in each DevTools frontend, by
+    /// browser id, refilled when the theme changes (see `restyle_devtools`).
+    pub(super) devtools_sheets: HashMap<i32, String>,
     pub(super) ui_view: Option<BrowserView>,
     pub(super) ui_browser: Option<Browser>,
     pub(super) ui_url: String,
@@ -101,6 +116,9 @@ pub(super) struct Shell {
     pub(super) downloads: Vec<DownloadEntry>,
     /// Downloads waiting for the downloads thread to choose their file, by download id.
     pub(super) naming: HashMap<u32, BeforeDownloadCallback>,
+    /// Why downloads that are still being named look like programs in disguise (see
+    /// `disguise`), until their entry is listed.
+    pub(super) download_warnings: HashMap<u32, String>,
     /// The sidebar shows icons only.
     pub(super) compact: bool,
     /// URLs of closed tabs and their sessions, most recent last, for Ctrl+Shift+T.
@@ -115,6 +133,21 @@ pub(super) struct Shell {
     /// Questions waiting for the user, oldest first.
     pub(super) prompts: Vec<Prompt>,
     pub(super) next_prompt: u32,
+    /// Scam warnings waiting for the user (see `warnings`).
+    pub(super) warnings: Vec<Warning>,
+    pub(super) next_warning: u32,
+    /// Pairs of page site and saved site whose password-reuse warning the user
+    /// dismissed; memory only.
+    pub(super) reuse_dismissed: Vec<(String, String)>,
+    /// Page sites whose "may be" password-reuse warning (while the saved passwords are
+    /// locked) the user dismissed; memory only.
+    pub(super) reuse_maybe_dismissed: Vec<String>,
+    /// Tabs and what the user chose to continue to in them after the browser stopped it:
+    /// a look-alike site, a host on a threat list; memory only.
+    pub(super) continued: Vec<(TabId, String)>,
+    /// What each tab's page did to keep the user from leaving (see `flood`): its
+    /// dialogs and the permission requests the user refused; memory only.
+    pub(super) pressure: HashMap<TabId, crate::security::flood::Pressure>,
     /// Where interface preferences are saved; `None` until `open`.
     pub(super) settings_file: Option<std::path::PathBuf>,
     /// Pages visited in this session (memory only, see `history`).
@@ -139,6 +172,8 @@ pub(super) struct Shell {
     pub(super) ad_blocking: bool,
     /// Privacy signals, cookies and tracking parameters (see `privacy`).
     pub(super) privacy: crate::security::privacy::Choices,
+    /// Which scam protections are on (see `scam`).
+    pub(super) scam: crate::security::scam::Choices,
     pub(super) filter_lists: Vec<FilterList>,
     /// What the filter-lists worker last reported.
     pub(super) filters: shield::FilterStatus,
@@ -166,10 +201,25 @@ pub(super) struct Shell {
     pub(super) card: Option<OpenCard>,
     /// Answers to permission requests while the browser runs, for the lock card.
     pub(super) permission_answers: Vec<prompts::Answer>,
+    /// Answers the user chose to remember for sites (see `site_permissions`).
+    pub(super) site_permissions: permissions::Decisions,
+    /// Answers Chromium records for a visit only, by session, origin and permission:
+    /// cleared once no tab of the session shows the site
+    /// (`site_permissions::release_visit_answers`).
+    pub(super) visit_answers: Vec<(Session, String, Permission)>,
     /// The profile is a throwaway one (`guard::is_throwaway`): developer entries show.
     pub(super) throwaway: bool,
     /// Hotkeys and sidebar gestures (see `keymap`).
     pub(super) keymap: Keymap,
+    /// Whether plugins may replace pieces of the interface, and the pieces the user
+    /// accepted for each (see `pieces`).
+    pub(super) consent: plugins::pieces::Consent,
+    /// Started with `--safe-mode`: nothing is replaced and the window has the browser's
+    /// own layout, whatever the settings say.
+    pub(super) safe_mode: bool,
+    /// The escape chord was pressed and the UI page was asked for the lock card; the
+    /// next card opened is marked as the escape chord's (`site_cards::escape`).
+    pub(super) escape_pending: bool,
     pub(super) gestures: Gestures,
     /// The action whose new shortcut the next key pressed in the UI becomes.
     pub(super) recording: Option<actions::Action>,
@@ -251,6 +301,9 @@ pub(super) struct TabEntry {
     pub(super) group: Option<GroupId>,
     /// The user typed into an editable field since the page last navigated.
     pub(super) user_input: bool,
+    /// The last characters typed into the page's editable fields, compared with saved
+    /// passwords (see `reuse`); cleared when the page navigates.
+    pub(super) typed: crate::security::reuse::Typed,
     /// The last question to the page about its locks (see `lock_probe`), since it
     /// last navigated.
     pub(super) lock_probe: Option<LockProbe>,
@@ -292,6 +345,7 @@ impl TabEntry {
             workspace: 0,
             group: None,
             user_input: false,
+            typed: Default::default(),
             lock_probe: None,
             background_since: None,
             devtools: None,

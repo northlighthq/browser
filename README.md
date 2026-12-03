@@ -55,6 +55,9 @@ Chrome's or Google's user interface.
   switches that open debugging channels, load extensions or weaken isolation are refused on
   the real profile.
 - Downloads are saved to the XDG download directory under a sanitized, unique name.
+- Themes: four built in, editable in Settings › Appearance with contrast and colour
+  rules that refuse unreadable values, and exportable as `theme.json`
+  (`docs/themes.md`). Web pages are never themed.
 - Ad and tracker blocking with Brave's adblock engine: network requests are blocked and
   matched page elements are hidden (cosmetic filtering; scriptlets are not supported).
   EasyList and EasyPrivacy are on by default; uBlock filters and regional lists can be
@@ -64,10 +67,15 @@ Chrome's or Google's user interface.
   address bar counts blocked requests and allows ads on a site for the session. See
   `docs/adr/0011-cosmetic-filtering-and-filter-list-updates.md`.
 
-Known gaps: permission requests (camera, microphone, location, notifications) are denied
-because there is no permission prompt yet, so web push and periodic background sync do
-not work either (background sync does); there is no download progress UI, bookmarks,
-history UI or settings; Linux only.
+- Permission requests (camera, microphone, screen, notifications, clipboard, multiple
+  downloads, pointer lock) are asked in the browser's own prompt; an answer applies once
+  or is remembered for the site, and the lock card forgets it again. See
+  `docs/adr/0038-remembered-site-permissions.md`.
+
+Known gaps: location requests are denied (there is no location service); file choosers
+(`<input type=file>`, `showOpenFilePicker`) close at once without showing a dialog; web
+push and periodic background sync do not work (background sync does); there is no
+download progress UI, bookmarks, history UI or settings; Linux only.
 
 ## Requirements
 

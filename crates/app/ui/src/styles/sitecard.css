@@ -9,7 +9,7 @@
 
 .site-card {
   --accent: var(--text-3);
-  --accent-soft: rgba(127, 127, 127, 0.12);
+  --accent-soft: var(--neutral-wash);
   position: fixed;
   top: var(--menu-y, 0);
   left: var(--menu-x, 0);
@@ -82,11 +82,11 @@ body.surface:not(.shown) .site-card * {
 .site-card-scroll::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.14) padding-box;
+  background: var(--scrollbar-thumb-card) padding-box;
 }
 
 body.light .site-card-scroll::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.16) padding-box;
+  background: var(--scrollbar-thumb-card) padding-box;
 }
 
 /* The verdict. */
@@ -497,7 +497,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   padding: 1px 6px;
   border-radius: 5px;
   /* Not --fill-active, which is the card's own white in the light theme. */
-  background: rgba(127, 127, 127, 0.14);
+  background: var(--tag);
   color: var(--text-3);
   font-size: calc(10.5px * var(--ui-scale));
 }
@@ -568,6 +568,12 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
 
 .card-facts.permissions dd {
   color: var(--text-3);
+}
+
+.card-facts.permissions dd.remembered {
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
 }
 
 .card-chain {
@@ -773,6 +779,31 @@ dd.card-good {
   color: var(--text-2);
   font-size: calc(11.5px * var(--ui-scale));
   line-height: 1.4;
+}
+
+/* The escape chord's offer to turn plugins' replacements of the interface off. */
+.card-escape {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--fill);
+}
+
+.card-escape p {
+  flex: 1;
+  margin: 0;
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.card-escape .button {
+  flex: none;
+  height: 28px;
+  padding: 0 12px;
 }
 
 .card-foot {

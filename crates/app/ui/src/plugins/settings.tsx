@@ -1,0 +1,152 @@
+// Settings, Plugins: install a package file, marketplaces (`marketplaces.tsx`), the installed plugins (state, updates,
+// roll back, uninstall, and a link to the plugin's own category, where its grants,
+// events and audit counts are) and what the browser noticed about them. The install
+// card and hold-to-confirm sheets are drawn by the settings view (`PluginSheets`).
+
+import { createSignal, For, onMount, Show } from "solid-js";
+import { ui } from "../app/store";
+import type { UiInstalledPlugin } from "../bindings/UiInstalledPlugin";
+import { BoxIcon } from "../components/icons";
+import { registerCategory, type SettingsSection } from "../settings/registry";
+import { showSettingsCategory } from "../settings/view";
+import { plugins, refusal, runPlugin } from "./installed";
+import { Marketplaces } from "./marketplaces";
+
+const [confirming, setConfirming] = createSignal<string | null>(null);
+
+const STATE_LABELS: Record<string, string> = { on: "On", off: "Off", disabled: "Disabled" };
+
+function PluginPage(props: { plugin: UiInstalledPlugin }) {
+  const p = () => props.plugin;
+  return (
+    <section class="plugin-page" data-plugin={p().id} data-state={p().state}>
+      <div class="setting">
+        <span class="setting-text">
+          <span class="setting-label">
+            {p().name} <span class="plugin-card-version">{p().version}</span>
+          </span>
+          <span class="setting-note">
+            {p().publisher ? `${p().publisher} · ` : ""}key <code>{p().fingerprint}</code> · {STATE_LABELS[p().state] ?? p().state}
+          </span>
+          <Show when={p().reason}>{(why) => <span class="setting-error plugin-reason">{why()}</span>}</Show>
+        </span>
+        <Show when={p().state !== "disabled" || p().reason?.includes("turned off")}>
+          <input
+            type="checkbox"
+            class="switch-input plugin-enabled"
+            aria-label={`${p().name} on`}
+            checked={p().state === "on"}
+            onChange={(e) => {
+              const on = e.currentTarget.checked;
+              e.currentTarget.checked = p().state === "on";
+              void runPlugin({ do: "enable", plugin: p().id, on });
+            }}
+          />
+        </Show>
+      </div>
+      <Show when={ui.plugins.some((r) => r.id === p().id)}>
+        <div class="setting">
+          <span class="setting-text">
+            <span class="setting-label">Permissions and settings</span>
+            <span class="setting-note">What it may do, the events it gets and what it read this session</span>
+          </span>
+          <button class="button plugin-open-category" onClick={() => showSettingsCategory(`plugin:${p().id}`)}>
+            Open
+          </button>
+        </div>
+      </Show>
+      <label class="setting">
+        <span class="setting-text">
+          <span class="setting-label">Check for updates</span>
+          <span class="setting-note">
+            Off by default. The browser does not check for updates yet: choose a newer package file to update
+          </span>
+        </span>
+        <input
+          type="checkbox"
+          class="switch-input"
+          checked={p().auto_update}
+          onChange={(e) => void runPlugin({ do: "auto_update", plugin: p().id, on: e.currentTarget.checked })}
+        />
+      </label>
+      <div class="setting-row plugin-actions">
+        <Show when={p().previous}>
+          {(version) => (
+            <button class="button" onClick={() => runPlugin({ do: "roll_back", plugin: p().id })}>
+              Roll back to {version()}
+            </button>
+          )}
+        </Show>
+        <Show
+          when={confirming() === p().id}
+          fallback={
+            <button class="button danger plugin-uninstall" onClick={() => setConfirming(p().id)}>
+              Uninstall
+            </button>
+          }
+        >
+          <span class="setting-note">Its data is deleted.</span>
+          <button class="button" onClick={() => setConfirming(null)}>
+            Keep
+          </button>
+          <button
+            class="button danger plugin-uninstall-confirm"
+            onClick={() => {
+              setConfirming(null);
+              void runPlugin({ do: "uninstall", plugin: p().id });
+            }}
+          >
+            Uninstall and delete its data
+          </button>
+        </Show>
+      </div>
+    </section>
+  );
+}
+
+function PluginsCategory() {
+  onMount(() => void runPlugin({ do: "refresh" }));
+  return (
+    <div class="plugins-category">
+      <div class="setting">
+        <span class="setting-text">
+          <span class="setting-label">Install a plugin</span>
+          <span class="setting-note">From a package file; you see what it asks for before anything is installed</span>
+        </span>
+        <button class="button primary" id="plugin-choose" onClick={() => runPlugin({ do: "open" })}>
+          Choose a file…
+        </button>
+      </div>
+      <Marketplaces />
+      <Show when={plugins()?.undetectable}>
+        <p class="setting-note plugin-undetectable">
+          Changes made to your plugins by other programs cannot be detected. Set up a keyring to detect them.
+        </p>
+      </Show>
+      <Show when={refusal() && !plugins()?.card && !plugins()?.hold}>
+        <p class="plugin-refusal" role="alert">
+          {refusal()}
+        </p>
+      </Show>
+      <For each={plugins()?.notices ?? []}>{(text) => <p class="setting-note plugin-notice">{text}</p>}</For>
+      <For each={plugins()?.plugins ?? []} fallback={<p class="setting-note">No plugin is installed.</p>}>
+        {(plugin) => <PluginPage plugin={plugin} />}
+      </For>
+    </div>
+  );
+}
+
+// Read no state: the settings view draws a category's items again whenever what its
+// `sections` read changes, which would end a hold in progress.
+const SECTIONS: SettingsSection[] = [
+  { items: [{ kind: "custom", id: "plugins", label: "Plugins", render: () => <PluginsCategory /> }] },
+];
+
+registerCategory({
+  id: "plugins",
+  title: "Plugins",
+  description: "Install plugins and themes, and decide what each may do.",
+  icon: BoxIcon,
+  order: 55,
+  sections: () => SECTIONS,
+});

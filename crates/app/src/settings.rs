@@ -10,8 +10,10 @@ use crate::input::keymap::{Gestures, Keymap};
 use crate::navigation::bookmarks::{self, Bookmark};
 use crate::navigation::search::{self, CustomEngine, CustomRef, EngineId};
 use crate::security::shield::lists::FilterList;
+use crate::ui::theme::{self as looks, Overrides};
 use crate::workspace::session::{Container, ContainerId, Containers, MAX_DELETED_CONTAINERS};
 use crate::workspace::spaces::SavedWorkspace;
+use plugins::pieces::Consent;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -20,7 +22,7 @@ use std::path::{Path, PathBuf};
 /// File name of the preferences, inside the profile root.
 pub const FILE_NAME: &str = "settings.json";
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     /// Light theme instead of the dark one.
@@ -70,14 +72,12 @@ pub struct Settings {
     pub sidebar_side: SidebarSide,
     /// Where the sidebar's new tab row is.
     pub new_tab_position: NewTabPosition,
-    /// The interface's main colour.
-    pub accent: Accent,
-    /// Text size and row heights.
-    pub density: Density,
-    /// How round corners are.
-    pub corners: Corners,
-    /// Frosted glass behind floating surfaces (suggestions, cards); off: opaque.
-    pub glass: bool,
+    /// The chosen theme's id (see `ui::theme`). A theme that is not installed shows as
+    /// the default one, with a warning, and is kept so that it returns once installed.
+    pub theme: String,
+    /// The user's overrides of the theme's tokens, per variant: the accent swatch,
+    /// density, corners and glass of the appearance settings, and the theme editor's.
+    pub theme_overrides: Overrides,
     /// Minutes without use after which unlocked keyrings lock (`keys::AUTO_LOCK_MINUTES`).
     pub auto_lock_minutes: u32,
     /// Which side of the pages the developer tools' dock is on (see `dock`).
@@ -89,6 +89,21 @@ pub struct Settings {
     /// Privacy signals, cookies, tracking parameters and the connections Chromium makes
     /// on its own (see `privacy`).
     pub privacy: crate::security::privacy::Choices,
+    /// Which scam protections are on (see `scam`).
+    pub scam: crate::security::scam::Choices,
+    /// Plugins may draw the pieces of the interface the user accepted for them (ADR
+    /// 0032). Turned off, every piece is the browser's; the accepted ones are kept.
+    pub replacements: bool,
+    /// The pieces of the interface the user accepted per plugin id
+    /// (`"org.example.tabs": ["tab_list"]`). Kept as text and validated by
+    /// `pieces::Consent::restore`, so one unknown piece is dropped instead of making the
+    /// whole file unreadable. Any program of the user can write this file: consent read
+    /// from it is no stronger than the profile's protection.
+    pub replaced_pieces: BTreeMap<String, Vec<String>>,
+    /// Where the user placed plugins' widgets (`plugins::widgets::Placed`). Kept as
+    /// written and checked against a plugin's widget files when it loads, so entries
+    /// of plugins that are not loaded survive, and one bad entry is dropped alone.
+    pub plugin_widgets: Vec<serde_json::Value>,
     /// Choices `parse` dropped because the file held unknown values, as warnings for
     /// `sanitized` to report; never written back.
     #[serde(skip)]
@@ -105,42 +120,6 @@ pub enum AddressBar {
     Sidebar,
     /// In a bar above the pages.
     Top,
-}
-
-/// The interface's main colour: selections, switches and highlights.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
-#[serde(rename_all = "snake_case")]
-pub enum Accent {
-    #[default]
-    Blue,
-    Green,
-    Purple,
-    Orange,
-    Pink,
-    Graphite,
-}
-
-/// How much room the interface takes: text size and row heights.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
-#[serde(rename_all = "snake_case")]
-pub enum Density {
-    Compact,
-    #[default]
-    Normal,
-    Spacious,
-}
-
-/// How round the interface's corners are.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
-#[serde(rename_all = "snake_case")]
-pub enum Corners {
-    Square,
-    #[default]
-    Normal,
-    Round,
 }
 
 /// Where the sidebar's new tab row is: above the tabs, where it is always in the same
@@ -184,15 +163,17 @@ impl Default for Settings {
             address_bar: AddressBar::default(),
             sidebar_side: SidebarSide::default(),
             new_tab_position: NewTabPosition::default(),
-            accent: Accent::default(),
-            density: Density::default(),
-            corners: Corners::default(),
-            glass: true,
+            theme: looks::default_id(),
+            theme_overrides: Overrides::default(),
             auto_lock_minutes: crate::passwords::keys::DEFAULT_AUTO_LOCK_MINUTES,
             dock_side: DockSide::default(),
             dock_width: dock::DEFAULT_SHARE_RIGHT,
             dock_height: dock::DEFAULT_SHARE_BOTTOM,
             privacy: crate::security::privacy::Choices::default(),
+            scam: crate::security::scam::Choices::default(),
+            replacements: true,
+            replaced_pieces: BTreeMap::new(),
+            plugin_widgets: Vec::new(),
             rejected: Vec::new(),
             shortcuts: BTreeMap::new(),
             gestures: BTreeMap::new(),
@@ -306,6 +287,10 @@ impl Settings {
         let (gestures, gesture_warnings) = Gestures::restore(&self.gestures);
         warnings.extend(gesture_warnings);
         self.gestures = gestures.saved();
+        let (consent, consent_warnings) =
+            Consent::restore(self.replacements, &self.replaced_pieces);
+        warnings.extend(consent_warnings);
+        self.replaced_pieces = consent.saved();
         for (share, what) in [
             (&mut self.dock_width, "width"),
             (&mut self.dock_height, "height"),
@@ -343,6 +328,7 @@ pub fn parse(text: &str) -> Result<Settings, String> {
     let invalid = |e: serde_json::Error| format!("invalid settings: {e}");
     let mut value: serde_json::Value = serde_json::from_str(text).map_err(invalid)?;
     let mut rejected = Vec::new();
+    let mut migrated = false;
     if let Some(fields) = value.as_object_mut() {
         drop_unknown::<AddressBar>(fields, "address_bar", "address bar position", &mut rejected);
         drop_unknown::<SidebarSide>(fields, "sidebar_side", "sidebar side", &mut rejected);
@@ -352,9 +338,9 @@ pub fn parse(text: &str) -> Result<Settings, String> {
             "new tab row position",
             &mut rejected,
         );
-        drop_unknown::<Accent>(fields, "accent", "accent colour", &mut rejected);
-        drop_unknown::<Density>(fields, "density", "density", &mut rejected);
-        drop_unknown::<Corners>(fields, "corners", "corners", &mut rejected);
+        // Settings written before themes held the look in four fields of their own.
+        migrated = looks::migrate(fields, &mut rejected)?;
+        migrated |= looks::drop_invalid_overrides(fields, &mut rejected);
         drop_unknown::<DockSide>(fields, "dock_side", "developer tools' side", &mut rejected);
         if let Some(privacy) = fields.get_mut("privacy").and_then(|p| p.as_object_mut()) {
             drop_unknown::<crate::security::privacy::WebRtc>(
@@ -365,7 +351,7 @@ pub fn parse(text: &str) -> Result<Settings, String> {
             );
         }
     }
-    let mut settings: Settings = if rejected.is_empty() {
+    let mut settings: Settings = if rejected.is_empty() && !migrated {
         // From the text, so errors keep their line and column.
         serde_json::from_str(text)
     } else {
@@ -465,7 +451,7 @@ impl Writer {
 /// Starts a thread named `name` that hands what is sent to it to `write`, one value at a
 /// time and in order; values that queued up while `write` ran are skipped for the newest.
 /// The thread ends once every sender is dropped and the newest value is written.
-fn spawn_latest<T: Send + 'static>(
+pub(crate) fn spawn_latest<T: Send + 'static>(
     name: &str,
     mut write: impl FnMut(T) + Send + 'static,
 ) -> std::io::Result<(std::sync::mpsc::Sender<T>, std::thread::JoinHandle<()>)> {
@@ -703,6 +689,32 @@ mod tests {
     }
 
     #[test]
+    fn replacements_are_on_with_nothing_accepted_by_default() {
+        let defaults = parse("{}").unwrap();
+        assert!(defaults.replacements);
+        assert!(defaults.replaced_pieces.is_empty());
+    }
+
+    #[test]
+    fn unknown_replaced_pieces_are_dropped_without_losing_the_rest() {
+        let text = r#"{"replacements":false,
+            "replaced_pieces":{"org.example.tabs":["tab_list","clipboard","tab_list"],"org.example.x":["Omnibox"]}}"#;
+        let (clean, warnings) = parse(text).unwrap().sanitized();
+        assert!(!clean.replacements);
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert_eq!(
+            clean.replaced_pieces,
+            BTreeMap::from([("org.example.tabs".to_string(), vec!["tab_list".to_string()])])
+        );
+        // Pieces are names, never anything else.
+        assert!(
+            parse(r#"{"replaced_pieces":{"org.example.tabs":[{"piece":"tab_list"}]}}"#).is_err()
+        );
+        assert!(parse(r#"{"replaced_pieces":["tab_list"]}"#).is_err());
+        assert!(parse(r#"{"replacements":"off"}"#).is_err());
+    }
+
+    #[test]
     fn rejects_unknown_fields_and_wrong_types() {
         assert!(parse(r#"{"light":true,"history":["https://x.test"]}"#).is_err());
         assert!(parse(r#"{"light":"yes"}"#).is_err());
@@ -740,6 +752,34 @@ mod tests {
     }
 
     #[test]
+    fn scam_protections_are_on_unless_turned_off_and_strictly_parsed() {
+        let s = parse("{}").unwrap().scam;
+        assert!(s.password_reuse);
+        assert!(s.clipboard_commands);
+        let s = parse(r#"{"scam":{"password_reuse":false}}"#).unwrap().scam;
+        assert!(!s.password_reuse);
+        assert!(s.clipboard_commands);
+        let s = parse(r#"{"scam":{"clipboard_commands":false}}"#)
+            .unwrap()
+            .scam;
+        assert!(s.password_reuse);
+        assert!(!s.clipboard_commands);
+        assert!(s.lookalikes);
+        let s = parse(r#"{"scam":{"lookalikes":false}}"#).unwrap().scam;
+        assert!(s.password_reuse && s.clipboard_commands && !s.lookalikes);
+        assert!(s.dialog_floods);
+        let s = parse(r#"{"scam":{"dialog_floods":false}}"#).unwrap().scam;
+        assert!(s.password_reuse && s.clipboard_commands && s.lookalikes && !s.dialog_floods);
+        assert!(s.disguised_downloads);
+        let s = parse(r#"{"scam":{"disguised_downloads":false}}"#)
+            .unwrap()
+            .scam;
+        assert!(s.dialog_floods && !s.disguised_downloads);
+        assert!(parse(r#"{"scam":{"password_reuse":"no"}}"#).is_err());
+        assert!(parse(r#"{"scam":{"password_reuse":true,"lookups":true}}"#).is_err());
+    }
+
+    #[test]
     fn unknown_or_mistyped_privacy_fields_are_refused() {
         assert!(parse(r#"{"privacy":{"gpc":true,"telemetry":true}}"#).is_err());
         assert!(parse(r#"{"privacy":{"gpc":"yes"}}"#).is_err());
@@ -757,10 +797,15 @@ mod tests {
         let saved = Settings {
             light: true,
             compact: true,
-            accent: Accent::Pink,
-            density: Density::Spacious,
-            corners: Corners::Square,
-            glass: false,
+            theme: "builtin.fjord".to_string(),
+            theme_overrides: Overrides::default()
+                .with_appearance(
+                    looks::Accent::Pink,
+                    looks::Density::Spacious,
+                    looks::Corners::Square,
+                    false,
+                )
+                .unwrap(),
             new_tab_position: NewTabPosition::Top,
             bookmarks: vec![Bookmark {
                 url: "https://docs.test/".to_string(),
@@ -811,6 +856,20 @@ mod tests {
                 strip_tracking: false,
                 strip_campaign: false,
             },
+            scam: crate::security::scam::Choices {
+                password_reuse: false,
+                clipboard_commands: false,
+                lookalikes: false,
+                dialog_floods: false,
+                disguised_downloads: false,
+            },
+            replacements: false,
+            replaced_pieces: [("org.example.tabs".to_string(), vec!["tab_list".to_string()])]
+                .into(),
+            plugin_widgets: vec![
+                serde_json::json!({"plugin": "org.example.a", "widget": "counter",
+                "instance_key": "k1", "placement": "sidebar.top", "size": "small"}),
+            ],
             rejected: Vec::new(),
             shortcuts: [("reload".to_string(), vec!["Ctrl+R".to_string()])].into(),
             gestures: [("sidebar_empty_middle_click".to_string(), None)].into(),
@@ -825,20 +884,60 @@ mod tests {
         let defaults = parse("{}").unwrap();
         assert_eq!(defaults.address_bar, AddressBar::Sidebar);
         assert_eq!(defaults.sidebar_side, SidebarSide::Left);
-        let looks =
-            parse(r#"{"accent":"green","density":"compact","corners":"round","glass":false}"#)
-                .unwrap();
-        assert_eq!(
-            (looks.accent, looks.density, looks.corners, looks.glass),
-            (Accent::Green, Density::Compact, Corners::Round, false)
-        );
-        // An unknown look is dropped with a warning; the rest of the file is kept.
-        let odd = parse(r#"{"accent":"neon","light":true}"#).unwrap();
-        assert_eq!((odd.accent, odd.light), (Accent::Blue, true));
+        assert_eq!(defaults.theme, "builtin.default");
+        assert_eq!(defaults.theme_overrides, Overrides::default());
         let chosen = parse(r#"{"address_bar":"top","sidebar_side":"right"}"#).unwrap();
         assert_eq!(chosen.address_bar, AddressBar::Top);
         assert_eq!(chosen.sidebar_side, SidebarSide::Right);
         assert!(chosen.rejected.is_empty());
+    }
+
+    #[test]
+    fn appearance_settings_from_before_themes_load_as_overrides_and_save_without_them() {
+        let old = parse(r#"{"accent":"green","density":"compact","corners":"round","glass":false,"light":true}"#)
+            .unwrap();
+        assert!(old.light);
+        assert_eq!(old.theme, "builtin.default");
+        assert!(old.rejected.is_empty(), "{:?}", old.rejected);
+        let variant = theme::Variant::Light;
+        assert_eq!(
+            old.theme_overrides
+                .appearance(&theme::builtin::default_look(variant), variant),
+            looks::Appearance {
+                accent: Some(looks::Accent::Green),
+                density: looks::Density::Compact,
+                corners: Some(looks::Corners::Round),
+                glass: false
+            }
+        );
+        // Golden: green is #3f9b6f in both variants (appearance.css).
+        let json = serde_json::to_value(&old).unwrap();
+        assert_eq!(json["theme_overrides"]["light"]["accent"], "#3f9b6f");
+        assert_eq!(json["theme_overrides"]["dark"]["radius-m"], 14.0);
+        for field in ["accent", "density", "corners", "glass"] {
+            assert!(json.get(field).is_none(), "{field} written back");
+        }
+        // Written back and read again, it is the same.
+        assert_eq!(parse(&json.to_string()).unwrap(), old);
+        // An unknown look is dropped with a warning; the rest of the file is kept.
+        let (odd, warnings) = parse(r#"{"accent":"neon","light":true}"#)
+            .unwrap()
+            .sanitized();
+        assert_eq!(
+            (odd.theme_overrides, odd.light),
+            (Overrides::default(), true)
+        );
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        // So is an override that is not a value of its token.
+        let (bad, warnings) =
+            parse(r##"{"theme_overrides":{"dark":{"accent":"red","shadow":0.5}}}"##)
+                .unwrap()
+                .sanitized();
+        assert_eq!(bad.theme_overrides.dark.iter().count(), 1);
+        assert!(warnings[0].contains("accent"), "{warnings:?}");
+        // Overrides of an unknown shape are an error, as any mistyped field.
+        assert!(parse(r#"{"theme_overrides":{"dusk":{}}}"#).is_err());
+        assert!(parse(r#"{"theme_overrides":"dark"}"#).is_err());
     }
 
     #[test]

@@ -8,7 +8,8 @@
 // page in between, and fails on:
 //  - any NetLog request that is not the page's own (by traffic annotation and host);
 //  - any host name resolved other than the page's and the filter lists' hosts, which
-//    the browser downloads itself, outside Chromium's network stack.
+//    the browser downloads itself, outside Chromium's network stack (on a fresh profile,
+//    the default ad, tracker and phishing lists; every host in the catalog is allowed).
 // The raw capture holds the machine's addresses and is deleted unless --keep is given.
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";

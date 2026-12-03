@@ -33,10 +33,16 @@ import * as dragdrop from "./checks/dragdrop.mjs";
 import * as focus from "./checks/focus.mjs";
 import * as gestures from "./checks/gestures.mjs";
 import * as groups from "./checks/groups.mjs";
+import * as install from "./checks/install.mjs";
 import * as layout from "./checks/layout.mjs";
+import * as marketplaces from "./checks/marketplaces.mjs";
 import * as menus from "./checks/menus.mjs";
 import * as navigation from "./checks/navigation.mjs";
 import * as passwords from "./checks/passwords.mjs";
+import * as plugins from "./checks/plugins.mjs";
+import * as widgets from "./checks/widgets.mjs";
+import * as pluginRequests from "./checks/plugin-requests.mjs";
+import * as permissions from "./checks/permissions.mjs";
 import * as privacy from "./checks/privacy.mjs";
 import * as search from "./checks/search.mjs";
 import * as security from "./checks/security.mjs";
@@ -91,6 +97,8 @@ await runSuite([
   sitecards.deleteCookieAndCopyPem,
   sitecards.certificateFingerprint,
   sitecards.cardsFromTopBar,
+  sitecards.escapeChordEverywhere,
+  sitecards.escapeChordCompact,
   settings.settingsOverWindow,
   settings.settingsTakeFocus,
   security.noFedCm,
@@ -103,6 +111,10 @@ await runSuite([
   tabs.reopenClosedTab,
   navigation.pageDialogs,
   navigation.permissionRequests,
+  permissions.answeredOnce,
+  permissions.rememberedAllow,
+  permissions.rememberedBlock,
+  permissions.privateRemembered,
   privacy.gpcEverywhere,
   privacy.privacySettingsApply,
   privacy.privacySettingsPage,
@@ -110,6 +122,7 @@ await runSuite([
   privacy.trackingParametersStripped,
   layout.compactSidebar,
   layout.topBarAndSidebarSide,
+  layout.everyOwnLayout,
   workspaces.keepOwnTabs,
   menus.tabMenuPins,
   menus.sidebarMenus,
@@ -126,6 +139,8 @@ await runSuite([
   layout.splitView,
   search.historySuggestions,
   settings.lightTheme,
+  settings.themeSwitch,
+  settings.themeEditor,
   security.uiPageStays,
   search.javascriptIsSearched,
   search.credentialsNotOpened,
@@ -156,11 +171,18 @@ await runSuite([
   gestures.middleClickEmptySpace,
   security.uiClipboardOnlyOnInput,
   security.pagesCannotReadClipboard,
+  security.pageCommandsLeaveClipboard,
   gestures.doubleClickEmptySpace,
   gestures.middleClickTab,
   // Not a check: puts back the clipboard and removes the gestures' workspace.
   gestures.cleanUpGestures,
   security.memoryClosed,
+  security.lookalikeStopped,
+  shield.threatListStops,
+  security.dialogFloodStopped,
+  sitecards.escapeChordLeavesDialogs,
+  sitecards.escapeChordFreesThePage,
+  downloads.disguisedPrograms,
   passwords.offerToSave,
   passwords.fillOnSite,
   passwords.manageFromDropdown,
@@ -171,6 +193,8 @@ await runSuite([
   passwords.keptDropdownCloses,
   passwords.fillFailureShown,
   passwords.unlockFromDropdown,
+  passwords.passwordOnAnotherSiteLocked,
+  passwords.passwordOnAnotherSite,
   passwords.dropdownAboveField,
   passwords.recoveryCode,
   passwords.savedWhileLocked,
@@ -188,11 +212,44 @@ await runSuite([
   focus.afterCardOverLoginField,
   focus.afterSettingsVault,
   focus.afterTpmCard,
+  // Plugin hosts exist on Linux only.
+  ...(process.platform === "win32" ? [] : [
+    plugins.nothingWithoutAGrant,
+    plugins.eventsFollowTheGrant,
+    plugins.idleUnloadAndWake,
+    plugins.hostCgroup,
+    plugins.revokedStopsEvents,
+    widgets.widgetRendersFramed,
+    widgets.textIsTextAndFollowsTheTheme,
+    widgets.clickPatchesTheTree,
+    widgets.textFieldNamesThePlugin,
+    widgets.refusedPatchKeepsTheTree,
+    widgets.grantsFollowTheLine,
+    widgets.modalOpensFramed,
+    widgets.menuChoiceReachesThePlugin,
+    widgets.removedCopyIsGone,
+    pluginRequests.answeredByGrant,
+    pluginRequests.notifyAttributed,
+    pluginRequests.settingsCategory,
+    pluginRequests.revokedForbidden,
+    pluginRequests.timerOutlivesHost,
+    install.buildAndInstall,
+    install.grantsAndRevoke,
+    install.sensitiveGrantHolds,
+    install.offKeepsCategory,
+    install.demoPackage,
+    marketplaces.addBrowseInstall,
+  ]),
   shutdown.cleanExit,
   shutdown.noPrivateTraces,
   shutdown.noChromiumHistory,
   shutdown.noPlainPasswords,
+  ...(process.platform === "win32" ? [] : [install.tamperWhileStopped]),
+  // Not a check: puts an answer into Chromium's preferences while the browser is stopped.
+  permissions.plantChromiumAnswer,
   shutdown.restart,
+  ...(process.platform === "win32" ? [] : [install.disabledAfterTamper, install.uninstallDeletes, marketplaces.notFetchedAtStart]),
+  permissions.afterRestart,
   sessions.containerCookiesAfterRestart,
   passwords.sealedContainerCookies,
   shutdown.windowCloseExits,
@@ -206,6 +263,12 @@ await runSuite([
   passwords.everythingSiteDataAtExit,
   shutdown.windowCloseExits,
   passwords.noSiteDataTraces,
+  settings.oldAppearanceWritten,
   shutdown.restart,
+  settings.oldAppearanceMigrated,
   passwords.everythingSiteDataAfterRestart,
+  shutdown.windowCloseExits,
+  shutdown.restartInSafeMode,
+  layout.safeModeOwnLayout,
+  sitecards.escapeChordInSafeMode,
 ]);

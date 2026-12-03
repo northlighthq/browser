@@ -131,12 +131,15 @@ wrap_browser_view_delegate! {
 
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
-            let (compact, open, window) = with_shell(|s| (s.compact, s.settings_open, s.window.clone()));
+            let (sidebar, open, window) = with_shell(|s| {
+                (s.arrangement.as_ref().map(|a| i32::from(a.sidebar.size)), s.settings_open, s.window.clone())
+            });
             let width = match window {
                 // The settings cover the page area (see `show_settings`).
                 Some(window) if open => View::from(&window).size().width,
-                _ if compact => COMPACT_SIDEBAR_WIDTH,
-                _ => SIDEBAR_WIDTH,
+                // The arrangement's sidebar. It exists before the window (see `open`);
+                // without one, 0 asks for the view's own size.
+                _ => sidebar.unwrap_or(0),
             };
             Size { width, height: WINDOW_SIZE.height }
         }

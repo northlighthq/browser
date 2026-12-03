@@ -1,0 +1,36 @@
+[package]
+name = "rtbench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Spike only: its own workspace, so the browser's workspace never builds it.
+[workspace]
+
+[features]
+default = []
+wasmi = ["dep:wasmi"]
+wasmtime = ["dep:wasmtime"]
+# wasmtime with the Pulley interpreter as its compilation target: no executable memory.
+pulley = ["wasmtime", "wasmtime/pulley"]
+qjs = ["dep:rquickjs"]
+# Snapshots of started JavaScript guests (a tool mode, not part of a host).
+wizer = ["wasmtime", "dep:wasmtime-wizer"]
+
+[dependencies]
+ipc = { path = "../../../crates/ipc", features = ["test-support"] }
+plugins = { path = "../../../crates/plugins" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+# Default features without `wat` and `memory64` (not used by the ABI).
+wasmi = { version = "=2.0.5", optional = true, default-features = false, features = ["stable", "std", "validate", "auto-dispatch"] }
+wasmtime = { version = "=51.0.0", optional = true, default-features = false, features = ["runtime", "cranelift", "std"] }
+rquickjs = { version = "=0.15.0", optional = true }
+wasmtime-wizer = { version = "=51.0.0", optional = true, default-features = false, features = ["wasmtime"] }
+
+# The browser's release profile, without stripping (sizes are reported stripped and not).
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"

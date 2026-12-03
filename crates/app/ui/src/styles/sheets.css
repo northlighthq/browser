@@ -31,8 +31,8 @@
   border-radius: 14px 14px 0 0;
   background: var(--surface);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 -12px 32px rgba(0, 0, 0, 0.45);
+    inset 0 1px 0 var(--edge-highlight),
+    0 -12px 32px var(--shadow-sheet);
   animation: sheet-in 320ms var(--bounce);
   /* Released after a drag, it springs back to its place or to its new height. */
   transition:
@@ -85,7 +85,18 @@
   height: 4px;
   margin-left: -16px;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--grabber);
+}
+
+/* A stopped address offers three ways on, with site names: one per line, the way back
+   first. */
+.prompt-actions.stacked {
+  flex-direction: column-reverse;
+  align-items: stretch;
+}
+
+.prompt-actions.stacked .button {
+  overflow-wrap: anywhere;
 }
 
 .sheet-title {
@@ -110,7 +121,7 @@
 
 .sheet-list::-webkit-scrollbar-thumb {
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--scrollbar-thumb);
 }
 
 .empty {
@@ -146,6 +157,26 @@
   user-select: text;
 }
 
+/* A scam warning names the site in the danger colour. */
+.warning-site {
+  color: var(--danger);
+}
+
+/* What a warning is about, as written: a command a page copied. */
+.warning-detail {
+  display: block;
+  max-height: 6em;
+  overflow: auto;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bad-wash);
+  color: var(--text);
+  font-family: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .prompt-input {
   height: 32px;
   padding: 0 10px;
@@ -163,6 +194,14 @@
   box-shadow: inset 0 0 0 1px var(--focus);
 }
 
+.prompt-remember {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--text-2);
+}
+
 .prompt-actions {
   display: flex;
   justify-content: flex-end;
@@ -174,14 +213,17 @@
   flex: 1;
 }
 
-body.light .grabber,
+body.light .grabber {
+  background: var(--grabber);
+}
+
 body.light .list::-webkit-scrollbar-thumb,
 body.light .sheet-list::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.16);
+  background: var(--scrollbar-thumb);
 }
 
 body.light .sheet {
   box-shadow:
-    inset 0 1px 0 rgba(0, 0, 0, 0.04),
-    0 -12px 32px rgba(0, 0, 0, 0.12);
+    inset 0 1px 0 var(--edge-highlight),
+    0 -12px 32px var(--shadow-sheet);
 }

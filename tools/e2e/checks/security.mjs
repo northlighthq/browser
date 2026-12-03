@@ -5,13 +5,16 @@
 // Order: "no component extension worker runs" must run within the first 30 s after
 // launch (the worker it looks for stops when idle). The bridge and FedCM checks need a
 // tab showing a fixture page. The two clipboard checks run while the gestures' own
-// workspace is shown (see gestures.mjs): copying presses empty sidebar space.
+// workspace is shown (see gestures.mjs): copying presses empty sidebar space. So does
+// "a disguised command a page copies", which reads the clipboard the same way and
+// leaves the tab on a fixture page.
 
 import { readFileSync } from "node:fs";
 import { copy, marker } from "../lib/clipboard.mjs";
-import { origin } from "../lib/fixtures.mjs";
-import { sleep, windows, child, launchedAt, allTargets, targets, waitFor, Session, check, ui } from "../lib/harness.mjs";
-import { fixturePage, click } from "../lib/input.mjs";
+import { origin, clickfixInstall, clickfixHidden } from "../lib/fixtures.mjs";
+import { sleep, windows, child, launchedAt, allTargets, targets, waitFor, Session, check, ui, uiState, command, activeTitle } from "../lib/harness.mjs";
+import { fixturePage, click, centerOf } from "../lib/input.mjs";
+import { clickWarning, clipboardText } from "./passwords.mjs";
 
 export const noComponentExtensionWorker = check("no component extension worker runs (Gemini in Chrome)", async () => {
   // Without the switch the worker starts within seconds and stops after 30 s idle.
@@ -85,6 +88,104 @@ export const pagesCannotReadClipboard = check("web pages cannot read the clipboa
   if (read !== "false null") throw new Error(`a page read the clipboard: ${read}`);
 });
 
+export const pageCommandsLeaveClipboard = check("a disguised command a page copies is removed from the clipboard and explained; an install command stays", async () => {
+  const url = `${origin}/clickfix.html`;
+  await command({ cmd: "navigate", input: url });
+  await waitFor("the fixture", async () => (await activeTitle()) === "Verify");
+  const target = await waitFor("its target", async () => (await targets()).find((t) => t.url === url));
+  const page = new Session(target.webSocketDebuggerUrl);
+  try {
+    // An install command hides nothing: it stays on the clipboard and nothing is said.
+    await click(page, await centerOf(page, "#good"), "left");
+    await waitFor("install command copied", () => page.eval(`window.__done === "good"`));
+    await sleep(1000);
+    if ((await uiState()).warning) throw new Error(`warned about an install command: ${JSON.stringify((await uiState()).warning)}`);
+    const kept = await clipboardText();
+    if (kept !== clickfixInstall) throw new Error(`the install command did not stay: ${JSON.stringify(kept)}`);
+    // writeText, then setData in a copy event.
+    for (const [button, done, expected] of [
+      ["#bad", "bad", '127.0.0.1 put a command on your clipboard that downloads and runs a program in a hidden window, hidden behind the text "I am not a robot - Verification ID: 4821". The browser removed it. Never paste commands a page asks you to run.'],
+      ["#viaevent", "event", '127.0.0.1 put a command on your clipboard that downloads and runs a program, hidden behind the text "I am not a robot". The browser removed it. Never paste commands a page asks you to run.'],
+    ]) {
+      await click(page, await centerOf(page, button), "left");
+      await waitFor(`${button} copied`, async () => { const d = await page.eval("String(window.__done)"); if (d !== done) throw new Error(`copied: ${d}`); return true; });
+      const warning = await waitFor(`warning after ${button}`, async () => (await uiState()).warning);
+      if (warning.kind !== "clipboard_command" || warning.site !== "127.0.0.1" || warning.text !== expected) {
+        throw new Error(`warning: ${JSON.stringify(warning)}`);
+      }
+      const shown = await waitFor("the command in the sheet", () => ui.eval(`document.querySelector(".sheet.warning code")?.textContent ?? null`));
+      if (button === "#bad" && shown !== clickfixHidden) throw new Error(`shown: ${JSON.stringify(shown)}`);
+      // After the second removal.
+      await sleep(800);
+      const left = await clipboardText();
+      if (left !== "") throw new Error(`the clipboard still holds ${JSON.stringify(left)}`);
+      await clickWarning("Dismiss");
+      await waitFor("dismissed", async () => !(await uiState()).warning);
+    }
+  } finally {
+    page.close();
+    await command({ cmd: "navigate", input: `${origin}/one.html` });
+    await waitFor("back on the fixture", async () => (await activeTitle()) === "Fixture One");
+  }
+});
+
+export const lookalikeStopped = check("an address that imitates a site visited in the session is stopped with the browser's page, and the sidebar goes on, back or to the real site", async () => {
+  // `*.localhost` names reach the fixture server and are sites of their own.
+  const port = new URL(origin).port;
+  const real = `http://paypal.localhost:${port}`;
+  const before = (await uiState()).active;
+  const openTab = async () => {
+    const ids = (await uiState()).tabs.map((t) => t.id);
+    await command({ cmd: "new_tab" });
+    await waitFor("a new tab", async () => { const s = await uiState(); return !ids.includes(s.active); });
+  };
+  const go = async (url, title) => {
+    await command({ cmd: "navigate", input: url });
+    await waitFor(title, async () => (await activeTitle()) === title);
+  };
+  const stopped = async (expected) => {
+    const warning = await waitFor("look-alike warning", async () => (await uiState()).warning);
+    if (warning.kind !== "lookalike" || warning.text !== expected || warning.goTo !== "paypal.localhost") {
+      throw new Error(`warning: ${JSON.stringify(warning)}`);
+    }
+    await waitFor("the browser's page", async () => (await activeTitle()) === "This address imitates another site");
+    return warning;
+  };
+  await openTab();
+  try {
+    // Three pages make the site known.
+    for (const [page, title] of [["one.html", "Fixture One"], ["two.html", "Fixture Two"], ["form.html", "Fixture Form"]]) {
+      await go(`${real}/${page}`, title);
+    }
+    await command({ cmd: "navigate", input: `http://paypa1.localhost:${port}/one.html` });
+    const warning = await stopped("paypa1.localhost is not paypal.localhost: it uses look-alike characters (1 in place of l) to imitate paypal.localhost, a site you visited in this session.");
+    if (warning.site !== "paypa1.localhost") throw new Error(`site: ${warning.site}`);
+    // Going on loads it, and the site stays allowed in this tab.
+    await clickWarning("Continue to paypa1.localhost");
+    await waitFor("the imitation loaded", async () => { const t = await activeTitle(), w = (await uiState()).warning; if (t !== "Fixture One" || w) throw new Error(t + " " + JSON.stringify(w)); return true; });
+    await go(`http://paypa1.localhost:${port}/two.html`, "Fixture Two");
+    if ((await uiState()).warning) throw new Error("warned again in the tab that went on");
+    // One character more, in this tab: going back leaves the browser's page.
+    await command({ cmd: "navigate", input: `http://paypall.localhost:${port}/one.html` });
+    await stopped("paypall.localhost is not paypal.localhost: its name differs by one character (an extra l) from paypal.localhost, a site you visited in this session.");
+    await clickWarning("Go back");
+    await waitFor("back on the page before", async () => (await activeTitle()) === "Fixture Two" && !(await uiState()).warning);
+  } finally {
+    await command({ cmd: "close_tab", id: null });
+  }
+  // Another tab: the allowance was for the first one; Go to opens the real site.
+  await openTab();
+  try {
+    await command({ cmd: "navigate", input: `http://paypa1.localhost:${port}/form.html` });
+    await stopped("paypa1.localhost is not paypal.localhost: it uses look-alike characters (1 in place of l) to imitate paypal.localhost, a site you visited in this session.");
+    await clickWarning("Go to paypal.localhost");
+    await waitFor("the real site", async () => (await activeTitle()) === "Fixture Form" && !(await uiState()).warning);
+  } finally {
+    await command({ cmd: "close_tab", id: null });
+    await command({ cmd: "activate", id: before, focus: true });
+  }
+});
+
 export const memoryClosed = check("the browser process's memory is closed to other programs of the user", async () => {
   if (windows) return;
   try {
@@ -94,4 +195,54 @@ export const memoryClosed = check("the browser process's memory is closed to oth
     throw e;
   }
   throw new Error("another process of the user could read the browser process's /proc files");
+});
+
+export const dialogFloodStopped = check("a page that shows dialog after dialog is stopped at the fourth in ten seconds, stays stopped when reloaded, and does not keep the user from closing its tab", async () => {
+  const url = `${origin}/one.html?flood`;
+  const before = (await uiState()).active;
+  await command({ cmd: "open_tab", url });
+  const tab = await waitFor("flood tab", async () => { const x = await uiState(); return x.tabs.find((t) => t.id === x.active && t.url === url && !x.loading); });
+  const target = await waitFor("flood tab target", async () => (await targets()).find((t) => t.url === url));
+  const page = new Session(target.webSocketDebuggerUrl);
+  const scam = (await uiState()).settings.scam;
+  try {
+    // Alerts block the page until answered, so they run after this call returns; the
+    // loop is bounded so that suppressed alerts do not spin forever.
+    await page.eval(`window.shown = 0; setTimeout(() => { for (let i = 0; i < 10; i++) { alert("Your computer is infected " + i); window.shown++; } window.done = true; }, 0); true`);
+    for (let i = 0; i < 3; i++) {
+      const prompt = await waitFor(`dialog ${i}`, async () => { const p = (await uiState()).prompt; return p?.message === `Your computer is infected ${i}` && p; });
+      await command({ cmd: "answer_prompt", id: prompt.id, accept: true, text: "" });
+    }
+    const warning = await waitFor("flood warning", async () => (await uiState()).warning);
+    if (warning.kind !== "dialog_flood" || warning.site !== "127.0.0.1" || warning.text !== "127.0.0.1 opened 4 dialogs in 10 seconds; its further dialogs are not shown." || warning.stopped) {
+      throw new Error(`warning: ${JSON.stringify(warning)}`);
+    }
+    await waitFor("the other dialogs not shown", () => page.eval("window.done === true"));
+    if ((await uiState()).prompt) throw new Error(`a dialog was shown after the page was stopped: ${JSON.stringify((await uiState()).prompt)}`);
+    await clickWarning("Dismiss");
+    await waitFor("warning gone", async () => !(await uiState()).warning);
+
+    // Reloaded, the page is still the same site: a confirm is declined without asking.
+    await command({ cmd: "reload" });
+    await waitFor("reloaded", async () => (await page.eval("window.done === undefined")) && !(await uiState()).loading);
+    await page.eval(`setTimeout(() => { window.answer = confirm("Call support now?"); }, 0); true`);
+    await waitFor("confirm declined unseen", () => page.eval("window.answer === false"));
+    if ((await uiState()).prompt) throw new Error("the confirm was shown");
+
+    // With the setting off, a new page of the same site shows its dialogs again only
+    // if the page was not stopped: stopped stays stopped.
+    await command({ cmd: "set_scam_protection", scam: { ...scam, dialog_floods: false } });
+    await page.eval(`setTimeout(() => { window.answer2 = confirm("Still there?"); }, 0); true`);
+    await waitFor("still declined unseen", () => page.eval("window.answer2 === false"));
+    await command({ cmd: "set_scam_protection", scam });
+
+    // "Leave this page?" is answered "Leave" for a stopped page: the tab closes at once.
+    await page.eval(`addEventListener("beforeunload", (e) => { e.preventDefault(); e.returnValue = ""; }); true`, true);
+  } finally {
+    page.close();
+    await command({ cmd: "set_scam_protection", scam });
+  }
+  await command({ cmd: "close_tab", id: tab.id });
+  await waitFor("flood tab closed without asking", async () => { const x = await uiState(); return !x.tabs.some((t) => t.id === tab.id) && !x.prompt; });
+  await command({ cmd: "activate", id: before, focus: true });
 });

@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/app", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/vault", "crates/winmain"]
+members = ["crates/app", "crates/devkit", "crates/host", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/theme", "crates/vault", "crates/winmain"]
 # The Windows DLL is built explicitly (`cargo xwin build -p winmain --target
 # x86_64-pc-windows-msvc`); everywhere else it would be an empty library.
-default-members = ["crates/app", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/vault"]
+default-members = ["crates/app", "crates/devkit", "crates/host", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/theme", "crates/vault"]
 
 [workspace.package]
 edition = "2024"
@@ -33,6 +33,9 @@ dbg_macro = "warn"
 # Default features keep the sandbox on.
 cef = "=158.0.0"
 serde = { version = "1", features = ["derive"] }
+# Decoding punycode host names for the look-alike check; already in the lockfile through
+# `adblock` (its URL parser).
+idna = "1.1.0"
 serde_json = "1"
 # Brave's filter-list engine (MPL-2.0). Without the default `single-thread` feature the
 # engine is Send + Sync and can be queried from CEF's IO thread.
@@ -55,6 +58,18 @@ getrandom = "0.4.3"
 # single-use ephemeral keys), so the dalek implementation is used, without its features
 # that draw randomness: keys come from the vault's injected `Random`.
 x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }
+# Ed25519 (RFC 8032) for plugin package signatures and key rotation statements
+# (`package`), from the same dalek family as `x25519-dalek` (BSD-3-Clause). Its
+# `verify_strict` refuses small-order keys and points and non-canonical scalars. Without
+# the features that draw randomness: `devkit` makes keys from the operating system's
+# CSPRNG through `getrandom`.
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["zeroize"] }
+# SHA-256 of package entries and publisher key fingerprints (`package`); the SHA-2
+# implementation `ed25519-dalek` already uses for SHA-512.
+sha2 = { version = "0.11.3", default-features = false }
+# Terminal attributes (`tcgetattr`, `tcsetattr`) so `devkit` reads passphrases without
+# echoing them.
+libc = "0.2.191"
 # Unicode Normalization Form C for vault passphrases (RFC 8265 OpaqueString practice), so
 # the same passphrase typed on keyboards or input methods that produce composed or
 # decomposed characters unlocks the same slot.
@@ -63,6 +78,24 @@ unicode-normalization = "0.1.26"
 # system's tpm2-tss (ESYS) libraries through pkg-config. Only the TPM helper process
 # (`sealer`) depends on it, never the browser's executable.
 tss-esapi = "7.7.0"
+# Landlock rulesets for the plugin host's sandbox (MIT OR Apache-2.0), maintained by the
+# Landlock kernel maintainers; it knows every access right up to ABI 10, so a ruleset
+# that handles all of them stays complete as kernels add rights.
+landlock = "0.4.8"
+# The plugin host's WebAssembly interpreter (MIT OR Apache-2.0, ADR 0018). Pinned exactly:
+# the host reports this version in `ready` and the fuel and memory semantics the plugin
+# limits rely on change between releases. Without `wat` and `memory64`, which the plugin
+# ABI does not use.
+wasmi = { version = "=2.0.5", default-features = false, features = ["stable", "std", "validate", "auto-dispatch"] }
+# QuickJS-ng (MIT), linked natively into the JavaScript plugin host only (ADR 0018,
+# Consequences; ADR 0030), through its Rust bindings (MIT). Pinned exactly: the host
+# reports this version in `ready`, and the engine's limits, interrupt handler and
+# bytecode format change between releases. Only the `std` feature: no module loader
+# files, no Tokio, no dynamic loading.
+rquickjs = { version = "=0.15.0", default-features = false, features = ["std"] }
+# Text-format WebAssembly for the plugin host's tests only (Bytecode Alliance's
+# wasm-tools; Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT).
+wat = "1.263.0"
 
 [profile.dev.package.adblock]
 # The adblock engine checks every subresource request on CEF's IO thread. Unoptimized and

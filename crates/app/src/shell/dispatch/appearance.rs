@@ -49,17 +49,9 @@ pub(super) fn close_window() -> Result<(), String> {
 
 /// Shows the sidebar with icons only, or in full.
 pub(super) fn set_compact(compact: bool) -> Result<(), String> {
-    let (view, window) = with_shell(|s| {
-        s.compact = compact;
-        (s.ui_view.clone(), s.window.clone())
-    });
-    // The UI view's preferred width depends on `compact`; relayout to apply it.
-    if let Some(view) = view {
-        View::from(&view).invalidate_layout();
-    }
-    if let Some(window) = window {
-        window.layout();
-    }
+    with_shell(|s| s.compact = compact);
+    // The layout in use reads `compact` (the sidebar's width, at least).
+    apply_layout();
     push_state();
     save_settings();
     emit(EventKind::WindowCompactChanged, || {
@@ -89,59 +81,130 @@ pub(super) fn set_new_tab_position(position: NewTabPosition) -> Result<(), Strin
     settings_changed(Setting::NewTabPosition)
 }
 
-/// Sets the interface's look: accent colour, density, corners and glass.
+/// Makes the appearance controls' choices that are given as overrides of the chosen
+/// theme, refused when the look would break a rule.
 pub(super) fn set_appearance(
-    accent: Accent,
-    density: Density,
-    corners: Corners,
-    glass: bool,
+    accent: Option<Accent>,
+    density: Option<Density>,
+    corners: Option<Corners>,
+    glass: Option<bool>,
 ) -> Result<(), String> {
+    let choices = [
+        accent.map(Choice::Accent),
+        density.map(Choice::Density),
+        corners.map(Choice::Corners),
+        glass.map(Choice::Glass),
+    ];
     with_shell(|s| {
-        s.accent = accent;
-        s.density = density;
-        s.corners = corners;
-        s.glass = glass;
-    });
+        let mut overrides = s.theme_overrides.clone();
+        for choice in choices.into_iter().flatten() {
+            overrides = overrides.choose(choice, |v| looks::theme_look(&s.themes, &s.theme, v))?;
+        }
+        looks::check(&s.themes, &s.theme, &overrides).map_err(|e| e.to_string())?;
+        s.theme_overrides = overrides;
+        Ok::<(), String>(())
+    })?;
+    apply_look();
     settings_changed(Setting::Appearance)
 }
 
-/// Switches between the light and dark theme: the window, its panels, the masks and
-/// DevTools follow.
+/// The overrides with the theme editor's change: `token` (by name) in the light or
+/// dark variant set to `value` (JSON text), or removed. An error names what is wrong:
+/// a value that is not the token's, or the variant, token and rule the look would
+/// break. Shared by the refusal the UI page gets at once and the command's run.
+pub(in crate::shell) fn overridden(
+    light: bool,
+    token: &str,
+    value: Option<&str>,
+) -> Result<Overrides, String> {
+    let (token, value) = looks::parse_override(token, value)?;
+    let variant = if light {
+        theme::Variant::Light
+    } else {
+        theme::Variant::Dark
+    };
+    with_shell(|s| {
+        let mut overrides = s.theme_overrides.clone();
+        overrides.set(variant, token, value)?;
+        looks::check(&s.themes, &s.theme, &overrides).map_err(|e| e.to_string())?;
+        Ok(overrides)
+    })
+}
+
+/// Sets or removes one override from the theme editor.
+pub(super) fn set_theme_override(
+    light: bool,
+    token: &str,
+    value: Option<&str>,
+) -> Result<(), String> {
+    let overrides = overridden(light, token, value)?;
+    with_shell(|s| s.theme_overrides = overrides);
+    apply_look();
+    settings_changed(Setting::Appearance)
+}
+
+/// Removes every override: the chosen theme shows as it is.
+pub(super) fn reset_theme_overrides() -> Result<(), String> {
+    with_shell(|s| s.theme_overrides = Overrides::default());
+    apply_look();
+    settings_changed(Setting::Appearance)
+}
+
+/// The refusal of choosing the theme `id`, or `None` when it can be chosen: shared
+/// by the UI page's answer and the command's run.
+pub(in crate::shell) fn theme_refusal(id: &str) -> Option<String> {
+    with_shell(|s| match looks::find(&s.themes, id) {
+        None => Some(format!("the theme {id:?} is not installed")),
+        Some(theme) => looks::check(&s.themes, &theme.id, &s.theme_overrides)
+            .err()
+            .map(|e| format!("your changes do not fit this theme: {e}")),
+    })
+}
+
+/// Writes the theme as it looks to the download folder as `name`, on the downloads
+/// thread; the settings show where it went, or why it was not written.
+pub(super) fn export_theme(name: &str) -> Result<(), String> {
+    let (file, text, dir) = with_shell(|s| {
+        let (file, text) = looks::export(&s.themes, &s.theme, &s.theme_overrides, name)?;
+        let dir = s
+            .download_dir
+            .clone()
+            .ok_or_else(|| "cannot export the theme: the download folder is unknown".to_string())?;
+        Ok::<_, String>((file, text, dir))
+    })?;
+    with_shell(|s| s.theme_exported = None);
+    push_state();
+    export_theme_file(dir, file, text)
+}
+
+/// Chooses the theme `id` among the installed ones; the user's overrides stay, unless
+/// they break a rule over the new theme, which refuses the choice and says which.
+pub(super) fn choose_theme(id: &str) -> Result<(), String> {
+    if let Some(refusal) = theme_refusal(id) {
+        return Err(refusal);
+    }
+    with_shell(|s| s.theme = id.to_string());
+    apply_look();
+    rearrange();
+    settings_changed(Setting::Appearance)
+}
+
+/// Records whether the system asks for reduced motion, as the UI page reports it: the
+/// window's ground then switches with the theme at once instead of fading.
+pub(super) fn set_reduced_motion(reduced: bool) -> Result<(), String> {
+    REDUCED_MOTION.store(reduced, Ordering::Relaxed);
+    #[cfg(target_os = "linux")]
+    super::plugin_hosts::appearance_changed();
+    Ok(())
+}
+
+/// Switches between the light and dark variant of the theme: the window, its panels,
+/// the masks, the UI page and DevTools follow.
 pub(super) fn set_theme(light: bool) -> Result<(), String> {
     LIGHT_THEME.store(light, Ordering::Relaxed);
-    let (window, content, masks) =
-        with_shell(|s| (s.window.clone(), s.content.clone(), s.corner_masks.clone()));
-    if let Some(window) = window {
-        View::from(&window).set_background_color(background());
-    }
-    if let Some(content) = content {
-        View::from(&content).set_background_color(background());
-    }
-    for mask in masks {
-        repaint_mask(&mask.overlay, mask.corner);
-    }
-    let (panels, dock_masks, devtools) = with_shell(|s| {
-        let d = &s.dock;
-        let panels: Vec<View> = [&s.stage, &d.spacer, &d.panel, &d.column]
-            .into_iter()
-            .filter_map(|p| p.as_ref().map(View::from))
-            .collect();
-        let devtools: Vec<Browser> = s
-            .entries
-            .values()
-            .filter_map(|e| e.devtools_browser.clone())
-            .collect();
-        (panels, d.masks.clone(), devtools)
-    });
-    for panel in panels {
-        panel.set_background_color(background());
-    }
-    for (corner, mask) in dock_masks {
-        repaint_mask(&mask, corner);
-    }
-    for browser in &devtools {
-        theme_devtools(browser);
-    }
+    #[cfg(target_os = "linux")]
+    super::plugin_hosts::appearance_changed();
+    apply_look();
     push_state();
     save_settings();
     emit(EventKind::WindowThemeChanged, || {

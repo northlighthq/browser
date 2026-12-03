@@ -11,7 +11,7 @@ body {
   overflow: hidden;
   background: var(--ground);
   color: var(--text);
-  font: calc(12.5px * var(--ui-scale)) / 1.2 "Inter Variable", system-ui, sans-serif;
+  font: calc(12.5px * var(--ui-scale)) / 1.2 var(--font);
   font-feature-settings: "cv11", "ss01";
   user-select: none;
 }

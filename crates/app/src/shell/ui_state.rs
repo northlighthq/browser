@@ -33,14 +33,27 @@ struct UiState<'a> {
     /// Zoom of the active tab in percent.
     zoom: u32,
     compact: bool,
+    /// The window as the layout in use arranges it: which region holds each piece,
+    /// and the regions' sizes and sides.
+    arrangement: Option<&'a theme::layout::Arrangement>,
+    /// Started with `--safe-mode` (see `Launch`).
+    safe_mode: bool,
+    /// Plugins may draw the pieces of the interface the user accepted for them.
+    replacements: bool,
     /// The oldest question waiting in the active tab.
     prompt: Option<UiPrompt<'a>>,
+    /// The oldest scam warning about the active tab's page.
+    warning: Option<UiWarning<'a>>,
     light: bool,
+    /// The resolved look of the current variant.
+    theme: UiTheme<'a>,
     suggestions: &'a [UiSuggestion],
     workspaces: &'a [Workspace],
     groups: &'a [Group],
     settings: UiSettings<'a>,
     settings_open: bool,
+    /// The theme gallery and editor; only while the settings are open.
+    themes: Option<UiThemes<'a>>,
     /// The dock shows the active tab's DevTools (see `dock`).
     dock_open: bool,
     active_workspace: WorkspaceId,
@@ -61,6 +74,8 @@ struct UiState<'a> {
     menu: Option<UiMenu<'a>>,
     /// The site card on screen (its contents come in `UiSiteCard`).
     card: Option<UiCardRef>,
+    /// Plugins' widgets and modal (their trees come in `UiPluginTree`).
+    plugin_widgets: plugin_widgets::UiPluginWidgets,
     /// The "Passwords & keys" settings.
     passwords: passwords::UiPasswords,
     /// Tabs of a protected container the user may bring back, once it was unlocked.
@@ -70,6 +85,10 @@ struct UiState<'a> {
     /// The window has no frame of its own: the top bar draws minimize, maximize and
     /// close (see `FRAMELESS`).
     window_buttons: bool,
+    /// Plugins' settings categories (`plugin_ui`).
+    plugins: Vec<UiPlugin>,
+    /// Plugins' notices, each named after its plugin.
+    plugin_notices: Vec<UiPluginNotice>,
 }
 
 /// Blocking in the active tab, as the address bar shows it.
@@ -96,6 +115,8 @@ struct UiSettings<'a> {
     follow_system: bool,
     ad_blocking: bool,
     privacy: crate::security::privacy::Choices,
+    /// Which scam protections are on.
+    scam: crate::security::scam::Choices,
     /// The filter lists and their state.
     filters: &'a shield::FilterStatus,
     /// The folder downloads go to, and whether it was chosen in the settings.
@@ -108,9 +129,158 @@ struct UiSettings<'a> {
     sidebar_side: SidebarSide,
     new_tab_position: NewTabPosition,
     dock_side: DockSide,
-    accent: Accent,
+    /// The appearance controls' choices; `None` where the theme editor set values no
+    /// choice of the control gives.
+    accent: Option<Accent>,
     density: Density,
-    corners: Corners,
+    corners: Option<Corners>,
+    glass: bool,
+}
+
+/// What Settings, Appearance shows of themes: sent only while the settings are open.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiThemes<'a> {
+    /// The installed themes, each as choosing it would show it now.
+    installed: Vec<UiThemeCard<'a>>,
+    /// The theme editor's rows for the variant shown.
+    tokens: Vec<UiToken>,
+    /// The accent swatches' colours in the variant shown.
+    swatches: Vec<UiSwatch>,
+    /// Where the last export went, or why it failed.
+    exported: Option<UiExported<'a>>,
+}
+
+/// An installed theme in the gallery.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiThemeCard<'a> {
+    id: &'a str,
+    name: &'a str,
+    /// The custom properties of its look in the variant shown, with the user's
+    /// overrides when they fit it, as `UiTheme::properties`.
+    properties: Vec<(String, String)>,
+    /// Why it cannot be chosen: the rule the user's overrides break over it.
+    refusal: Option<String>,
+}
+
+/// A row of the theme editor.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiToken {
+    /// The token's name in `theme.json`.
+    name: &'static str,
+    /// `colour`, `number`, `density`, `curve` or `font`.
+    kind: &'static str,
+    /// The value shown and the theme's own, as `theme.json` writes them (JSON text);
+    /// `None` for a radius left to each element.
+    value: Option<String>,
+    theme_value: Option<String>,
+    overridden: bool,
+    /// A number's range.
+    #[cfg_attr(test, ts(type = "[number, number] | null"))]
+    range: Option<(f64, f64)>,
+}
+
+/// An accent swatch and its colour, `#rrggbb`.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiSwatch {
+    accent: Accent,
+    colour: String,
+}
+
+/// The outcome of a theme export: the file written, or the error.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiExported<'a> {
+    path: Option<&'a str>,
+    error: Option<&'a str>,
+}
+
+/// The kind of value a token takes, for the theme editor's input.
+fn token_kind(token: theme::Token) -> &'static str {
+    use theme::{Other, Token};
+    match token {
+        Token::Colour(_) => "colour",
+        Token::Other(Other::Density) => "density",
+        Token::Other(Other::MotionCurve) => "curve",
+        Token::Other(Other::Font) => "font",
+        Token::Other(_) => "number",
+    }
+}
+
+/// The themes as Settings, Appearance shows them in `variant`.
+fn ui_themes(s: &Shell, variant: theme::Variant) -> UiThemes<'_> {
+    UiThemes {
+        installed: s
+            .themes
+            .iter()
+            .map(|t| UiThemeCard {
+                id: &t.id,
+                name: &t.name,
+                properties: looks::properties(
+                    &looks::resolve(&s.themes, &t.id, &s.theme_overrides, variant).0,
+                ),
+                refusal: looks::check(&s.themes, &t.id, &s.theme_overrides)
+                    .err()
+                    .map(|e| e.to_string()),
+            })
+            .collect(),
+        tokens: looks::editor_tokens(&s.themes, &s.theme, &s.theme_overrides, variant)
+            .into_iter()
+            .map(|t| UiToken {
+                name: t.token.name(),
+                kind: token_kind(t.token),
+                value: t.value,
+                theme_value: t.theme_value,
+                overridden: t.overridden,
+                range: match t.token {
+                    theme::Token::Other(o) => o.range().map(|r| (*r.start(), *r.end())),
+                    theme::Token::Colour(_) => None,
+                },
+            })
+            .collect(),
+        swatches: Accent::SWATCHES
+            .into_iter()
+            .filter_map(|accent| {
+                accent.swatch().map(|sw| UiSwatch {
+                    accent,
+                    colour: sw.colour(variant).to_string(),
+                })
+            })
+            .collect(),
+        exported: s.theme_exported.as_ref().map(|outcome| match outcome {
+            Ok(path) => UiExported {
+                path: Some(path),
+                error: None,
+            },
+            Err(e) => UiExported {
+                path: None,
+                error: Some(e),
+            },
+        }),
+    }
+}
+
+/// The theme as the UI page applies it.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiTheme<'a> {
+    /// The chosen theme's id.
+    id: &'a str,
+    /// Custom properties to set on every document's body, `[name, value]`, written by
+    /// the browser from typed values (`ui::theme::properties`).
+    properties: Vec<(String, String)>,
+    /// The look's density: `compact`, `regular` or `spacious`.
+    density: &'static str,
+    /// Floating surfaces are frosted glass; off when the look's glass blur is 0.
     glass: bool,
 }
 
@@ -295,8 +465,15 @@ pub(super) fn send_pending_state() {
         let subscriber = s.subscriber.clone()?;
         let active = s.tabs.active();
         let current = active.and_then(|id| s.entries.get(&id));
+        let variant = variant();
+        let appearance = s
+            .theme_overrides
+            .appearance(&looks::theme_look(&s.themes, &s.theme, variant), variant);
+        let (plugins, plugin_notices) = plugins_for_ui();
         let state = UiState {
             kind: "state",
+            plugins,
+            plugin_notices,
             tabs: s
                 .tabs
                 .ids()
@@ -331,7 +508,16 @@ pub(super) fn send_pending_state() {
             // Bounded by the largest zoom step (500 %).
             zoom: current.map_or(100, |e| zoom::percent(e.zoom).round() as u32),
             compact: s.compact,
+            arrangement: s.arrangement.as_ref(),
+            safe_mode: s.safe_mode,
+            replacements: s.consent.enabled(),
             light: LIGHT_THEME.load(Ordering::Relaxed),
+            theme: UiTheme {
+                id: &s.theme,
+                properties: s.look.as_ref().map(looks::properties).unwrap_or_default(),
+                density: s.look.as_ref().map_or("regular", |l| l.density().name()),
+                glass: s.look.as_ref().is_none_or(|l| l.glass_blur() > 0.0),
+            },
             suggestions: &s.suggestions,
             workspaces: s.spaces.workspaces(),
             groups: s.spaces.groups(),
@@ -342,6 +528,7 @@ pub(super) fn send_pending_state() {
                 follow_system: s.follow_system,
                 ad_blocking: s.ad_blocking,
                 privacy: s.privacy,
+                scam: s.scam,
                 filters: &s.filters,
                 download_dir: s
                     .download_dir
@@ -354,13 +541,14 @@ pub(super) fn send_pending_state() {
                 address_bar: s.address_bar,
                 sidebar_side: s.sidebar_side,
                 new_tab_position: s.new_tab_position,
-                dock_side: s.dock.side,
-                accent: s.accent,
-                density: s.density,
-                corners: s.corners,
-                glass: s.glass,
+                dock_side: s.dock.setting,
+                accent: appearance.accent,
+                density: appearance.density,
+                corners: appearance.corners,
+                glass: appearance.glass,
             },
             settings_open: s.settings_open,
+            themes: s.settings_open.then(|| ui_themes(s, variant)),
             dock_open: s.dock.open,
             active_workspace: s.active_workspace,
             split: s.split,
@@ -417,10 +605,12 @@ pub(super) fn send_pending_state() {
             passwords: passwords::ui_state(s),
             restore_offer: passwords::ui_offer(s),
             locked_saves: passwords::ui_locked_saves(s),
+            plugin_widgets: plugin_widgets::ui_plugin_widgets(),
             card: s.card.as_ref().filter(|c| c.open).map(|c| UiCardRef {
                 token: c.token,
                 card: c.kind,
             }),
+            warning: ui_warning(s, active),
             prompt: s
                 .prompts
                 .iter()
@@ -431,6 +621,7 @@ pub(super) fn send_pending_state() {
                     origin: &p.origin,
                     message: &p.message,
                     default_text: &p.default_text,
+                    remember: remember_scope(s, p.tab, &p.origin, p.permissions()),
                 }),
         };
         let current = s

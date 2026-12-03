@@ -16,7 +16,7 @@ body.dragging * {
   margin: 0;
   background: var(--surface);
   box-shadow:
-    0 8px 22px rgba(0, 0, 0, 0.45),
+    0 8px 22px var(--shadow-drag),
     inset 0 0 0 1px var(--hairline);
   color: var(--text);
 }
@@ -26,7 +26,7 @@ body.dragging * {
   box-shadow:
     4px 4px 0 -1px var(--surface),
     4px 4px 0 0 var(--hairline),
-    0 8px 22px rgba(0, 0, 0, 0.45),
+    0 8px 22px var(--shadow-drag),
     inset 0 0 0 1px var(--hairline);
 }
 
@@ -41,7 +41,7 @@ body.dragging * {
   padding: 1px 7px;
   border-radius: 9px;
   background: var(--ui-accent);
-  color: #fff;
+  color: var(--on-accent);
   font-size: calc(11px * var(--ui-scale));
   font-weight: 650;
 }

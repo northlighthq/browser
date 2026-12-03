@@ -22,6 +22,15 @@ export const CHECK_TIMEOUT_MS = 90000;
 
 // ---------------------------------------------------------------- browser
 export const windows = process.platform === "win32";
+/** The unpacked plugin every launch loads: logs its deliveries, acknowledges every batch. */
+export const pluginFixture = resolve(dirname(new URL(import.meta.url).pathname), "../fixtures/plugin");
+export const pluginId = "org.example.e2e.events";
+/** The unpacked plugin with one logic widget (checks/widgets.mjs), loaded on every launch. */
+export const widgetPluginFixture = resolve(dirname(new URL(import.meta.url).pathname), "../fixtures/widget-plugin");
+export const widgetPluginId = "org.example.e2e.widget";
+/** The unpacked plugin that sends fixed requests after every delivery (checks/plugin-requests.mjs). */
+export const requestsFixture = resolve(dirname(new URL(import.meta.url).pathname), "../fixtures/plugin-requests");
+export const requestsPluginId = "org.example.e2e.requests";
 /** The throwaway profile, set by `launch`. */
 export let profile = null;
 // On Windows the browser saves to the user's Downloads known folder, which no environment
@@ -79,8 +88,11 @@ async function launch() {
   spawnBrowser(`${origin}/one.html`);
 }
 
-/** Starts the browser on `profile` with the suite's switches, opening `url`. */
-function spawnBrowser(url) {
+/**
+ * Starts the browser on `profile` with the suite's switches and `extra` ones, opening
+ * `url`.
+ */
+function spawnBrowser(url, extra = []) {
   const childEnv = { ...process.env, LD_LIBRARY_PATH: dirname(binary), XDG_DOWNLOAD_DIR: downloads, ...display?.env };
   for (const [k, v] of Object.entries(childEnv)) if (v === undefined) delete childEnv[k];
   child = spawn(
@@ -92,8 +104,18 @@ function spawnBrowser(url) {
       // The TPM access card is checked against a simulated system: a user outside group
       // tss and a fake in place of pkexec, so no administrator command ever runs.
       "--simulate-missing-tpm-access",
+      // The fixture plugins (checks/plugins.mjs, checks/widgets.mjs,
+      // checks/plugin-requests.mjs); plugin hosts exist on Linux only.
+      ...(windows
+        ? []
+        : [`--load-plugin=${pluginFixture}`, `--load-plugin=${widgetPluginFixture}`, `--load-plugin=${requestsFixture}`]),
+      // A camera and a microphone made up by Chromium, so the media permission checks
+      // never touch the machine's devices. It replaces the devices only: every request
+      // still goes through the browser's permission prompt.
+      "--use-fake-device-for-media-stream",
       ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []),
       ...(display?.args ?? []),
+      ...extra,
       url,
     ],
     { env: childEnv, stdio: ["ignore", "ignore", "pipe"] },
@@ -114,14 +136,14 @@ async function connect() {
 
 /**
  * Starts the browser again on the same profile after it exited, as a user does after
- * quitting, opening `url`, and connects to it. Its standard error is appended to
- * `stderr`.
+ * quitting, opening `url` with the suite's switches and `extra` ones, and connects to
+ * it. Its standard error is appended to `stderr`.
  */
-export async function relaunch(url) {
+export async function relaunch(url, extra = []) {
   if (child.exitCode === null && child.signalCode === null) throw new Error("the browser is still running");
   ui?.close();
   surf?.close();
-  spawnBrowser(url);
+  spawnBrowser(url, extra);
   await connect();
 }
 

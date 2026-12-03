@@ -49,14 +49,14 @@
 }
 
 .tab .ribbon:hover {
-  color: #f2b632;
+  color: var(--bookmark);
   opacity: 1;
   transform: translateY(1px);
 }
 
 /* Bookmarked: solid gold. */
 .tab .ribbon.on {
-  color: #f2b632;
+  color: var(--bookmark);
   opacity: 1;
 }
 
