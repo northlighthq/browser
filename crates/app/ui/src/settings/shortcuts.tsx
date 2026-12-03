@@ -218,12 +218,11 @@ function gestureItem(g: (typeof GESTURES)[number]): SettingItem {
     kind: "choice",
     id: `gesture-${g.gesture}`,
     label: g.label,
+    // Only the clipboard choice needs words; the others are named by the chosen option.
     note: () =>
       current() === "open_tab_from_clipboard"
         ? "Opens a copied web address in a new tab, or a blank tab when the clipboard holds none"
-        : current() === null
-          ? "Does nothing"
-          : ACTION_LABELS[current() as Action],
+        : "",
     layout: "segmented",
     options: GESTURE_CHOICES,
     value: () => current() ?? "off",
