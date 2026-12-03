@@ -9,6 +9,9 @@ All notable changes to this project are documented in this file. The format is b
 
 - "Keep tab active" in a tab's menu: the tab is never frozen, compressed or discarded to
   save memory, and its icon carries a bolt. "Let tab sleep" removes the mark.
+- Zoom controls in the page's context menu: a "Zoom" row with
+  buttons to zoom out, back to 100 % and in, which leave the menu open and show each
+  step. The zoom shortcuts are in the buttons' tooltips.
 
 - Saved passwords: "Save new logins while locked" (on by default). A login saved while
   the saved passwords are locked is encrypted without unlocking them and added at the
@@ -331,6 +334,15 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Submenus open a little apart from their menu instead of overlapping its edge.
+- A menu goes at once when an item is chosen, as native menus do, and fades out when
+  dismissed.
+- "New container" in the container picker leaves the picker open, with the new
+  container in it.
+- "Manage containers…" in the container picker opens the containers' settings, where
+  they are renamed, recoloured, protected and deleted.
+- Menus have a fill of their own and a visible edge and separators, so they stand
+  apart from the sidebar and from dark pages.
 - `window.open` with a size (a sign-in or payment window) opens a pop-up window of its
   own instead of a tab. A line above the page shows the site it is on, and "Not
   secure" for a plain HTTP page; the window title ends with it too. The pop-up shares
@@ -499,6 +511,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Clicking the profile button or the container picker button while its menu is open
+  closes the menu instead of opening it again.
+- A closing menu no longer leaves a box in the window's colour behind for a moment.
 - Locking a protected container at level "everything" no longer aborts a libcef built
   from source; the stock libcef only logged an error for it.
 - A window with private tabs no longer aborts a libcef built from source with the
@@ -511,6 +526,10 @@ All notable changes to this project are documented in this file. The format is b
   fading in over one; a menu's rows ease in. Their opening animations no longer play
   partly before they are on screen, and address suggestions that grew while they were
   drawn no longer open without the cover that hides their first frames.
+- The address bar kept showing the previous page's zoom after a navigation, and did not
+  show a zoom set by Ctrl+wheel. It now shows the zoom Chromium applies: each site keeps
+  its own until the browser closes.
+
 - Containers kept nothing: their cookies and site data were held in memory only and
   were gone after a restart, without a warning. A container now keeps them in its own
   directory of the profile (`container-<id>`); data in the old place
@@ -620,6 +639,10 @@ All notable changes to this project are documented in this file. The format is b
   move takes; this holds for several selected tabs and for groups too.
 
 ### Security
+
+- The zoom of each site is no longer written to the profile. Chromium kept the list of
+  zoomed sites in plain text in `Preferences`; the browser removes it there, including
+  what earlier versions left, and keeps the zoom in memory only.
 
 - `--log-net-log`, `--net-log-capture-mode` and `--net-log-max-size-mb` are refused on
   the real profile: they let a program that starts the browser record its network
