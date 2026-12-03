@@ -449,9 +449,10 @@ pub(super) fn choose_menu_item(token: u32, item: u32) -> Result<(), String> {
             .flatten();
         let surface = (!menu.native && menu.open).then_some(menu.opener);
         menu.open = false;
-        Some((action, param, menu.target.clone(), cancel, surface))
+        let at = (!menu.native).then_some((menu.x, menu.y));
+        Some((action, param, menu.target.clone(), cancel, surface, at))
     });
-    let Some((action, param, target, cancel, surface)) = chosen else {
+    let Some((action, param, target, cancel, surface, at)) = chosen else {
         return Err(format!("menu {token} has no item {item} to choose"));
     };
     if let Some(window) = cancel {
@@ -465,5 +466,33 @@ pub(super) fn choose_menu_item(token: u32, item: u32) -> Result<(), String> {
     push_state();
     // Event bus: once it exists, emit the activation (`contribution.menu_invoked`,
     // docs/plugins.md section 9) here, with the action id and the menu's context.
-    perform(action, &param, &target).map_err(|e| format!("cannot run {}: {e}", action.id()))
+    perform(action, &param, &target).map_err(|e| format!("cannot run {}: {e}", action.id()))?;
+    if let (true, Some((x, y)), MenuSubject::Ui { target, top_bar }) =
+        (reopens_menu(action), at, target)
+    {
+        reopen_ui_menu(target, top_bar, x, y)?;
+    }
+    Ok(())
+}
+
+/// Actions after which their menu opens again where it was, rebuilt, so it shows what
+/// the action added: "New container" in the container picker lists the new container,
+/// ready to be picked, instead of making the user open the picker again.
+fn reopens_menu(action: MenuAction) -> bool {
+    matches!(action, MenuAction::ContainerNew)
+}
+
+/// Opens the menu for `target` again at `x`, `y` in window coordinates (DIP), where
+/// the previous one opened.
+fn reopen_ui_menu(target: MenuTarget, top_bar: bool, x: i32, y: i32) -> Result<(), String> {
+    let origin = with_shell(|s| {
+        let view = if top_bar {
+            View::from(&s.top_bar.clone()?)
+        } else {
+            View::from(&s.ui_view.clone()?)
+        };
+        Some(area_in_window(s, &view))
+    })
+    .ok_or("cannot open the menu again: its view is gone")?;
+    open_ui_menu(target, x - origin.x, y - origin.y, top_bar)
 }
