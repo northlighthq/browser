@@ -32,7 +32,7 @@ const MANY_DIGITS: usize = 9;
 /// larger body is cancelled while it arrives.
 pub const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 /// Most remote suggestions kept from one answer.
-pub const MAX_SUGGESTIONS: usize = 4;
+pub const MAX_SUGGESTIONS: usize = 7;
 /// Longest suggestion kept, in characters.
 const MAX_SUGGESTION_CHARS: usize = 100;
 /// Quiet time after a keystroke before a request is sent, so a word typed quickly
@@ -520,7 +520,7 @@ mod tests {
 
     #[test]
     fn keeps_at_most_the_limit() {
-        let body = br#"["q",["a","b","c","d","e","f"]]"#;
+        let body = br#"["q",["a","b","c","d","e","f","g","h","i"]]"#;
         assert_eq!(parse(body, "q").unwrap().len(), MAX_SUGGESTIONS);
     }
 

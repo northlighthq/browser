@@ -9,8 +9,9 @@ use super::*;
 /// Most address-bar suggestions from open tabs and history shown at once.
 pub(super) const MAX_SUGGESTIONS: usize = 8;
 
-/// Most address-bar suggestions shown at once, including the search engine's.
-const MAX_ALL_SUGGESTIONS: usize = 8;
+/// Most address-bar suggestions shown at once, including the search engine's: room for
+/// the engine's full answer (`suggest::MAX_SUGGESTIONS`) after a few local ones.
+const MAX_ALL_SUGGESTIONS: usize = 10;
 
 /// A remote suggestion request (see `suggest`): debounced, then running.
 pub(super) struct PendingSuggest {

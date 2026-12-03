@@ -68,7 +68,7 @@ Shipped behaviour (`suggest.rs`, `shell/`):
   anyway, so fixed values would hide little.
 - Answers larger than 64 KiB are cancelled as they arrive. The body must be UTF-8 JSON
   shaped `[string, [string...]]`; anything else is rejected. Suggestions lose control
-  and invisible formatting characters, are deduplicated, capped at four and 100
+  and invisible formatting characters, are deduplicated, capped at seven and 100
   characters, and reach the UI as text. Choosing one opens the engine's search for it,
   never an address the engine supplied.
 
