@@ -87,12 +87,25 @@ on a stock libcef.
 
 ## Consequences
 
-- A discarded tab comes back where the user left it. Checked end to end
-  (`tools/e2e/governor.mjs`, "a tab discarded in place comes back with its history,
-  scroll position and form contents") on a development build that lacked the arguments
-  above; with `TransientKeepAlivePolicy` disabled by hand, the renderer process of the
-  discarded page exited (`FastShutdownIfPossible` without delay). Not yet checked on a
-  build made with the arguments above: UNVERIFIED.
+- A discarded tab comes back where the user left it, and its renderer process exits.
+  Checked on a build made with the arguments above (the three `nm` checks pass,
+  `cargo test` passes including `system::heap`'s libcef test, and every check of
+  `tools/e2e/governor.mjs` passes, among them "a tab discarded in place comes back with
+  its history, scroll position and form contents" and the speaker icon following a
+  tab's sound). A development build without the second line of arguments kept the
+  discarded page's renderer alive (`TransientKeepAlivePolicy`, from the field-trial
+  testing configuration) until the feature was disabled by hand, and failed the heap
+  test.
+- The build above is not fit for use: it is not an official build, and outside official
+  builds Chromium makes its dump-without-crash checks (`DUMP_WILL_BE_CHECK`,
+  `DUMP_WILL_BE_NOTREACHED`) fatal (`GetDumpSeverity` in `base/check.cc`). The browser
+  already fails one of them on the stock libcef, which logs it as an error and goes on:
+  attaching a private tab's view reports "Observers can only be added once!" from
+  `CefWidgetImpl::AddAssociatedProfile`. The source build aborts there, so
+  `tools/e2e/smoke.mjs` fails from its first private tab on (32 of 150 checks passed).
+  A libcef for use needs `is_official_build=true` (as CEF's released builds), which
+  needs more memory and time to link; not yet built or checked: UNVERIFIED. The
+  checks the browser fails are worth fixing on their own.
 - What changes for the browser: none of its load, address or title handlers runs when a
   page is discarded in place; the tab keeps its browser and view; its DevTools target
   stays, and DevTools calls to it wait until the page loads again, so the governor sends
@@ -114,10 +127,8 @@ on a stock libcef.
 - Every CEF update needs a source build: a full Chromium checkout, and about 4 hours
   for the first build on 8 cores of a shared machine at low priority. The patch only adds code and should apply across versions; if Chromium changes
   `Discard`, the build fails rather than the browser.
-- The source build is not an official build as the released minimal distribution is
-  (no LTO or PGO), so performance comparisons must use builds made the same way, never a
-  source build against the released distribution. Whether to ship an official build
-  (which needs more resources to build) is left to the maintainers.
+- Performance comparisons must use libcef builds made the same way, never a source
+  build against the released distribution (an official build with LTO and PGO).
 - Distributing the browser with this libcef means distributing its build recipe and the
   patch, under CEF's BSD licence.
 - Revisit if CEF gains a discard API (the patch could be offered upstream), if Chromium
