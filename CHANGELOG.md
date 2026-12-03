@@ -615,6 +615,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- `--enable-media-stream` and `--use-fake-ui-for-media-stream` are refused on the real
+  profile: either grants camera, microphone and screen capture requests without asking.
 - `--log-net-log`, `--net-log-capture-mode` and `--net-log-max-size-mb` are refused on
   the real profile: they let a program that starts the browser record its network
   traffic, cookies and credentials included, to a file.
