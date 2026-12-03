@@ -71,7 +71,6 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
           )}
         </Show>
         <Show when={cookies()}>{(c) => <Stat value={c().total} label={c().total === 1 ? "cookie" : "cookies"} />}</Show>
-        <Show when={storage()}>{(u) => <Stat value={u().bytes} label="stored" format={(n) => (n > 0 ? formatBytes(n) : "0 B")} />}</Show>
       </div>
       <Show when={l().connection.problems.length > 0 || l().connection.mixedContent || l().connection.obsoleteProtocol}>
         <div class="card-problems">

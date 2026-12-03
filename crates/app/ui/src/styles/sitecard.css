@@ -157,41 +157,28 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   color: var(--bad);
 }
 
-/* The figures. */
+/* The figures: one line of text under the verdict, each value before its label. */
 
 .card-stats {
-  display: grid;
-  grid-auto-columns: 1fr;
-  grid-auto-flow: column;
-  margin-top: 14px;
-  padding: 10px 0;
-  border-radius: 12px;
-  background: var(--fill);
-  box-shadow: inset 0 0 0 1px var(--hairline);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 12px;
 }
 
 .card-stat {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
+  align-items: baseline;
+  gap: 4px;
   min-width: 0;
-  padding: 0 6px;
-}
-
-.card-stat + .card-stat {
-  border-left: 1px solid var(--hairline);
 }
 
 .card-stat-value {
-  overflow: hidden;
-  max-width: 100%;
-  font-size: calc(16px * var(--ui-scale));
-  font-weight: 650;
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  line-height: 20px;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .card-stat.warn .card-stat-value {
@@ -203,30 +190,9 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
 }
 
 .card-stat-label {
-  overflow: hidden;
-  max-width: 100%;
   color: var(--text-3);
-  font-size: calc(10.5px * var(--ui-scale));
+  font-size: calc(12px * var(--ui-scale));
   white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* A number counting up keeps the width of its final value. */
-.count {
-  display: inline-grid;
-  justify-items: end;
-}
-
-.count > * {
-  grid-area: 1 / 1;
-}
-
-.count-final {
-  visibility: hidden;
-}
-
-.card-stat .count {
-  justify-items: center;
 }
 
 .card-problems {
