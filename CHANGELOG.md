@@ -339,6 +339,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Search suggestions from the search engine are on by default; they can be turned off
+  in the search settings. Addresses, paths, things that look like secrets and anything
+  typed in a private tab are still never sent.
 - Submenus open a little apart from their menu instead of overlapping its edge.
 - A menu goes at once when an item is chosen, as native menus do, and fades out when
   dismissed.

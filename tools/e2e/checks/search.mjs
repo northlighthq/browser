@@ -83,12 +83,12 @@ export const customEngines = check("custom search engines are validated, saved a
   });
 });
 
-export const remoteSuggestions = check("search suggestions are opt-in, cookieless, filtered and shown as searches", async () => {
+export const remoteSuggestions = check("search suggestions send nothing while off, and are cookieless, filtered and shown as searches", async () => {
   if (!secure || !fixtureEngine) throw new Error(certProblem || "no fixture engine");
   const suggest = (input) => command({ cmd: "suggest", input });
   const searches = async () => (await uiState()).suggestions.filter((s) => s.kind === "search");
-  // Off by default: nothing leaves the browser.
-  if ((await uiState()).settings.remoteSuggestions) throw new Error("on by default");
+  // Off, as the test profile sets them (lib/fixtures.mjs): nothing leaves the browser.
+  if ((await uiState()).settings.remoteSuggestions) throw new Error("on in the test profile");
   await suggest("alpha");
   await sleep(800);
   if (suggestLog.length) throw new Error(`sent while off: ${suggestLog.map((l) => l.q)}`);

@@ -89,7 +89,7 @@ keyrings". Design and threat model: `docs/adr/0008-vault.md`. Tests are in `crat
 | Data of a deleted container is removed at the next start; links are not followed. | "data of deleted containers is removed at start, other data is left", "deleting a container closes its tabs and forgets it"; `session::tests::leftover_container_directories_are_removed_without_following_links` |
 | A container's data is removed only after the user deleted it: never because `settings.json` could not be read or no longer defines the container, and never for an id that is defined. | "data of deleted containers is removed at start, other data is left"; `session::tests::only_explicitly_deleted_containers_lose_their_data`, `session::tests::leftover_container_directories_are_removed_without_following_links`, `settings::tests::deleted_containers_never_include_a_defined_one` |
 | Pages opened from a private or container tab's context menu (links, images, media, selected text, "Duplicate tab") stay in its session; "Open link in private tab" starts a new private session. | "menus open links in the page's session, a private tab or a container"; `menus::tests::link_menu_opens_links_in_private_and_container_tabs` |
-| Nothing typed in a private tab is sent for remote search suggestions. | "search suggestions are opt-in, cookieless, filtered and shown as searches"; `suggest::tests::never_sends_in_private_sessions` |
+| Nothing typed in a private tab is sent for remote search suggestions. | "search suggestions send nothing while off, and are cookieless, filtered and shown as searches"; `suggest::tests::never_sends_in_private_sessions` |
 
 ## Address bar (`crates/app/src/navigation/omnibox.rs`)
 

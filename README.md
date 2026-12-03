@@ -23,7 +23,7 @@ Chrome's or Google's user interface.
   is treated as a search; input with a user name and password (`user:pass@host`) is
   refused rather than searched or opened.
 - Search engines: six built in, plus your own (https URL with `%s`, optional keyword
-  such as `w query`). Suggestions from the search engine are off unless turned on; see
+  such as `w query`). Suggestions from the search engine are on unless turned off; see
   `docs/adr/0010-private-search-suggestions.md` for what they send.
 - An error page for failed navigations.
 - A tab governor that keeps memory and CPU low. Background tabs are frozen after 30 s
