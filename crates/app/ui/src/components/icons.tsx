@@ -6,9 +6,20 @@
 
 import type { JSX } from "solid-js";
 
+// The paths are outlined with a thin stroke of their own colour, between Phosphor's
+// regular and bold weights: regular reads too thin at these sizes on dark grounds.
 function Icon(props: { size: number; children: JSX.Element }) {
   return (
-    <svg width={props.size} height={props.size} viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">
+    <svg
+      width={props.size}
+      height={props.size}
+      viewBox="0 0 256 256"
+      fill="currentColor"
+      stroke="currentColor"
+      stroke-width="5"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
       {props.children}
     </svg>
   );
