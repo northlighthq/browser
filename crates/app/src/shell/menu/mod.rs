@@ -362,6 +362,9 @@ fn fill_native_menu(model: &MenuModel, items: &[MenuItem], submenus: &mut usize)
             MenuItem::Separator => {
                 model.add_separator();
             }
+            // Its buttons leave the menu open, which a native menu cannot; the zoom
+            // shortcuts still work.
+            MenuItem::Zoom { .. } => {}
             MenuItem::Submenu { label, items, .. } => {
                 let Some(command) = menus::native_submenu_id(*submenus) else {
                     eprintln!(

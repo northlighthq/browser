@@ -43,6 +43,7 @@ pub(super) fn delete_container(id: ContainerId) -> Result<(), String> {
             .collect();
         s.ready.remove(&session);
         s.preparing.remove(&session);
+        s.zoom_watches.remove(&session);
         Ok::<_, String>((tabs, s.contexts.remove(&session)))
     });
     match removed {

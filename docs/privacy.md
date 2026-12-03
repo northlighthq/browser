@@ -68,6 +68,15 @@ resolved but the page's and `easylist.to` for our filter lists (`defaultsStrace`
   `Preferences` (per-site data Chromium keeps there; not inspected further). Both are
   browsing data on disk, against ADR 0003, and remain open. `Favicons`, `Top Sites` and
   `TransportSecurity` did not name it in that run.
+- **Chromium writes the zoom of every site to `Preferences`.** Zooming a page puts its
+  host and level in `partition.per_host_zoom_levels` of the session's `Preferences`
+  file, for the default session and every container. The browser watches that
+  preference on each session and resets it when Chromium writes it, and resets what an
+  earlier run left there when the session starts (`shell/page_zoom.rs`). Chromium reads
+  the preference only when a session starts, so a site keeps its zoom in memory until
+  the browser closes; levels left by an earlier run still apply for the first run after
+  this change. Checked by the end-to-end check "zoom is kept per site in memory, not in
+  the profile", which reads the file after Chromium wrote it.
 - **`RequestContext::set_preference` from the cef crate fails with an empty error
   buffer.** The cef crate (158.0.0) turns an empty `CefString` passed as the `error`
   out-parameter, and `None`, into a null pointer; CEF's C API rejects a null `error`

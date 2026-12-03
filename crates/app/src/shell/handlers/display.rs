@@ -37,10 +37,15 @@ wrap_display_handler! {
                     let mut session = None;
                     let tab = browser.as_deref().and_then(tab_of);
                     let committed = url.clone();
+                    let page = browser.as_deref().cloned();
                     update_tab(browser, |e| {
                         e.url = url;
                         session = Some(e.session);
                     });
+                    // The new host may have a zoom of its own.
+                    if let Some(page) = &page {
+                        refresh_tab_zoom(page);
+                    }
                     let recorded = session.is_some_and(|session| with_shell(|s| records_history(s, session)));
                     // Browsing in a protected container counts as using its keyring,
                     // so auto-lock does not close it in the middle of the work.

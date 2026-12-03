@@ -173,6 +173,9 @@ pub(super) struct Shell {
     /// (discarded ones included) belongs to the session. Dropping a private session's
     /// context, once its browsers are gone, is what discards its data.
     pub(super) contexts: HashMap<Session, RequestContext>,
+    /// Watches of each session's per-host zoom (`page_zoom`), the default session's
+    /// included; removed with the session's context, which they would keep alive.
+    pub(super) zoom_watches: HashMap<Session, Registration>,
     /// Sessions whose context CEF has initialized and that use the profile directory
     /// they were given: only their contexts take browsers (see `tab_views::session_context`).
     pub(super) ready: HashSet<Session>,

@@ -30,11 +30,17 @@ wrap_load_handler! {
             can_go_forward: i32,
         ) {
             let tab = browser.as_deref().and_then(tab_of);
+            let page = browser.as_deref().cloned();
             update_tab(browser, |e| {
                 e.loading = is_loading == 1;
                 e.can_go_back = can_go_back == 1;
                 e.can_go_forward = can_go_forward == 1;
             });
+            // Chromium applies the host's zoom when the navigation commits; read it
+            // once the load ends, whichever way it got there.
+            if let Some(page) = page.filter(|_| is_loading == 0) {
+                refresh_tab_zoom(&page);
+            }
             if is_loading == 0 && tab.is_some_and(is_shown_tab) {
                 // The suggestions' snapshots show the page as it was.
                 refresh_dropdown();

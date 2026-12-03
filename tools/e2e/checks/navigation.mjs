@@ -4,11 +4,14 @@
 // Order: "address bar input navigates" runs on the start tab, and "back and forward"
 // walks the history it leaves. "window.open from a page opens a tab" needs the tab that
 // shows Fixture Two and expects it to be the only tab. "zoom steps through presets"
-// expects the fixture origin at 100 %. "permission requests are asked" asks from the
-// page that "page dialogs are asked" leaves open.
+// expects the fixture origin at 100 %; "zoom is kept per site" then needs the active tab
+// on it and leaves it at 100 %. "permission requests are asked" asks from the page that
+// "page dialogs are asked" leaves open.
 
-import { origin, server } from "../lib/fixtures.mjs";
-import { allTargets, targets, waitFor, Session, check, uiState, command, activeTitle, ui } from "../lib/harness.mjs";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { cardOrigin, origin, server } from "../lib/fixtures.mjs";
+import { allTargets, targets, waitFor, Session, check, uiState, command, activeTitle, ui, profile } from "../lib/harness.mjs";
 
 export const addressBarNavigates = check("address bar input navigates and enables back", async () => {
   await command({ cmd: "navigate", input: `127.0.0.1:${server.address().port}/two.html` });
@@ -154,6 +157,39 @@ export const zoom = check("zoom steps through presets and resets", async () => {
   await command({ cmd: "zoom_out" });
   await command({ cmd: "zoom_out" });
   await waitFor("90%", async () => (await uiState()).zoom === 90);
+  await command({ cmd: "zoom_reset" });
+  await waitFor("100%", async () => (await uiState()).zoom === 100);
+});
+
+/** The active tab's address and zoom, as the address bar shows them. */
+const activeZoom = async () => {
+  const s = await uiState();
+  return { url: s.tabs.find((t) => t.id === s.active)?.url ?? "", zoom: s.zoom };
+};
+
+export const zoomPerSite = check("zoom is kept per site in memory, not in the profile", async () => {
+  const prefsFile = join(profile, "Default", "Preferences");
+  const before = existsSync(prefsFile) ? statSync(prefsFile).mtimeMs : 0;
+  await waitFor("fixture origin", async () => (await activeZoom()).url.startsWith(origin));
+  await command({ cmd: "zoom_in" });
+  await waitFor("110%", async () => (await uiState()).zoom === 110);
+  // Another site has its own zoom, and the first one keeps its own.
+  await command({ cmd: "navigate", input: `${cardOrigin}/one.html` });
+  await waitFor("the other site at 100%", async () => {
+    const a = await activeZoom();
+    return a.url.startsWith(cardOrigin) && a.zoom === 100;
+  });
+  await command({ cmd: "navigate", input: `${origin}/one.html` });
+  await waitFor("the first site at 110% again", async () => {
+    const a = await activeZoom();
+    return a.url.startsWith(origin) && a.zoom === 110;
+  });
+  // Chromium writes its preferences some seconds after a change; once it has, the
+  // sites with a zoom of their own must not be in the file.
+  await waitFor("Preferences written", () => existsSync(prefsFile) && statSync(prefsFile).mtimeMs > before, 30000);
+  const zoomed = JSON.parse(readFileSync(prefsFile, "utf8")).partition?.per_host_zoom_levels ?? {};
+  const hosts = Object.values(zoomed).flatMap((byHost) => Object.keys(byHost));
+  if (hosts.length > 0) throw new Error(`Preferences lists zoomed sites: ${hosts.join(", ")}`);
   await command({ cmd: "zoom_reset" });
   await waitFor("100%", async () => (await uiState()).zoom === 100);
 });

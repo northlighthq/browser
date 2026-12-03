@@ -129,11 +129,13 @@ use site_cards::*;
 
 // Features behind the address bar, the settings and the hotkeys.
 mod inspector;
+mod page_zoom;
 mod preferences;
 mod privacy;
 mod shortcuts;
 mod suggestions;
 use inspector::*;
+use page_zoom::*;
 pub use preferences::finish_settings;
 use preferences::*;
 use privacy::*;
@@ -223,6 +225,9 @@ pub fn open(
     }
     // Before the first tab: its browser takes the default session's preferences.
     apply_privacy_everywhere(&prefs.privacy);
+    if let Some(global) = request_context_get_global_context() {
+        watch_zoom(&global, Session::Default);
+    }
     schedule_governor();
     // Before the window, whose first tab reports itself.
     emit(EventKind::BrowserStarted, || Event::BrowserStarted {});

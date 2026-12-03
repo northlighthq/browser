@@ -99,6 +99,7 @@ await runSuite([
   tabs.newTabPage,
   navigation.findInPage,
   navigation.zoom,
+  navigation.zoomPerSite,
   tabs.reopenClosedTab,
   navigation.pageDialogs,
   navigation.permissionRequests,

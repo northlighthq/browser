@@ -1072,6 +1072,7 @@ fn release_container(id: ContainerId) {
     let context = with_shell(|s| {
         s.ready.remove(&session);
         s.preparing.remove(&session);
+        s.zoom_watches.remove(&session);
         s.contexts.remove(&session)
     });
     drop(context);

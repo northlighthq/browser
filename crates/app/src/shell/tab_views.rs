@@ -430,6 +430,7 @@ fn context_ready(session: Session) {
     }
     // GPC, cookies and the rest apply from the first request.
     apply_privacy(&context, session, &choices);
+    watch_zoom(&context, session);
     // A sealed container's tabs wait until its cookies are set again.
     if let Session::Container { id } = session
         && with_shell(|s| passwords::is_sealed(s, id))
@@ -495,6 +496,7 @@ pub(super) fn context_failed(session: Session, why: &str) {
         s.notice = Some(format!(
             "Cannot open the tabs of {name}: its cookies and site data could not be opened ({why})."
         ));
+        s.zoom_watches.remove(&session);
         (s.contexts.remove(&session), waiting)
     });
     drop(context);
@@ -818,6 +820,7 @@ fn remove_tab(id: TabId) {
         if ends {
             s.ready.remove(&entry.session);
             s.preparing.remove(&entry.session);
+            s.zoom_watches.remove(&entry.session);
             // What the session's sites were allowed ends with it.
             s.permission_answers.retain(|a| a.session != entry.session);
         }
