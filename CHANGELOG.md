@@ -489,6 +489,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Locking a protected container at level "everything" no longer aborts a libcef built
+  from source; the stock libcef only logged an error for it.
 - Menus, site cards, password cards and address suggestions open sooner, without waiting
   for a picture of what is under them. They no longer cast a shadow past their edges; a
   thin border sets them apart, and menus have smaller corners.
