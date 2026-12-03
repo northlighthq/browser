@@ -9,7 +9,7 @@ import type { Color } from "../bindings/Color";
 import type { Icon } from "../bindings/Icon";
 import type { Workspace } from "../bindings/Workspace";
 import { send } from "../app/bridge";
-import { BookIcon, BriefcaseIcon, CaretUpDownIcon, CloseIcon, CodeIcon, HeartIcon, HomeIcon, PlusIcon, StarIcon } from "../components/icons";
+import { BookIcon, BoxIcon, BriefcaseIcon, CaretUpDownIcon, CloseIcon, CodeIcon, HeartIcon, HomeIcon, PlusIcon, StarIcon } from "../components/icons";
 import { drag, draggable, type Payload, target } from "../app/interact";
 import { ui } from "../app/store";
 import { editInline } from "../app/editinline";
@@ -212,18 +212,21 @@ function SpaceRow(props: { workspace: Workspace; onDone: () => void }) {
         {w().name}
       </span>
       <Show when={ui.containers.length > 0}>
+        {/* The container new tabs open in, when there is one; otherwise a button that
+            shows on hover. */}
         <button
           class="space-container"
           classList={{ none: w().container === null }}
-          title="The container this workspace's new tabs open in; click to change"
+          title={w().container === null ? "Open this workspace's new tabs in a container" : "The container this workspace's new tabs open in; click to change"}
+          aria-label="Container for new tabs"
           aria-expanded={choosing()}
           onClick={() => setChoosing(!choosing())}
         >
-          <Show when={ui.containers.find((c) => c.id === w().container)} fallback={<>No container</>}>
+          <Show when={ui.containers.find((c) => c.id === w().container)} fallback={<BoxIcon />}>
             {(c) => (
               <>
                 <span class="container-dot" data-color={c().color} />
-                {c().name}
+                <span class="space-container-name">{c().name}</span>
               </>
             )}
           </Show>
@@ -296,6 +299,7 @@ function SpaceRow(props: { workspace: Workspace; onDone: () => void }) {
 
 /** Workspace rows (rename, restyle, delete, reorder) and a button to add one. */
 export function SpacesList(props: { onDone: () => void }) {
+  const freeContainers = () => ui.containers.filter((c) => !c.keyring && !ui.workspaces.some((w) => w.container === c.id));
   return (
     <div class="sheet-list" role="tablist" aria-label="Workspaces">
       <For each={ui.workspaces}>{(w) => <SpaceRow workspace={w} onDone={props.onDone} />}</For>
@@ -306,26 +310,33 @@ export function SpacesList(props: { onDone: () => void }) {
           props.onDone();
         }}
       >
-        <PlusIcon />
+        <span class="space-row-dot">
+          <PlusIcon />
+        </span>
         <span class="space-label">New workspace</span>
       </button>
       {/* One workspace per container, at a click: named and coloured after it. A
           protected container cannot be opened yet, so it gets none. */}
-      <For each={ui.containers.filter((c) => !c.keyring && !ui.workspaces.some((w) => w.container === c.id))}>
-        {(c) => (
-          <button
-            class="space-row add"
-            title={`A workspace whose new tabs open in ${c.name}`}
-            onClick={() => {
-              send({ cmd: "new_container_workspace", container: c.id });
-              props.onDone();
-            }}
-          >
-            <span class="container-dot" data-color={c.color} />
-            <span class="space-label">New workspace for {c.name}</span>
-          </button>
-        )}
-      </For>
+      <Show when={freeContainers().length > 0}>
+        <div class="spaces-section">For a container</div>
+        <For each={freeContainers()}>
+          {(c) => (
+            <button
+              class="space-row add"
+              title={`A new workspace whose new tabs open in ${c.name}`}
+              onClick={() => {
+                send({ cmd: "new_container_workspace", container: c.id });
+                props.onDone();
+              }}
+            >
+              <span class="space-row-dot">
+                <span class="container-dot" data-color={c.color} />
+              </span>
+              <span class="space-label">{c.name}</span>
+            </button>
+          )}
+        </For>
+      </Show>
     </div>
   );
 }

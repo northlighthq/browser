@@ -361,6 +361,9 @@ All notable changes to this project are documented in this file. The format is b
   container in it.
 - "Manage containers…" in the container picker opens the containers' settings, where
   they are renamed, recoloured, protected and deleted.
+- The workspaces sheet is quieter: a workspace without a container shows no label (a
+  button appears on hover), and adding a workspace for a container has its own
+  section.
 - "New tab" follows the last tab instead of heading the list.
 - The light theme is a warm grey instead of white: surfaces no longer glare, edges and
   secondary text are darker, and settings cards stand out from their backdrop.
