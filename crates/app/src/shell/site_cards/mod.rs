@@ -9,6 +9,7 @@ use super::*;
 
 mod lock;
 mod site_data;
+pub(super) use lock::forget_card_permission;
 use lock::*;
 pub(super) use site_data::*;
 

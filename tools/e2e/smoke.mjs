@@ -37,6 +37,7 @@ import * as layout from "./checks/layout.mjs";
 import * as menus from "./checks/menus.mjs";
 import * as navigation from "./checks/navigation.mjs";
 import * as passwords from "./checks/passwords.mjs";
+import * as permissions from "./checks/permissions.mjs";
 import * as privacy from "./checks/privacy.mjs";
 import * as search from "./checks/search.mjs";
 import * as security from "./checks/security.mjs";
@@ -101,6 +102,10 @@ await runSuite([
   tabs.reopenClosedTab,
   navigation.pageDialogs,
   navigation.permissionRequests,
+  permissions.answeredOnce,
+  permissions.rememberedAllow,
+  permissions.rememberedBlock,
+  permissions.privateRemembered,
   privacy.gpcEverywhere,
   privacy.privacySettingsApply,
   privacy.privacySettingsPage,
@@ -190,7 +195,10 @@ await runSuite([
   shutdown.noPrivateTraces,
   shutdown.noChromiumHistory,
   shutdown.noPlainPasswords,
+  // Not a check: puts an answer into Chromium's preferences while the browser is stopped.
+  permissions.plantChromiumAnswer,
   shutdown.restart,
+  permissions.afterRestart,
   sessions.containerCookiesAfterRestart,
   passwords.sealedContainerCookies,
   shutdown.windowCloseExits,

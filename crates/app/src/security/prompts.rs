@@ -5,60 +5,52 @@
 //! includes something else is denied without asking (fail closed), so an unfamiliar
 //! permission can never be granted by a click on a vague prompt.
 
+use crate::security::permissions::Permission;
 use crate::workspace::session::Session;
 
-/// Permissions from `cef_permission_request_types_t` that can be asked for, with the
-/// words shown to the user. Bit values are CEF's.
-const PERMISSIONS: &[(u32, &str)] = &[
-    (4, "use your camera"),                // CAMERA_STREAM
-    (16, "read your clipboard"),           // CLIPBOARD
-    (256, "know your location"),           // GEOLOCATION
-    (4096, "use your microphone"),         // MIC_STREAM
-    (32768, "show notifications"),         // NOTIFICATIONS
-    (16384, "download multiple files"),    // MULTIPLE_DOWNLOADS
-    (131072, "hide and lock the pointer"), // POINTER_LOCK
+/// Permissions from `cef_permission_request_types_t` that can be asked for. Bit values
+/// are CEF's.
+const PERMISSIONS: &[(u32, Permission)] = &[
+    (4, Permission::Camera),                // CAMERA_STREAM
+    (16, Permission::Clipboard),            // CLIPBOARD
+    (256, Permission::Location),            // GEOLOCATION
+    (4096, Permission::Microphone),         // MIC_STREAM
+    (32768, Permission::Notifications),     // NOTIFICATIONS
+    (16384, Permission::MultipleDownloads), // MULTIPLE_DOWNLOADS
+    (131072, Permission::PointerLock),      // POINTER_LOCK
 ];
 
-/// Media capture types from `cef_media_access_permission_types_t`, with their words.
-const MEDIA: &[(u32, &str)] = &[
-    (1, "use your microphone"),       // DEVICE_AUDIO_CAPTURE
-    (2, "use your camera"),           // DEVICE_VIDEO_CAPTURE
-    (4, "capture your system audio"), // DESKTOP_AUDIO_CAPTURE
-    (8, "see your screen"),           // DESKTOP_VIDEO_CAPTURE
+/// Media capture types from `cef_media_access_permission_types_t`.
+const MEDIA: &[(u32, Permission)] = &[
+    (1, Permission::Microphone),  // DEVICE_AUDIO_CAPTURE
+    (2, Permission::Camera),      // DEVICE_VIDEO_CAPTURE
+    (4, Permission::SystemAudio), // DESKTOP_AUDIO_CAPTURE
+    (8, Permission::Screen),      // DESKTOP_VIDEO_CAPTURE
 ];
 
-/// Describes a permission request, or returns the bits it cannot describe.
-pub fn permission_words(requested: u32) -> Result<Vec<&'static str>, u32> {
-    words(requested, PERMISSIONS)
+/// What a permission request asks for, or the bits it cannot describe.
+pub fn permission_kinds(requested: u32) -> Result<Vec<Permission>, u32> {
+    kinds(requested, PERMISSIONS)
 }
 
-/// Describes a media access request, or returns the bits it cannot describe.
-pub fn media_words(requested: u32) -> Result<Vec<&'static str>, u32> {
-    words(requested, MEDIA)
+/// What a media access request asks for, or the bits it cannot describe.
+pub fn media_kinds(requested: u32) -> Result<Vec<Permission>, u32> {
+    kinds(requested, MEDIA)
 }
 
-fn words(requested: u32, table: &[(u32, &'static str)]) -> Result<Vec<&'static str>, u32> {
+fn kinds(requested: u32, table: &[(u32, Permission)]) -> Result<Vec<Permission>, u32> {
     let known = table.iter().fold(0, |acc, (bit, _)| acc | bit);
     let unknown = requested & !known;
     if requested == 0 || unknown != 0 {
         return Err(unknown);
     }
-    let mut out: Vec<&'static str> = table
+    let mut out: Vec<Permission> = table
         .iter()
         .filter(|(bit, _)| requested & bit != 0)
-        .map(|&(_, w)| w)
+        .map(|&(_, p)| p)
         .collect();
     out.dedup();
     Ok(out)
-}
-
-/// Joins request words into one phrase: `a`, `a and b`, `a, b and c`.
-pub fn sentence(words: &[&str]) -> String {
-    match words {
-        [] => String::new(),
-        [one] => (*one).to_string(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
 }
 
 /// Most permission answers remembered; the oldest are forgotten first.
@@ -74,8 +66,11 @@ pub struct Answer {
     /// What was asked, in the words the prompt used.
     pub what: String,
     pub allowed: bool,
-    /// Denied without asking (see `permission_words`).
+    /// Denied without asking (see `permission_kinds`).
     pub automatic: bool,
+    /// Why it was denied without asking, when the browser cannot provide what was
+    /// asked (see `Permission::unavailable`).
+    pub reason: Option<&'static str>,
 }
 
 /// Adds `answer` to `log`, replacing an earlier answer to the same question from the
@@ -108,48 +103,40 @@ mod tests {
 
     #[test]
     fn describes_known_permissions() {
-        assert_eq!(permission_words(256), Ok(vec!["know your location"]));
+        assert_eq!(permission_kinds(256), Ok(vec![Permission::Location]));
         assert_eq!(
-            permission_words(4 | 4096),
-            Ok(vec!["use your camera", "use your microphone"])
+            permission_kinds(4 | 4096),
+            Ok(vec![Permission::Camera, Permission::Microphone])
         );
     }
 
     #[test]
     fn refuses_to_describe_unknown_or_mixed_requests() {
         // VR session (1 << 21) is not something the browser asks about.
-        assert_eq!(permission_words(1 << 21), Err(1 << 21));
+        assert_eq!(permission_kinds(1 << 21), Err(1 << 21));
         // A known permission bundled with an unknown one is still refused as a whole.
-        assert_eq!(permission_words(256 | (1 << 21)), Err(1 << 21));
-        assert_eq!(permission_words(0), Err(0));
-        assert_eq!(media_words(16), Err(16));
+        assert_eq!(permission_kinds(256 | (1 << 21)), Err(1 << 21));
+        assert_eq!(permission_kinds(0), Err(0));
+        assert_eq!(media_kinds(16), Err(16));
     }
 
     #[test]
     fn every_listed_permission_is_described() {
-        for &(bit, word) in PERMISSIONS {
-            assert_eq!(permission_words(bit), Ok(vec![word]));
+        for &(bit, permission) in PERMISSIONS {
+            assert_eq!(permission_kinds(bit), Ok(vec![permission]));
         }
-        for &(bit, word) in MEDIA {
-            assert_eq!(media_words(bit), Ok(vec![word]));
+        for &(bit, permission) in MEDIA {
+            assert_eq!(media_kinds(bit), Ok(vec![permission]));
         }
     }
 
     #[test]
     fn describes_media_capture() {
         assert_eq!(
-            media_words(1 | 2),
-            Ok(vec!["use your microphone", "use your camera"])
+            media_kinds(1 | 2),
+            Ok(vec![Permission::Microphone, Permission::Camera])
         );
-        assert_eq!(media_words(8), Ok(vec!["see your screen"]));
-    }
-
-    #[test]
-    fn joins_words_into_a_phrase() {
-        assert_eq!(sentence(&[]), "");
-        assert_eq!(sentence(&["a"]), "a");
-        assert_eq!(sentence(&["a", "b"]), "a and b");
-        assert_eq!(sentence(&["a", "b", "c"]), "a, b and c");
+        assert_eq!(media_kinds(8), Ok(vec![Permission::Screen]));
     }
 
     fn answer(session: Session, origin: &str, what: &str, allowed: bool) -> Answer {
@@ -159,6 +146,7 @@ mod tests {
             what: what.to_string(),
             allowed,
             automatic: false,
+            reason: None,
         }
     }
 

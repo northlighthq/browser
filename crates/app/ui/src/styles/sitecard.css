@@ -571,6 +571,12 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   color: var(--text-3);
 }
 
+.card-facts.permissions dd.remembered {
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+}
+
 .card-chain {
   position: relative;
   display: flex;

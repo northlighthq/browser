@@ -3,6 +3,7 @@
 pub(crate) mod certificate;
 pub(crate) mod cookies;
 pub(crate) mod guard;
+pub(crate) mod permissions;
 pub(crate) mod privacy;
 pub(crate) mod prompts;
 pub(crate) mod shield;

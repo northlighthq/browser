@@ -37,6 +37,7 @@ use crate::navigation::search::{self, CustomEngine, CustomRef, EngineId, Templat
 use crate::navigation::suggest;
 use crate::security::certificate;
 use crate::security::cookies::{self, CookieFields, CookieList};
+use crate::security::permissions::{self, Permission, Verdict};
 use crate::security::prompts;
 use crate::security::shield::{self, inject, lists::FilterList};
 use crate::security::sitecard::{
@@ -120,10 +121,13 @@ mod overlay;
 mod passwords;
 mod prompt_queue;
 mod site_cards;
+mod site_permissions;
 use menu::*;
 use overlay::*;
 use prompt_queue::*;
 use site_cards::*;
+use site_permissions::*;
+pub use site_permissions::{finish_site_permissions, load_site_permissions};
 
 // Features behind the address bar, the settings and the hotkeys.
 mod inspector;
@@ -215,12 +219,19 @@ pub fn open(
         s.keymap = Keymap::restore(&prefs.shortcuts).0;
         s.gestures = Gestures::restore(&prefs.gestures).0;
         s.throwaway = throwaway;
+        s.site_permissions = take_loaded_site_permissions();
     });
     if prefs.download_dir.is_none() {
         find_default_download_dir();
     }
     // Before the first tab: its browser takes the default session's preferences.
     apply_privacy_everywhere(&prefs.privacy);
+    match request_context_get_global_context() {
+        Some(global) => apply_site_permissions(&global, Session::Default),
+        None => eprintln!(
+            "warning: no global request context; remembered site permissions of the default session are not set"
+        ),
+    }
     schedule_governor();
     // Before the window, whose first tab reports itself.
     emit(EventKind::BrowserStarted, || Event::BrowserStarted {});

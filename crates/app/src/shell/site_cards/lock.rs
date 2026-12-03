@@ -24,17 +24,7 @@ pub(super) fn lock_card_now(browser: &Browser, session: Session, token: u32) -> 
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
     let permissions = origin
         .as_deref()
-        .map(|origin| {
-            with_shell(|s| {
-                prompts::answers_for(&s.permission_answers, session, origin)
-                    .map(|a| PermissionAnswer {
-                        what: a.what.clone(),
-                        allowed: a.allowed,
-                        automatic: a.automatic,
-                    })
-                    .collect()
-            })
-        })
+        .map(|origin| with_shell(|s| permission_answers(s, session, origin)))
         .unwrap_or_default();
     let web = origin.is_some();
     LockCard {
@@ -47,6 +37,62 @@ pub(super) fn lock_card_now(browser: &Browser, session: Session, token: u32) -> 
         cleared: false,
         clear_error: None,
     }
+}
+
+/// The answers the lock card lists for `origin` in `session`: those remembered for the
+/// site first, then those given while the browser runs.
+fn permission_answers(s: &Shell, session: Session, origin: &str) -> Vec<PermissionAnswer> {
+    let remembered = s
+        .site_permissions
+        .for_site(session, origin)
+        .into_iter()
+        .map(|d| PermissionAnswer {
+            what: d.permission.words().to_string(),
+            allowed: d.allowed,
+            automatic: false,
+            reason: None,
+            remembered: Some(d.permission),
+        });
+    let given =
+        prompts::answers_for(&s.permission_answers, session, origin).map(|a| PermissionAnswer {
+            what: a.what.clone(),
+            allowed: a.allowed,
+            automatic: a.automatic,
+            reason: a.reason.map(str::to_string),
+            remembered: None,
+        });
+    remembered.chain(given).collect()
+}
+
+/// Forgets the answer remembered for `permission` of the site lock card `token` shows,
+/// and sends the card again.
+pub(in crate::shell) fn forget_card_permission(
+    token: u32,
+    permission: Permission,
+) -> Result<(), String> {
+    let found = with_shell(|s| {
+        let card = s
+            .card
+            .as_ref()
+            .filter(|c| c.token == token && c.open && c.kind == CardKind::Lock)?;
+        let session = s.entries.get(&card.tab)?.session;
+        Some((session, card.address.origin.clone()?))
+    });
+    let (session, origin) = found.ok_or_else(|| format!("lock card {token} is not open"))?;
+    forget_permission(session, &origin, permission)?;
+    with_shell(|s| {
+        let listed = permission_answers(s, session, &origin);
+        if let Some(lock) = s
+            .card
+            .as_mut()
+            .filter(|c| c.token == token)
+            .and_then(|c| c.lock.as_mut())
+        {
+            lock.permissions = listed;
+        }
+    });
+    send_card(token);
+    Ok(())
 }
 
 /// The connection and certificate of the page `browser` shows, from its navigation

@@ -5,6 +5,7 @@ use crate::input::actions::Action;
 use crate::input::keymap::Gesture;
 use crate::input::menus::MenuTarget;
 use crate::navigation::search::EngineId;
+use crate::security::permissions::Permission;
 use crate::security::shield::lists::FilterList;
 use crate::security::sitecard::{CardKind, StorageType};
 use crate::settings::{Accent, AddressBar, Corners, Density, SidebarSide};
@@ -339,11 +340,15 @@ pub enum Command {
     DeleteDownload {
         id: u32,
     },
-    /// Answers a page dialog or permission request; `text` is a `prompt()` reply.
+    /// Answers a page dialog or permission request; `text` is a `prompt()` reply. With
+    /// `remember`, a permission request's answer is remembered for the site (see
+    /// `security::permissions`).
     AnswerPrompt {
         id: u32,
         accept: bool,
         text: String,
+        #[serde(default)]
+        remember: bool,
     },
     /// Runs a bindable action, as a hotkey or a menu entry bound to it does. Actions
     /// that need data only a gesture supplies (the clipboard) are refused.
@@ -481,6 +486,12 @@ pub enum Command {
     DeleteCookie {
         card: u32,
         index: u32,
+    },
+    /// Forgets the answer remembered for `permission` of the site lock card `card`
+    /// shows; the site is asked again.
+    ForgetPermission {
+        card: u32,
+        permission: Permission,
     },
     /// Clears one storage type of the site of lock card `card`.
     ClearSiteStorage {
@@ -870,6 +881,7 @@ pub fn announced(command: &Command) -> Announced {
         }
         Command::ClearSiteData { .. }
         | Command::DeleteCookie { .. }
+        | Command::ForgetPermission { .. }
         | Command::ClearSiteStorage { .. } => Silent(
             "which sites the user clears data of is browsing data, which is not in the event catalog; tabs and settings are unchanged",
         ),
@@ -1011,6 +1023,51 @@ mod tests {
         assert!(parse(r#"{"cmd":"open_menu","target":{"kind":"page"},"x":0,"y":0}"#).is_err());
         assert!(parse(r#"{"cmd":"choose_menu_item","menu":3,"item":-1}"#).is_err());
         assert!(parse(r#"{"cmd":"open_menu","x":0,"y":0}"#).is_err());
+    }
+
+    #[test]
+    fn permission_answers_are_remembered_only_when_asked_for() {
+        assert_eq!(
+            parse(r#"{"cmd":"answer_prompt","id":2,"accept":true,"text":""}"#),
+            Ok(Command::AnswerPrompt {
+                id: 2,
+                accept: true,
+                text: String::new(),
+                remember: false,
+            })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"answer_prompt","id":2,"accept":false,"text":"","remember":true}"#),
+            Ok(Command::AnswerPrompt {
+                id: 2,
+                accept: false,
+                text: String::new(),
+                remember: true,
+            })
+        );
+        assert!(
+            parse(r#"{"cmd":"answer_prompt","id":2,"accept":true,"text":"","remember":"yes"}"#)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn forgetting_a_permission_names_a_known_one() {
+        assert_eq!(
+            parse(r#"{"cmd":"forget_permission","card":4,"permission":"camera"}"#),
+            Ok(Command::ForgetPermission {
+                card: 4,
+                permission: Permission::Camera,
+            })
+        );
+        for odd in [
+            r#"{"cmd":"forget_permission","card":4,"permission":"Camera"}"#,
+            r#"{"cmd":"forget_permission","card":4,"permission":"teleport"}"#,
+            r#"{"cmd":"forget_permission","card":4}"#,
+            r#"{"cmd":"forget_permission","card":-1,"permission":"camera"}"#,
+        ] {
+            assert!(parse(odd).is_err(), "{odd}");
+        }
     }
 
     #[test]
@@ -1306,6 +1363,7 @@ mod tests {
                 id: 1,
                 accept: true,
                 text: String::new(),
+                remember: true,
             },
             Command::RunAction {
                 action: Action::Reload,
@@ -1382,6 +1440,10 @@ mod tests {
                 on: Some(false),
             },
             Command::DeleteCookie { card: 1, index: 0 },
+            Command::ForgetPermission {
+                card: 1,
+                permission: Permission::Camera,
+            },
             Command::ClearSiteStorage {
                 card: 1,
                 storage: StorageType::Indexeddb,
@@ -1472,6 +1534,10 @@ mod tests {
             },
             Command::ClearSiteData { card: 1 },
             Command::DeleteCookie { card: 1, index: 0 },
+            Command::ForgetPermission {
+                card: 1,
+                permission: Permission::Camera,
+            },
             Command::ClearSiteStorage {
                 card: 1,
                 storage: StorageType::LocalStorage,
@@ -1542,6 +1608,7 @@ mod tests {
                 id: 1,
                 accept: true,
                 text: "secret".into(),
+                remember: false,
             },
         ] {
             assert!(

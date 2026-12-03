@@ -1,20 +1,38 @@
 // Sheets that ask or tell: a page's dialog or permission request, and the browser's
 // notices.
 
-import { onMount, Show } from "solid-js";
+import { createSignal, onMount, Show } from "solid-js";
 import { shownAddress } from "../app/address";
+import type { RememberScope } from "../bindings/RememberScope";
 import type { UiPrompt } from "../bindings/UiPrompt";
 import type { UiLockedSaves } from "../bindings/UiLockedSaves";
 import type { UiRestoreOffer } from "../bindings/UiRestoreOffer";
 import { send } from "../app/bridge";
 import { showSettingsCategory } from "../settings/view";
 
-/** A page dialog or permission request, always naming the site that asks. */
+/** What the "remember" switch of a permission request says, by how long the answer is kept. */
+const REMEMBER_LABELS: Record<RememberScope, string> = {
+  site: "Remember for this site",
+  private_session: "Remember until this private session ends",
+  until_locked: "Remember until the container locks",
+};
+
+/**
+ * A page dialog or permission request, always naming the site that asks. A permission
+ * request's answer applies this time only unless the user turns on "remember".
+ */
 export function PromptSheet(props: { prompt: UiPrompt }) {
   let input: HTMLInputElement | undefined;
   let primary!: HTMLButtonElement;
+  const [remember, setRemember] = createSignal(false);
   const answer = (accept: boolean) =>
-    send({ cmd: "answer_prompt", id: props.prompt.id, accept, text: accept ? (input?.value ?? "") : "" });
+    send({
+      cmd: "answer_prompt",
+      id: props.prompt.id,
+      accept,
+      text: accept ? (input?.value ?? "") : "",
+      remember: props.prompt.remember !== null && remember(),
+    });
   const site = () => shownAddress(props.prompt.origin, false) || props.prompt.origin || "This page";
   const labels = () => {
     switch (props.prompt.kind) {
@@ -37,6 +55,14 @@ export function PromptSheet(props: { prompt: UiPrompt }) {
       <p class="prompt-message">
         {props.prompt.kind === "permission" ? `wants to ${props.prompt.message}` : props.prompt.message}
       </p>
+      <Show when={props.prompt.remember}>
+        {(scope) => (
+          <label class="prompt-remember">
+            <span>{REMEMBER_LABELS[scope()]}</span>
+            <input type="checkbox" class="switch-input" checked={remember()} onChange={(e) => setRemember(e.currentTarget.checked)} />
+          </label>
+        )}
+      </Show>
       <Show when={props.prompt.kind === "prompt"}>
         <input
           ref={input}
