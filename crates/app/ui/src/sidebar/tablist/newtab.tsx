@@ -1,6 +1,6 @@
 // The new tab row: above the tabs or right after the last one (Appearance settings).
 
-import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup, Show } from "solid-js";
 import { send } from "../../app/bridge";
 import { BoxIcon, IncognitoIcon, PinIcon, PlusIcon } from "../../components/icons";
 import { drag, target } from "../../app/interact";
@@ -33,10 +33,13 @@ export function NewTabRow() {
     if (button) openContainerPicker(button);
     else console.error("cannot show the container picker: the new tab row is not shown");
   });
-  const pinning = () => {
+  // A memo, so it changes only when a pinning drag starts or ends: the drag itself
+  // changes on every target the pointer crosses, this zone included, which must not
+  // disarm it.
+  const pinning = createMemo(() => {
     const d = drag();
     return !!d && unpinnedIn(d.payload).length > 0;
-  };
+  });
   // The zone takes only a drop the pointer brought to it. Dragging the last tab, or one
   // just above it, folds its row away and this row rises under the pointer: a tab let
   // go where it was grabbed must stay a tab, not be pinned. The zone arms once the
