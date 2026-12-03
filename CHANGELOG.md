@@ -7,6 +7,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- "New tab button" in Appearance settings puts the sidebar's New tab row above the
+  tabs, always in the same place, or after the last tab.
+
 - "Keep tab active" in a tab's menu: the tab is never frozen, compressed or discarded to
   save memory, and its icon carries a bolt. "Let tab sleep" removes the mark.
 - Zoom controls in the page's context menu: a "Zoom" row with
@@ -341,6 +344,7 @@ All notable changes to this project are documented in this file. The format is b
   container in it.
 - "Manage containers…" in the container picker opens the containers' settings, where
   they are renamed, recoloured, protected and deleted.
+- "New tab" follows the last tab instead of heading the list.
 - Menus have a fill of their own and a visible edge and separators, so they stand
   apart from the sidebar and from dark pages.
 - `window.open` with a size (a sign-in or payment window) opens a pop-up window of its

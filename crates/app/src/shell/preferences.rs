@@ -91,6 +91,7 @@ pub(super) fn save_settings() {
                 deleted_containers: s.deleted_containers.clone(),
                 address_bar: s.address_bar,
                 sidebar_side: s.sidebar_side,
+                new_tab_position: s.new_tab_position,
                 accent: s.accent,
                 density: s.density,
                 corners: s.corners,

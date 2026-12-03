@@ -1,4 +1,4 @@
-// The new tab row at the top of the tab list.
+// The new tab row: above the tabs or right after the last one (Appearance settings).
 
 import { Show } from "solid-js";
 import { send } from "../../app/bridge";
@@ -17,7 +17,8 @@ function openContainerPicker(button: HTMLElement) {
  * Opens a new tab; the glasses beside it open a private one, and a right-click offers
  * both and a private group. While unpinned tabs are dragged it becomes the place to drop
  * them to pin them: same size and place, so nothing moves under the pointer when a drag
- * starts.
+ * starts. By default it follows the last tab, so a short list reads as room for more
+ * tabs; above the tabs it stays in one place, which is easier to find.
  */
 export function NewTabRow() {
   // The shortcut for a container tab (Ctrl+Shift+E by default) shows the same picker.

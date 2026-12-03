@@ -68,6 +68,8 @@ pub struct Settings {
     pub address_bar: AddressBar,
     /// Which side of the window the sidebar is on.
     pub sidebar_side: SidebarSide,
+    /// Where the sidebar's new tab row is.
+    pub new_tab_position: NewTabPosition,
     /// The interface's main colour.
     pub accent: Accent,
     /// Text size and row heights.
@@ -141,6 +143,17 @@ pub enum Corners {
     Round,
 }
 
+/// Where the sidebar's new tab row is: above the tabs, where it is always in the same
+/// place, or after the last tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum NewTabPosition {
+    Top,
+    #[default]
+    Bottom,
+}
+
 /// Which side of the window the sidebar is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
@@ -170,6 +183,7 @@ impl Default for Settings {
             deleted_containers: Vec::new(),
             address_bar: AddressBar::default(),
             sidebar_side: SidebarSide::default(),
+            new_tab_position: NewTabPosition::default(),
             accent: Accent::default(),
             density: Density::default(),
             corners: Corners::default(),
@@ -332,6 +346,12 @@ pub fn parse(text: &str) -> Result<Settings, String> {
     if let Some(fields) = value.as_object_mut() {
         drop_unknown::<AddressBar>(fields, "address_bar", "address bar position", &mut rejected);
         drop_unknown::<SidebarSide>(fields, "sidebar_side", "sidebar side", &mut rejected);
+        drop_unknown::<NewTabPosition>(
+            fields,
+            "new_tab_position",
+            "new tab row position",
+            &mut rejected,
+        );
         drop_unknown::<Accent>(fields, "accent", "accent colour", &mut rejected);
         drop_unknown::<Density>(fields, "density", "density", &mut rejected);
         drop_unknown::<Corners>(fields, "corners", "corners", &mut rejected);
@@ -741,6 +761,7 @@ mod tests {
             density: Density::Spacious,
             corners: Corners::Square,
             glass: false,
+            new_tab_position: NewTabPosition::Top,
             bookmarks: vec![Bookmark {
                 url: "https://docs.test/".to_string(),
                 title: "Docs".to_string(),
@@ -906,10 +927,11 @@ mod tests {
 
     #[test]
     fn rejected_values_are_never_saved() {
-        let settings = parse(r#"{"address_bar":"bottom"}"#).unwrap();
+        // A value no setting takes ("bottom" is the new tab row's default).
+        let settings = parse(r#"{"address_bar":"floating"}"#).unwrap();
         let json = serde_json::to_string(&settings).unwrap();
         assert!(
-            !json.contains("rejected") && !json.contains("bottom"),
+            !json.contains("rejected") && !json.contains("floating"),
             "{json}"
         );
         assert!(json.contains(r#""address_bar":"sidebar""#), "{json}");

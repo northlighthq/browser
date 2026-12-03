@@ -7,7 +7,7 @@ use crate::input::menus::MenuTarget;
 use crate::navigation::search::EngineId;
 use crate::security::shield::lists::FilterList;
 use crate::security::sitecard::{CardKind, StorageType};
-use crate::settings::{Accent, AddressBar, Corners, Density, SidebarSide};
+use crate::settings::{Accent, AddressBar, Corners, Density, NewTabPosition, SidebarSide};
 use crate::workspace::session::ContainerId;
 use crate::workspace::spaces::{Color, GroupId, Icon, WorkspaceId};
 use crate::workspace::tabs::TabId;
@@ -256,6 +256,10 @@ pub enum Command {
     /// Puts the sidebar on the left or the right of the window.
     SetSidebarSide {
         side: SidebarSide,
+    },
+    /// Puts the sidebar's new tab row above the tabs or after the last one.
+    SetNewTabPosition {
+        position: NewTabPosition,
     },
     /// Asks for address-bar suggestions for what the user is typing (empty: none).
     Suggest {
@@ -810,6 +814,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetRemoteSuggestions { .. }
         | Command::SetAddressBar { .. }
         | Command::SetSidebarSide { .. }
+        | Command::SetNewTabPosition { .. }
         | Command::SetAppearance { .. }
         | Command::SetAdBlocking { .. }
         | Command::SetPrivacy { .. }
@@ -1078,6 +1083,13 @@ mod tests {
                 side: SidebarSide::Right
             })
         );
+        assert_eq!(
+            parse(r#"{"cmd":"set_new_tab_position","position":"top"}"#),
+            Ok(Command::SetNewTabPosition {
+                position: NewTabPosition::Top
+            })
+        );
+        assert!(parse(r#"{"cmd":"set_new_tab_position","position":"middle"}"#).is_err());
         assert!(parse(r#"{"cmd":"set_address_bar","position":"bottom"}"#).is_err());
         assert!(parse(r#"{"cmd":"set_address_bar","position":"Top"}"#).is_err());
         assert!(parse(r#"{"cmd":"set_sidebar_side","side":null}"#).is_err());
@@ -1180,6 +1192,9 @@ mod tests {
             },
             Command::SetSidebarSide {
                 side: SidebarSide::Right,
+            },
+            Command::SetNewTabPosition {
+                position: NewTabPosition::Top,
             },
             Command::SetAppearance {
                 accent: Accent::Green,

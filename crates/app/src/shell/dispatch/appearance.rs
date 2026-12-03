@@ -83,6 +83,12 @@ pub(super) fn set_sidebar_side(side: SidebarSide) -> Result<(), String> {
     settings_changed(Setting::SidebarSide)
 }
 
+/// Puts the sidebar's new tab row above the tabs or after the last one.
+pub(super) fn set_new_tab_position(position: NewTabPosition) -> Result<(), String> {
+    with_shell(|s| s.new_tab_position = position);
+    settings_changed(Setting::NewTabPosition)
+}
+
 /// Sets the interface's look: accent colour, density, corners and glass.
 pub(super) fn set_appearance(
     accent: Accent,

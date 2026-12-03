@@ -60,6 +60,8 @@ pub(super) struct Shell {
     pub(super) veil_token: Option<u32>,
     pub(super) address_bar: AddressBar,
     pub(super) sidebar_side: SidebarSide,
+    /// Where the sidebar's new tab row is.
+    pub(super) new_tab_position: NewTabPosition,
     /// The interface's look (see `settings::Accent` and the others).
     pub(super) accent: Accent,
     pub(super) density: Density,

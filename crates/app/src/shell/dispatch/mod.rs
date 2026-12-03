@@ -142,6 +142,7 @@ pub(super) fn run(command: Command) {
         Command::SetCompact { compact } => set_compact(compact),
         Command::SetAddressBar { position } => set_address_bar(position),
         Command::SetSidebarSide { side } => set_sidebar_side(side),
+        Command::SetNewTabPosition { position } => set_new_tab_position(position),
         Command::SetAppearance {
             accent,
             density,

@@ -43,7 +43,9 @@ use crate::security::sitecard::{
     self, CardKind, CardSession, CertFacts, LockCard, Pending, PermissionAnswer, ShieldCard,
     SiteAddress, SslFacts, StorageUse,
 };
-use crate::settings::{self, Accent, AddressBar, Corners, Density, Settings, SidebarSide};
+use crate::settings::{
+    self, Accent, AddressBar, Corners, Density, NewTabPosition, Settings, SidebarSide,
+};
 use crate::system::contents;
 #[cfg(target_os = "linux")]
 use crate::system::scope;
@@ -186,6 +188,7 @@ pub fn open(
         s.compact = prefs.compact;
         s.address_bar = prefs.address_bar;
         s.sidebar_side = prefs.sidebar_side;
+        s.new_tab_position = prefs.new_tab_position;
         s.accent = prefs.accent;
         s.density = prefs.density;
         s.corners = prefs.corners;

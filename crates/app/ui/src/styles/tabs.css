@@ -22,10 +22,14 @@
 
 .tabs {
   display: flex;
-  flex: 1;
+  flex: none;
   flex-direction: column;
   gap: 2px;
-  min-height: 24px;
+}
+
+/* The room below the new tab row, which follows the last tab. */
+.tabs-end {
+  flex: 1 0 24px;
 }
 
 .divider {
