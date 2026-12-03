@@ -7,6 +7,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Bookmarks keep their site's logo, so the new tab page shows it even when the site
+  is not open; visiting a bookmarked page keeps the logo current.
 - "New tab button" in Appearance settings puts the sidebar's New tab row above the
   tabs, always in the same place, or after the last tab.
 

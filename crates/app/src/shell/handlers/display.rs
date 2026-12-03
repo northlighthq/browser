@@ -135,9 +135,21 @@ wrap_download_image_callback! {
                     e.browser.as_ref().is_some_and(|b| b.identifier() == self.browser_id)
                 })?;
                 entry.favicon = favicon;
-                Some(())
+                // A bookmarked page keeps its bookmark's logo current, from the sessions
+                // whose pages may be bookmarked at all (see `toggle_bookmark`).
+                let (url, favicon, session) = (entry.url.clone(), entry.favicon.clone(), entry.session);
+                let bookmark = match favicon {
+                    Some(favicon) if records_history(s, session) => {
+                        bookmarks::set_favicon(&mut s.bookmarks, &url, &favicon)
+                    }
+                    _ => false,
+                };
+                Some(bookmark)
             });
-            if changed.is_some() {
+            if let Some(bookmark) = changed {
+                if bookmark {
+                    save_settings();
+                }
                 push_state();
             }
         }

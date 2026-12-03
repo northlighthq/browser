@@ -765,6 +765,7 @@ mod tests {
             bookmarks: vec![Bookmark {
                 url: "https://docs.test/".to_string(),
                 title: "Docs".to_string(),
+                favicon: Some("data:image/png;base64,iVBORw0KGgo=".to_string()),
             }],
             workspaces: vec![SavedWorkspace {
                 name: "Reading".to_string(),

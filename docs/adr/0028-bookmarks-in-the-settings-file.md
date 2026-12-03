@@ -15,13 +15,19 @@ sanitized`), and written through a temporary file and a rename on a worker threa
 
 ## Decision
 
-Bookmarks are a `bookmarks` list in `settings.json`: address and title, newest first.
+Bookmarks are a `bookmarks` list in `settings.json`: address, title and the site's
+favicon, newest first.
 They are a stopgap until an encrypted store exists.
 
 - Only `http` and `https` addresses up to 4096 bytes without control characters are
   kept; titles lose control characters and are cut to 300 characters; at most 500
   bookmarks. Entries that break these rules, repeats and entries past the limit are
   dropped when the file is read, with a warning that does not print the address.
+- The favicon is the small PNG the browser re-encodes (32 px), kept as a `data:` URL
+  of at most 16 KiB; anything else is dropped when the file is read, and the bookmark
+  kept without it. It is taken when the page is bookmarked and replaced when the
+  bookmarked page shows a new one, so the new tab page shows the logo without the
+  site being open.
 - Private tabs cannot be bookmarked: that would write their pages to disk.
 - The new tab page lists bookmarks only in the profile's own session, never in private
   tabs or containers.

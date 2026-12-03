@@ -210,8 +210,12 @@ pub(super) fn toggle_bookmark(id: TabId) -> Result<(), String> {
                 "pages of private tabs and protected containers are not bookmarked".to_string(),
             );
         }
-        let (url, title) = (entry.url.clone(), entry.title.clone());
-        bookmarks::toggle(&mut s.bookmarks, &url, &title)
+        let (url, title, favicon) = (
+            entry.url.clone(),
+            entry.title.clone(),
+            entry.favicon.clone(),
+        );
+        bookmarks::toggle(&mut s.bookmarks, &url, &title, favicon.as_deref())
     });
     match toggled {
         Ok(_) => {
