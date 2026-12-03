@@ -91,6 +91,8 @@ type Restaged = (Vec<u8>, PathBuf, Vec<u8>);
 
 /// A file the browser seals under the Passwords keyring about installed plugins
 /// (`plugins::install::seal`).
+// Only installed plugins (Linux) have such files.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PluginFile {
     /// The plugin-set seal: the digest of the install records.
@@ -187,12 +189,14 @@ pub enum Job {
         container: ContainerId,
     },
     /// Seals `plain` under the Passwords keyring and writes it as `file`.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     SealPluginFile {
         op: u32,
         file: PluginFile,
         plain: Plain,
     },
     /// Opens `file` under the Passwords keyring: answered with [`Event::PluginFile`].
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     OpenPluginFile { op: u32, file: PluginFile },
     /// Answers on `done` once every job sent before it has run (at exit, so the process
     /// does not end in the middle of writing).

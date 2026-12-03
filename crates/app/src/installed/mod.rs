@@ -19,6 +19,10 @@
 //! that are links are refused, and everything is written private to the user and
 //! atomically (`passwords::logins::store::write_private`).
 
+// Plugins are installed only on Linux (`shell::plugin_install`); elsewhere this code is
+// built but not called.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 mod load;
 
 pub use load::*;

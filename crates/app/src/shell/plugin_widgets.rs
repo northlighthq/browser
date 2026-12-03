@@ -12,6 +12,10 @@
 //! entries of plugins that are not loaded stay as they are, and those of a loaded
 //! plugin are checked against its widget files when it loads (`widgets::restore`).
 
+// Plugin hosts run only on Linux (`shell::plugin_hosts`), which places widgets, modals
+// and menus; elsewhere part of this code is built but not called.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 use super::*;
 use crate::ui::commands::PluginInput;
 use ipc::delivery::{ComponentValue, PlacedWidget, SizeClass};
