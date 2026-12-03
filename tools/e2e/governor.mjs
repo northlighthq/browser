@@ -14,7 +14,7 @@
 // about two minutes (the freeze delay is 30 s).
 
 import { execFile, spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -123,6 +123,7 @@ function descendants(root) {
   }
   return found;
 }
+const cmdline = (pid) => { try { return readFileSync(`/proc/${pid}/cmdline`, "utf8"); } catch { return ""; } };
 const cgroupOf = (pid) => { try { return readFileSync(`/proc/${pid}/cgroup`, "utf8"); } catch { return undefined; } };
 // Bytes swapped out of the browser's renderer cgroups (`<scope>/renderers/<pid>`), or a
 // reason why there are none to read.
@@ -344,9 +345,13 @@ const c = await serve("Page C");
           return scrollY === 1500 ? window.loadedAt : null;
         }, []));
         session.close();
+        // Only the interface's renderers and this tab's run now; the discard must end
+        // this tab's (one kept alive would hold the memory the discard is for).
+        const renderers = descendants(br.pid).filter((pid) => cmdline(pid).includes("--type=renderer"));
         await br.command({ cmd: "open_tab", url: a.url });
         await waitFor("discarded", async () => (await br.state()).tabs.find((t) => t.id === id)?.sleeping
           && !(await br.hasPage("Long /two")), 60000);
+        await waitFor("its renderer exited", () => renderers.some((pid) => !existsSync(`/proc/${pid}`)), 10000);
         await br.command({ cmd: "activate", id, focus: true });
         await waitFor("reloaded", () => br.hasPage("Long /two"));
         session = await page();
