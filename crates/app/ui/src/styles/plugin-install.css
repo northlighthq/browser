@@ -20,9 +20,12 @@
   margin: 8px 0;
 }
 
+/* Lines between the rows, set in by the rows' own padding so their text lines up. */
 .plugin-notice,
-.plugin-undetectable {
+.plugin-undetectable,
+.plugin-empty {
   margin: 4px 0;
+  padding: 0 12px;
 }
 
 .plugin-consent {

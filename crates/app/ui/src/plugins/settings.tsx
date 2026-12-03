@@ -129,7 +129,7 @@ function PluginsCategory() {
         </p>
       </Show>
       <For each={plugins()?.notices ?? []}>{(text) => <p class="setting-note plugin-notice">{text}</p>}</For>
-      <For each={plugins()?.plugins ?? []} fallback={<p class="setting-note">No plugin is installed.</p>}>
+      <For each={plugins()?.plugins ?? []} fallback={<p class="setting-note plugin-empty">No plugin is installed.</p>}>
         {(plugin) => <PluginPage plugin={plugin} />}
       </For>
     </div>
