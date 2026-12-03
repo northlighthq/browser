@@ -339,8 +339,8 @@ All notable changes to this project are documented in this file. The format is b
 
 - The address bar shows the whole address while it is not being edited: the host as
   before, the path dimmed, the query and fragment more so. A piece that looks like a
-  token or a long id is shortened to "…" and shown whole when hovered; each piece takes
-  a faint tint of its kind under the pointer. Clicking edits the whole address, as
+  token or a long id is shortened to "…" and shown whole when hovered; while the
+  pointer is over the bar, each piece takes a faint tint of its kind. Clicking edits the whole address, as
   before.
 - Tabs are discarded (and reload when you return) far less: only tabs unused for 12
   hours, only while 100 or more tabs are open, and never pinned tabs. Until then

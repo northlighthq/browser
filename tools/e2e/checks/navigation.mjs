@@ -23,7 +23,7 @@ export const backAndForward = check("back and forward", async () => {
   await waitFor("title Two", async () => (await activeTitle()) === "Fixture Two");
 });
 
-export const addressDrawnWhole = check("the address field shows the whole address, the host plain, the rest dimmed and random pieces shortened, tinted under the pointer", async () => {
+export const addressDrawnWhole = check("the address field shows the whole address, the host plain, the rest dimmed and random pieces shortened, all tinted under the pointer", async () => {
   const token = "a8f5f167f44f4964e6c998dee827110c";
   const url = `${origin}/two.html?ref=docs&token=${token}#top`;
   await command({ cmd: "open_tab", url });
@@ -44,7 +44,11 @@ export const addressDrawnWhole = check("the address field shows the whole addres
       const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
   const [px, py] = await at("two.html");
   await ui.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py });
-  await waitFor("the path tinted", async () => (await look()).find((p) => p.text === "two.html")?.color !== of("two.html").color);
+  // Over the bar, every piece takes its tint, not only the one under the pointer.
+  await waitFor("the whole address tinted", async () => {
+    const now = await look();
+    return ["two.html", host, "docs"].every((t) => now.find((p) => p.text === t)?.color !== of(t).color);
+  });
   // A press on the drawn address edits the whole address, as one on the field.
   await ui.send("Input.dispatchMouseEvent", { type: "mousePressed", x: px, y: py, button: "left", clickCount: 1 });
   await ui.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: px, y: py, button: "left", clickCount: 1 });
