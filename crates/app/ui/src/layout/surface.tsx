@@ -256,21 +256,31 @@ function veilImage(doc: Document, message: UiSurface): string | null {
 /** Ends use `token` here: the surface is cleared and the snapshots are dropped. */
 export function endSurface(token: number, tell: boolean) {
   ended.add(token);
+  // The browser first, so the surface leaves the window as soon as it can.
+  if (tell) send({ cmd: "release_surface", token });
   if (current()?.token === token || snapshotsToken === token) {
     setVisible(false);
     setPlaying(false);
     setCurrent(null);
     dropSnapshots();
-    const ctx = canvas?.getContext("2d");
-    if (canvas && ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    // The snapshots stay drawn until the browser has moved the surface away: cleared at
+    // once, the surface showed a box of the window's colour where the menu had been for
+    // a frame or two. A use that began meanwhile draws its own.
+    setTimeout(() => {
+      if (current() !== null) return;
+      const ctx = canvas?.getContext("2d");
+      if (canvas && ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }, CLEAR_AFTER_MS);
     const doc = surfaceDoc();
     if (doc) {
       doc.body.inert = true;
       delete doc.body.dataset.place;
     }
   }
-  if (tell) send({ cmd: "release_surface", token });
 }
+
+/** How long the surface's last snapshots stay drawn after it is released, in ms. */
+const CLEAR_AFTER_MS = 200;
 
 /** Lets the browser open the surface, with `content` drawn into it. */
 export function mountSurface(content: (doc: Document) => JSX.Element) {

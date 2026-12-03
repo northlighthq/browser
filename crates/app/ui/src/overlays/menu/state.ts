@@ -134,12 +134,22 @@ export const menuOpen = () => shown() !== null;
 /** A text field's menu holds the field's state while the focus visits the surface. */
 export const fieldMenuOpen = () => shown() !== null && fieldTarget;
 
-export function finish(focusBack: boolean) {
+/**
+ * Takes the menu down. Dismissed, it fades out; with `fade` false (an item was chosen)
+ * it goes at once, as native menus do: the choice may change what is under the menu,
+ * and a fade would play over a picture of how it was.
+ */
+export function finish(focusBack: boolean, fade = true) {
   const menu = untrack(shown);
   if (!menu) return;
   closedHere = menu.token;
   // A text field gets its focus back here; the browser gives it back to its view.
   if (focusBack) returnFocus?.focus({ preventScroll: true });
+  if (!fade) {
+    setShown(null);
+    endSurface(menu.token, true);
+    return;
+  }
   setClosing(true);
   setTimeout(() => {
     if (untrack(shown)?.token === menu.token && untrack(closing)) {
@@ -161,8 +171,11 @@ export function choose(id: number) {
   const menu = untrack(shown);
   if (!menu || untrack(closing)) return;
   // A text field gets its focus back before the browser cuts, copies or pastes there.
-  finish(true);
+  // The choice goes first, so the browser runs it before it hears the surface is free.
+  closedHere = menu.token;
+  returnFocus?.focus({ preventScroll: true });
   send({ cmd: "choose_menu_item", menu: menu.token, item: id });
+  finish(false, false);
 }
 
 /** Where the browser placed each panel, by the path of submenu rows leading to it. */
