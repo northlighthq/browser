@@ -7,6 +7,7 @@
 //! signature, every file's digest, the manifest, the files the manifest names, and the
 //! pinned key. Nothing a package or the records claim is taken without those checks.
 
+pub mod marketplaces;
 pub mod records;
 pub mod seal;
 pub mod update;
