@@ -236,7 +236,8 @@ function veilImage(doc: Document, message: UiSurface): string | null {
   if (box && at) {
     const style = (doc.defaultView ?? window).getComputedStyle(box);
     const radius = Number.parseFloat(style.borderTopLeftRadius) || 0;
-    const hairline = style.getPropertyValue("--hairline").trim();
+    // Menus draw their edge in a colour of their own; cards and suggestions in the hairline.
+    const hairline = (style.getPropertyValue("--menu-edge") || style.getPropertyValue("--hairline")).trim();
     ctx.beginPath();
     ctx.roundRect(at.x * dpr, at.y * dpr, at.width * dpr, at.height * dpr, radius * dpr);
     ctx.fillStyle = style.backgroundColor;
