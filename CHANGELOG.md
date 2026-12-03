@@ -529,6 +529,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- While a tab is dragged, the place to drop it to pin it shows only a pin: its text no
+  longer shows through the dragged tab's image.
+- Dragging the last tab (or the one above it) no longer pins it when it is let go where
+  it was grabbed: the place to pin takes a tab only once the pointer has been brought
+  to it, and looks dimmer until then.
+
 - Clicking the profile button or the container picker button while its menu is open
   closes the menu instead of opening it again.
 - A closing menu no longer leaves a box in the window's colour behind for a moment.

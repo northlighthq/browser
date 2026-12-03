@@ -1,11 +1,15 @@
 // The new tab row: above the tabs or right after the last one (Appearance settings).
 
-import { Show } from "solid-js";
+import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
 import { send } from "../../app/bridge";
 import { BoxIcon, IncognitoIcon, PinIcon, PlusIcon } from "../../components/icons";
 import { drag, target } from "../../app/interact";
 import { onPerform } from "../../overlays/menu/actions";
 import { unpinnedIn } from "./state";
+
+/** How long after a drag starts the pin zone may arm: the dragged row folds away in
+ * 170 ms (styles/drag.css), and the rows below it, this one included, rise meanwhile. */
+const ARM_AFTER_MS = 200;
 
 /** Opens the container picker below `button`; the browser draws it like every menu. */
 function openContainerPicker(button: HTMLElement) {
@@ -33,25 +37,50 @@ export function NewTabRow() {
     const d = drag();
     return !!d && unpinnedIn(d.payload).length > 0;
   };
+  // The zone takes only a drop the pointer brought to it. Dragging the last tab, or one
+  // just above it, folds its row away and this row rises under the pointer: a tab let
+  // go where it was grabbed must stay a tab, not be pinned. The zone arms once the
+  // pointer has been outside it after the rows settled.
+  let zone: HTMLElement | undefined;
+  let since = 0;
+  const [armed, setArmed] = createSignal(false);
+  createEffect(
+    on(pinning, () => {
+      setArmed(false);
+      since = performance.now();
+    }),
+  );
+  const arm = (e: DragEvent) => {
+    if (!pinning() || armed() || !zone) return;
+    if (performance.now() - since >= ARM_AFTER_MS && !zone.contains(e.target as Node)) setArmed(true);
+  };
+  document.addEventListener("dragover", arm);
+  onCleanup(() => document.removeEventListener("dragover", arm));
   return (
     <div class="new-tab-row">
       <button
-        ref={(el) =>
+        ref={(el) => {
+          zone = el;
           target(el, {
-            accepts: (p) => unpinnedIn(p).length > 0,
+            accepts: (p) => armed() && unpinnedIn(p).length > 0,
             drop: (p) => unpinnedIn(p).forEach((id) => send({ cmd: "set_pinned", id, pinned: true })),
-          })
-        }
+          });
+        }}
         class="row new-tab"
-        classList={{ "pin-zone": pinning() }}
-        title="New tab (Ctrl+T)\nRight-click for a private tab or group"
-        aria-label="New tab"
+        classList={{ "pin-zone": pinning(), armed: armed() }}
+        title={pinning() ? "Drop here to pin" : "New tab (Ctrl+T)\nRight-click for a private tab or group"}
+        aria-label={pinning() ? "Drop here to pin" : "New tab"}
         onClick={() => send({ cmd: "new_tab" })}
       >
         <Show when={pinning()} fallback={<PlusIcon />}>
           <PinIcon />
         </Show>
-        <span class="title">{pinning() ? "Drop here to pin" : "New tab"}</span>
+        {/* While pinning, only the pin: the dragged tab's image, which the system draws
+            translucent, often lies right over this row and its title would show through
+            any text here. */}
+        <Show when={!pinning()}>
+          <span class="title">New tab</span>
+        </Show>
       </button>
       <Show when={!pinning()}>
         <button
