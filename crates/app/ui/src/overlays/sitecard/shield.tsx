@@ -19,7 +19,8 @@ export function ShieldBody(props: { card: UiSiteCard; shield: ShieldCard }) {
         <Stat value={s().hosts} label={s().hosts === 1 ? "host" : "hosts"} />
         <Stat value={s().thirdPartyHosts} label="third-party" tone={s().thirdPartyHosts > 0 && protecting() ? "warn" : undefined} />
       </div>
-      <For each={s().sections}>
+      {/* With nothing blocked, the figures already say so: no empty hosts list. */}
+      <For each={s().sections.filter((section) => section.id !== "browser.hosts" || s().hosts > 0)}>
         {(section) => (
           <Fold
             id={section.id}
