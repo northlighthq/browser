@@ -30,7 +30,7 @@ body:has(.settings) {
 
 body.light .settings-page {
   background:
-    linear-gradient(rgba(250, 250, 248, 0.78), rgba(250, 250, 248, 0.9)),
+    linear-gradient(rgba(234, 232, 227, 0.86), rgba(234, 232, 227, 0.94)),
     url("../assets/settings-backdrop.jpg") center / cover;
 }
 
@@ -267,6 +267,11 @@ body.right .settings-page {
   border-radius: 12px;
   background: var(--fill);
   box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+/* On the light backdrop a darkened card reads as a hole: it is raised instead. */
+body.light .settings-card {
+  background: var(--surface);
 }
 
 .settings-card > .setting + .setting {

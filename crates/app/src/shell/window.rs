@@ -23,7 +23,7 @@ pub(super) const FRAMELESS: bool = cfg!(windows);
 /// `--ground` in `ui/src/styles/tokens.css`.
 const WINDOW_BACKGROUND: u32 = 0xFF1C_1C1E;
 
-const LIGHT_BACKGROUND: u32 = 0xFFF2_F0EC;
+const LIGHT_BACKGROUND: u32 = 0xFFE6_E4DF;
 
 pub(super) const WINDOW_SIZE: Size = Size {
     width: 1280,

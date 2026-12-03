@@ -23,22 +23,23 @@
   --sidebar-width: 272px;
 }
 
-/* Light theme: the same structure on warm off-white. `--ground` matches
-   LIGHT_BACKGROUND in shell/window.rs. */
+/* Light theme: the same structure on a warm grey. No surface is pure white, which glares
+   next to pages; raised parts are a step lighter than the ground and carry a visible
+   edge. `--ground` matches LIGHT_BACKGROUND in shell/window.rs. */
 
 body.light {
-  --ground: #f2f0ec;
-  --surface: #ffffff;
-  --fill: rgba(0, 0, 0, 0.05);
-  --fill-hover: rgba(0, 0, 0, 0.05);
-  --fill-active: #ffffff;
-  --hairline: rgba(0, 0, 0, 0.08);
-  --text: rgba(0, 0, 0, 0.88);
-  --text-2: rgba(0, 0, 0, 0.66);
-  --text-3: rgba(0, 0, 0, 0.6);
-  --text-4: rgba(0, 0, 0, 0.55);
-  --text-off: rgba(0, 0, 0, 0.3);
-  --focus: rgba(0, 0, 0, 0.3);
+  --ground: #e6e4df;
+  --surface: #f6f5f2;
+  --fill: rgba(0, 0, 0, 0.055);
+  --fill-hover: rgba(0, 0, 0, 0.065);
+  --fill-active: #f8f7f4;
+  --hairline: rgba(0, 0, 0, 0.12);
+  --text: rgba(0, 0, 0, 0.9);
+  --text-2: rgba(0, 0, 0, 0.74);
+  --text-3: rgba(0, 0, 0, 0.64);
+  --text-4: rgba(0, 0, 0, 0.58);
+  --text-off: rgba(0, 0, 0, 0.34);
+  --focus: rgba(0, 0, 0, 0.36);
 }
 
 /* Colours of workspaces and groups (spaces::Color), set through data-color. */

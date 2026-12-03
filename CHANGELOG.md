@@ -362,6 +362,8 @@ All notable changes to this project are documented in this file. The format is b
 - "Manage containers…" in the container picker opens the containers' settings, where
   they are renamed, recoloured, protected and deleted.
 - "New tab" follows the last tab instead of heading the list.
+- The light theme is a warm grey instead of white: surfaces no longer glare, edges and
+  secondary text are darker, and settings cards stand out from their backdrop.
 - Menus have a fill of their own and a visible edge and separators, so they stand
   apart from the sidebar and from dark pages.
 - `window.open` with a size (a sign-in or payment window) opens a pop-up window of its
