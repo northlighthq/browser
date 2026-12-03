@@ -514,6 +514,11 @@ All notable changes to this project are documented in this file. The format is b
   page area and lead into a wider, slimmer and quieter address field.
 - Icons are drawn a little bolder.
 - A tab kept active is marked with a yellow lightning bolt instead of a small blue one.
+- The site cards, page prompts and password cards are plainer: no icon tile or colour
+  wash, the figures in one line without counting up, switches as rows, and nothing said
+  twice (a secure connection, an empty list of blocked hosts, the hiding rules). A page
+  prompt is only as tall as its question, search suggestions from the search engine take
+  one line each, and a switch that is off shows its track in the light theme.
 
 - The interface is larger: text, tab rows, pinned tiles, the sidebar's footer and the
   settings grow a step at the normal density (compact keeps the earlier sizes), and the
