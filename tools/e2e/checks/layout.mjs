@@ -154,7 +154,7 @@ const pageOnScreen = () => {
 const ownArrangement = ({ addressBar, sidebarSide, compact, dockSide }) => ({
   topBar: { size: 40, pieces: addressBar === "top" ? ["nav_buttons", "spacer", "omnibox", "spacer"] : ["nav_buttons", "spacer", "spacer"] },
   sidebar: {
-    size: compact ? 52 : 248,
+    size: compact ? 52 : 272,
     pieces: [...(addressBar === "sidebar" ? ["omnibox"] : []), "tab_list", "footer", "workspaces", "downloads"],
   },
   sidebarSide,
@@ -178,7 +178,7 @@ export const everyOwnLayout = check("every combination of the layout settings ar
   // makes the gap there itself.
   const sized = async (want, dock) => {
     const [[bw, bh], [uw, uh], [pw, ph]] = await Promise.all([bar.eval(size), ui.eval(size), page.eval(size)]);
-    if (bh !== 40 || uw !== (want.compact ? 52 : 248)) return null;
+    if (bh !== 40 || uw !== (want.compact ? 52 : 272)) return null;
     const fullWidth = bw - uw - 8, fullHeight = uh - 8;
     const fits = !dock ? pw === fullWidth && ph === fullHeight
       : want.dockSide === "right" ? pw < fullWidth - 100 && ph === fullHeight : pw === fullWidth && ph < fullHeight - 100;
@@ -193,7 +193,7 @@ export const everyOwnLayout = check("every combination of the layout settings ar
     if (!pageSize) return (miss = "sizes", false);
     const box = pageOnScreen();
     if (box === null) return (sampled = false, true);
-    const expected = [want.sidebarSide === "left" ? (want.compact ? 52 : 248) : 8, 40, ...pageSize].join();
+    const expected = [want.sidebarSide === "left" ? (want.compact ? 52 : 272) : 8, 40, ...pageSize].join();
     return box.join() === expected || ((miss = `on screen at ${box.join()}, not ${expected}`), false);
   };
   const combinations = [];
