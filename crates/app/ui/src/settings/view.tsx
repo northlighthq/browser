@@ -10,9 +10,17 @@ import { BackIcon, SearchIcon, UserIcon } from "../components/icons";
 import { Item, noteOf } from "./items";
 import { registry, type SettingsCategory, type SettingsSection } from "./registry";
 import { ui } from "../app/store";
+import { onPerform } from "../overlays/menu/actions";
 
 const [query, setQuery] = createSignal("");
 const [selected, setSelected] = createSignal<string | null>(null);
+
+// "Manage containers…" in the container picker: the browser opens the settings, this
+// shows their containers.
+onPerform("containers.manage", () => {
+  setQuery("");
+  setSelected("containers");
+});
 
 /** Categories with something to show, filtered by the search field. */
 const visible = createRoot(() =>

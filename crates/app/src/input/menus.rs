@@ -1108,6 +1108,7 @@ const ENTRIES: &[Entry] = &[
     inline(C::ContainerPicker, 0, Generator::NewTabInContainer).when("containers"),
     inline(C::ContainerPicker, 1, Generator::WorkspaceForContainer).when("containers"),
     item(C::ContainerPicker, 2, A::ContainerNew, "New container").icon(I::Plus),
+    item(C::ContainerPicker, 2, A::ContainersManage, "Manage containers…").icon(I::Gear),
     submenu(C::Profile, 0, "Theme", Generator::Theme).icon(I::Sun),
     item(C::Profile, 0, A::SidebarToggleCompact, "Compact sidebar").icon(I::Sidebar),
     item(C::Profile, 1, A::KeyringsLockAll, "Lock everything").icon(I::Lock),
@@ -2138,7 +2139,7 @@ mod tests {
     }
 
     #[test]
-    fn container_picker_lists_containers_then_offers_a_new_one() {
+    fn container_picker_lists_containers_then_offers_a_new_one_and_their_settings() {
         let data = MenuData {
             containers: vec![ContainerChoice {
                 id: 1,
@@ -2155,14 +2156,24 @@ mod tests {
         );
         assert_eq!(
             labels(&menu.items),
-            ["Work", "-", "Workspace for Work", "-", "New container"]
+            [
+                "Work",
+                "-",
+                "Workspace for Work",
+                "-",
+                "New container",
+                "Manage containers…"
+            ]
         );
         let empty = build(
             &[C::ContainerPicker],
             &Facts::default(),
             &MenuData::default(),
         );
-        assert_eq!(labels(&empty.items), ["New container"]);
+        assert_eq!(
+            labels(&empty.items),
+            ["New container", "Manage containers…"]
+        );
     }
 
     #[test]
@@ -2175,27 +2186,6 @@ mod tests {
             _ => None,
         });
         assert_eq!(shortcut.as_deref(), Some("Ctrl+T"));
-    }
-
-    #[test]
-    fn caps_the_number_of_items_at_the_native_id_range() {
-        let data = MenuData {
-            options: (0..MAX_ITEMS + 50)
-                .map(|i| (i.to_string(), i.to_string()))
-                .collect(),
-            ..Default::default()
-        };
-        let mut f = Facts::default();
-        f.set("setting.kind", "choice");
-        let menu = build(&[C::Setting], &f, &data);
-        assert_eq!(menu.actions.len(), MAX_ITEMS);
-        let last = native_id(MAX_ITEMS as u32 - 1);
-        assert_eq!(item_of_native(last), Some(MAX_ITEMS as u32 - 1));
-        // Submenus take the ids after the items, up to MENU_ID_USER_LAST (28500).
-        assert_eq!(native_submenu_id(0), Some(last + 1));
-        assert_eq!(native_submenu_id(MAX_SUBMENUS - 1), Some(28499));
-        assert_eq!(native_submenu_id(MAX_SUBMENUS), None);
-        assert_eq!(item_of_native(28499), None);
     }
 
     #[test]
@@ -2245,6 +2235,27 @@ mod tests {
                 .sum()
         }
         assert_eq!(menu.actions.len(), rows(&menu.items));
+    }
+
+    #[test]
+    fn caps_the_number_of_items_at_the_native_id_range() {
+        let data = MenuData {
+            options: (0..MAX_ITEMS + 50)
+                .map(|i| (i.to_string(), i.to_string()))
+                .collect(),
+            ..Default::default()
+        };
+        let mut f = Facts::default();
+        f.set("setting.kind", "choice");
+        let menu = build(&[C::Setting], &f, &data);
+        assert_eq!(menu.actions.len(), MAX_ITEMS);
+        let last = native_id(MAX_ITEMS as u32 - 1);
+        assert_eq!(item_of_native(last), Some(MAX_ITEMS as u32 - 1));
+        // Submenus take the ids after the items, up to MENU_ID_USER_LAST (28500).
+        assert_eq!(native_submenu_id(0), Some(last + 1));
+        assert_eq!(native_submenu_id(MAX_SUBMENUS - 1), Some(28499));
+        assert_eq!(native_submenu_id(MAX_SUBMENUS), None);
+        assert_eq!(item_of_native(28499), None);
     }
 
     #[test]

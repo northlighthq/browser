@@ -45,6 +45,8 @@ actions! {
     /// Shows the container picker beside the new tab row (carried out by the UI page).
     ContainerPicker = "container.picker",
     ContainerNew = "container.new",
+    /// Opens the settings at their containers (the UI page shows the category).
+    ContainersManage = "containers.manage",
     /// Takes a container parameter.
     WorkspaceNewForContainer = "workspace.new_for_container",
     TabReopen = "tab.reopen",
