@@ -537,6 +537,8 @@ All notable changes to this project are documented in this file. The format is b
 
 - Clicking the profile button or the container picker button while its menu is open
   closes the menu instead of opening it again.
+- The active tab's highlight no longer stops at a stale place, or passes over the new
+  tab row, when a tab is opened or closed.
 - A closing menu no longer leaves a box in the window's colour behind for a moment.
 - Locking a protected container at level "everything" no longer aborts a libcef built
   from source; the stock libcef only logged an error for it.

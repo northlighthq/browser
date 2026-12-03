@@ -70,8 +70,15 @@ export function Sidebar() {
     void rowsMoving();
     queueMicrotask(placeHighlight);
   });
+  // The list's size, and the rows' together: a row added, or a closing row that shrinks
+  // and goes, moves the rows below it without resizing the active one.
   const resize = new ResizeObserver(placeHighlight);
-  onMount(() => resize.observe(list));
+  onMount(() => {
+    resize.observe(list);
+    const rows = list.querySelector<HTMLElement>(".tabs");
+    if (rows) resize.observe(rows);
+    else console.error("the tab list has no rows container; the highlight may lag behind added or closed tabs");
+  });
 
   // Switching workspaces slides the tab list in from the side of the new workspace (by
   // its place in the switcher); coming back from the settings fades the sidebar in.
