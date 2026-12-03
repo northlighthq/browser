@@ -28,8 +28,7 @@ pub fn render(failed_url: &str, error_text: &str, error_code: i32, look: &Look) 
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\
          <title>Page not available</title><style>{style}\
-         main{{max-width:440px;padding:32px;border-radius:16px;background:var(--card);\
-         box-shadow:inset 0 0 0 1px var(--line)}}\
+         main{{max-width:440px;padding:32px}}\
          h1{{margin:0 0 12px;font-size:20px;font-weight:600}}\
          code{{display:block;margin:0 0 16px;color:var(--text-3);font-size:12.5px;word-break:break-all}}\
          p{{margin:0;color:var(--text-2)}}\
@@ -53,8 +52,7 @@ pub fn stopped(blocked_url: &str, heading: &str, text: &str, look: &Look) -> Str
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\
          <title>{heading}</title><style>{style}\
-         main{{max-width:480px;padding:32px;border-radius:16px;background:var(--card);\
-         box-shadow:inset 0 0 0 1px var(--line)}}\
+         main{{max-width:480px;padding:32px}}\
          h1{{margin:0 0 12px;font-size:20px;font-weight:600}}\
          code{{display:block;margin:0 0 16px;color:var(--text-3);font-size:12.5px;word-break:break-all}}\
          p{{margin:0 0 12px;color:var(--text-2)}}\
@@ -357,8 +355,7 @@ const SEARCH_ICON: &str = "<svg viewBox=\"0 0 256 256\" aria-hidden=\"true\"><pa
 
 /// Layout and colours shared by the browser's own pages; they match the browser UI's
 /// palette in `ui/src/styles/tokens.css`.
-/// The pages' palette from the theme's `look`: its ground, surface (the cards), hairline
-/// and text; the fainter text levels as the text at 60 % and 41 %, which keeps the
+/// The pages' palette from the theme's `look`: its ground and text; the fainter text levels as the text at 60 % and 41 %, which keeps the
 /// pages' own steps (0.55 and 0.38 of white over the dark ground). The fills, the
 /// glass and the sheen are overlays of the variant's polarity, as in the interface.
 /// Every value is written from a typed colour.
@@ -375,14 +372,12 @@ fn page_style(look: &Look) -> String {
         }
     };
     format!(
-        ":root{{{polarity};--ground:{};--card:{};--line:{};--text:{};--text-2:{};\
+        ":root{{{polarity};--ground:{};--text:{};--text-2:{};\
          --text-3:color-mix(in srgb,var(--text) 60%,transparent);\
          --text-4:color-mix(in srgb,var(--text) 41%,transparent)}}\
          body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;\
          background:var(--ground);color:var(--text);font:14px/1.5 system-ui,sans-serif}}",
         colour(Colour::Ground),
-        colour(Colour::Surface),
-        colour(Colour::Hairline),
         colour(Colour::Text),
         colour(Colour::Text2),
     )
@@ -424,8 +419,11 @@ mod tests {
             .unwrap()
             .look(Variant::Light);
         let html = render("https://x.test", "e", -1, &ember);
-        // Ember's light ground and surface, as the theme file gives them.
-        assert!(html.contains("--ground:#f4ede4;--card:#fffbf6;"), "{html}");
+        // Ember's light ground and text, as the theme file gives them.
+        assert!(
+            html.contains("--ground:#f4ede4;--text:#24170ce6;"),
+            "{html}"
+        );
         // The built-in look keeps the pages' own palette: ground #1c1c1e, text at 0.92.
         let html = render("https://x.test", "e", -1, &dark());
         assert!(html.contains("--ground:#1c1c1e;"));
