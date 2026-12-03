@@ -591,6 +591,7 @@ dependencies = [
  "getrandom 0.4.3",
  "libc",
  "package",
+ "sha2",
  "zeroize",
 ]
 

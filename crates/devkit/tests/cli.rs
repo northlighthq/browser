@@ -704,3 +704,378 @@ fn check_refuses_missing_files_and_foreign_imports_and_lists_what_the_browser_de
     let error = failed(devkit(&dir, &["check", "p"]), 1);
     assert!(error.contains("version"), "{error}");
 }
+
+// ---------------------------------------------------------------------------
+// Marketplaces
+// ---------------------------------------------------------------------------
+
+const WEATHER: &str = "org.example.weather";
+
+/// Packs the plugin directory at `version`, signed with `key`; returns the package's
+/// path relative to `dir`.
+fn signed_package(dir: &Scratch, version: &str, key: &str) -> String {
+    let manifest = MANIFEST.replace("\"1.2.0\"", &format!("\"{version}\""));
+    plugin_dir(dir);
+    dir.write("plugin/plugin.json", manifest.as_bytes());
+    let name = format!("{WEATHER}-{version}.nlplugin");
+    ok(devkit(dir, &["pack", "plugin", "--out", &name]));
+    ok(devkit(
+        dir,
+        &[
+            "sign",
+            "--key",
+            key,
+            &name,
+            "--passphrase-file",
+            "passphrase",
+        ],
+    ));
+    name
+}
+
+fn marketplace(dir: &Scratch, args: &[&str]) -> Output {
+    let mut all = vec!["marketplace"];
+    all.extend_from_slice(args);
+    all.extend_from_slice(&["--passphrase-file", "passphrase"]);
+    devkit(dir, &all)
+}
+
+fn index_of(dir: &Scratch) -> package::index::Index {
+    let bytes = fs::read(dir.path("market/index.json")).unwrap();
+    let signature = fs::read(dir.path("market/index.json.sig")).unwrap();
+    let key = public_key(&dir.path("market.key"));
+    package::index::open(&bytes, &signature, package::index::Pin::Key(&key)).unwrap()
+}
+
+fn check_market(dir: &Scratch) -> Output {
+    devkit(dir, &["marketplace", "check", "market"])
+}
+
+#[test]
+fn a_marketplace_lists_signed_packages_and_replaces_them_with_newer_ones() {
+    let dir = Scratch::new("market");
+    let market_key = new_key(&dir, "market.key");
+    let publisher = new_key(&dir, "publisher.key");
+    let out = ok(marketplace(
+        &dir,
+        &[
+            "init",
+            "market",
+            "--name",
+            "Example plugins",
+            "--key",
+            "market.key",
+        ],
+    ));
+    let fingerprint = public_key(&market_key).fingerprint();
+    assert!(out.contains(&fingerprint.to_string()), "{out}");
+    let readme = fs::read_to_string(dir.path("market/README.md")).unwrap();
+    assert!(readme.contains(&fingerprint.to_string()), "{readme}");
+    assert!(readme.contains(&fingerprint.full()), "{readme}");
+    let empty = index_of(&dir);
+    assert_eq!(empty.name, "Example plugins");
+    assert_eq!(empty.serial, 1);
+    assert!(empty.plugins.is_empty());
+    assert_eq!(empty.expires - empty.generated, 90 * 86_400);
+    ok(check_market(&dir));
+
+    let first = signed_package(&dir, "1.2.0", "publisher.key");
+    ok(marketplace(
+        &dir,
+        &[
+            "add",
+            "market",
+            &first,
+            "--key",
+            "market.key",
+            "--days",
+            "30",
+        ],
+    ));
+    let index = index_of(&dir);
+    assert_eq!(index.serial, 2);
+    assert_eq!(index.expires - index.generated, 30 * 86_400);
+    let entry = index.entry(WEATHER).unwrap();
+    assert_eq!(entry.name, "Weather");
+    assert_eq!(entry.description, "Current weather.");
+    assert_eq!(entry.publisher, "Example Org");
+    assert_eq!(entry.key, public_key(&publisher));
+    assert_eq!(entry.version.to_string(), "1.2.0");
+    let listed = fs::read(dir.path(&format!("market/{}", entry.package_path()))).unwrap();
+    assert_eq!(listed, fs::read(dir.path(&first)).unwrap());
+    assert_eq!(entry.size, listed.len() as u64);
+    let out = ok(check_market(&dir));
+    assert!(out.contains("1 plugin(s), serial 2"), "{out}");
+    for given in [fingerprint.to_string(), fingerprint.full()] {
+        ok(devkit(
+            &dir,
+            &["marketplace", "check", "market", "--fingerprint", &given],
+        ));
+    }
+    let other = public_key(&publisher).fingerprint().to_string();
+    let error = failed(
+        devkit(
+            &dir,
+            &["marketplace", "check", "market", "--fingerprint", &other],
+        ),
+        1,
+    );
+    assert!(error.contains("not the fingerprint given"), "{error}");
+
+    // The same version again, or an older one, is refused and changes nothing.
+    for version in ["1.2.0", "1.1.9"] {
+        let again = signed_package(&dir, version, "publisher.key");
+        let error = failed(
+            marketplace(&dir, &["add", "market", &again, "--key", "market.key"]),
+            1,
+        );
+        assert!(
+            error.contains("is not newer than the listed 1.2.0"),
+            "{error}"
+        );
+    }
+    assert_eq!(index_of(&dir).serial, 2);
+
+    // A newer version replaces the entry and its file.
+    let second = signed_package(&dir, "1.3.0", "publisher.key");
+    ok(marketplace(
+        &dir,
+        &["add", "market", &second, "--key", "market.key"],
+    ));
+    let index = index_of(&dir);
+    assert_eq!(index.serial, 3);
+    assert_eq!(index.plugins.len(), 1);
+    assert_eq!(index.entry(WEATHER).unwrap().version.to_string(), "1.3.0");
+    assert!(
+        !dir.path(&format!(
+            "market/packages/{WEATHER}/{WEATHER}-1.2.0.nlplugin"
+        ))
+        .exists()
+    );
+    ok(check_market(&dir));
+
+    // Another publisher's package for the same id, without a rotation statement.
+    new_key(&dir, "impostor.key");
+    let impostor = signed_package(&dir, "2.0.0", "impostor.key");
+    let error = failed(
+        marketplace(&dir, &["add", "market", &impostor, "--key", "market.key"]),
+        1,
+    );
+    assert!(error.contains("not by the pinned key"), "{error}");
+    assert_eq!(index_of(&dir).serial, 3);
+}
+
+#[test]
+fn marketplace_commands_refuse_what_the_browser_would_refuse() {
+    let dir = Scratch::new("market-refuse");
+    new_key(&dir, "market.key");
+    new_key(&dir, "publisher.key");
+    ok(marketplace(
+        &dir,
+        &[
+            "init",
+            "market",
+            "--name",
+            "Example plugins",
+            "--key",
+            "market.key",
+        ],
+    ));
+    // A marketplace is never overwritten.
+    let error = failed(
+        marketplace(
+            &dir,
+            &["init", "market", "--name", "Other", "--key", "market.key"],
+        ),
+        1,
+    );
+    assert!(error.contains("already exists"), "{error}");
+    // Names follow the index's text rules.
+    let error = failed(
+        marketplace(
+            &dir,
+            &["init", "bad", "--name", " padded", "--key", "market.key"],
+        ),
+        1,
+    );
+    assert!(error.contains("name"), "{error}");
+    assert!(!dir.path("bad/index.json").exists());
+
+    // An unsigned package, and a key that is not the marketplace's.
+    plugin_dir(&dir);
+    ok(devkit(
+        &dir,
+        &["pack", "plugin", "--out", "unsigned.nlplugin"],
+    ));
+    let error = failed(
+        marketplace(
+            &dir,
+            &["add", "market", "unsigned.nlplugin", "--key", "market.key"],
+        ),
+        1,
+    );
+    assert!(error.contains("not signed"), "{error}");
+    let package = signed_package(&dir, "1.2.0", "publisher.key");
+    let error = failed(
+        marketplace(&dir, &["add", "market", &package, "--key", "publisher.key"]),
+        1,
+    );
+    assert!(error.contains("is not the marketplace's key"), "{error}");
+    ok(marketplace(
+        &dir,
+        &["add", "market", &package, "--key", "market.key"],
+    ));
+    let listed = dir.path(&format!(
+        "market/packages/{WEATHER}/{WEATHER}-1.2.0.nlplugin"
+    ));
+
+    // A changed package.
+    let original = fs::read(&listed).unwrap();
+    let mut changed = original.clone();
+    let last = changed.len() - 1;
+    changed[last] ^= 1;
+    fs::write(&listed, &changed).unwrap();
+    let error = failed(check_market(&dir), 1);
+    assert!(error.contains("SHA-256"), "{error}");
+    fs::write(&listed, &original).unwrap();
+
+    // Files the index does not list.
+    dir.write("market/packages/org.example.other/x.nlplugin", b"x");
+    dir.write("market/packages/stray.txt", b"x");
+    let error = failed(check_market(&dir), 1);
+    assert!(
+        error.contains("packages/org.example.other/x.nlplugin is not listed"),
+        "{error}"
+    );
+    assert!(
+        error.contains("packages/stray.txt is not listed"),
+        "{error}"
+    );
+    // Signing again refuses while the problems remain.
+    let error = failed(
+        marketplace(&dir, &["sign", "market", "--key", "market.key"]),
+        1,
+    );
+    assert!(error.contains("is not listed"), "{error}");
+    fs::remove_dir_all(dir.path("market/packages/org.example.other")).unwrap();
+    fs::remove_file(dir.path("market/packages/stray.txt")).unwrap();
+    ok(check_market(&dir));
+
+    // A hand edit breaks the signature until the index is signed again.
+    let index_path = dir.path("market/index.json");
+    let text = fs::read_to_string(&index_path).unwrap();
+    fs::write(
+        &index_path,
+        text.replace("Example plugins", "Edited plugins"),
+    )
+    .unwrap();
+    let error = failed(check_market(&dir), 1);
+    assert!(error.contains("does not verify"), "{error}");
+    let error = failed(
+        marketplace(&dir, &["add", "market", &package, "--key", "market.key"]),
+        1,
+    );
+    assert!(error.contains("devkit marketplace sign"), "{error}");
+    let out = ok(marketplace(
+        &dir,
+        &["sign", "market", "--key", "market.key", "--days", "180"],
+    ));
+    assert!(out.contains("serial 3"), "{out}");
+    assert_eq!(index_of(&dir).name, "Edited plugins");
+    ok(check_market(&dir));
+
+    // A removed package's file must go with its entry.
+    fs::remove_file(&listed).unwrap();
+    let error = failed(check_market(&dir), 1);
+    assert!(error.contains("cannot read"), "{error}");
+}
+
+#[test]
+fn an_expired_marketplace_fails_its_check_until_signed_again() {
+    let dir = Scratch::new("market-expired");
+    let key_path = new_key(&dir, "market.key");
+    ok(marketplace(
+        &dir,
+        &[
+            "init",
+            "market",
+            "--name",
+            "Example plugins",
+            "--key",
+            "market.key",
+        ],
+    ));
+    let key = keyfile::open(
+        &fs::read(&key_path).unwrap(),
+        "correct horse battery staple",
+    )
+    .unwrap();
+    let mut index = index_of(&dir);
+    index.generated = package::index::parse_time("2020-01-01T00:00:00Z").unwrap();
+    index.expires = package::index::parse_time("2020-03-01T00:00:00Z").unwrap();
+    let bytes = index.to_json();
+    fs::write(dir.path("market/index.json"), &bytes).unwrap();
+    fs::write(
+        dir.path("market/index.json.sig"),
+        package::index::sign(&bytes, &key),
+    )
+    .unwrap();
+    let error = failed(check_market(&dir), 1);
+    assert!(error.contains("expired on 2020-03-01T00:00:00Z"), "{error}");
+    ok(marketplace(
+        &dir,
+        &["sign", "market", "--key", "market.key"],
+    ));
+    ok(check_market(&dir));
+}
+
+#[test]
+fn marketplace_command_line_mistakes_are_usage_errors() {
+    let dir = Scratch::new("market-usage");
+    for args in [
+        &["marketplace"][..],
+        &["marketplace", "list"],
+        &["marketplace", "init", "m", "--key", "k"],
+        &["marketplace", "init", "m", "--name", "n"],
+        &[
+            "marketplace",
+            "init",
+            "m",
+            "--name",
+            "n",
+            "--key",
+            "k",
+            "--days",
+            "0",
+        ],
+        &[
+            "marketplace",
+            "init",
+            "m",
+            "--name",
+            "n",
+            "--key",
+            "k",
+            "--days",
+            "181",
+        ],
+        &[
+            "marketplace",
+            "init",
+            "m",
+            "--name",
+            "n",
+            "--key",
+            "k",
+            "--days",
+            "ninety",
+        ],
+        &["marketplace", "add", "m", "--key", "k"],
+        &["marketplace", "sign", "m"],
+        &["marketplace", "check"],
+        &["marketplace", "check", "m", "--key", "k"],
+    ] {
+        let error = failed(devkit(&dir, args), 2);
+        assert!(error.contains("usage:"), "{args:?}: {error}");
+    }
+}

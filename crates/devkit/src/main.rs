@@ -1,7 +1,8 @@
 //! `devkit`: the plugin author's tool for projects, publisher keys and packages.
 //!
 //! It writes a project from a template, builds and checks it, makes and rotates
-//! publisher keys, packs a plugin directory into a package and signs it. Every format,
+//! publisher keys, packs a plugin directory into a package and signs it, and keeps
+//! marketplaces: their signed index and the packages they list (`marketplace`). Every format,
 //! signature and check lives in the `package` crate, which the browser uses to verify
 //! what this tool writes; this binary only reads and writes files, runs the builds
 //! (Node, cargo), asks for passphrases and draws randomness from the operating system.
@@ -10,6 +11,7 @@
 //! hotkeys, pieces) and widget layouts are not part of this tool: `check` lists them,
 //! and the browser checks them when the package is installed.
 
+mod marketplace;
 mod passphrase;
 mod project;
 mod wasm;
@@ -40,10 +42,18 @@ usage:
                     [--passphrase-file <file>]
   devkit pack <plugin-dir> [--out <package-file>]
   devkit sign --key <key-file> <package-file> [--passphrase-file <file>]
+  devkit marketplace init <dir> --name <name> --key <key-file> [--days <n>]
+                          [--passphrase-file <file>]
+  devkit marketplace add <dir> <package-file> --key <key-file> [--days <n>]
+                         [--passphrase-file <file>]
+  devkit marketplace sign <dir> --key <key-file> [--days <n>] [--passphrase-file <file>]
+  devkit marketplace check <dir> [--fingerprint <fingerprint>]
 
 `build` writes <dir>/dist, the directory to check, pack and sign; it replaces an
 earlier build there. A passphrase file holds the passphrase, optionally followed by one line break. Without
-one, the passphrase is asked for on the terminal.";
+one, the passphrase is asked for on the terminal. A marketplace's index is signed with
+its own key (made with `key new`) and is valid for --days days (default 90, at most
+180) after signing.";
 
 /// How a command failed.
 enum Failure {
@@ -140,6 +150,39 @@ fn run(args: &[String]) -> Result<(), Failure> {
                 Path::new(&args.positional[0]),
                 args.path("--passphrase-file"),
             )
+        }
+        ["marketplace", "init", rest @ ..] => {
+            let args = Args::parse(rest, &["--name", "--key", "--days", "--passphrase-file"], 1)?;
+            marketplace::init(
+                Path::new(&args.positional[0]),
+                args.value("--name").ok_or_else(|| missing("--name"))?,
+                &args.required("--key")?,
+                marketplace::days(args.value("--days"))?,
+                args.path("--passphrase-file"),
+            )
+        }
+        ["marketplace", "add", rest @ ..] => {
+            let args = Args::parse(rest, &["--key", "--days", "--passphrase-file"], 2)?;
+            marketplace::add(
+                Path::new(&args.positional[0]),
+                Path::new(&args.positional[1]),
+                &args.required("--key")?,
+                marketplace::days(args.value("--days"))?,
+                args.path("--passphrase-file"),
+            )
+        }
+        ["marketplace", "sign", rest @ ..] => {
+            let args = Args::parse(rest, &["--key", "--days", "--passphrase-file"], 1)?;
+            marketplace::sign(
+                Path::new(&args.positional[0]),
+                &args.required("--key")?,
+                marketplace::days(args.value("--days"))?,
+                args.path("--passphrase-file"),
+            )
+        }
+        ["marketplace", "check", rest @ ..] => {
+            let args = Args::parse(rest, &["--fingerprint"], 1)?;
+            marketplace::check(Path::new(&args.positional[0]), args.value("--fingerprint"))
         }
         [] => Err(Failure::Usage("no command".to_string())),
         [command, ..] => Err(Failure::Usage(format!("unknown command {command:?}"))),

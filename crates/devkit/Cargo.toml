@@ -14,6 +14,8 @@ workspace = true
 package = { path = "../package" }
 # Publisher keys, salts and nonces from the operating system's CSPRNG.
 getrandom.workspace = true
+# SHA-256 of packages listed in a marketplace's index, as the browser checks them.
+sha2.workspace = true
 zeroize.workspace = true
 
 [target.'cfg(unix)'.dependencies]

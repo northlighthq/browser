@@ -90,13 +90,17 @@ published crate and binary names follow the product name (provisional).
 | `test` | Runs the plugin's tests against `sdk::testing` |
 | `link <package URL>` | Prints the install link and a plain HTML snippet for a website |
 | `port analyse`, `port scaffold` | [porting-chrome-extensions](porting-chrome-extensions.md) |
-| `registry check`, `registry build-index`, `registry sign` | [marketplaces](marketplaces.md) |
+| `marketplace init`, `marketplace add`, `marketplace sign`, `marketplace check` | A marketplace repository: its signed index and the packages it lists ([marketplaces](marketplaces.md)) |
 
 Implemented so far (crate `devkit`): `new <dir> --id <id> --template
 js-widget|wasm-rust [--name <name>]`, `build <dir> [--sdk <dir>]`, `check <dir>`,
 `key new <key-file>`, `key show <key-file>`,
 `key rotate --old <key-file> --new <key-file> --id <id> --out <file>`,
-`pack <dir> [--out <file>]` and `sign --key <key-file> <package>`.
+`pack <dir> [--out <file>]`, `sign --key <key-file> <package>`, and
+`marketplace init <dir> --name <name> --key <key-file>`,
+`marketplace add <dir> <package> --key <key-file>`,
+`marketplace sign <dir> --key <key-file>` (each with `--days <n>`) and
+`marketplace check <dir> [--fingerprint <fingerprint>]`.
 
 - `new` writes a project from a template embedded in the tool: `js-widget` (a static
   JSX widget, `package.json` and an `.npmrc` that keeps npm from running install
@@ -227,8 +231,9 @@ requests and the audit counts, but no payloads.
 ## 7. Publishing
 
 `devkit check`, `build --release`, `pack`, `sign`, then either host the package and put
-an install link on a website (`devkit link`), or open a pull request to a marketplace
-([marketplaces](marketplaces.md), section 6.2).
+an install link on a website (`devkit link`), or ask a marketplace's maintainers to list
+it, usually with a pull request that adds the signed package; they run
+`devkit marketplace add` ([marketplaces](marketplaces.md), section 5).
 
 ## 8. Tests
 

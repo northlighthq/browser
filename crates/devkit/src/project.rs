@@ -132,7 +132,7 @@ pub(crate) fn new(dir: &Path, id: &str, name: &str, template: &str) -> Result<()
 /// A vocabulary that accepts every name and records the ones it was asked about: the
 /// browser's catalogs decide them, and they are not part of this tool.
 #[derive(Default)]
-struct Unchecked {
+pub(crate) struct Unchecked {
     names: RefCell<BTreeSet<String>>,
 }
 
@@ -176,7 +176,7 @@ impl Vocabulary for Unchecked {
     }
 }
 
-fn parse(bytes: &[u8], vocabulary: &Unchecked) -> Result<Manifest, String> {
+pub(crate) fn parse(bytes: &[u8], vocabulary: &Unchecked) -> Result<Manifest, String> {
     manifest::parse(bytes, vocabulary).map_err(|why| why.to_string())
 }
 
