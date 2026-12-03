@@ -58,6 +58,15 @@ body[data-corners="round"] .sheet {
   border-radius: 22px 22px 0 0;
 }
 
+/* A change of look or theme (`restyle` in app/store.ts): sizes, corners and colours
+   move to their new values instead of jumping. */
+body.restyling,
+body.restyling * {
+  transition-property: height, min-height, width, padding, gap, border-radius, font-size, background-color, border-color, color, box-shadow !important;
+  transition-duration: 260ms !important;
+  transition-timing-function: var(--spring) !important;
+}
+
 body.no-glass :is(.suggestions, .site-card, .password-card) {
   background: var(--surface);
   backdrop-filter: none;

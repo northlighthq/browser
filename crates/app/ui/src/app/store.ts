@@ -94,10 +94,31 @@ export const faviconOf = (id: number): string | undefined => {
 /** Marks `doc`'s body with the chosen accent, density, corners and glass (styles/appearance.css). */
 export function applyLook(doc: Document) {
   const body = doc.body;
+  // The theme counts too: its class is set beside this (`bodyClass`), in the same task.
+  const look = [ui.settings.accent, ui.settings.density, ui.settings.corners, ui.settings.glass, ui.light].join();
+  if (body.dataset.look !== undefined && body.dataset.look !== look) restyle(doc);
+  body.dataset.look = look;
   body.dataset.accent = ui.settings.accent;
   body.dataset.density = ui.settings.density;
   body.dataset.corners = ui.settings.corners;
   body.classList.toggle("no-glass", !ui.settings.glass);
+}
+
+/** How long a change of look moves things to their new size and colour, in ms; matches
+ * `body.restyling` in styles/appearance.css. */
+const RESTYLE_MS = 260;
+const restyling = new WeakMap<Document, ReturnType<typeof setTimeout>>();
+
+/** Lets what a change of look or theme resizes or recolours move there instead of
+ * jumping, for the length of the change only: transitions on every element would cost
+ * a style pass on every change the rest of the time. */
+function restyle(doc: Document) {
+  doc.body.classList.add("restyling");
+  clearTimeout(restyling.get(doc));
+  restyling.set(
+    doc,
+    setTimeout(() => doc.body.classList.remove("restyling"), RESTYLE_MS + 60),
+  );
 }
 
 /** How long a closing tab collapses before it is closed, in ms; matches styles/tabs.css. */

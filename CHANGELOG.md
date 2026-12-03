@@ -366,6 +366,8 @@ All notable changes to this project are documented in this file. The format is b
   secondary text are darker, and settings cards stand out from their backdrop.
 - Menus have a fill of their own and a visible edge and separators, so they stand
   apart from the sidebar and from dark pages.
+- Changing the theme, density, corners, accent colour or glass moves sizes and colours
+  to their new values instead of switching at once.
 - `window.open` with a size (a sign-in or payment window) opens a pop-up window of its
   own instead of a tab. A line above the page shows the site it is on, and "Not
   secure" for a plain HTTP page; the window title ends with it too. The pop-up shares
