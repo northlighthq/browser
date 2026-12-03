@@ -131,8 +131,10 @@
 
 /* Prompts: page dialogs and permission requests */
 
+/* A prompt is as tall as what it asks: a short question leaves no empty band. */
 .prompt {
   gap: 10px;
+  min-height: 0;
   padding: 18px 14px 14px;
 }
 
