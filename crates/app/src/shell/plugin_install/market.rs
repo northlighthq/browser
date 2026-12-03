@@ -1,4 +1,4 @@
-//! Marketplaces on the UI thread (ADR 0037, `docs/plugins/marketplaces.md`): the
+//! Marketplaces on the UI thread (ADR 0039, `docs/plugins/marketplaces.md`): the
 //! user's list with the official marketplace first, adding one by URL and key
 //! fingerprint, showing a marketplace's plugins, and installing one of them through
 //! the install card, which names the marketplace.

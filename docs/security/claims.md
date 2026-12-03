@@ -290,7 +290,7 @@ Plugins installed from a signed package file in Settings, Plugins (Linux). Unit 
 | Revoking a grant of an installed plugin stops its events; uninstalling deletes its directory and record, and its kept settings and store are not written again afterwards. | Verified | end-to-end: "its grants show in its category, are audited, and revoking one stops its events", "uninstalling deletes the plugin's files and record"; `installed::tests::uninstalling_deletes_the_plugins_directory`, `plugin_hosts::tests::an_uninstalled_plugins_files_are_not_written_again`, `supervisor::tests::requests::stopping_a_plugin_writes_its_store_at_once_unless_it_was_uninstalled` |
 | An installed plugin that is turned off keeps its settings category, where its grants can still be given and revoked and are written to its record; a disabled one's grants can only be revoked. | Verified for a turned-off plugin; UNVERIFIED for a disabled one (the refusal has no test) | end-to-end: "a turned-off plugin keeps its category, where its grants still change" |
 
-## Marketplaces (`docs/adr/0037-marketplaces-as-signed-git-repositories.md`, `docs/plugins/marketplaces.md`)
+## Marketplaces (`docs/adr/0039-marketplaces-as-signed-git-repositories.md`, `docs/plugins/marketplaces.md`)
 
 Marketplaces in Settings, Plugins (Linux) and `devkit marketplace`. Unit tests:
 `cargo test -p package --lib index::`, `cargo test -p plugins --lib install::marketplaces`

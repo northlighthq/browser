@@ -1,7 +1,7 @@
 # Plugins: marketplaces as signed Git repositories
 
 Status: proposed design, implemented on Linux except where section 8 says otherwise.
-Decision record: `docs/adr/0037-marketplaces-as-signed-git-repositories.md` (it
+Decision record: `docs/adr/0039-marketplaces-as-signed-git-repositories.md` (it
 supersedes the marketplace part of ADR 0020). Index format and checks: crate `package`
 (`package::index`). The user's list: `plugins::install::marketplaces`. Browser side:
 `app::shell::plugin_install::market`. Maintainers' tool: `devkit marketplace`.

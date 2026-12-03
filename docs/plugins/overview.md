@@ -108,7 +108,7 @@ Made by the product owner; the design works within them.
 5. Marketplaces without servers: a Git repository whose index, signed offline by the
    marketplace's key, and packages are read over HTTPS; anyone can run one with
    `devkit marketplace`; users add one by address and key fingerprint; the official one
-   (`northlighthq/plugins`) is listed by default (ADR 0037).
+   (`northlighthq/plugins`) is listed by default (ADR 0039).
 6. Sensitive permissions are granted after the user reads them and holds to confirm;
    after that the responsibility is the user's. An "agent in control" indicator and a
    stop button are shown.
@@ -136,8 +136,8 @@ Decision records added by this design:
 |---|---|
 | `docs/adr/0018-wasm-plugin-host.md` | WASM runtime (wasmi), a shared sandboxed host process and dedicated ones for sensitive plugins, ABI; supersedes ADR 0005 |
 | `docs/adr/0019-plugin-signing-and-trust.md` | Ed25519 publisher signatures through `ring`, key pinning, key rotation, updates |
-| `docs/adr/0020-install-scheme-and-marketplaces.md` | The install URL scheme and its abuse limits; static signed marketplace indexes (marketplace part superseded by 0037) |
-| `docs/adr/0037-marketplaces-as-signed-git-repositories.md` | Marketplaces as Git repositories read over HTTPS, indexes signed offline and pinned by fingerprint, fetched only when the user acts |
+| `docs/adr/0020-install-scheme-and-marketplaces.md` | The install URL scheme and its abuse limits; static signed marketplace indexes (marketplace part superseded by 0039) |
+| `docs/adr/0039-marketplaces-as-signed-git-repositories.md` | Marketplaces as Git repositories read over HTTPS, indexes signed offline and pinned by fingerprint, fetched only when the user acts |
 | `docs/adr/0021-automation-api-for-agent-plugins.md` | Mapped automation operations over a browser-held DevTools session, element references, safeguards |
 | `docs/adr/0022-widget-runtime-and-placements.md` | Hybrid widgets, placements with size contracts, declarative data sources |
 | `docs/adr/0023-password-handles-for-plugins.md` | Opaque login handles, fill path, credential providers |

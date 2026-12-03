@@ -1,4 +1,4 @@
-// Marketplaces (ADR 0037): a marketplace built with `devkit marketplace` (a copy of the
+// Marketplaces (ADR 0039): a marketplace built with `devkit marketplace` (a copy of the
 // event fixture under another id, signed by a throwaway publisher key, listed in an
 // index signed by a throwaway marketplace key) is served by the HTTPS fixture. It is
 // refused with a wrong fingerprint, added with the right one through the form, browsed

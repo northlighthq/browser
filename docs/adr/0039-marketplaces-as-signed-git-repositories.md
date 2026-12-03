@@ -1,4 +1,4 @@
-# 0037. Marketplaces as signed Git repositories read over HTTPS
+# 0039. Marketplaces as signed Git repositories read over HTTPS
 
 Status: Proposed
 Date: 2026-12-03

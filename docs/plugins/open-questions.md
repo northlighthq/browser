@@ -32,7 +32,7 @@ their number, since other documents cite them by number.
    official registry's id. All but the ABI prefix live in `package::names`. Needed before
    any public release.
 3. **Registry key custody**: a GitHub Actions secret in a protected environment,
-   offline signing by a maintainer, or a hardware key? **Settled** (ADR 0037): offline
+   offline signing by a maintainer, or a hardware key? **Settled** (ADR 0039): offline
    signing by a maintainer with a devkit key file; the signed index is committed
    ([marketplaces](marketplaces.md), section 5). Who holds the official marketplace's
    key, and its review process, are open until it is published.

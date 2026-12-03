@@ -1,6 +1,6 @@
 # 0020. Install links through the browser's URL scheme, and static signed marketplaces
 
-Status: Proposed; the marketplace part is superseded by 0037
+Status: Proposed; the marketplace part is superseded by 0039
 Date: 2026-11-30
 
 Security-sensitive: lets websites start an installation and adds network fetches.

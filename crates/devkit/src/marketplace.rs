@@ -1,5 +1,5 @@
 //! `devkit marketplace`: the maintainers' commands for a marketplace repository
-//! (ADR 0037, `docs/plugins/marketplaces.md`).
+//! (ADR 0039, `docs/plugins/marketplaces.md`).
 //!
 //! A marketplace is a directory under version control holding `index.json`, its
 //! signature and the packages it lists, served as files from a base URL. These commands

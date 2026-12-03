@@ -3,7 +3,7 @@
 //! chose through the install card and the hold-to-confirm sheets, the plugin's page
 //! (grants, event switches, turning it off, rolling back, uninstalling) and the
 //! plugin-set seal (`sealing`), and marketplaces: the user's list, browsing one and
-//! installing from it through the same card (`market`, ADR 0037).
+//! installing from it through the same card (`market`, ADR 0039).
 //!
 //! Every decision is the browser's: the card and the sheets are built from the
 //! verified manifest (`plugins::consent`), arming and holding are timed with the times

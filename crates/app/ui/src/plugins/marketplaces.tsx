@@ -1,4 +1,4 @@
-// Settings, Plugins, Marketplaces (ADR 0037): the official marketplace and the ones the
+// Settings, Plugins, Marketplaces (ADR 0039): the official marketplace and the ones the
 // user added, adding one by its address and key fingerprint, and the plugins of the
 // marketplace opened. The browser fetches and checks everything, and installing goes
 // through the install card; this page draws what the browser sent.

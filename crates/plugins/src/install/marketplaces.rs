@@ -1,4 +1,4 @@
-//! The user's marketplaces (ADR 0037, `docs/plugins/marketplaces.md`): the official
+//! The user's marketplaces (ADR 0039, `docs/plugins/marketplaces.md`): the official
 //! one compiled in, the ones the user added with their pinned keys, and the last index
 //! accepted from each, which the next one is compared with (rollback); and the checks a
 //! package downloaded from a marketplace passes before it reaches the install card.
