@@ -443,13 +443,17 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   font-size: calc(10.5px * var(--ui-scale));
 }
 
+/* Switches are rows of the section, apart by a hairline, not boxes of their own. */
 .cm-toggle {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 9px 12px;
-  border-radius: 10px;
-  background: var(--fill);
+  padding: 6px 0;
+}
+
+.cm-toggle + .cm-toggle {
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline);
 }
 
 .cm-toggle.disabled {
