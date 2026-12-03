@@ -43,6 +43,9 @@ wrap_display_handler! {
                     });
                     // What Chromium was told for a visit of a site the tab left.
                     release_visit_answers();
+                    if let Some(tab) = tab {
+                        pressure_follows_site(tab);
+                    }
                     let recorded = session.is_some_and(|session| with_shell(|s| records_history(s, session)));
                     // Browsing in a protected container counts as using its keyring,
                     // so auto-lock does not close it in the middle of the work.

@@ -61,6 +61,13 @@ const MAX_REFUSED: usize = 32;
 
 impl Pressure {
     /// Starts over if the tab now shows `site`, another site than before.
+    /// The tab now shows a page of `site`. A page of another site starts over: what was
+    /// counted and refused there no longer counts, so leaving a site and coming back is
+    /// a new visit, while a page that reloads itself stays the same visit.
+    pub fn visit(&mut self, site: &str) {
+        self.on(site);
+    }
+
     fn on(&mut self, site: &str) {
         if self.site != site {
             *self = Pressure {
@@ -303,6 +310,17 @@ mod tests {
         assert!(!p.was_refused("bad.example", "https://bad.example", "use your camera"));
         assert!(!p.was_refused("bad.example", "https://ads.example", "know your location"));
         assert!(!p.was_refused("bad.example", "https://BAD.example", "know your location"));
+    }
+
+    #[test]
+    fn a_refusal_lasts_until_the_tab_shows_another_site() {
+        let mut p = Pressure::default();
+        p.refused("bad.example", "https://bad.example", "use your camera");
+        p.visit("bad.example");
+        assert!(p.was_refused("bad.example", "https://bad.example", "use your camera"));
+        p.visit("other.example");
+        p.visit("bad.example");
+        assert!(!p.was_refused("bad.example", "https://bad.example", "use your camera"));
     }
 
     #[test]

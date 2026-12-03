@@ -632,6 +632,17 @@ pub(super) fn permission_pressed(tab: TabId, origin: &str, what: &str) -> bool {
     })
 }
 
+/// `tab` committed a new address: refusals of the site it showed before stop counting
+/// once it shows another site (see `flood::Pressure::visit`).
+pub(super) fn pressure_follows_site(tab: TabId) {
+    with_shell(|s| {
+        let site = page_site(s, tab);
+        if let Some(pressure) = s.pressure.get_mut(&tab) {
+            pressure.visit(&site);
+        }
+    });
+}
+
 /// The user refused `what` to `origin` in `tab`; remembered for `permission_pressed`.
 pub(super) fn permission_refused(tab: TabId, origin: &str, what: &str) {
     with_shell(|s| {

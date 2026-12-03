@@ -112,8 +112,9 @@ All notable changes to this project are documented in this file. The format is b
 - A page that shows dialog after dialog (more than 3 in 10 seconds) is stopped: its
   further dialogs are not shown until the tab shows another site, and the sidebar says
   so and offers to close the tab. A request to use the camera, microphone or screen
-  that the user refused, or that already waits, is denied without asking again. It
-  can be turned off in Settings › Privacy › Scam protection.
+  that the user refused, or that already waits, is denied without asking again until
+  the tab shows another site. It can be turned off in Settings › Privacy › Scam
+  protection.
 - Downloads that are programs in disguise are marked in the downloads sheet, which
   opens to say why: a program named like a document (`invoice.pdf.exe`), a name that
   hides its type behind blanks or reverses with Unicode controls, a type that is
