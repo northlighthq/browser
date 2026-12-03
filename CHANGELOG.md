@@ -348,6 +348,8 @@ All notable changes to this project are documented in this file. The format is b
 - Search suggestions from the search engine are on by default; they can be turned off
   in the search settings. Addresses, paths, things that look like secrets and anything
   typed in a private tab are still never sent.
+- Up to seven suggestions from the search engine are shown, in the address bar and on
+  the new tab page, instead of four.
 - With the address bar at the top, back, forward and reload sit at the start of the
   page area and lead into a wider, slimmer and quieter address field.
 - Icons are drawn a little bolder.
