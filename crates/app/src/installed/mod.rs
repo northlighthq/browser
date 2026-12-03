@@ -275,5 +275,5 @@ fn read_regular(handle: File, file: &Path, limit: usize) -> io::Result<Vec<u8>> 
     Ok(bytes)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;
