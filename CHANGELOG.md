@@ -532,13 +532,13 @@ All notable changes to this project are documented in this file. The format is b
 - With a libcef built with the browser's patch (ADR 0037), a discarded tab comes back
   where it was left: its back and forward history, scroll position and form contents
   are kept, and only its page and renderer process go. With a stock libcef the browser
-  says so on standard error and discards as before. Checked on a non-official build of
-  the patched libcef (ADR 0037); UNVERIFIED on an official one.
+  says so on standard error and discards as before. Checked on a non-official and an
+  official build of the patched libcef (ADR 0037).
 - With the patched libcef, the browser also knows when a tab sounds: its speaker icon
   and "Mute tab" appear while it plays and go when it stops, and a tab that has been
   silent for a minute can be frozen again. With a stock libcef, a tab that started
   audio stays awake until it navigates, and shows no speaker. Checked on a non-official
-  build of the patched libcef; UNVERIFIED on an official one.
+  and an official build of the patched libcef.
 
 - Background tabs use less memory on Linux with zram swap. A sleeping tab (frozen in
   the background) has its memory compressed 35 s after it was left, even while the

@@ -112,9 +112,17 @@ on a stock libcef.
   list (the stock libcef logged it 52 times per smoke run). The job now handles answers
   in a posted task. With both patches and that fix, `tools/e2e/smoke.mjs` passes 150 of
   150 checks and `tools/e2e/governor.mjs` every check. A check of this kind on a path
-  the tests do not cover still aborts a non-official build; an official build
-  (`is_official_build=true`, as CEF's released builds) would only log it, but needs
-  more memory and time to link and has not been built: UNVERIFIED.
+  the tests do not cover still aborts a non-official build; an official build only
+  logs it.
+- An official build was made too: the arguments above with `is_official_build=true`
+  (ThinLTO; still `chrome_pgo_phase=0`, so without PGO), 3 h 43 min on 8 cores of a
+  shared machine at low priority. ThinLTO refuses an explicit `concurrent_links`. It
+  does not produce `chrome-sandbox`; the one from the non-official build of the same
+  checkout was used. The three `nm` checks pass, `tools/e2e/smoke.mjs` passes 204 of
+  204 checks and `tools/e2e/governor.mjs` every check, discarding in place and the
+  speaker icon included. In one of three governor runs, on a loaded machine (load
+  average 7), the first check timed out waiting for a background tab to freeze within
+  30 s; the other two runs passed it.
 - What changes for the browser: none of its load, address or title handlers runs when a
   page is discarded in place; the tab keeps its browser and view; its DevTools target
   stays, and DevTools calls to it wait until the page loads again, so the governor sends
