@@ -1,0 +1,123 @@
+# 0037. A patched libcef for discarding pages in place
+
+Status: Proposed
+Date: 2026-12-03
+
+## Context
+
+The tab governor discards a background tab by closing its browser and creating a new
+one when the user returns. The new browser starts with an empty back/forward list, at
+the top of the page, with empty forms: the user loses where they were. That is why
+discarding is limited to tabs unused for 12 hours while 100 or more tabs are open, and
+why typed input protects a tab. Researchers keep 170-190 tabs on 8 GB machines, where
+those limits are reached.
+
+Chromium 158 can discard a page in place. `content::WebContents::Discard`
+(`content/browser/web_contents/web_contents_impl.cc`) makes the renderer commit an empty
+document in the main frame, then shuts the renderer process down if it hosts no other
+page (`RenderFrameHostImpl::DiscardFrame`, `FastShutdownIfPossible`), and marks the
+navigation controller as needing a reload (`FrameTree::Discard`). The `WebContents`,
+its navigation entries and each entry's page state (scroll position, form contents)
+stay in the browser process. When the page becomes visible again,
+`NavigationControllerImpl::SetActive` calls `LoadIfNecessary`, which loads the current
+entry with its saved state. Chrome uses this on Android and on desktop Android builds
+(`chrome_browser_field_trials.cc`); on Linux the `WebContentsDiscard` feature is
+disabled by default, and `Discard` reaches `NOTREACHED` without it.
+
+CEF 158 exposes none of this: `CefBrowserHost` has no discard call, and CEF's API is
+generated from its C++ headers, so adding a method touches the translator layer, the
+API hash and every binding, including cef-rs.
+
+A second gap has the same shape. CEF reports audio streams only to a `CefAudioHandler`,
+and a handler that accepts a stream captures it, which mutes the page. The browser
+therefore cannot see when a tab starts or stops sounding: the speaker icon and "Mute
+tab" never appear, and the governor protects any tab that ever played audio until it
+navigates. In `results/lock-probe-research180-2026-12-03`, the renderers with the most
+resident memory were those of YouTube tabs protected that way. Chromium knows whether a
+page sounds now (`WebContents::IsCurrentlyAudible`).
+
+## Decision
+
+The browser can run on a libcef built from source with a small patch, and keeps working
+on a stock libcef.
+
+- The patch (`patches/cef/discard-in-place.patch`, against CEF commit `23f1736e`, the
+  CEF of the pinned `cef` crate) appends three functions to
+  `libcef/browser/browser_host_base.cc`, with C linkage and names starting with `cef_`
+  so that `libcef.lst` exports them:
+  - `cef_browser_host_discard_contents(browser_id)`: `WebContents::Discard`; refuses
+    (returns 0) when `WebContentsDiscard` is disabled, off the UI thread, for an unknown
+    browser or a page already discarded.
+  - `cef_browser_host_load_if_discarded(browser_id)`: loads a discarded page from its
+    entry, also while the browser stays hidden (a tab marked "keep active").
+  - `cef_browser_host_is_currently_audible(browser_id)`.
+
+  No Chromium file and no CEF API header changes, so the API hash and the bindings stay
+  as they are.
+- The browser looks the functions up with `dlsym` at run time
+  (`crates/app/src/system/contents.rs`). When they exist it enables
+  `WebContentsDiscard` in the browser process and discards in place; when they do not,
+  it says so once on standard error and closes the browser as before.
+- Build: check out CEF `23f1736e` (branch 8127) with `automate-git.py`, apply the patch
+  to the `cef` directory, and build `cef` and `chrome_sandbox` with these GN arguments:
+
+  ```
+  is_official_build=false is_debug=false is_component_build=false
+  symbol_level=0 blink_symbol_level=0 v8_symbol_level=0 use_sysroot=true
+  chrome_pgo_phase=0 use_remoteexec=false
+  use_partition_alloc_as_malloc=false enable_backup_ref_ptr_support=false
+  disable_fieldtrial_testing_config=true dcheck_always_on=false
+  ```
+
+  The second line is what CEF's own official Linux build sets
+  (`cef/tools/gn_args.py`), and must not be left out: without it libcef routes `malloc`
+  to PartitionAlloc (it defines `malloc` and no longer imports `__libc_free`, which
+  `system/heap.rs` relies on), enables Chromium's field-trial testing configuration (for
+  example `TransientKeepAlivePolicy`, which keeps a discarded page's renderer alive),
+  and keeps DCHECKs, which abort on conditions a release build ignores. Then
+  `make_distrib.py --minimal --ninja-build --x64-build --no-symbols --no-docs
+  --no-archive`, and point `CEF_PATH` at a directory holding
+  `158.0.6/cef_linux_x86_64/` with the distribution's `Release/` and `Resources/` files,
+  `include/`, `libcef_dll/`, `cmake/` and an `archive.json` naming the version.
+- Before using a build, check `nm -D --undefined-only libcef.so | grep __libc_free`
+  (present), `nm -D --defined-only libcef.so | grep -E ' T (malloc|free)$'` (absent) and
+  `nm -D libcef.so | grep cef_browser_host_discard_contents` (present).
+
+## Consequences
+
+- A discarded tab comes back where the user left it. Checked end to end
+  (`tools/e2e/governor.mjs`, "a tab discarded in place comes back with its history,
+  scroll position and form contents") on a development build that lacked the arguments
+  above; with `TransientKeepAlivePolicy` disabled by hand, the renderer process of the
+  discarded page exited (`FastShutdownIfPossible` without delay). Not yet checked on a
+  build made with the arguments above: UNVERIFIED.
+- What changes for the browser: none of its load, address or title handlers runs when a
+  page is discarded in place; the tab keeps its browser and view; its DevTools target
+  stays, and DevTools calls to it wait until the page loads again, so the governor sends
+  it none.
+- Discarding earlier than after 12 hours, and dropping the typed-input protection,
+  become possible; the limits stay until a measurement shows what that saves and costs.
+- Enabling `WebContentsDiscard` makes `Discard` reachable and resets a main frame's
+  discarded state when its frame host is deleted. On Linux the other users of the
+  feature are Android-only code and Chrome's tab discarding, which works through
+  `TabLifecycleUnit` and has no lifecycle unit for the browser's Alloy views. No
+  sandbox, site isolation or process-model setting changes.
+- Security assumptions (`docs/security/threat-model.md` does not cover the process
+  model yet): the exports live in the browser process, which renderers cannot call; a
+  page can only make its tab a candidate for discarding by being in the background, as
+  before. A program that runs as the user and preloads a library with symbols of these
+  names already controls the browser process (out of scope, as malware running as the
+  user that injects code is). This is a security-sensitive change: it needs both
+  maintainers' review.
+- Every CEF update needs a source build: a full Chromium checkout, and about 4 hours
+  for the first build on 8 cores of a shared machine at low priority. The patch only adds code and should apply across versions; if Chromium changes
+  `Discard`, the build fails rather than the browser.
+- The source build is not an official build as the released minimal distribution is
+  (no LTO or PGO), so performance comparisons must use builds made the same way, never a
+  source build against the released distribution. Whether to ship an official build
+  (which needs more resources to build) is left to the maintainers.
+- Distributing the browser with this libcef means distributing its build recipe and the
+  patch, under CEF's BSD licence.
+- Revisit if CEF gains a discard API (the patch could be offered upstream), if Chromium
+  enables `WebContentsDiscard` on desktop, or if the source build becomes too costly to
+  keep up with security updates.
