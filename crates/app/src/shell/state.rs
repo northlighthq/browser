@@ -451,12 +451,20 @@ pub(super) fn browser_closed() {
     if OPEN_BROWSERS.fetch_sub(1, Ordering::SeqCst) == 1 {
         // Request contexts are CEF objects: released after CEF shut down (with the
         // thread-local shell), they would crash.
-        let contexts = with_shell(|s| {
+        // So are the callbacks of file choosers still open in the portal; their pages
+        // are gone, so they are cancelled.
+        let (contexts, choosers) = with_shell(|s| {
             s.ready.clear();
             s.preparing.clear();
-            std::mem::take(&mut s.contexts)
+            (
+                std::mem::take(&mut s.contexts),
+                std::mem::take(&mut s.file_dialogs),
+            )
         });
         drop(contexts);
+        for callback in choosers.into_values() {
+            callback.cancel();
+        }
         quit_message_loop();
     }
 }
