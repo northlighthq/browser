@@ -31,6 +31,8 @@ export const compactShortcutGlides = check("Ctrl+Shift+S compacts and widens the
   // Ctrl+Shift+S in the page, then every width the page took until the sidebar rests:
   // the page follows the sidebar in the same layout.
   const toggle = async (compact) => {
+    // From a sidebar at rest: the check before may have just changed its width.
+    await sleep(500);
     await page.eval("window.widths = [innerWidth]; addEventListener('resize', () => widths.push(innerWidth)); true");
     for (const type of ["rawKeyDown", "keyUp"]) {
       await page.send("Input.dispatchKeyEvent", { type, windowsVirtualKeyCode: 0x53, nativeVirtualKeyCode: 0x53, modifiers: 2 | 8 });
@@ -48,6 +50,44 @@ export const compactShortcutGlides = check("Ctrl+Shift+S compacts and widens the
     const widening = await toggle(false);
     if (widening.at(-1) !== wide) throw new Error(`the sidebar came back to ${widening.at(-1)}, not ${wide}`);
     if (!widening.some((w) => w < compact && w > wide)) throw new Error(`the sidebar jumped back: ${widening}`);
+  } finally {
+    // Later checks rely on the wide sidebar.
+    await command({ cmd: "set_compact", compact: false });
+    page.close();
+  }
+});
+
+export const compactSidebarPeeks = check("the compact sidebar peeks wide over the page while the pointer rests on it, and the page keeps its size", async () => {
+  const st = await uiState();
+  const url = st.tabs.find((t) => t.id === st.active)?.url;
+  const target = await waitFor("active tab target", async () => (await targets()).find((t) => t.type === "page" && t.url === url));
+  const page = new Session(target.webSocketDebuggerUrl);
+  const move = (x, y) => ui.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  try {
+    await command({ cmd: "set_compact", compact: true });
+    await waitFor("compact", async () => (await uiState()).compact === true && (await ui.eval("innerWidth")) < 100);
+    await sleep(400);
+    const [compact, pageWidth] = [await ui.eval("innerWidth"), await page.eval("innerWidth")];
+    await ui.eval("window.widths = []; addEventListener('resize', () => widths.push(innerWidth)); true");
+    await page.eval("window.widths = []; addEventListener('resize', () => widths.push(innerWidth)); true");
+    // The pointer rests on the compact sidebar: it peeks, drawn wide.
+    await move(compact / 2, 300);
+    await waitFor("peeking", async () => (await uiState()).sidebarPeek === true);
+    await waitFor("drawn wide", () => ui.eval("!document.body.classList.contains('compact') && document.body.classList.contains('peek')"));
+    await sleep(500);
+    const wide = await ui.eval("innerWidth");
+    if (!(wide > compact + 100)) throw new Error(`the peeking sidebar is ${wide} wide, compact ${compact}`);
+    const widening = await ui.eval("widths");
+    if (!widening.some((w) => w > compact && w < wide)) throw new Error(`the sidebar jumped wide: ${widening}`);
+    // Outside it, the sidebar narrows back.
+    await ui.eval("widths = []; true");
+    await move(wide + 200, 300);
+    await waitFor("compact again", async () => (await uiState()).sidebarPeek === false && (await ui.eval("innerWidth")) === compact);
+    const narrowing = await ui.eval("widths");
+    if (!narrowing.some((w) => w > compact && w < wide)) throw new Error(`the sidebar jumped back: ${narrowing}`);
+    // The page never moved or changed size.
+    const pageWidths = await page.eval("widths");
+    if (pageWidths.length || (await page.eval("innerWidth")) !== pageWidth) throw new Error(`the page was resized: ${pageWidths}`);
   } finally {
     // Later checks rely on the wide sidebar.
     await command({ cmd: "set_compact", compact: false });

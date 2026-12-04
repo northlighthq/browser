@@ -123,6 +123,7 @@ await runSuite([
   privacy.trackingParametersStripped,
   layout.compactSidebar,
   layout.compactShortcutGlides,
+  layout.compactSidebarPeeks,
   layout.topBarAndSidebarSide,
   layout.everyOwnLayout,
   workspaces.keepOwnTabs,
