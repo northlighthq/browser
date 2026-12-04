@@ -17,7 +17,7 @@ import type { UiReviewEntry } from "../../bindings/UiReviewEntry";
 import type { UiReviewKind } from "../../bindings/UiReviewKind";
 import { ask, send } from "../../app/bridge";
 import { CheckIcon, ChevronRightIcon, CopyIcon, EditIcon, EyeIcon, KeyIcon, LockIcon, PlusIcon, TrashIcon } from "../../components/icons";
-import { registerCategory } from "../../settings/registry";
+import { registerCategory, type SettingsSection } from "../../settings/registry";
 import { ui } from "../../app/store";
 import { METHOD_LABELS } from "./methods";
 import { revealed, setRevealed } from "./reveal";
@@ -502,6 +502,21 @@ registerCategory({
     const passwords = p.keyrings.find((k) => k.passwords);
     const containers = p.keyrings.filter((k) => !k.passwords);
     const message = failure() ?? p.message;
+    const locking: SettingsSection = {
+      title: "Locking",
+      items: [
+        {
+          kind: "choice",
+          id: "auto-lock",
+          label: "Lock after",
+          note: "Unlocked keyrings lock after this long without use",
+          layout: "segmented",
+          options: AUTO_LOCK_CHOICES.map((m) => ({ value: String(m), label: m >= 60 ? `${m / 60} h` : `${m} min` })),
+          value: () => String(p.autoLockMinutes),
+          set: (value) => run({ do: "set_auto_lock", minutes: Number(value) }),
+        },
+      ],
+    };
     return [
       {
         items: [
@@ -522,6 +537,20 @@ registerCategory({
                   </button>
                 ),
               },
+          // A scam protection about saved passwords: nothing to compare without them.
+          ...(passwords
+            ? [
+                {
+                  kind: "toggle" as const,
+                  id: "scam-password-reuse",
+                  label: "Warn when a saved password is typed on another site",
+                  note: "Compared in this browser, never sent; while locked, by short tags that can match wrongly",
+                  value: () => ui.settings.scam.password_reuse,
+                  set: (password_reuse: boolean) =>
+                    send({ cmd: "set_scam_protection", scam: { ...ui.settings.scam, password_reuse } }),
+                },
+              ]
+            : []),
         ],
       },
       ...(p.review.length
@@ -532,26 +561,9 @@ registerCategory({
             },
           ]
         : []),
-      {
-        title: "Saved logins",
-        items: [{ kind: "custom", id: "logins", label: "Saved logins", render: () => <LoginList /> }],
-      },
       ...(passwords ? [whileLocked(passwords)] : []),
-      {
-        title: "Locking",
-        items: [
-          {
-            kind: "choice",
-            id: "auto-lock",
-            label: "Lock after",
-            note: "Unlocked keyrings lock after this long without use",
-            layout: "segmented",
-            options: AUTO_LOCK_CHOICES.map((m) => ({ value: String(m), label: m >= 60 ? `${m / 60} h` : `${m} min` })),
-            value: () => String(p.autoLockMinutes),
-            set: (value) => run({ do: "set_auto_lock", minutes: Number(value) }),
-          },
-        ],
-      },
+      // Nothing to lock before a keyring exists.
+      ...(passwords || containers.length ? [locking] : []),
       ...(containers.length
         ? [
             {
@@ -559,6 +571,9 @@ registerCategory({
               items: containers.map((k) => ({ kind: "custom" as const, id: `keyring-${k.id}`, label: k.name, render: () => <ContainerKeyring keyring={k} /> })),
             },
           ]
+        : []),
+      ...(passwords
+        ? [{ title: "Saved logins", items: [{ kind: "custom" as const, id: "logins", label: "Saved logins", render: () => <LoginList /> }] }]
         : []),
       ...(passwords?.unlocked
         ? [

@@ -184,14 +184,6 @@ registerCategory({
       items: [
         {
           kind: "toggle",
-          id: "scam-password-reuse",
-          label: "Warn when a saved password is typed on another site",
-          note: "Compared in this browser, never sent; while locked, by short tags that can match wrongly",
-          value: () => ui.settings.scam.password_reuse,
-          set: (password_reuse) => setScam({ password_reuse }),
-        },
-        {
-          kind: "toggle",
           id: "scam-clipboard-commands",
           label: "Remove commands that pages copy to run",
           note: "Only commands that hide what they do; the sidebar says what was removed",
