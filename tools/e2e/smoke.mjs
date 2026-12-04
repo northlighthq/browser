@@ -63,6 +63,7 @@ import * as workspaces from "./checks/workspaces.mjs";
 
 await runSuite([
   tabs.firstTabLoads,
+  layout.startupCoverLifts,
   security.noComponentExtensionWorker,
   navigation.addressBarNavigates,
   navigation.backAndForward,

@@ -648,6 +648,9 @@ pub enum Command {
         #[serde(default)]
         veil: Option<String>,
     },
+    /// The UI page has drawn its first frame with the first state, and the top bar its
+    /// own: the startup cover over the window lifts.
+    UiDrawn,
     /// The surface has drawn use `token` at its size on the window: the veil goes.
     SurfaceDrawn {
         token: u32,
@@ -1260,6 +1263,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::PlaceDropdown { .. } => {
             Silent("shows or hides a menu or a dropdown; nothing in the browser changes")
         }
+        Command::UiDrawn => Silent("lifts the startup cover; nothing in the browser changes"),
         // Built-in entries have no event of their own: plugin-owned
         // `contribution.menu_invoked` is for plugin entries, which do not exist yet.
         Command::ChooseMenuItem { .. } => {
@@ -2063,6 +2067,7 @@ mod tests {
                 veil: None,
             },
             Command::SurfaceDrawn { token: 1 },
+            Command::UiDrawn,
             Command::ReleaseSurface { token: 1 },
             Command::PlaceDropdown { area: None },
             Command::OpenSiteCard {

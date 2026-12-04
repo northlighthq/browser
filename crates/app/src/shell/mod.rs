@@ -90,11 +90,13 @@ use state::*;
 mod corner_masks;
 mod layout;
 mod split_view;
+mod startup_cover;
 mod top_bar;
 mod window;
 use corner_masks::*;
 use layout::*;
 use split_view::*;
+use startup_cover::*;
 use top_bar::*;
 use window::*;
 
@@ -216,6 +218,8 @@ pub fn open(
         BUS.with(|bus| bus.borrow_mut().subscribe(log_subscription()));
     }
     LIGHT_THEME.store(prefs.light, Ordering::Relaxed);
+    // Until the UI page reports it again, for the startup cover (see `startup_cover`).
+    REDUCED_MOTION.store(prefs.reduced_motion, Ordering::Relaxed);
     browser_router();
     report_blocked_popups();
     passwords::start(
