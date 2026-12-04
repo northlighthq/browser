@@ -514,7 +514,7 @@ fn on_key_event(event: KeyEvent) {
         ),
         KeyEvent::Check { op, outcome } => {
             if with_shell(|s| matches!(s.passwords.afters.get(&op), Some(After::Offer))) {
-                offer_checked(outcome);
+                offer_checked(op, outcome);
             }
         }
         KeyEvent::Password {

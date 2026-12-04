@@ -850,6 +850,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- A login checked against the saved passwords after its save offer had gone (its tab
+  closed right after signing in) or had been replaced by a newer one no longer opens a
+  save card with nothing in it. That empty card was never drawn, but it kept the saved
+  logins' dropdown from opening on any site until another password card replaced it.
 - In a tab whose page the browser had once looked into from a world of its own (as it
   does before putting a background tab to sleep), every later page got the login script
   and the clipboard guard twice: each submitted login was reported and checked twice,

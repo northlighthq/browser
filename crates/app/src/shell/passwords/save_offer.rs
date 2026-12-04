@@ -17,6 +17,8 @@ pub(super) struct Offer {
     password: Secret,
     pub(super) update: bool,
     since: Instant,
+    /// The operation that checks this login against the store, once it is asked.
+    check: Option<u32>,
 }
 
 pub(super) fn offer(
@@ -64,6 +66,7 @@ pub(super) fn offer(
             password: Secret(submitted.password),
             update: false,
             since: Instant::now(),
+            check: None,
         })
     });
     match store.filter(|_| unlocked) {
@@ -78,6 +81,11 @@ pub(super) fn offer(
             });
             if let Some(job) = job {
                 let op = next_op(After::Offer);
+                with_shell(|s| {
+                    if let Some(o) = s.passwords.offer.as_mut() {
+                        o.check = Some(op);
+                    }
+                });
                 submit(Job::Logins { op, store, job });
             }
         }
@@ -85,7 +93,20 @@ pub(super) fn offer(
     }
 }
 
-pub(super) fn offer_checked(outcome: CheckOutcome) {
+/// Check `op` of a login against the store answered `outcome`. It applies only to the
+/// offer it was asked for: that offer may be gone (answered, or its tab closed) or
+/// replaced by a newer one, and a save card opened without an offer would show nothing
+/// while keeping the login dropdown from opening.
+pub(super) fn offer_checked(op: u32, outcome: CheckOutcome) {
+    let current = with_shell(|s| {
+        s.passwords
+            .offer
+            .as_ref()
+            .is_some_and(|o| o.check == Some(op))
+    });
+    if !current {
+        return;
+    }
     match outcome {
         CheckOutcome::Save | CheckOutcome::Update => {
             with_shell(|s| {
