@@ -497,7 +497,7 @@ registerCategory({
   id: "passwords",
   title: "Passwords & keys",
   description:
-    "Saved logins are encrypted in a keyring that opens with a password, a recovery code, a security key or this computer's TPM. They are filled only when you pick one, only on the site they were saved on, never in private tabs.",
+    "Saved logins, encrypted. Filled only when you pick one, on the site they were saved on, never in private tabs.",
   icon: () => <KeyIcon />,
   order: 42,
   sections: () => {
