@@ -8,7 +8,6 @@ import { registerCategory } from "./registry";
 registerCategory({
   id: "downloads",
   title: "Downloads",
-  description: "Where downloaded files are saved.",
   icon: DownloadIcon,
   order: 30,
   sections: () => [

@@ -62,7 +62,6 @@ const setScam = (change: Partial<ScamChoices>) => send({ cmd: "set_scam_protecti
 registerCategory({
   id: "privacy",
   title: "Privacy",
-  description: "What pages and trackers can do.",
   icon: LockIcon,
   order: 40,
   sections: () => [

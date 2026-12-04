@@ -46,7 +46,6 @@ function setLook(change: Partial<{ density: Density; corners: Corners; glass: bo
 registerCategory({
   id: "appearance",
   title: "Appearance",
-  description: "How the browser looks.",
   icon: SunIcon,
   order: 10,
   sections: () => [
