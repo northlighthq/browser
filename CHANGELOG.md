@@ -33,6 +33,10 @@ All notable changes to this project are documented in this file. The format is b
   the page's accepted file types as filters and its suggested name when saving. The page
   gets only the files picked there. Without xdg-desktop-portal and a file chooser
   backend the chooser is cancelled and the browser says what is missing.
+- The PDF viewer takes the theme's colours: its toolbar, side panel, menus, dialogs and
+  annotation tools follow the chosen theme (in its dark variant, also when the browser
+  is light, since the viewer draws the space around the pages dark), and change with
+  it while a PDF is open. A PDF embedded in a page keeps Chromium's look.
 - Linux: Settings › Plugins installs a plugin from a signed package file. Before
   anything is installed, a card shows what the plugin may do, grouped by how much it
   reveals, with the riskiest highlighted, which parts of the interface it replaces, the

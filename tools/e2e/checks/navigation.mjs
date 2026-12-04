@@ -8,7 +8,7 @@
 // page that "page dialogs are asked" leaves open.
 
 import { origin, server } from "../lib/fixtures.mjs";
-import { allTargets, targets, waitFor, Session, check, uiState, command, activeTitle, ui, stderr } from "../lib/harness.mjs";
+import { allTargets, targets, waitFor, Session, check, uiState, command, activeTitle, ui, stderr, sleep } from "../lib/harness.mjs";
 
 export const addressBarNavigates = check("address bar input navigates and enables back", async () => {
   await command({ cmd: "navigate", input: `127.0.0.1:${server.address().port}/two.html` });
@@ -136,6 +136,52 @@ export const pdfViewer = check("PDFs open in the built-in viewer", async () => {
   await command({ cmd: "navigate", input: `${origin}/doc.pdf` });
   await waitFor("PDF viewer frame", async () =>
     (await allTargets()).some((t) => t.url.startsWith("chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/")));
+});
+
+// Chromium's PDF viewer (the frame of its extension in the tab "PDFs open in the
+// built-in viewer" leaves on doc.pdf) in the theme's dark look, in the light and the
+// dark variant alike: the viewer paints the space around the pages dark itself. Read
+// from what the viewer draws with the tokens (its toolbar, side panel and menu
+// backgrounds), so that a CEF bump that renames them fails here; Chromium's own are
+// rgb(60, 60, 60), rgb(40, 41, 42) and rgb(32, 33, 36).
+export const pdfViewerTheme = check("the PDF viewer takes the theme's dark look, follows a theme change and has no Google Drive button", async () => {
+  const frame = await waitFor("PDF viewer frame", async () =>
+    (await allTargets()).find((t) => t.url.startsWith("chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/")));
+  const viewer = new Session(frame.webSocketDebuggerUrl);
+  try {
+    const look = () => viewer.eval(`(() => {
+      const shell = document.querySelector("pdf-viewer")?.shadowRoot;
+      const toolbar = shell?.querySelector("viewer-toolbar")?.shadowRoot;
+      const menu = toolbar?.querySelector("cr-action-menu")?.shadowRoot?.querySelector("dialog");
+      const side = shell?.querySelector("viewer-pdf-sidenav");
+      if (!toolbar || !menu || !side) return "the viewer's parts are missing";
+      return [toolbar.querySelector("#toolbar"), side, menu].map((e) => getComputedStyle(e).backgroundColor).join(" / ");
+    })()`);
+    // The built-in dark ground #1c1c1e and surface #27272a; Fjord's dark ones, #151a21
+    // and #1f2630 (ui::theme::pdf_viewer_sheet).
+    const builtin = "rgb(28, 28, 30) / rgb(28, 28, 30) / rgb(39, 39, 42)";
+    const fjord = "rgb(21, 26, 33) / rgb(21, 26, 33) / rgb(31, 38, 48)";
+    await waitFor("the viewer in the built-in dark look", async () => (await look()) === builtin);
+    const light = (await uiState()).light;
+    await command({ cmd: "set_theme", light: !light });
+    await sleep(1000);
+    if ((await look()) !== builtin) throw new Error(`the other variant changed the viewer: ${await look()}`);
+    await command({ cmd: "set_theme", light });
+    try {
+      await command({ cmd: "choose_theme", id: "builtin.fjord" });
+      await waitFor("the viewer in Fjord", async () => (await look()) === fjord);
+    } finally {
+      await command({ cmd: "choose_theme", id: "builtin.default" });
+    }
+    await waitFor("the viewer back in the built-in look", async () => (await look()) === builtin);
+    // Saving to Google Drive needs a Google account in the browser; the button is off
+    // (feature PdfSaveToDrive, docs/privacy.md).
+    const drive = await viewer.eval(`!!document.querySelector("pdf-viewer").shadowRoot
+      .querySelector("viewer-toolbar").shadowRoot.querySelector("viewer-save-to-drive-controls")`);
+    if (drive) throw new Error("the viewer shows a Google Drive button");
+  } finally {
+    viewer.close();
+  }
 });
 
 export const findInPage = check("find in page counts and steps through matches", async () => {

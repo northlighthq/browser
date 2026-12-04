@@ -112,6 +112,7 @@ await runSuite([
   security.noFedCm,
   security.newTabPhotoHidden,
   navigation.pdfViewer,
+  navigation.pdfViewerTheme,
   tabs.newTabPage,
   navigation.findInPage,
   navigation.zoom,

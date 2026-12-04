@@ -146,7 +146,8 @@ fn repaint_ground() {
 
 /// Resolves the look again after the theme, the overrides or the variant changed, and
 /// moves every surface to it: the UI page (pushed state), the native ground with its
-/// fade, and DevTools' sheet. The caller pushes the state and saves the settings.
+/// fade, DevTools' sheet and the PDF viewers'. The caller pushes the state and saves
+/// the settings.
 pub(super) fn apply_look() {
     refresh_look();
     if let Some(ground) = with_shell(|s| s.look.as_ref().map(|l| l.colour(theme::Colour::Ground))) {
@@ -162,6 +163,7 @@ pub(super) fn apply_look() {
         theme_devtools(browser);
         restyle_devtools(browser);
     }
+    restyle_pdf_viewers();
 }
 
 /// The variant shown now.
