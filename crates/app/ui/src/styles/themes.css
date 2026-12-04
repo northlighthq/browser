@@ -197,6 +197,11 @@
   border-top: 1px solid var(--hairline);
 }
 
+/* Stacked: the text's flex basis (settings.css) would be a height here. */
+.theme-export > .setting-text {
+  flex: none;
+}
+
 .export-name {
   flex: 1;
   height: 30px;
