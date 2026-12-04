@@ -31,10 +31,6 @@
     transform 180ms var(--spring);
 }
 
-.new-tab.pin-zone svg {
-  animation: pin-bob 1.4s ease-in-out infinite;
-}
-
 /* Not yet armed (newtab.tsx): it takes no drop until the pointer comes to it. */
 .new-tab.pin-zone:not(.armed) {
   opacity: 0.35;
@@ -43,12 +39,6 @@
 @keyframes pin-zone-in {
   from {
     opacity: 0;
-  }
-}
-
-@keyframes pin-bob {
-  50% {
-    transform: translateY(-2px) rotate(-8deg);
   }
 }
 
