@@ -743,7 +743,13 @@ let a human decide (for example a separate `style:` commit).
   tokens still exist in the viewer (`navigation.pdfViewerTheme` fails if they stopped
   applying). Answers from a session attached to a frame carry a `sessionId`, and CEF
   gives them to observers only as raw messages (`on_dev_tools_message`), never to
-  `on_dev_tools_method_result`.
+  `on_dev_tools_method_result`. Annotations (`PdfInk2`) are on by default in CEF 158;
+  the viewer's flags (`chrome.resourcesPrivate.getStrings("pdf")`, read by
+  `navigation.pdfAnnotations`) show what is on, and the Google ones (Drive, summaries,
+  Searchify) must stay off. Saving an annotated PDF asks for a file through
+  `chrome.fileSystem.chooseEntry`, which reaches the browser's file chooser
+  (`navigation.pdfSavesAnnotations`); an edited PDF asks before it is left (a `leave`
+  prompt), which a check that edits must answer.
 - **Printing:** Alloy has no print dialog; `shell/handlers/print.rs` answers CEF's print
   handler and saves each job as a PDF (ADR 0043). Out-of-process printing
   (`EnableOopPrintDrivers`, disabled in `tuning.rs`) bypasses CEF's handler and fails

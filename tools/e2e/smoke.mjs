@@ -113,6 +113,8 @@ await runSuite([
   security.newTabPhotoHidden,
   navigation.pdfViewer,
   navigation.pdfViewerTheme,
+  navigation.pdfAnnotations,
+  navigation.pdfSavesAnnotations,
   tabs.newTabPage,
   navigation.findInPage,
   navigation.zoom,

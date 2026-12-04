@@ -58,6 +58,8 @@ Chrome's or Google's user interface.
   the real profile.
 - Downloads are saved to the XDG download directory under a sanitized, unique name.
 - PDFs open in Chromium's built-in viewer (PDFium), drawn in the theme's dark colours.
+  Its drawing and text annotations are printed, and saved with the document through
+  the file chooser ("With your changes").
   Printing (`Ctrl+P`, Print… in the page menu, a page's print button or the viewer's)
   asks first, then saves the page as a PDF in the download folder and lists it with the
   downloads.
