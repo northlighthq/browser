@@ -205,11 +205,10 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--bad) 9%, transparent);
 }
 
-/* Folding sections. */
+/* Folding sections: rows apart by their spacing, no rule between them. */
 
 .card-section {
-  margin-top: 12px;
-  border-top: 1px solid var(--hairline);
+  margin-top: 6px;
 }
 
 .card-fold {
@@ -759,9 +758,7 @@ dd.card-good {
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--hairline);
+  margin-top: 14px;
 }
 
 .card-done {

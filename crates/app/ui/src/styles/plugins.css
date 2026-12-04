@@ -327,7 +327,8 @@ body.shown .plugin-modal.placed {
 }
 
 .plugin-modal-head {
-  padding: 8px 8px 8px 12px;
+  padding: 8px 8px 0 12px;
+  border-bottom: 0;
   font-size: 12px;
 }
 

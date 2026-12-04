@@ -593,6 +593,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- The shield and lock cards and plugin dialogs draw no rules between their parts:
+  sections and buttons are set apart by space alone.
 - The note after saving a password reads like the other sheets: a symbol, a title over
   the site and a sentence on what happens next; a failed save shows a warning sign in
   the text's colour, no longer a red key.
