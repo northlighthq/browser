@@ -134,15 +134,6 @@ const STEPS: Step[] = [
     next: () => "Get started",
   },
   {
-    id: "import",
-    name: "Import",
-    title: "Bring what you use from another browser",
-    lead:
-      "Bookmarks, passwords, open tabs, cookies and settings. Nothing is read until you review it. Passwords are saved " +
-      "encrypted in Passwords & keys, set up in the next step: you can come back here after it.",
-    body: () => <Items keys={["import/import"]} />,
-  },
-  {
     id: "passwords",
     name: "Passwords",
     title: "Saved passwords",
@@ -151,6 +142,15 @@ const STEPS: Step[] = [
       "A recovery code is made with it and shown once.",
     body: () => <Items keys={["passwords/unavailable", "passwords/message", "passwords/create", "passwords/keyring"]} />,
     next: () => (ui.passwords.created ? "Next" : "Not now"),
+  },
+  {
+    id: "import",
+    name: "Import",
+    title: "Bring what you use from another browser",
+    lead:
+      "Bookmarks, passwords, open tabs, cookies and settings. Nothing is read until you review it. Passwords are saved " +
+      "encrypted in Passwords & keys, set up in the previous step.",
+    body: () => <Items keys={["import/import"]} />,
   },
   {
     id: "look",

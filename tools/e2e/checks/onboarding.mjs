@@ -1,5 +1,5 @@
 // The first-run flow: shown over the window on a new profile, walked step by step (the
-// keyboard, the import step, the keyring postponed, a theme and the startup choice
+// keyboard, the keyring postponed, the import step, a theme and the startup choice
 // saved, the read-only summary), shown only once, and ended at once by "Skip".
 //
 // Order: near the end, while the browser is stopped and started again around them, on
@@ -80,7 +80,7 @@ export const keyboard = check("the first-run flow keeps the keyboard and answers
   // On the bare display no window manager hands the window the keyboard when it opens,
   // so a click does, as it would for a user whose window opened without it.
   await nativeClickUi(await centerOf(ui, "#onboarding-next"));
-  await waitFor("the import step", async () => (await shownStep()) === "import");
+  await waitFor("the keyring step", async () => (await shownStep()) === "passwords");
   await waitFor("its title focused", () => ui.eval(`document.activeElement?.id === "onboarding-title"`));
   // A page loading in the hidden tab does not take the keyboard from the flow.
   await command({ cmd: "navigate", input: `${origin}/two.html` });
@@ -95,10 +95,10 @@ export const keyboard = check("the first-run flow keeps the keyboard and answers
   }
   keys.press("Escape");
   await sleep(600);
-  if (!(await uiState()).onboarding || (await shownStep()) !== "import") throw new Error("Escape ended or moved the flow");
+  if (!(await uiState()).onboarding || (await shownStep()) !== "passwords") throw new Error("Escape ended or moved the flow");
   // Tab walks into the step, then to its buttons.
   keys.press("Tab");
-  await waitFor("the step's first control focused", () => ui.eval(`document.activeElement?.id === "import-scan"`));
+  await waitFor("the step's first control focused", () => ui.eval(`document.activeElement?.classList.contains("passwords-create") === true`));
   keys.press("Tab");
   keys.press("Tab");
   await waitFor("the forward button focused", () => ui.eval(`document.activeElement?.id === "onboarding-next"`));
@@ -108,11 +108,10 @@ export const keyboard = check("the first-run flow keeps the keyboard and answers
   // Back, which had the keyboard, is now disabled: the welcome's button takes it.
   await waitFor("the forward button focused", () => ui.eval(`document.activeElement?.id === "onboarding-next"`));
   keys.press("Return");
-  await waitFor("the import step again", async () => (await shownStep()) === "import");
+  await waitFor("the keyring step again", async () => (await shownStep()) === "passwords");
 });
 
 export const importStep = check("the import step lists other browsers' profiles only when asked", async () => {
-  if ((await shownStep()) === "welcome") await next("import");
   if ((await shownStep()) !== "import") throw new Error(`at ${await shownStep()}`);
   // Nothing was looked for before the user asked.
   if (await ui.eval(`globalThis.importState?.scanned === true`)) throw new Error("the browsers were looked for on their own");
@@ -123,19 +122,21 @@ export const importStep = check("the import step lists other browsers' profiles 
 });
 
 export const keyringPostponed = check("the keyring step opens the vault's own card and can be postponed", async () => {
-  if ((await shownStep()) === "welcome") await next("import");
-  await next("passwords");
+  if ((await shownStep()) === "welcome") await next("passwords");
+  if ((await shownStep()) !== "passwords") throw new Error(`at ${await shownStep()}`);
   if ((await uiState()).passwords.created) throw new Error("a new profile has a Passwords keyring");
   if ((await ui.eval(`document.querySelector("#onboarding-next").textContent`)) !== "Not now") throw new Error("no way to postpone");
   await clickUi(".onboarding .passwords-create");
   await waitFor("the vault card", async () => (await drawnPassword())?.text.includes("Type it again"));
   await clickInPasswordCard("button", "Cancel");
   await passwordCardGone();
-  await next("look");
+  await next("import");
   if ((await uiState()).passwords.created) throw new Error("postponing made a keyring");
 });
 
 export const themeApplies = check("a theme chosen in the first-run flow applies at once and is saved", async () => {
+  // The import step is left where the check before it ended (or skipped on Windows).
+  if ((await shownStep()) === "import") await next("look");
   if ((await shownStep()) !== "look") throw new Error(`at ${await shownStep()}`);
   const ground = () => ui.eval(`document.body.style.getPropertyValue("--ground")`);
   const before = await ground();

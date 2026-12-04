@@ -328,9 +328,9 @@ await runSuite([
   onboarding.newProfile,
   onboarding.shownOverThePages,
   onboarding.keyboard,
+  onboarding.keyringPostponed,
   // The importer is Linux-only; it finds the fixture profiles of the importer checks.
   ...(process.platform === "win32" ? [] : [onboarding.importStep]),
-  onboarding.keyringPostponed,
   onboarding.themeApplies,
   onboarding.sessionModeSaved,
   onboarding.summaryEnds,
