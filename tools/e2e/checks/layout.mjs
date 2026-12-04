@@ -23,6 +23,38 @@ export const compactSidebar = check("the sidebar can be compacted and widened", 
   await waitFor("wide", async () => (await uiState()).compact === false);
 });
 
+export const compactShortcutGlides = check("Ctrl+Shift+S compacts and widens the sidebar, which glides between its widths", async () => {
+  const st = await uiState();
+  const url = st.tabs.find((t) => t.id === st.active)?.url;
+  const target = await waitFor("active tab target", async () => (await targets()).find((t) => t.type === "page" && t.url === url));
+  const page = new Session(target.webSocketDebuggerUrl);
+  // Ctrl+Shift+S in the page, then every width the page took until the sidebar rests:
+  // the page follows the sidebar in the same layout.
+  const toggle = async (compact) => {
+    await page.eval("window.widths = [innerWidth]; addEventListener('resize', () => widths.push(innerWidth)); true");
+    for (const type of ["rawKeyDown", "keyUp"]) {
+      await page.send("Input.dispatchKeyEvent", { type, windowsVirtualKeyCode: 0x53, nativeVirtualKeyCode: 0x53, modifiers: 2 | 8 });
+    }
+    await waitFor(compact ? "compact" : "wide", async () => (await uiState()).compact === compact);
+    await sleep(800);
+    return page.eval("widths");
+  };
+  try {
+    const narrowing = await toggle(true);
+    // Widths of the page: wider beside the compact sidebar.
+    const [wide, compact] = [narrowing[0], narrowing.at(-1)];
+    if (!(compact > wide)) throw new Error(`the sidebar did not narrow: ${narrowing}`);
+    if (!narrowing.some((w) => w > wide && w < compact)) throw new Error(`the sidebar jumped to its width: ${narrowing}`);
+    const widening = await toggle(false);
+    if (widening.at(-1) !== wide) throw new Error(`the sidebar came back to ${widening.at(-1)}, not ${wide}`);
+    if (!widening.some((w) => w < compact && w > wide)) throw new Error(`the sidebar jumped back: ${widening}`);
+  } finally {
+    // Later checks rely on the wide sidebar.
+    await command({ cmd: "set_compact", compact: false });
+    page.close();
+  }
+});
+
 // Renderer processes of the browser (Linux: the process tree in /proc).
 const renderers = () => {
   const all = readdirSync("/proc").filter((p) => /^\d+$/.test(p)).flatMap((pid) => {
