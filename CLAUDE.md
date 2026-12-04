@@ -910,6 +910,12 @@ let a human decide (for example a separate `style:` commit).
   surface instead: showing an overlay that can take the focus takes it (the address
   field lost it to its suggestions), and a click on one that cannot leaves the window
   without keyboard focus on X11.
+- **The UI view is an overlay** (ADR 0040): the row holds the sidebar's room, and the
+  UI view's overlay is placed over it (`place_sidebar`), wider while the compact
+  sidebar peeks. Overlays are stacked in the order they are added: one that must stay
+  below the sidebar is added before `adopt_sidebar`. Closing the UI browser destroys
+  its overlay with the view held (`DetachUiTask`); a UI view left in its overlay when
+  the window closed made Chromium abort at exit (0x80000003 on Windows).
 - **Snapshots of a page (`Page.captureScreenshot`):** never pass `clip`; Chromium
   applies it by resizing the page's view and emulating the clipped viewport, which the
   page can notice and which redraws it on screen for a frame. Take the whole view (it
