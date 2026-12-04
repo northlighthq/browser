@@ -51,8 +51,7 @@ export function Footer(props: {
             </span>
           </button>
         </Show>
-        {/* With one workspace there is nothing to switch to; the profile menu makes another. */}
-        <Show when={placed("sidebar", "workspaces") && ui.workspaces.length > 1}>
+        <Show when={placed("sidebar", "workspaces")}>
           <Switcher manageOpen={props.spaces.open()} manageRef={props.spacesRef} onManage={() => (props.spaces.open() ? props.spaces.hide() : props.showSpaces())} />
         </Show>
         {/* Only once something was downloaded: before that it would open an empty sheet. */}
