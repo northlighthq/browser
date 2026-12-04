@@ -934,13 +934,13 @@ let a human decide (for example a separate `style:` commit).
   works (`results/sw-capabilities-2026-11-29`).
 - **`--process-per-tab` does nothing** in current Chromium; same-site tabs can share a
   renderer. Never assume one tab equals one process.
-- **The window's first frames on X11:** until Chromium's first composited frame (about
-  150-200 ms after the window maps under Xvfb), X11 shows the window's background pixel,
-  which Chromium takes from the GTK theme's window colour when it creates the X window
-  (light `#f6f5f4` under Adwaita), before `on_window_created`. `CefWindow::SetThemeColor`
-  (window background id) changes nothing there, before `show` or in
-  `linux_window_properties`. On Wayland nothing shows until the first frame. The
-  startup cover (`startup_cover.rs`) covers everything from the first frame on.
+- **The window's first frames on X11:** until Chromium's first composited frame, X11
+  shows the window's background pixel, which Chromium takes from the GTK theme's window
+  colour when it creates the X window (light `#f6f5f4` under Adwaita), before
+  `on_window_created`. `CefWindow::SetThemeColor` (window background id) changes
+  nothing there, before `show` or in `linux_window_properties`. On Wayland nothing
+  shows until the first frame. The startup cover (`startup_cover.rs`) covers everything
+  from the first frame on.
 - **Window coordinates:** place views and overlays relative to the window's client area
   (`client_area_bounds_in_screen`), never `View::from(&window).bounds_in_screen()`: on
   Windows the window's bounds include its native frame, which shifted corners, menus
