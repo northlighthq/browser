@@ -283,18 +283,19 @@ export class Session {
 }
 
 /**
- * Thrown by a check whose environment lacks what it needs (a program that is not
- * installed): the check is reported as SKIP with the message, not as passed or failed.
- */
-export class Skip extends Error {}
-
-/**
  * A check named `name`, run by `runSuite` at its place in the plan. A check that does not
  * finish within `timeout` ms fails with a message and the run goes on.
  */
 export function check(name, fn, timeout = CHECK_TIMEOUT_MS) {
   return { name, fn, timeout };
 }
+/**
+ * Thrown by a check whose subject the environment lacks (a libcef without a patch the
+ * feature needs, a program that is not installed), after checking what it can: the run prints it as "SKIP" with the
+ * reason, never as a pass.
+ */
+export class Skipped extends Error {}
+
 /**
  * Something done at its place in the run that is not a check: it is run whatever
  * BROWSER_E2E_ONLY selects, and a failure ends the run as a harness failure.
@@ -323,8 +324,8 @@ export const activeTitle = async () => {
 
 /**
  * Runs `plan` (checks and steps, in order) against one browser and prints the results:
- * "PASS  name" or "FAIL  name" with the reason, then "N/M passed". Exits non-zero if a
- * check failed.
+ * "PASS  name", or "FAIL  name" or "SKIP  name" with the reason, then "N/M passed" and
+ * how many were skipped. Exits non-zero if a check failed.
  *
  * BROWSER_E2E_ONLY=<regular expression> runs only the checks whose name matches it (for
  * working on a group of checks; the full run is what counts). BROWSER_E2E_LIST=1 prints
@@ -357,7 +358,7 @@ export async function runSuite(plan) {
         await Promise.race([item.fn(), limit]);
         results.push([item.name, "PASS"]);
       } catch (e) {
-        results.push([item.name, `${e instanceof Skip ? "SKIP" : "FAIL"}: ${e.message}`]);
+        results.push([item.name, e instanceof Skipped ? `SKIP: ${e.message}` : `FAIL: ${e.message}`]);
       } finally {
         clearTimeout(timer);
       }
@@ -388,6 +389,7 @@ export async function runSuite(plan) {
   }
   const errors = stderr.split("\n").filter((l) => /^error:|^warning:|:ERROR:/.test(l) && !/portal\.Secret/.test(l));
   if (errors.length) console.log(`\nstderr errors:\n  ${errors.join("\n  ")}`);
-  console.log(`\n${results.length - failed - skipped}/${results.length} passed${skipped ? `, ${skipped} skipped` : ""}`);
+  const passed = results.length - failed - skipped;
+  console.log(`\n${passed}/${results.length} passed${skipped ? `, ${skipped} skipped` : ""}`);
   process.exit(failed ? 1 : 0);
 }

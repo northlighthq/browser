@@ -53,11 +53,13 @@ pub enum Permission {
     PointerLock,
     Screen,
     SystemAudio,
+    /// Pop-up windows and tabs a page opens without a click (`popup_blocker`).
+    Popups,
 }
 
 impl Permission {
     /// Every permission, in the order prompts and cards list them.
-    pub const ALL: [Permission; 9] = [
+    pub const ALL: [Permission; 10] = [
         Permission::Camera,
         Permission::Microphone,
         Permission::Screen,
@@ -67,6 +69,7 @@ impl Permission {
         Permission::Clipboard,
         Permission::MultipleDownloads,
         Permission::PointerLock,
+        Permission::Popups,
     ];
 
     /// What the site asks for, as the prompt words it: "wants to use your camera".
@@ -81,6 +84,7 @@ impl Permission {
             Permission::PointerLock => "hide and lock the pointer",
             Permission::Screen => "see your screen",
             Permission::SystemAudio => "capture your system audio",
+            Permission::Popups => "open pop-ups",
         }
     }
 
@@ -96,7 +100,8 @@ impl Permission {
             | Permission::Microphone
             | Permission::Notifications
             | Permission::Clipboard
-            | Permission::MultipleDownloads => true,
+            | Permission::MultipleDownloads
+            | Permission::Popups => true,
             Permission::Location
             | Permission::PointerLock
             | Permission::Screen

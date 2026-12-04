@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { origin, privateToken } from "../lib/fixtures.mjs";
-import { Session, Skip, check, command, sleep, targets, uiState, waitFor } from "../lib/harness.mjs";
+import { Session, Skipped, check, command, sleep, targets, uiState, waitFor } from "../lib/harness.mjs";
 import { nativeKeyboard } from "../lib/keyboard.mjs";
 import { answerWith, startFakePortal } from "../lib/portal.mjs";
 
@@ -78,7 +78,7 @@ export const portalChooses = check("files chosen in the portal reach the page; r
   } catch (e) {
     rmSync(dir, { recursive: true, force: true });
     if (process.env.BROWSER_E2E_PORTAL) throw new Error(`BROWSER_E2E_PORTAL asks for the fake portal: ${e.message}`);
-    throw new Skip(`${e.message}; BROWSER_E2E_PORTAL=1 makes this a failure`);
+    throw new Skipped(`${e.message}; BROWSER_E2E_PORTAL=1 makes this a failure`);
   }
   const files = join(dir, "chosen");
   const picked = join(files, "picked file ü.txt");

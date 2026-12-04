@@ -12,7 +12,7 @@ use crate::settings::{AddressBar, SidebarSide};
 use crate::ui::theme::{Accent, Corners, Density};
 use crate::workspace::session::ContainerId;
 use crate::workspace::spaces::{Color, GroupId, Icon, WorkspaceId};
-use crate::workspace::tabs::TabId;
+use crate::workspace::tabs::{SelectMode, TabId};
 #[cfg(test)]
 use plugins::events::EventKind;
 use serde::Deserialize;
@@ -87,6 +87,8 @@ pub enum Command {
     OpenTab {
         url: String,
     },
+    /// Closes tab `id`; with `None` (Ctrl+W), the selection, or the active tab when
+    /// nothing is selected.
     CloseTab {
         id: Option<TabId>,
     },
@@ -108,6 +110,30 @@ pub enum Command {
         before: Option<TabId>,
         workspace: Option<WorkspaceId>,
         group: Option<GroupId>,
+    },
+    /// Places tabs `ids` (a dropped stack, at most `tabs::MAX_STACK`), in that order,
+    /// just before `before` (`None`: at the end of the list), in `workspace` and `group`
+    /// as `MoveTab` places one tab; pinned tabs are unpinned first. Tabs that may not
+    /// join `group` stay where they are (see `spaces::stack_landing`). The stack becomes
+    /// the selection.
+    MoveTabs {
+        ids: Vec<TabId>,
+        before: Option<TabId>,
+        workspace: Option<WorkspaceId>,
+        group: Option<GroupId>,
+    },
+    /// Changes the selection of several tabs with a click on tab `id` (see
+    /// `tabs::Selection::click`).
+    SelectTab {
+        id: TabId,
+        mode: SelectMode,
+    },
+    /// Ends the selection of several tabs (Escape, a click elsewhere).
+    ClearSelection,
+    /// Closes tabs `ids` (at most `tabs::MAX_STACK`), showing first the nearest tab
+    /// that stays when the active tab is among them.
+    CloseTabs {
+        ids: Vec<TabId>,
     },
     /// Pins a tab (listed above the other tabs) or unpins it.
     SetPinned {
@@ -972,10 +998,15 @@ pub fn announced(command: &Command) -> Announced {
             Emits(&[K::TabCreated, K::TabActivated])
         }
         Command::CloseTab { .. } | Command::CloseTabUnprompted => Emits(&[K::TabClosed]),
+        Command::CloseTabs { .. } => Emits(&[K::TabClosed, K::TabActivated]),
         Command::Activate { .. } | Command::NextTab | Command::PreviousTab => {
             Emits(&[K::TabActivated, K::WorkspaceSwitched, K::SplitClosed])
         }
         Command::MoveTab { .. } => Emits(&[K::TabMoved]),
+        Command::MoveTabs { .. } => Emits(&[K::TabMoved, K::TabPinned]),
+        Command::SelectTab { .. } | Command::ClearSelection => Silent(
+            "a selection changes nothing until an action runs on it, which reports its own events",
+        ),
         Command::SetPinned { .. } => Emits(&[K::TabPinned]),
         Command::ToggleBookmark { .. } => {
             Silent("bookmarks are not in the event catalog: an event would carry the address")
@@ -1233,6 +1264,35 @@ mod tests {
             parse(r#"{"cmd":"navigate","input":"example.org"}"#),
             Ok(Command::Navigate {
                 input: "example.org".into()
+            })
+        );
+    }
+
+    #[test]
+    fn parses_selection_commands_and_refuses_unknown_modes() {
+        assert_eq!(
+            parse(r#"{"cmd":"select_tab","id":3,"mode":"range"}"#),
+            Ok(Command::SelectTab {
+                id: 3,
+                mode: SelectMode::Range
+            })
+        );
+        for bad in [
+            r#"{"cmd":"select_tab","id":3,"mode":"Range"}"#,
+            r#"{"cmd":"select_tab","id":3,"mode":"all"}"#,
+            r#"{"cmd":"select_tab","id":3,"mode":"only"}"#,
+            r#"{"cmd":"select_tab","id":-1,"mode":"only"}"#,
+            r#"{"cmd":"move_tabs","ids":[1,"2"],"before":null,"workspace":null,"group":null}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        assert_eq!(
+            parse(r#"{"cmd":"move_tabs","ids":[5,2],"before":4,"workspace":null,"group":7}"#),
+            Ok(Command::MoveTabs {
+                ids: vec![5, 2],
+                before: Some(4),
+                workspace: None,
+                group: Some(7)
             })
         );
     }
@@ -1645,6 +1705,18 @@ mod tests {
                 workspace: None,
                 group: None,
             },
+            Command::MoveTabs {
+                ids: vec![1, 2],
+                before: None,
+                workspace: None,
+                group: None,
+            },
+            Command::SelectTab {
+                id: 1,
+                mode: SelectMode::Toggle,
+            },
+            Command::ClearSelection,
+            Command::CloseTabs { ids: vec![1, 2] },
             Command::SetPinned {
                 id: 1,
                 pinned: true,

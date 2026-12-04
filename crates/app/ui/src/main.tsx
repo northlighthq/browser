@@ -30,7 +30,7 @@ import { CardLayer } from "./overlays/sitecard/layer";
 import { onSiteCard } from "./overlays/sitecard/state";
 import { PluginModalLayer, onPluginModal, onPluginModalClosed } from "./plugins/modal";
 import { onPluginMenu, onPluginTree } from "./plugins/state";
-import { applyLook, closeTab, setFavicons, setStatus, setUi, sidebarRight, ui } from "./app/store";
+import { applyLook, closeTabs, setFavicons, setStatus, setUi, sidebarRight, ui } from "./app/store";
 import "./styles/index.css";
 import { mountSurface, onSurface, current, playing, visible } from "./layout/surface";
 import { captureRows } from "./sidebar/tablist/glide";
@@ -150,7 +150,11 @@ createRoot(() => {
 });
 
 // Menu actions this page carries out itself.
-onPerform("tab.close", (target) => target?.kind === "tab" && closeTab(target.id));
+// A tab of the selection closes the whole selection.
+onPerform("tab.close", (target) => {
+  if (target?.kind !== "tab") return;
+  closeTabs(ui.selection.includes(target.id) ? [...ui.selection] : [target.id]);
+});
 onPerform("group.rename", (target) => target?.kind === "group" && renameGroup(target.id));
 for (const action of ["setting.toggle", "setting.choose", "setting.reset"]) {
   onPerform(action, (target, value) => target?.kind === "setting" && performSetting(action, target.key, value));

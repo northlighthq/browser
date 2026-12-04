@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Builds the patched libcef (ADR 0037, ADR 0040) from the Chromium checkout in /build,
+# inside the CI build agent (docs/libcef-builds.md). Usage: build.sh official|dev.
+#
+# Skips the build when nothing it depends on changed since the last successful build
+# of the variant: the CEF commit, the patches, the GN arguments and this script. Set
+# FORCE=1 to build anyway. Leaves the package and its manifest in ci-out/ of the
+# repository checkout, or nothing when it skipped.
+set -euo pipefail
+
+variant="${1:-}"
+repo="$(cd "$(dirname "$0")/../.." && pwd)"
+src=/build/cef/chromium/src
+state=/build/ci-state
+dist="$repo/ci-out"
+
+case "$variant" in
+  # The official build (ThinLTO) gives no chrome-sandbox of its own (ADR 0037): the
+  # package takes the one the dev variant built from the same checkout.
+  official) out=Official_GN_x64; targets=(cef) ;;
+  dev) out=Release_GN_x64; targets=(cef chrome_sandbox) ;;
+  *) echo "error: unknown variant '$variant'; use official or dev" >&2; exit 2 ;;
+esac
+
+# One writer: anything that builds in /build takes this lock (docs/libcef-builds.md).
+exec 9>/build/.build.lock
+if ! flock -n 9; then
+  echo "error: another libcef build holds /build/.build.lock; try again when it ends" >&2
+  exit 1
+fi
+
+want="$(cat "$repo/patches/cef/cef-commit")"
+have="$(git -C "$src/cef" rev-parse HEAD)"
+if [ "$want" != "$have" ]; then
+  echo "error: the checkout holds CEF $have but the repository wants $want; moving the Chromium checkout to another CEF is done by hand (docs/libcef-builds.md)" >&2
+  exit 1
+fi
+
+# What the build depends on, by content (paths differ between workspaces).
+fingerprint="$(
+  {
+    echo "$want"
+    for f in "$repo"/patches/cef/*.patch "$repo/ci/libcef/args-$variant.gn" "$repo/ci/libcef/build.sh"; do
+      echo "$(basename "$f") $(sha256sum < "$f" | cut -d' ' -f1)"
+    done
+  } | sha256sum | cut -d' ' -f1
+)"
+rm -rf "$dist"
+mkdir -p "$state" "$dist"
+if [ "${FORCE:-0}" != 1 ] && [ "$(cat "$state/$variant.fingerprint" 2>/dev/null)" = "$fingerprint" ]; then
+  echo "nothing changed since the last $variant build ($fingerprint); skipped"
+  exit 0
+fi
+
+# The patches apply to a clean CEF tree: earlier ones are dropped first. They only
+# change tracked files; a patch that adds a file must say how it is removed here.
+git -C "$src/cef" checkout -- .
+for patch in "$repo"/patches/cef/*.patch; do
+  if ! git -C "$src/cef" apply --check "$patch"; then
+    echo "error: $(basename "$patch") does not apply to CEF $want" >&2
+    exit 1
+  fi
+  git -C "$src/cef" apply "$patch"
+  echo "applied $(basename "$patch")"
+done
+
+export PATH="/build/cef/depot_tools:$PATH"
+export DEPOT_TOOLS_UPDATE=0
+mkdir -p "$src/out/$out"
+if ! cmp -s "$repo/ci/libcef/args-$variant.gn" "$src/out/$out/args.gn"; then
+  cp "$repo/ci/libcef/args-$variant.gn" "$src/out/$out/args.gn"
+fi
+cd "$src"
+gn gen "out/$out"
+# autoninja reads the host's 16 cores, not the container's CPU quota: more jobs than
+# CPUs only fill the memory limit.
+nice -n 19 autoninja -j 8 -C "out/$out" "${targets[@]}"
+
+lib="$src/out/$out/libcef.so"
+fail() { echo "error: $lib: $1" >&2; exit 1; }
+# system/heap.rs needs glibc malloc: libcef must import __libc_free and define no
+# malloc or free of its own (ADR 0037).
+nm -D --undefined-only "$lib" | grep -q ' __libc_free' || fail "does not import __libc_free"
+if nm -D --defined-only "$lib" | grep -qE ' T (malloc|free)$'; then fail "defines malloc or free"; fi
+# The exports the browser looks up (system/contents.rs).
+for symbol in cef_browser_host_discard_contents cef_browser_host_load_if_discarded \
+  cef_browser_host_is_currently_audible cef_set_blocked_popup_callback; do
+  nm -D --defined-only "$lib" | grep -q " T $symbol$" || fail "does not export $symbol"
+done
+
+sandbox="$src/out/Release_GN_x64/chrome_sandbox"
+[ -x "$sandbox" ] || fail "no chrome_sandbox in out/Release_GN_x64: build the dev variant first"
+build_id="$(readelf -n "$lib" | sed -n 's/.*Build ID: //p')"
+package="libcef-$variant-$(date -u +%Y%m%d-%H%M)-${build_id:0:12}"
+mkdir -p "$dist/$package"
+for f in libcef.so chrome_100_percent.pak chrome_200_percent.pak resources.pak icudtl.dat \
+  v8_context_snapshot.bin libvk_swiftshader.so libvulkan.so.1 vk_swiftshader_icd.json; do
+  cp "$src/out/$out/$f" "$dist/$package/"
+done
+cp -r "$src/out/$out/locales" "$dist/$package/"
+cp "$sandbox" "$dist/$package/chrome-sandbox"
+
+python3 - "$dist/$package/manifest.json" "$variant" "$want" "$build_id" "$(git -C "$repo" rev-parse HEAD)" \
+  "$(sed -n 's/^\([A-Z]*\)=\(.*\)/\2/p' chrome/VERSION | paste -sd.)" "$repo/ci/libcef/args-$variant.gn" \
+  "$repo"/patches/cef/*.patch <<'EOF'
+import hashlib, json, sys, datetime, os
+out, variant, cef, build_id, commit, chromium, args, *patches = sys.argv[1:]
+digest = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+json.dump({
+    "variant": variant,
+    "cef_commit": cef,
+    "chromium": chromium,
+    "libcef_build_id": build_id,
+    "repository_commit": commit,
+    "built_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+    "gn_args": open(args).read().split("\n"),
+    "patches": {os.path.basename(p): digest(p) for p in patches},
+}, open(out, "w"), indent=2)
+EOF
+cp "$dist/$package/manifest.json" "$dist/manifest.json"
+tar -C "$dist" -cf - "$package" | zstd -q -T4 -10 -o "$dist/$package.tar.zst"
+rm -rf "${dist:?}/$package"
+echo "$fingerprint" > "$state/$variant.fingerprint"
+echo "built $package"

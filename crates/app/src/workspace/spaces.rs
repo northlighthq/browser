@@ -529,6 +529,41 @@ pub fn groups_contiguous(groups: &[Option<GroupId>]) -> bool {
     true
 }
 
+/// The tabs a new group made from several selected tabs takes, given each tab's pinned
+/// flag and session in list order: the first tab that is not pinned leads (the group
+/// is private when it is, see `Spaces::add_group`), followed by every other unpinned
+/// tab that may join a group of the leader's session (see `session::may_join`).
+/// Pinned tabs (never in a group) and tabs of other sessions stay where they are.
+/// `None` when every tab is pinned.
+pub fn new_group_members(tabs: &[(TabId, bool, Session)]) -> Option<(TabId, Vec<TabId>)> {
+    let &(leader, _, session) = tabs.iter().find(|(_, pinned, _)| !pinned)?;
+    let private = session.private_id();
+    let members = tabs
+        .iter()
+        .filter(|&&(id, pinned, s)| {
+            id != leader && !pinned && session::may_join(s, private).is_ok()
+        })
+        .map(|&(id, _, _)| id)
+        .collect();
+    Some((leader, members))
+}
+
+/// Splits a dropped stack (each tab with its session, in the stack's order) into the
+/// tabs that land and those that stay where they are: dropped into a group whose tabs
+/// share the private session `group` (`Some(None)`: an ordinary group; `None`: no
+/// group, where every tab lands), a tab that may not join it (see `session::may_join`)
+/// stays, as a group's tabs stay together and the tab cannot land inside it.
+pub fn stack_landing(
+    stack: &[(TabId, Session)],
+    group: Option<Option<PrivateId>>,
+) -> (Vec<TabId>, Vec<TabId>) {
+    let (lands, stays): (Vec<_>, Vec<_>) = stack
+        .iter()
+        .partition(|&&(_, s)| group.is_none_or(|private| session::may_join(s, private).is_ok()));
+    let ids = |v: Vec<&(TabId, Session)>| v.into_iter().map(|&(id, _)| id).collect();
+    (ids(lands), ids(stays))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -938,5 +973,60 @@ mod tests {
         assert!(groups_contiguous(&[g(1), g(2), g(2), g(3)]));
         assert!(!groups_contiguous(&[g(1), None, g(1)]));
         assert!(!groups_contiguous(&[g(1), g(2), g(1)]));
+    }
+
+    #[test]
+    fn a_group_of_selected_tabs_leaves_pinned_tabs_and_other_sessions_out() {
+        let normal = Session::Default;
+        let container = Session::Container { id: 3 };
+        let own = Session::Private { id: 7 };
+        let other = Session::Private { id: 8 };
+        // An ordinary group takes default and container tabs, not private ones.
+        assert_eq!(
+            new_group_members(&[
+                (1, true, normal),
+                (2, false, normal),
+                (3, false, own),
+                (4, false, container)
+            ]),
+            Some((2, vec![4]))
+        );
+        // Led by a private tab, the group is private: only tabs of its session join.
+        assert_eq!(
+            new_group_members(&[
+                (1, false, own),
+                (2, false, normal),
+                (3, false, other),
+                (4, false, own)
+            ]),
+            Some((1, vec![4]))
+        );
+        assert_eq!(
+            new_group_members(&[(1, true, normal), (2, true, own)]),
+            None
+        );
+    }
+
+    #[test]
+    fn tabs_that_may_not_join_the_group_a_stack_lands_in_stay() {
+        let normal = Session::Default;
+        let own = Session::Private { id: 7 };
+        let other = Session::Private { id: 8 };
+        let stack = [(5, own), (2, normal), (9, other), (4, own)];
+        assert_eq!(
+            stack_landing(&stack, None),
+            (vec![5, 2, 9, 4], vec![]),
+            "no group"
+        );
+        assert_eq!(
+            stack_landing(&stack, Some(None)),
+            (vec![2], vec![5, 9, 4]),
+            "ordinary group"
+        );
+        assert_eq!(
+            stack_landing(&stack, Some(Some(7))),
+            (vec![5, 4], vec![2, 9]),
+            "private group"
+        );
     }
 }

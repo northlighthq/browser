@@ -1,0 +1,23 @@
+# The libcef build agent: the tools the Chromium build needs on Ubuntu 24.04 with its
+# sysroot (use_sysroot=true), Java for the Jenkins agent, and sshd for the controller
+# to reach it. The checkout, depot_tools and out/ live in /build (a bind mount).
+FROM ubuntu@sha256:261d8cb462e9e7dba34577fd5e443220b1d9cc650157958bbab4523a5c5124e2
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      build-essential bzip2 ca-certificates curl file git lsb-release ninja-build \
+      pkg-config python3 python3-pip xz-utils zstd openjdk-21-jre-headless openssh-server \
+ && rm -rf /var/lib/apt/lists/*
+# Keys and authorized_keys come from a read-only mount; no passwords at all.
+RUN mkdir -p /run/sshd \
+ && printf '%s\n' \
+      'HostKey /etc/ssh/ci/ssh_host_ed25519_key' \
+      'AuthorizedKeysFile /etc/ssh/ci/authorized_keys' \
+      'PermitRootLogin prohibit-password' \
+      'PasswordAuthentication no' \
+      'KbdInteractiveAuthentication no' \
+      'AllowTcpForwarding no' \
+      'X11Forwarding no' \
+      'PermitTunnel no' \
+      > /etc/ssh/sshd_config.d/ci.conf \
+ && git config --system --add safe.directory '*'
+CMD ["/usr/sbin/sshd", "-D", "-e"]

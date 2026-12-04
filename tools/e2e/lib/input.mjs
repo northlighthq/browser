@@ -56,6 +56,14 @@ export const nativeDrag = async (from, to, { via = [] } = {}) => {
   await ui.send("Input.setInterceptDrags", { enabled: false });
 };
 
+/** A left click with modifier keys held (DevTools modifiers: Alt 1, Ctrl 2, Shift 8). */
+export const modifiedClick = async (session, at, modifiers) => {
+  if (!at) throw new Error("nothing to click");
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await session.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1, modifiers });
+  }
+};
+
 export const leftClick = async (session, at) => {
   if (!at) throw new Error("nothing to click");
   for (const type of ["mousePressed", "mouseReleased"]) {
@@ -63,21 +71,22 @@ export const leftClick = async (session, at) => {
   }
 };
 
-// A native drag held step by step, to look at the list between events.
+// A native drag held step by step, to look at the list between events. `over` may hold
+// modifier keys (DevTools modifiers: Ctrl 2, Shift 8).
 export const heldDrag = async (from) => {
   await ui.send("Input.setInterceptDrags", { enabled: true });
   const intercepted = ui.once("Input.dragIntercepted");
   await mouse("mousePressed", from.x, from.y);
   for (let i = 1; i <= 4; i++) await mouse("mouseMoved", from.x, from.y + i * 3);
   const { data } = await Promise.race([intercepted, sleep(3000).then(() => { throw new Error("no drag started"); })]);
-  const event = (type, p) => ui.send("Input.dispatchDragEvent", { type, x: p.x, y: p.y, data });
+  const event = (type, p, modifiers = 0) => ui.send("Input.dispatchDragEvent", { type, x: p.x, y: p.y, data, modifiers });
   await event("dragEnter", from);
   const end = async (type, p) => {
     await event(type, p);
     await mouse("mouseReleased", p.x, p.y);
     await ui.send("Input.setInterceptDrags", { enabled: false });
   };
-  return { over: (p) => event("dragOver", p), drop: (p) => end("drop", p), cancel: (p) => end("dragCancel", p) };
+  return { over: (p, modifiers) => event("dragOver", p, modifiers), drop: (p) => end("drop", p), cancel: (p) => end("dragCancel", p) };
 };
 
 // The active tab, showing a fixture page, for checks that send input to a page.

@@ -280,6 +280,11 @@ tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: th
                       GObject bindings) on the private bus
   fixtures/widget-plugin/  a second plugin every launch loads: one logic widget in
                       hand-written JavaScript (checks/widgets.mjs places it)
+patches/cef/          patches to CEF for the browser's libcef (ADR 0037) and the CEF
+                      commit they apply to (`cef-commit`)
+ci/libcef/            scheduled patched-libcef builds on the build node: Jenkins
+                      configuration, jobs, build script and images (ADR 0044,
+                      docs/libcef-builds.md)
 docs/adr/             architecture decision records, NNNN-title.md
 docs/security/        threat model and the register of public security claims
 results/              measurement runs: JSON plus a README per run

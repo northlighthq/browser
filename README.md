@@ -19,6 +19,8 @@ Chrome's or Google's user interface.
 - A single slim bar: back, forward, reload/stop, address bar and tabs.
 - Tabs: open, close, switch, cycle; `target=_blank` links and popups without a size open
   as tabs, sized `window.open` popups (sign-in, payment) in a window of their own.
+  Several tabs are selected with Ctrl+click and Shift+click, or picked up with Ctrl
+  while dragging, and are then dragged, pinned, grouped, moved or closed together.
 - Address bar: URLs, bare host names and search queries. `javascript:` and `data:` input
   is treated as a search; input with a user name and password (`user:pass@host`) is
   refused rather than searched or opened.
@@ -71,6 +73,10 @@ Chrome's or Google's user interface.
   downloads, pointer lock) are asked in the browser's own prompt; an answer applies once
   or is remembered for the site, and the lock card forgets it again. See
   `docs/adr/0038-remembered-site-permissions.md`.
+- Pop-ups a page opens without a click are blocked. With a libcef built with the
+  browser's pop-up patch the tab says so and offers to open the pop-up, or to allow or
+  keep blocking the site's pop-ups (a remembered permission like the others); with a
+  stock libcef they are blocked silently. See `docs/adr/0040-blocked-popup-notice.md`.
 
 - File choosers (`<input type=file>`, `showOpenFilePicker`, `showSaveFilePicker`) show the desktop's own dialog through the XDG desktop portal;
   the page gets only the files picked there. See

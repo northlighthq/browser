@@ -59,7 +59,7 @@ use crate::workspace::session::{
     self, Container, ContainerId, Containers, Open, PrivateId, Session,
 };
 use crate::workspace::spaces::{self, Group, GroupId, Spaces, Workspace, WorkspaceId};
-use crate::workspace::tabs::{self, TabId, TabList};
+use crate::workspace::tabs::{self, SelectMode, Selection, TabId, TabList};
 use crate::workspace::zoom;
 use cef::wrapper::message_router::{
     BrowserSideCallback, BrowserSideHandler, BrowserSideRouter, MessageRouterBrowserSide,
@@ -109,12 +109,14 @@ use ui_state::*;
 // Tabs: their views, their CEF handlers, workspaces, and what keeps them small.
 mod handlers;
 mod lock_probe;
+mod popup_blocker;
 mod popup_windows;
 mod tab_governor;
 mod tab_views;
 mod workspaces;
 use handlers::*;
 use lock_probe::*;
+use popup_blocker::*;
 use popup_windows::*;
 use tab_governor::*;
 use tab_views::*;
@@ -195,6 +197,7 @@ pub fn open(
     }
     LIGHT_THEME.store(prefs.light, Ordering::Relaxed);
     browser_router();
+    report_blocked_popups();
     passwords::start(
         data_dir,
         prefs.auto_lock_minutes,

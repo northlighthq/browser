@@ -30,6 +30,8 @@ pub(super) enum PromptKind {
     /// "Leave this page?" from a `beforeunload` handler.
     Leave,
     Permission,
+    /// A pop-up the page opened without a click was blocked (`popup_blocker`).
+    Popup,
 }
 
 pub(super) enum PromptReply {
@@ -39,6 +41,9 @@ pub(super) enum PromptReply {
     /// The callback, the media types requested, granted as a whole or not at all, and
     /// what they ask for.
     Media(MediaAccessCallback, u32, Vec<Permission>),
+    /// The latest pop-up blocked in the tab, and how many were blocked while the
+    /// question waited; "Open" opens the latest.
+    Popup(contents::BlockedPopup, u32),
 }
 
 impl Prompt {
@@ -47,6 +52,7 @@ impl Prompt {
         match &self.reply {
             PromptReply::Js(_) => &[],
             PromptReply::Permission(_, kinds) | PromptReply::Media(_, _, kinds) => kinds,
+            PromptReply::Popup(..) => &[Permission::Popups],
         }
     }
 }
@@ -109,7 +115,42 @@ fn reply(prompt: Prompt, accept: bool, text: &str, remembered: bool) {
         }
         PromptReply::Media(callback, requested, _) if accept => callback.cont(requested),
         PromptReply::Media(callback, _, _) => callback.cancel(),
+        // The pop-up is blocked already; "Open" opens it now, from the browser.
+        PromptReply::Popup(popup, _) if accept => open_blocked_popup(prompt.tab, popup),
+        PromptReply::Popup(..) => {}
     }
+}
+
+/// Asks in tab `tab` whether to open `popup`, blocked on a page of `origin`. A question
+/// about the same site already waiting in the tab takes the newer pop-up instead of
+/// queuing another, so a page that opens many asks once.
+pub(super) fn ask_about_popup(tab: TabId, origin: String, popup: contents::BlockedPopup) {
+    let message = |popup: &contents::BlockedPopup, count: u32| popup_message(&popup.url, count);
+    let merged = with_shell(|s| {
+        let waiting = s
+            .prompts
+            .iter_mut()
+            .find(|p| p.tab == tab && p.kind == PromptKind::Popup && p.origin == origin)?;
+        let PromptReply::Popup(_, count) = &waiting.reply else {
+            return None;
+        };
+        let count = count.saturating_add(1);
+        waiting.message = message(&popup, count);
+        waiting.reply = PromptReply::Popup(popup.clone(), count);
+        Some(())
+    });
+    if merged.is_some() {
+        push_state();
+        return;
+    }
+    queue_prompt(
+        tab,
+        PromptKind::Popup,
+        origin,
+        message(&popup, 1),
+        String::new(),
+        PromptReply::Popup(popup, 1),
+    );
 }
 
 /// Answers prompt `id`; with `remember`, a permission request's answer is remembered
@@ -126,7 +167,8 @@ pub(super) fn answer_prompt(
         Some(s.prompts.remove(index))
     })
     .ok_or_else(|| format!("cannot answer prompt {id}: no such prompt"))?;
-    let remembered = if prompt.kind == PromptKind::Permission && remember {
+    let asks_permission = matches!(prompt.kind, PromptKind::Permission | PromptKind::Popup);
+    let remembered = if asks_permission && remember {
         remember_answer(prompt.tab, &prompt.origin, prompt.permissions(), accept)
             .map_err(|e| format!("cannot remember the answer for this site: {e}"))
     } else {
@@ -134,15 +176,14 @@ pub(super) fn answer_prompt(
     };
     // A remembered answer shows in the lock card as such, not as an answer given once.
     let once = !remember || remembered.is_err();
-    if prompt.kind == PromptKind::Permission && once {
-        remember_permission(
-            prompt.tab,
-            &prompt.origin,
-            &prompt.message,
-            accept,
-            false,
-            None,
-        );
+    if asks_permission && once {
+        // A pop-up prompt's message describes what was blocked; the lock card names
+        // the permission.
+        let what = match prompt.kind {
+            PromptKind::Popup => Permission::Popups.words(),
+            _ => &prompt.message,
+        };
+        remember_permission(prompt.tab, &prompt.origin, what, accept, false, None);
     }
     if prompt.kind == PromptKind::Permission && !accept {
         permission_refused(prompt.tab, &prompt.origin, &prompt.message);
