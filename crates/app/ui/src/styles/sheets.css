@@ -88,10 +88,10 @@
   background: var(--grabber);
 }
 
-/* A stopped address offers three ways on, with site names: one per line, the way back
-   first. */
+/* A stopped address offers its ways on one per line, the way back first; going on to
+   the address anyway is a quiet link under them. */
 .prompt-actions.stacked {
-  flex-direction: column-reverse;
+  flex-direction: column;
   align-items: stretch;
 }
 
@@ -166,9 +166,74 @@
   user-select: text;
 }
 
-/* A scam warning names the site in the danger colour. */
-.warning-site {
+/* The head of a sheet: a symbol of what it is about in a tinted tile, its title and a
+   line under it. A warning's tile is in the danger colour. */
+.prompt-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.prompt-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 10px;
+  background: var(--accent-wash);
+  color: var(--ui-accent);
+}
+
+.prompt-icon.danger {
+  background: var(--bad-wash);
   color: var(--danger);
+}
+
+.prompt-heading {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.prompt-title {
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.prompt-sub {
+  color: var(--text-2);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.prompt-close {
+  align-self: flex-start;
+  margin: -2px -4px 0 0;
+}
+
+.prompt-anyway {
+  align-self: center;
+  padding: 2px 6px;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: calc(11.5px * var(--ui-scale));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.prompt-anyway:hover {
+  color: var(--text);
 }
 
 /* What a warning is about, as written: a command a page copied. */

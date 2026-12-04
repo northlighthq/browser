@@ -136,6 +136,8 @@ body {
   /* The settings' veil over the backdrop picture, from top to bottom. */
   --backdrop-top: color-mix(in srgb, color-mix(in srgb, var(--ground), #000 14%) 72%, transparent);
   --backdrop-bottom: color-mix(in srgb, color-mix(in srgb, var(--ground), #000 14%) 86%, transparent);
+  /* The accent on a wash of its colour: the symbol of a sheet's head. */
+  --accent-wash: color-mix(in srgb, var(--ui-accent) 14%, transparent);
   /* Verdicts on a wash of their colour. */
   --bad-wash: color-mix(in srgb, var(--bad) 10%, transparent);
   --good-wash: color-mix(in srgb, var(--good) 16%, transparent);
