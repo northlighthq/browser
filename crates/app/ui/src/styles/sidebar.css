@@ -218,3 +218,13 @@ body.compact .highlight {
 body.compact .chip {
   display: none;
 }
+
+/* The compact sidebar peeking over the pages: a hairline on the side facing them, so
+   the page under it does not run into the sidebar's own ground. */
+body.peek {
+  box-shadow: inset -1px 0 0 var(--hairline);
+}
+
+body.peek.right {
+  box-shadow: inset 1px 0 0 var(--hairline);
+}
