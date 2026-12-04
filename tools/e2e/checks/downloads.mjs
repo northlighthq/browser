@@ -8,7 +8,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { activeTitle } from "../lib/harness.mjs";
 import { basename, join } from "node:path";
 import { origin } from "../lib/fixtures.mjs";
-import { downloads, downloadsBefore, waitFor, check, ui, surf, uiState, command, allTargets, targets, Session, sleep } from "../lib/harness.mjs";
+import { downloads, downloadsBefore, waitFor, check, ui, surf, uiState, command, allTargets, targets, Session, sleep, Skipped, windows } from "../lib/harness.mjs";
 import { centerOf, rightClick, press } from "../lib/input.mjs";
 import { findItem, labelsOf, openMenu, menuClosed, drawnMenu, chooseItem } from "../lib/surface.mjs";
 
@@ -47,8 +47,10 @@ export const sanitizedName = check("downloads are saved with a sanitized name", 
 // button, Print in the page menu, Ctrl+P, a page's window.print()) asks in the browser
 // UI, then saves the job as a PDF in the download folder and lists it with the
 // downloads (ADR 0043). The viewer's download button saves the document as served.
-// Works in a tab of its own and closes it.
+// Works in a tab of its own and closes it. Linux only: CEF calls the print handler only
+// there, and shows the system's print dialog on Windows.
 export const printSavesPdf = check("printing asks, then saves a PDF in the download folder; the PDF viewer's print and download buttons work", async () => {
+  if (windows) throw new Skipped("CEF prints through the system's print dialog on Windows (ADR 0043)");
   const before = (await uiState()).active;
   const saved = () => new Set(readdirSync(downloads).filter((f) => !f.endsWith(".crdownload")));
   // The file a step saves: the one new in the folder, listed as a finished download.
