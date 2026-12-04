@@ -5,11 +5,11 @@
 // next key pressed in this page while `ui.recording` is set: shortcuts are matched
 // before any page sees a key, so this page could not record one that is already bound.
 
-import { createMemo, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import type { Action } from "../bindings/Action";
 import type { Gesture } from "../bindings/Gesture";
 import { send } from "../app/bridge";
-import { CloseIcon, KeyboardIcon, PlusIcon } from "../components/icons";
+import { ChevronRightIcon, CloseIcon, KeyboardIcon, PlusIcon } from "../components/icons";
 import { registerCategory, type SettingItem, type SettingsSection } from "./registry";
 import { ui } from "../app/store";
 
@@ -51,24 +51,28 @@ export const ACTION_LABELS: Record<Action, string> = {
   lock_everything: "Lock everything",
 };
 
-const GROUPS: { title: string; actions: Action[] }[] = [
+/** Shortcut groups; `folded` actions are alike and shown behind one row. */
+const GROUPS: { title: string; actions: Action[]; folded?: { label: string; actions: Action[] } }[] = [
   { title: "Tabs", actions: ["new_tab", "new_private_tab", "new_container_tab", "close_tab", "reopen_closed_tab", "next_tab", "previous_tab", "close_split"] },
   { title: "Navigation", actions: ["back", "forward", "reload", "stop", "home", "focus_address_bar", "focus_find"] },
   { title: "Zoom", actions: ["zoom_in", "zoom_out", "zoom_reset"] },
   {
     title: "Workspaces",
-    actions: [
-      "new_workspace",
-      "switch_workspace_1",
-      "switch_workspace_2",
-      "switch_workspace_3",
-      "switch_workspace_4",
-      "switch_workspace_5",
-      "switch_workspace_6",
-      "switch_workspace_7",
-      "switch_workspace_8",
-      "switch_workspace_9",
-    ],
+    actions: ["new_workspace"],
+    folded: {
+      label: "Switch to workspace 1 to 9",
+      actions: [
+        "switch_workspace_1",
+        "switch_workspace_2",
+        "switch_workspace_3",
+        "switch_workspace_4",
+        "switch_workspace_5",
+        "switch_workspace_6",
+        "switch_workspace_7",
+        "switch_workspace_8",
+        "switch_workspace_9",
+      ],
+    },
   },
   { title: "Interface", actions: ["toggle_compact", "cycle_sidebar", "open_settings", "toggle_dev_tools", "lock_everything"] },
 ];
@@ -231,6 +235,51 @@ function gestureItem(g: (typeof GESTURES)[number]): SettingItem {
   };
 }
 
+/** Whether a group's folded shortcuts are shown, by group title. */
+const [unfolded, setUnfolded] = createSignal<string | null>(null);
+
+function shortcutItem(action: Action): SettingItem {
+  return {
+    kind: "custom",
+    id: `shortcut-${action}`,
+    label: ACTION_LABELS[action],
+    note: () => ui.shortcuts.find((s) => s.action === action)?.chords.join(" ") ?? "",
+    render: () => <ShortcutRow action={action} />,
+  };
+}
+
+/** The row that shows or hides a group's folded shortcuts, with their first and last keys. */
+function foldItem(group: string, fold: { label: string; actions: Action[] }): SettingItem {
+  const first = (action: Action | undefined) => ui.shortcuts.find((s) => s.action === action)?.chords[0];
+  const range = () => {
+    const [a, b] = [first(fold.actions[0]), first(fold.actions.at(-1))];
+    return a && b ? `${a} to ${b}` : "";
+  };
+  return {
+    kind: "custom",
+    id: `shortcut-fold-${group}`,
+    label: fold.label,
+    // Searched like the rows it hides.
+    note: () => fold.actions.map((a) => ACTION_LABELS[a]).join(" "),
+    render: () => (
+      <button
+        class="setting shortcut-fold"
+        classList={{ open: unfolded() === group }}
+        aria-expanded={unfolded() === group}
+        onClick={() => setUnfolded(unfolded() === group ? null : group)}
+      >
+        <span class="setting-text">
+          <span class="setting-label">{fold.label}</span>
+          <span class="setting-note">{range()}</span>
+        </span>
+        <span class="shortcut-fold-chevron">
+          <ChevronRightIcon />
+        </span>
+      </button>
+    ),
+  };
+}
+
 registerCategory({
   id: "shortcuts",
   title: "Shortcuts",
@@ -238,19 +287,16 @@ registerCategory({
   icon: KeyboardIcon,
   order: 60,
   sections: (): SettingsSection[] => [
-    { title: "Sidebar gestures", items: GESTURES.map(gestureItem) },
     ...GROUPS.map((group) => ({
       title: group.title,
-      items: group.actions.map(
-        (action): SettingItem => ({
-          kind: "custom",
-          id: `shortcut-${action}`,
-          label: ACTION_LABELS[action],
-          note: () => ui.shortcuts.find((s) => s.action === action)?.chords.join(" ") ?? "",
-          render: () => <ShortcutRow action={action} />,
-        }),
-      ),
+      items: [
+        ...group.actions.map(shortcutItem),
+        ...(group.folded
+          ? [foldItem(group.title, group.folded), ...(unfolded() === group.title ? group.folded.actions.map(shortcutItem) : [])]
+          : []),
+      ],
     })),
+    { title: "Sidebar gestures", items: GESTURES.map(gestureItem) },
     {
       items: [
         {

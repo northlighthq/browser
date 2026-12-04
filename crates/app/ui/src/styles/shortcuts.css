@@ -129,3 +129,23 @@
   color: var(--text);
   font-weight: 600;
 }
+
+/* A row standing for several alike shortcuts; the chevron turns when they are shown. */
+.shortcut-fold {
+  width: 100%;
+  text-align: left;
+}
+
+.shortcut-fold:hover {
+  background: var(--fill-hover);
+}
+
+.shortcut-fold-chevron {
+  display: flex;
+  color: var(--text-3);
+  transition: transform 220ms var(--spring);
+}
+
+.shortcut-fold.open .shortcut-fold-chevron {
+  transform: rotate(90deg);
+}
