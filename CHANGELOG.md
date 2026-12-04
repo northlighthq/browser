@@ -63,9 +63,13 @@ All notable changes to this project are documented in this file. The format is b
   You choose the profile and what to import, see which of its files will be read, and
   none of your data is read before you start; the other browser must be closed.
   Passwords are saved encrypted in Passwords & keys (the ones you already saved are
-  kept), tabs open unloaded in a new workspace, and cookies, off by default, go into
-  your default session. Afterwards the browser offers to remove the imported passwords
-  and the cookies from the other browser, where other programs can read them easily.
+  kept), tabs open unloaded in a new workspace that is kept, with its tabs, across
+  restarts like any other, and cookies, off by default, go into your default session.
+  Afterwards the browser offers to remove the imported passwords and the cookies from
+  the other browser, where other programs can read them easily. The offer says when
+  that browser's settings show sync turned on or an account signed in, since sync may
+  bring back what is removed, and that removing cookies removes all of that profile's
+  cookies, not only the imported ones, signing you out of every site there.
   Bookmark folders are not kept; KWallet and the newest Chromium keyring format are not
   supported yet.
 - Linux: file choosers work. `<input type=file>` (one file, several files or a folder),

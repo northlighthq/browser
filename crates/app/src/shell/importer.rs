@@ -13,7 +13,8 @@
 //!   back as a posted task. Only one step runs at a time.
 //! - Passwords are sealed into the Passwords keyring on arrival (an unlocked keyring
 //!   is asked for first); cookies go into the default session's cookie store, never a
-//!   private one; tabs open unloaded in a new workspace and are not written anywhere.
+//!   private one; tabs open unloaded in a new workspace and are then kept like every
+//!   other tab, sealed between runs (`session_restore`, ADR 0048).
 //! - What the UI page is sent names profiles, files and counts, never a value read.
 //!   Nothing read is logged.
 
@@ -27,6 +28,7 @@ use import::chromium::crypt::KeySource;
 use import::chromium::keyring::Libsecret;
 use import::read::{self, Imported, Stop};
 use import::sources::{self, Home, Profile};
+use import::sync::{self, SyncState};
 use import::{Choices, Read, cleanup, lock};
 use passwords::{import_logins, passwords_keyring, unlock_passwords_then};
 use std::collections::BTreeMap;
@@ -79,6 +81,9 @@ struct Done {
     /// Every login read is saved here, so the source's may be removed.
     offer_passwords: bool,
     offer_cookies: bool,
+    /// What the source's settings say about syncing with an account, read when
+    /// passwords or cookies were imported, for the offer to remove them.
+    sync: SyncState,
     cleaned: Option<Vec<String>>,
 }
 
@@ -290,6 +295,7 @@ fn now_secs() -> i64 {
 struct Arrived {
     imported: Imported,
     download_dir_exists: bool,
+    sync: SyncState,
 }
 
 fn begin(primary_password: Option<SecretText>) -> Result<(), String> {
@@ -351,9 +357,19 @@ fn begin(primary_password: Option<SecretText>) -> Result<(), String> {
                     })
                 })
                 .is_some_and(|d| d.is_dir());
+            // Only to warn before removing secrets from the source; the review lists it.
+            let sync = if choices.passwords || choices.cookies {
+                sync::of_profile(&reading).unwrap_or_else(|e| {
+                    eprintln!("warning: cannot tell whether the profile syncs: {e}");
+                    SyncState::NotSeen
+                })
+            } else {
+                SyncState::NotSeen
+            };
             Ok(Arrived {
                 imported,
                 download_dir_exists,
+                sync,
             })
         },
         move |arrived| match arrived {
@@ -374,6 +390,7 @@ fn apply(profile: Profile, arrived: Arrived) {
     let Arrived {
         imported,
         download_dir_exists,
+        sync,
     } = arrived;
     let mut lines = Vec::new();
     let mut waiting = 0;
@@ -450,6 +467,7 @@ fn apply(profile: Profile, arrived: Arrived) {
             // Set once the vault and CEF answered.
             offer_passwords: false,
             offer_cookies: false,
+            sync,
             cleaned: None,
         });
     });
@@ -914,6 +932,9 @@ pub(super) struct UiImportDone {
     offer_cookies: bool,
     /// Cookies of the source that were not imported, which removing its cookies loses.
     cookies_left_out: u32,
+    /// What the source's settings say about sync: `on`, `signed_in`, or nothing seen
+    /// (the general caveat).
+    sync: Option<&'static str>,
     /// Files changed or removed in the source profile, once the user removed secrets.
     cleaned: Option<Vec<String>>,
 }
@@ -965,6 +986,11 @@ pub(super) fn push() {
                 offer_cookies: d.offer_cookies,
                 cookies_left_out: u32::try_from(d.cookies.refused + d.cookies.skipped)
                     .unwrap_or(u32::MAX),
+                sync: match d.sync {
+                    SyncState::On => Some("on"),
+                    SyncState::SignedIn => Some("signed_in"),
+                    SyncState::NotSeen => None,
+                },
                 cleaned: d.cleaned.clone(),
             }),
             _ => None,

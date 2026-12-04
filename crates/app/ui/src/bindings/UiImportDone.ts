@@ -14,6 +14,11 @@ finishing: boolean, offerPasswords: boolean, offerCookies: boolean,
  */
 cookiesLeftOut: number, 
 /**
+ * What the source's settings say about sync: `on`, `signed_in`, or nothing seen
+ * (the general caveat).
+ */
+sync: string | null, 
+/**
  * Files changed or removed in the source profile, once the user removed secrets.
  */
 cleaned: Array<string> | null, };

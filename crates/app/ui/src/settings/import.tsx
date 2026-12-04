@@ -206,6 +206,17 @@ function Review() {
   );
 }
 
+/** What sync may do to a removal, as specific as the source's settings allow. */
+function syncWarning(browser: string, sync: string | null): string {
+  if (sync === "on") {
+    return `This ${browser} profile has sync turned on: sync may bring back what you remove, or remove it on your other devices too. Turn sync off in ${browser}, or remove them from the account as well.`;
+  }
+  if (sync === "signed_in") {
+    return `This ${browser} profile is signed in to an account, which may keep passwords of its own: ${browser} may download them again after you remove them here.`;
+  }
+  return `If ${browser} syncs with an account, sync may bring back what you remove, or remove it on your other devices too.`;
+}
+
 function Done() {
   const done = () => state()?.done;
   return (
@@ -226,9 +237,17 @@ function Done() {
                 {d().offerPasswords && d().offerCookies ? " and " : ""}
                 {d().offerCookies ? "cookies" : ""} you imported. Programs that steal data from browsers look there first, and
                 they are protected there only by your login. You can remove them from {d().profile.browser} now (it must stay
-                closed). If {d().profile.browser} syncs with an account, removing them may also remove them on your other
-                devices, or sync may bring them back; backups of that profile keep them.
+                closed); backups of that profile keep them.
               </p>
+              <p class="setting-note" id="import-sync-warning">
+                {syncWarning(d().profile.browser, d().sync)}
+              </p>
+              <Show when={d().offerCookies}>
+                <p class="setting-note" id="import-cookies-warning">
+                  Removing cookies removes all cookies of this {d().profile.browser} profile, not only the ones you imported,
+                  and signs you out of every site in {d().profile.browser}.
+                </p>
+              </Show>
               <div class="setting import-actions">
                 <Show when={d().offerPasswords}>
                   <button class="button" id="import-clean-passwords" onClick={() => setConfirming({ passwords: true, cookies: false })}>
@@ -247,7 +266,7 @@ function Done() {
                     <span class="setting-note">
                       {c().passwords
                         ? `Remove the saved passwords from this ${d().profile.browser} profile? Every one of them is saved here. This cannot be undone.`
-                        : `Remove all cookies from this ${d().profile.browser} profile? This signs you out of sites there and cannot be undone.` +
+                        : `Remove all cookies from this ${d().profile.browser} profile, not only the imported ones? This signs you out of every site in ${d().profile.browser} and cannot be undone.` +
                           (d().cookiesLeftOut > 0
                             ? ` ${d().cookiesLeftOut} of its cookies could not be imported and will be lost.`
                             : "")}
