@@ -54,6 +54,10 @@ pub(super) fn set_compact(compact: bool) -> Result<(), String> {
         let from = sidebar_width(s)
             .filter(|_| s.window.is_some() && !s.settings_open && s.compact != compact);
         s.compact = compact;
+        // A peek ends with the sidebar's change of width.
+        s.sidebar_peek = false;
+        s.peek_motion = None;
+        s.peek_shown = 0.0;
         let running = s.sidebar_motion.is_some();
         if let Some(from) = from {
             s.sidebar_motion = Some(SidebarMotion {
@@ -97,6 +101,89 @@ pub(super) fn set_new_tab_position(position: NewTabPosition) -> Result<(), Strin
     settings_changed(Setting::NewTabPosition)
 }
 
+/// Shows the compact sidebar wide over the pages, or compact again: only its overlay
+/// changes, so the pages keep their place and size.
+pub(super) fn peek_sidebar(peek: bool) {
+    let start = with_shell(|s| {
+        let peek = peek && s.compact && !s.settings_open;
+        if std::mem::replace(&mut s.sidebar_peek, peek) == peek {
+            return false;
+        }
+        let running = s.peek_motion.is_some();
+        s.peek_motion = Some(PeekMotion {
+            from: s.peek_shown,
+            started: Instant::now(),
+        });
+        !running
+    });
+    if start {
+        // The page corners under the wide sidebar would be drawn over it.
+        place_corner_masks();
+        push_state();
+        step_peek();
+    }
+}
+
+/// The compact sidebar widening over the pages or narrowing back (see `peek_sidebar`).
+pub(in crate::shell) struct PeekMotion {
+    /// How much of the wide sidebar was shown when the motion started, 0 to 1.
+    from: f64,
+    started: Instant,
+}
+
+/// One step of the peek's motion: the overlay takes the width it has now, and the next
+/// step is scheduled until the motion is over. Narrowing back, the UI page draws the
+/// sidebar wide until it is compact again.
+fn step_peek() {
+    let (more, ended) = with_shell(|s| {
+        let Some(motion) = &s.peek_motion else {
+            return (false, false);
+        };
+        let to = if s.sidebar_peek { 1.0 } else { 0.0 };
+        let duration = Duration::from_millis(if s.sidebar_peek {
+            dock::OPEN_MS
+        } else {
+            dock::CLOSE_MS
+        });
+        let time = motion.started.elapsed().as_secs_f64() / duration.as_secs_f64();
+        if time >= 1.0 {
+            s.peek_shown = to;
+            s.peek_motion = None;
+            return (false, true);
+        }
+        s.peek_shown = motion.from + (to - motion.from) * dock::spring(time);
+        (true, false)
+    });
+    place_sidebar();
+    if ended {
+        place_corner_masks();
+        push_state();
+    }
+    if more {
+        let mut task = PeekStepTask::new();
+        if post_delayed_task(ThreadId::UI, Some(&mut task), SIDEBAR_STEP_MS) != 1 {
+            eprintln!("error: cannot schedule the sidebar's peek; it takes its width at once");
+            with_shell(|s| {
+                s.peek_motion = None;
+                s.peek_shown = if s.sidebar_peek { 1.0 } else { 0.0 };
+            });
+            place_sidebar();
+            place_corner_masks();
+            push_state();
+        }
+    }
+}
+
+wrap_task! {
+    struct PeekStepTask {}
+
+    impl Task {
+        fn execute(&self) {
+            step_peek();
+        }
+    }
+}
+
 /// How long the sidebar takes to widen or narrow: the dock's opening time, the short
 /// duration the interface uses for what moves.
 const SIDEBAR_MOTION: Duration = Duration::from_millis(dock::OPEN_MS);
@@ -134,12 +221,12 @@ fn step_sidebar() {
         if over {
             s.sidebar_motion = None;
         }
-        (!over, s.ui_view.clone(), s.window.clone())
+        (!over, s.sidebar_room.clone(), s.window.clone())
     });
-    if let (Some(ui_view), Some(window)) = (ui_view, window) {
-        // Its preferred width is `sidebar_width` (see `UiViewDelegate`); the pages
-        // follow in the same layout.
-        View::from(&ui_view).invalidate_layout();
+    if let (Some(room), Some(window)) = (ui_view, window) {
+        // Its preferred width is `sidebar_width` (see `SidebarRoomDelegate`); the
+        // pages and the UI view's overlay follow in the same layout.
+        View::from(&room).invalidate_layout();
         window.layout();
     }
     if more {

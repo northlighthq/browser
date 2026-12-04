@@ -252,6 +252,11 @@ pub enum Command {
     SetCompact {
         compact: bool,
     },
+    /// Shows the compact sidebar wide over the pages while the pointer is on it, or
+    /// compact again; ignored while the sidebar is not compact.
+    PeekSidebar {
+        peek: bool,
+    },
     /// Lets plugins draw the pieces of the interface the user accepted for them, or
     /// turns every replacement off (the escape chord's lock card).
     SetReplacements {
@@ -1034,6 +1039,9 @@ pub fn announced(command: &Command) -> Announced {
             Silent("a mark for the memory governor; a woken tab reports itself (tab.woke)")
         }
         Command::SetCompact { .. } => Emits(&[K::WindowCompactChanged]),
+        Command::PeekSidebar { .. } => {
+            Silent("follows the pointer for a moment; the sidebar stays compact")
+        }
         Command::SetReplacements { .. } => Silent(
             "the user's escape from plugins that replace pieces of the interface: no plugin is told, it only stops drawing them",
         ),
@@ -1743,6 +1751,7 @@ mod tests {
             Command::SetMuted { id: 1, muted: true },
             Command::SetKeepActive { id: 1, keep: true },
             Command::SetCompact { compact: true },
+            Command::PeekSidebar { peek: true },
             Command::SetReplacements { enabled: false },
             Command::MinimizeWindow,
             Command::ToggleMaximizeWindow,

@@ -20,6 +20,7 @@ export const [ui, setUi] = createStore<UiState>({
   find: null,
   zoom: 100,
   compact: false,
+  sidebarPeek: false,
   arrangement: null,
   safeMode: false,
   replacements: true,

@@ -12,7 +12,7 @@ mod shortcut;
 mod space;
 mod tab;
 use appearance::*;
-pub(super) use appearance::{SidebarMotion, overridden, sidebar_width, theme_refusal};
+pub(super) use appearance::{PeekMotion, SidebarMotion, overridden, sidebar_width, theme_refusal};
 use navigation::*;
 use options::*;
 #[cfg(target_os = "linux")]
@@ -146,6 +146,10 @@ pub(super) fn run(command: Command) {
         Command::ToggleMaximizeWindow => toggle_maximize_window(),
         Command::CloseWindow => close_window(),
         Command::SetCompact { compact } => set_compact(compact),
+        Command::PeekSidebar { peek } => {
+            peek_sidebar(peek);
+            Ok(())
+        }
         Command::SetReplacements { enabled } => set_replacements(enabled),
         Command::SetAddressBar { position } => set_address_bar(position),
         Command::SetSidebarSide { side } => set_sidebar_side(side),

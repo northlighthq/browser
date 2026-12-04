@@ -25,7 +25,7 @@ pub(super) fn show_settings(open: bool) {
             s.theme_exported = None;
         }
         (
-            s.ui_view.clone(),
+            s.sidebar_room.clone(),
             s.column.clone(),
             s.window.clone(),
             s.corner_masks.clone(),
@@ -42,12 +42,13 @@ pub(super) fn show_settings(open: bool) {
     if let Some(divider) = divider {
         divider.set_visible(i32::from(!open));
     }
-    if let Some(view) = &view {
-        View::from(view).invalidate_layout();
+    if let Some(room) = &view {
+        View::from(room).invalidate_layout();
     }
     if let Some(window) = window {
         window.layout();
     }
+    let view = with_shell(|s| s.ui_view.clone());
     sync_dock(false);
     if !open {
         layout_pages();

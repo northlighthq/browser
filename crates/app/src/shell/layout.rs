@@ -72,6 +72,21 @@ pub(super) fn sidebar_side_shown(s: &Shell) -> SidebarSide {
     }
 }
 
+/// How wide the sidebar is when it is not compact, by the layout in use for the other
+/// settings now: the width the compact sidebar takes while it peeks.
+pub(super) fn wide_sidebar_width(s: &Shell) -> Option<i32> {
+    let own = s.own_layout.as_ref()?;
+    let layout = looks::layout_in_use(&s.themes, &s.theme, own, s.safe_mode);
+    let settings = rules::Settings {
+        compact: false,
+        ..layout_settings(s)
+    };
+    layout
+        .arrange(&settings)
+        .ok()
+        .map(|a| i32::from(a.sidebar.size))
+}
+
 /// The address field is in the top bar.
 pub(super) fn omnibox_in_top_bar(s: &Shell) -> bool {
     s.arrangement

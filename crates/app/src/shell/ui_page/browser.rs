@@ -398,13 +398,19 @@ wrap_task! {
 
     impl Task {
         fn execute(&self) {
-            let Some(view) = with_shell(|s| s.ui_view.take()) else { return };
-            let mut view = View::from(&view);
-            // The UI view is a direct child of the window.
-            match view.parent_view().and_then(|p| p.as_panel()) {
-                Some(parent) => parent.remove_child_view(Some(&mut view)),
-                None => eprintln!("error: the browser UI view has no parent panel to leave"),
-            }
+            let (view, overlay) = with_shell(|s| (s.ui_view.take(), s.sidebar_overlay.take()));
+            let Some(overlay) = overlay else {
+                if view.is_some() {
+                    eprintln!("error: the browser UI view has no overlay to leave");
+                }
+                return;
+            };
+            // The UI view is in an overlay (see `adopt_sidebar`). Held while the overlay
+            // lets go of it, so that releasing it here destroys the view, and with it
+            // the browser, as for the surface.
+            let view = overlay.contents_view();
+            overlay.destroy();
+            drop(view);
         }
     }
 }

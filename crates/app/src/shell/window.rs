@@ -252,9 +252,16 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
         Some(&mut ui_delegate),
     )
     .ok_or("cannot create the UI view")?;
-    let mut ui_as_view = View::from(&ui_view);
-    row.add_child_view(Some(&mut ui_as_view));
-    layout.set_flex_for_view(Some(&mut ui_as_view), 0);
+    // The sidebar's room in the row. The UI view is drawn over it in an overlay (see
+    // `adopt_sidebar`): browser views draw above the views around them, so only an
+    // overlay can widen over the pages without moving them when the compact sidebar
+    // peeks.
+    let room = panel_create(Some(&mut SidebarRoomDelegate::new()))
+        .ok_or("cannot create the sidebar's room")?;
+    let mut room_as_view = View::from(&room);
+    room_as_view.set_background_color(background());
+    row.add_child_view(Some(&mut room_as_view));
+    layout.set_flex_for_view(Some(&mut room_as_view), 0);
 
     let column = panel_create(Some(&mut ColumnPanelDelegate::new()))
         .ok_or("cannot create the page column")?;
@@ -299,6 +306,7 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
     with_shell(|s| {
         s.window = Some(window.clone());
         s.row = Some(row.clone());
+        s.sidebar_room = Some(room.clone());
         s.column = Some(column);
         s.content = Some(content);
         s.content_layout = Some(content_layout);
@@ -307,7 +315,7 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
     });
     if side == SidebarSide::Right {
         // -1: the last place.
-        row.reorder_child_view(Some(&mut ui_as_view), -1);
+        row.reorder_child_view(Some(&mut room_as_view), -1);
     }
 
     if with_shell(|s| s.dock.panel.is_some()) {
@@ -332,11 +340,11 @@ pub(super) fn apply_layout() {
 /// dock was on. The pages and their corners follow in the next layout (see
 /// `ContentPanelDelegate`).
 fn lay_out_window(dock_before: DockSide) {
-    let (window, row, ui_view, content, top_bar, side) = with_shell(|s| {
+    let (window, row, room, content, top_bar, side) = with_shell(|s| {
         (
             s.window.clone(),
             s.row.clone(),
-            s.ui_view.clone(),
+            s.sidebar_room.clone(),
             s.content.clone(),
             s.top_bar.clone(),
             sidebar_side_shown(s),
@@ -345,15 +353,15 @@ fn lay_out_window(dock_before: DockSide) {
     let (Some(window), Some(row), Some(_)) = (window, row, content) else {
         return;
     };
-    if let Some(ui_view) = ui_view {
+    if let Some(room) = room {
         let index = match side {
             SidebarSide::Left => 0,
             // -1: the last place.
             SidebarSide::Right => -1,
         };
-        let mut view = View::from(&ui_view);
+        let mut view = View::from(&room);
         row.reorder_child_view(Some(&mut view), index);
-        // Its preferred width is the arrangement's (see `UiViewDelegate`).
+        // Its preferred width is the arrangement's (see `SidebarRoomDelegate`).
         view.invalidate_layout();
     }
     // The top bar is the window's title bar: always shown, with the address field in it
@@ -473,6 +481,12 @@ wrap_window_delegate! {
             }
             set_app_icon(window);
             window.show();
+            // Below the overlays added after it (corner masks, surface, divider).
+            if let Err(e) = adopt_sidebar(window) {
+                eprintln!("error: {e}");
+                quit_message_loop();
+                return;
+            }
             if let Err(e) = add_corner_masks(window) {
                 eprintln!("warning: {e}; the page keeps square corners");
             }
@@ -594,4 +608,83 @@ wrap_panel_delegate! {
     impl ViewDelegate {}
 
     impl PanelDelegate {}
+}
+
+wrap_panel_delegate! {
+    struct SidebarRoomDelegate {}
+
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            let (sidebar, open, window) = with_shell(|s| (sidebar_width(s), s.settings_open, s.window.clone()));
+            let width = match window {
+                // The settings cover the page area (see `show_settings`).
+                Some(window) if open => View::from(&window).size().width,
+                // The arrangement's sidebar, or on its way there (see `set_compact`). It
+                // exists before the window (see `open`); without one, 0 asks for the
+                // view's own size.
+                _ => sidebar.unwrap_or(0),
+            };
+            Size { width, height: WINDOW_SIZE.height }
+        }
+
+        fn on_layout_changed(&self, _view: Option<&mut View>, _new_bounds: Option<&Rect>) {
+            place_sidebar();
+        }
+
+        // See `MainWindowDelegate::on_theme_changed`.
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            if let Some(view) = view {
+                view.set_background_color(background());
+            }
+        }
+    }
+
+    impl PanelDelegate {}
+}
+
+/// Puts the UI view in its overlay over the sidebar's room. Done once the window is
+/// shown, before the other overlays, which are drawn above it.
+fn adopt_sidebar(window: &Window) -> Result<(), String> {
+    let ui_view = with_shell(|s| s.ui_view.clone()).ok_or("the UI view is missing")?;
+    let overlay = window
+        .add_overlay_view(Some(&mut View::from(&ui_view)), DockingMode::CUSTOM, 1)
+        .ok_or("cannot put the browser UI over the window")?;
+    with_shell(|s| s.sidebar_overlay = Some(overlay.clone()));
+    place_sidebar();
+    overlay.set_visible(1);
+    Ok(())
+}
+
+/// Puts the UI view's overlay over the sidebar's room, as wide as a wide sidebar while
+/// the compact one peeks, on the side of the room that faces the pages.
+pub(super) fn place_sidebar() {
+    let Some((overlay, room, window, peek, side)) = with_shell(|s| {
+        Some((
+            s.sidebar_overlay.clone()?,
+            s.sidebar_room.clone()?,
+            s.window.clone()?,
+            (s.peek_shown > 0.0)
+                .then(|| wide_sidebar_width(s).map(|w| (w, s.peek_shown)))
+                .flatten(),
+            sidebar_side_shown(s),
+        ))
+    }) else {
+        return;
+    };
+    let origin = client_origin(&window);
+    let b = View::from(&room).bounds_in_screen();
+    // Between two widths that fit in u16, so the cast cannot overflow.
+    let width = peek.map_or(b.width, |(wide, shown)| {
+        b.width + (f64::from((wide - b.width).max(0)) * shown).round() as i32
+    });
+    let x = match side {
+        SidebarSide::Left => b.x - origin.x,
+        SidebarSide::Right => b.x - origin.x + b.width - width,
+    };
+    overlay.set_bounds(Some(&Rect {
+        x,
+        y: b.y - origin.y,
+        width,
+        height: b.height,
+    }));
 }

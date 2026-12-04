@@ -28,8 +28,18 @@ pub(super) struct Shell {
     pub(super) stage_layout: Option<BoxLayout>,
     pub(super) content: Option<Panel>,
     pub(super) content_layout: Option<BoxLayout>,
-    /// The row below the top bar: the sidebar and the page column.
+    /// The row below the top bar: the sidebar's room and the page column.
     pub(super) row: Option<Panel>,
+    /// The sidebar's room in the row; the UI view is drawn over it (see `place_sidebar`).
+    pub(super) sidebar_room: Option<Panel>,
+    /// The overlay that holds the UI view, over the sidebar's room or, while the settings
+    /// are open, over the whole window.
+    pub(super) sidebar_overlay: Option<OverlayController>,
+    /// The compact sidebar shows wide over the pages while the pointer is on it.
+    pub(super) sidebar_peek: bool,
+    /// How much of the wide sidebar the peek shows, 0 to 1, and its motion there.
+    pub(super) peek_shown: f64,
+    pub(super) peek_motion: Option<PeekMotion>,
     /// The top bar: a window the UI page opens and draws into (see `adopt_top_bar`).
     /// Created the first time the address bar moves to the top; hidden, not closed,
     /// when it moves back.

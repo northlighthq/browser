@@ -37,6 +37,7 @@ import { captureRows } from "./sidebar/tablist/glide";
 import { renameGroup } from "./sidebar/tablist/rows";
 import { TopBar } from "./layout/titlebar";
 import { mountTopBar, topBarShown } from "./layout/topbar";
+import { watchPeek } from "./sidebar/peek";
 
 declare global {
   // The latest state, read by the end-to-end tests through DevTools. The UI page is
@@ -156,11 +157,14 @@ for (const action of ["setting.toggle", "setting.choose", "setting.reset"]) {
   onPerform(action, (target, value) => target?.kind === "setting" && performSetting(action, target.key, value));
 }
 document.addEventListener("contextmenu", onContextMenu);
+watchPeek();
 document.addEventListener("pointerdown", notePress, true);
 
-// The settings cover the whole window, so the compact layout never applies to them.
+// The settings cover the whole window, so the compact layout never applies to them; a
+// peeking sidebar is drawn wide (sidebar/peek.ts).
 createRoot(() => {
-  bodyClass(document, "compact", () => ui.compact && !ui.settingsOpen);
+  bodyClass(document, "compact", () => ui.compact && !ui.sidebarPeek && !ui.settingsOpen);
+  bodyClass(document, "peek", () => ui.sidebarPeek && !ui.settingsOpen);
   bodyClass(document, "light", () => ui.light);
   createEffect(() => applyLook(document));
 });
