@@ -505,6 +505,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Unlocking, setting up and saving passwords ask in a sheet that rises in the sidebar,
+  like the other questions, instead of a card over the page; the confirmation of a
+  save shows there too. From the settings they still open next to the row that asked,
+  and the login list's unlock still opens from the field.
 - Permission requests, warnings and notices open with a symbol and a title saying what
   they are about. A stopped address offers going back first; continuing to it anyway is
   a quiet link under the buttons. A plugin's notice closes with its own button instead
