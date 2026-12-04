@@ -319,6 +319,13 @@ pub const CHROMIUM_SITE_RECORDS: &[&str] = &[
     // The client hints each origin asked for with `Accept-CH` (observed), kept so the
     // first request of a later visit carries them; emptied, a site asks again.
     "profile.content_settings.exceptions.client_hints",
+    // The directory last picked in a file chooser opened by the File System Access API,
+    // per origin (observed after a site's `showOpenFilePicker`): a visited site with a
+    // local path. Emptied, the chooser opens at its default directory.
+    "profile.content_settings.exceptions.file_system_access_chooser_data",
+    // The same chooser's last picked directory per origin, kept alongside the above
+    // (observed together with it).
+    "profile.content_settings.exceptions.file_system_last_picked_directory",
 ];
 
 /// The preferences of a new profile, as the JSON of Chromium's `Preferences` file:

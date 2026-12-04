@@ -703,7 +703,8 @@ All notable changes to this project are documented in this file. The format is b
 
 - The profile no longer keeps a list of the sites visited in Chromium's preferences:
   Chromium recorded a site engagement and a media engagement entry for every site, and
-  the client hints of sites that asked for them, in the default profile and in
+  the client hints of sites that asked for them and the directory last picked in a
+  site's file chooser, in the default profile and in
   containers, and wrote them at exit. The browser now
   empties them at start and before it exits; while it runs, they can still be in the
   file between Chromium's saves.

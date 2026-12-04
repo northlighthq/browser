@@ -79,14 +79,18 @@ resolved but the page's and `easylist.to` for our filter lists (`defaultsStrace`
   whether or not the page played anything), besides the permission answers ADR 0038
   manages; a request the browser denies without asking added `midi_sysex` (see ADR
   0038). A later probe with a site that sends `Accept-CH` found
-  `client_hints` (the hints each origin asked for) as well. Chromium saves them
+  `client_hints` (the hints each origin asked for) as well, and a site that opened a
+  file chooser through the File System Access API added
+  `file_system_access_chooser_data` and `file_system_last_picked_directory` (the
+  directory last picked, per origin). Chromium saves them
   lazily: a probe found none in the file while it browsed and all of them after exit.
   Chromium 158 has no switch, feature or preference that stops them (`strings
   libcef.so` has no `RecordMediaEngagementScores`), so the browser empties them when
   a context is ready and before CEF shuts down, and when a protected container's
   context is released (`privacy::CHROMIUM_SITE_RECORDS`). Emptying the client hints
   means a site's first request of a later session goes without them until the site
-  asks again. While the browser runs they can be in the file between Chromium's
+  asks again; emptying the chooser's records means its next file chooser opens at the
+  default directory. While the browser runs they can be in the file between Chromium's
   saves, and after a crash or a `SIGTERM` (observed: `site_engagement` stayed after
   one) until the next start. A deleted
   container's directory keeps all its site data until the next start removes it. The
