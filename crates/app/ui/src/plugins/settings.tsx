@@ -113,7 +113,7 @@ function PluginsCategory() {
           <span class="setting-label">Install a plugin</span>
           <span class="setting-note">From a package file; you see what it asks for before anything is installed</span>
         </span>
-        <button class="button primary" id="plugin-choose" onClick={() => runPlugin({ do: "open" })}>
+        <button class="button" id="plugin-choose" onClick={() => runPlugin({ do: "open" })}>
           Choose a file…
         </button>
       </div>
