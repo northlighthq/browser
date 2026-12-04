@@ -629,6 +629,7 @@ pub(super) fn send_pending_state() {
                     message: &p.message,
                     default_text: &p.default_text,
                     remember: remember_scope(s, p.tab, &p.origin, p.permissions()),
+                    permissions: p.permissions(),
                 }),
         };
         let current = s

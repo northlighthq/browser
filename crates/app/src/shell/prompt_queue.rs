@@ -64,6 +64,9 @@ pub(super) struct UiPrompt<'a> {
     /// How long the answer is kept if the user asks to remember it; `None` when it
     /// cannot be remembered (a page dialog, screen capture).
     pub(super) remember: Option<RememberScope>,
+    /// What a permission request asks for, so the UI can show each one's symbol; empty
+    /// for a page dialog.
+    pub(super) permissions: &'a [Permission],
 }
 
 /// Queues a question for the user; the UI shows it when its tab is active.
