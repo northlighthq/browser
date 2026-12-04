@@ -195,6 +195,10 @@ pub const DISABLED_FEATURES: &[&str] = &[
     "MediaRouter",
     // Form field type queries to Google. Not observed on the audit pages.
     "AutofillServerCommunication",
+    // The PDF viewer's "Save to Google Drive" button, which uploads the document to the
+    // Google account signed in to the browser (this browser has none). Disabling the
+    // feature removes the button (`pdfSaveToDrive` in the viewer's data).
+    "PdfSaveToDrive",
     // Privacy Sandbox APIs still on by default in Chromium 158: Topics, Attribution
     // Reporting, Fenced Frames, Protected Audience. Disabling them removed
     // `document.browsingTopics`, `attributionSrc` and `HTMLFencedFrameElement` from

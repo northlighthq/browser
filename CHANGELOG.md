@@ -521,6 +521,8 @@ All notable changes to this project are documented in this file. The format is b
 - Ctrl+click on a tab selects it instead of showing it side by side (the tab's menu
   still offers "Open side by side"), and Shift+click selects a range instead of adding
   one tab; during a drag, Ctrl picks up tabs as Shift does.
+- The PDF viewer no longer shows a "Save to Google Drive" button: it needs a Google
+  account in the browser, which this browser does not have.
 - The accent colour, density, corners and glass of Settings › Appearance are kept as
   overrides of the theme's values; settings from earlier versions are converted when
   the browser starts. In the light theme the orange accent is slightly darker, so that

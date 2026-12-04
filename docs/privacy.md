@@ -189,7 +189,8 @@ Always (no setting):
   `--disable-background-networking`, `--disable-domain-reliability`.
 - Features disabled: `NetworkTimeServiceQuerying`, `AimEnabled`, `OptimizationHints`,
   `OptimizationGuideModelExecution`, `PredictionModelComponentDelivery`, `MediaRouter`,
-  `AutofillServerCommunication`, and the Privacy Sandbox set above.
+  `AutofillServerCommunication`, `PdfSaveToDrive` (the PDF viewer's "Save to Google
+  Drive" button), and the Privacy Sandbox set above.
 - Features enabled: `GlobalPrivacyControlApi`, `UniversalOptOutSettings` (the
   preference decides).
 - Preferences on every context: `safebrowsing.enabled` false,
