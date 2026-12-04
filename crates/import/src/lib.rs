@@ -34,6 +34,7 @@ pub mod firefox;
 pub mod lock;
 pub mod read;
 pub mod sources;
+pub mod sync;
 
 use std::collections::BTreeMap;
 use std::fmt;

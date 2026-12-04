@@ -75,6 +75,18 @@ pub fn plan(profile: &Profile, choices: Choices) -> Vec<String> {
                 .to_string()
         });
     }
+    if choices.passwords || choices.cookies {
+        // `sync::of_profile`: before offering to remove them from the source.
+        out.push(if chromium {
+            "Sync: whether \"Preferences\" says the profile syncs with an account (not the \
+             account itself)"
+                .to_string()
+        } else {
+            "Sync: whether \"prefs.js\" says the profile syncs with an account (not the \
+             account itself)"
+                .to_string()
+        });
+    }
     out
 }
 
