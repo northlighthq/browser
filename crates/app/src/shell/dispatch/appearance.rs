@@ -49,9 +49,25 @@ pub(super) fn close_window() -> Result<(), String> {
 
 /// Shows the sidebar with icons only, or in full.
 pub(super) fn set_compact(compact: bool) -> Result<(), String> {
-    with_shell(|s| s.compact = compact);
+    // The sidebar moves from the width it has now, also when it was already moving.
+    let start = with_shell(|s| {
+        let from = sidebar_width(s)
+            .filter(|_| s.window.is_some() && !s.settings_open && s.compact != compact);
+        s.compact = compact;
+        let running = s.sidebar_motion.is_some();
+        if let Some(from) = from {
+            s.sidebar_motion = Some(SidebarMotion {
+                from: f64::from(from),
+                started: Instant::now(),
+            });
+        }
+        from.is_some() && !running
+    });
     // The layout in use reads `compact` (the sidebar's width, at least).
     apply_layout();
+    if start {
+        step_sidebar();
+    }
     push_state();
     save_settings();
     emit(EventKind::WindowCompactChanged, || {
@@ -79,6 +95,71 @@ pub(super) fn set_sidebar_side(side: SidebarSide) -> Result<(), String> {
 pub(super) fn set_new_tab_position(position: NewTabPosition) -> Result<(), String> {
     with_shell(|s| s.new_tab_position = position);
     settings_changed(Setting::NewTabPosition)
+}
+
+/// How long the sidebar takes to widen or narrow: the dock's opening time, the short
+/// duration the interface uses for what moves.
+const SIDEBAR_MOTION: Duration = Duration::from_millis(dock::OPEN_MS);
+
+/// Time between two steps of the sidebar's motion, in ms.
+const SIDEBAR_STEP_MS: i64 = 8;
+
+/// The sidebar widening or narrowing to the arrangement's width after `compact` changed.
+pub(in crate::shell) struct SidebarMotion {
+    /// Its width when the motion started, in DIP.
+    from: f64,
+    started: Instant,
+}
+
+/// The sidebar's width now, in DIP: the arrangement's, or on its way there while it
+/// moves. `None` before the window is arranged.
+pub(in crate::shell) fn sidebar_width(s: &Shell) -> Option<i32> {
+    let target = f64::from(s.arrangement.as_ref()?.sidebar.size);
+    let Some(motion) = &s.sidebar_motion else {
+        return Some(target as i32);
+    };
+    let time = motion.started.elapsed().as_secs_f64() / SIDEBAR_MOTION.as_secs_f64();
+    // Between two widths that fit in u16, so the cast cannot overflow.
+    Some((motion.from + (target - motion.from) * dock::spring(time)).round() as i32)
+}
+
+/// One step of the sidebar's motion: the window is laid out with the width it has now,
+/// and the next step is scheduled until the motion is over.
+fn step_sidebar() {
+    let (more, ui_view, window) = with_shell(|s| {
+        let over = s
+            .sidebar_motion
+            .as_ref()
+            .is_none_or(|m| m.started.elapsed() >= SIDEBAR_MOTION);
+        if over {
+            s.sidebar_motion = None;
+        }
+        (!over, s.ui_view.clone(), s.window.clone())
+    });
+    if let (Some(ui_view), Some(window)) = (ui_view, window) {
+        // Its preferred width is `sidebar_width` (see `UiViewDelegate`); the pages
+        // follow in the same layout.
+        View::from(&ui_view).invalidate_layout();
+        window.layout();
+    }
+    if more {
+        let mut task = SidebarStepTask::new();
+        if post_delayed_task(ThreadId::UI, Some(&mut task), SIDEBAR_STEP_MS) != 1 {
+            eprintln!("error: cannot schedule the sidebar's motion; it takes its width at once");
+            with_shell(|s| s.sidebar_motion = None);
+            apply_layout();
+        }
+    }
+}
+
+wrap_task! {
+    struct SidebarStepTask {}
+
+    impl Task {
+        fn execute(&self) {
+            step_sidebar();
+        }
+    }
 }
 
 /// Turns the address's tints under the pointer on or off.

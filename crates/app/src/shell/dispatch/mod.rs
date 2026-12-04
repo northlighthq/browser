@@ -12,7 +12,7 @@ mod shortcut;
 mod space;
 mod tab;
 use appearance::*;
-pub(super) use appearance::{overridden, theme_refusal};
+pub(super) use appearance::{SidebarMotion, overridden, sidebar_width, theme_refusal};
 use navigation::*;
 use options::*;
 #[cfg(target_os = "linux")]

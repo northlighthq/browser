@@ -123,6 +123,8 @@ pub(super) struct Shell {
     pub(super) download_warnings: HashMap<u32, String>,
     /// The sidebar shows icons only.
     pub(super) compact: bool,
+    /// The sidebar moving to its width after `compact` changed (see `set_compact`).
+    pub(super) sidebar_motion: Option<SidebarMotion>,
     /// URLs of closed tabs and their sessions, most recent last, for Ctrl+Shift+T.
     pub(super) closed: Vec<(String, Session)>,
     /// Result of the search in the active tab while the find bar is open.
