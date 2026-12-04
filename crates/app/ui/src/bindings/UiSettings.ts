@@ -31,7 +31,11 @@ downloadDir: string, customDownloadDir: boolean,
 /**
  * The memory budget in MiB; `None` where the platform has no memory budget.
  */
-memoryBudgetMb: number | null, addressBar: AddressBar, sidebarSide: SidebarSide, newTabPosition: NewTabPosition, dockSide: DockSide, 
+memoryBudgetMb: number | null, addressBar: AddressBar, sidebarSide: SidebarSide, newTabPosition: NewTabPosition, 
+/**
+ * The address's pieces take their tints while the pointer is over the bar.
+ */
+addressColours: boolean, dockSide: DockSide, 
 /**
  * The appearance controls' choices; `None` where the theme editor set values no
  * choice of the control gives.

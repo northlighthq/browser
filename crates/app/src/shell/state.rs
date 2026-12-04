@@ -62,6 +62,8 @@ pub(super) struct Shell {
     pub(super) sidebar_side: SidebarSide,
     /// Where the sidebar's new tab row is.
     pub(super) new_tab_position: NewTabPosition,
+    /// Whether the address takes its tints under the pointer (see `settings`).
+    pub(super) address_colours: bool,
     /// The browser's own layout (`theme::builtin::default_layout`), read when the
     /// browser starts.
     pub(super) own_layout: Option<theme::layout::Layout>,

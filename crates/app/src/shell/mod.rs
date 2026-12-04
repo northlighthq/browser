@@ -237,6 +237,7 @@ pub fn open(
         s.address_bar = prefs.address_bar;
         s.sidebar_side = prefs.sidebar_side;
         s.new_tab_position = prefs.new_tab_position;
+        s.address_colours = prefs.address_colours;
         s.theme = prefs.theme.clone();
         s.theme_overrides = prefs.theme_overrides.clone();
         // Validated by `Settings::sanitized`.

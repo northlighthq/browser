@@ -114,6 +114,14 @@ registerCategory({
           value: () => ui.settings.glass,
           set: (glass) => setLook({ glass }),
         },
+        {
+          kind: "toggle",
+          id: "address-colours",
+          label: "Address colours",
+          note: "The site, path and query take a tint of their own while the pointer is over the address bar",
+          value: () => ui.settings.addressColours,
+          set: (on) => send({ cmd: "set_address_colours", on }),
+        },
       ],
     },
     {

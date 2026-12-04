@@ -77,7 +77,8 @@
 
 /* The field and the whole address drawn over it while it is not focused
    (`addressParts`): the host as text, the path dimmed, the query and fragment more so.
-   While the pointer is over the bar, every piece takes a faint tint of its own kind. */
+   While the pointer is over the bar, every piece takes a faint tint of its own kind,
+   unless the user turned the tints off (`tinted`). */
 .address-field {
   position: relative;
   display: flex;
@@ -118,19 +119,19 @@
   color: var(--text-off);
 }
 
-.omnibox:hover .address-part.part-host {
+.omnibox.tinted:hover .address-part.part-host {
   color: color-mix(in oklab, var(--ui-accent) 45%, var(--text));
 }
 
-.omnibox:hover .address-part.part-path {
+.omnibox.tinted:hover .address-part.part-path {
   color: color-mix(in oklab, var(--good) 55%, var(--text-2));
 }
 
-.omnibox:hover .address-part.part-query {
+.omnibox.tinted:hover .address-part.part-query {
   color: color-mix(in oklab, var(--warn) 55%, var(--text-2));
 }
 
-.omnibox:hover .address-part.part-fragment {
+.omnibox.tinted:hover .address-part.part-fragment {
   color: color-mix(in oklab, var(--bar) 55%, var(--text-2));
 }
 

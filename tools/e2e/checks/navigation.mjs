@@ -52,6 +52,17 @@ export const addressDrawnWhole = check("the address field shows the whole addres
     const now = await look();
     return ["two.html", host, "docs"].every((t) => now.find((p) => p.text === t)?.color !== of(t).color);
   });
+  // With the address colours turned off in the settings, the pieces keep their colours
+  // under the pointer; the setting is put back for later checks.
+  await command({ cmd: "set_address_colours", on: false });
+  try {
+    await waitFor("the tint gone with the setting off", async () => {
+      const now = await look();
+      return ["two.html", host, "docs"].every((t) => now.find((p) => p.text === t)?.color === of(t).color);
+    });
+  } finally {
+    await command({ cmd: "set_address_colours", on: true });
+  }
   // A press on the drawn address edits the whole address, as one on the field.
   await ui.send("Input.dispatchMouseEvent", { type: "mousePressed", x: px, y: py, button: "left", clickCount: 1 });
   await ui.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: px, y: py, button: "left", clickCount: 1 });

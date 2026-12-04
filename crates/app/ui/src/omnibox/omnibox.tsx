@@ -144,7 +144,7 @@ export function Omnibox(props: { bar?: boolean }) {
           background (its padding, the gaps between icons) leaves the focus where it is. */}
       <div
         class="omnibox"
-        classList={{ loading: ui.loading, suggesting: suggestions().length > 0 }}
+        classList={{ loading: ui.loading, suggesting: suggestions().length > 0, tinted: ui.settings.addressColours }}
         onMouseDown={(e) => {
           if (e.target === e.currentTarget) e.preventDefault();
         }}

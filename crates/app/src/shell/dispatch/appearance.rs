@@ -104,6 +104,12 @@ pub(super) fn set_new_tab_position(position: NewTabPosition) -> Result<(), Strin
     settings_changed(Setting::NewTabPosition)
 }
 
+/// Turns the address's tints under the pointer on or off.
+pub(super) fn set_address_colours(on: bool) -> Result<(), String> {
+    with_shell(|s| s.address_colours = on);
+    settings_changed(Setting::Appearance)
+}
+
 /// Makes the appearance controls' choices that are given as overrides of the chosen
 /// theme, refused when the look would break a rule.
 pub(super) fn set_appearance(

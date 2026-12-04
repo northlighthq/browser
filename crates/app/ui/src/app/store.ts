@@ -34,6 +34,7 @@ export const [ui, setUi] = createStore<UiState>({
     search: "duck_duck_go",
     customEngines: [],
     remoteSuggestions: false,
+    addressColours: true,
     followSystem: false,
     adBlocking: true,
     // Replaced by the browser's first state; these are the defaults of `privacy::Choices`.

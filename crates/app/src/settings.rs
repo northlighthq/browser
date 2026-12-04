@@ -72,6 +72,9 @@ pub struct Settings {
     pub sidebar_side: SidebarSide,
     /// Where the sidebar's new tab row is.
     pub new_tab_position: NewTabPosition,
+    /// Tint the address's host, path, query and fragment while the pointer is over the
+    /// address bar.
+    pub address_colours: bool,
     /// The chosen theme's id (see `ui::theme`). A theme that is not installed shows as
     /// the default one, with a warning, and is kept so that it returns once installed.
     pub theme: String,
@@ -163,6 +166,7 @@ impl Default for Settings {
             address_bar: AddressBar::default(),
             sidebar_side: SidebarSide::default(),
             new_tab_position: NewTabPosition::default(),
+            address_colours: true,
             theme: looks::default_id(),
             theme_overrides: Overrides::default(),
             auto_lock_minutes: crate::passwords::keys::DEFAULT_AUTO_LOCK_MINUTES,
@@ -511,6 +515,12 @@ mod tests {
     }
 
     #[test]
+    fn address_colours_are_on_by_default() {
+        assert!(Settings::default().address_colours);
+        assert!(parse("{}").unwrap().address_colours);
+    }
+
+    #[test]
     fn remote_suggestions_are_on_by_default() {
         assert!(Settings::default().remote_suggestions);
         assert!(parse("{}").unwrap().remote_suggestions);
@@ -807,6 +817,7 @@ mod tests {
                 )
                 .unwrap(),
             new_tab_position: NewTabPosition::Top,
+            address_colours: false,
             bookmarks: vec![Bookmark {
                 url: "https://docs.test/".to_string(),
                 title: "Docs".to_string(),

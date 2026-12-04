@@ -284,6 +284,10 @@ pub enum Command {
     SetNewTabPosition {
         position: NewTabPosition,
     },
+    /// Turns the address's tints while the pointer is over the bar on or off.
+    SetAddressColours {
+        on: bool,
+    },
     /// Asks for address-bar suggestions for what the user is typing (empty: none).
     Suggest {
         input: String,
@@ -1057,6 +1061,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetAddressBar { .. }
         | Command::SetSidebarSide { .. }
         | Command::SetNewTabPosition { .. }
+        | Command::SetAddressColours { .. }
         | Command::SetAppearance { .. }
         | Command::SetAdBlocking { .. }
         | Command::SetPrivacy { .. }
@@ -1527,6 +1532,11 @@ mod tests {
             })
         );
         assert!(parse(r#"{"cmd":"set_new_tab_position","position":"middle"}"#).is_err());
+        assert_eq!(
+            parse(r#"{"cmd":"set_address_colours","on":false}"#),
+            Ok(Command::SetAddressColours { on: false })
+        );
+        assert!(parse(r#"{"cmd":"set_address_colours","on":"no"}"#).is_err());
         assert!(parse(r#"{"cmd":"set_address_bar","position":"bottom"}"#).is_err());
         assert!(parse(r#"{"cmd":"set_address_bar","position":"Top"}"#).is_err());
         assert!(parse(r#"{"cmd":"set_sidebar_side","side":null}"#).is_err());
@@ -1633,6 +1643,7 @@ mod tests {
             Command::SetNewTabPosition {
                 position: NewTabPosition::Top,
             },
+            Command::SetAddressColours { on: false },
             Command::SetAppearance {
                 accent: Some(Accent::Green),
                 density: Some(Density::Compact),

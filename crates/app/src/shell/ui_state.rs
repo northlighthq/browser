@@ -128,6 +128,8 @@ struct UiSettings<'a> {
     address_bar: AddressBar,
     sidebar_side: SidebarSide,
     new_tab_position: NewTabPosition,
+    /// The address's pieces take their tints while the pointer is over the bar.
+    address_colours: bool,
     dock_side: DockSide,
     /// The appearance controls' choices; `None` where the theme editor set values no
     /// choice of the control gives.
@@ -541,6 +543,7 @@ pub(super) fn send_pending_state() {
                 address_bar: s.address_bar,
                 sidebar_side: s.sidebar_side,
                 new_tab_position: s.new_tab_position,
+                address_colours: s.address_colours,
                 dock_side: s.dock.setting,
                 accent: appearance.accent,
                 density: appearance.density,
