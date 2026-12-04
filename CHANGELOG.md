@@ -850,6 +850,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- In a tab whose page the browser had once looked into from a world of its own (as it
+  does before putting a background tab to sleep), every later page got the login script
+  and the clipboard guard twice: each submitted login was reported and checked twice,
+  and each focused login field asked for its saved user names twice. They now run once
+  per page.
 - Closing the window while sleeping tabs were open (tabs put to sleep to save memory,
   restored from the last session or imported from another browser) no longer crashes
   the browser on its way out, which also made the next start report that it had not
