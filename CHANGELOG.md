@@ -519,6 +519,8 @@ All notable changes to this project are documented in this file. The format is b
   twice (a secure connection, an empty list of blocked hosts, the hiding rules). A page
   prompt is only as tall as its question, search suggestions from the search engine take
   one line each, and a switch that is off shows its track in the light theme.
+- The settings' introductions and notes are shorter, and a choice under a setting's text
+  is only as wide as its options.
 
 - The interface is larger: text, tab rows, pinned tiles, the sidebar's footer and the
   settings grow a step at the normal density (compact keeps the earlier sizes), and the
