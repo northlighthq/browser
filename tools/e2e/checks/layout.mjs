@@ -434,7 +434,7 @@ export const pageFullscreen = check("a page in fullscreen has the whole window u
   // Escape as the browser sees a key press (DevTools' keyDown is not one).
   const escape = async () => {
     if (keyboard) return keyboard.press("Escape");
-    for (const type of ["rawKeyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    for (const type of ["rawKeyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
   };
   let locked = false;
   // The real keyboard where there is one; taking it gives the window the system's focus,
