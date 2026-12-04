@@ -79,6 +79,107 @@ registerCategory({
       ],
     },
     {
+      title: "Filter lists",
+      items: [
+        ...ui.settings.filters.lists.filter((entry) => !entry.threat).map(
+          (entry): SettingItem => ({
+            kind: "toggle",
+            id: `list-${entry.list}`,
+            label: entry.name,
+            note: () => listNote(entry.list),
+            value: () => listState(entry.list)?.enabled ?? false,
+            set: (enabled) => send({ cmd: "set_filter_list", list: entry.list, enabled }),
+          }),
+        ),
+        { kind: "custom", id: "lists-update", label: "Update filter lists now", render: () => <ListsUpdate /> },
+      ],
+    },
+    {
+      title: "Threat lists",
+      items: [
+        ...ui.settings.filters.lists
+          .filter((entry) => entry.threat)
+          .map(
+            (entry): SettingItem => ({
+              kind: "toggle",
+              id: `list-${entry.list}`,
+              label: entry.name,
+              // Off, the list's source and terms say why; on, its state, then its source
+              // and terms, which its licence asks to name.
+              note: () =>
+                listState(entry.list)?.enabled
+                  ? [listNote(entry.list), entry.terms].filter(Boolean).join(". ")
+                  : (entry.terms ?? listNote(entry.list)),
+              value: () => listState(entry.list)?.enabled ?? false,
+              set: (enabled) => send({ cmd: "set_filter_list", list: entry.list, enabled }),
+            }),
+          ),
+        {
+          kind: "custom",
+          id: "safe-browsing",
+          label: "Safe Browsing",
+          render: () => (
+            <div class="setting">
+              <span class="setting-text">
+                <span class="setting-label">Safe Browsing is not available</span>
+                <span class="setting-note">Google refuses its updates in this browser. The lists above block some malicious sites</span>
+              </span>
+            </div>
+          ),
+        },
+      ],
+    },
+    {
+      title: "Cookies and tracking",
+      items: [
+        {
+          kind: "toggle",
+          id: "third-party-cookies",
+          label: "Block third-party cookies",
+          note: "Embedded sites cannot use cookies; some sign-ins may break. Always on in private tabs",
+          value: () => privacy().block_third_party_cookies,
+          set: (block_third_party_cookies) => setPrivacy({ block_third_party_cookies }),
+        },
+        {
+          kind: "toggle",
+          id: "strip-tracking",
+          label: "Remove tracking parameters from links",
+          note: "Removes fbclid, gclid and similar from links to other sites; the shield can keep them",
+          value: () => privacy().strip_tracking,
+          set: (strip_tracking) => setPrivacy({ strip_tracking }),
+        },
+        {
+          kind: "toggle",
+          id: "strip-campaign",
+          label: "Also remove campaign parameters (utm_)",
+          note: () => (privacy().strip_tracking ? "They tell a site where you found a link" : "Only while tracking parameters are removed"),
+          value: () => privacy().strip_campaign,
+          set: (strip_campaign) => setPrivacy({ strip_campaign }),
+        },
+      ],
+    },
+    {
+      title: "Signals to sites",
+      items: [
+        {
+          kind: "toggle",
+          id: "gpc",
+          label: "Ask sites not to sell or share my data",
+          note: "Global Privacy Control: a legal opt-out in some US states. Always on in private tabs",
+          value: () => privacy().gpc,
+          set: (gpc) => setPrivacy({ gpc }),
+        },
+        {
+          kind: "toggle",
+          id: "do-not-track",
+          label: "Send Do Not Track (deprecated)",
+          note: "An older signal that most sites ignore. It makes the browser easier to tell apart",
+          value: () => privacy().do_not_track,
+          set: (do_not_track) => setPrivacy({ do_not_track }),
+        },
+      ],
+    },
+    {
       title: "Scam protection",
       items: [
         {
@@ -124,56 +225,6 @@ registerCategory({
       ],
     },
     {
-      title: "Signals to sites",
-      items: [
-        {
-          kind: "toggle",
-          id: "gpc",
-          label: "Ask sites not to sell or share my data",
-          note: "Global Privacy Control: a legal opt-out in some US states. Always on in private tabs",
-          value: () => privacy().gpc,
-          set: (gpc) => setPrivacy({ gpc }),
-        },
-        {
-          kind: "toggle",
-          id: "do-not-track",
-          label: "Send Do Not Track (deprecated)",
-          note: "An older signal that most sites ignore. It makes the browser easier to tell apart",
-          value: () => privacy().do_not_track,
-          set: (do_not_track) => setPrivacy({ do_not_track }),
-        },
-      ],
-    },
-    {
-      title: "Cookies and tracking",
-      items: [
-        {
-          kind: "toggle",
-          id: "third-party-cookies",
-          label: "Block third-party cookies",
-          note: "Embedded sites cannot use cookies; some sign-ins may break. Always on in private tabs",
-          value: () => privacy().block_third_party_cookies,
-          set: (block_third_party_cookies) => setPrivacy({ block_third_party_cookies }),
-        },
-        {
-          kind: "toggle",
-          id: "strip-tracking",
-          label: "Remove tracking parameters from links",
-          note: "Removes fbclid, gclid and similar from links to other sites; the shield can keep them",
-          value: () => privacy().strip_tracking,
-          set: (strip_tracking) => setPrivacy({ strip_tracking }),
-        },
-        {
-          kind: "toggle",
-          id: "strip-campaign",
-          label: "Also remove campaign parameters (utm_)",
-          note: () => (privacy().strip_tracking ? "They tell a site where you found a link" : "Only while tracking parameters are removed"),
-          value: () => privacy().strip_campaign,
-          set: (strip_campaign) => setPrivacy({ strip_campaign }),
-        },
-      ],
-    },
-    {
       title: "WebRTC",
       items: [
         {
@@ -210,56 +261,7 @@ registerCategory({
           value: () => privacy().spellcheck,
           set: (spellcheck) => setPrivacy({ spellcheck }),
         },
-        {
-          kind: "custom",
-          id: "safe-browsing",
-          label: "Safe Browsing",
-          render: () => (
-            <div class="setting">
-              <span class="setting-text">
-                <span class="setting-label">Safe Browsing is not available</span>
-                <span class="setting-note">Google refuses its updates in this browser. The filter lists block some malicious sites</span>
-              </span>
-            </div>
-          ),
-        },
       ],
-    },
-    {
-      title: "Filter lists",
-      items: [
-        ...ui.settings.filters.lists.filter((entry) => !entry.threat).map(
-          (entry): SettingItem => ({
-            kind: "toggle",
-            id: `list-${entry.list}`,
-            label: entry.name,
-            note: () => listNote(entry.list),
-            value: () => listState(entry.list)?.enabled ?? false,
-            set: (enabled) => send({ cmd: "set_filter_list", list: entry.list, enabled }),
-          }),
-        ),
-        { kind: "custom", id: "lists-update", label: "Update filter lists now", render: () => <ListsUpdate /> },
-      ],
-    },
-    {
-      title: "Threat lists",
-      items: ui.settings.filters.lists
-        .filter((entry) => entry.threat)
-        .map(
-          (entry): SettingItem => ({
-            kind: "toggle",
-            id: `list-${entry.list}`,
-            label: entry.name,
-            // Off, the list's source and terms say why; on, its state, then its source
-            // and terms, which its licence asks to name.
-            note: () =>
-              listState(entry.list)?.enabled
-                ? [listNote(entry.list), entry.terms].filter(Boolean).join(". ")
-                : (entry.terms ?? listNote(entry.list)),
-            value: () => listState(entry.list)?.enabled ?? false,
-            set: (enabled) => send({ cmd: "set_filter_list", list: entry.list, enabled }),
-          }),
-        ),
     },
   ],
 });
