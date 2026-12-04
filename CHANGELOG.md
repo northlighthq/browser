@@ -527,8 +527,7 @@ All notable changes to this project are documented in this file. The format is b
   prompt is only as tall as its question, search suggestions from the search engine take
   one line each, and a switch that is off shows its track in the light theme.
 - The settings' introductions and notes are shorter, and a choice under a setting's text
-  is only as wide as its options. The settings sit on a plain ground instead of a
-  blurred photo.
+  is only as wide as its options.
 - The lock card shows a site's empty cookies and storage as one line each, and the empty
   downloads sheet and the workspaces sheet are only as tall as what they list.
 
