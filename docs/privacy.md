@@ -387,6 +387,11 @@ In the shield card's own section (`sitecard.rs`, ADR 0012):
   remembers per profile. A private session's profile is in memory, so its folders are
   forgotten with it and never offered to other tabs; a profile on disk keeps the last
   folder in its preferences, as Chrome does. The browser adds no memory of its own.
+- Snapshots of the profile's settings and remembered site permissions (ADR 0049) keep
+  a removed bookmark, a forgotten site permission or a deleted container's name in
+  `backups/snapshots/` for up to 30 days after the change, in plain form like the files
+  themselves. Nothing of a private session is in them: private sessions write none of
+  these files.
 
 ## 8. Fingerprinting: what is feasible
 

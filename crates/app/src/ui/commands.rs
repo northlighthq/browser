@@ -743,6 +743,44 @@ pub enum Command {
         #[cfg_attr(test, ts(optional))]
         anchor: Option<(i32, i32, i32, i32)>,
     },
+    /// Settings, Backups: exporting the profile's state to an encrypted file and
+    /// importing one at the next start (ADR 0049).
+    Backups {
+        action: BackupAction,
+    },
+}
+
+/// What the user did in Settings, Backups.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(tag = "do", rename_all = "snake_case", deny_unknown_fields)]
+pub enum BackupAction {
+    /// Writes a backup to the download folder, protected by `passphrase` or, without
+    /// one, by a recovery code shown once.
+    Export {
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        passphrase: Option<SecretText>,
+    },
+    /// The user has seen the recovery code of the last export.
+    DismissCode,
+    /// Copies the recovery code of the last export; the clipboard is emptied later, as
+    /// for a copied password.
+    CopyCode,
+    /// Chooses the backup file to import: the system's file chooser, or `path` on
+    /// throwaway profiles (automated tests).
+    Choose {
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        path: Option<String>,
+    },
+    /// Opens the chosen file with a passphrase or recovery code and shows what it
+    /// holds; nothing changes yet.
+    Check { secret: SecretText },
+    /// Imports the opened backup at the next start.
+    Confirm,
+    /// Drops the chosen or opened file and the import waiting for the next start.
+    Cancel,
 }
 
 /// A password, PIN or recovery code typed in the browser's own UI. Zeroed when dropped,
@@ -1164,6 +1202,9 @@ pub fn announced(command: &Command) -> Announced {
         Command::Plugins { .. } => Silent(
             "which plugins are installed and what they may do is never passed on to plugins; a plugin learns of its own grants through grants_changed",
         ),
+        Command::Backups { .. } => Silent(
+            "backups hold the keyrings and saved logins; typed passphrases never produce events, and an import changes nothing until the next start",
+        ),
         Command::PlacePluginWidget { .. }
         | Command::ChangePluginWidget { .. }
         | Command::RemovePluginWidget { .. } => Silent(
@@ -1408,6 +1449,47 @@ mod tests {
         assert!(parse(r#"{"cmd":"open_menu","target":{"kind":"page"},"x":0,"y":0}"#).is_err());
         assert!(parse(r#"{"cmd":"choose_menu_item","menu":3,"item":-1}"#).is_err());
         assert!(parse(r#"{"cmd":"open_menu","x":0,"y":0}"#).is_err());
+    }
+
+    #[test]
+    fn backup_actions_parse_strictly() {
+        assert_eq!(
+            parse(r#"{"cmd":"backups","action":{"do":"export"}}"#),
+            Ok(Command::Backups {
+                action: BackupAction::Export { passphrase: None }
+            })
+        );
+        assert!(matches!(
+            parse(r#"{"cmd":"backups","action":{"do":"export","passphrase":"long enough words"}}"#),
+            Ok(Command::Backups {
+                action: BackupAction::Export {
+                    passphrase: Some(_)
+                }
+            })
+        ));
+        assert_eq!(
+            parse(r#"{"cmd":"backups","action":{"do":"choose","path":"/home/u/a.backup"}}"#),
+            Ok(Command::Backups {
+                action: BackupAction::Choose {
+                    path: Some("/home/u/a.backup".into())
+                }
+            })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"backups","action":{"do":"copy_code"}}"#),
+            Ok(Command::Backups {
+                action: BackupAction::CopyCode
+            })
+        );
+        for malformed in [
+            r#"{"cmd":"backups","action":{"do":"check"}}"#,
+            r#"{"cmd":"backups","action":{"do":"check","secret":7}}"#,
+            r#"{"cmd":"backups","action":{"do":"export","passphrase":"x","to":"/home"}}"#,
+            r#"{"cmd":"backups","action":{"do":"apply_now"}}"#,
+            r#"{"cmd":"backups"}"#,
+        ] {
+            assert!(parse(malformed).is_err(), "accepted {malformed}");
+        }
     }
 
     #[test]

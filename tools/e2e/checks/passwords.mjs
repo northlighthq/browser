@@ -810,7 +810,7 @@ const ownFilesWith = (text) => {
 };
 
 /** Unlocks the saved passwords from the settings with their password. */
-const unlockPasswords = async (keyring) => {
+export const unlockPasswords = async (keyring) => {
   await command({ cmd: "passwords", action: { do: "unlock", keyring } });
   await waitFor("password prompt", () => surf.eval(`document.querySelectorAll(".password-card input").length === 1`));
   await typeInPasswordCard(0, vaultPassword);

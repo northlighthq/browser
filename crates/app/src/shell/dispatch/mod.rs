@@ -378,6 +378,7 @@ pub(super) fn run(command: Command) {
             top_bar,
         } => passwords::layout_card(token, size, field, top_bar),
         Command::Passwords { action, anchor } => passwords::run_settings(action, anchor),
+        Command::Backups { action } => backups::run(action),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");

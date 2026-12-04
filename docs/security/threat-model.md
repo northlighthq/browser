@@ -49,7 +49,12 @@ kept between runs, sealed to the Passwords keyring's inbox key).
 
 - A session compromised before a password was saved (it sees it typed).
 - Copies of keyring files taken before a method was removed (ADR 0008), and rollback of
-  keyring or store files to older authentic versions (undetected).
+  keyring or store files to older authentic versions (undetected). An exported backup
+  (ADR 0049) is such a copy: its keyrings open with the methods they had when it was
+  exported, and an import is a rollback the user asked for. The backup file itself
+  is sealed under a keyring of its own (a recovery code or a passphrase of at least 12
+  characters), so whoever copies it guesses offline at Argon2id's cost; local snapshots
+  never hold keyrings or sealed files.
 - A replaced inbox public key is detected only at the next unlock, not before logins are
   sealed to it in a new session. The same holds for the session key (ADR 0048), which
   seals every open tab, not an occasional login.

@@ -36,6 +36,9 @@ pub(super) fn show_settings(open: bool) {
             changed,
         )
     });
+    if !open {
+        backups::settings_closed();
+    }
     if let Some(column) = column {
         View::from(&column).set_visible(i32::from(!open));
     }

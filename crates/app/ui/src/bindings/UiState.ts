@@ -4,6 +4,7 @@ import type { Arrangement } from "./Arrangement";
 import type { Container } from "./Container";
 import type { DownloadEntry } from "./DownloadEntry";
 import type { Group } from "./Group";
+import type { UiBackups } from "./UiBackups";
 import type { UiCardRef } from "./UiCardRef";
 import type { UiChromium } from "./UiChromium";
 import type { UiFind } from "./UiFind";
@@ -69,6 +70,10 @@ themes: UiThemes | null,
  * Settings, Chromium; only while the settings are open.
  */
 chromium: UiChromium | null, 
+/**
+ * Settings, Backups; only while the settings are open.
+ */
+backups: UiBackups | null, 
 /**
  * The dock shows the active tab's DevTools (see `dock`).
  */

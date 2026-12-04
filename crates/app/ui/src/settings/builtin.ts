@@ -9,3 +9,4 @@ import "./privacy";
 import "./containers";
 import "./memory";
 import "./chromium";
+import "./backups";
