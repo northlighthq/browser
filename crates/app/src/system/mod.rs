@@ -1,9 +1,11 @@
 //! Process setup: the CEF app, profile location, own systemd scope, heap and switch
-//! tuning.
+//! tuning, and the desktop portal's file chooser.
 
 pub(crate) mod app;
 pub(crate) mod contents;
 pub(crate) mod heap;
+#[cfg(target_os = "linux")]
+pub(crate) mod portal;
 pub(crate) mod profile;
 #[cfg(target_os = "linux")]
 pub(crate) mod scope;

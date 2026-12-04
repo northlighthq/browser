@@ -47,6 +47,8 @@ use crate::security::sitecard::{
 use crate::settings::{self, AddressBar, Settings, SidebarSide};
 use crate::system::contents;
 #[cfg(target_os = "linux")]
+use crate::system::portal;
+#[cfg(target_os = "linux")]
 use crate::system::scope;
 use crate::ui::commands::{self, Command};
 use crate::ui::corners::{self, Corner};

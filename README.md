@@ -72,8 +72,12 @@ Chrome's or Google's user interface.
   or is remembered for the site, and the lock card forgets it again. See
   `docs/adr/0038-remembered-site-permissions.md`.
 
-Known gaps: location requests are denied (there is no location service); file choosers
-(`<input type=file>`, `showOpenFilePicker`) close at once without showing a dialog; web
+- File choosers (`<input type=file>`, `showOpenFilePicker`, `showSaveFilePicker`,
+  `showDirectoryPicker`) show the desktop's own dialog through the XDG desktop portal;
+  the page gets only the files picked there. See
+  `docs/adr/0041-file-choosers-through-the-desktop-portal.md`.
+
+Known gaps: location requests are denied (there is no location service); web
 push and periodic background sync do not work (background sync does); there is no
 download progress UI, bookmarks, history UI or settings; Linux only.
 
@@ -85,6 +89,10 @@ download progress UI, bookmarks, history UI or settings; Linux only.
   delegated scope with one cgroup per renderer, so that only background tabs are
   compressed; without it the browser prints a warning and compresses only cgroups that
   hold nothing but its own processes.
+- For choosing files (uploads, file pickers): xdg-desktop-portal with a backend that
+  has a file chooser (xdg-desktop-portal-gtk, -gnome or -kde; on Hyprland and wlroots
+  desktops the gtk backend provides it). Without it, file choosers are cancelled and
+  the browser says what is missing.
 - Rust, installed through [rustup](https://rustup.rs); the toolchain version is pinned in
   `rust-toolchain.toml`.
 - About 2 GB of free disk space for the CEF binaries downloaded by the first build.

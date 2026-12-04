@@ -10,6 +10,7 @@ mod audio;
 mod context_menu;
 mod display;
 mod download;
+mod file_dialog;
 mod find;
 mod jsdialog;
 mod keyboard;
@@ -21,6 +22,8 @@ use audio::*;
 pub(super) use context_menu::*;
 use display::*;
 pub(super) use download::*;
+// Pop-up windows choose files as tabs do (`popup_windows`).
+pub(super) use file_dialog::PortalDialogHandler;
 pub(super) use find::*;
 use jsdialog::*;
 pub(super) use keyboard::*;
@@ -130,6 +133,10 @@ wrap_client! {
 
         fn download_handler(&self) -> Option<DownloadHandler> {
             Some(SaveDownloadHandler::new())
+        }
+
+        fn dialog_handler(&self) -> Option<DialogHandler> {
+            Some(PortalDialogHandler::new())
         }
 
         fn request_handler(&self) -> Option<RequestHandler> {

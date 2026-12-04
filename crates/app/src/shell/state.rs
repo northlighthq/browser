@@ -117,6 +117,10 @@ pub(super) struct Shell {
     /// Why downloads that are still being named look like programs in disguise (see
     /// `disguise`), until their entry is listed.
     pub(super) download_warnings: HashMap<u32, String>,
+    /// File choosers waiting for the portal's answer, by request id (see
+    /// `handlers::file_dialog`), and the last id given.
+    pub(super) file_dialogs: HashMap<u32, FileDialogCallback>,
+    pub(super) last_file_dialog: u32,
     /// The sidebar shows icons only.
     pub(super) compact: bool,
     /// URLs of closed tabs and their sessions, most recent last, for Ctrl+Shift+T.

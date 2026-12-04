@@ -8,8 +8,9 @@
 //! pop-up stays in its private session. The pop-up is no tab: the tab list, the
 //! governor, session saving and the password manager never see it. Its client keeps
 //! content blocking and tracking-parameter removal, denies permission requests and
-//! downloads (no prompt can be shown for a window that is not a tab), and opens its own
-//! pop-ups and links as tabs of the opener's session.
+//! downloads (no prompt can be shown for a window that is not a tab), chooses files
+//! through the desktop portal as tabs do (the portal draws the chooser), and opens its
+//! own pop-ups and links as tabs of the opener's session.
 //!
 //! A window without an address bar would let any page pose as another site's sign-in
 //! page, so the browser draws the pop-up's host above the page, where the page cannot
@@ -391,6 +392,11 @@ wrap_client! {
 
         fn request_handler(&self) -> Option<RequestHandler> {
             Some(TabRequestHandler::new())
+        }
+
+        // The portal draws file choosers, so a pop-up chooses files as a tab does.
+        fn dialog_handler(&self) -> Option<DialogHandler> {
+            Some(PortalDialogHandler::new())
         }
 
         fn on_process_message_received(

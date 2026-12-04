@@ -67,7 +67,9 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       scope.rs (own systemd scope, one cgroup per renderer, Linux),
                       contents.rs (what a patched libcef adds: discarding a page in
                       place, whether it sounds; looked up at run time; ADR 0037),
-                      heap.rs (glibc malloc tuning), tuning.rs (Chromium switches)
+                      heap.rs (glibc malloc tuning), tuning.rs (Chromium switches),
+                      portal.rs (file choosers through the XDG desktop portal over
+                      D-Bus, `zbus`; the portal's answer checked; Linux, ADR 0041)
   src/security/       guard.rs (startup hardening: switch and environment checks),
                       privacy.rs (privacy defaults: switches, features and per-context
                       Chromium preferences; tracking-parameter removal; applied by

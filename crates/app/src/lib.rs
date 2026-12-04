@@ -96,6 +96,16 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     {
         passwords::tpm_access::simulate();
     }
+    // Refused on the real profile by `security::guard::check_switches`.
+    #[cfg(target_os = "linux")]
+    if is_browser_process
+        && let Some(switch) = switches.iter().rev().find(|s| s.name == "portal-bus")
+    {
+        match &switch.value {
+            Some(address) => system::portal::use_bus(address.clone()),
+            None => eprintln!("warning: --portal-bus needs a D-Bus address; using the session bus"),
+        }
+    }
 
     // `args` stays alive as the fallback's storage.
     let args = Args::new();
