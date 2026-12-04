@@ -9,6 +9,10 @@
 //! every pointer motion event, and on Wayland every motion event is delivered (X11
 //! coalesces them). Masks built from one overlay per pixel row (about 130 for two pages)
 //! saturated the browser's UI thread while the pointer moved.
+//!
+//! A page sits in a frame one edge wide, drawn in the theme's hairline, so that the page
+//! stays apart from the window around it even where its own background has the window's
+//! colour. A framed mask also draws the frame's rounded edge.
 
 /// One corner of the page area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,19 +48,30 @@ pub fn mask_origin(corner: Corner, page: Area, size: i32) -> (i32, i32) {
 /// Samples per pixel edge when measuring how much of a pixel lies outside the curve.
 const SAMPLES: usize = 4;
 
-/// Pixels of the mask for `corner`, a square of `size` pixels whose curve is a circle of
-/// radius `size` centred on the square's inner corner. Each pixel is `color` (ARGB) in
-/// non-premultiplied RGBA order, with an alpha equal to the share of the pixel outside
-/// the circle (measured on a 4x4 grid of sample points), so the page shows through
-/// inside the curve.
+/// Pixels of the mask for `corner` of a page in a frame `edge` pixels wide, in
+/// non-premultiplied RGBA order: a square of `size` pixels, flush with the frame's outer
+/// edges, whose outer curve is a circle of radius `size` and inner curve one of radius
+/// `size - edge`, both centred on the square's inner corner. Outside the outer curve the
+/// pixels are `ground`, between the curves `edge_color` (both ARGB, the alpha ignored);
+/// each pixel's alpha is the share of it outside the inner curve, so the page shows
+/// through inside it, and its colour the two colours in proportion to their shares
+/// (measured on a 4x4 grid of sample points). With `edge` 0 there is no frame:
 ///
 /// ```text
-/// size 2, top-left -> alpha 159 16
-///                           16   0
+/// size 2, edge 0, top-left -> alpha 159 16
+///                                   16   0
 /// ```
-pub fn mask_pixels(size: usize, corner: Corner, color: u32) -> Vec<u8> {
-    let [_, r, g, b] = color.to_be_bytes();
+pub fn framed_mask_pixels(
+    size: usize,
+    edge: usize,
+    corner: Corner,
+    ground: u32,
+    edge_color: u32,
+) -> Vec<u8> {
+    let [_, gr, gg, gb] = ground.to_be_bytes();
+    let [_, er, eg, eb] = edge_color.to_be_bytes();
     let radius = size as f64;
+    let inner = radius - edge.min(size) as f64;
     let mut pixels = Vec::with_capacity(size * size * 4);
     for y in 0..size {
         for x in 0..size {
@@ -67,20 +82,34 @@ pub fn mask_pixels(size: usize, corner: Corner, color: u32) -> Vec<u8> {
                 Corner::BottomLeft => (x, size - 1 - y),
                 Corner::BottomRight => (size - 1 - x, size - 1 - y),
             };
-            let mut outside = 0;
+            let (mut outside, mut on_edge) = (0u32, 0u32);
             for sy in 0..SAMPLES {
                 for sx in 0..SAMPLES {
                     let px = cx as f64 + (sx as f64 + 0.5) / SAMPLES as f64;
                     let py = cy as f64 + (sy as f64 + 0.5) / SAMPLES as f64;
                     let (dx, dy) = (radius - px, radius - py);
-                    if dx * dx + dy * dy > radius * radius {
+                    let distance = dx * dx + dy * dy;
+                    if distance > radius * radius {
                         outside += 1;
+                    } else if distance > inner * inner {
+                        on_edge += 1;
                     }
                 }
             }
+            let covered = outside + on_edge;
+            // Each channel is a weighted mean of two u8 values, so it fits in u8.
+            let channel = |g: u8, e: u8| {
+                if covered == 0 {
+                    g
+                } else {
+                    ((f64::from(g) * f64::from(outside) + f64::from(e) * f64::from(on_edge))
+                        / f64::from(covered))
+                    .round() as u8
+                }
+            };
             // At most SAMPLES^2 = 16 samples, so the rounded alpha fits in u8.
-            let alpha = (outside as f64 * 255.0 / (SAMPLES * SAMPLES) as f64).round() as u8;
-            pixels.extend_from_slice(&[r, g, b, alpha]);
+            let alpha = (f64::from(covered) * 255.0 / (SAMPLES * SAMPLES) as f64).round() as u8;
+            pixels.extend_from_slice(&[channel(gr, er), channel(gg, eg), channel(gb, eb), alpha]);
         }
     }
     pixels
@@ -90,8 +119,75 @@ pub fn mask_pixels(size: usize, corner: Corner, color: u32) -> Vec<u8> {
 mod tests {
     use super::*;
 
+    /// The mask of a page without a frame.
+    fn mask_pixels(size: usize, corner: Corner, color: u32) -> Vec<u8> {
+        framed_mask_pixels(size, 0, corner, color, color)
+    }
+
     fn alphas(pixels: &[u8]) -> Vec<u8> {
         pixels.chunks(4).map(|p| p[3]).collect()
+    }
+
+    /// The RGBA of the pixel at (`x`, `y`) of a square mask `size` wide.
+    fn pixel(pixels: &[u8], size: usize, x: usize, y: usize) -> [u8; 4] {
+        let i = (y * size + x) * 4;
+        [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
+    }
+
+    const GROUND: u32 = 0xFF10_2030;
+    const EDGE: u32 = 0xFFA0_B0C0;
+
+    #[test]
+    fn without_a_frame_the_edge_colour_is_never_drawn() {
+        for corner in [
+            Corner::TopLeft,
+            Corner::TopRight,
+            Corner::BottomLeft,
+            Corner::BottomRight,
+        ] {
+            let pixels = framed_mask_pixels(10, 0, corner, GROUND, EDGE);
+            assert!(
+                pixels.chunks(4).all(|p| p[..3] == [0x10, 0x20, 0x30]),
+                "{corner:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_framed_mask_draws_the_edge_between_the_ground_and_the_page() {
+        // Size 11 with an edge of 1: the outer circle has radius 11 and the inner one
+        // radius 10, both centred on (11, 11), the top-left mask's inner corner.
+        let pixels = framed_mask_pixels(11, 1, Corner::TopLeft, GROUND, EDGE);
+        // Along the top edge, at x 10, every sample lies 10 to 11 from the centre
+        // (dx under 1, dy over 10): the edge colour, fully opaque.
+        assert_eq!(pixel(&pixels, 11, 10, 0), [0xA0, 0xB0, 0xC0, 255]);
+        // The same along the left edge.
+        assert_eq!(pixel(&pixels, 11, 0, 10), [0xA0, 0xB0, 0xC0, 255]);
+        // The outermost corner pixel is farther than 11 from the centre: ground.
+        assert_eq!(pixel(&pixels, 11, 0, 0), [0x10, 0x20, 0x30, 255]);
+        // Next to the inner corner every sample is within 10: the page shows through.
+        assert_eq!(pixel(&pixels, 11, 10, 10)[3], 0);
+    }
+
+    #[test]
+    fn framed_masks_mirror_into_each_corner() {
+        let top_left = framed_mask_pixels(11, 1, Corner::TopLeft, GROUND, EDGE);
+        for (corner, at) in [
+            (Corner::TopRight, (0, 10)),
+            (Corner::BottomLeft, (10, 0)),
+            (Corner::BottomRight, (0, 0)),
+        ] {
+            let pixels = framed_mask_pixels(11, 1, corner, GROUND, EDGE);
+            // The pixel next to each mask's inner corner is clear, as in the top-left one.
+            assert_eq!(pixel(&pixels, 11, at.0, at.1)[3], 0, "{corner:?}");
+            // The outermost corner pixel is ground.
+            let (ox, oy) = (10 - at.0, 10 - at.1);
+            assert_eq!(
+                pixel(&pixels, 11, ox, oy),
+                pixel(&top_left, 11, 0, 0),
+                "{corner:?}"
+            );
+        }
     }
 
     #[test]

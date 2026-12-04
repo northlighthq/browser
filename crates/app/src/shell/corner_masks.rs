@@ -9,6 +9,8 @@ use super::*;
 
 /// Corner radius of the page area, in DIP.
 pub(super) const PAGE_RADIUS: i32 = 10;
+/// Width of the frame around each page, in DIP (`tab_views::frame_page`).
+pub(super) const PAGE_EDGE: i32 = 1;
 
 /// One rounded corner of a page, an image in the window colour drawn over the page.
 #[derive(Clone)]
@@ -25,14 +27,25 @@ pub(super) struct CornerMask {
 /// Scale factors the corner images are drawn for; CEF picks the closest one.
 const MASK_SCALES: [f32; 2] = [1.0, 2.0];
 
-/// The corner image for `corner` in the current window colour, at every scale in
-/// `MASK_SCALES`, or `None` if CEF cannot build it.
-fn corner_image(corner: Corner) -> Option<Image> {
+/// The side of a corner mask: a framed page's also covers its frame's corner.
+fn mask_side(framed: bool) -> i32 {
+    if framed {
+        PAGE_RADIUS + PAGE_EDGE
+    } else {
+        PAGE_RADIUS
+    }
+}
+
+/// The corner image for `corner` in the current window colour, with the page frame's
+/// edge when `framed`, at every scale in `MASK_SCALES`, or `None` if CEF cannot build it.
+fn corner_image(corner: Corner, framed: bool) -> Option<Image> {
     let image = image_create()?;
+    let edge = if framed { PAGE_EDGE } else { 0 };
     for scale in MASK_SCALES {
-        // PAGE_RADIUS is a small positive constant, so the scaled size fits in usize.
-        let size = (PAGE_RADIUS as f32 * scale).round() as usize;
-        let pixels = corners::mask_pixels(size, corner, background());
+        // The sides are small positive constants, so the scaled sizes fit in usize.
+        let size = (mask_side(framed) as f32 * scale).round() as usize;
+        let edge = (edge as f32 * scale).round() as usize;
+        let pixels = corners::framed_mask_pixels(size, edge, corner, background(), page_edge());
         // `size` is at most 2 * PAGE_RADIUS, so it fits in i32.
         let side = size as i32;
         if image.add_bitmap(
@@ -51,17 +64,17 @@ fn corner_image(corner: Corner) -> Option<Image> {
 }
 
 /// Repaints the mask in `overlay` (a page's or the dock's) in the current window colour.
-pub(super) fn repaint_mask(overlay: &OverlayController, corner: Corner) {
+pub(super) fn repaint_mask(overlay: &OverlayController, corner: Corner, framed: bool) {
     let button = overlay.contents_view().and_then(|v| v.as_button());
     if let Some(button) = button.and_then(|b| b.as_label_button()) {
-        paint_corner(&button, corner);
+        paint_corner(&button, corner, framed);
     }
 }
 
 /// Shows `corner`'s image in the current window colour in every state of `button`, so
 /// hovering or pressing the mask does not change it.
-pub(super) fn paint_corner(button: &LabelButton, corner: Corner) {
-    let Some(mut image) = corner_image(corner) else {
+pub(super) fn paint_corner(button: &LabelButton, corner: Corner, framed: bool) {
+    let Some(mut image) = corner_image(corner, framed) else {
         eprintln!("warning: cannot build a page corner image; the corner stays as it was");
         return;
     };
@@ -93,14 +106,14 @@ pub(super) fn add_corner_masks(window: &mut Window) -> Result<(), String> {
         masks.push(CornerMask {
             page,
             corner,
-            overlay: add_corner_mask(window, corner)?,
+            overlay: add_corner_mask(window, corner, true)?,
         });
     }
     // The bottom corners of the dock's DevTools.
     let mut dock_masks = Vec::new();
     if with_shell(|s| s.dock.panel.is_some()) {
         for corner in [Corner::BottomLeft, Corner::BottomRight] {
-            let overlay = add_corner_mask(window, corner)?;
+            let overlay = add_corner_mask(window, corner, false)?;
             overlay.set_visible(0);
             dock_masks.push((corner, overlay));
         }
@@ -117,13 +130,17 @@ pub(super) fn add_corner_masks(window: &mut Window) -> Result<(), String> {
 }
 
 /// Adds the overlay of one corner mask, a label button showing the corner's image.
-fn add_corner_mask(window: &mut Window, corner: Corner) -> Result<OverlayController, String> {
-    let mut delegate = CornerButtonDelegate::new(corner);
+fn add_corner_mask(
+    window: &mut Window,
+    corner: Corner,
+    framed: bool,
+) -> Result<OverlayController, String> {
+    let mut delegate = CornerButtonDelegate::new(corner, framed);
     let button =
         label_button_create(Some(&mut delegate), None).ok_or("cannot create a corner mask")?;
     let side = Size {
-        width: PAGE_RADIUS,
-        height: PAGE_RADIUS,
+        width: mask_side(framed),
+        height: mask_side(framed),
     };
     button.set_minimum_size(Some(&side));
     button.set_maximum_size(Some(&side));
@@ -132,7 +149,7 @@ fn add_corner_mask(window: &mut Window, corner: Corner) -> Result<OverlayControl
     // No border: the image must fill the overlay exactly.
     view.set_insets(Some(&Insets::default()));
     view.set_focusable(0);
-    paint_corner(&button, corner);
+    paint_corner(&button, corner, framed);
     window
         .add_overlay_view(Some(&mut view), DockingMode::CUSTOM, 0)
         .ok_or_else(|| "cannot add a corner overlay".to_string())
@@ -180,18 +197,20 @@ pub(super) fn place_corner_masks() {
             mask.overlay.set_visible(0);
             continue;
         };
+        // The page's frame, around it.
         let area = corners::Area {
-            x: page.x,
-            y: page.y,
-            width: page.width,
-            height: page.height,
+            x: page.x - PAGE_EDGE,
+            y: page.y - PAGE_EDGE,
+            width: page.width + 2 * PAGE_EDGE,
+            height: page.height + 2 * PAGE_EDGE,
         };
-        let (x, y) = corners::mask_origin(mask.corner, area, PAGE_RADIUS);
+        let side = mask_side(true);
+        let (x, y) = corners::mask_origin(mask.corner, area, side);
         mask.overlay.set_bounds(Some(&Rect {
             x,
             y,
-            width: PAGE_RADIUS,
-            height: PAGE_RADIUS,
+            width: side,
+            height: side,
         }));
         mask.overlay.set_visible(1);
     }
@@ -201,13 +220,15 @@ pub(super) fn place_corner_masks() {
 wrap_button_delegate! {
     struct CornerButtonDelegate {
         corner: Corner,
+        // A page's mask, which draws the page frame's corner; the dock's has no frame.
+        framed: bool,
     }
 
     impl ViewDelegate {
         // See `MainWindowDelegate::on_theme_changed`.
         fn on_theme_changed(&self, view: Option<&mut View>) {
             if let Some(button) = view.and_then(|v| v.as_button()).and_then(|b| b.as_label_button()) {
-                paint_corner(&button, self.corner);
+                paint_corner(&button, self.corner, self.framed);
             }
         }
     }

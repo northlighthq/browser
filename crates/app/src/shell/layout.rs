@@ -256,7 +256,11 @@ pub(super) fn layout_pages() {
     let (Some(content), Some(layout)) = (content, layout) else {
         return;
     };
-    let mut pages = visible_pages();
+    // The pages' frames are the page area's children.
+    let mut pages: Vec<View> = visible_pages()
+        .iter()
+        .map(|p| page_frame(p).unwrap_or(p.clone()))
+        .collect();
     if let [left, right] = pages.as_mut_slice() {
         // Flex weights out of 1000 split the free width in the ratio.
         let share = (ratio * 1000.0).round() as i32;

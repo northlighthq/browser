@@ -237,11 +237,88 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
             entry.loading = true;
         }
     });
-    let mut as_view = View::from(&view);
+    frame_page(&content, &layout, &view)
+}
+
+/// The id CEF Views gives a page's frame, to tell it from the page area's other children.
+const PAGE_FRAME_ID: i32 = 0x5046;
+
+/// Puts the hidden page `view` in a frame `PAGE_EDGE` wide in the page edge's colour,
+/// and the frame in the page area: the frame keeps the page apart from the window around
+/// it even where the page's own background has the window's colour. The corner masks
+/// round the frame with the page (see `corners`).
+fn frame_page(content: &Panel, layout: &BoxLayout, view: &BrowserView) -> Result<(), String> {
+    let frame =
+        panel_create(Some(&mut PageFrameDelegate::new())).ok_or("cannot create a page frame")?;
+    let frame_layout = frame
+        .set_to_box_layout(Some(&BoxLayoutSettings {
+            horizontal: 1,
+            cross_axis_alignment: AxisAlignment::STRETCH,
+            inside_border_insets: Insets {
+                top: PAGE_EDGE,
+                left: PAGE_EDGE,
+                bottom: PAGE_EDGE,
+                right: PAGE_EDGE,
+            },
+            ..Default::default()
+        }))
+        .ok_or("cannot set a page frame's layout")?;
+    let mut frame_view = View::from(&frame);
+    frame_view.set_id(PAGE_FRAME_ID);
+    frame_view.set_background_color(page_edge());
+    frame_view.set_visible(0);
+    let mut as_view = View::from(view);
     as_view.set_visible(0);
-    content.add_child_view(Some(&mut as_view));
-    layout.set_flex_for_view(Some(&mut as_view), 1);
+    frame.add_child_view(Some(&mut as_view));
+    frame_layout.set_flex_for_view(Some(&mut as_view), 1);
+    content.add_child_view(Some(&mut frame_view));
+    layout.set_flex_for_view(Some(&mut frame_view), 1);
     Ok(())
+}
+
+/// The frame page `view` sits in, if it is in one (pages made for sealing site data are
+/// never shown and have none).
+pub(super) fn page_frame(view: &View) -> Option<View> {
+    view.parent_view().filter(|p| p.id() == PAGE_FRAME_ID)
+}
+
+/// What stands for page `view` in the page area: its frame, or the page itself.
+pub(super) fn page_in_area(view: &BrowserView) -> View {
+    let view = View::from(view);
+    page_frame(&view).unwrap_or(view)
+}
+
+/// The frames of every tab's page.
+pub(super) fn page_frames() -> Vec<View> {
+    let views: Vec<BrowserView> =
+        with_shell(|s| s.entries.values().filter_map(|e| e.view.clone()).collect());
+    views
+        .iter()
+        .filter_map(|v| page_frame(&View::from(v)))
+        .collect()
+}
+
+wrap_panel_delegate! {
+    struct PageFrameDelegate {}
+
+    impl ViewDelegate {
+        // The page area shares its width by flex weight (`layout_pages`), which only
+        // hands out the room left after each child's preferred width. A frame's own
+        // layout would prefer its page's current width, leaving no room to share; one
+        // DIP (a zero side means "use the default") keeps the split ratio in charge.
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            Size { width: 1, height: 1 }
+        }
+
+        // See `MainWindowDelegate::on_theme_changed`.
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            if let Some(view) = view {
+                view.set_background_color(page_edge());
+            }
+        }
+    }
+
+    impl PanelDelegate {}
 }
 
 /// The request context of `session` for a browser that is about to be created: `None`
@@ -714,6 +791,9 @@ pub(super) fn activate(id: TabId, focus: bool) {
     });
     for (view, visible) in &views {
         View::from(view).set_visible(i32::from(*visible));
+        if let Some(frame) = page_frame(&View::from(view)) {
+            frame.set_visible(i32::from(*visible));
+        }
     }
     if content.is_some() {
         sync_divider();
@@ -796,7 +876,7 @@ fn detach_tab(browser_id: i32) {
         return;
     };
     if let (Some(content), Some(view)) = (content, view) {
-        content.remove_child_view(Some(&mut View::from(&view)));
+        content.remove_child_view(Some(&mut page_in_area(&view)));
     }
     if discarding {
         // Their page is gone: its DevTools close too.
@@ -884,7 +964,7 @@ fn remove_tab(id: TabId) {
     // What Chromium was told for a visit of a site no tab shows any more is forgotten.
     release_visit_answers();
     if let (Some(content), Some(view)) = (content, view) {
-        content.remove_child_view(Some(&mut View::from(&view)));
+        content.remove_child_view(Some(&mut page_in_area(&view)));
     }
     // Its DevTools close with it; their view leaves the dock once their browser closes
     // (`detach_devtools`), as a tab's does.

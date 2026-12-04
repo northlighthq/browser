@@ -32,6 +32,28 @@ pub(super) fn background() -> u32 {
     GROUND.load(Ordering::Relaxed)
 }
 
+/// The theme's hairline, translucent (ARGB), drawn over the ground as the pages' frame.
+static HAIRLINE: AtomicU32 = AtomicU32::new(0x12FF_FFFF);
+
+/// The colour of the frame around each page (see `tab_views::frame_page`): the theme's
+/// hairline over the current ground, opaque.
+pub(super) fn page_edge() -> u32 {
+    // Each channel is a mean of two u8 values weighted by the alpha, so it fits in u8.
+    let [r, g, b] = argb_colour(HAIRLINE.load(Ordering::Relaxed))
+        .over(argb_colour(background()))
+        .map(|c| c.round() as u8);
+    theme::Rgba { r, g, b, a: 255 }.argb()
+}
+
+/// Takes the look's hairline for the pages' frame.
+fn store_hairline() {
+    if let Some(hairline) =
+        with_shell(|s| s.look.as_ref().map(|l| l.colour(theme::Colour::Hairline)))
+    {
+        HAIRLINE.store(hairline.argb(), Ordering::Relaxed);
+    }
+}
+
 /// How long a theme switch cross-fades, and its curve: the UI page's (`body.fade` and
 /// `--ease` in `ui/src/styles/tokens.css`), so the window's ground and the page corners
 /// move with the page.
@@ -77,6 +99,7 @@ pub(super) fn fade_ground(to: theme::Rgba) {
 /// Gives the ground the look's colour at once, stopping any fade: at startup, before
 /// the window exists.
 pub(super) fn snap_ground() {
+    store_hairline();
     if let Some(ground) = with_shell(|s| s.look.as_ref().map(|l| l.colour(theme::Colour::Ground))) {
         FADE_GENERATION.fetch_add(1, Ordering::Relaxed);
         GROUND.store(ground.argb(), Ordering::Relaxed);
@@ -126,7 +149,7 @@ fn repaint_ground() {
         View::from(&content).set_background_color(background());
     }
     for mask in masks {
-        repaint_mask(&mask.overlay, mask.corner);
+        repaint_mask(&mask.overlay, mask.corner, true);
     }
     let (panels, dock_masks) = with_shell(|s| {
         let d = &s.dock;
@@ -140,7 +163,10 @@ fn repaint_ground() {
         panel.set_background_color(background());
     }
     for (corner, mask) in dock_masks {
-        repaint_mask(&mask, corner);
+        repaint_mask(&mask, corner, false);
+    }
+    for frame in page_frames() {
+        frame.set_background_color(page_edge());
     }
 }
 
@@ -149,6 +175,7 @@ fn repaint_ground() {
 /// fade, and DevTools' sheet. The caller pushes the state and saves the settings.
 pub(super) fn apply_look() {
     refresh_look();
+    store_hairline();
     if let Some(ground) = with_shell(|s| s.look.as_ref().map(|l| l.colour(theme::Colour::Ground))) {
         fade_ground(ground);
     }
