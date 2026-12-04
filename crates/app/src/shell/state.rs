@@ -58,6 +58,8 @@ pub(super) struct Shell {
     /// the use it covers.
     pub(super) veil: Option<OverlayController>,
     pub(super) veil_token: Option<u32>,
+    /// The cover over the window until the UI page has drawn (see `startup_cover`).
+    pub(super) startup_cover: Option<StartupCover>,
     pub(super) address_bar: AddressBar,
     pub(super) sidebar_side: SidebarSide,
     /// Where the sidebar's new tab row is.

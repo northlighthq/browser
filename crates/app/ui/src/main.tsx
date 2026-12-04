@@ -2,7 +2,7 @@
 // classes in step with the state, and draws the sidebar (or the settings) here and the
 // top bar, the surface and the dock in the windows this page opens.
 
-import { createEffect, createRoot, onCleanup, Show } from "solid-js";
+import { createEffect, createRoot, createSignal, onCleanup, Show } from "solid-js";
 import { produce, reconcile } from "solid-js/store";
 import { render } from "solid-js/web";
 import type { UiState } from "./bindings/UiState";
@@ -38,13 +38,27 @@ import { mountSurface, onSurface, current, playing, visible } from "./layout/sur
 import { captureRows } from "./sidebar/tablist/glide";
 import { renameGroup } from "./sidebar/tablist/rows";
 import { TopBar } from "./layout/titlebar";
-import { mountTopBar, topBarShown } from "./layout/topbar";
+import { mountTopBar, topBarDoc, topBarShown } from "./layout/topbar";
 
 declare global {
   // The latest state, read by the end-to-end tests through DevTools. The UI page is
   // never reachable from web content.
   var state: UiState;
 }
+
+/** Resolves as `win` draws its next frame, which holds what this page has rendered. */
+const drawn = (win: Window) => new Promise<void>((resolve) => win.requestAnimationFrame(() => resolve()));
+
+// The browser covers the window until this page has drawn: the sidebar with the first
+// state, and the top bar, which the browser opens as soon as this page subscribes.
+const [stateShown, setStateShown] = createSignal(false);
+createRoot(() =>
+  createEffect(() => {
+    const top = topBarDoc()?.defaultView;
+    if (!stateShown() || !top) return;
+    void Promise.all([drawn(window), drawn(top)]).then(() => send({ cmd: "ui_drawn" }));
+  }),
+);
 
 subscribe((message) => {
   if (message.type === "state") {
@@ -54,6 +68,7 @@ subscribe((message) => {
     setUi(reconcile(message, { key: "id" }));
     // Solid updates the DOM synchronously; measure the new layout and animate from the old.
     glide();
+    setStateShown(true);
   } else if (message.type === "favicons") {
     // Sent before the state that first lists a new tab; a closed tab's is null.
     setFavicons(

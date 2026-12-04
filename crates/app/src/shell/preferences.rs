@@ -88,6 +88,7 @@ pub(super) fn save_settings() {
             s.settings_file.clone(),
             Settings {
                 light: LIGHT_THEME.load(Ordering::Relaxed),
+                reduced_motion: REDUCED_MOTION.load(Ordering::Relaxed),
                 follow_system: s.follow_system,
                 compact: s.compact,
                 search: s.search,

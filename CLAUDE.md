@@ -51,7 +51,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       state.rs (thread-local `Shell`, `with_shell`), dispatch/ (the
                       `Command` routing table in mod.rs, one file of handlers per domain),
                       event_bus.rs; window.rs, layout.rs, split_view.rs, top_bar.rs,
-                      corner_masks.rs; ui_page/ (bridge to the UI page; browser.rs its
+                      corner_masks.rs, startup_cover.rs (the window's cover until the
+                      UI page has drawn); ui_page/ (bridge to the UI page; browser.rs its
                       browser), ui_state.rs (`UiState` pushed to the page), renderer.rs;
                       tab_views.rs (create, activate, close tabs), handlers/ (tab client
                       in mod.rs, one file per CEF handler family), workspaces.rs,
@@ -128,7 +129,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       overrides, their settings migration, a look as CSS custom
                       properties, DevTools' and the PDF viewer's sheets), pdf_viewer.rs
                       (which frame is the PDF viewer), fullscreen.rs (the fullscreen
-                      hint's text and place); pure, tested
+                      hint's text and place), startup.rs (the startup cover's timing
+                      and mark); pure, tested
   src/developer/      devtools.rs (DevTools' connection rules), dock.rs (dock size,
                       splitter and motion math); pure, tested
   build.rs            refuses a missing or stale UI build
@@ -945,6 +947,13 @@ let a human decide (for example a separate `style:` commit).
   works (`results/sw-capabilities-2026-11-29`).
 - **`--process-per-tab` does nothing** in current Chromium; same-site tabs can share a
   renderer. Never assume one tab equals one process.
+- **The window's first frames on X11:** until Chromium's first composited frame, X11
+  shows the window's background pixel, which Chromium takes from the GTK theme's window
+  colour when it creates the X window (light `#f6f5f4` under Adwaita), before
+  `on_window_created`. `CefWindow::SetThemeColor` (window background id) changes
+  nothing there, before `show` or in `linux_window_properties`. On Wayland nothing
+  shows until the first frame. The startup cover (`startup_cover.rs`) covers everything
+  from the first frame on.
 - **Window coordinates:** place views and overlays relative to the window's client area
   (`client_area_bounds_in_screen`), never `View::from(&window).bounds_in_screen()`: on
   Windows the window's bounds include its native frame, which shifted corners, menus
