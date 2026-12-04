@@ -54,8 +54,7 @@ export function Footer(props: {
         <Show when={placed("sidebar", "workspaces")}>
           <Switcher manageOpen={props.spaces.open()} manageRef={props.spacesRef} onManage={() => (props.spaces.open() ? props.spaces.hide() : props.showSpaces())} />
         </Show>
-        {/* Only once something was downloaded: before that it would open an empty sheet. */}
-        <Show when={placed("sidebar", "downloads") && ui.downloads.length > 0}>
+        <Show when={placed("sidebar", "downloads")}>
           <button
             ref={props.downloadsRef}
             class="icon"
