@@ -138,22 +138,24 @@
 
 /* Prompts: page dialogs and permission requests */
 
-/* A prompt is as tall as what it asks: a short question leaves no empty band. */
+/* A prompt is as tall as what it asks, but never a sliver: a short one still reads as
+   a sheet. */
 .prompt {
   gap: 10px;
-  min-height: 0;
+  min-height: 128px;
   padding: 18px 14px 14px;
 }
 
 /* A password card (sheets/passwords.tsx): the card's own body, at the sheet's width.
    The confirmation of a save is a single line. */
 .password-sheet {
-  min-height: 0;
+  min-height: 128px;
   padding: 18px 14px 14px;
 }
 
 .password-sheet.toast {
-  padding: 18px 12px 12px;
+  justify-content: center;
+  padding: 18px 14px 14px;
 }
 
 /* In the settings' column, which takes the sidebar's place while they are open. */
@@ -204,8 +206,8 @@
   user-select: text;
 }
 
-/* The head of a sheet: a symbol of what it is about in a tinted tile, its title and a
-   line under it. A warning's tile is in the danger colour. */
+/* The head of a sheet: a symbol of what it is about, drawn alone in the text's colour,
+   its title and a line under it. A warning's symbol is in the danger colour. */
 .prompt-head {
   display: flex;
   align-items: center;
@@ -216,18 +218,11 @@
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-width: 34px;
-  height: 34px;
-  padding: 0 8px;
-  border-radius: 10px;
-  background: var(--accent-wash);
-  color: var(--ui-accent);
+  gap: 4px;
+  color: var(--text);
 }
 
 .prompt-icon.danger {
-  background: var(--bad-wash);
   color: var(--danger);
 }
 
