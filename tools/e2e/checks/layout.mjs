@@ -23,6 +23,35 @@ export const compactSidebar = check("the sidebar can be compacted and widened", 
   await waitFor("wide", async () => (await uiState()).compact === false);
 });
 
+export const cycleSidebar = check("the sidebar steps through wide, compact and hidden, and the address field shows it again", async () => {
+  const st = await uiState();
+  const url = st.tabs.find((t) => t.id === st.active)?.url;
+  const target = await waitFor("active tab target", async () => (await targets()).find((t) => t.type === "page" && t.url === url));
+  const page = new Session(target.webSocketDebuggerUrl);
+  try {
+    const width = () => page.eval("innerWidth");
+    const wide = await width();
+    await command({ cmd: "run_action", action: "cycle_sidebar" });
+    await waitFor("compact", async () => (await uiState()).compact === true);
+    const compact = await waitFor("page wider beside the compact sidebar", async () => { const w = await width(); return w > wide ? w : null; });
+    await command({ cmd: "run_action", action: "cycle_sidebar" });
+    // Hidden: the page takes the sidebar's room too.
+    await waitFor("page over the sidebar's room", async () => (await width()) >= compact + 52);
+    // The address field is in the sidebar: asking for it shows the sidebar, which
+    // widens for it as a compact one always does.
+    await command({ cmd: "focus_address_bar" });
+    await waitFor("sidebar shown wide for the address field", async () => (await uiState()).compact === false && (await width()) === wide);
+    await command({ cmd: "run_action", action: "cycle_sidebar" });
+    await waitFor("compact again", async () => (await width()) === compact);
+    await command({ cmd: "run_action", action: "cycle_sidebar" });
+    await waitFor("hidden again", async () => (await width()) > compact);
+    await command({ cmd: "run_action", action: "cycle_sidebar" });
+    await waitFor("wide again", async () => (await uiState()).compact === false && (await width()) === wide);
+  } finally {
+    page.close();
+  }
+});
+
 // Renderer processes of the browser (Linux: the process tree in /proc).
 const renderers = () => {
   const all = readdirSync("/proc").filter((p) => /^\d+$/.test(p)).flatMap((pid) => {

@@ -122,6 +122,7 @@ await runSuite([
   privacy.thirdPartyCookiesBlocked,
   privacy.trackingParametersStripped,
   layout.compactSidebar,
+  layout.cycleSidebar,
   layout.topBarAndSidebarSide,
   layout.everyOwnLayout,
   workspaces.keepOwnTabs,
