@@ -206,9 +206,16 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         }
         None => settings::Settings::default(),
     };
-    // Only a new profile gets the first-run flow, shown when the window opens.
-    if new_profile {
+    // Only a new profile gets the first-run flow, shown when the window opens. Saved at
+    // once: CEF creates `Default` during this run, so a profile quit before anything
+    // else saved the settings would count as used next time and lose the flow.
+    if let (true, Some(p)) = (new_profile, &paths) {
         settings.onboarded = false;
+        if let Err(e) = settings::save(&settings::path(&p.root), &settings) {
+            eprintln!(
+                "warning: {e}; the first-run flow is not shown again if the browser quits before it ends"
+            );
+        }
     }
     // Data of containers the user deleted goes before CEF starts, while no request
     // context can use it. Unreadable settings define and delete nothing (the defaults

@@ -7,7 +7,8 @@
 // `newProfile` needs the browser stopped and starts it on the first; the checks up to
 // `summaryEnds` walk the flow in order there. `shownOnce` runs after a restart on the
 // same profile; `secondProfile` needs the browser stopped and starts it on the second,
-// where `skipEnds` runs; `backToProfile` needs the browser stopped, removes the second
+// where `shownAgainAfterQuit` runs after the window was closed on the first step and
+// the browser started again, and then `skipEnds`; `backToProfile` needs the browser stopped, removes the second
 // profile and points the next start at the suite's profile again. `importStep` (Linux)
 // finds the other browsers' fixture profiles that checks/import.mjs wrote.
 
@@ -67,8 +68,10 @@ export const shownOverThePages = check("a new profile opens on the first-run flo
   if ((await shownStep()) !== "welcome") throw new Error(`it starts at ${await shownStep()}`);
   if (!(await ui.eval(`!!document.querySelector("#onboarding-skip")?.getClientRects().length`))) throw new Error("no Skip");
   if (await ui.eval(`!!document.querySelector(".tab, .settings")`)) throw new Error("the tab list or the settings show beside it");
-  // Pending until it ends, also on disk once anything is saved.
-  if (savedSettings()?.onboarded === true) throw new Error("recorded as done before it ended");
+  // Pending until it ends, on disk from the start: CEF's own profile, which tells a used
+  // profile apart, exists from now on.
+  const saved = savedSettings();
+  if (saved?.onboarded !== false) throw new Error(`not recorded as pending: ${JSON.stringify(saved?.onboarded)}`);
 });
 
 export const keyboard = check("the first-run flow keeps the keyboard and answers it, and Escape does not end it", async () => {
@@ -189,6 +192,16 @@ export const shownOnce = check("the first-run flow is not shown again after a re
 
 // Not a check: starts the browser on a second new profile, for Skip.
 export const secondProfile = step(startOnNewProfile);
+
+export const shownAgainAfterQuit = check("a first-run flow left by quitting on its first step is shown again at the next start", async () => {
+  const s = await waitFor("the flow", async () => {
+    const st = await uiState();
+    return st.onboarding ? st : null;
+  });
+  if ((await shownStep()) !== "welcome") throw new Error(`it starts at ${await shownStep()}`);
+  if (savedSettings()?.onboarded !== false) throw new Error("recorded as done by quitting");
+  if (!s.settingsOpen) throw new Error("the flow is not over the pages");
+});
 
 export const skipEnds = check("Skip ends the first-run flow at once and records it, changing nothing else", async () => {
   await waitFor("the flow", async () => (await uiState()).onboarding);
