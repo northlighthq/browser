@@ -145,6 +145,7 @@ function Ways(props: { keyring: UiKeyring }) {
       </ul>
       <Show when={k().unlocked} fallback={<p class="setting-note ways-note">Unlock to add or change a way to unlock.</p>}>
         <div class="keyring-actions">
+          <span class="ways-add">Add</span>
           <For each={["password", "security_key", "tpm", "recovery_code"] as Method[]}>
             {(method) => (
               <button class="button small" onClick={() => run({ do: "add_method", keyring: k().id, method })}>
@@ -174,10 +175,7 @@ function ContainerKeyring(props: { keyring: UiKeyring }) {
             {k().unlocked && !k().protected ? " · its key could not be kept out of swap and core dumps" : ""}
           </span>
         </span>
-      </div>
-      <Ways keyring={k()} />
-      <Show when={k().unlocked}>
-        <div class="keyring-actions">
+        <Show when={k().unlocked}>
           <button
             class="button small"
             title="New keys for everything in this keyring; ways to unlock are set up again and old copies of the keyring stop working with them"
@@ -185,8 +183,9 @@ function ContainerKeyring(props: { keyring: UiKeyring }) {
           >
             Rotate keys
           </button>
-        </div>
-      </Show>
+        </Show>
+      </div>
+      <Ways keyring={k()} />
     </div>
   );
 }

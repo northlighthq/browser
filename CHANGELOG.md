@@ -519,6 +519,8 @@ All notable changes to this project are documented in this file. The format is b
 - The symbols of questions, notices and password cards are drawn alone in the text's
   colour, without a tinted tile or disc behind them, and a short sheet is never a
   sliver.
+- A protected container's keyring in the settings is laid out in one column: "Rotate
+  keys" sits next to its name, and the ways to unlock that can be added follow "Add".
 - Pages sit in a thin frame in the theme's hairline colour, rounded with their corners,
   so a page whose background matches the window no longer blends into it.
 - Settings are reordered: Downloads comes after Containers and Plugins last; Customize
