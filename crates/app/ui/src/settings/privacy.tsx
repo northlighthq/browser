@@ -73,7 +73,7 @@ registerCategory({
           kind: "toggle",
           id: "ad-blocking",
           label: "Block ads and trackers",
-          note: "Requests and page elements that the filter lists below match. The shield in the address bar allows ads on a site until the browser closes",
+          note: "By the filter lists below. The shield in the address bar allows a site until the browser closes",
           value: () => ui.settings.adBlocking,
           set: (enabled) => send({ cmd: "set_ad_blocking", enabled }),
         },
