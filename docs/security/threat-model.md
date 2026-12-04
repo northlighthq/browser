@@ -59,12 +59,18 @@ exists. What it must not do is make theft easier or leave more behind:
   drives the UI like a user (resident, synthetic input) could start an import, which
   gives it nothing it could not read from the source profile itself.
 - It writes no decrypted copy anywhere: databases are opened in memory, passwords are
-  sealed into the vault on arrival, tabs are not written to disk.
+  sealed into the vault on arrival. Imported tabs become ordinary tabs: since sealed
+  session restore (ADR 0048) they are kept between runs only in the sealed session,
+  like every other tab.
 - It offers to remove the imported passwords and cookies from the source profile,
   where they stay readable to any program of the user (Chromium without a keyring uses
   a fixed, public key). The removal wipes the database pages (`secure_delete`, vacuum)
   but cannot reach copies outside the profile: backups, snapshots, sync servers, or
-  blocks the file system or an SSD keeps.
+  blocks the file system or an SSD keeps. Sync can also bring removed passwords and
+  cookies back; the offer says so, specifically when the source's settings show sync
+  turned on or an account signed in (`import::sync`). Removing cookies empties the
+  source profile's whole cookie table (removing only the imported ones would leave a
+  stealable copy of the rest), which the offer says before the user confirms.
 
 ## Not covered
 

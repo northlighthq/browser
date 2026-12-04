@@ -230,8 +230,9 @@ crates/import/        reading other browsers' profiles for the importer (ADR 004
                       detection, lock checks, Chromium (os_crypt v10/v11 with the keyring
                       through libsecret, logins, cookies, SNSS sessions, bookmarks,
                       preferences) and Firefox (key4.db without NSS, logins.json, places,
-                      cookies, mozlz4 sessions, prefs), removal of imported secrets;
-                      parsers pure and tested, SQLite opened in memory, never copied
+                      cookies, mozlz4 sessions, prefs), whether the profile syncs
+                      (sync.rs), removal of imported secrets; parsers pure and tested,
+                      SQLite opened in memory, never copied
 crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF work):
   src/capabilities.rs one capability catalog for events and contributions, grades (pure,
                       tested)
