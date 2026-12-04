@@ -7,6 +7,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- "Address colours" in Settings › Appearance turns off the tints the address bar gives
+  the site, path and query while the pointer is over it; they stay on by default.
 - Ctrl+Shift+S steps the sidebar from wide to compact to hidden and back to wide;
   hidden, the page takes the whole width, and Ctrl+L brings the sidebar back for the
   address field. The shortcut can be changed in Settings › Shortcuts.
