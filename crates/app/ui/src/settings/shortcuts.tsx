@@ -43,6 +43,7 @@ export const ACTION_LABELS: Record<Action, string> = {
   switch_workspace_9: "Workspace 9",
   close_split: "Close split view",
   toggle_compact: "Compact sidebar on or off",
+  cycle_sidebar: "Sidebar wide, compact or hidden",
   open_settings: "Open settings",
   open_tab_from_clipboard: "Open the copied address",
   toggle_dev_tools: "Developer tools on or off",
@@ -69,7 +70,7 @@ const GROUPS: { title: string; actions: Action[] }[] = [
       "switch_workspace_9",
     ],
   },
-  { title: "Interface", actions: ["toggle_compact", "open_settings", "toggle_dev_tools", "lock_everything"] },
+  { title: "Interface", actions: ["toggle_compact", "cycle_sidebar", "open_settings", "toggle_dev_tools", "lock_everything"] },
 ];
 
 const GESTURES: { gesture: Gesture; label: string }[] = [

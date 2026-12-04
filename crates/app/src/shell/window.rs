@@ -346,6 +346,11 @@ fn lay_out_window(dock_before: DockSide) {
         return;
     };
     if let Some(ui_view) = ui_view {
+        // The settings view takes the whole window, so it shows even with the sidebar
+        // hidden. Hidden, not narrowed to nothing: a box layout reads a zero width as
+        // "use the default".
+        let shown = with_shell(|s| !s.sidebar_hidden || s.settings_open);
+        View::from(&ui_view).set_visible(i32::from(shown));
         let index = match side {
             SidebarSide::Left => 0,
             // -1: the last place.
