@@ -10,7 +10,7 @@ registerCategory({
   id: "downloads",
   title: "Downloads",
   icon: DownloadIcon,
-  order: 30,
+  order: 47,
   sections: () => [
     {
       items: [

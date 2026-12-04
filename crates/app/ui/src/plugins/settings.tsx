@@ -147,6 +147,6 @@ registerCategory({
   title: "Plugins",
   description: "Install plugins and themes, and decide what each may do.",
   icon: BoxIcon,
-  order: 55,
+  order: 65,
   sections: () => SECTIONS,
 });
