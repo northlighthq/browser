@@ -240,6 +240,7 @@ await runSuite([
     install.demoPackage,
     marketplaces.addBrowseInstall,
   ]),
+  chromium.optionWaitsForRestart,
   shutdown.cleanExit,
   shutdown.noPrivateTraces,
   shutdown.noChromiumHistory,
@@ -253,6 +254,7 @@ await runSuite([
   ...(process.platform === "win32" ? [] : [install.disabledAfterTamper, install.uninstallDeletes, marketplaces.notFetchedAtStart]),
   permissions.afterRestart,
   chromium.labFlagsAddNoSwitch,
+  chromium.optionAppliedAfterRestart,
   sessions.containerCookiesAfterRestart,
   passwords.sealedContainerCookies,
   shutdown.windowCloseExits,
@@ -271,7 +273,10 @@ await runSuite([
   settings.oldAppearanceMigrated,
   passwords.everythingSiteDataAfterRestart,
   shutdown.windowCloseExits,
+  // Not a check: chooses a Chromium feature in settings.json while the browser is stopped.
+  chromium.chooseWhileStopped,
   shutdown.restartInSafeMode,
   layout.safeModeOwnLayout,
+  chromium.safeModeSkipsFeatures,
   sitecards.escapeChordInSafeMode,
 ]);

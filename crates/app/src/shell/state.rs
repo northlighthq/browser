@@ -168,6 +168,10 @@ pub(super) struct Shell {
     pub(super) privacy: crate::security::privacy::Choices,
     /// Which scam protections are on (see `scam`).
     pub(super) scam: crate::security::scam::Choices,
+    /// The Chromium options the user chose (see `flags`), and the feature choices this
+    /// start applied (none in safe mode), which tell what waits for a restart.
+    pub(super) chromium: crate::system::flags::Choices,
+    pub(super) chromium_started: crate::system::flags::Choices,
     pub(super) filter_lists: Vec<FilterList>,
     /// What the filter-lists worker last reported.
     pub(super) filters: shield::FilterStatus,

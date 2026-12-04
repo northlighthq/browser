@@ -135,6 +135,7 @@ pub use site_permissions::{finish_site_permissions, load_site_permissions};
 use warnings::*;
 
 // Features behind the address bar, the settings and the hotkeys.
+mod chromium;
 mod inspector;
 #[cfg(target_os = "linux")]
 mod plugin_hosts;
@@ -146,6 +147,7 @@ mod preferences;
 mod privacy;
 mod shortcuts;
 mod suggestions;
+use chromium::*;
 use inspector::*;
 #[cfg(target_os = "linux")]
 pub use plugin_hosts::stop_plugins;
@@ -270,6 +272,12 @@ pub fn open(
         plugin_widgets::restore_placements(&prefs.plugin_widgets);
         s.throwaway = throwaway;
         s.safe_mode = safe_mode;
+        // Validated by `Settings::sanitized`; the startup code applied the same features,
+        // except in safe mode.
+        s.chromium = prefs.chromium.clone();
+        if !safe_mode {
+            s.chromium_started = prefs.chromium.clone();
+        }
         s.site_permissions = take_loaded_site_permissions();
     });
     // Before any unlock can be asked for: whether saved logins get tags.
@@ -282,6 +290,7 @@ pub fn open(
     }
     // Before the first tab: its browser takes the default session's preferences.
     apply_privacy_everywhere(&prefs.privacy);
+    apply_chromium_everywhere();
     match request_context_get_global_context() {
         Some(global) => apply_site_permissions(&global, Session::Default),
         None => eprintln!(

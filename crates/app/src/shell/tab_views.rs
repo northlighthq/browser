@@ -430,6 +430,7 @@ fn context_ready(session: Session) {
     }
     // GPC, cookies and the rest apply from the first request.
     apply_privacy(&context, session, &choices);
+    apply_chromium(&context);
     apply_site_permissions(&context, session);
     // A sealed container's tabs wait until its cookies are set again.
     if let Session::Container { id } = session

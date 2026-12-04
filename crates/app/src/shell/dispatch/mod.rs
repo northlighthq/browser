@@ -199,6 +199,8 @@ pub(super) fn run(command: Command) {
         Command::SetSiteAllowed { allowed } => set_site_allowed(allowed),
         Command::SetDownloadDir { path } => set_download_dir(path),
         Command::SetMemoryBudget { mib } => set_memory_budget(mib),
+        Command::SetChromiumOption { id, on } => set_chromium_option(&id, on),
+        Command::ResetChromiumOptions => reset_chromium_options(),
         #[cfg(target_os = "linux")]
         Command::PluginGrant {
             plugin,

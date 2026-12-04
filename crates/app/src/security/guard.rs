@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 /// Switches that are refused on the real profile.
 ///
 /// Matching is exact on the switch name (without leading dashes).
-const DANGEROUS_SWITCHES: &[&str] = &[
+pub(crate) const DANGEROUS_SWITCHES: &[&str] = &[
     // Debugging channels (cookie theft via CDP).
     "remote-debugging-port",
     "remote-debugging-pipe",
@@ -65,7 +65,7 @@ const DANGEROUS_SWITCHES: &[&str] = &[
 
 /// Switches that disable the sandbox. Refused on every profile, throwaway or not:
 /// running web content unsandboxed is never an acceptable debugging shortcut.
-const SANDBOX_SWITCHES: &[&str] = &["no-sandbox", "single-process"];
+pub(crate) const SANDBOX_SWITCHES: &[&str] = &["no-sandbox", "single-process"];
 
 /// Switches the browser process adds to its own command line on every profile, so that
 /// the chrome://flags list in the profile's `Local State` adds no switch
@@ -225,7 +225,9 @@ fn check_switches_for(
 
 /// Whether the browser starts in safe mode (`--safe-mode`): no plugin draws any piece of
 /// the interface in place of the browser, and no theme's layout is used, so the user
-/// always reaches the browser's own address bar, lock and prompts (ADR 0032). It only
+/// always reaches the browser's own address bar, lock and prompts (ADR 0032); and
+/// Chromium starts without the features chosen in Settings, Chromium, so a choice that
+/// keeps it from starting can be undone (ADR 0045). It only
 /// takes power away from plugins and themes, so it is allowed on the real profile and
 /// read generously: any spelling the parser accepts and any value (`=0` too) turn it
 /// on. After a bare `--` it is a positional argument, as for Chromium.

@@ -7,6 +7,16 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Settings › Chromium offers a few of Chromium's own options, each checked on this
+  version: instant back and forward, a spare page process, JavaScript optimizers,
+  overlay scrollbars and the Web Neural Network API. Each says what it costs, and the
+  two that undo the browser's memory tuning say so; features apply at the next start
+  and the category counts the changes waiting for it, the JavaScript setting applies at
+  once in every session. Below them, everything that cannot be changed (the sandbox,
+  site isolation, debugging and certificate switches, Google services, the browser's
+  own tuning) is listed with the reason. Starting with `--safe-mode` also starts
+  Chromium without the features chosen there, so a choice that keeps the browser from
+  starting can be undone.
 - Linux: Settings › Plugins installs a plugin from a signed package file. Before
   anything is installed, a card shows what the plugin may do, grouped by how much it
   reveals, with the riskiest highlighted, which parts of the interface it replaces, the

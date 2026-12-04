@@ -6,6 +6,7 @@ use crate::security::privacy;
 use crate::settings::Settings;
 use crate::shell;
 use crate::system::contents;
+use crate::system::flags;
 #[cfg(target_os = "linux")]
 use crate::system::scope;
 use crate::system::tuning;
@@ -47,7 +48,6 @@ wrap_app! {
                 .chain(&privacy.disabled_features)
                 .copied()
                 .collect();
-            merge_feature_switch(command_line, "disable-features", &disabled);
             let mut enabled: Vec<&str> = tuning::ENABLED_FEATURES
                 .iter()
                 .chain(&privacy.enabled_features)
@@ -58,7 +58,25 @@ wrap_app! {
             if contents::can_discard_in_place() {
                 enabled.push("WebContentsDiscard");
             }
-            merge_feature_switch(command_line, "enable-features", &enabled);
+            // The user's Chromium options (Settings, Chromium), validated against the
+            // catalog when the settings were loaded. Safe mode starts Chromium as the
+            // browser sets it, so a choice that keeps Chromium from starting can be undone.
+            let no_choices = flags::Choices::new();
+            let choices = if self.launch.safe_mode {
+                &no_choices
+            } else {
+                &self.settings.chromium
+            };
+            let existing_disabled = CefString::from(
+                &command_line.switch_value(Some(&CefString::from("disable-features"))),
+            )
+            .to_string();
+            for warning in flags::overridden(choices, &existing_disabled) {
+                eprintln!("warning: {warning}");
+            }
+            let features = flags::features(choices, &enabled, &disabled);
+            merge_feature_switch(command_line, "disable-features", &features.disabled);
+            merge_feature_switch(command_line, "enable-features", &features.enabled);
         }
 
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
