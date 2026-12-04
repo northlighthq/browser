@@ -291,8 +291,8 @@ export function check(name, fn, timeout = CHECK_TIMEOUT_MS) {
 }
 /**
  * Thrown by a check whose subject the environment lacks (a libcef without a patch the
- * feature needs, a program that is not installed), after checking what it can: the run prints it as "SKIP" with the
- * reason, never as a pass.
+ * feature needs, a program that is not installed), after checking what it can: the run
+ * prints it as "SKIP" with the reason, never as a pass.
  */
 export class Skipped extends Error {}
 
