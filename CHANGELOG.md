@@ -505,6 +505,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Permission requests, warnings and notices open with a symbol and a title saying what
+  they are about. A stopped address offers going back first; continuing to it anyway is
+  a quiet link under the buttons. A plugin's notice closes with its own button instead
+  of an extra "OK".
+- Downloads show a symbol of the file's type instead of a generic file in a box, and
+  their warnings in smaller type.
 - Pages sit in a thin frame in the theme's hairline colour, rounded with their corners,
   so a page whose background matches the window no longer blends into it.
 - Settings are reordered: Downloads comes after Containers and Plugins last; Customize
@@ -745,6 +751,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- A plugin's notice no longer has its title under the sheet's handle, and its text lines
+  up with the sheet's edges.
 - While a tab is dragged, the place to drop it to pin it shows only a pin: its text no
   longer shows through the dragged tab's image.
 - Dragging the last tab (or the one above it) no longer pins it when it is let go where
