@@ -204,10 +204,10 @@ pub(super) struct Shell {
     pub(super) permission_answers: Vec<prompts::Answer>,
     /// Answers the user chose to remember for sites (see `site_permissions`).
     pub(super) site_permissions: permissions::Decisions,
-    /// Answers Chromium records for a visit only, by session, origin and permission:
+    /// Answers Chromium records for a visit only, by session, origin and content setting:
     /// cleared once no tab of the session shows the site
     /// (`site_permissions::release_visit_answers`).
-    pub(super) visit_answers: Vec<(Session, String, Permission)>,
+    pub(super) visit_answers: Vec<(Session, String, ContentSettingTypes)>,
     /// The profile is a throwaway one (`guard::is_throwaway`): developer entries show.
     pub(super) throwaway: bool,
     /// Hotkeys and sidebar gestures (see `keymap`).
@@ -456,14 +456,22 @@ pub(super) fn browser_closed() {
         // thread-local shell), they would crash.
         // So are the callbacks of file choosers still open in the portal; their pages
         // are gone, so they are cancelled.
-        let (contexts, choosers) = with_shell(|s| {
-            s.ready.clear();
+        let (contexts, ready, choosers) = with_shell(|s| {
             s.preparing.clear();
             (
                 std::mem::take(&mut s.contexts),
+                std::mem::take(&mut s.ready),
                 std::mem::take(&mut s.file_dialogs),
             )
         });
+        // Chromium writes each context's preferences when CEF shuts down; its records of
+        // the sites visited go first.
+        if let Some(global) = request_context_get_global_context() {
+            clear_site_records(&global);
+        }
+        for (_, context) in contexts.iter().filter(|(k, _)| ready.contains(k)) {
+            clear_site_records(context);
+        }
         drop(contexts);
         for callback in choosers.into_values() {
             callback.cancel();

@@ -701,6 +701,20 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- The profile no longer keeps a list of the sites visited in Chromium's preferences:
+  Chromium recorded a site engagement and a media engagement entry for every site, and
+  the client hints of sites that asked for them, in the default profile and in
+  containers, and wrote them at exit. The browser now
+  empties them at start and before it exits; while it runs, they can still be in the
+  file between Chromium's saves.
+- A request the browser cannot describe and denies without asking (MIDI system
+  exclusive messages, for example) is no longer remembered as blocked for the site in
+  the profile; like an answer given once, the denial lasts the visit.
+- Forgetting a camera or microphone answer in the lock card of a protected container
+  at level "passwords" stops the stream the site was running, as it already did
+  elsewhere.
+- A plugin marketplace whose server answers with a redirect is refused with a message
+  that says so, instead of "network error -3".
 - The settings page's scroll bar is visible in the light theme; it was white on white.
 - An answer to a location, notification, clipboard or multiple-downloads prompt given
   once is no longer remembered for the site: Chromium kept it in the profile and answered

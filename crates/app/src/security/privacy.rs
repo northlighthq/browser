@@ -304,6 +304,23 @@ pub fn context_preferences(choices: &Choices, session: Session) -> Vec<(&'static
 /// (`docs/adr/0003-*`).
 pub const CHROMIUM_HISTORY_FILES: &[&str] = &["History", "History-journal"];
 
+/// Chromium's per-site records in a context's `Preferences` file (its content settings
+/// registry's names): a list of the sites visited, kept on disk although the browser's
+/// history is memory-only (`docs/adr/0003-*`). Chromium 158 has no switch, feature or
+/// preference that stops recording them, so the browser empties them when a context is
+/// ready and again before CEF shuts down.
+pub const CHROMIUM_SITE_RECORDS: &[&str] = &[
+    // A score per visited origin, raised by navigations and input (observed after one
+    // visit with clicks and key presses).
+    "profile.content_settings.exceptions.site_engagement",
+    // Visits and media playbacks per origin, recorded for every visit whether or not
+    // the page played anything (observed).
+    "profile.content_settings.exceptions.media_engagement",
+    // The client hints each origin asked for with `Accept-CH` (observed), kept so the
+    // first request of a later visit carries them; emptied, a site asks again.
+    "profile.content_settings.exceptions.client_hints",
+];
+
 /// The preferences of a new profile, as the JSON of Chromium's `Preferences` file:
 /// dotted names become nested objects. Some services read their preference once, when
 /// the profile is created, before `set_preference` can reach them (the spelling

@@ -213,7 +213,23 @@ const c = await serve("Page C");
     let atFreeze;
 
     await check("a background tab is frozen after 30 s", async () => {
-      await waitFor("tab A sleeping", async () => (await br.state()).tabs.find((t) => t.title === "Page A")?.sleeping, 45000);
+      // On a timeout, what tab A looked like last and how many reads of the UI state
+      // failed tell a late freeze from a stalled UI page.
+      let seen = "nothing read";
+      let failedReads = 0;
+      await waitFor("tab A sleeping", async () => {
+        let state;
+        try {
+          state = await br.state();
+        } catch (e) {
+          failedReads++;
+          throw e;
+        }
+        const tab = state.tabs.find((t) => t.title === "Page A");
+        seen = `${JSON.stringify(tab && { loading: tab.loading, sleeping: tab.sleeping, audible: tab.audible, active: tab.id === state.active })} `
+          + `${Date.now() - hiddenAt} ms after hiding, ${failedReads} failed reads`;
+        return tab?.sleeping;
+      }, 45000).catch((e) => { throw new Error(`${e.message}; tab A: ${seen}`); });
       atFreeze = { ...rendererSwap(br.pid), after: Date.now() - hiddenAt };
       const before = await sa.eval("window.ticks");
       await sleep(1500);
