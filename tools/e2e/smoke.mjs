@@ -328,6 +328,9 @@ await runSuite([
   layout.safeModeOwnLayout,
   chromium.safeModeSkipsFeatures,
   sitecards.escapeChordInSafeMode,
+  // Restarts and restores the session; needs the Passwords keyring and the Chromium
+  // fixture the importer checks above left.
+  ...(process.platform === "win32" ? [] : [importer.importedTabsAfterRestart]),
   restore.savedSealed,
   restore.restoredAfterCleanExit,
   restore.restoredAfterKill,

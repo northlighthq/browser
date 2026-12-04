@@ -8,6 +8,9 @@
 // unlocked. The checks put back the search engine (DuckDuckGo), the download folder
 // and the workspaces; they leave the imported bookmarks, logins and the cookies of
 // the fixture's sites (`import-*.test`, which nothing else uses).
+// `importedTabsAfterRestart` runs later, just before the session-restore checks: it
+// imports the Chromium fixture's tabs again, restarts the browser cleanly, restores
+// the session with the vault's password and deletes the imported workspace.
 //
 // The fixtures are written with `node:sqlite`, which needs Node 22.13 or later without
 // a flag.
@@ -17,12 +20,15 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, wr
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { check, command, importHome, profile, ui, uiState, waitFor } from "../lib/harness.mjs";
+import { check, command, importHome, profile, relaunch, ui, uiState, waitFor } from "../lib/harness.mjs";
+import { origin } from "../lib/fixtures.mjs";
+import { closeCleanly, restoreWithUnlock } from "./restore.mjs";
 
 const chromeLogin = { user: "chrome-user", password: "chrome-imported-pw-5f1c" };
 const firefoxLogin = { user: "firefox-user", password: "firefox-imported-pw-9a2e" };
 const firefoxPrimary = "ff-primary-e2e";
 const cookieValue = "chrome-cookie-value-77d0";
+const syncAccount = "e2e-sync-account-3b8e";
 
 const importState = () => ui.eval("JSON.stringify(globalThis.importState ?? null)").then(JSON.parse);
 const importCommand = async (action) => {
@@ -31,6 +37,19 @@ const importCommand = async (action) => {
   return null;
 };
 const idle = () => waitFor("import idle", async () => { const s = await importState(); return s && !s.busy && s; });
+
+/** Runs `inside` with the settings open on the "Import" category, and closes them. */
+const inImportSettings = async (inside) => {
+  await command({ cmd: "set_settings_open", open: true });
+  try {
+    await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
+    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.innerText.trim().split("\\n")[0] === "Import").click()`);
+    return await inside();
+  } finally {
+    await command({ cmd: "set_settings_open", open: false });
+  }
+};
+const textOf = (selector) => ui.eval(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ""`);
 
 // ---------------------------------------------------------------------------
 // Chromium: values sealed as Chromium does without a keyring (`v10`, the documented
@@ -79,6 +98,9 @@ const writeChromium = () => {
     default_search_provider_data: { template_url_data: { short_name: "Startpage", url: "https://www.startpage.com/do/search?q={searchTerms}" } },
     download: { default_directory: downloads },
     homepage: "https://import-chrome.test/home",
+    // Signed in with sync turned on: the removal card says sync may bring back what it
+    // removes. The account is never shown.
+    google: { services: { account_id: syncAccount, consented_to_sync: true } },
   }));
   writeFileSync(join(dir, "Bookmarks"), JSON.stringify({
     version: 1,
@@ -300,8 +322,25 @@ export const chromiumProfile = check("a closed Chromium profile is imported afte
   const plain = filesHolding(chromeLogin.password);
   if (plain.length) throw new Error(`the imported password is readable in ${plain.join(", ")}`);
 
-  // Removing the imported secrets from the source, once asked.
+  // Removing the imported secrets from the source, once asked. The card says sync is on
+  // (the fixture's preferences say so), and that removing cookies removes all of them.
   if (!done.offerPasswords || !done.offerCookies) throw new Error(`removal not offered: ${JSON.stringify(done)}`);
+  if (done.sync !== "on") throw new Error(`sync not seen: ${JSON.stringify(done.sync)}`);
+  if (!review.review.plan.some((l) => l.startsWith("Sync:") && l.includes("Preferences"))) throw new Error(`the review does not list the sync check: ${JSON.stringify(review.review.plan)}`);
+  await inImportSettings(async () => {
+    const card = await waitFor("the removal card", async () => { const t = await textOf(".import-clean"); return t && t; });
+    for (const expected of ["has sync turned on", "may bring back what you remove", "removes all cookies of this Google Chrome profile, not only the ones you imported", "signs you out of every site in Google Chrome"]) {
+      if (!card.includes(expected)) throw new Error(`the card does not say "${expected}": ${card}`);
+    }
+    if (card.includes(syncAccount)) throw new Error("the card shows the account");
+    await ui.eval(`document.getElementById("import-clean-cookies").click()`);
+    const confirm = await waitFor("the confirmation", async () => { const t = await textOf(".import-confirm"); return t && t; });
+    for (const expected of ["Remove all cookies from this Google Chrome profile, not only the imported ones?", "signs you out of every site in Google Chrome"]) {
+      if (!confirm.includes(expected)) throw new Error(`the confirmation does not say "${expected}": ${confirm}`);
+    }
+    await ui.eval(`[...document.querySelectorAll(".import-confirm button")].find((b) => b.innerText.trim() === "Keep them").click()`);
+    await waitFor("the confirmation closed", async () => !(await textOf(".import-confirm")));
+  });
   await importCommand({ do: "clean", passwords: true, cookies: true });
   const cleaned = await waitFor("removed", async () => { const s = await idle(); return s.done?.cleaned && s.done; });
   if (!cleaned.cleaned.some((f) => f.includes("Login Data"))) throw new Error(`cleaned: ${JSON.stringify(cleaned.cleaned)}`);
@@ -346,6 +385,13 @@ export const firefoxProfile = check("a Firefox profile with a primary password i
     if (!text.includes(expected)) throw new Error(`no "${expected}" in: ${text}`);
   }
   if (done.offerCookies) throw new Error("cookie removal offered without cookies imported");
+  // No sync in the fixture's settings: the general caveat, and nothing about cookies.
+  if (done.sync !== null) throw new Error(`sync seen: ${JSON.stringify(done.sync)}`);
+  await inImportSettings(async () => {
+    const card = await waitFor("the removal card", async () => { const t = await textOf(".import-clean"); return t && t; });
+    if (!card.includes("If Firefox syncs with an account, sync may bring back what you remove")) throw new Error(`no general sync caveat: ${card}`);
+    if (card.includes("has sync turned on") || card.includes("signs you out")) throw new Error(`the card says more than it knows: ${card}`);
+  });
   await command({ cmd: "passwords", action: { do: "show_logins", open: true } });
   await waitFor("imported login listed", async () => (await uiState()).passwords.logins?.some((l) => l.site === "import-firefox.test" && l.username === firefoxLogin.user));
   await command({ cmd: "passwords", action: { do: "show_logins", open: false } });
@@ -366,4 +412,42 @@ export const startNeedsReview = check("an import starts only after a review", as
   const s = await waitFor("start refused", async () => { const s = await idle(); return s.error && s; });
   if (!/review/i.test(s.error)) throw new Error(`error: ${s.error}`);
   if (s.done) throw new Error("something was imported");
+});
+
+export const importedTabsAfterRestart = check("imported tabs and their workspace come back after a restart, asleep", async () => {
+  // The Chromium fixture's session is still there (chromiumProfile). Sessions earlier
+  // runs left are discarded first, so the one restored below is the import's.
+  if ((await uiState()).sessionRestore.offer) {
+    await command({ cmd: "restore_session", answer: "discard" });
+    await waitFor("earlier sessions discarded", async () => (await uiState()).sessionRestore.offer === null);
+  }
+  const workspacesBefore = (await uiState()).workspaces.map((w) => w.id);
+  const chrome = await profileOf("Google Chrome");
+  await importCommand({ do: "review", profile: chrome.key, bookmarks: false, passwords: false, tabs: true, cookies: false, settings: false });
+  await waitFor("review", async () => { const s = await idle(); return s.review && !s.review.held && s; });
+  await importCommand({ do: "start" });
+  const done = await waitFor("imported", async () => { const s = await idle(); return s.done && !s.done.finishing && s.done; }, 30000);
+  if (!done.lines.join("\n").includes("Open tabs: 3 tabs")) throw new Error(`lines: ${JSON.stringify(done.lines)}`);
+  await importCommand({ do: "close" });
+  const imported = (await uiState()).workspaces.find((w) => !workspacesBefore.includes(w.id));
+  if (imported?.name !== "From Google Chrome") throw new Error(`workspace ${JSON.stringify(imported)}`);
+  const urls = ["https://import-chrome.test/one", "https://import-chrome.test/two?q=1", "https://import-chrome.test/three"];
+
+  await closeCleanly();
+  await relaunch(`${origin}/one.html`);
+  await waitFor("the offer", async () => (await uiState()).sessionRestore.offer);
+  await restoreWithUnlock();
+  const s = await waitFor("imported tabs restored", async () => {
+    const s = await uiState();
+    return urls.every((u) => s.tabs.some((t) => t.url === u)) ? s : null;
+  });
+  const workspace = s.workspaces.find((w) => w.name === "From Google Chrome");
+  if (!workspace) throw new Error(`no imported workspace after the restart: ${JSON.stringify(s.workspaces.map((w) => w.name))}`);
+  const tabs = s.tabs.filter((t) => urls.includes(t.url));
+  if (tabs.length !== 3 || tabs.some((t) => t.workspace !== workspace.id)) throw new Error(`tabs: ${JSON.stringify(tabs.map((t) => [t.url, t.workspace]))}`);
+  if (tabs.some((t) => !t.sleeping)) throw new Error("an imported tab was loaded after the restart");
+  if (new Set(tabs.map((t) => t.group)).size !== 2 || tabs.some((t) => t.group === null)) throw new Error("the windows' groups did not come back");
+
+  await command({ cmd: "delete_workspace", id: workspace.id });
+  await waitFor("workspace removed", async () => !(await uiState()).workspaces.some((w) => w.id === workspace.id));
 });

@@ -34,7 +34,7 @@ const kill = async () => {
 };
 
 /** Closes the window and waits for a clean exit. */
-const closeCleanly = async () => {
+export const closeCleanly = async () => {
   await command({ cmd: "close_window" }).catch((e) => {
     if (!e.message.includes("connection closed")) throw e;
   });
@@ -47,7 +47,7 @@ const writtenAfter = (after) =>
   waitFor("the session written", () => existsSync(current()) && statSync(current()).mtimeMs > after, 15000);
 
 /** Restores the offered tabs, unlocking the saved passwords on the way. */
-const restoreWithUnlock = async () => {
+export const restoreWithUnlock = async () => {
   const offer = (await uiState()).sessionRestore.offer;
   if (!offer?.locked) throw new Error(`the offer does not say it needs an unlock: ${JSON.stringify(offer)}`);
   await command({ cmd: "restore_session", answer: "restore" });
