@@ -10,7 +10,7 @@
 
 import { createEffect, createMemo, createSignal, Index, Match, on, onCleanup, Show, Switch } from "solid-js";
 import type { UiCard } from "../../bindings/UiCard";
-import { KeyIcon, LockIcon, SparkleIcon } from "../../components/icons";
+import { KeyIcon, LockIcon, UserIcon } from "../../components/icons";
 import { showSettingsCategory } from "../../settings/view";
 import { current, visible } from "../../layout/surface";
 import { act } from "./state";
@@ -56,12 +56,13 @@ export function DropdownBody(props: { token: number; body: Extract<UiCard, { car
               onClick={() => act(props.token, { do: "fill", row: i })}
             >
               <span class="login-row-icon">
-                <Switch fallback={<KeyIcon size={15} />}>
+                {/* A saved login is an account; the actions say what they do. */}
+                <Switch fallback={<UserIcon size={15} />}>
                   <Match when={row().kind === "unlock"}>
                     <LockIcon />
                   </Match>
                   <Match when={row().kind === "generate"}>
-                    <SparkleIcon size={15} />
+                    <KeyIcon size={15} />
                   </Match>
                 </Switch>
               </span>
