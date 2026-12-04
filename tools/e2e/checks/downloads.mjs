@@ -100,8 +100,20 @@ export const printSavesPdf = check("printing asks, then saves a PDF in the downl
     await waitFor("the viewer's buttons enabled", () => viewer.eval(`${button("print")}?.disabled === false && ${button("save")}?.disabled === false`));
 
     const job = await savedBy("the viewer's print job", async () => {
-      await viewer.eval(`${button("print")}.click(); true`);
-      await answer(await asked("the viewer's print button"), true);
+      // The viewer enables its print button before it can print: a click soon after the
+      // document loaded can do nothing (seen with the button enabled, visible and the
+      // tab shown), so the click is repeated until the question comes.
+      const prompt = await waitFor("the viewer's print button asked", async () => {
+        const shown = (await uiState()).prompt;
+        if (shown) return shown;
+        await viewer.eval(`${button("print")}.click(); true`);
+        await sleep(1500);
+        return (await uiState()).prompt;
+      }, 15000);
+      if (prompt.kind !== "print" || !prompt.message.startsWith("Printing to a printer is not supported yet.")) {
+        throw new Error(`the viewer's print button asked ${JSON.stringify(prompt)}`);
+      }
+      await answer(prompt, true);
     });
     if (!/^doc( \(\d+\))?\.pdf$/.test(job.name)) throw new Error(`saved as ${job.name}`);
     printed(job, "PDFium");

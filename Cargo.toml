@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/app", "crates/devkit", "crates/host", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/theme", "crates/vault", "crates/winmain"]
+members = ["crates/app", "crates/devkit", "crates/host", "crates/import", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/theme", "crates/vault", "crates/winmain"]
 # The Windows DLL is built explicitly (`cargo xwin build -p winmain --target
 # x86_64-pc-windows-msvc`); everywhere else it would be an empty library.
-default-members = ["crates/app", "crates/devkit", "crates/host", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/theme", "crates/vault"]
+default-members = ["crates/app", "crates/devkit", "crates/host", "crates/import", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/theme", "crates/vault"]
 
 [workspace.package]
 edition = "2024"
@@ -93,6 +93,21 @@ wasmi = { version = "=2.0.5", default-features = false, features = ["stable", "s
 # bytecode format change between releases. Only the `std` feature: no module loader
 # files, no Tokio, no dynamic loading.
 rquickjs = { version = "=0.15.0", default-features = false, features = ["std"] }
+# Reading other browsers' profiles in the importer (`import`, ADR 0043). SQLite (MIT
+# wrapper, public-domain library) is compiled in (`bundled`) so the importer does not
+# depend on the distribution's SQLite; `serialize` opens a database from bytes held in
+# memory (`sqlite3_deserialize`), so no copy of another browser's database is written
+# anywhere.
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "serialize"] }
+# RustCrypto's AES, CBC mode and Triple DES (MIT OR Apache-2.0), on the `cipher` crate
+# already locked for ChaCha20-Poly1305: the importer decrypts Chromium's saved values
+# (AES-128-CBC) and Firefox's key database and logins (AES-256-CBC, 3DES-CBC).
+aes = "0.9.4"
+cbc = "0.2.1"
+des = "0.9.0"
+# Base64 of Firefox's encrypted logins; already built into the browser through `adblock`
+# and `ureq`.
+base64 = "0.23.1"
 # D-Bus client (MIT) for the XDG desktop portal's file chooser (ADR 0041), pure Rust, run
 # on a worker thread through `zbus::block_on`. Only `default-rt`: the connection and its
 # small runtime, without the proxy macros, the object server and `tracing`.

@@ -93,6 +93,15 @@ Chrome's or Google's user interface.
   browser's pop-up patch the tab says so and offers to open the pop-up, or to allow or
   keep blocking the site's pop-ups (a remembered permission like the others); with a
   stock libcef they are blocked silently. See `docs/adr/0040-blocked-popup-notice.md`.
+- A first-run flow on a new profile, over the window: saved passwords, import, theme
+  and layout, tabs at start, and what is blocked by default, each skippable and also
+  in Settings.
+- Importing from another browser on the same computer (Linux): Settings › Import reads
+  bookmarks, saved passwords, the last session's tabs, cookies (off by default) and the
+  search engine and download folder from a closed Chromium- or Firefox-family profile
+  you choose, after showing which files it reads. Passwords are saved encrypted in the
+  vault, and the browser offers to remove the imported passwords and cookies from the
+  other browser. See `docs/adr/0046-importing-from-other-browsers.md`.
 
 - File choosers (`<input type=file>`, `showOpenFilePicker`, `showSaveFilePicker`) show the desktop's own dialog through the XDG desktop portal;
   the page gets only the files picked there. See

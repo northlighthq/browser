@@ -31,6 +31,9 @@ package = { path = "../package" }
 theme = { path = "../theme" }
 # The plugin protocol's value types, which events are built from.
 ipc = { path = "../ipc" }
+# Reads other browsers' profiles for the importer the user starts from the settings
+# (Linux; the crate is empty on other platforms).
+import = { path = "../import" }
 # `O_NOFOLLOW` for the installed plugins' files; already linked through `plugins`.
 libc.workspace = true
 

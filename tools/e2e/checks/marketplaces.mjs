@@ -189,7 +189,11 @@ export const addBrowseInstall = check("a third-party marketplace is added with i
   marketplace.overrides.set("index.json", readFileSync(join(marketplace.dir, "index.json")));
   marketplace.overrides.set("index.json.sig", Buffer.alloc(64, 7));
   if (!(await clickIn(".marketplace", base(), ".marketplace-browse"))) throw new Error("no Browse button");
-  const forged = await waitFor("the forged signature refused", async () => (await drawn()).error);
+  // The rollback's refusal stays drawn until the new answer replaces it.
+  const forged = await waitFor("the forged signature refused", async () => {
+    const error = (await drawn()).error;
+    return error && error !== rollback ? error : null;
+  });
   if (!forged.includes("does not verify")) throw new Error(`refusal: ${forged}`);
   marketplace.overrides.clear();
   // Shown again from the real index; then Refresh meets a redirect, even to a valid
@@ -200,7 +204,10 @@ export const addBrowseInstall = check("a third-party marketplace is added with i
   marketplace.redirects.set("index.json", "moved/index.json");
   marketplace.overrides.set("moved/index.json", readFileSync(join(marketplace.dir, "index.json")));
   if (!(await clickIn(".marketplace-view", base(), ".marketplace-refresh"))) throw new Error("no Refresh button");
-  const redirected = await waitFor("the redirect refused", async () => (await drawn()).error);
+  const redirected = await waitFor("the redirect refused", async () => {
+    const error = (await drawn()).error;
+    return error && error !== forged ? error : null;
+  });
   const followed = marketplace.log.slice(beforeRedirect).map((r) => r.path);
   marketplace.redirects.clear();
   marketplace.overrides.clear();

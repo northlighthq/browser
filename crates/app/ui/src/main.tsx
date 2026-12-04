@@ -1,8 +1,9 @@
 // The UI page's entry point: receives what the browser pushes, keeps the page's layout
-// classes in step with the state, and draws the sidebar (or the settings) here and the
-// top bar, the surface and the dock in the windows this page opens.
+// classes in step with the state, and draws the sidebar (or the settings, or the
+// first-run flow) here and the top bar, the surface and the dock in the windows this
+// page opens.
 
-import { createEffect, createRoot, onCleanup, Show } from "solid-js";
+import { createEffect, createRoot, createSignal, onCleanup, Show } from "solid-js";
 import { produce, reconcile } from "solid-js/store";
 import { render } from "solid-js/web";
 import type { UiState } from "./bindings/UiState";
@@ -22,9 +23,11 @@ import { onPasswordCard } from "./overlays/passwords/state";
 import "./settings/builtin";
 import { performSetting } from "./settings/registry";
 import { SettingsView, showSettingsCategory } from "./settings/view";
+import { Onboarding } from "./settings/onboarding";
 import "./settings/shortcuts";
 import "./plugins/settings";
 import { onPlugins } from "./plugins/installed";
+import { onImport } from "./settings/import";
 import "./settings/plugins";
 import { Sidebar } from "./sidebar/sidebar";
 import { CardLayer } from "./overlays/sitecard/layer";
@@ -37,7 +40,7 @@ import { mountSurface, onSurface, current, playing, visible } from "./layout/sur
 import { captureRows } from "./sidebar/tablist/glide";
 import { renameGroup } from "./sidebar/tablist/rows";
 import { TopBar } from "./layout/titlebar";
-import { mountTopBar, topBarShown } from "./layout/topbar";
+import { mountTopBar, topBarDoc, topBarShown } from "./layout/topbar";
 import { watchPeek } from "./sidebar/peek";
 
 declare global {
@@ -45,6 +48,20 @@ declare global {
   // never reachable from web content.
   var state: UiState;
 }
+
+/** Resolves as `win` draws its next frame, which holds what this page has rendered. */
+const drawn = (win: Window) => new Promise<void>((resolve) => win.requestAnimationFrame(() => resolve()));
+
+// The browser covers the window until this page has drawn: the sidebar with the first
+// state, and the top bar, which the browser opens as soon as this page subscribes.
+const [stateShown, setStateShown] = createSignal(false);
+createRoot(() =>
+  createEffect(() => {
+    const top = topBarDoc()?.defaultView;
+    if (!stateShown() || !top) return;
+    void Promise.all([drawn(window), drawn(top)]).then(() => send({ cmd: "ui_drawn" }));
+  }),
+);
 
 subscribe((message) => {
   if (message.type === "state") {
@@ -54,6 +71,7 @@ subscribe((message) => {
     setUi(reconcile(message, { key: "id" }));
     // Solid updates the DOM synchronously; measure the new layout and animate from the old.
     glide();
+    setStateShown(true);
   } else if (message.type === "favicons") {
     // Sent before the state that first lists a new tab; a closed tab's is null.
     setFavicons(
@@ -87,6 +105,8 @@ subscribe((message) => {
     onBackupCode(message);
   } else if (message.type === "plugins") {
     onPlugins(message);
+  } else if (message.type === "import") {
+    onImport(message);
   } else if (message.type === "perform") {
     perform(message.action, message.target, message.value);
   } else if (message.type === "copy") {
@@ -179,7 +199,10 @@ createRoot(() => {
 render(
   () => (
     <Show when={ui.settingsOpen} fallback={<Sidebar />}>
-      <SettingsView />
+      {/* On a new profile the settings open for the first-run flow instead. */}
+      <Show when={ui.onboarding} fallback={<SettingsView />}>
+        <Onboarding />
+      </Show>
     </Show>
   ),
   document.body,

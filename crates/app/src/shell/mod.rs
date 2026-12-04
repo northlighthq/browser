@@ -90,11 +90,13 @@ use state::*;
 mod corner_masks;
 mod layout;
 mod split_view;
+mod startup_cover;
 mod top_bar;
 mod window;
 use corner_masks::*;
 use layout::*;
 use split_view::*;
+use startup_cover::*;
 use top_bar::*;
 use window::*;
 
@@ -144,6 +146,8 @@ use warnings::*;
 
 // Features behind the address bar, the settings and the hotkeys.
 mod chromium;
+#[cfg(target_os = "linux")]
+mod importer;
 mod inspector;
 mod page_zoom;
 #[cfg(target_os = "linux")]
@@ -187,6 +191,9 @@ pub struct Launch {
     /// Absolute directories of unpacked plugins to load (`guard::plugin_dirs`, throwaway
     /// profiles only).
     pub plugin_dirs: Vec<std::path::PathBuf>,
+    /// The home the importer looks for other browsers' profiles in, in place of the
+    /// user's (`guard::import_sources_home`, throwaway profiles only).
+    pub import_home: Option<std::path::PathBuf>,
     /// How the last runs ended and which of their sessions wait (`session_restore`).
     pub last_run: LastRun,
     /// What the check of the profile's state found before CEF started, and the import
@@ -209,6 +216,7 @@ pub fn open(
         throwaway,
         safe_mode,
         plugin_dirs,
+        import_home,
         last_run,
         profile_notices,
     } = launch;
@@ -216,6 +224,8 @@ pub fn open(
         BUS.with(|bus| bus.borrow_mut().subscribe(log_subscription()));
     }
     LIGHT_THEME.store(prefs.light, Ordering::Relaxed);
+    // Until the UI page reports it again, for the startup cover (see `startup_cover`).
+    REDUCED_MOTION.store(prefs.reduced_motion, Ordering::Relaxed);
     browser_router();
     report_blocked_popups();
     passwords::start(
@@ -304,6 +314,7 @@ pub fn open(
             s.chromium_started = prefs.chromium.clone();
         }
         s.site_permissions = take_loaded_site_permissions();
+        s.onboarded = prefs.onboarded;
     });
     session_restore::start(data_dir, prefs.restore_session, last_run);
     backups::start(data_dir.to_path_buf(), profile_notices);
@@ -333,9 +344,10 @@ pub fn open(
     {
         plugin_hosts::start(plugin_dirs);
         plugin_install::start();
+        importer::start(import_home);
     }
     #[cfg(not(target_os = "linux"))]
-    drop(plugin_dirs);
+    drop((plugin_dirs, import_home));
     // Before the window, whose first tab reports itself.
     emit(EventKind::BrowserStarted, || Event::BrowserStarted {});
     let mut delegate = MainWindowDelegate::new(start_url.to_string());

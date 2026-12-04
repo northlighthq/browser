@@ -169,6 +169,17 @@ export const afterDropdown = focusReturns("a login is chosen in the dropdown wit
     await waitFor("dropdown", async () => {
       const c = await drawnPassword();
       return c?.dropdown && c.text.includes("alice");
+    }).catch(async (e) => {
+      const state = await uiState();
+      const facts = {
+        drawn: await drawnPassword(),
+        active: await page.eval("document.activeElement?.id ?? null"),
+        pageFocused: await page.eval("document.hasFocus()"),
+        url: await page.eval("location.href"),
+        card: state.card,
+        prompt: state.prompt,
+      };
+      throw new Error(`${e.message}; ${JSON.stringify(facts)}`);
     });
     // A choice is taken only once the dropdown has been on screen for a moment.
     await sleep(400);

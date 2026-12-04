@@ -17,6 +17,8 @@ pub(super) use navigation::reload_page;
 use navigation::*;
 use options::*;
 #[cfg(target_os = "linux")]
+pub(super) use options::{save_search_engine, set_download_dir, set_search_engine};
+#[cfg(target_os = "linux")]
 pub(super) use plugin::carry;
 use shortcut::*;
 pub(super) use space::group_tabs;
@@ -340,6 +342,10 @@ pub(super) fn run(command: Command) {
             show_surface(token, veil.as_deref());
             Ok(())
         }
+        Command::UiDrawn => {
+            ui_drawn();
+            Ok(())
+        }
         Command::SurfaceDrawn { token } => {
             hide_veil(Some(token));
             Ok(())
@@ -374,6 +380,13 @@ pub(super) fn run(command: Command) {
         Command::PasswordCard { token, action } => passwords::card_action(token, action),
         Command::LayoutPasswordCard { token, size } => passwords::layout_card(token, size),
         Command::Passwords { action } => passwords::run_settings(action),
+        #[cfg(target_os = "linux")]
+        Command::Import { action } => importer::run(action),
+        #[cfg(not(target_os = "linux"))]
+        Command::Import { .. } => Err(format!(
+            "importing from other browsers is not supported on {}",
+            std::env::consts::OS
+        )),
         Command::Backups { action } => backups::run(action),
     };
     if let Err(e) = result {

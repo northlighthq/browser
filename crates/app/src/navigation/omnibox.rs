@@ -19,8 +19,9 @@ pub enum SearchEngine {
 }
 
 impl SearchEngine {
-    /// Every engine, so rules over all of them are tested for each.
-    #[cfg(test)]
+    /// Every engine, so rules over all of them are tested for each and the importer
+    /// can match another browser's engine against them.
+    #[cfg(any(test, target_os = "linux"))]
     pub const ALL: [SearchEngine; 6] = [
         SearchEngine::DuckDuckGo,
         SearchEngine::Brave,

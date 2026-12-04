@@ -403,7 +403,7 @@ fn advance(id: ContainerId) {
     }
 }
 
-fn cef_cookie(cookie: &SavedCookie, domain: &str) -> Cookie {
+pub(in crate::shell) fn cef_cookie(cookie: &SavedCookie, domain: &str) -> Cookie {
     use cef::sys::{cef_cookie_priority_t as P, cef_cookie_same_site_t as S};
     let same_site = match cookie.same_site {
         1 => S::CEF_COOKIE_SAME_SITE_NO_RESTRICTION,

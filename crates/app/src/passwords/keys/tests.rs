@@ -2229,6 +2229,90 @@ fn rotating_the_keys_keeps_plugin_files_even_with_unreadable_records() {
     assert!(open_plugin(&mut h, grants_of("org.example.a", 1)).is_err());
 }
 
+#[cfg(target_os = "linux")]
+fn import(
+    h: &mut Harness,
+    id: KeyringId,
+    logins: &[(&str, &str, &str)],
+) -> Result<ImportCounts, Failure> {
+    h.take();
+    let logins = logins
+        .iter()
+        .map(|(site, user, password)| ImportedLogin {
+            origin: origin(site),
+            username: (*user).into(),
+            password: Secret::new((*password).into()),
+        })
+        .collect();
+    h.run(Job::Logins {
+        op: 30,
+        store: store(id),
+        job: LoginJob::Import { logins, now: 500 },
+    })?;
+    Ok(h.take()
+        .into_iter()
+        .find_map(|e| match e {
+            Event::Imported { counts, .. } => Some(counts),
+            _ => None,
+        })
+        .unwrap())
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn imported_logins_are_added_without_replacing_saved_ones() {
+    let mut h = Harness::new("import");
+    let id = create_with_password(&mut h, "pw");
+    save(&mut h, id, "https://a.test/", "ann", "saved-pw");
+    let counts = import(
+        &mut h,
+        id,
+        &[
+            ("https://a.test/", "ann", "other-pw"),
+            ("https://a.test/", "ann", "saved-pw"),
+            ("https://b.test/", "bob", "imported-pw"),
+            ("https://b.test/", "bob", "imported-pw"),
+            ("https://c.test/", "bad\u{7}name", "x"),
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        counts,
+        ImportCounts {
+            added: 1,
+            same: 2,
+            kept: 1,
+            refused: 1,
+            full: 0
+        }
+    );
+    // The saved password stayed; the new login is there with its password.
+    let a = usernames(&mut h, id, "https://a.test/");
+    assert_eq!(password_of(&mut h, id, a[0].0), "saved-pw");
+    let b = usernames(&mut h, id, "https://b.test/");
+    assert_eq!(b.len(), 1);
+    assert_eq!(password_of(&mut h, id, b[0].0), "imported-pw");
+    // Sealed like any saved login: nothing readable on disk.
+    let bytes = profile_bytes(h.paths.vault.parent().unwrap());
+    for needle in ["imported-pw", "b.test"] {
+        assert!(
+            !bytes.windows(needle.len()).any(|w| w == needle.as_bytes()),
+            "{needle}"
+        );
+    }
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn importing_into_a_locked_keyring_fails() {
+    let mut h = Harness::new("import-locked");
+    let id = create_with_password(&mut h, "pw");
+    h.run(Job::Lock { keyring: None }).unwrap();
+    assert_eq!(
+        import(&mut h, id, &[("https://b.test/", "bob", "x")]).err(),
+        Some(Failure::Locked)
+    );
+}
 // ---------------------------------------------------------------------------
 // The open tabs' session (`saved_session`)
 // ---------------------------------------------------------------------------

@@ -8,5 +8,6 @@ import "./downloads";
 import "./privacy";
 import "./containers";
 import "./memory";
+import "./import";
 import "./chromium";
 import "./backups";

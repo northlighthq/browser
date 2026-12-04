@@ -30,6 +30,9 @@ pub struct Settings {
     pub light: bool,
     /// Follow the system's light or dark preference; `light` then holds the last one.
     pub follow_system: bool,
+    /// The system asked for reduced motion when the UI page last reported it: the
+    /// startup cover shows before the page can report it again.
+    pub reduced_motion: bool,
     /// Sidebar shows icons only.
     pub compact: bool,
     /// Where address-bar searches go: a built-in engine or one of `custom_engines`.
@@ -86,6 +89,10 @@ pub struct Settings {
     pub auto_lock_minutes: u32,
     /// When the tabs of the last run are offered again (`saved_session::files`).
     pub restore_session: RestoreMode,
+    /// The first-run flow was finished or skipped (the two are not told apart). False
+    /// only for a new profile ([`is_new_profile`]) until then; a file without the field
+    /// was written by a profile that is not new, so it takes the default, true.
+    pub onboarded: bool,
     /// Which side of the pages the developer tools' dock is on (see `dock`).
     pub dock_side: DockSide,
     /// The dock's share of the room beside the pages (its width) and below them (its
@@ -158,6 +165,7 @@ impl Default for Settings {
         Self {
             light: false,
             follow_system: false,
+            reduced_motion: false,
             compact: false,
             search: EngineId::default(),
             custom_engines: Vec::new(),
@@ -178,6 +186,7 @@ impl Default for Settings {
             theme_overrides: Overrides::default(),
             auto_lock_minutes: crate::passwords::keys::DEFAULT_AUTO_LOCK_MINUTES,
             restore_session: RestoreMode::default(),
+            onboarded: true,
             dock_side: DockSide::default(),
             dock_width: dock::DEFAULT_SHARE_RIGHT,
             dock_height: dock::DEFAULT_SHARE_BOTTOM,
@@ -334,6 +343,17 @@ impl Settings {
 /// Where the preferences live for a profile rooted at `root`.
 pub fn path(root: &Path) -> PathBuf {
     root.join(FILE_NAME)
+}
+
+/// Whether the profile rooted at `root` is new, and so gets the first-run flow: it has
+/// neither preferences nor the Chromium profile CEF creates at the first start
+/// (`Default`). Call it before anything creates either. A profile used before has
+/// `Default` even without preferences, which are written only once one changes. A
+/// check that fails counts as an existing profile: the flow is then not shown, and
+/// every step of it is in the settings.
+pub fn is_new_profile(root: &Path) -> bool {
+    let missing = |p: PathBuf| matches!(p.try_exists(), Ok(false));
+    missing(path(root)) && missing(root.join("Default"))
 }
 
 /// Parses stored preferences. Fields missing from the file take their defaults; unknown
@@ -497,6 +517,12 @@ fn newest<T>(first: T, queued: impl Iterator<Item = T>) -> T {
 mod tests {
     use super::*;
     use crate::navigation::omnibox::SearchEngine;
+
+    #[test]
+    fn reduced_motion_is_off_until_saved_on() {
+        assert!(!Settings::default().reduced_motion);
+        assert!(parse(r#"{"reduced_motion":true}"#).unwrap().reduced_motion);
+    }
 
     #[test]
     fn missing_fields_take_defaults() {
@@ -746,6 +772,8 @@ mod tests {
     fn rejects_unknown_fields_and_wrong_types() {
         assert!(parse(r#"{"light":true,"history":["https://x.test"]}"#).is_err());
         assert!(parse(r#"{"light":"yes"}"#).is_err());
+        assert!(parse(r#"{"reduced_motion":"yes"}"#).is_err());
+        assert!(parse(r#"{"reduced_motion":1}"#).is_err());
         // Workspaces keep names, icons and colours only, never tabs.
         assert!(
             parse(r#"{"workspaces":[{"name":"a","icon":"home","color":"blue","urls":[]}]}"#)
@@ -842,6 +870,7 @@ mod tests {
         assert_eq!(load(&file), Ok(Settings::default()));
         let saved = Settings {
             light: true,
+            reduced_motion: true,
             compact: true,
             theme: "builtin.fjord".to_string(),
             theme_overrides: Overrides::default()
@@ -891,6 +920,7 @@ mod tests {
             sidebar_side: SidebarSide::Right,
             auto_lock_minutes: 30,
             restore_session: RestoreMode::AfterCrash,
+            onboarded: false,
             dock_side: DockSide::Bottom,
             dock_width: 612,
             dock_height: 250,
@@ -1058,6 +1088,45 @@ mod tests {
         assert!(clean.light);
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(parse(r#"{"restore_session":0}"#).is_err());
+    }
+
+    #[test]
+    fn only_a_file_that_says_so_keeps_the_first_run_flow_pending() {
+        // Files written before the flow existed lack the field: their profiles are not new.
+        assert!(parse("{}").unwrap().onboarded);
+        assert!(parse(r#"{"light":true}"#).unwrap().onboarded);
+        assert!(parse(r#"{"onboarded":true}"#).unwrap().onboarded);
+        // A first run that ended before the flow did saves it as pending.
+        assert!(!parse(r#"{"onboarded":false}"#).unwrap().onboarded);
+        // Unreadable settings fall back to the defaults, which never show the flow.
+        assert!(Settings::default().onboarded);
+        for text in [
+            r#"{"onboarded":"no"}"#,
+            r#"{"onboarded":0}"#,
+            r#"{"onboarded":null}"#,
+        ] {
+            assert!(parse(text).is_err(), "accepted {text}");
+        }
+    }
+
+    #[test]
+    fn a_profile_is_new_only_without_settings_and_without_chromium_s_profile() {
+        let dir = std::env::temp_dir().join(format!("settings-new-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(is_new_profile(&dir));
+        // Used before the settings changed: CEF made its profile at the first start.
+        std::fs::create_dir(dir.join("Default")).unwrap();
+        assert!(!is_new_profile(&dir));
+        std::fs::remove_dir(dir.join("Default")).unwrap();
+        std::fs::write(path(&dir), "{}").unwrap();
+        assert!(!is_new_profile(&dir));
+        // Unreadable settings are still settings: the profile is not new.
+        std::fs::write(path(&dir), "{").unwrap();
+        assert!(!is_new_profile(&dir));
+        std::fs::remove_dir_all(&dir).unwrap();
+        // A root that does not exist yet has neither.
+        assert!(is_new_profile(&dir));
     }
 
     #[test]

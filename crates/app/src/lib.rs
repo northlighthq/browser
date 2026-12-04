@@ -5,6 +5,8 @@
 
 mod backup;
 mod developer;
+#[cfg(target_os = "linux")]
+mod importing;
 mod input;
 mod installed;
 mod memory;
@@ -74,6 +76,18 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         }
     } else {
         Vec::new()
+    };
+    // Refused on the real profile by the preflight's switch check.
+    let import_home = if is_browser_process {
+        match security::guard::import_sources_home(&switches) {
+            Ok(home) => home,
+            Err(message) => {
+                eprintln!("error: {message}");
+                return FAILURE;
+            }
+        }
+    } else {
+        None
     };
 
     // Made non-dumpable once CEF has started its zygotes (`app`), not here: the zygote
@@ -170,6 +184,10 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
             profile_notices.push(message);
         }
     }
+    // Before the settings writer or CEF could create what tells a used profile apart.
+    let new_profile = paths
+        .as_ref()
+        .is_some_and(|p| settings::is_new_profile(&p.root));
     // Read before CEF starts, so no CEF thread waits on the disk.
     let mut settings = match paths
         .as_ref()
@@ -188,6 +206,17 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         }
         None => settings::Settings::default(),
     };
+    // Only a new profile gets the first-run flow, shown when the window opens. Saved at
+    // once: CEF creates `Default` during this run, so a profile quit before anything
+    // else saved the settings would count as used next time and lose the flow.
+    if let (true, Some(p)) = (new_profile, &paths) {
+        settings.onboarded = false;
+        if let Err(e) = settings::save(&settings::path(&p.root), &settings) {
+            eprintln!(
+                "warning: {e}; the first-run flow is not shown again if the browser quits before it ends"
+            );
+        }
+    }
     // Data of containers the user deleted goes before CEF starts, while no request
     // context can use it. Unreadable settings define and delete nothing (the defaults
     // have no containers), so then every container's data is kept.
@@ -262,6 +291,7 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         // Also after failed starts in a row (`system::exits`).
         safe_mode: safe_mode_switch || last_run.crash_loop.is_some(),
         plugin_dirs,
+        import_home,
         last_run,
         profile_notices,
     };

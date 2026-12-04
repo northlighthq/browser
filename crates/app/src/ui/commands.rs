@@ -657,6 +657,9 @@ pub enum Command {
         #[serde(default)]
         veil: Option<String>,
     },
+    /// The UI page has drawn its first frame with the first state, and the top bar its
+    /// own: the startup cover over the window lifts.
+    UiDrawn,
     /// The surface has drawn use `token` at its size on the window: the veil goes.
     SurfaceDrawn {
         token: u32,
@@ -745,11 +748,47 @@ pub enum Command {
     Passwords {
         action: PasswordsAction,
     },
+    /// The settings' "Import" category: importing from another browser's profile.
+    Import {
+        action: ImportAction,
+    },
     /// Settings, Backups: exporting the profile's state to an encrypted file and
     /// importing one at the next start (ADR 0049).
     Backups {
         action: BackupAction,
     },
+}
+
+/// A step of importing from another browser, each one the user's own action in the
+/// settings. Nothing is read before `Review` named the profile and the kinds of data
+/// and the user then chose `Start`.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum ImportAction {
+    /// Looks for other browsers' profiles.
+    Scan,
+    /// Shows what importing these kinds from `profile` (a key the scan listed) would
+    /// read, and whether its browser is running.
+    Review {
+        profile: String,
+        bookmarks: bool,
+        passwords: bool,
+        tabs: bool,
+        cookies: bool,
+        settings: bool,
+    },
+    /// Imports what was reviewed. `primary_password` unlocks a Firefox profile that has
+    /// one.
+    Start {
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        primary_password: Option<SecretText>,
+    },
+    /// Removes the imported passwords or cookies from the source profile.
+    Clean { passwords: bool, cookies: bool },
+    /// Back to the list of profiles.
+    Close,
 }
 
 /// What the user did in Settings, Backups.
@@ -1266,6 +1305,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::PlaceDropdown { .. } => {
             Silent("shows or hides a menu or a dropdown; nothing in the browser changes")
         }
+        Command::UiDrawn => Silent("lifts the startup cover; nothing in the browser changes"),
         // Built-in entries have no event of their own: plugin-owned
         // `contribution.menu_invoked` is for plugin entries, which do not exist yet.
         Command::ChooseMenuItem { .. } => {
@@ -1298,6 +1338,12 @@ pub fn announced(command: &Command) -> Announced {
         | Command::LayoutPasswordCard { .. }
         | Command::Passwords { .. } => Silent(
             "saved passwords, keyrings and which sites have logins are never passed on; typed secrets never produce events",
+        ),
+        Command::Import {
+            action: ImportAction::Start { .. },
+        } => Emits(&[K::WorkspaceCreated, K::TabCreated, K::SettingsChanged]),
+        Command::Import { .. } => Silent(
+            "which other browsers and profiles the user has, and what was imported from them, is never passed on",
         ),
         Command::Gesture { gesture, .. } => Emits(match gesture {
             Gesture::SidebarEmptyMiddleClick => &[K::GestureSidebarEmptyMiddleClick],
@@ -2076,6 +2122,7 @@ mod tests {
                 veil: None,
             },
             Command::SurfaceDrawn { token: 1 },
+            Command::UiDrawn,
             Command::ReleaseSurface { token: 1 },
             Command::PlaceDropdown { area: None },
             Command::OpenSiteCard {

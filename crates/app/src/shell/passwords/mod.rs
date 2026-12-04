@@ -38,6 +38,8 @@ use vault::{KeyringId, PinKind, PinRequest, SlotId, Status, Zeroizing};
 mod autofill;
 mod cards;
 mod clipboard;
+#[cfg(target_os = "linux")]
+mod imported;
 mod manage;
 mod plugin_files;
 mod save_offer;
@@ -48,6 +50,10 @@ mod tpm_grant;
 mod vault_card;
 
 pub(super) use cards::*;
+#[cfg(target_os = "linux")]
+use imported::logins_imported;
+#[cfg(target_os = "linux")]
+pub(super) use imported::{ImportDone, import_logins};
 pub(super) use manage::*;
 pub(super) use plugin_files::*;
 use tpm_grant::*;
@@ -205,6 +211,10 @@ enum After {
         then: PluginFileDone,
         plain: Option<crate::passwords::keys::Plain>,
     },
+    /// Logins imported from another browser; the callback runs when the vault answers
+    /// (`imported::logins_imported`) or the operation fails.
+    #[cfg(target_os = "linux")]
+    Import(ImportDone),
     /// The sessions of earlier runs were asked for; what was opened waits in `opened`
     /// for the operation's end.
     Sessions {
@@ -523,6 +533,8 @@ fn on_key_event(event: KeyEvent) {
                 _ => {}
             }
         }
+        #[cfg(target_os = "linux")]
+        KeyEvent::Imported { op, counts } => logins_imported(op, counts),
         KeyEvent::Queued { op } => with_shell(|s| {
             if let Some(After::SavedLocked(token)) = s.passwords.afters.get(&op) {
                 let token = *token;
@@ -644,6 +656,11 @@ fn done(op: u32, after: Option<After>, result: Result<(), Failure>) {
             offer(tab, store, session, submitted);
         }
         Some(After::PluginFile { then, plain }) => then(result.map(|()| plain)),
+        // Without an answer first (`logins_imported`), the import failed.
+        #[cfg(target_os = "linux")]
+        Some(After::Import(then)) => then(Err(result.err().unwrap_or_else(|| {
+            Failure::Other("the key vault ended the import without saying what it did".into())
+        }))),
         Some(After::Sessions { then, opened }) => sessions_done(then, opened, result),
         Some(After::Quiet) | Some(After::List) | None => {
             if let Err(e) = result {

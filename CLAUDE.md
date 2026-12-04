@@ -35,6 +35,9 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       process titles name each process
   src/lib.rs          browser-process preflight, CEF init and message loop
   src/settings.rs     preferences in settings.json, validated on load (tested)
+  src/importing.rs    what data imported from another browser becomes here: bookmarks,
+                      logins, cookies, tabs and settings, with what was left out (pure,
+                      tested)
   src/installed/      installed plugins' files in <profile>/plugins: records, kept
                       packages, verification at load, update and rollback candidates
                       (tested)
@@ -48,7 +51,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       state.rs (thread-local `Shell`, `with_shell`), dispatch/ (the
                       `Command` routing table in mod.rs, one file of handlers per domain),
                       event_bus.rs; window.rs, layout.rs, split_view.rs, top_bar.rs,
-                      corner_masks.rs; ui_page/ (bridge to the UI page; browser.rs its
+                      corner_masks.rs, startup_cover.rs (the window's cover until the
+                      UI page has drawn); ui_page/ (bridge to the UI page; browser.rs its
                       browser), ui_state.rs (`UiState` pushed to the page), renderer.rs;
                       tab_views.rs (create, activate, close tabs), handlers/ (tab client
                       in mod.rs, one file per CEF handler family), workspaces.rs,
@@ -70,6 +74,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       in the interface); plugin_install/ (Linux: installing, updating,
                       uninstalling, the install card and hold sheets, the plugin-set
                       seal)
+                      importer.rs (Linux: importing from other browsers, step by step
+                      from the settings; reading on its own thread)
   src/system/         process setup: app.rs (CEF App shared by all processes; hands off
                       to `shell`), profile.rs (XDG profile location, pure, tested),
                       scope.rs (own systemd scope, one cgroup per renderer, Linux),
@@ -123,7 +129,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       overrides, their settings migration, a look as CSS custom
                       properties, DevTools' and the PDF viewer's sheets), pdf_viewer.rs
                       (which frame is the PDF viewer), fullscreen.rs (the fullscreen
-                      hint's text and place); pure, tested
+                      hint's text and place), startup.rs (the startup cover's timing
+                      and mark); pure, tested
   src/developer/      devtools.rs (DevTools' connection rules), dock.rs (dock size,
                       splitter and motion math); pure, tested
   build.rs            refuses a missing or stale UI build
@@ -163,7 +170,10 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       one file per built-in category, engines.tsx (search engines),
                       shortcuts.tsx ("Shortcuts" category), themes.tsx (theme gallery,
                       accent swatches, the editor and export; docs/themes.md),
-                      plugins.tsx (one category per plugin and the browser's area)
+                      plugins.tsx (one category per plugin and the browser's area),
+                      onboarding.tsx (the first-run flow, drawn in the settings' place
+                      from their own items on a new profile)
+                      import.tsx (the "Import" category: profiles, review, results)
   ui/src/styles/      the page's CSS, one file per area; index.css imports them in
                       cascade order (move a rule only where its order cannot matter);
                       appearance.css holds the accent, density and corner variables;
@@ -220,6 +230,13 @@ crates/theme/         themes (ADR 0029): token catalog, `theme.json` parser, con
                       settings it reads, the arrangement the window's views draw, and the
                       browser's own layout (`layouts/default.json`); pure: no I/O, no CEF;
                       MIT OR Apache-2.0
+crates/import/        reading other browsers' profiles for the importer (ADR 0046):
+                      detection, lock checks, Chromium (os_crypt v10/v11 with the keyring
+                      through libsecret, logins, cookies, SNSS sessions, bookmarks,
+                      preferences) and Firefox (key4.db without NSS, logins.json, places,
+                      cookies, mozlz4 sessions, prefs), whether the profile syncs
+                      (sync.rs), removal of imported secrets; parsers pure and tested,
+                      SQLite opened in memory, never copied
 crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF work):
   src/capabilities.rs one capability catalog for events and contributions, grades (pure,
                       tested)
@@ -932,6 +949,13 @@ let a human decide (for example a separate `style:` commit).
   works (`results/sw-capabilities-2026-11-29`).
 - **`--process-per-tab` does nothing** in current Chromium; same-site tabs can share a
   renderer. Never assume one tab equals one process.
+- **The window's first frames on X11:** until Chromium's first composited frame, X11
+  shows the window's background pixel, which Chromium takes from the GTK theme's window
+  colour when it creates the X window (light `#f6f5f4` under Adwaita), before
+  `on_window_created`. `CefWindow::SetThemeColor` (window background id) changes
+  nothing there, before `show` or in `linux_window_properties`. On Wayland nothing
+  shows until the first frame. The startup cover (`startup_cover.rs`) covers everything
+  from the first frame on.
 - **Window coordinates:** place views and overlays relative to the window's client area
   (`client_area_bounds_in_screen`), never `View::from(&window).bounds_in_screen()`: on
   Windows the window's bounds include its native frame, which shifted corners, menus

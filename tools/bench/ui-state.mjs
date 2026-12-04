@@ -169,6 +169,9 @@ function cpuTicks(pids) {
 // ------------------------------------------------------------------ run
 const display = await privateDisplay();
 const profile = mkdtempSync(join(tmpdir(), "browser-bench-"));
+// Settings of their own, so the first-run flow does not cover the window (it hides
+// the pages); `{}` keeps every default and is read by older builds too.
+writeFileSync(join(profile, "settings.json"), "{}");
 const downloads = mkdtempSync(join(tmpdir(), "browser-bench-downloads-"));
 const env = { ...process.env, LD_LIBRARY_PATH: dirname(binary), XDG_DOWNLOAD_DIR: downloads, ...display?.env };
 if (display) delete env.WAYLAND_DISPLAY;

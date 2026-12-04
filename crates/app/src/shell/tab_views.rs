@@ -1070,7 +1070,12 @@ fn remove_tab(id: TabId) {
         }
         with_shell(|s| s.dock.closing.push((devtools_browser, devtools)));
     }
-    if empty && !closing {
+    if closing {
+        // The window is closing and every tab with a page is closing with it. Showing
+        // the next tab would give a discarded or restored one a new browser view, whose
+        // focus request then ran during CEF's shutdown on a widget already gone and
+        // crashed the browser (SIGSEGV in `CefBrowserViewImpl::RequestFocusSync`).
+    } else if empty {
         // Closing the last tab closes the window, as in other browsers.
         if let Some(window) = window {
             window.close();

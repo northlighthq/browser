@@ -506,6 +506,8 @@ export function seedProfile(profile) {
     // On by default; off here so that no check sends what it types to a real search
     // engine. The suggestion check turns them on against its own engine.
     remote_suggestions: false,
+    // Past the first-run flow, which checks/onboarding.mjs walks on profiles of its own.
+    onboarded: true,
   }));
   mkdirSync(join(profile, "container-99"));
   writeFileSync(join(profile, "container-99", "Cookies"), "cookies of a deleted container");

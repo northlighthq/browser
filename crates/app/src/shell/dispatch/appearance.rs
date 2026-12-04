@@ -369,11 +369,15 @@ pub(super) fn choose_theme(id: &str) -> Result<(), String> {
 }
 
 /// Records whether the system asks for reduced motion, as the UI page reports it: the
-/// window's ground then switches with the theme at once instead of fading.
+/// window's ground then switches with the theme at once instead of fading. It is saved
+/// for the next start, whose startup cover shows before the UI page can report it.
 pub(super) fn set_reduced_motion(reduced: bool) -> Result<(), String> {
-    REDUCED_MOTION.store(reduced, Ordering::Relaxed);
+    let before = REDUCED_MOTION.swap(reduced, Ordering::Relaxed);
     #[cfg(target_os = "linux")]
     super::plugin_hosts::appearance_changed();
+    if before != reduced {
+        save_settings();
+    }
     Ok(())
 }
 

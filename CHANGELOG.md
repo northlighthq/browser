@@ -7,6 +7,21 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- A first-run flow on a new profile: a short welcome, then one screen each for
+  setting up saved passwords (with its recovery code; "Not now" postpones it), so that
+  passwords imported next are saved at once, importing from another browser, the
+  theme and layout with the window drawn in the choice at once, which tabs come back
+  at start, and a read-only summary of what is blocked by default. "Skip" ends it at
+  any step, and every step is also in Settings. It is shown once: finishing or
+  skipping it records that in the settings (quitting during it shows it again at the
+  next start), and existing profiles never see it. Nothing is reported about it.
+- The window no longer shows an empty sidebar, a white page and the page jumping down
+  while the interface loads at startup. It shows the theme's background until the
+  interface has drawn, then fades the interface in. When that takes longer than a
+  moment, a small ring with a dot in the accent colour fades in at the centre and
+  breathes slowly. When the system asks for reduced motion, the ring is still and the
+  interface appears at once. On X11 the window can still show the desktop toolkit's
+  window colour for its first few frames.
 - Tabs come back after a restart or a crash. The open tabs, with their workspaces,
   groups and pinned state, are saved encrypted to the saved passwords' keyring, also
   while it is locked; at the next start the browser offers them ("Restore tabs"), and
@@ -57,6 +72,21 @@ All notable changes to this project are documented in this file. The format is b
   forgets it like other permissions. Allowing a site's pop-ups also lets its frames
   navigate the page without a click, as in Chrome. With a stock libcef pop-ups stay
   blocked without a notice.
+- Linux: Settings › Import brings bookmarks, saved passwords, the tabs of the last
+  session, cookies and the search engine and download folder from Chrome, Chromium,
+  Brave, Edge, Vivaldi, Opera, Firefox, LibreWolf, Zen or Floorp on the same computer.
+  You choose the profile and what to import, see which of its files will be read, and
+  none of your data is read before you start; the other browser must be closed.
+  Passwords are saved encrypted in Passwords & keys (the ones you already saved are
+  kept), tabs open unloaded in a new workspace that is kept, with its tabs, across
+  restarts like any other, and cookies, off by default, go into your default session.
+  Afterwards the browser offers to remove the imported passwords and the cookies from
+  the other browser, where other programs can read them easily. The offer says when
+  that browser's settings show sync turned on or an account signed in, since sync may
+  bring back what is removed, and that removing cookies removes all of that profile's
+  cookies, not only the imported ones, signing you out of every site there.
+  Bookmark folders are not kept; KWallet and the newest Chromium keyring format are not
+  supported yet.
 - Linux: file choosers work. `<input type=file>` (one file, several files or a folder),
   `showOpenFilePicker` and `showSaveFilePicker` open the
   desktop's own dialog through the XDG desktop portal, in tabs and pop-up windows, with
@@ -881,6 +911,10 @@ All notable changes to this project are documented in this file. The format is b
   other one.
 - A plugin's notice no longer has its title under the sheet's handle, and its text lines
   up with the sheet's edges.
+- Closing the window while sleeping tabs were open (tabs put to sleep to save memory,
+  restored from the last session or imported from another browser) no longer crashes
+  the browser on its way out, which also made the next start report that it had not
+  closed properly.
 - The profile no longer keeps a list of the sites visited in Chromium's preferences:
   Chromium recorded a site engagement and a media engagement entry for every site, and
   the client hints of sites that asked for them and the directory last picked in a

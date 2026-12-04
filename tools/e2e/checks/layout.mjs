@@ -1,8 +1,9 @@
-// Window layout: the compact sidebar, the top bar and the sidebar's side, every
-// combination of the layout settings under the browser's own layout, split view, and a
-// page in fullscreen.
+// Window layout: the startup cover, the compact sidebar, the top bar and the sidebar's
+// side, every combination of the layout settings under the browser's own layout, split
+// view, and a page in fullscreen.
 //
-// Order: "the address bar moves to a top bar" types "fixture" and needs suggestions
+// Order: "the startup cover lifts" runs right after the first tab loaded and changes
+// nothing. "the address bar moves to a top bar" types "fixture" and needs suggestions
 // from fixture pages visited before. "every combination" opens and closes the dock
 // (DevTools, throwaway profiles only). "split view" opens the two tabs it splits and
 // closes them. Each check puts the layout back.
@@ -11,12 +12,40 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { origin } from "../lib/fixtures.mjs";
-import { sleep, profile, windows, child, display, stderr, findProgram, targets, waitFor, Session, check, ui, surf, uiState, command } from "../lib/harness.mjs";
+import { sleep, profile, windows, child, display, stderr, findProgram, targets, waitFor, Session, check, Skipped, ui, surf, uiState, command } from "../lib/harness.mjs";
 import { beforeSafeMode } from "./shutdown.mjs";
 import { centerOf, rightClick, press } from "../lib/input.mjs";
 import { openMenu, drawnMenu, insideWindow, surfaceAway, chooseItem } from "../lib/surface.mjs";
-import { nativeKeyboard, nativeClickWindow } from "../lib/keyboard.mjs";
+import { nativeKeyboard, nativeClickWindow, nativeClickUi } from "../lib/keyboard.mjs";
 import { screenColours } from "./settings.mjs";
+
+// The cover over the window until the UI page has drawn (shell/startup_cover.rs) is a
+// native overlay DevTools cannot see. Real clicks are sent until one reaches the UI
+// page (the cover takes those before it lifts), and the browser must not have given up
+// waiting for the page's first frame: a cover that never lifted goes only at its
+// deadline, 5 s after the window appeared, with a warning.
+export const startupCoverLifts = check("the startup cover lifts once the UI has drawn and leaves nothing that takes clicks", async () => {
+  const gaveUp = "did not report its first frame";
+  if (stderr.includes(gaveUp)) throw new Error("the browser waited for the UI page's first frame in vain");
+  if (stderr.includes("cannot cover the window")) throw new Error("the startup cover was not added");
+  if (!display || !findProgram("xdotool")) throw new Skipped("needs the isolated display and xdotool for a real click");
+  // Caught before it does anything in the page.
+  await ui.eval(`(() => { window.__clicksSeen = 0;
+    window.__clickTrap ??= (e) => { if (e.type === "pointerdown") window.__clicksSeen++; e.preventDefault(); e.stopImmediatePropagation(); };
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) addEventListener(type, window.__clickTrap, true);
+    return true; })()`);
+  try {
+    const [w, h] = JSON.parse(await ui.eval("JSON.stringify([innerWidth, innerHeight])"));
+    await waitFor("a click in the UI page", async () => {
+      await nativeClickUi({ x: Math.round(w / 2), y: Math.round(h / 2) });
+      await sleep(200);
+      return (await ui.eval("window.__clicksSeen")) > 0;
+    }, 8000);
+  } finally {
+    await ui.eval(`(() => { for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) removeEventListener(type, window.__clickTrap, true); return true; })()`);
+  }
+  if (stderr.includes(gaveUp)) throw new Error("the browser waited for the UI page's first frame in vain");
+});
 
 export const compactSidebar = check("the sidebar can be compacted and widened", async () => {
   await command({ cmd: "set_compact", compact: true });

@@ -68,6 +68,8 @@ pub(super) struct Shell {
     /// the use it covers.
     pub(super) veil: Option<OverlayController>,
     pub(super) veil_token: Option<u32>,
+    /// The cover over the window until the UI page has drawn (see `startup_cover`).
+    pub(super) startup_cover: Option<StartupCover>,
     pub(super) address_bar: AddressBar,
     pub(super) sidebar_side: SidebarSide,
     /// Where the sidebar's new tab row is.
@@ -208,6 +210,9 @@ pub(super) struct Shell {
     pub(super) memory_budget_mb: Option<u64>,
     /// The settings cover the page area.
     pub(super) settings_open: bool,
+    /// The first-run flow was finished or skipped (`Settings::onboarded`). While it is
+    /// not, the settings are open and the UI page shows the flow in their place.
+    pub(super) onboarded: bool,
     /// Workspaces and tab groups (see `spaces`), and the workspace on screen.
     pub(super) spaces: Spaces,
     pub(super) active_workspace: WorkspaceId,

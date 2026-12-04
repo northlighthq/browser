@@ -65,6 +65,7 @@ export const [ui, setUi] = createStore<UiState>({
     glass: true,
   },
   settingsOpen: false,
+  onboarding: false,
   themes: null,
   chromium: null,
   backups: null,

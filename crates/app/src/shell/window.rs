@@ -71,7 +71,7 @@ static FADE_GENERATION: AtomicU64 = AtomicU64::new(0);
 /// at once.
 pub(super) static REDUCED_MOTION: AtomicBool = AtomicBool::new(false);
 
-fn argb_colour(argb: u32) -> theme::Rgba {
+pub(super) fn argb_colour(argb: u32) -> theme::Rgba {
     let [a, r, g, b] = argb.to_be_bytes();
     theme::Rgba { r, g, b, a }
 }
@@ -151,6 +151,7 @@ fn repaint_ground() {
     for mask in masks {
         repaint_mask(&mask.overlay, mask.corner, true);
     }
+    repaint_startup_cover();
     let (panels, dock_masks) = with_shell(|s| {
         let d = &s.dock;
         let panels: Vec<View> = [&s.stage, &d.spacer, &d.panel, &d.column]
@@ -433,6 +434,7 @@ wrap_task! {
 
     impl Task {
         fn execute(&self) {
+            fit_startup_cover();
             rearrange();
         }
     }
@@ -510,6 +512,7 @@ wrap_window_delegate! {
                 return;
             }
             set_app_icon(window);
+            add_startup_cover(window);
             window.show();
             // Below the overlays added after it (corner masks, surface, divider).
             if let Err(e) = adopt_sidebar(window) {
@@ -520,9 +523,15 @@ wrap_window_delegate! {
             if let Err(e) = add_corner_masks(window) {
                 eprintln!("warning: {e}; the page keeps square corners");
             }
+            // The first-run flow takes the settings' place over the window. After the
+            // corner masks, which the settings hide.
+            if !with_shell(|s| s.onboarded) {
+                show_settings(true);
+            }
         }
 
         fn can_close(&self, _window: Option<&mut Window>) -> i32 {
+            remove_startup_cover();
             // Protected containers' cookies and tabs are sealed first, while their
             // browsers and contexts still exist; the window is closed again then.
             if passwords::seal_before_exit() {
