@@ -153,7 +153,7 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
         )}
       </Show>
       <Show when={l().cookies.state !== "none"}>
-        <Fold id="lock.cookies" title="Cookies" folded={false} summary={cookies() ? <Count value={cookies()?.total ?? 0} /> : undefined}>
+        <Fold id="lock.cookies" title="Cookies" folded={false} empty={cookies()?.cookies.length === 0} summary={cookies() ? <Count value={cookies()?.total ?? 0} /> : undefined}>
           <Switch>
             <Match when={l().cookies.state === "loading"}>
               <p class="card-quiet">Reading…</p>
@@ -206,7 +206,7 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
         </Fold>
       </Show>
       <Show when={l().storage.state !== "none"}>
-        <Fold id="lock.storage" title="Storage" folded={false} summary={storage() ? (storage()?.bytes ? formatBytes(storage()?.bytes ?? 0) : "Empty") : undefined}>
+        <Fold id="lock.storage" title="Storage" folded={false} empty={storage()?.parts.length === 0} summary={storage() ? (storage()?.bytes ? formatBytes(storage()?.bytes ?? 0) : "Empty") : undefined}>
           <Switch>
             <Match when={l().storage.state === "loading"}>
               <p class="card-quiet">Reading…</p>

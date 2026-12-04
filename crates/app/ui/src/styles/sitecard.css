@@ -225,7 +225,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   text-align: left;
 }
 
-.card-fold:hover {
+.card-fold:hover:not(.still) {
   color: var(--text);
 }
 

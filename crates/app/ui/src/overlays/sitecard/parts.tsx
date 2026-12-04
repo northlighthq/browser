@@ -38,30 +38,43 @@ export function StatText(props: { value: string; label: string; tone?: "warn" | 
 /** Folded sections, remembered while the browser runs (not per site). */
 const folds = new Map<string, boolean>();
 
-/** A section that folds: its header shows a summary, its body slides in when opened. */
-export function Fold(props: { id: string; title: string; folded: boolean; summary?: JSX.Element; plugin?: string | null; children: JSX.Element }) {
+/**
+ * A section that folds: its header shows a summary, its body slides in when opened.
+ * `empty`: nothing to unfold, so only the header shows, in a row that does not fold.
+ */
+export function Fold(props: { id: string; title: string; folded: boolean; summary?: JSX.Element; plugin?: string | null; empty?: boolean; children: JSX.Element }) {
   const [open, setOpen] = createSignal(!(folds.get(props.id) ?? props.folded));
   const toggle = () => {
     const next = !open();
     folds.set(props.id, !next);
     setOpen(next);
   };
-  return (
-    <section class="card-section" classList={{ open: open() }} data-section={props.id}>
-      <button class="card-fold" aria-expanded={open()} onClick={toggle}>
-        <span class="card-fold-title">
-          {props.title}
-          <Show when={props.plugin}>{(name) => <span class="card-plugin">{name()}</span>}</Show>
-        </span>
+  const still = (
+    <section class="card-section" data-section={props.id}>
+      <div class="card-fold still">
+        <span class="card-fold-title">{props.title}</span>
         <span class="card-fold-summary">{props.summary}</span>
-        <span class="card-chevron">
-          <ChevronRightIcon />
-        </span>
-      </button>
-      <Show when={open()}>
-        <div class="card-fold-body">{props.children}</div>
-      </Show>
+      </div>
     </section>
+  );
+  return (
+    <Show when={!props.empty} fallback={still}>
+      <section class="card-section" classList={{ open: open() }} data-section={props.id}>
+        <button class="card-fold" aria-expanded={open()} onClick={toggle}>
+          <span class="card-fold-title">
+            {props.title}
+            <Show when={props.plugin}>{(name) => <span class="card-plugin">{name()}</span>}</Show>
+          </span>
+          <span class="card-fold-summary">{props.summary}</span>
+          <span class="card-chevron">
+            <ChevronRightIcon />
+          </span>
+        </button>
+        <Show when={open()}>
+          <div class="card-fold-body">{props.children}</div>
+        </Show>
+      </section>
+    </Show>
   );
 }
 
