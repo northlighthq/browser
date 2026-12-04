@@ -270,11 +270,14 @@ examples/plugins/     demo-counter: a plugin with a logic widget written in JSX;
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: the list of
                       checks in run order
   lib/                its harness (launch, DevTools sessions, check runner), fixtures
-                      (servers, test data, seeded profile) and input/menu/clipboard helpers
+                      (servers, test data, seeded profile), input/menu/clipboard helpers
+                      and portal.mjs (the private D-Bus bus file choosers use)
   checks/             the checks, one module per feature area
   fixtures/plugin/    the plugin every launch loads (`--load-plugin`): logic.wat and the
                       committed logic.wasm compiled from it (UPDATE_FIXTURES=1
                       `cargo test -p plugins --test fixture_plugin` rewrites it)
+  fixtures/portal/    fake_portal.py: a stand-in for the portal's file chooser (Python,
+                      GObject bindings) on the private bus
   fixtures/widget-plugin/  a second plugin every launch loads: one logic widget in
                       hand-written JavaScript (checks/widgets.mjs places it)
 docs/adr/             architecture decision records, NNNN-title.md
@@ -308,6 +311,7 @@ node tools/e2e/smoke.mjs                      # end-to-end test (Node >= 22; on 
 BROWSER_E2E_DISPLAY=shared node tools/e2e/smoke.mjs   # the same on the desktop's display
 BROWSER_E2E_ONLY='<regex>' node tools/e2e/smoke.mjs   # only the checks whose name matches
 BROWSER_E2E_LIST=1 node tools/e2e/smoke.mjs   # the names of the checks, in run order
+BROWSER_E2E_PORTAL=1 node tools/e2e/smoke.mjs # fail, not skip, without dbus-daemon or python-gobject
 node tools/e2e/governor.mjs                   # freeze/discard end-to-end test (~1 minute)
 node tools/privacy/idle-check.mjs             # no request the user did not cause (~3 min; strace)
 node tools/bench/memory.mjs --tabset tools/bench/tabsets/mixed-20.txt --label <name> [-- <switches>]

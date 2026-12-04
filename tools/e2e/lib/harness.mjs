@@ -11,6 +11,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { origin, seedProfile, spki, startFixtures, stopFixtures } from "./fixtures.mjs";
+import { portalBus, portalBusMissing, startPortalBus, stopPortalBus } from "./portal.mjs";
 
 export const binary = resolve(process.argv[2] ?? "target/debug/browser");
 export const devtoolsPort = 9300 + Math.floor(Math.random() * 500);
@@ -79,6 +80,10 @@ async function launch() {
   downloads = windows ? join(homedir(), "Downloads") : mkdtempSync(join(tmpdir(), "browser-e2e-downloads-"));
   downloadsBefore = new Set(existsSync(downloads) ? readdirSync(downloads) : []);
   display = await isolatedDisplay();
+  if (!windows) {
+    await startPortalBus();
+    if (portalBusMissing) console.log(`portal bus: none (${portalBusMissing}); file choosers find no portal`);
+  }
   if (display) {
     console.log(`display: ${display.name}`);
   } else if (!windows) {
@@ -113,6 +118,9 @@ function spawnBrowser(url, extra = []) {
       // never touch the machine's devices. It replaces the devices only: every request
       // still goes through the browser's permission prompt.
       "--use-fake-device-for-media-stream",
+      // File choosers ask the portal on a bus of the test's own, never the desktop's
+      // (lib/portal.mjs); Linux only.
+      ...(windows ? [] : [`--portal-bus=${portalBus}`]),
       ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []),
       ...(display?.args ?? []),
       ...extra,
@@ -275,6 +283,12 @@ export class Session {
 }
 
 /**
+ * Thrown by a check whose environment lacks what it needs (a program that is not
+ * installed): the check is reported as SKIP with the message, not as passed or failed.
+ */
+export class Skip extends Error {}
+
+/**
  * A check named `name`, run by `runSuite` at its place in the plan. A check that does not
  * finish within `timeout` ms fails with a message and the run goes on.
  */
@@ -343,7 +357,7 @@ export async function runSuite(plan) {
         await Promise.race([item.fn(), limit]);
         results.push([item.name, "PASS"]);
       } catch (e) {
-        results.push([item.name, `FAIL: ${e.message}`]);
+        results.push([item.name, `${e instanceof Skip ? "SKIP" : "FAIL"}: ${e.message}`]);
       } finally {
         clearTimeout(timer);
       }
@@ -357,6 +371,7 @@ export async function runSuite(plan) {
     // A browser killed just now may still be writing into it.
     rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
     display?.server.kill("SIGTERM");
+    stopPortalBus();
     if (windows) {
       for (const f of readdirSync(downloads).filter((f) => !downloadsBefore.has(f))) rmSync(join(downloads, f), { force: true });
     } else {
@@ -365,12 +380,14 @@ export async function runSuite(plan) {
   }
 
   let failed = 0;
+  let skipped = 0;
   for (const [name, status] of results) {
-    if (status !== "PASS") failed++;
+    if (status.startsWith("SKIP")) skipped++;
+    else if (status !== "PASS") failed++;
     console.log(`${status.padEnd(6).slice(0, 4)}  ${name}${status === "PASS" ? "" : `\n      ${status}`}`);
   }
   const errors = stderr.split("\n").filter((l) => /^error:|^warning:|:ERROR:/.test(l) && !/portal\.Secret/.test(l));
   if (errors.length) console.log(`\nstderr errors:\n  ${errors.join("\n  ")}`);
-  console.log(`\n${results.length - failed}/${results.length} passed`);
+  console.log(`\n${results.length - failed - skipped}/${results.length} passed${skipped ? `, ${skipped} skipped` : ""}`);
   process.exit(failed ? 1 : 0);
 }

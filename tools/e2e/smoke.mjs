@@ -17,7 +17,9 @@
 //
 // BROWSER_E2E_ONLY=<regular expression> runs only the checks whose name matches it;
 // BROWSER_E2E_LIST=1 prints the names of the checks that would run, in order, without
-// starting anything.
+// starting anything. A check whose environment lacks a program it needs is reported as
+// SKIP; BROWSER_E2E_PORTAL=1 makes the fake file chooser portal's check fail instead
+// (it needs dbus-daemon and Python's GObject bindings).
 //
 // Layout: lib/harness.mjs launches the browser and runs the checks, lib/fixtures.mjs holds
 // the test data and the fixture servers, the other modules of lib/ drive input, the
@@ -30,6 +32,7 @@ import { runSuite } from "./lib/harness.mjs";
 import * as devtools from "./checks/devtools.mjs";
 import * as downloads from "./checks/downloads.mjs";
 import * as dragdrop from "./checks/dragdrop.mjs";
+import * as files from "./checks/files.mjs";
 import * as focus from "./checks/focus.mjs";
 import * as gestures from "./checks/gestures.mjs";
 import * as groups from "./checks/groups.mjs";
@@ -147,6 +150,8 @@ await runSuite([
   search.remoteSuggestions,
   search.defaultEngineRemoved,
   downloads.sanitizedName,
+  files.noPortalNotice,
+  files.portalChooses,
   groups.groupLifecycle,
   groups.groupDrag,
   groups.rowsHoldStillForGroup,
