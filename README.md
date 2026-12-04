@@ -61,6 +61,8 @@ Chrome's or Google's user interface.
   Printing (`Ctrl+P`, Print… in the page menu, a page's print button or the viewer's)
   asks first, then saves the page as a PDF in the download folder and lists it with the
   downloads.
+- Full screen: a page that asks for it (videos, slide decks, the PDF viewer's Present)
+  fills the screen under a short hint naming the site; Esc always leaves.
 - Themes: four built in, editable in Settings › Appearance with contrast and colour
   rules that refuse unreadable values, and exportable as `theme.json`
   (`docs/themes.md`). Web pages are never themed.

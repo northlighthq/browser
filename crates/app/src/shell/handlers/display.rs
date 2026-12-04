@@ -1,4 +1,5 @@
-//! What a tab's page reports about itself: its title, address, status text and favicon.
+//! What a tab's page reports about itself: its title, address, status text, favicon and
+//! fullscreen.
 //! Favicons are downloaded and re-encoded by the browser process, so the UI
 //! page only ever sees PNG `data:` URLs.
 
@@ -11,6 +12,13 @@ wrap_display_handler! {
     pub(super) struct TabDisplayHandler;
 
     impl DisplayHandler {
+        // Alloy style leaves the window to the browser (see `fullscreen`).
+        fn on_fullscreen_mode_change(&self, browser: Option<&mut Browser>, fullscreen: i32) {
+            if let Some(browser) = browser {
+                page_fullscreen_changed(browser, fullscreen == 1);
+            }
+        }
+
         fn on_title_change(&self, browser: Option<&mut Browser>, title: Option<&CefString>) {
             let title = title.map(|t| t.to_string()).unwrap_or_default();
             let mut url = String::new();

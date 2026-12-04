@@ -839,6 +839,17 @@ pub fn pdf_viewer_sheet(look: &Look) -> String {
     sheet
 }
 
+/// The colours of the browser's fullscreen hint (`ui::fullscreen`) in `look`, opaque, as
+/// ARGB: the surface (over the ground, should it be translucent) as its background and
+/// the text as it shows on that surface.
+pub fn fullscreen_hint_colours(look: &Look) -> (u32, u32) {
+    let surface = shown(look.colour(Colour::Surface), look.colour(Colour::Ground));
+    (
+        surface.argb(),
+        shown(look.colour(Colour::Text), surface).argb(),
+    )
+}
+
 /// The custom property a colour token sets. The accent is `--ui-accent` because
 /// several style rules use a local `--accent` for their own tone (`sitecard.css`).
 fn colour_property(colour: Colour) -> String {
@@ -1469,6 +1480,24 @@ mod tests {
         );
         // The built-in look leaves radii to the elements.
         assert_eq!(token(&sheet, "cr-card-border-radius"), None);
+    }
+
+    #[test]
+    fn the_fullscreen_hint_is_the_looks_text_on_its_surface() {
+        // The built-in dark look: surface #27272a; text #ffffffeb over it is #eeeeee
+        // (see the PDF viewer's golden values).
+        let dark = theme::builtin::default_look(Variant::Dark);
+        assert_eq!(fullscreen_hint_colours(&dark), (0xff27_272a, 0xffee_eeee));
+        // Opaque in every installed theme and variant, never text on its own colour.
+        let (themes, _) = installed();
+        for theme in &themes {
+            for variant in [Variant::Light, Variant::Dark] {
+                let (background, text) = fullscreen_hint_colours(&theme.look(variant));
+                assert_eq!(background & 0xff00_0000, 0xff00_0000, "{}", theme.id);
+                assert_eq!(text & 0xff00_0000, 0xff00_0000, "{}", theme.id);
+                assert_ne!(background, text, "{}", theme.id);
+            }
+        }
     }
 
     #[test]

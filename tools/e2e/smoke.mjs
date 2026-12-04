@@ -146,6 +146,7 @@ await runSuite([
   devtools.inspectDocks,
   menus.addressBarMenu,
   layout.splitView,
+  layout.pageFullscreen,
   search.historySuggestions,
   settings.lightTheme,
   settings.themeSwitch,

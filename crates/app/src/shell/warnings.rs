@@ -67,6 +67,10 @@ pub(super) fn warn(
     detail: Option<String>,
     stopped: Option<Stopped>,
 ) {
+    // Warnings are shown in the sidebar, which the page's fullscreen hides.
+    if with_shell(fullscreen_tab) == Some(tab) {
+        leave_fullscreen();
+    }
     let added = with_shell(|s| {
         if s.warnings
             .iter()
@@ -687,8 +691,11 @@ pub(super) fn escape_page() {
         return;
     }
     drop_prompts(|p| p.tab == tab && p.kind != PromptKind::Permission);
-    if let Some(host) = host.filter(|_| fullscreen) {
-        // Page fullscreen does not resize the tab's view (`docs/adr/0033`).
+    if with_shell(fullscreen_tab) == Some(tab) {
+        leave_fullscreen();
+    } else if let Some(host) = host.filter(|_| fullscreen) {
+        // A page the browser refused the window to kept its view's size (see
+        // `fullscreen`).
         host.exit_fullscreen(0);
     }
 }

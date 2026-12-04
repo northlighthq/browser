@@ -636,6 +636,9 @@ fn revive(id: TabId, recreate: Option<String>, resume: Option<Browser>, reload: 
 /// recreated; a frozen tab is resumed.
 pub(super) fn activate(id: TabId, focus: bool) {
     dismiss_menu();
+    if with_shell(fullscreen_tab).is_some_and(|t| t != id) {
+        leave_fullscreen();
+    }
     let now = Instant::now();
     let mut changes = (None, None, false);
     let mut searched = None;
@@ -816,6 +819,9 @@ fn detach_tab(browser_id: i32) {
 
 /// Removes a tab entry and selects the next tab; closes the window after the last tab.
 fn remove_tab(id: TabId) {
+    if with_shell(fullscreen_tab) == Some(id) {
+        leave_fullscreen();
+    }
     // Questions from the closing tab are declined; its warnings go with it.
     drop_prompts(|p| p.tab == id);
     drop_warnings(id);

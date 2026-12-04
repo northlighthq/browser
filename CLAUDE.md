@@ -53,6 +53,7 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       passwords/ (cards, autofill, vault card, settings section, sealed
                       containers); inspector/ (DevTools; dock, bridge, theme),
                       pdf_viewer.rs (Chromium's PDF viewer in the theme, ADR 0042),
+                      fullscreen.rs (a page's fullscreen takes the window, ADR 0045),
                       suggestions.rs, shortcuts.rs, preferences.rs, privacy.rs;
                       plugin_hosts.rs (Linux: unpacked and installed plugins, their
                       grants, event batches to and from `plugins::hosts`, kept settings
@@ -115,7 +116,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       plugin manifests are checked against), theme.rs (the user's theme
                       overrides, their settings migration, a look as CSS custom
                       properties, DevTools' and the PDF viewer's sheets), pdf_viewer.rs
-                      (which frame is the PDF viewer); pure, tested
+                      (which frame is the PDF viewer), fullscreen.rs (the fullscreen
+                      hint's text and place); pure, tested
   src/developer/      devtools.rs (DevTools' connection rules), dock.rs (dock size,
                       splitter and motion math); pure, tested
   build.rs            refuses a missing or stale UI build
@@ -747,6 +749,13 @@ let a human decide (for example a separate `style:` commit).
   (`EnableOopPrintDrivers`, disabled in `tuning.rs`) bypasses CEF's handler and fails
   every job with Chromium's own error dialog; on every CEF bump check that
   `downloads.printSavesPdf` still passes.
+- **Page fullscreen:** Alloy only reports `requestFullscreen` (`on_fullscreen_mode_change`);
+  `shell/fullscreen.rs` hides the browser's regions, makes the window fullscreen and
+  draws the hint (ADR 0045). Chromium grants fullscreen only to a page with the keyboard
+  focus, also for a DevTools `userGesture` evaluation: activate the tab with `focus`
+  first. A keyboard lock taken in or after fullscreen sends every key but Escape to
+  the page, the escape chord included, until the page unlocks: test Escape with the
+  real keyboard (`nativeKeyboard`), which is what the lock captures.
 - **`BoxLayout` shrinks children:** a child larger than its panel's room is resized,
   never clipped, so a panel cannot slide a view that keeps its size. A preferred size
   with a zero side is "use the default" (the view's current size): hide a view instead

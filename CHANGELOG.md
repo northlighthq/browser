@@ -41,6 +41,11 @@ All notable changes to this project are documented in this file. The format is b
   button and the PDF viewer's print button ask first, then save the page (every page of
   a PDF) in the download folder and list it with the downloads. Printing to a printer
   is not supported yet, and the question says so; before, printing did nothing.
+- Pages can go full screen: a video's full-screen button, a slide deck or the PDF
+  viewer's Present fill the screen, with the sidebar, top bar and developer tools
+  hidden. For a few seconds the browser names the site and says that Esc leaves; Esc
+  always does, and so do a question from the page, another tab or the settings.
+  Before, the page only believed it was full screen and stayed in its place.
 - Linux: Settings › Plugins installs a plugin from a signed package file. Before
   anything is installed, a card shows what the plugin may do, grouped by how much it
   reveals, with the riskiest highlighted, which parts of the interface it replaces, the

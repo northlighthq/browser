@@ -54,7 +54,7 @@ export const lightTheme = check("the light theme can be switched on and off and 
 
 // The colour of a few screen points of the browser's own display, as "rrggbb"; null
 // on the shared desktop or without ImageMagick's `import` and `magick`.
-const screenColours = (points) => {
+export const screenColours = (points) => {
   if (!display?.env.DISPLAY || !findProgram("import") || !findProgram("magick")) return null;
   const file = join(profile, "screen.png");
   execFileSync("import", ["-display", display.env.DISPLAY, "-window", "root", file]);

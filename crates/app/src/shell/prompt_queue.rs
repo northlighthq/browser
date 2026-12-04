@@ -99,6 +99,10 @@ pub(super) fn queue_prompt(
             reply,
         });
     });
+    // The question is asked in the sidebar, which the page's fullscreen hides.
+    if with_shell(fullscreen_tab) == Some(tab) {
+        leave_fullscreen();
+    }
     push_state();
 }
 

@@ -1,5 +1,6 @@
 // Window layout: the compact sidebar, the top bar and the sidebar's side, every
-// combination of the layout settings under the browser's own layout, and split view.
+// combination of the layout settings under the browser's own layout, split view, and a
+// page in fullscreen.
 //
 // Order: "the address bar moves to a top bar" types "fixture" and needs suggestions
 // from fixture pages visited before. "every combination" opens and closes the dock
@@ -14,6 +15,8 @@ import { sleep, profile, windows, child, display, stderr, findProgram, targets, 
 import { beforeSafeMode } from "./shutdown.mjs";
 import { centerOf, rightClick, press } from "../lib/input.mjs";
 import { openMenu, drawnMenu, insideWindow, surfaceAway, chooseItem } from "../lib/surface.mjs";
+import { nativeKeyboard, nativeClickWindow } from "../lib/keyboard.mjs";
+import { screenColours } from "./settings.mjs";
 
 export const compactSidebar = check("the sidebar can be compacted and widened", async () => {
   await command({ cmd: "set_compact", compact: true });
@@ -316,4 +319,111 @@ export const splitView = check("split view shows a second tab and can be closed"
   await command({ cmd: "close_tab", id: other.id });
   await command({ cmd: "close_tab", id: main.id });
   await waitFor("tabs closed", async () => !(await uiState()).tabs.some((t) => t.id === other.id || t.id === main.id));
+});
+
+// A page in fullscreen (ADR 0045) has the whole window: the sidebar, the top bar and
+// the other page of split view are hidden, and the browser draws a hint naming the site
+// over the page for a few seconds. Escape gives the window back even while the page
+// holds the keyboard lock, and never reaches the page; so do a dialog of the page and
+// a switch to another tab. Opens its own tabs and closes them.
+export const pageFullscreen = check("a page in fullscreen has the whole window under the browser's hint; Escape, a dialog or another tab give it back", async () => {
+  const url = `${origin}/one.html?fullscreen`;
+  const otherUrl = `${origin}/two.html?fullscreen-split`;
+  const before = (await uiState()).active;
+  await command({ cmd: "open_tab", url: otherUrl });
+  const other = await waitFor("second tab", async () => (await uiState()).tabs.find((t) => t.url === otherUrl));
+  await command({ cmd: "open_tab", url });
+  const tab = await waitFor("fullscreen tab active", async () => { const x = await uiState(); return x.tabs.find((t) => t.id === x.active && t.url === url && !x.loading); });
+  const page = new Session((await waitFor("its target", async () => (await targets()).find((t) => t.url === url))).webSocketDebuggerUrl);
+  const bar = new Session((await waitFor("top bar", async () => (await targets()).find((t) => t.title === "Browser top bar"))).webSocketDebuggerUrl);
+  const fills = "innerWidth === outerWidth && innerHeight === outerHeight";
+  // Chromium grants fullscreen only to a page that has the keyboard focus, which a
+  // click into the page gives it (activating the tab with the focus did not on Xvfb).
+  const enter = async () => {
+    await command({ cmd: "activate", id: tab.id, focus: true });
+    const box = pageOnScreen();
+    if (box) await nativeClickWindow({ x: box[0] + box[2] / 2, y: box[1] + box[3] / 2 });
+    else console.log("note: no own display or ImageMagick; the page was not clicked to take the focus");
+    await waitFor("the page focused", () => page.eval("document.hasFocus()"));
+    const entered = await page.eval(`document.documentElement.requestFullscreen().then(() => true, (e) => String(e))`, true);
+    if (entered !== true) throw new Error(`fullscreen refused: ${entered}`);
+    await waitFor("the page fills the window", () => page.eval(fills));
+    await waitFor("sidebar and top bar hidden", async () => (await ui.eval("document.visibilityState")) === "hidden" && (await bar.eval("document.visibilityState")) === "hidden");
+  };
+  // Left fullscreen, and the browser's regions are back; a page still on screen is back
+  // inside them.
+  const left = (how, { onScreen = true } = {}) => waitFor(`fullscreen left (${how})`, async () =>
+    !(await page.eval("!!document.fullscreenElement")) && (!onScreen || !(await page.eval(fills))) && (await ui.eval("document.visibilityState")) === "visible" && (await bar.eval("document.visibilityState")) === "visible");
+  let split = null;
+  // Escape as the browser sees a key press (DevTools' keyDown is not one).
+  const escape = async () => {
+    if (keyboard) return keyboard.press("Escape");
+    for (const type of ["rawKeyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  };
+  let locked = false;
+  // The real keyboard where there is one; taking it gives the window the system's focus,
+  // without which no page in it has the focus.
+  const keyboard = display && findProgram("xdotool") ? nativeKeyboard() : null;
+  try {
+    await page.eval(`document.documentElement.style.background = "${PAGE_COLOUR}"; window.escapes = 0; addEventListener("keydown", (e) => { if (e.key === "Escape") escapes++; }); true`);
+    await enter();
+    // The hint, centred near the top, over the page whose colour fills the window up
+    // to its bottom corner; gone a few seconds later (crates/app/src/ui/fullscreen.rs).
+    const [width, height] = await page.eval("[outerWidth, outerHeight]");
+    const points = [[Math.round(width / 2), 44], [4, height - 4]];
+    const shown = screenColours(points);
+    if (shown) {
+      const colour = PAGE_COLOUR.slice(1);
+      if (shown[1] !== colour) throw new Error(`the page does not reach the window's corner: ${shown[1]}`);
+      if (shown[0] === colour) throw new Error("no hint over the page");
+      await waitFor("the hint gone", () => screenColours(points)[0] === colour, 8000);
+    } else {
+      console.log("note: no own display or ImageMagick; the fullscreen hint was not looked at");
+    }
+
+    // Escape with the real keyboard, while the page holds the keyboard lock.
+    locked = (await page.eval("navigator.keyboard.lock().then(() => true, (e) => String(e))")) === true;
+    if (!locked) throw new Error("the page could not lock the keyboard");
+    if (!keyboard) console.log("note: no own display or xdotool; Escape was sent through DevTools, past the keyboard lock");
+    await escape();
+    await left("Escape");
+    if ((await page.eval("escapes")) !== 0) throw new Error("the page saw the Escape that left fullscreen");
+    await page.eval("navigator.keyboard.unlock(), true");
+    locked = false;
+
+    // A dialog is asked in the sidebar: the page leaves fullscreen to show it.
+    await enter();
+    await page.eval(`setTimeout(() => { window.answered = confirm("Still there?"); }, 0); true`);
+    const prompt = await waitFor("the page's dialog", async () => (await uiState()).prompt);
+    if (prompt.kind !== "confirm") throw new Error(`asked ${JSON.stringify(prompt)}`);
+    await waitFor("sidebar shown for the dialog", async () => (await ui.eval("document.visibilityState")) === "visible");
+    await command({ cmd: "answer_prompt", id: prompt.id, accept: false, text: "" });
+    await left("dialog");
+
+    // In split view, the other page is hidden and comes back.
+    await command({ cmd: "split_with", id: other.id });
+    await waitFor("split", async () => (await uiState()).split === other.id);
+    split = new Session((await waitFor("other target", async () => (await targets()).find((t) => t.url === otherUrl))).webSocketDebuggerUrl);
+    await enter();
+    await waitFor("the other page hidden", async () => (await split.eval("document.visibilityState")) === "hidden");
+    await escape();
+    await left("Escape in split view");
+    await waitFor("the other page back", async () => (await split.eval("document.visibilityState")) === "visible");
+    if ((await uiState()).split !== other.id) throw new Error("split view ended with fullscreen");
+
+    // Another tab ends it.
+    await enter();
+    await command({ cmd: "activate", id: before, focus: true });
+    await left("another tab", { onScreen: false });
+  } finally {
+    if (locked) await page.eval("navigator.keyboard.unlock(), true");
+    page.close();
+    bar.close();
+    split?.close();
+    if ((await uiState()).split !== null) await command({ cmd: "close_split" });
+    for (const id of [tab.id, other.id]) {
+      if ((await uiState()).tabs.some((t) => t.id === id)) await command({ cmd: "close_tab", id });
+    }
+    await command({ cmd: "activate", id: before, focus: true });
+  }
 });

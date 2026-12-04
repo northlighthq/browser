@@ -207,6 +207,12 @@ pub(super) struct Shell {
     pub(super) next_print: u32,
     /// Tabs whose next print job the user asked for, not the page (see `print_page`).
     pub(super) user_prints: HashSet<TabId>,
+    /// The page that has the whole window, and what its fullscreen hid (see
+    /// `fullscreen`).
+    pub(super) fullscreen: Option<PageFullscreen>,
+    /// Counts the pages' fullscreens, so a hint's timer from an earlier one hides
+    /// nothing (see `fullscreen`).
+    pub(super) fullscreen_generation: u64,
     /// The open site card, or the last one (see `OpenCard`).
     pub(super) card: Option<OpenCard>,
     /// Answers to permission requests while the browser runs, for the lock card.

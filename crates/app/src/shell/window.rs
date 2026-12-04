@@ -358,12 +358,13 @@ fn lay_out_window(dock_before: DockSide) {
         // Its preferred width is the arrangement's (see `UiViewDelegate`).
         view.invalidate_layout();
     }
-    // The top bar is the window's title bar: always shown, with the address field in it
-    // or in the sidebar as the arrangement has it. Its preferred height is the
-    // arrangement's (see `TopBarViewDelegate`).
+    // The top bar is the window's title bar: always shown (except while a page has the
+    // window, see `fullscreen`), with the address field in it or in the sidebar as the
+    // arrangement has it. Its preferred height is the arrangement's (see
+    // `TopBarViewDelegate`).
     if let Some(bar) = &top_bar {
         let bar = View::from(bar);
-        bar.set_visible(1);
+        bar.set_visible(i32::from(with_shell(fullscreen_tab).is_none()));
         bar.invalidate_layout();
     }
     window.layout();
@@ -532,6 +533,13 @@ wrap_window_delegate! {
             let mut task = RearrangeTask::new();
             if post_task(ThreadId::UI, Some(&mut task)) != 1 {
                 eprintln!("error: cannot schedule arranging the window for its new size");
+            }
+        }
+
+        // The desktop may end the window's fullscreen while a page has it.
+        fn on_window_fullscreen_transition(&self, window: Option<&mut Window>, is_completed: i32) {
+            if let Some(window) = window.filter(|_| is_completed == 1) {
+                window_fullscreen_settled(window);
             }
         }
 
