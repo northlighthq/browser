@@ -275,7 +275,7 @@ export const threatListStops = check("a site on the phishing threat list, on by 
     await waitFor("the browser's page", async () => (await activeTitle()) === "This site is on a threat list");
     // The ad engine does not hold the threat list: the shield names only ad lists.
     if ((await uiState()).settings.filters.lists.some((l) => l.list === "phishing_filter" && l.error)) throw new Error("the list failed");
-    await clickWarning("Continue to phish.localhost");
+    await clickWarning("Continue anyway");
     await waitFor("the site loaded", async () => (await activeTitle()) === "Fixture One" && !(await uiState()).warning);
   } finally {
     await command({ cmd: "set_filter_list", list: "phishing_filter", enabled: true });

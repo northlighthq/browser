@@ -161,7 +161,7 @@ export const lookalikeStopped = check("an address that imitates a site visited i
     const warning = await stopped("paypa1.localhost is not paypal.localhost: it uses look-alike characters (1 in place of l) to imitate paypal.localhost, a site you visited in this session.");
     if (warning.site !== "paypa1.localhost") throw new Error(`site: ${warning.site}`);
     // Going on loads it, and the site stays allowed in this tab.
-    await clickWarning("Continue to paypa1.localhost");
+    await clickWarning("Continue anyway");
     await waitFor("the imitation loaded", async () => { const t = await activeTitle(), w = (await uiState()).warning; if (t !== "Fixture One" || w) throw new Error(t + " " + JSON.stringify(w)); return true; });
     await go(`http://paypa1.localhost:${port}/two.html`, "Fixture Two");
     if ((await uiState()).warning) throw new Error("warned again in the tab that went on");

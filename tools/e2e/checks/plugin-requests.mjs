@@ -106,15 +106,15 @@ export const notifyAttributed = check("a granted plugin's notice is shown with t
     throw new Error(`notice: ${JSON.stringify(notice)}`);
   }
   const shown = await waitFor("the notice shown", () => ui.eval(`(() => {
-    const n = document.querySelector('.plugin-notice[data-plugin="${ID}"]');
-    return n && { site: n.querySelector(".prompt-site")?.textContent, message: n.querySelector(".prompt-message")?.textContent };
+    const n = document.querySelector('.plugin-notice-sheet[data-plugin="${ID}"]');
+    return n && { site: n.querySelector(".prompt-title")?.textContent, message: n.querySelector(".prompt-message")?.textContent };
   })()`));
   if (shown.site !== "Request fixture" || shown.message !== "Hello from the request fixture") {
     throw new Error(`shown: ${JSON.stringify(shown)}`);
   }
   await ok({ cmd: "plugin_notice", id: notice.id, command: null });
   await waitFor("the notice dismissed", async () => !(await uiState()).pluginNotices.length
-    && !(await ui.eval(`!!document.querySelector(".plugin-notice")`)));
+    && !(await ui.eval(`!!document.querySelector(".plugin-notice-sheet")`)));
 });
 
 export const settingsCategory = check("a plugin's settings category renders, refuses an invalid value and changes its config", async () => {
