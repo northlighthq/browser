@@ -18,7 +18,8 @@ body.topbar {
   position: relative;
   gap: 8px;
   height: var(--top-bar-height);
-  padding: 0 0 0 6px;
+  /* Home over the sidebar's icons: their centre is 26 px in, wide or compact. */
+  padding: 0 0 0 12px;
   app-region: drag;
   -webkit-app-region: drag;
 }
