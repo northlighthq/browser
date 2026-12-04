@@ -67,6 +67,22 @@ const DANGEROUS_SWITCHES: &[&str] = &[
 /// running web content unsandboxed is never an acceptable debugging shortcut.
 const SANDBOX_SWITCHES: &[&str] = &["no-sandbox", "single-process"];
 
+/// Switches the browser process adds to its own command line on every profile, so that
+/// the chrome://flags list in the profile's `Local State` adds no switch
+/// [`check_switches`] never saw. Other ways a profile file might change Chromium's
+/// switches or features (a planted variations seed, for one) were not examined.
+pub const HARDENING_SWITCHES: &[&str] = &[
+    // At every start Chromium turns the list `browser.enabled_labs_experiments` of the
+    // profile's `Local State` file (what chrome://flags writes) into switches, after
+    // `check_switches` read argv. A program that can write the profile could add
+    // `--disable-site-isolation-trials` (`site-isolation-trial-opt-out@1`),
+    // `--unsafely-treat-insecure-origin-as-secure` or `--ignore-gpu-blocklist` on the real
+    // profile: all three were observed in chrome://version with CEF 158. With
+    // `no-experiments` (`switches::kNoExperiments`) Chromium skips that conversion and
+    // the same file adds nothing.
+    "no-experiments",
+];
+
 /// Environment variables that let another process inject code at load time.
 const INJECTION_ENV_VARS: &[&str] = &["LD_PRELOAD", "LD_AUDIT"];
 
@@ -561,6 +577,18 @@ mod tests {
                 }),
                 "switch --{name} must be refused"
             );
+        }
+    }
+
+    #[test]
+    fn the_browsers_own_hardening_switches_pass_the_guard_on_the_real_profile() {
+        // The browser adds them itself; a launcher may add them too without being refused.
+        assert!(HARDENING_SWITCHES.contains(&"no-experiments"));
+        for name in HARDENING_SWITCHES {
+            assert!(!DANGEROUS_SWITCHES.contains(name) && !SANDBOX_SWITCHES.contains(name));
+            let switches = parse_switches([format!("--{name}")]);
+            assert_eq!(check_switches(&switches, &real_root()), Ok(()), "--{name}");
+            assert!(!name.starts_with('-') && !name.contains('='), "{name}");
         }
     }
 

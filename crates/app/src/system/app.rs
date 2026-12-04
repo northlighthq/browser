@@ -1,6 +1,7 @@
 //! CEF application object, shared by the browser process and all subprocesses.
 
 use crate::memory::governor::Policy;
+use crate::security::guard;
 use crate::security::privacy;
 use crate::settings::Settings;
 use crate::shell;
@@ -34,7 +35,11 @@ wrap_app! {
             // Background services stay off and GPC follows the profile preference; see
             // `privacy` and `docs/privacy.md`.
             let privacy = privacy::startup(&self.settings.privacy);
-            for switch in tuning::SWITCHES.iter().chain(&privacy.switches) {
+            for switch in guard::HARDENING_SWITCHES
+                .iter()
+                .chain(tuning::SWITCHES)
+                .chain(&privacy.switches)
+            {
                 command_line.append_switch(Some(&CefString::from(*switch)));
             }
             let disabled: Vec<&str> = tuning::DISABLED_FEATURES

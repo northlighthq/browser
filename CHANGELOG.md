@@ -799,6 +799,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- Choices made in chrome://flags and stored in the profile's `Local State` file no
+  longer reach Chromium. Any program that could write that file could turn off site
+  isolation, treat a plain-HTTP site as secure or ignore the GPU blocklist on the real
+  profile, past the switches the browser refuses at startup.
 - `--enable-media-stream` and `--use-fake-ui-for-media-stream` are refused on the real
   profile: either grants camera, microphone and screen capture requests without asking.
 - `--log-net-log`, `--net-log-capture-mode` and `--net-log-max-size-mb` are refused on
