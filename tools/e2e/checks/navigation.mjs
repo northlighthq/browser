@@ -132,6 +132,7 @@ export const reloadRetriesErrorPage = check("reload on the error page loads the 
     await command({ cmd: "reload" });
     await waitFor("the page loaded", async () => (await uiState()).tabs.find((t) => t.id === tab.id)?.title === "Fixture Flaky");
     await command({ cmd: "close_tab", id: tab.id });
+    await waitFor("tab closed", async () => !(await uiState()).tabs.some((t) => t.id === tab.id));
   } finally {
     flakyDown.delete(query);
   }
@@ -189,8 +190,10 @@ export const crashedTabShowsCrashPage = check("a tab whose renderer ended shows 
     // A tab in the background starts no renderer for its crash page until it is shown.
     const hidden = await tabWithOwnRenderer(`http://${host()}/two.html`);
     opened.push(hidden.tab);
-    await command({ cmd: "activate", id: before, focus: false });
-    await waitFor("the tab in the background", async () => (await uiState()).active === before);
+    // Another of this check's own tabs is shown, so that the check does not depend on
+    // the tab earlier checks left active.
+    await command({ cmd: "activate", id: shown.tab, focus: false });
+    await waitFor("the tab in the background", async () => (await uiState()).active === shown.tab);
     process.kill(hidden.pid, "SIGKILL");
     await waitFor("the renderer gone", () => !rendererPids().has(hidden.pid));
     await sleep(1500);
@@ -199,6 +202,7 @@ export const crashedTabShowsCrashPage = check("a tab whose renderer ended shows 
     await waitFor("the crash page once shown", async () => (await title(hidden.tab)) === "Page crashed");
   } finally {
     for (const id of opened) await command({ cmd: "close_tab", id });
+    if ((await uiState()).tabs.some((t) => t.id === before)) await command({ cmd: "activate", id: before, focus: false });
   }
 });
 
