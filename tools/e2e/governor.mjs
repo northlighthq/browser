@@ -14,7 +14,7 @@
 // about two minutes (the freeze delay is 30 s).
 
 import { execFile, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -154,6 +154,9 @@ async function waitFor(what, fn, timeout = 15000) {
 async function launch(extraArgs, startUrl) {
   const port = 9300 + Math.floor(Math.random() * 500);
   const profile = mkdtempSync(join(tmpdir(), "browser-e2e-"));
+  // Settings of their own, so the first-run flow does not cover the window (it hides
+  // the pages); `{}` keeps every default and is read by older builds too.
+  writeFileSync(join(profile, "settings.json"), "{}");
   const child = spawn(binary, [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, ...extraArgs, startUrl],
     { env: { ...process.env, LD_LIBRARY_PATH: dirname(binary) }, stdio: ["ignore", "ignore", "pipe"] });
   let stderr = ""; child.stderr.on("data", (d) => { stderr += d; });
