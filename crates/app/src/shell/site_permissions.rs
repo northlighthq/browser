@@ -191,7 +191,7 @@ pub(super) fn apply_site_permissions(context: &RequestContext, session: Session)
 }
 
 /// Sets dictionary preference `name` of `context` to an empty dictionary.
-fn clear_preference(context: &RequestContext, name: &str) -> Result<(), String> {
+pub(super) fn clear_preference(context: &RequestContext, name: &str) -> Result<(), String> {
     let key = CefString::from(name);
     if context.has_preference(Some(&key)) != 1 {
         return Err(format!("Chromium has no preference {name}"));

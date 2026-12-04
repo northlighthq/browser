@@ -242,6 +242,7 @@ await runSuite([
   shutdown.cleanExit,
   shutdown.noPrivateTraces,
   shutdown.noChromiumHistory,
+  shutdown.noSitesInPreferences,
   shutdown.noPlainPasswords,
   ...(process.platform === "win32" ? [] : [install.tamperWhileStopped]),
   // Not a check: puts an answer into Chromium's preferences while the browser is stopped.

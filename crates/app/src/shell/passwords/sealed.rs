@@ -1075,11 +1075,15 @@ fn close_container_tabs(id: ContainerId) {
 /// state read again, when the container is next opened.
 fn release_container(id: ContainerId) {
     let session = Session::Container { id };
-    let context = with_shell(|s| {
-        s.ready.remove(&session);
+    let (context, ready) = with_shell(|s| {
+        let ready = s.ready.remove(&session);
         s.preparing.remove(&session);
-        s.contexts.remove(&session)
+        (s.contexts.remove(&session), ready)
     });
+    // A context on disk (level "passwords") writes its preferences when it goes.
+    if let Some(context) = context.as_ref().filter(|_| ready) {
+        clear_site_records(context);
+    }
     drop(context);
     forget_sealed(id);
 }

@@ -447,11 +447,21 @@ pub(super) fn browser_closed() {
     if OPEN_BROWSERS.fetch_sub(1, Ordering::SeqCst) == 1 {
         // Request contexts are CEF objects: released after CEF shut down (with the
         // thread-local shell), they would crash.
-        let contexts = with_shell(|s| {
-            s.ready.clear();
+        let (contexts, ready) = with_shell(|s| {
             s.preparing.clear();
-            std::mem::take(&mut s.contexts)
+            (
+                std::mem::take(&mut s.contexts),
+                std::mem::take(&mut s.ready),
+            )
         });
+        // Chromium writes each context's preferences when CEF shuts down; its records of
+        // the sites visited go first.
+        if let Some(global) = request_context_get_global_context() {
+            clear_site_records(&global);
+        }
+        for (_, context) in contexts.iter().filter(|(k, _)| ready.contains(k)) {
+            clear_site_records(context);
+        }
         drop(contexts);
         quit_message_loop();
     }

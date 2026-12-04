@@ -672,6 +672,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- The profile no longer keeps a list of the sites visited in Chromium's preferences:
+  Chromium recorded a site engagement and a media engagement entry for every site, in
+  the default profile and in containers, and wrote them at exit. The browser now
+  empties them at start and before it exits; while it runs, they can still be in the
+  file between Chromium's saves.
 - The settings page's scroll bar is visible in the light theme; it was white on white.
 - An answer to a location, notification, clipboard or multiple-downloads prompt given
   once is no longer remembered for the site: Chromium kept it in the profile and answered
