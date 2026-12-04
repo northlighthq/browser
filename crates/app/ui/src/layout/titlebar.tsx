@@ -29,15 +29,18 @@ function WindowButtons() {
 }
 
 /**
- * The top bar: the window's title bar across its whole width. The navigation buttons at
- * the left and the address field in the middle where the layout in use puts them, and
- * the window buttons at the right where the window has no frame of its own. Its empty
- * space moves the window (`app-region: drag` in styles/topbar.css).
+ * The top bar: the window's title bar across its whole width. Home at the left; back,
+ * forward and reload beside it, or, when the address field is here, at the start of
+ * the page area, leading into the address field; the navigation and the address field
+ * where the layout in use puts them, and the window buttons at the right where the
+ * window has no frame of its own. Its empty space moves the window (`app-region: drag`
+ * in styles/topbar.css).
  */
 export function TopBar(props: { doc: Document }) {
   bodyClass(props.doc, "light", () => ui.light);
   createEffect(() => applyLook(props.doc));
   bodyClass(props.doc, "right", sidebarRight);
+  bodyClass(props.doc, "window-buttons", () => ui.windowButtons);
   // The bar's height and the sidebar's width, which the address field is centred
   // beside, as the arrangement has them; set through the CSSOM like the look.
   createEffect(() => {
@@ -50,12 +53,15 @@ export function TopBar(props: { doc: Document }) {
   return (
     <div class="topbar-row">
       <Show when={placed("topBar", "nav_buttons")}>
-        <Nav />
+        <Nav home history={!topBarShown()} />
       </Show>
       <PluginSlot placement="titlebar.leading" />
       <div class="topbar-middle">
-        <Show when={topBarShown() && !ui.settingsOpen}>
-          <Omnibox bar />
+        <Show when={topBarShown()}>
+          <Nav history />
+          <Show when={!ui.settingsOpen}>
+            <Omnibox bar />
+          </Show>
         </Show>
       </div>
       <PluginSlot placement="titlebar.trailing" />

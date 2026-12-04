@@ -46,7 +46,11 @@ pub(super) fn show_settings(open: bool) {
         divider.set_visible(i32::from(!open));
     }
     if let Some(view) = &view {
-        View::from(view).invalidate_layout();
+        let view = View::from(view);
+        // A hidden sidebar shows while the settings take the window (`lay_out_window`).
+        let hidden = with_shell(|s| s.sidebar_hidden);
+        view.set_visible(i32::from(open || !hidden));
+        view.invalidate_layout();
     }
     if let Some(window) = window {
         window.layout();
@@ -99,6 +103,7 @@ pub(super) fn save_settings() {
                 deleted_containers: s.deleted_containers.clone(),
                 address_bar: s.address_bar,
                 sidebar_side: s.sidebar_side,
+                new_tab_position: s.new_tab_position,
                 theme: s.theme.clone(),
                 theme_overrides: s.theme_overrides.clone(),
                 dock_side: s.dock.setting,

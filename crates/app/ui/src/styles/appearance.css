@@ -7,24 +7,32 @@ body {
   --ui-accent: #4f7fd9;
 }
 
+/* The density scales every text size (`--ui-scale`, set on the root so the documents'
+   html elements have it too) and sets the height of rows and tiles. Normal is sized
+   for a desktop screen read from arm's length; compact keeps the earlier sizes. */
+:root,
+body {
+  --ui-scale: 1.08;
+}
+
 body[data-density="compact"] {
-  font-size: 12px;
+  --ui-scale: 1;
 }
 
 body[data-density="compact"] .row {
-  height: 28px;
+  height: 30px;
 }
 
 body[data-density="compact"] .tile {
-  height: 34px;
+  height: 38px;
 }
 
 body[data-density="spacious"] {
-  font-size: 13.5px;
+  --ui-scale: 1.16;
 }
 
 body[data-density="spacious"] .row {
-  height: 36px;
+  height: 38px;
 }
 
 body[data-density="spacious"] .tile {

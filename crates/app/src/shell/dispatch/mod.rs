@@ -12,7 +12,7 @@ mod shortcut;
 mod space;
 mod tab;
 use appearance::*;
-pub(super) use appearance::{overridden, theme_refusal};
+pub(super) use appearance::{cycle_sidebar, overridden, set_sidebar_hidden, theme_refusal};
 pub(super) use navigation::reload_page;
 use navigation::*;
 use options::*;
@@ -171,6 +171,7 @@ pub(super) fn run(command: Command) {
         Command::SetReplacements { enabled } => set_replacements(enabled),
         Command::SetAddressBar { position } => set_address_bar(position),
         Command::SetSidebarSide { side } => set_sidebar_side(side),
+        Command::SetNewTabPosition { position } => set_new_tab_position(position),
         Command::SetAppearance {
             accent,
             density,
@@ -298,6 +299,10 @@ pub(super) fn run(command: Command) {
         },
         Command::Home => go_home(),
         Command::FocusAddressBar => {
+            // The field is in a hidden sidebar: show the sidebar first.
+            if with_shell(|s| s.sidebar_hidden && !omnibox_in_top_bar(s)) {
+                set_sidebar_hidden(false);
+            }
             focus_address_bar();
             Ok(())
         }

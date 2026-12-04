@@ -321,7 +321,7 @@ export function ThemeEditor() {
         <span class="setting-text">
           <span class="setting-label">Customize</span>
           <span class="setting-note">
-            Change the {ui.light ? "light" : "dark"} variant's values; a value that makes text hard to read or swaps the meaning of a colour is refused
+            Edit the {ui.light ? "light" : "dark"} variant's colours; unreadable ones are refused
           </span>
         </span>
         <button class="button" aria-expanded={open()} onClick={() => setOpen(!open())}>

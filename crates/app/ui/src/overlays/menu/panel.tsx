@@ -7,7 +7,8 @@ import type { MenuMeasure } from "../../bindings/MenuMeasure";
 import type { UiMenu } from "../../bindings/UiMenu";
 import { send } from "../../app/bridge";
 import { moveHighlight } from "../../app/highlight";
-import { CheckIcon, ChevronRightIcon } from "../../components/icons";
+import { CheckIcon, ChevronRightIcon, MinusIcon, PlusIcon, SearchIcon } from "../../components/icons";
+import { ui } from "../../app/store";
 import { layoutSize, visible } from "../../layout/surface";
 import { ICONS } from "./icons";
 import { choose, closing, dismiss, fieldTarget, openedAt, openSubs, panels, pathKey, placed, reportSubs } from "./state";
@@ -19,10 +20,15 @@ const AIM_MS = 260;
 /** A right button released this long after the menu opened chooses the item under it. */
 const RELEASE_CHOOSE_MS = 220;
 
-/** A menu row that is not a separator. */
-type Row = Exclude<MenuItem, { kind: "separator" }>;
+/** A menu row that is not a separator or the zoom row. */
+type Row = Exclude<MenuItem, { kind: "separator" } | { kind: "zoom" }>;
+type ZoomItem = Extract<MenuItem, { kind: "zoom" }>;
 
-const enabledAction = (item: MenuItem | undefined) => item !== undefined && item.kind !== "separator" && (item.kind === "submenu" || item.enabled);
+/** Chromium's zoom range (`zoom::kPresetZoomFactors`), in percent. */
+const ZOOM_MIN = 25;
+const ZOOM_MAX = 500;
+
+const enabledAction = (item: MenuItem | undefined) => item !== undefined && (item.kind === "submenu" || (item.kind === "action" && item.enabled));
 
 function nextEnabled(items: MenuItem[], from: number, step: number): number {
   for (let n = 1; n <= items.length; n++) {
@@ -75,6 +81,43 @@ function RowContents(props: { item: MenuItem; marks: boolean; icons: boolean }) 
   );
 }
 
+/**
+ * The active page's zoom: its buttons run the zoom commands and leave the menu open, and
+ * the percentage is the page's, so each step shows. Not a choice of the menu: the
+ * keyboard moves past it (the zoom shortcuts are in the buttons' tooltips).
+ */
+function ZoomRow(props: { item: ZoomItem; marks: boolean; icons: boolean }) {
+  const tip = (what: string, shortcut: string | null) => (shortcut ? `${what} (${shortcut})` : what);
+  const step = (cmd: "zoom_out" | "zoom_reset" | "zoom_in") => (e: MouseEvent) => {
+    e.stopPropagation();
+    send({ cmd });
+  };
+  return (
+    <>
+      <Show when={props.marks}>
+        <span class="menu-mark" />
+      </Show>
+      <Show when={props.icons}>
+        <span class="menu-icon">
+          <SearchIcon />
+        </span>
+      </Show>
+      <span class="menu-text">Zoom</span>
+      <span class="menu-zoom" role="group" aria-label="Zoom">
+        <button type="button" class="menu-zoom-step" title={tip("Zoom out", props.item.zoom_out)} aria-label="Zoom out" disabled={ui.zoom <= ZOOM_MIN} onClick={step("zoom_out")}>
+          <MinusIcon />
+        </button>
+        <button type="button" class="menu-zoom-value" title={tip("Actual size", props.item.reset)} aria-label={`${ui.zoom}%, actual size`} onClick={step("zoom_reset")}>
+          {ui.zoom}%
+        </button>
+        <button type="button" class="menu-zoom-step" title={tip("Zoom in", props.item.zoom_in)} aria-label="Zoom in" disabled={ui.zoom >= ZOOM_MAX} onClick={step("zoom_in")}>
+          <PlusIcon />
+        </button>
+      </span>
+    </>
+  );
+}
+
 /** The rows of a panel being measured: the same elements as a shown panel's. */
 function Rows(props: { items: MenuItem[] }) {
   const { marks, icons } = panelClasses(props.items);
@@ -82,9 +125,20 @@ function Rows(props: { items: MenuItem[] }) {
     <For each={props.items}>
       {(item) => (
         <Show when={item.kind !== "separator"} fallback={<div class="menu-separator" />}>
-          <div class="menu-item" data-color={(item as Row).color ?? undefined}>
-            <RowContents item={item} marks={marks} icons={icons} />
-          </div>
+          <Show
+            when={item.kind === "zoom" && item}
+            fallback={
+              <div class="menu-item" data-color={(item as Row).color ?? undefined}>
+                <RowContents item={item} marks={marks} icons={icons} />
+              </div>
+            }
+          >
+            {(zoom) => (
+              <div class="menu-item menu-zoom-row">
+                <ZoomRow item={zoom()} marks={marks} icons={icons} />
+              </div>
+            )}
+          </Show>
         </Show>
       )}
     </For>
@@ -93,7 +147,7 @@ function Rows(props: { items: MenuItem[] }) {
 
 const panelClasses = (items: MenuItem[]) => ({
   marks: items.some((i) => i.kind === "action" && i.checked !== null),
-  icons: items.some((i) => i.kind !== "separator" && (i.icon !== null || i.color !== null)),
+  icons: items.some((i) => (i.kind === "action" || i.kind === "submenu") && (i.icon !== null || i.color !== null)),
 });
 
 /**
@@ -244,7 +298,7 @@ export function Panel(props: PanelProps): JSX.Element {
       for (let n = 1; n <= items.length; n++) {
         const i = (active() + n) % items.length;
         const item = items[i];
-        if (item && item.kind !== "separator" && enabledAction(item) && item.label.toLowerCase().startsWith(k)) {
+        if (item && (item.kind === "action" || item.kind === "submenu") && enabledAction(item) && item.label.toLowerCase().startsWith(k)) {
           setActive(i);
           break;
         }
@@ -320,31 +374,47 @@ export function Panel(props: PanelProps): JSX.Element {
         <For each={props.items}>
           {(item, i) => (
             <Show when={item.kind !== "separator"} fallback={<div class="menu-separator" role="separator" />}>
-              <div
-                ref={(r) => (rows[i()] = r)}
-                id={`menu-${props.token}-${pathKey(props.path)}-${i()}`}
-                class="menu-item"
-                classList={{
-                  active: active() === i(),
-                  disabled: !enabledAction(item),
-                  open: sub()?.index === i(),
-                }}
-                role={item.kind === "action" && item.checked !== null ? (item.radio ? "menuitemradio" : "menuitemcheckbox") : "menuitem"}
-                aria-checked={item.kind === "action" && item.checked !== null ? item.checked : undefined}
-                aria-disabled={!enabledAction(item) || undefined}
-                aria-haspopup={item.kind === "submenu" ? "menu" : undefined}
-                aria-expanded={item.kind === "submenu" ? sub()?.index === i() : undefined}
-                data-color={(item as Row).color ?? undefined}
-                // Keep the focus where it is (a text field keeps its selection).
-                onPointerDown={(e) => e.preventDefault()}
-                onPointerMove={(e) => onMove(i(), e)}
-                onPointerUp={(e) => {
-                  if (e.button === 2 && performance.now() - openedAt > RELEASE_CHOOSE_MS && item.kind === "action") activate(i(), false);
-                }}
-                onClick={() => activate(i(), false)}
+              <Show
+                when={item.kind === "zoom" && item}
+                fallback={
+                  <div
+                    ref={(r) => (rows[i()] = r)}
+                    id={`menu-${props.token}-${pathKey(props.path)}-${i()}`}
+                    class="menu-item"
+                    classList={{
+                      active: active() === i(),
+                      disabled: !enabledAction(item),
+                      open: sub()?.index === i(),
+                    }}
+                    role={item.kind === "action" && item.checked !== null ? (item.radio ? "menuitemradio" : "menuitemcheckbox") : "menuitem"}
+                    aria-checked={item.kind === "action" && item.checked !== null ? item.checked : undefined}
+                    aria-disabled={!enabledAction(item) || undefined}
+                    aria-haspopup={item.kind === "submenu" ? "menu" : undefined}
+                    aria-expanded={item.kind === "submenu" ? sub()?.index === i() : undefined}
+                    data-color={(item as Row).color ?? undefined}
+                    // Keep the focus where it is (a text field keeps its selection).
+                    onPointerDown={(e) => e.preventDefault()}
+                    onPointerMove={(e) => onMove(i(), e)}
+                    onPointerUp={(e) => {
+                      if (e.button === 2 && performance.now() - openedAt > RELEASE_CHOOSE_MS && item.kind === "action") activate(i(), false);
+                    }}
+                    onClick={() => activate(i(), false)}
+                  >
+                    <RowContents item={item} marks={marks} icons={icons} />
+                  </div>
+                }
               >
-                <RowContents item={item} marks={marks} icons={icons} />
-              </div>
+                {(zoom) => (
+                  <div
+                    ref={(r) => (rows[i()] = r)}
+                    class="menu-item menu-zoom-row"
+                    onPointerDown={(e) => e.preventDefault()}
+                    onPointerMove={(e) => onMove(i(), e)}
+                  >
+                    <ZoomRow item={zoom()} marks={marks} icons={icons} />
+                  </div>
+                )}
+              </Show>
             </Show>
           )}
         </For>

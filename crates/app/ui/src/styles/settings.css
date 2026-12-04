@@ -16,49 +16,13 @@ body:has(.settings) {
 .settings {
   display: grid;
   flex: 1;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   min-height: 0;
 }
 
-/* The settings page sits on the new tab page's lake, blurred and darkened (the image is
-   blurred in the file, so nothing is filtered while drawing). */
+/* The settings page is plain, a step away from the sidebar's ground. */
 .settings-page {
-  background:
-    linear-gradient(var(--backdrop-top), var(--backdrop-bottom)),
-    url("../assets/settings-backdrop.jpg") center / cover;
-}
-
-body.light .settings-page {
-  background:
-    linear-gradient(var(--backdrop-top), var(--backdrop-bottom)),
-    url("../assets/settings-backdrop.jpg") center / cover;
-}
-
-.settings-footer {
-  gap: 10px;
-  height: auto;
-  padding: 8px 6px;
-}
-
-.avatar.large {
-  width: 32px;
-  height: 32px;
-}
-
-.avatar.large svg {
-  width: 18px;
-  height: 18px;
-}
-
-.settings-account {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.settings-account-name {
-  color: var(--text);
-  font-weight: 600;
+  background: var(--settings-page);
 }
 
 .settings-nav {
@@ -67,7 +31,7 @@ body.light .settings-page {
   gap: 8px;
   min-height: 0;
   padding: 8px;
-  animation: nav-in 220ms var(--spring);
+  animation: nav-in 240ms var(--ease-out);
 }
 
 @keyframes nav-in {
@@ -79,12 +43,12 @@ body.light .settings-page {
 
 .settings-nav-title {
   margin-left: 4px;
-  font-size: 15px;
+  font-size: calc(15px * var(--ui-scale));
   font-weight: 650;
 }
 
 .settings-categories .settings-category {
-  height: 36px;
+  height: 38px;
 }
 
 .settings-categories .settings-category {
@@ -94,15 +58,6 @@ body.light .settings-page {
   font: inherit;
   text-align: left;
   cursor: pointer;
-  animation: row-in 240ms var(--spring) backwards;
-  animation-delay: calc(var(--i, 0) * 16ms);
-}
-
-@keyframes row-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
 }
 
 .settings-category-icon {
@@ -110,14 +65,11 @@ body.light .settings-page {
   width: 18px;
   justify-content: center;
   color: var(--text-3);
-  transition:
-    color 200ms ease,
-    transform 200ms var(--spring);
+  transition: color 200ms ease;
 }
 
 .settings-category.active .settings-category-icon {
   color: var(--text);
-  transform: scale(1.12);
 }
 
 /* The card where the page is. */
@@ -127,15 +79,18 @@ body.light .settings-page {
   margin: 8px 8px 8px 0;
   overflow-x: hidden;
   overflow-y: auto;
+  /* Room for the scrollbar on every page, so a long page's content sits where a short
+     page's does. */
+  scrollbar-gutter: stable;
   border-radius: 10px;
   box-shadow: inset 0 0 0 1px var(--hairline);
-  animation: page-in 340ms var(--spring);
+  animation: page-in 280ms var(--ease-out);
 }
 
 @keyframes page-in {
   from {
     opacity: 0;
-    transform: translateX(calc(var(--side, 1) * 24px)) scale(0.97);
+    transform: translateX(calc(var(--side, 1) * 16px));
   }
 }
 
@@ -145,7 +100,7 @@ body.right .settings-page {
 
 /* Opening the settings: the navigation slides in from its edge. */
 .settings-nav {
-  animation: nav-in 300ms var(--spring);
+  animation: nav-in 240ms var(--ease-out);
 }
 
 @keyframes nav-in {
@@ -171,15 +126,14 @@ body.right .settings-nav {
 
 @media (prefers-reduced-motion: reduce) {
   .settings-page,
-  .settings-nav,
-  .settings-content > * {
+  .settings-nav {
     animation: none;
   }
 }
 
 /* With the sidebar on the right, the settings follow it. */
 body.right .settings {
-  grid-template-columns: minmax(0, 1fr) 248px;
+  grid-template-columns: minmax(0, 1fr) var(--sidebar-width);
 }
 
 body.right .settings-nav {
@@ -220,20 +174,6 @@ body.light .settings-page::-webkit-scrollbar-thumb {
   padding: clamp(16px, 5vw, 32px) clamp(12px, 4vw, 28px) 40px;
 }
 
-/* A category's title and sections enter one after another. */
-.settings-content > * {
-  animation: section-in 360ms var(--spring) backwards;
-  animation-delay: calc(var(--i, 0) * 40ms);
-}
-
-/* Down the list the new category rises from below; up the list it comes from above. */
-@keyframes section-in {
-  from {
-    opacity: 0;
-    transform: translateY(calc(var(--dir, 1) * 22px));
-  }
-}
-
 .settings-title {
   display: flex;
   align-items: center;
@@ -246,7 +186,7 @@ body.light .settings-page::-webkit-scrollbar-thumb {
 
 .settings-title h1 {
   margin: 0;
-  font-size: 26px;
+  font-size: calc(26px * var(--ui-scale));
   font-weight: 650;
   letter-spacing: -0.01em;
 }
@@ -259,7 +199,7 @@ body.light .settings-page::-webkit-scrollbar-thumb {
 .settings-section h2 {
   margin: 0 0 8px 2px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-scale));
   font-weight: 600;
 }
 
@@ -273,6 +213,11 @@ body.light .settings-page::-webkit-scrollbar-thumb {
   box-shadow: inset 0 0 0 1px var(--hairline);
 }
 
+/* On the light backdrop a darkened card reads as a hole: it is raised instead. */
+body.light .settings-card {
+  background: var(--surface);
+}
+
 .settings-card > .setting + .setting {
   border-top: 1px solid var(--hairline);
   border-radius: 0;
@@ -284,7 +229,7 @@ body.light .settings-page::-webkit-scrollbar-thumb {
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
-  min-height: 52px;
+  min-height: 56px;
   padding: 10px 12px;
   border-radius: 8px;
   transition: background-color var(--fast) ease;
@@ -295,17 +240,27 @@ label.setting:hover {
   cursor: pointer;
 }
 
+/* Stacked rows; a single short line sits in the middle of the row's least height. */
 .setting.column {
   flex-direction: column;
   align-items: stretch;
+  justify-content: center;
   gap: 8px;
 }
 
+/* The text gives way first: a long note wraps beside its control, which goes below it
+   only when the row is too narrow for both. */
 .setting-text {
   display: flex;
+  flex: 1 1 240px;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+
+/* In a stacked row that basis would be a height. */
+.setting.column > .setting-text {
+  flex: none;
 }
 
 .setting-label {
@@ -315,7 +270,7 @@ label.setting:hover {
 
 .setting-note {
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   line-height: 1.35;
 }
 
@@ -327,7 +282,7 @@ label.setting:hover {
 
 .setting-error {
   color: var(--error);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   animation: row-in 200ms var(--spring);
 }
 
@@ -348,7 +303,7 @@ label.setting:hover {
 .text-input {
   flex: 1;
   min-width: 0;
-  height: 30px;
+  height: 32px;
   padding: 0 9px;
   border: 0;
   border-radius: 7px;
@@ -357,7 +312,6 @@ label.setting:hover {
   box-shadow: inset 0 0 0 1px var(--focus);
   color: var(--text);
   font: inherit;
-  animation: focus-pop 220ms var(--spring);
 }
 
 /* An on/off switch drawn from a checkbox. */
@@ -369,7 +323,7 @@ label.setting:hover {
   margin: 0;
   border-radius: 11px;
   appearance: none;
-  background: var(--fill-active);
+  background: var(--switch-off);
   cursor: pointer;
   transition: background-color 220ms ease;
 }
@@ -414,8 +368,13 @@ label.setting:hover {
   background: var(--fill-active);
 }
 
+/* Under a stacked row's text, as wide as its options, like a row's own control. */
+.setting.column > .segmented {
+  align-self: flex-start;
+}
+
 .segment {
-  height: 26px;
+  height: 28px;
   padding: 0 12px;
   border: 0;
   border-radius: 6px;

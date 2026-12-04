@@ -289,6 +289,9 @@ export const deleteCookieAndCopyPem = check("a cookie can be deleted from the lo
   const fold = await surf.eval(`(() => { const b = document.querySelector(".site-card [data-section='lock.certificate'] .card-fold");
     const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
   if (!(await surf.eval(`!!document.querySelector(".site-card [data-section='lock.certificate'].open")`))) await leftClick(surf, fold);
+  // The surface grows to the unfolded card over a few frames; until then the button may
+  // lie outside it.
+  await waitFor("card drawn whole", drawnCard);
   const copyAt = await surf.eval(`(() => { const b = document.querySelector(".site-card .card-chain button");
     if (!b) return null; b.scrollIntoView({ block: "nearest" }); const r = b.getBoundingClientRect();
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);

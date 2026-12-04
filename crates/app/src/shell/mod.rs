@@ -44,7 +44,7 @@ use crate::security::sitecard::{
     self, CardKind, CardSession, CertFacts, LockCard, Pending, PermissionAnswer, ShieldCard,
     SiteAddress, SslFacts, StorageUse,
 };
-use crate::settings::{self, AddressBar, Settings, SidebarSide};
+use crate::settings::{self, AddressBar, NewTabPosition, Settings, SidebarSide};
 use crate::system::contents;
 #[cfg(target_os = "linux")]
 use crate::system::portal;
@@ -145,6 +145,7 @@ use warnings::*;
 // Features behind the address bar, the settings and the hotkeys.
 mod chromium;
 mod inspector;
+mod page_zoom;
 #[cfg(target_os = "linux")]
 mod plugin_hosts;
 #[cfg(target_os = "linux")]
@@ -157,6 +158,7 @@ mod shortcuts;
 mod suggestions;
 use chromium::*;
 use inspector::*;
+use page_zoom::*;
 #[cfg(target_os = "linux")]
 pub use plugin_hosts::stop_plugins;
 use plugin_ui::*;
@@ -245,6 +247,7 @@ pub fn open(
         s.compact = prefs.compact;
         s.address_bar = prefs.address_bar;
         s.sidebar_side = prefs.sidebar_side;
+        s.new_tab_position = prefs.new_tab_position;
         s.theme = prefs.theme.clone();
         s.theme_overrides = prefs.theme_overrides.clone();
         // Validated by `Settings::sanitized`.
@@ -301,7 +304,10 @@ pub fn open(
     apply_privacy_everywhere(&prefs.privacy);
     apply_chromium_everywhere();
     match request_context_get_global_context() {
-        Some(global) => apply_site_permissions(&global, Session::Default),
+        Some(global) => {
+            apply_site_permissions(&global, Session::Default);
+            watch_zoom(&global, Session::Default);
+        }
         None => eprintln!(
             "warning: no global request context; remembered site permissions of the default session are not set"
         ),

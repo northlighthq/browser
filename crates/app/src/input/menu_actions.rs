@@ -51,6 +51,8 @@ actions! {
     /// Shows the container picker beside the new tab row (carried out by the UI page).
     ContainerPicker = "container.picker",
     ContainerNew = "container.new",
+    /// Opens the settings at their containers (the UI page shows the category).
+    ContainersManage = "containers.manage",
     /// Takes a container parameter.
     WorkspaceNewForContainer = "workspace.new_for_container",
     TabReopen = "tab.reopen",
@@ -252,28 +254,32 @@ impl MenuAction {
             MenuAction::EditSelectAll => Some(Chord::ctrl(b'A')),
             _ => None,
         };
-        fixed.or_else(|| {
-            let bound = keymap.chords(self.bound_action()?);
-            bound
-                .iter()
-                .map(|c| {
-                    let mods = c.modifiers();
-                    Chord {
-                        key: c.key(),
-                        shift: mods & SHIFT != 0,
-                        ctrl: mods & CONTROL != 0,
-                        alt: mods & ALT != 0,
-                    }
-                })
-                .min_by_key(|c| {
-                    let order = MODIFIER_ORDER.iter().position(|&m| m == c.flags());
-                    (
-                        order.unwrap_or(MODIFIER_ORDER.len()),
-                        NUMPAD.contains(&c.key),
-                    )
-                })
-        })
+        fixed.or_else(|| shown_chord(keymap, self.bound_action()?))
     }
+}
+
+/// The chord menus show for `action`: of the chords the user's keymap binds to it,
+/// Ctrl comes first and the main keyboard before the numeric keypad.
+pub fn shown_chord(keymap: &Keymap, action: Action) -> Option<Chord> {
+    keymap
+        .chords(action)
+        .iter()
+        .map(|c| {
+            let mods = c.modifiers();
+            Chord {
+                key: c.key(),
+                shift: mods & SHIFT != 0,
+                ctrl: mods & CONTROL != 0,
+                alt: mods & ALT != 0,
+            }
+        })
+        .min_by_key(|c| {
+            let order = MODIFIER_ORDER.iter().position(|&m| m == c.flags());
+            (
+                order.unwrap_or(MODIFIER_ORDER.len()),
+                NUMPAD.contains(&c.key),
+            )
+        })
 }
 
 #[cfg(test)]

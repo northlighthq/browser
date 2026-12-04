@@ -38,9 +38,12 @@ export function createSheet() {
 
 export type SheetState = ReturnType<typeof createSheet>;
 
+/** How far a dragged sheet follows the pointer at most, in px. */
+const SHEET_PULL = 48;
+
 /**
  * Follows a drag on `el`'s header (see the top of this file). The sheet follows the
- * pointer only a little meanwhile.
+ * pointer with growing resistance meanwhile, and springs back when released.
  */
 function resizeSheet(e: PointerEvent, owner: SheetState, el: HTMLElement | undefined) {
   if (e.button !== 0 || (e.target as Element).closest("button") || !el) return;
@@ -48,7 +51,8 @@ function resizeSheet(e: PointerEvent, owner: SheetState, el: HTMLElement | undef
   const start = e.clientY;
   sheet.classList.add("resizing");
   const move = (m: PointerEvent) => {
-    const pull = Math.max(-24, Math.min(24, (start - m.clientY) / 4));
+    const d = start - m.clientY;
+    const pull = Math.sign(d) * SHEET_PULL * (1 - Math.exp(-Math.abs(d) / 90));
     sheet.style.setProperty("translate", `0 ${-pull}px`);
   };
   const up = (u: PointerEvent) => {

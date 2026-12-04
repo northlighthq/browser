@@ -46,7 +46,7 @@ export function runGesture(gesture: Gesture) {
 /** Whether a pointer event hit empty space in the tab list, not a tab or a header. */
 export function onEmptySpace(e: MouseEvent): boolean {
   const target = e.target as Element;
-  return target === e.currentTarget || target.classList.contains("tabs");
+  return target === e.currentTarget || target.classList.contains("tabs") || target.classList.contains("tabs-end");
 }
 
 /**

@@ -15,8 +15,29 @@
   display: flex;
   flex: none;
   align-items: center;
-  height: 32px;
+  height: 38px;
   padding: 0 2px;
+}
+
+/* The footer's buttons match the address field and the tab rows above them. */
+.footer .icon {
+  width: 32px;
+  height: 32px;
+}
+
+.footer .icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.footer .avatar {
+  width: 26px;
+  height: 26px;
+}
+
+.footer .avatar svg {
+  width: 16px;
+  height: 16px;
 }
 
 .footer .switcher {
@@ -75,7 +96,8 @@ body.compact .footer .switch {
 
 @keyframes badge-in {
   from {
-    transform: scale(0);
+    opacity: 0;
+    transform: scale(0.6);
   }
 }
 
@@ -98,7 +120,7 @@ body.compact .footer .switch {
     0 4px 12px var(--shadow-status);
   color: var(--text-3);
   pointer-events: none;
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   white-space: nowrap;
   text-overflow: ellipsis;
   opacity: 0;
@@ -184,7 +206,7 @@ body.compact .highlight {
   border-radius: 12px;
   background: var(--fill);
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   animation: badge-in 210ms var(--spring);
 }
 

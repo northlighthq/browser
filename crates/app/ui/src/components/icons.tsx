@@ -6,9 +6,20 @@
 
 import type { JSX } from "solid-js";
 
+// The paths are outlined with a thin stroke of their own colour, between Phosphor's
+// regular and bold weights: regular reads too thin at these sizes on dark grounds.
 function Icon(props: { size: number; children: JSX.Element }) {
   return (
-    <svg width={props.size} height={props.size} viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">
+    <svg
+      width={props.size}
+      height={props.size}
+      viewBox="0 0 256 256"
+      fill="currentColor"
+      stroke="currentColor"
+      stroke-width="5"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
       {props.children}
     </svg>
   );
@@ -41,6 +52,12 @@ export const CloseIcon = (props: { size: number }) => (
 export const PlusIcon = () => (
   <Icon size={17}>
     <path d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z" />
+  </Icon>
+);
+
+export const MinusIcon = () => (
+  <Icon size={17}>
+    <path d="M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128Z" />
   </Icon>
 );
 
@@ -98,10 +115,15 @@ export const BoltIcon = () => (
   </Icon>
 );
 
-export const BoltFillIcon = (props: { size: number }) => (
-  <Icon size={props.size}>
-    <path d="M213.85,125.46l-112,120a8,8,0,0,1-13.69-7l14.66-73.33L45.19,143.49a8,8,0,0,1-3-13l112-120a8,8,0,0,1,13.69,7L153.18,90.9l57.63,21.61a8,8,0,0,1,3,12.95Z" />
-  </Icon>
+/**
+ * The mark of a tab kept active: a yellow lightning bolt, outlined in the ground's
+ * colour so it stands apart from the favicon it overlaps. Drawn here, not Phosphor's.
+ */
+export const LightningMark = () => (
+  <svg class="lightning" width="11" height="13" viewBox="0 0 22 26" aria-hidden="true">
+    <path class="lightning-halo" d="M13.5 1.5 3 15h7l-2 9.5L19 10.5h-7.2z" />
+    <path class="lightning-bolt" d="M13.5 1.5 3 15h7l-2 9.5L19 10.5h-7.2z" />
+  </svg>
 );
 
 export const MutedIcon = () => (
@@ -351,8 +373,8 @@ function StrokeIcon(props: { size: number; children: JSX.Element }) {
 
 export const KeyIcon = (props: { size?: number }) => (
   <StrokeIcon size={props.size ?? 16}>
-    <circle cx="7.5" cy="15.5" r="4" />
-    <path d="M10.4 12.6 19 4M16 7l2.5 2.5M14 9l2 2" />
+    <circle cx="8" cy="16" r="5" />
+    <path d="M11.5 12.5 20 4M17 7l2.5 2.5M14.5 9.5l2 2" />
   </StrokeIcon>
 );
 

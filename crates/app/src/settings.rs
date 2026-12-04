@@ -70,6 +70,8 @@ pub struct Settings {
     pub address_bar: AddressBar,
     /// Which side of the window the sidebar is on.
     pub sidebar_side: SidebarSide,
+    /// Where the sidebar's new tab row is.
+    pub new_tab_position: NewTabPosition,
     /// The chosen theme's id (see `ui::theme`). A theme that is not installed shows as
     /// the default one, with a warning, and is kept so that it returns once installed.
     pub theme: String,
@@ -124,6 +126,17 @@ pub enum AddressBar {
     Top,
 }
 
+/// Where the sidebar's new tab row is: above the tabs, where it is always in the same
+/// place, or after the last tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum NewTabPosition {
+    Top,
+    #[default]
+    Bottom,
+}
+
 /// Which side of the window the sidebar is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
@@ -143,7 +156,7 @@ impl Default for Settings {
             search: EngineId::default(),
             custom_engines: Vec::new(),
             bookmarks: Vec::new(),
-            remote_suggestions: false,
+            remote_suggestions: true,
             ad_blocking: true,
             filter_lists: FilterList::DEFAULT.to_vec(),
             download_dir: None,
@@ -153,6 +166,7 @@ impl Default for Settings {
             deleted_containers: Vec::new(),
             address_bar: AddressBar::default(),
             sidebar_side: SidebarSide::default(),
+            new_tab_position: NewTabPosition::default(),
             theme: looks::default_id(),
             theme_overrides: Overrides::default(),
             auto_lock_minutes: crate::passwords::keys::DEFAULT_AUTO_LOCK_MINUTES,
@@ -326,6 +340,12 @@ pub fn parse(text: &str) -> Result<Settings, String> {
     if let Some(fields) = value.as_object_mut() {
         drop_unknown::<AddressBar>(fields, "address_bar", "address bar position", &mut rejected);
         drop_unknown::<SidebarSide>(fields, "sidebar_side", "sidebar side", &mut rejected);
+        drop_unknown::<NewTabPosition>(
+            fields,
+            "new_tab_position",
+            "new tab row position",
+            &mut rejected,
+        );
         // Settings written before themes held the look in four fields of their own.
         migrated = looks::migrate(fields, &mut rejected)?;
         migrated |= looks::drop_invalid_overrides(fields, &mut rejected);
@@ -499,9 +519,9 @@ mod tests {
     }
 
     #[test]
-    fn remote_suggestions_are_off_by_default() {
-        assert!(!Settings::default().remote_suggestions);
-        assert!(!parse("{}").unwrap().remote_suggestions);
+    fn remote_suggestions_are_on_by_default() {
+        assert!(Settings::default().remote_suggestions);
+        assert!(parse("{}").unwrap().remote_suggestions);
     }
 
     #[test]
@@ -812,9 +832,11 @@ mod tests {
                     false,
                 )
                 .unwrap(),
+            new_tab_position: NewTabPosition::Top,
             bookmarks: vec![Bookmark {
                 url: "https://docs.test/".to_string(),
                 title: "Docs".to_string(),
+                favicon: Some("data:image/png;base64,iVBORw0KGgo=".to_string()),
             }],
             workspaces: vec![SavedWorkspace {
                 name: "Reading".to_string(),
@@ -1032,10 +1054,11 @@ mod tests {
 
     #[test]
     fn rejected_values_are_never_saved() {
-        let settings = parse(r#"{"address_bar":"bottom"}"#).unwrap();
+        // A value no setting takes ("bottom" is the new tab row's default).
+        let settings = parse(r#"{"address_bar":"floating"}"#).unwrap();
         let json = serde_json::to_string(&settings).unwrap();
         assert!(
-            !json.contains("rejected") && !json.contains("bottom"),
+            !json.contains("rejected") && !json.contains("floating"),
             "{json}"
         );
         assert!(json.contains(r#""address_bar":"sidebar""#), "{json}");

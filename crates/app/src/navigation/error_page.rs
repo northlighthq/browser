@@ -10,10 +10,91 @@ use crate::navigation::history;
 use crate::navigation::search::Template;
 use theme::{Colour, Look, Variant};
 
-/// Builds the HTML for a failed navigation.
+/// The site a failed address names, as the error page shows it: the host (with its port)
+/// of a web address, "this file" for a file, otherwise the address itself. Not escaped.
+fn site_of(url: &str) -> &str {
+    if url.starts_with("file://") {
+        return "this file";
+    }
+    let Some((_, rest)) = url.split_once("://") else {
+        return url;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    // User and password before an `@` are not the site.
+    let host = authority.rsplit('@').next().unwrap_or(authority);
+    if host.is_empty() { url } else { host }
+}
+
+/// What a failed navigation means, in words: a heading naming the site (`{site}`) and
+/// what the user can do. Codes are Chromium's (`net/base/net_error_list.h`); any other
+/// gets a plain heading, and the page still shows Chromium's own name for the error.
+fn explain(error_code: i32) -> (&'static str, &'static str) {
+    match error_code {
+        // NAME_NOT_RESOLVED, NAME_RESOLUTION_FAILED
+        -105 | -137 => (
+            "Cannot find {site}",
+            "The address may be mistyped, or the site may no longer exist.",
+        ),
+        // INTERNET_DISCONNECTED
+        -106 => (
+            "You are offline",
+            "Check the network connection, then try again.",
+        ),
+        // NETWORK_CHANGED
+        -21 => (
+            "The network changed",
+            "The connection was cut while the network changed. Try again.",
+        ),
+        // CONNECTION_REFUSED
+        -102 => (
+            "{site} refused to connect",
+            "Nothing answers at this address. The site may be down, or the port may be wrong.",
+        ),
+        // TIMED_OUT, CONNECTION_TIMED_OUT
+        -7 | -118 => (
+            "{site} took too long to answer",
+            "The site may be busy or down, or the network slow.",
+        ),
+        // CONNECTION_CLOSED, CONNECTION_RESET, EMPTY_RESPONSE
+        -100 | -101 | -324 => (
+            "{site} closed the connection",
+            "The site stopped answering before it sent the page.",
+        ),
+        // CONNECTION_FAILED, ADDRESS_UNREACHABLE
+        -104 | -109 => (
+            "Cannot reach {site}",
+            "The network has no way to this address.",
+        ),
+        // UNSAFE_PORT
+        -312 => (
+            "The browser does not open {site}",
+            "Its port belongs to other services, such as mail, so browsers refuse it.",
+        ),
+        // FILE_NOT_FOUND
+        -6 => (
+            "Cannot find {site}",
+            "It may have been moved, renamed or deleted.",
+        ),
+        // TOO_MANY_REDIRECTS
+        -310 => (
+            "{site} sends the browser in circles",
+            "It keeps redirecting to another address. Clearing its cookies may help.",
+        ),
+        _ => (
+            "{site} did not load",
+            "Something went wrong on the way to the page.",
+        ),
+    }
+}
+
+/// Builds the HTML for a failed navigation: what happened in words (`explain`), the
+/// site, and Chromium's name and code for the error below.
 pub fn render(failed_url: &str, error_text: &str, error_code: i32, look: &Look) -> String {
     let url = escape(failed_url);
     let text = escape(error_text);
+    let site = escape(site_of(failed_url));
+    let (heading, advice) = explain(error_code);
+    let heading = heading.replace("{site}", &site);
     let style = page_style(look);
     let retry = if retryable(failed_url) {
         format!("<a class=\"retry\" href=\"{url}\">Try again</a>")
@@ -24,16 +105,15 @@ pub fn render(failed_url: &str, error_text: &str, error_code: i32, look: &Look) 
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\
          <title>Page not available</title><style>{style}\
-         main{{max-width:440px;padding:32px;border-radius:16px;background:var(--card);\
-         box-shadow:inset 0 0 0 1px var(--line)}}\
-         h1{{margin:0 0 12px;font-size:20px;font-weight:600}}\
-         code{{display:block;margin:0 0 16px;color:var(--text-3);font-size:12.5px;word-break:break-all}}\
+         main{{width:min(520px,100%);box-sizing:border-box;padding:32px}}\
+         h1{{margin:0 0 8px;font-size:24px;font-weight:650;letter-spacing:-.01em;line-height:1.25;overflow-wrap:anywhere}}\
          p{{margin:0;color:var(--text-2)}}\
-         .retry{{display:inline-block;margin-top:20px;padding:8px 14px;border-radius:8px;\
+         .retry{{display:inline-block;margin-top:24px;padding:7px 14px;border-radius:8px;\
          background:var(--fill);color:var(--text);text-decoration:none}}\
          .retry:hover{{background:var(--fill-hover)}}\
-         </style></head><body><main><h1>This page is not available</h1>\
-         <code>{url}</code><p>{text} ({error_code})</p>{retry}</main></body></html>"
+         .detail{{margin-top:32px;color:var(--text-4);font:12px/1.5 ui-monospace,monospace;word-break:break-all}}\
+         </style></head><body><main><h1>{heading}</h1><p>{advice}</p>{retry}\
+         <p class=\"detail\">{url}<br>{text} ({error_code})</p></main></body></html>"
     )
 }
 
@@ -97,17 +177,16 @@ pub fn stopped(blocked_url: &str, heading: &str, text: &str, look: &Look) -> Str
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\
          <title>{heading}</title><style>{style}\
-         main{{max-width:480px;padding:32px;border-radius:16px;background:var(--card);\
-         box-shadow:inset 0 0 0 1px var(--line)}}\
-         h1{{margin:0 0 12px;font-size:20px;font-weight:600}}\
-         code{{display:block;margin:0 0 16px;color:var(--text-3);font-size:12.5px;word-break:break-all}}\
-         p{{margin:0 0 12px;color:var(--text-2)}}\
+         main{{width:min(520px,100%);box-sizing:border-box;padding:32px}}\
+         h1{{margin:0 0 8px;font-size:24px;font-weight:650;letter-spacing:-.01em;line-height:1.25;overflow-wrap:anywhere}}\
+         p{{margin:0 0 8px;color:var(--text-2)}}\
+         code{{display:block;margin-top:32px;color:var(--text-4);font:12px/1.5 ui-monospace,monospace;word-break:break-all}}\
          </style></head><body><main><h1>{heading}</h1>\
-         <code>{url}</code><p>{text}</p><p>The sidebar offers to go back or to continue.</p></main></body></html>"
+         <p>{text}</p><p>The sidebar offers to go back or to continue.</p><code>{url}</code></main></body></html>"
     )
 }
 
-/// A site as the new tab page links it: a pinned tab or a recent site.
+/// A site as the new tab page links it: a bookmark or a pinned tab.
 pub struct Pinned<'a> {
     pub title: &'a str,
     pub url: &'a str,
@@ -158,41 +237,93 @@ const CLOCK_SCRIPT: &str = "const t=document.getElementById('clock'),d=document.
 /// Base64 SHA-256 of `CLOCK_SCRIPT` (checked by a test).
 const CLOCK_HASH: &str = "2bmbrjaZFMxk2XIAhYrfBeJRwt1YM3YW1zH9Z+DE028=";
 
-/// Address of the new tab page's background photo (`assets/new-tab-braies.jpg`, CC0).
+/// The search box's suggestions: while the user types (60 ms after the last key, an
+/// older request aborted; an input asked about before is answered from the page's own
+/// memory at once), the page asks the browser at [`SUGGEST_URL`] and lists the answer
+/// below the box as text, joined to it; arrows choose, Enter or a click searches. Allowed by
+/// its hash (`SUGGEST_HASH`), and only on a page with the search form; the browser
+/// decides what may be sent (`shell::suggestions::answer_new_tab`).
+/// Wrapped in a block: classic scripts share one top-level scope, and `CLOCK_SCRIPT`
+/// declares names of its own there.
+const SUGGEST_SCRIPT: &str = "{const f=document.querySelector('form'),i=f&&f.querySelector('input[type=search]'),l=document.getElementById('suggest');let c=null,t=0,n=-1,a=[],typed='';const seen=new Map();function show(s){a=s;n=-1;l.replaceChildren(...s.map((x,k)=>{const o=document.createElement('li');o.textContent=x;o.id='s'+k;o.setAttribute('role','option');o.addEventListener('mousedown',e=>{e.preventDefault();i.value=x;f.submit()});return o}));l.hidden=!s.length;f.classList.toggle('open',s.length>0);i.setAttribute('aria-expanded',String(s.length>0));i.removeAttribute('aria-activedescendant')}function mark(k){n=k;for(const o of l.children)o.classList.toggle('on',o.id==='s'+k);if(k<0){i.value=typed;i.removeAttribute('aria-activedescendant')}else{i.value=a[k];i.setAttribute('aria-activedescendant','s'+k)}}function ask(q){c=new AbortController();fetch('https://new-tab.invalid/suggest?q='+encodeURIComponent(q),{signal:c.signal}).then(r=>r.json()).then(s=>{const v=Array.isArray(s)?s.filter(x=>typeof x==='string').slice(0,7):[];if(seen.size>50)seen.clear();seen.set(q,v);if(i.value===q)show(v)}).catch(()=>{})}if(i){i.addEventListener('input',()=>{clearTimeout(t);if(c)c.abort();typed=i.value;const q=typed;if(!q.trim()){show([]);return}if(seen.has(q)){show(seen.get(q));return}t=setTimeout(()=>ask(q),60)});i.addEventListener('keydown',e=>{if(l.hidden)return;if(e.key==='ArrowDown'){e.preventDefault();mark(n+1<a.length?n+1:-1)}else if(e.key==='ArrowUp'){e.preventDefault();mark(n<0?a.length-1:n-1)}else if(e.key==='Escape'){mark(-1);show([])}});i.addEventListener('focus',()=>{if(seen.has(i.value))show(seen.get(i.value))});i.addEventListener('blur',()=>show([]))}}";
+/// Base64 SHA-256 of `SUGGEST_SCRIPT` (checked by a test).
+const SUGGEST_HASH: &str = "B7VUb18Sif+ZPjWIQygXn24CRXnKstuyl7otKZyhcKg=";
+
+/// Where the new tab page asks for search suggestions, with the input as `q`. Answered
+/// by the browser itself, for its own pages only (`shell/handlers/request.rs`).
+pub const SUGGEST_URL: &str = "https://new-tab.invalid/suggest?q=";
+
+/// The input of a suggestion request to [`SUGGEST_URL`]: `q` percent-decoded as UTF-8,
+/// or `None` for any other address or an input that does not decode.
+pub fn suggest_query(url: &str) -> Option<String> {
+    let raw = url.strip_prefix(SUGGEST_URL)?;
+    let mut bytes = Vec::with_capacity(raw.len());
+    let mut rest = raw.bytes();
+    while let Some(b) = rest.next() {
+        match b {
+            b'%' => {
+                let hex = [rest.next()?, rest.next()?];
+                let hex = std::str::from_utf8(&hex).ok()?;
+                bytes.push(u8::from_str_radix(hex, 16).ok()?);
+            }
+            // Never written by `encodeURIComponent`; a request with them is not the page's.
+            b'&' | b'#' => return None,
+            _ => bytes.push(b),
+        }
+    }
+    String::from_utf8(bytes).ok()
+}
+
+/// Address of the new tab page's background photo (`assets/new-tab-cabin.jpg`, CC0).
 /// The `.invalid` top-level domain never resolves (RFC 2606): the browser answers this
 /// address itself, for its own pages only (`shell/handlers/request.rs`), so each new tab
 /// refers to one copy of the photo instead of carrying it in its `data:` URL.
-pub const PHOTO_URL: &str = "https://new-tab.invalid/photo.jpg";
+pub const PHOTO_URL: &str = "https://new-tab.invalid/cabin.jpg";
 
-/// One site as an icon with its name below: pinned tabs and recent sites alike.
-fn tile(url: &str, label: &str, title: &str, favicon: Option<&str>) -> String {
-    let host = history::host_of(url);
-    let icon = match favicon.filter(|f| safe_favicon(f)) {
+/// The photo's credit, shown under it (`assets/README.md` has the source).
+const PHOTO_CREDIT: &str = "Photo: Lukas Neasi, CC0";
+
+/// What a site shows when it has no usable favicon: its host's initial.
+fn site_icon(url: &str, favicon: Option<&str>) -> String {
+    match favicon.filter(|f| safe_favicon(f)) {
         Some(src) => format!("<img alt=\"\" src=\"{src}\">"),
-        None => escape(&initial(host)),
-    };
+        None => escape(&initial(history::host_of(url))),
+    }
+}
+
+/// One site as its logo with its name below: bookmarks and pinned tabs.
+fn tile(url: &str, label: &str, favicon: Option<&str>) -> String {
     format!(
-        "<a class=\"tile\" href=\"{url}\" title=\"{title}\"><span class=\"tile-icon\">{icon}</span>\
+        "<a class=\"tile\" href=\"{url}\" title=\"{label}\"><span class=\"tile-icon\">{icon}</span>\
          <span class=\"tile-name\">{label}</span></a>",
+        icon = site_icon(url, favicon),
         url = escape(url),
-        title = escape(title),
         label = escape(label),
     )
 }
 
-/// Page shown in a new tab: the time and date, a search box that submits to the search
-/// engine (`engine` names it), the bookmarks, the pinned tabs and the sites visited
-/// recently (`recent`, named by their host; only web addresses are linked) and what the
-/// browser counted (`stats`), over the photo at [`PHOTO_URL`] (the page's plain colour
-/// shows until it loads). Its only script is the clock (`CLOCK_SCRIPT`); the form is
-/// plain HTML, so it exists only when the engine's template can be expressed as a form
-/// (`Template::form`). Otherwise the page points to the address bar.
+/// A titled group of links, or nothing when it has none.
+fn section(title: &str, class: &str, links: &str) -> String {
+    if links.is_empty() {
+        return String::new();
+    }
+    format!(
+        "<section><h2>{title}</h2><nav class=\"{class}\" aria-label=\"{title}\">{links}</nav></section>"
+    )
+}
+
+/// Page shown in a new tab, centred over the photo at [`PHOTO_URL`] (the page's plain
+/// colour shows until it loads): the time and date, a search box that submits to the
+/// search engine (`engine` names it), the bookmarks and pinned tabs as tiles with their
+/// logos (only web addresses are linked) and, in one line at the bottom, what the
+/// browser counted (`stats`). Its only script is the clock (`CLOCK_SCRIPT`); the
+/// form is plain HTML, so it exists only when the engine's template can be expressed
+/// as a form (`Template::form`). Otherwise the page points to the address bar.
 pub fn new_tab(
     template: Template<'_>,
     engine: &str,
     bookmarks: &[Pinned<'_>],
     pinned: &[Pinned<'_>],
-    recent: &[Pinned<'_>],
     stats: NewTabStats,
     look: &Look,
 ) -> String {
@@ -214,121 +345,134 @@ pub fn new_tab(
                 .collect();
             format!(
                 "<form action=\"{}\" method=\"get\" role=\"search\">{SEARCH_ICON}{hidden}\
-                 <input name=\"{}\" type=\"search\" placeholder=\"Search the web\" aria-label=\"Search with {engine}\" autocomplete=\"off\">\
-                 <span class=\"engine\">{engine}</span></form>",
+                 <input name=\"{}\" type=\"search\" placeholder=\"Search the web\" aria-label=\"Search with {engine}\" autocomplete=\"off\" \
+                 role=\"combobox\" aria-autocomplete=\"list\" aria-controls=\"suggest\" aria-expanded=\"false\">\
+                 <span class=\"engine\">{engine}</span><ul id=\"suggest\" role=\"listbox\" aria-label=\"Suggestions\" hidden></ul></form>",
                 escape(form.action),
                 escape(form.param)
             )
         }
         None => "<p class=\"hint\">Type in the address bar to search</p>".to_string(),
     };
-    let pins: String = pinned
-        .iter()
-        .filter(|p| is_web(p.url))
-        .map(|p| {
-            let label = if p.title.is_empty() {
-                history::host_of(p.url)
-            } else {
-                p.title
-            };
-            tile(p.url, label, label, p.favicon)
-        })
-        .collect();
-    let marks: String = bookmarks
-        .iter()
-        .filter(|b| is_web(b.url))
-        .map(|b| {
-            let host = history::host_of(b.url);
-            let label = if b.title.is_empty() { host } else { b.title };
-            tile(b.url, label, label, b.favicon)
-        })
-        .collect();
-    let marks = if marks.is_empty() {
-        String::new()
-    } else {
-        format!("<h2>Bookmarks</h2><nav class=\"tiles\" aria-label=\"Bookmarks\">{marks}</nav>")
-    };
-    let pins = if pins.is_empty() {
-        String::new()
-    } else {
-        format!("<h2>Pinned</h2><nav class=\"tiles\" aria-label=\"Pinned tabs\">{pins}</nav>")
-    };
-    let recent: String = recent
-        .iter()
-        .filter(|v| is_web(v.url))
-        .map(|v| {
-            let host = history::host_of(v.url);
-            let title = if v.title.is_empty() { host } else { v.title };
-            tile(v.url, host, title, v.favicon)
-        })
-        .collect();
-    let recent = if recent.is_empty() {
-        "<p class=\"empty\">Sites you visit show up here. This session's history stays in \
-         memory and is gone when the browser closes.</p>"
-            .to_string()
-    } else {
-        format!(
-            "<h2>Recent in this session</h2><nav class=\"tiles\" aria-label=\"Recent sites\">{recent}</nav>"
+    // Suggestions only where there is a box to show them under.
+    let (suggest_src, suggest_script) = if template.form().is_some() {
+        (
+            format!(" 'sha256-{SUGGEST_HASH}'"),
+            format!("<script>{SUGGEST_SCRIPT}</script>"),
         )
+    } else {
+        (String::new(), String::new())
     };
-    let asleep = if stats.tabs == 1 { "tab" } else { "tabs" };
+    let label = |p: &Pinned<'_>| {
+        if p.title.is_empty() {
+            history::host_of(p.url).to_string()
+        } else {
+            p.title.to_string()
+        }
+    };
+    let tiles = |sites: &[Pinned<'_>]| -> String {
+        sites
+            .iter()
+            .filter(|p| is_web(p.url))
+            .map(|p| tile(p.url, &label(p), p.favicon))
+            .collect()
+    };
+    let marks = section("Bookmarks", "tiles", &tiles(bookmarks));
+    let pins = section("Pinned tabs", "tiles", &tiles(pinned));
     let blocked = if stats.blocked == 1 {
         "ad or tracker"
     } else {
         "ads and trackers"
     };
+    let tabs = if stats.tabs == 1 { "tab" } else { "tabs" };
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width\">\
-         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{CLOCK_HASH}'; img-src data: {PHOTO_URL}; form-action {origin}\">\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{CLOCK_HASH}'{suggest_src}; img-src data: {PHOTO_URL}; connect-src {suggest_origin}; form-action {origin}\">\
          <title>New tab</title><style>{style}\
-         body{{position:relative;overflow:hidden;align-items:flex-start;background:#1b2330}}\
-         .photo{{position:fixed;inset:0;z-index:-2;width:100%;height:100%;object-fit:cover}}\
+         body{{display:block;overflow-x:hidden;background:#12161c;color:#fff}}\
+         .photo{{position:fixed;inset:0;z-index:-2;width:100%;height:100%;object-fit:cover;animation:fade .6s ease-out}}\
          body::before{{content:\"\";position:fixed;inset:0;z-index:-1;\
-         background:radial-gradient(ellipse at 50% 40%,rgba(0,0,0,.05),rgba(0,0,0,.45) 75%),\
-         linear-gradient(180deg,rgba(0,0,0,.35),rgba(0,0,0,0) 30%,rgba(0,0,0,.35))}}\
-         .time{{position:fixed;top:28px;left:36px;color:#fff;text-shadow:0 2px 16px rgba(0,0,0,.35)}}\
-         #clock{{display:block;font-size:64px;font-weight:300;letter-spacing:-.02em;line-height:1}}\
-         #date{{display:block;margin-top:8px;font-size:15px;opacity:.85}}\
-         main{{box-sizing:border-box;width:min(760px,100%);padding:22vh 24px 120px}}\
-         form{{position:relative;margin:0 0 30px}}\
-         form svg{{position:absolute;z-index:1;top:17px;left:18px;width:18px;height:18px;fill:#5f6670;pointer-events:none}}\
-         input{{box-sizing:border-box;width:100%;height:54px;padding:0 120px 0 48px;border:0;border-radius:14px;outline:none;\
-         background:#fff;box-shadow:0 10px 32px rgba(0,0,0,.3);color:#1c1f24;font:inherit;font-size:16px}}\
-         input::placeholder{{color:#5f6670}}\
-         input:focus{{box-shadow:0 0 0 3px rgba(255,255,255,.5),0 10px 32px rgba(0,0,0,.3)}}\
-         .engine{{position:absolute;top:15px;right:14px;padding:3px 9px;border-radius:7px;background:#eef0f3;\
-         color:#5f6670;font-size:12px;pointer-events:none}}\
-         .hint{{margin:0 0 30px;color:#fff;text-align:center}}\
-         h2{{margin:0 0 10px;color:rgba(255,255,255,.8);font-size:11.5px;font-weight:600;letter-spacing:.04em;\
-         text-align:center;text-transform:uppercase;text-shadow:0 1px 6px rgba(0,0,0,.4)}}\
-         .tiles{{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:0 0 22px}}\
-         .tile{{display:flex;flex-direction:column;align-items:center;gap:8px;width:88px;padding:10px 0;border-radius:14px;\
-         color:#fff;text-decoration:none;font-size:12px;text-shadow:0 1px 6px rgba(0,0,0,.55);transition:background-color .15s,transform .15s}}\
-         .tile:hover{{background:rgba(255,255,255,.16);transform:translateY(-2px)}}\
-         .tile-icon{{display:flex;align-items:center;justify-content:center;width:52px;height:52px;border-radius:14px;\
-         background:rgba(255,255,255,.18);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22),0 6px 18px rgba(0,0,0,.25);\
-         backdrop-filter:blur(18px);color:#fff;font-size:19px;font-weight:600}}\
-         .tile-icon img{{width:26px;height:26px;border-radius:5px}}\
-         .tile-name{{max-width:80px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}}\
-         .empty{{margin:0;color:rgba(255,255,255,.85);text-align:center;text-shadow:0 1px 6px rgba(0,0,0,.5)}}\
-         .stats{{position:fixed;left:28px;bottom:22px;display:flex;gap:22px;padding:14px 18px;border-radius:16px;\
-         background:rgba(20,22,28,.45);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);backdrop-filter:blur(20px);color:#fff}}\
-         .stat strong{{display:block;font-size:26px;font-weight:600;line-height:1.1}}\
-         .stat span{{font-size:11.5px;opacity:.75}}\
-         .credit{{position:fixed;right:16px;bottom:12px;margin:0;color:rgba(255,255,255,.65);font-size:11px}}\
+         background:radial-gradient(ellipse 70% 55% at 50% 34%,rgba(0,0,0,.28),rgba(0,0,0,0)),\
+         linear-gradient(180deg,rgba(0,0,0,.3),rgba(0,0,0,.05) 40%,rgba(0,0,0,.5))}}\
+         main{{box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:34px;\
+         justify-content:center;width:min(760px,100%);min-height:100vh;margin:0 auto;padding:48px 24px 88px}}\
+         main>*{{animation:rise .5s cubic-bezier(.16,1,.3,1) backwards}}\
+         main>:nth-child(2){{animation-delay:40ms}}main>:nth-child(3){{animation-delay:80ms}}\
+         main>:nth-child(4){{animation-delay:120ms}}\
+         @keyframes rise{{from{{opacity:0;transform:translateY(8px)}}}}\
+         @keyframes fade{{from{{opacity:0}}}}\
+         .time{{text-align:center;text-shadow:0 2px 24px rgba(0,0,0,.4)}}\
+         #clock{{display:block;font-size:92px;font-weight:200;letter-spacing:-.035em;line-height:1;font-variant-numeric:tabular-nums}}\
+         #date{{display:block;margin-top:10px;font-size:15px;color:rgba(255,255,255,.8)}}\
+         #date::first-letter{{text-transform:uppercase}}\
+         form{{position:relative;width:min(620px,100%);margin:0}}\
+         form svg{{position:absolute;z-index:1;top:17px;left:20px;width:18px;height:18px;fill:rgba(255,255,255,.7);pointer-events:none}}\
+         input{{box-sizing:border-box;width:100%;height:52px;padding:0 140px 0 50px;border:0;border-radius:26px;outline:none;\
+         background:rgba(16,18,24,.48);backdrop-filter:blur(24px) saturate(1.3);\
+         box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),0 14px 40px rgba(0,0,0,.28);\
+         color:#fff;font:inherit;font-size:16px;transition:background-color .2s,box-shadow .2s}}\
+         input::placeholder{{color:rgba(255,255,255,.58)}}\
+         input::-webkit-search-cancel-button{{-webkit-appearance:none}}\
+         input:hover{{background:rgba(16,18,24,.56)}}\
+         input:focus{{background:rgba(12,14,20,.7);box-shadow:inset 0 0 0 1px rgba(255,255,255,.36),0 14px 40px rgba(0,0,0,.34)}}\
+         .engine{{position:absolute;top:10px;right:10px;display:flex;align-items:center;height:32px;padding:0 13px;\
+         border-radius:16px;background:rgba(255,255,255,.1);color:rgba(255,255,255,.74);font-size:12px;pointer-events:none}}\
+         form.open input,form.open input:hover,form.open input:focus{{border-radius:26px 26px 0 0;background:rgba(14,16,22,.84);\
+         box-shadow:inset 1px 0 0 rgba(255,255,255,.16),inset -1px 0 0 rgba(255,255,255,.16),inset 0 1px 0 rgba(255,255,255,.16)}}\
+         #suggest{{position:absolute;z-index:2;top:52px;left:0;right:0;margin:0;padding:0 6px 8px;list-style:none;\
+         border-radius:0 0 26px 26px;background:rgba(14,16,22,.84);backdrop-filter:blur(24px) saturate(1.3);\
+         box-shadow:inset 1px 0 0 rgba(255,255,255,.16),inset -1px 0 0 rgba(255,255,255,.16),inset 0 -1px 0 rgba(255,255,255,.16),0 22px 44px rgba(0,0,0,.42);\
+         animation:fade .1s ease-out}}\
+         #suggest::before{{content:\"\";display:block;height:1px;margin:0 14px 6px;background:rgba(255,255,255,.1)}}\
+         #suggest[hidden]{{display:none}}\
+         #suggest li{{overflow:hidden;padding:9px 14px 9px 44px;border-radius:16px;color:rgba(255,255,255,.86);\
+         font-size:14.5px;white-space:nowrap;text-overflow:ellipsis;cursor:default;\
+         background:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='white' fill-opacity='.55' d='M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z'/%3E%3C/svg%3E\") no-repeat 16px center/15px}}\
+         #suggest li.on,#suggest li:hover{{background-color:rgba(255,255,255,.1);color:#fff}}\
+         .hint{{margin:0;color:rgba(255,255,255,.85)}}\
+         section{{display:flex;flex-direction:column;align-items:center;gap:12px;width:100%}}\
+         h2{{margin:0;color:rgba(255,255,255,.62);font-size:11px;font-weight:600;letter-spacing:.08em;\
+         text-transform:uppercase;text-shadow:0 1px 8px rgba(0,0,0,.45)}}\
+         .tiles{{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}}\
+         .tile{{display:flex;flex-direction:column;align-items:center;gap:8px;width:86px;padding:10px 0 8px;border-radius:16px;\
+         color:rgba(255,255,255,.9);text-decoration:none;font-size:12px;text-shadow:0 1px 6px rgba(0,0,0,.6);\
+         transition:background-color .15s,transform .2s cubic-bezier(.16,1,.3,1)}}\
+         .tile:hover{{background:rgba(255,255,255,.1);transform:translateY(-2px)}}\
+         .tile-icon{{display:flex;align-items:center;justify-content:center;width:54px;height:54px;border-radius:16px;\
+         background:rgba(20,22,28,.42);backdrop-filter:blur(20px) saturate(1.3);\
+         box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),0 8px 22px rgba(0,0,0,.28);\
+         color:#fff;font-size:20px;font-weight:600;text-shadow:none}}\
+         .tile-icon img{{width:28px;height:28px;border-radius:6px}}\
+         .tile-name{{max-width:78px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}}\
+         .stats{{position:fixed;left:0;right:0;bottom:16px;display:flex;justify-content:center;gap:20px;margin:0;\
+         color:rgba(255,255,255,.7);font-size:12px;text-shadow:0 1px 6px rgba(0,0,0,.6);pointer-events:none}}\
+         .stat{{display:flex;align-items:center;gap:6px}}\
+         .stat svg{{width:14px;height:14px;fill:currentColor}}\
+         .stat strong{{color:#fff;font-weight:600}}\
+         .credit{{position:fixed;right:16px;bottom:16px;margin:0;color:rgba(255,255,255,.5);font-size:11px}}\
          </style></head><body><img class=\"photo\" alt=\"\" src=\"{PHOTO_URL}\">\
-         <div class=\"time\" aria-live=\"off\"><span id=\"clock\"></span><span id=\"date\"></span></div>\
-         <main>{search}{marks}{pins}{recent}</main>\
-         <div class=\"stats\"><div class=\"stat\"><strong>{blocked_count}</strong><span>{blocked} blocked on open tabs</span></div>\
-         <div class=\"stat\"><strong>{asleep_count}/{tab_count}</strong><span>{asleep} asleep</span></div></div>\
-         <p class=\"credit\">Lago di Braies. Photo: Luca Bravo, CC0</p>\
-         <script>{CLOCK_SCRIPT}</script></body></html>",
+         <main><div class=\"time\" aria-live=\"off\"><span id=\"clock\"></span><span id=\"date\"></span></div>\
+         {search}{marks}{pins}</main>\
+         <p class=\"stats\"><span class=\"stat\">{SHIELD_ICON}<strong>{blocked_count}</strong> {blocked} blocked</span>\
+         <span class=\"stat\">{MOON_ICON}<strong>{asleep_count}</strong> of {tab_count} {tabs} asleep</span></p>\
+         <p class=\"credit\">{PHOTO_CREDIT}</p>\
+         <script>{CLOCK_SCRIPT}</script>{suggest_script}</body></html>",
+        suggest_origin = if suggest_script.is_empty() {
+            "'none'"
+        } else {
+            "https://new-tab.invalid"
+        },
         blocked_count = stats.blocked,
         asleep_count = stats.asleep,
         tab_count = stats.tabs,
     )
 }
+
+/// Shield with a check and crescent moon from Phosphor Icons (regular weight; MIT
+/// License, Copyright (c) 2023 Phosphor Icons), as the browser UI draws them.
+const SHIELD_ICON: &str = "<svg viewBox=\"0 0 256 256\" aria-hidden=\"true\"><path d=\"M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm0,72c0,37.07-13.66,67.16-40.6,89.42A129.3,129.3,0,0,1,128,223.62a128.25,128.25,0,0,1-38.92-21.81C61.82,179.51,48,149.3,48,112l0-56,160,0ZM82.34,141.66a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32l-56,56a8,8,0,0,1-11.32,0Z\"/></svg>";
+const MOON_ICON: &str = "<svg viewBox=\"0 0 256 256\" aria-hidden=\"true\"><path d=\"M233.54,142.23a8,8,0,0,0-8-2,88.08,88.08,0,0,1-109.8-109.8,8,8,0,0,0-10-10,104.84,104.84,0,0,0-52.91,37A104,104,0,0,0,136,224a103.09,103.09,0,0,0,62.52-20.88,104.84,104.84,0,0,0,37-52.91A8,8,0,0,0,233.54,142.23ZM188.9,190.34A88,88,0,0,1,65.66,67.11a89,89,0,0,1,31.4-26A106,106,0,0,0,96,56,104.11,104.11,0,0,0,200,160a106,106,0,0,0,14.92-1.06A89,89,0,0,1,188.9,190.34Z\"/></svg>";
 
 /// Magnifying glass from Phosphor Icons (regular weight; MIT License, Copyright (c) 2023
 /// Phosphor Icons), the same icon the browser UI uses.
@@ -336,8 +480,7 @@ const SEARCH_ICON: &str = "<svg viewBox=\"0 0 256 256\" aria-hidden=\"true\"><pa
 
 /// Layout and colours shared by the browser's own pages; they match the browser UI's
 /// palette in `ui/src/styles/tokens.css`.
-/// The pages' palette from the theme's `look`: its ground, surface (the cards), hairline
-/// and text; the fainter text levels as the text at 60 % and 41 %, which keeps the
+/// The pages' palette from the theme's `look`: its ground and text; the fainter text levels as the text at 60 % and 41 %, which keeps the
 /// pages' own steps (0.55 and 0.38 of white over the dark ground). The fills, the
 /// glass and the sheen are overlays of the variant's polarity, as in the interface.
 /// Every value is written from a typed colour.
@@ -354,14 +497,12 @@ fn page_style(look: &Look) -> String {
         }
     };
     format!(
-        ":root{{{polarity};--ground:{};--card:{};--line:{};--text:{};--text-2:{};\
+        ":root{{{polarity};--ground:{};--text:{};--text-2:{};\
          --text-3:color-mix(in srgb,var(--text) 60%,transparent);\
          --text-4:color-mix(in srgb,var(--text) 41%,transparent)}}\
          body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;\
          background:var(--ground);color:var(--text);font:14px/1.5 system-ui,sans-serif}}",
         colour(Colour::Ground),
-        colour(Colour::Surface),
-        colour(Colour::Hairline),
         colour(Colour::Text),
         colour(Colour::Text2),
     )
@@ -386,7 +527,6 @@ fn escape(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::navigation::history::Visit;
     use theme::builtin::default_look;
 
     fn dark() -> Look {
@@ -404,8 +544,11 @@ mod tests {
             .unwrap()
             .look(Variant::Light);
         let html = render("https://x.test", "e", -1, &ember);
-        // Ember's light ground and surface, as the theme file gives them.
-        assert!(html.contains("--ground:#f4ede4;--card:#fffbf6;"), "{html}");
+        // Ember's light ground and text, as the theme file gives them.
+        assert!(
+            html.contains("--ground:#f4ede4;--text:#24170ce6;"),
+            "{html}"
+        );
         // The built-in look keeps the pages' own palette: ground #1c1c1e, text at 0.92.
         let html = render("https://x.test", "e", -1, &dark());
         assert!(html.contains("--ground:#1c1c1e;"));
@@ -423,6 +566,43 @@ mod tests {
         assert!(!html.contains("<script>"));
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(html.contains("bad &quot;thing&quot; &amp; &#39;more&#39;"));
+    }
+
+    #[test]
+    fn the_heading_names_the_site_by_its_host() {
+        let html = render(
+            "https://user:pw@shop.test:8443/a?b#c",
+            "ERR_NAME_NOT_RESOLVED",
+            -105,
+            &dark(),
+        );
+        assert!(html.contains("<h1>Cannot find shop.test:8443</h1>"));
+        assert!(html.contains("mistyped"));
+    }
+
+    #[test]
+    fn every_explained_code_has_its_own_words_and_others_a_plain_heading() {
+        for code in [
+            -105, -137, -106, -21, -102, -7, -118, -100, -101, -324, -104, -109, -310, -312, -6,
+        ] {
+            assert_ne!(explain(code), explain(-1), "code {code}");
+        }
+        let html = render("https://x.test", "ERR_SOMETHING", -999, &dark());
+        assert!(html.contains("<h1>x.test did not load</h1>"));
+    }
+
+    #[test]
+    fn a_file_or_odd_address_is_named_without_a_host() {
+        assert_eq!(site_of("file:///home/a/b.html"), "this file");
+        assert_eq!(site_of("about:nothing"), "about:nothing");
+        assert_eq!(site_of("https:///path"), "https:///path");
+    }
+
+    #[test]
+    fn the_site_in_the_heading_is_escaped() {
+        let html = render("https://<b>x/", "e", -105, &dark());
+        assert!(html.contains("Cannot find &lt;b&gt;x"));
+        assert!(!html.contains("<b>x"));
     }
 
     #[test]
@@ -531,41 +711,37 @@ mod tests {
         Template::parse(text).unwrap()
     }
 
-    fn visit(url: &str, title: &str) -> Visit {
-        Visit {
-            url: url.to_string(),
-            title: title.to_string(),
-        }
-    }
-
     #[test]
-    fn new_tab_links_recent_web_sites_with_escaped_text() {
-        let sites = [
-            visit("https://a.test/\"><script>", "<b>A</b>"),
-            visit("javascript:alert(1)", "evil"),
-            visit("https://www.b.test/", ""),
-        ];
-        let refs: Vec<Pinned> = sites
-            .iter()
-            .map(|v| Pinned {
-                title: &v.title,
-                url: &v.url,
+    fn new_tab_links_web_bookmarks_with_escaped_text() {
+        let marks = [
+            Pinned {
+                title: "<b>A</b>",
+                url: "https://a.test/\"><script>",
                 favicon: None,
-            })
-            .collect();
+            },
+            Pinned {
+                title: "evil",
+                url: "javascript:alert(1)",
+                favicon: None,
+            },
+            Pinned {
+                title: "",
+                url: "https://www.b.test/",
+                favicon: None,
+            },
+        ];
         let html = new_tab(
             template("https://duckduckgo.com/?q=%s"),
             "DuckDuckGo",
+            &marks,
             &[],
-            &[],
-            &refs,
             NewTabStats::default(),
             &dark(),
         );
-        assert!(html.matches("<script").count() == 1 && !html.contains("<b>"));
+        assert!(html.matches("<script").count() == 2 && !html.contains("<b>"));
         assert!(html.contains("href=\"https://a.test/&quot;&gt;&lt;script&gt;\""));
         assert!(!html.contains("javascript:"));
-        // Recent sites are named by their host.
+        // A bookmark without a title is named by its host.
         assert!(html.contains("<span class=\"tile-name\">b.test</span>"));
         assert!(html.contains("<span class=\"engine\">DuckDuckGo</span>"));
     }
@@ -599,14 +775,15 @@ mod tests {
             "DuckDuckGo",
             &[],
             &pinned,
-            &[],
             NewTabStats::default(),
             &dark(),
         );
         assert!(html.contains("<img alt=\"\" src=\"data:image/png;base64,iVBORw0KGgo=\">"));
         // One favicon; the other image is the background photo.
         assert_eq!(html.matches("<img alt=").count(), 1);
-        assert!(html.matches("<script").count() == 1 && !html.contains("svg+xml"));
+        assert!(html.matches("<script").count() == 2);
+        // The hostile favicon is left out (the page's own icons are SVG too).
+        assert!(!html.contains("data:image/svg+xml,<svg>"));
         assert!(!html.contains("javascript:"));
         // A tab without a usable favicon shows its site's initial.
         assert!(html.contains("<span class=\"tile-icon\">X</span>"));
@@ -620,13 +797,13 @@ mod tests {
             "DuckDuckGo",
             &[],
             &[],
-            &[],
             NewTabStats::default(),
             &dark(),
         );
         assert!(html.contains(&format!(
             "<img class=\"photo\" alt=\"\" src=\"{PHOTO_URL}\">"
         )));
+        assert!(html.contains(PHOTO_CREDIT));
         // Images: inline favicons and that one address, nothing else on the web.
         assert!(html.contains(&format!("img-src data: {PHOTO_URL};")));
         assert!(PHOTO_URL.starts_with("https://") && PHOTO_URL.contains(".invalid/"));
@@ -649,7 +826,6 @@ mod tests {
             "DuckDuckGo",
             &marks,
             &pins,
-            &[],
             NewTabStats::default(),
             &dark(),
         );
@@ -663,7 +839,6 @@ mod tests {
             "DuckDuckGo",
             &[],
             &[],
-            &[],
             NewTabStats::default(),
             &dark(),
         );
@@ -671,20 +846,72 @@ mod tests {
     }
 
     #[test]
-    fn the_clock_script_is_the_only_one_allowed() {
-        let digest = ring::digest::digest(&ring::digest::SHA256, CLOCK_SCRIPT.as_bytes());
-        assert_eq!(base64(digest.as_ref()), CLOCK_HASH);
+    fn the_page_scripts_are_the_only_ones_allowed() {
+        for (script, hash) in [(CLOCK_SCRIPT, CLOCK_HASH), (SUGGEST_SCRIPT, SUGGEST_HASH)] {
+            let digest = ring::digest::digest(&ring::digest::SHA256, script.as_bytes());
+            assert_eq!(base64(digest.as_ref()), hash);
+        }
         let html = new_tab(
             template("https://duckduckgo.com/?q=%s"),
             "DuckDuckGo",
             &[],
             &[],
+            NewTabStats::default(),
+            &dark(),
+        );
+        assert!(html.contains(&format!(
+            "script-src 'sha256-{CLOCK_HASH}' 'sha256-{SUGGEST_HASH}';"
+        )));
+        assert_eq!(html.matches("<script>").count(), 2);
+        // The suggestions are fetched from the browser's own address, nowhere else.
+        assert!(html.contains("connect-src https://new-tab.invalid;"));
+        assert!(SUGGEST_SCRIPT.contains(&format!("fetch('{SUGGEST_URL}'")));
+        assert!(SUGGEST_URL.starts_with(PHOTO_URL.rsplit_once('/').unwrap().0));
+    }
+
+    #[test]
+    fn the_suggestion_script_keeps_its_names_to_itself() {
+        // The clock's top-level names would collide with the suggestion script's, and a
+        // classic script that redeclares one fails to run at all.
+        assert!(SUGGEST_SCRIPT.starts_with('{') && SUGGEST_SCRIPT.ends_with('}'));
+        assert!(CLOCK_SCRIPT.starts_with("const t=") && SUGGEST_SCRIPT.contains("let c=null,t=0"));
+    }
+
+    #[test]
+    fn without_a_search_box_the_page_fetches_nothing() {
+        let html = new_tab(
+            template("https://wiki.example/wiki/%s"),
+            "DuckDuckGo",
+            &[],
             &[],
             NewTabStats::default(),
             &dark(),
         );
-        assert!(html.contains(&format!("script-src 'sha256-{CLOCK_HASH}'")));
+        assert!(!html.contains(SUGGEST_HASH) && !html.contains("fetch("));
+        assert!(html.contains("connect-src 'none';"));
         assert_eq!(html.matches("<script>").count(), 1);
+    }
+
+    #[test]
+    fn suggestion_requests_decode_their_input_as_utf8() {
+        assert_eq!(
+            suggest_query(&format!("{SUGGEST_URL}caf%C3%A9%20bar")).as_deref(),
+            Some("café bar")
+        );
+        assert_eq!(suggest_query(SUGGEST_URL).as_deref(), Some(""));
+        for bad in [
+            format!("{SUGGEST_URL}%"),
+            format!("{SUGGEST_URL}%4"),
+            format!("{SUGGEST_URL}%zz"),
+            format!("{SUGGEST_URL}%C3"),
+            format!("{SUGGEST_URL}a&q=b"),
+            format!("{SUGGEST_URL}a#b"),
+            "https://new-tab.invalid/suggest?x=a".to_string(),
+            "https://evil.test/suggest?q=a".to_string(),
+            PHOTO_URL.to_string(),
+        ] {
+            assert_eq!(suggest_query(&bad), None, "{bad}");
+        }
     }
 
     #[test]
@@ -699,14 +926,11 @@ mod tests {
             "DuckDuckGo",
             &[],
             &[],
-            &[],
             stats,
             &dark(),
         );
-        assert!(
-            html.contains("<strong>42</strong><span>ads and trackers blocked on open tabs</span>")
-        );
-        assert!(html.contains("<strong>3/9</strong><span>tabs asleep</span>"));
+        assert!(html.contains("<strong>42</strong> ads and trackers blocked"));
+        assert!(html.contains("<strong>3</strong> of 9 tabs asleep"));
     }
 
     /// Standard base64 with padding, for checking `CLOCK_HASH`.
@@ -736,7 +960,6 @@ mod tests {
             "DuckDuckGo",
             &[],
             &[],
-            &[],
             NewTabStats::default(),
             &dark(),
         );
@@ -744,18 +967,17 @@ mod tests {
     }
 
     #[test]
-    fn new_tab_without_history_says_where_sites_will_appear() {
+    fn new_tab_shows_no_recent_sites() {
         let html = new_tab(
             template("https://duckduckgo.com/?q=%s"),
             "DuckDuckGo",
             &[],
             &[],
-            &[],
             NewTabStats::default(),
             &dark(),
         );
-        assert!(html.contains("class=\"empty\""));
-        assert!(!html.contains("aria-label=\"Recent sites\""));
+        assert!(!html.contains("Recent"));
+        assert!(!html.contains("Sites you visit"));
     }
 
     #[test]
@@ -765,7 +987,6 @@ mod tests {
             "DuckDuckGo",
             &[],
             &[],
-            &[],
             NewTabStats::default(),
             &dark(),
         );
@@ -773,7 +994,7 @@ mod tests {
         assert!(html.contains("name=\"q\""));
         assert!(html.contains("form-action https://duckduckgo.com"));
         assert!(html.contains("default-src 'none'"));
-        assert!(html.matches("<script").count() == 1);
+        assert!(html.matches("<script").count() == 2);
         assert!(!html.contains("type=\"hidden\""));
     }
 
@@ -782,7 +1003,6 @@ mod tests {
         let html = new_tab(
             template("https://s.example:8443/find?lang=en&q=%s"),
             "DuckDuckGo",
-            &[],
             &[],
             &[],
             NewTabStats::default(),
@@ -799,7 +1019,6 @@ mod tests {
         let html = new_tab(
             template("https://wiki.example/wiki/%s"),
             "DuckDuckGo",
-            &[],
             &[],
             &[],
             NewTabStats::default(),
@@ -823,7 +1042,6 @@ mod tests {
                 new_tab(
                     template("https://duckduckgo.com/?q=%s"),
                     "DuckDuckGo",
-                    &[],
                     &[],
                     &[],
                     NewTabStats::default(),

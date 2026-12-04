@@ -307,6 +307,10 @@ pub(super) fn perform(
             });
         }
         MenuAction::ContainerNew => run(Command::NewContainer),
+        MenuAction::ContainersManage => {
+            run(Command::SetSettingsOpen { open: true });
+            perform_in_ui(action, ui, None);
+        }
         MenuAction::SidebarToggleCompact => run(Command::SetCompact {
             compact: !with_shell(|s| s.compact),
         }),

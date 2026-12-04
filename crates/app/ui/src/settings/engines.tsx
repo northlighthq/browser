@@ -205,7 +205,7 @@ export function suggestionNote(): string {
   const engine = defaultEngine();
   if (!ui.settings.remoteSuggestions) return "Off: only open tabs and pages from this session are suggested, and nothing is sent while you type";
   if (!engine.suggests) return `${engine.name} has no suggestion URL, so it suggests nothing`;
-  return `What you type is sent to ${engine.name} before you press Enter, without cookies. Addresses, paths, e-mail addresses, long text, things that look like passwords or numbers, and private tabs are never sent`;
+  return `What you type goes to ${engine.name}, without cookies. Addresses, long text, passwords, numbers and private tabs never do`;
 }
 
 /** The suggestions switch; its note is long, so the text takes the room and the switch stays on the right. */

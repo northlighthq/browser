@@ -29,4 +29,4 @@ radio: boolean, enabled: boolean, } | { "kind": "separator" } | { "kind": "subme
 /**
  * A colour dot: the current colour, for a submenu of colours.
  */
-color: Color | null, items: Array<MenuItem>, };
+color: Color | null, items: Array<MenuItem>, } | { "kind": "zoom", zoom_out: string | null, reset: string | null, zoom_in: string | null, };

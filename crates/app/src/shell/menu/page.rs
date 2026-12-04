@@ -58,10 +58,13 @@ pub(in crate::shell) fn open_page_menu(
             s.keymap.clone(),
             s.throwaway,
             tab.and_then(|(id, e)| Some((*id, e.view.clone()?))),
-            tab.map(|(_, e)| (e.loading, e.can_go_back, e.can_go_forward)),
+            tab.map(|(&id, e)| {
+                let active = s.tabs.active() == Some(id);
+                (e.loading, e.can_go_back, e.can_go_forward, active)
+            }),
         )
     });
-    let Some((loading, can_go_back, can_go_forward)) = tab else {
+    let Some((loading, can_go_back, can_go_forward, active)) = tab else {
         return eprintln!("error: context menu for a browser that is not a tab");
     };
     let mut facts = Facts::default();
@@ -110,6 +113,7 @@ pub(in crate::shell) fn open_page_menu(
         .set("loading", loading)
         .set("page.has_address", !page_url.is_empty())
         .set("page.has_source", omnibox::view_source(&page_url).is_some())
+        .set("page.active", active)
         .set("search.engine", engine)
         .set("containers", !containers.is_empty());
     let data = MenuData {

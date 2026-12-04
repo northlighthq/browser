@@ -65,6 +65,13 @@ All notable changes to this project are documented in this file. The format is b
   hidden. For a few seconds the browser names the site and says that Esc leaves; Esc
   always does, and so do a question from the page, another tab or the settings.
   Before, the page only believed it was full screen and stayed in its place.
+- Ctrl+Shift+S steps the sidebar from wide to compact to hidden and back to wide;
+  hidden, the page takes the whole width, and Ctrl+L brings the sidebar back for the
+  address field. The shortcut can be changed in Settings › Shortcuts.
+- Bookmarks keep their site's logo, so the new tab page shows it even when the site
+  is not open; visiting a bookmarked page keeps the logo current.
+- "New tab button" in Appearance settings puts the sidebar's New tab row above the
+  tabs, always in the same place, or after the last tab.
 - Linux: Settings › Plugins installs a plugin from a signed package file. Before
   anything is installed, a card shows what the plugin may do, grouped by how much it
   reveals, with the riskiest highlighted, which parts of the interface it replaces, the
@@ -227,7 +234,10 @@ All notable changes to this project are documented in this file. The format is b
   system audio capture and pointer lock are asked every time.
 
 - "Keep tab active" in a tab's menu: the tab is never frozen, compressed or discarded to
-  save memory, and its icon carries a bolt. "Let tab sleep" removes the mark.
+  save memory, and its icon carries a yellow lightning bolt. "Let tab sleep" removes the mark.
+- Zoom controls in the page's context menu: a "Zoom" row with
+  buttons to zoom out, back to 100 % and in, which leave the menu open and show each
+  step. The zoom shortcuts are in the buttons' tooltips.
 
 - Saved passwords: "Save new logins while locked" (on by default). A login saved while
   the saved passwords are locked is encrypted without unlocking them and added at the
@@ -555,6 +565,59 @@ All notable changes to this project are documented in this file. The format is b
   one tab; during a drag, Ctrl picks up tabs as Shift does.
 - The PDF viewer no longer shows a "Save to Google Drive" button: it needs a Google
   account in the browser, which this browser does not have.
+- A page that fails to load says what happened in words and names the site ("Cannot
+  find example.org", "You are offline", "example.org refused to connect") with what
+  to try; the address and Chromium's error code stay below in small type. A page the
+  browser stopped is laid out the same way.
+- The new tab page is centred, across and down, over a new photo of a cabin in winter
+  fog: the clock and date above the search box, bookmarks and pinned tabs as tiles
+  below it, and the blocked and sleeping counts in one quiet line at the bottom. The
+  search box is a frosted field with the search engine's name beside it, and it now
+  shows the search engine's suggestions as you type, joined to the box. Recent sites and the note shown
+  before any site was visited are gone.
+- Search suggestions from the search engine are on by default; they can be turned off
+  in the search settings. Addresses, paths, things that look like secrets and anything
+  typed in a private tab are still never sent.
+- Up to seven suggestions from the search engine are shown, in the address bar and on
+  the new tab page, instead of four.
+- With the address bar at the top, back, forward and reload sit at the start of the
+  page area and lead into a wider, slimmer and quieter address field.
+- Icons are drawn a little bolder.
+- A tab kept active is marked with a yellow lightning bolt instead of a small blue one.
+- The site cards, page prompts and password cards are plainer: no icon tile or colour
+  wash, the figures in one line without counting up, switches as rows, and nothing said
+  twice (a secure connection, an empty list of blocked hosts, the hiding rules). A page
+  prompt is only as tall as its question, search suggestions from the search engine take
+  one line each, and a switch that is off shows its track in the light theme.
+- The settings' introductions and notes are shorter, and a choice under a setting's text
+  is only as wide as its options. The settings sit on a plain ground instead of a
+  blurred photo.
+- The lock card shows a site's empty cookies and storage as one line each, and the empty
+  downloads sheet and the workspaces sheet are only as tall as what they list.
+
+- The interface is larger: text, tab rows, pinned tiles, the sidebar's footer and the
+  settings grow a step at the normal density (compact keeps the earlier sizes), and the
+  sidebar is wider.
+- Submenus open a little apart from their menu instead of overlapping its edge.
+- A menu goes at once when an item is chosen, as native menus do, and fades out when
+  dismissed.
+- "New container" in the container picker leaves the picker open, with the new
+  container in it.
+- "Manage containers…" in the container picker opens the containers' settings, where
+  they are renamed, recoloured, protected and deleted.
+- The workspaces sheet is quieter: a workspace without a container shows no label (a
+  button appears on hover), and adding a workspace for a container has its own
+  section.
+- "New tab" follows the last tab instead of heading the list.
+- The light theme is a warm grey instead of white: surfaces no longer glare, edges and
+  secondary text are darker, and settings cards stand out from their backdrop.
+- Menus have a fill of their own and a visible edge and separators, so they stand
+  apart from the sidebar and from dark pages.
+- Calmer motion: nothing bounces any more but sheets. Menus unfold, submenus come out
+  of their row and the settings slide in with a soft settle; cards fade in where they
+  stay, and the address field no longer pulses when focused. Sheets follow a drag with
+  resistance and spring back when released.
+- The profile button shows its menu is open by looking pressed instead of a ring.
 - The accent colour, density, corners and glass of Settings › Appearance are kept as
   overrides of the theme's values; settings from earlier versions are converted when
   the browser starts. In the light theme the orange accent is slightly darker, so that
@@ -752,6 +815,17 @@ All notable changes to this project are documented in this file. The format is b
   that says so, instead of "network error -3".
 - Reload on the error page loads the address again; it used to show the error page
   again, so a page that failed while the network was down never came back with Reload.
+- While a tab is dragged, the place to drop it to pin it shows only a pin: its text no
+  longer shows through the dragged tab's image.
+- Dragging the last tab (or the one above it) no longer pins it when it is let go where
+  it was grabbed: the place to pin takes a tab only once the pointer has been brought
+  to it, and looks dimmer until then.
+
+- Clicking the profile button or the container picker button while its menu is open
+  closes the menu instead of opening it again.
+- The active tab's highlight no longer stops at a stale place, or passes over the new
+  tab row, when a tab is opened or closed.
+- A closing menu no longer leaves a box in the window's colour behind for a moment.
 - The settings page's scroll bar is visible in the light theme; it was white on white.
 - An answer to a location, notification, clipboard or multiple-downloads prompt given
   once is no longer remembered for the site: Chromium kept it in the profile and answered
@@ -769,6 +843,10 @@ All notable changes to this project are documented in this file. The format is b
   fading in over one; a menu's rows ease in. Their opening animations no longer play
   partly before they are on screen, and address suggestions that grew while they were
   drawn no longer open without the cover that hides their first frames.
+- The address bar kept showing the previous page's zoom after a navigation, and did not
+  show a zoom set by Ctrl+wheel. It now shows the zoom Chromium applies: each site keeps
+  its own until the browser closes.
+
 - Containers kept nothing: their cookies and site data were held in memory only and
   were gone after a restart, without a warning. A container now keeps them in its own
   directory of the profile (`container-<id>`); data in the old place
@@ -883,6 +961,10 @@ All notable changes to this project are documented in this file. The format is b
   longer reach Chromium. Any program that could write that file could turn off site
   isolation, treat a plain-HTTP site as secure or ignore the GPU blocklist on the real
   profile, past the switches the browser refuses at startup.
+- The zoom of each site is no longer written to the profile. Chromium kept the list of
+  zoomed sites in plain text in `Preferences`; the browser removes it there, including
+  what earlier versions left, and keeps the zoom in memory only.
+
 - `--enable-media-stream` and `--use-fake-ui-for-media-stream` are refused on the real
   profile: either grants camera, microphone and screen capture requests without asking.
 - `--log-net-log`, `--net-log-capture-mode` and `--net-log-max-size-mb` are refused on

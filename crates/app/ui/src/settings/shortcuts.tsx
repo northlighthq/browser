@@ -44,6 +44,7 @@ export const ACTION_LABELS: Record<Action, string> = {
   switch_workspace_9: "Workspace 9",
   close_split: "Close split view",
   toggle_compact: "Compact sidebar on or off",
+  cycle_sidebar: "Sidebar wide, compact or hidden",
   open_settings: "Open settings",
   open_tab_from_clipboard: "Open the copied address",
   toggle_dev_tools: "Developer tools on or off",
@@ -71,7 +72,7 @@ const GROUPS: { title: string; actions: Action[] }[] = [
       "switch_workspace_9",
     ],
   },
-  { title: "Interface", actions: ["toggle_compact", "open_settings", "toggle_dev_tools", "lock_everything"] },
+  { title: "Interface", actions: ["toggle_compact", "cycle_sidebar", "open_settings", "toggle_dev_tools", "lock_everything"] },
 ];
 
 const GESTURES: { gesture: Gesture; label: string }[] = [
@@ -220,12 +221,11 @@ function gestureItem(g: (typeof GESTURES)[number]): SettingItem {
     kind: "choice",
     id: `gesture-${g.gesture}`,
     label: g.label,
+    // Only the clipboard choice needs words; the others are named by the chosen option.
     note: () =>
       current() === "open_tab_from_clipboard"
         ? "Opens a copied web address in a new tab, or a blank tab when the clipboard holds none"
-        : current() === null
-          ? "Does nothing"
-          : ACTION_LABELS[current() as Action],
+        : "",
     layout: "segmented",
     options: GESTURE_CHOICES,
     value: () => current() ?? "off",
@@ -236,7 +236,7 @@ function gestureItem(g: (typeof GESTURES)[number]): SettingItem {
 registerCategory({
   id: "shortcuts",
   title: "Shortcuts",
-  description: "Keys and sidebar gestures. Shortcuts work everywhere, in pages too; each needs Ctrl or Alt, or a function key.",
+  description: "Keys and sidebar gestures. Keys work in pages too and need Ctrl, Alt or a function key.",
   icon: KeyboardIcon,
   order: 60,
   sections: (): SettingsSection[] => [

@@ -3,6 +3,7 @@
 import type { AddressBar } from "../bindings/AddressBar";
 import type { Corners } from "../bindings/Corners";
 import type { Density } from "../bindings/Density";
+import type { NewTabPosition } from "../bindings/NewTabPosition";
 import type { SidebarSide } from "../bindings/SidebarSide";
 import { send } from "../app/bridge";
 import { SunIcon } from "../components/icons";
@@ -45,7 +46,6 @@ function setLook(change: Partial<{ density: Density; corners: Corners; glass: bo
 registerCategory({
   id: "appearance",
   title: "Appearance",
-  description: "How the browser looks.",
   icon: SunIcon,
   order: 10,
   sections: () => [
@@ -143,6 +143,19 @@ registerCategory({
           ],
           value: () => ui.settings.sidebarSide,
           set: (side) => send({ cmd: "set_sidebar_side", side: side as SidebarSide }),
+        },
+        {
+          kind: "choice",
+          id: "new-tab-position",
+          label: "New tab button",
+          note: "Above the tabs, always in the same place, or after the last tab",
+          layout: "segmented",
+          options: [
+            { value: "top", label: "Top" },
+            { value: "bottom", label: "Bottom" },
+          ],
+          value: () => ui.settings.newTabPosition,
+          set: (position) => send({ cmd: "set_new_tab_position", position: position as NewTabPosition }),
         },
         {
           kind: "toggle",

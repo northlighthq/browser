@@ -21,28 +21,36 @@
   --shadow-strength: 1;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --fast: 120ms;
-  /* The browser's spring: a quick settle with a slight overshoot. Every moving part
-     uses it with a short duration, so the interface keeps up with what changes at once
-     (the page, the window) instead of arriving late. */
-  --spring: cubic-bezier(0.22, 1.18, 0.36, 1);
+  /* The browser's motion: fast out, gentle settle, no overshoot, as native controls
+     move. Every moving part uses it with a short duration, so the interface keeps up
+     with what changes at once (the page, the window) instead of arriving late. */
+  --spring: cubic-bezier(0.2, 0, 0, 1);
+  /* The sidebar's width until the arrangement sets it (titlebar.tsx); matches the
+     default layout's (crates/theme/layouts/default.json). */
+  --sidebar-width: 272px;
+  /* Things appearing: a quick start that settles softly, long enough to be seen. */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Only what the user throws or drags (sheets) overshoots and settles. */
+  --bounce: cubic-bezier(0.34, 1.5, 0.64, 1);
 }
 
-/* Light theme: the same structure on warm off-white. `--ground` matches
-   LIGHT_BACKGROUND in shell/window.rs. */
+/* Light theme: the same structure on a warm grey. No surface is pure white, which glares
+   next to pages; raised parts are a step lighter than the ground and carry a visible
+   edge. `--ground` matches the default theme's (crates/theme/src/builtin.rs). */
 
 body.light {
-  --ground: #f2f0ec;
-  --surface: #ffffff;
-  --fill: rgba(0, 0, 0, 0.05);
-  --fill-hover: rgba(0, 0, 0, 0.05);
-  --fill-active: #ffffff;
-  --hairline: rgba(0, 0, 0, 0.08);
-  --text: rgba(0, 0, 0, 0.88);
-  --text-2: rgba(0, 0, 0, 0.66);
-  --text-3: rgba(0, 0, 0, 0.6);
-  --text-4: rgba(0, 0, 0, 0.55);
-  --text-off: rgba(0, 0, 0, 0.3);
-  --focus: rgba(0, 0, 0, 0.3);
+  --ground: #e6e4df;
+  --surface: #f6f5f2;
+  --fill: rgba(0, 0, 0, 0.055);
+  --fill-hover: rgba(0, 0, 0, 0.065);
+  --fill-active: #f8f7f4;
+  --hairline: rgba(0, 0, 0, 0.12);
+  --text: rgba(0, 0, 0, 0.9);
+  --text-2: rgba(0, 0, 0, 0.74);
+  --text-3: rgba(0, 0, 0, 0.64);
+  --text-4: rgba(0, 0, 0, 0.58);
+  --text-off: rgba(0, 0, 0, 0.34);
+  --focus: rgba(0, 0, 0, 0.36);
   --glass-opacity: 0.78;
 }
 
@@ -93,6 +101,17 @@ body {
   --field-focus: rgba(255, 255, 255, 0.09);
   --field-ring: rgba(255, 255, 255, 0.04);
   --menu-hover: rgba(255, 255, 255, 0.08);
+  /* A menu's own fill, a step above the sidebar's and the cards', and an edge that
+     shows on dark pages and on the sidebar alike (menu.css). */
+  --menu-fill: #2c2c30;
+  --menu-edge: rgba(255, 255, 255, 0.13);
+  /* The address field in the top bar (topbar.css). */
+  --bar-field: rgba(255, 255, 255, 0.075);
+  --bar-field-edge: rgba(255, 255, 255, 0.06);
+  --bar-field-hover: rgba(255, 255, 255, 0.1);
+  /* The yellow bolt of a tab kept active, and its darker edge (tabs.css). */
+  --bolt: #ffc629;
+  --bolt-edge: #d99200;
   --suggestion-selected: rgba(255, 255, 255, 0.1);
   --chip: rgba(255, 255, 255, 0.08);
   --well: rgba(255, 255, 255, 0.08);
@@ -114,9 +133,8 @@ body {
   --shadow-raise: color-mix(in srgb, #000 calc(25% * var(--shadow-strength)), transparent);
   --shadow-menu-near: color-mix(in srgb, #000 calc(30% * var(--shadow-strength)), transparent);
   --shadow-menu-far: color-mix(in srgb, #000 calc(36% * var(--shadow-strength)), transparent);
-  /* The settings' veil over the backdrop picture, from top to bottom. */
-  --backdrop-top: color-mix(in srgb, color-mix(in srgb, var(--ground), #000 14%) 72%, transparent);
-  --backdrop-bottom: color-mix(in srgb, color-mix(in srgb, var(--ground), #000 14%) 86%, transparent);
+  /* The settings page's ground (settings.css). */
+  --settings-page: color-mix(in srgb, var(--ground), #000 14%);
   /* Verdicts on a wash of their colour. */
   --bad-wash: color-mix(in srgb, var(--bad) 10%, transparent);
   --good-wash: color-mix(in srgb, var(--good) 16%, transparent);
@@ -131,6 +149,8 @@ body {
   --listen: color-mix(in srgb, var(--ui-accent) 35%, transparent);
   --bookmark: #f2b632;
   --knob: #fff;
+  /* A switch's track while it is off (settings.css). */
+  --switch-off: var(--fill-active);
   --dot-edge: rgba(0, 0, 0, 0.12);
   --grip: rgba(128, 128, 128, 0.35);
   --grip-active: rgba(160, 160, 160, 0.75);
@@ -155,7 +175,16 @@ body.light {
   --field-hover: rgba(0, 0, 0, 0.07);
   --field-focus: rgba(0, 0, 0, 0.07);
   --field-ring: rgba(0, 0, 0, 0.04);
-  --menu-hover: rgba(0, 0, 0, 0.055);
+  --menu-hover: rgba(0, 0, 0, 0.06);
+  --menu-fill: var(--surface);
+  --menu-edge: rgba(0, 0, 0, 0.16);
+  --bar-field: rgba(255, 255, 255, 0.55);
+  --bar-field-edge: rgba(0, 0, 0, 0.1);
+  --bar-field-hover: rgba(255, 255, 255, 0.75);
+  --bolt: #ffb800;
+  --bolt-edge: #a86b00;
+  /* The light theme's active fill is as pale as its surface: a track must show. */
+  --switch-off: rgba(0, 0, 0, 0.14);
   --suggestion-selected: rgba(0, 0, 0, 0.06);
   --chip: rgba(0, 0, 0, 0.06);
   --well: rgba(0, 0, 0, 0.08);
@@ -175,8 +204,7 @@ body.light {
   --shadow-raise: color-mix(in srgb, #000 calc(8% * var(--shadow-strength)), transparent);
   --shadow-menu-near: color-mix(in srgb, #000 calc(8% * var(--shadow-strength)), transparent);
   --shadow-menu-far: color-mix(in srgb, #000 calc(14% * var(--shadow-strength)), transparent);
-  --backdrop-top: color-mix(in srgb, color-mix(in srgb, var(--ground), #fff 62%) 78%, transparent);
-  --backdrop-bottom: color-mix(in srgb, color-mix(in srgb, var(--ground), #fff 62%) 90%, transparent);
+  --settings-page: color-mix(in srgb, var(--ground), #fff 62%);
   --bad-wash: color-mix(in srgb, var(--bad) 7%, transparent);
 }
 

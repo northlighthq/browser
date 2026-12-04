@@ -61,6 +61,18 @@ pub(super) fn set_preference(
     }
 }
 
+/// Restores one preference of `context` to its default value. Must run on the UI thread.
+pub(super) fn reset_preference(context: &RequestContext, name: &str) -> Result<(), String> {
+    let key = CefString::from(name);
+    let mut error = CefString::from(ERROR_BUFFER);
+    // No value restores the default (`cef_preference_manager_t::set_preference`).
+    if context.set_preference(Some(&key), None, Some(&mut error)) == 1 {
+        Ok(())
+    } else {
+        Err(format!("cannot reset the Chromium preference {name}"))
+    }
+}
+
 /// Applies the privacy preferences of `session` to its request context and empties
 /// Chromium's per-site records there. A preference that cannot be set is reported and
 /// the others are still set.

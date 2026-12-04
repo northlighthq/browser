@@ -503,6 +503,9 @@ export function seedProfile(profile) {
   writeFileSync(join(profile, "settings.json"), JSON.stringify({
     containers: [{ id: 7, name: "Bank", color: "green", keyring: lockedKeyring }],
     deleted_containers: [99],
+    // On by default; off here so that no check sends what it types to a real search
+    // engine. The suggestion check turns them on against its own engine.
+    remote_suggestions: false,
   }));
   mkdirSync(join(profile, "container-99"));
   writeFileSync(join(profile, "container-99", "Cookies"), "cookies of a deleted container");

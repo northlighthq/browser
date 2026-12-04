@@ -98,6 +98,28 @@ export const rowsHoldStillForTab = check("rows hold still while a dragged tab re
   if (new Set(seen).size !== 1 || seen[0] === "") throw new Error(`rows moved between events: ${JSON.stringify(seen)}`);
 });
 
+export const dropPins = check("a tab brought to the new tab row is pinned there", async () => {
+  const start = await uiState();
+  const before = start.tabs.map((t) => t.id);
+  await settleUiFocus();
+  await atRest(ui);
+  const [first] = await tabRows();
+  if (!first) throw new Error("needs a tab");
+  // The zone arms only once the pointer has been outside it after the rows settled.
+  const newTab = () => ui.eval(`(() => { const r = document.querySelector(".new-tab").getBoundingClientRect(); return { x: r.x + r.width / 3, y: r.y + r.height / 2 }; })()`);
+  await nativeDrag(first, newTab, { via: [{ x: first.x, y: first.y, rest: 300 }, { x: first.x, y: first.y - 2 }] });
+  await waitFor("tab pinned", async () => (await uiState()).tabs.find((t) => t.id === first.id)?.pinned === true);
+  // Later checks rely on the original order and active tab.
+  await command({ cmd: "set_pinned", id: first.id, pinned: false });
+  await command({ cmd: "move_tab", id: before[0], before: before[1] ?? null, workspace: null, group: null });
+  await waitFor("order restored", async () => {
+    const st = await uiState();
+    return st.tabs.map((t) => t.id).join(",") === before.join(",") && !st.tabs.some((t) => t.pinned);
+  });
+  await command({ cmd: "activate", id: start.active, focus: true });
+  await waitFor("previous tab active", async () => (await uiState()).active === start.active);
+});
+
 export const highlightFollowsDrag = check("the selection highlight goes with a dragged tab and settles into its new slot", async () => {
   // The active tab's drag image carries the highlight, opaque.
   const [image, fill] = await ui.eval(`(() => { const e = document.createElement("div"); e.className = "row tab active drag-image";

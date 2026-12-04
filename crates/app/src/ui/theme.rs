@@ -917,9 +917,9 @@ mod tests {
     fn wide_sidebar_layout() -> Layout {
         let own = theme::builtin::default_layout().unwrap();
         let text = serde_json::to_string(own.root()).unwrap();
-        // The browser's own layout has its full sidebar at 248 DIP, on either side.
-        assert_eq!(text.matches(r#""width":248"#).count(), 2, "{text}");
-        Layout::parse(&text.replace(r#""width":248"#, r#""width":300"#)).unwrap()
+        // The browser's own layout has its full sidebar at 272 DIP, on either side.
+        assert_eq!(text.matches(r#""width":272"#).count(), 2, "{text}");
+        Layout::parse(&text.replace(r#""width":272"#, r#""width":300"#)).unwrap()
     }
 
     fn with_layout(id: &str, layout: Option<Layout>) -> Theme {
@@ -984,7 +984,7 @@ mod tests {
         assert_eq!(rejected, Vec::<String>::new());
         let expected = serde_json::json!({
             "dark": {"accent": "#d9822b", "radius-s": 4.0, "radius-m": 4.0, "radius-l": 6.0, "density": "spacious", "glass-blur": 0.0},
-            "light": {"accent": "#cf7a26", "radius-s": 4.0, "radius-m": 4.0, "radius-l": 6.0, "density": "spacious", "glass-blur": 0.0},
+            "light": {"accent": "#c87322", "radius-s": 4.0, "radius-m": 4.0, "radius-l": 6.0, "density": "spacious", "glass-blur": 0.0},
         });
         assert_eq!(fields.get("theme_overrides"), Some(&expected));
         for field in OLD_FIELDS {
@@ -1085,7 +1085,7 @@ mod tests {
         let orange = chosen.choose(Choice::Accent(Accent::Orange), base).unwrap();
         assert_eq!(
             orange.light.get(Token::Colour(Colour::Accent)),
-            Some(&Value::Colour(theme::Rgba::rgb(0xcf, 0x7a, 0x26)))
+            Some(&Value::Colour(theme::Rgba::rgb(0xc8, 0x73, 0x22)))
         );
     }
 
@@ -1387,7 +1387,7 @@ mod tests {
         assert_eq!(get("--glass-blur"), Some("18px"));
         assert_eq!(get("--glass-opacity"), Some("0.72"));
         assert_eq!(get("--shadow-strength"), Some("1"));
-        assert_eq!(get("--spring"), Some("cubic-bezier(0.22, 1.18, 0.36, 1)"));
+        assert_eq!(get("--spring"), Some("cubic-bezier(0.2, 0, 0, 1)"));
         assert_eq!(
             get("--font"),
             Some("\"Inter Variable\", system-ui, sans-serif")

@@ -75,9 +75,9 @@
   background: var(--fill);
 }
 
+/* The active tab as the sidebar draws it: a lighter row, no edge. */
 .theme-preview-row.active {
   background: var(--fill-active);
-  box-shadow: inset 2px 0 0 var(--ui-accent);
 }
 
 .theme-preview-card {

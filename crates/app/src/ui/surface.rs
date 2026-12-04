@@ -113,6 +113,10 @@ pub fn place_root((x, y): (i32, i32), (width, height): (i32, i32), window: (i32,
     placed
 }
 
+/// Gap between a menu and a submenu beside it, in DIP: each panel keeps its whole edge,
+/// rather than one lying over the other's.
+const SUB_GAP: i32 = 4;
+
 /// Places a submenu of `width` x `height` next to its row, which spans `row_top` to
 /// `row_bottom` in `parent`: on the right of the parent, else on the left, else (the
 /// window is narrower than both menus side by side) over the parent below its row, or
@@ -124,13 +128,13 @@ pub fn place_sub(
     window: (i32, i32),
 ) -> Placed {
     let (window_width, window_height) = window;
-    // Submenus overlap their parent by 4 DIP and line up with the row's text.
-    let mut x = parent.right() - 4;
+    // Submenus stand `SUB_GAP` beside their parent and line up with the row's text.
+    let mut x = parent.right() + SUB_GAP;
     let mut y = EDGE.max((row_top - 4).min(window_height - EDGE - height));
     let mut from_right = false;
     let mut from_bottom = false;
-    if x + width > window_width - EDGE && parent.x - width + 4 >= EDGE {
-        x = parent.x - width + 4;
+    if x + width > window_width - EDGE && parent.x - width - SUB_GAP >= EDGE {
+        x = parent.x - width - SUB_GAP;
         from_right = true;
     } else if x + width > window_width - EDGE {
         x = EDGE.max((parent.x + 20).min(window_width - EDGE - width));
@@ -500,8 +504,8 @@ mod tests {
     fn a_submenu_opens_on_the_right_of_its_parent_level_with_its_row() {
         let parent = area(100, 100, 200, 300);
         let placed = place_sub(parent, (160, 190), (180, 120), WINDOW);
-        // Overlaps the parent by 4, starts 4 above the row.
-        assert_eq!(placed.area, area(296, 156, 180, 120));
+        // 4 right of the parent (100 + 200 + 4), starts 4 above the row.
+        assert_eq!(placed.area, area(304, 156, 180, 120));
         assert!(!placed.from_right);
     }
 
@@ -509,8 +513,8 @@ mod tests {
     fn a_submenu_without_room_on_the_right_opens_on_the_left() {
         let parent = area(700, 100, 200, 300);
         let placed = place_sub(parent, (160, 190), (180, 120), WINDOW);
-        // 700 - 180 + 4
-        assert_eq!(placed.area.x, 524);
+        // 4 left of the parent: 700 - 180 - 4
+        assert_eq!(placed.area.x, 516);
         assert!(placed.from_right);
     }
 

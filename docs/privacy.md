@@ -97,6 +97,15 @@ resolved but the page's and `easylist.to` for our filter lists (`defaultsStrace`
   list holds what was observed; content settings that the suite's sites never
   trigger (for example `ssl_cert_decisions`, `https_enforced`, `app_banner`,
   `sound`, `cookie_controls_metadata`, `notification_interactions`) are UNVERIFIED.
+- **Chromium writes the zoom of every site to `Preferences`.** Zooming a page puts its
+  host and level in `partition.per_host_zoom_levels` of the session's `Preferences`
+  file, for the default session and every container. The browser watches that
+  preference on each session and resets it when Chromium writes it, and resets what an
+  earlier run left there when the session starts (`shell/page_zoom.rs`). Chromium reads
+  the preference only when a session starts, so a site keeps its zoom in memory until
+  the browser closes; levels left by an earlier run still apply for the first run after
+  this change. Checked by the end-to-end check "zoom is kept per site in memory, not in
+  the profile", which reads the file after Chromium wrote it.
 - **`RequestContext::set_preference` from the cef crate fails with an empty error
   buffer.** The cef crate (158.0.0) turns an empty `CefString` passed as the `error`
   out-parameter, and `None`, into a null pointer; CEF's C API rejects a null `error`
@@ -236,7 +245,9 @@ Exceptions, each justified:
    for HaGeZi's) are off by default and downloaded only once the user turns one on.
    Addresses are matched against the downloaded copy, never sent anywhere
    (`docs/adr/0033-scam-prevention.md`).
-2. **Search suggestions**, only when the user turns them on (ADR 0010).
+2. **Search suggestions** while the user types in the address bar or the new tab page's
+   search box: on by default, off in the search settings; never for private tabs or
+   input that looks like an address, a path or a secret (ADR 0010).
 3. **Component updates: off by default (pending confirmation).** They are the only
    source of the CRLSet, Chromium's revocation list for a small set of high-value
    certificates. With the updater off from the first start the browser has **no CRLSet

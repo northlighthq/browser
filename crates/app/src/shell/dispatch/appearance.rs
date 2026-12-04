@@ -60,6 +60,29 @@ pub(super) fn set_compact(compact: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Steps the sidebar to its next size: wide, compact, hidden, and wide again.
+pub(in crate::shell) fn cycle_sidebar() {
+    let (compact, hidden) = with_shell(|s| (s.compact, s.sidebar_hidden));
+    match (compact, hidden) {
+        (false, false) => {
+            let _ = set_compact(true);
+        }
+        (true, false) => set_sidebar_hidden(true),
+        (_, true) => {
+            set_sidebar_hidden(false);
+            let _ = set_compact(false);
+        }
+    }
+}
+
+/// Hides or shows the sidebar, keeping its size for when it is shown again.
+pub(in crate::shell) fn set_sidebar_hidden(hidden: bool) {
+    if with_shell(|s| std::mem::replace(&mut s.sidebar_hidden, hidden)) == hidden {
+        return;
+    }
+    apply_layout();
+}
+
 /// Moves the address bar to the sidebar or the top bar.
 pub(super) fn set_address_bar(position: AddressBar) -> Result<(), String> {
     with_shell(|s| s.address_bar = position);
@@ -73,6 +96,12 @@ pub(super) fn set_sidebar_side(side: SidebarSide) -> Result<(), String> {
     with_shell(|s| s.sidebar_side = side);
     apply_layout();
     settings_changed(Setting::SidebarSide)
+}
+
+/// Puts the sidebar's new tab row above the tabs or after the last one.
+pub(super) fn set_new_tab_position(position: NewTabPosition) -> Result<(), String> {
+    with_shell(|s| s.new_tab_position = position);
+    settings_changed(Setting::NewTabPosition)
 }
 
 /// Makes the appearance controls' choices that are given as overrides of the chosen

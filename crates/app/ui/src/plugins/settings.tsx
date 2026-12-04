@@ -113,7 +113,7 @@ function PluginsCategory() {
           <span class="setting-label">Install a plugin</span>
           <span class="setting-note">From a package file; you see what it asks for before anything is installed</span>
         </span>
-        <button class="button primary" id="plugin-choose" onClick={() => runPlugin({ do: "open" })}>
+        <button class="button" id="plugin-choose" onClick={() => runPlugin({ do: "open" })}>
           Choose a file…
         </button>
       </div>
@@ -129,7 +129,7 @@ function PluginsCategory() {
         </p>
       </Show>
       <For each={plugins()?.notices ?? []}>{(text) => <p class="setting-note plugin-notice">{text}</p>}</For>
-      <For each={plugins()?.plugins ?? []} fallback={<p class="setting-note">No plugin is installed.</p>}>
+      <For each={plugins()?.plugins ?? []} fallback={<p class="setting-note plugin-empty">No plugin is installed.</p>}>
         {(plugin) => <PluginPage plugin={plugin} />}
       </For>
     </div>

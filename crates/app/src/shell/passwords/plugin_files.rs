@@ -3,6 +3,9 @@
 //! The vault's thread seals and opens them; the answer comes back to a callback on the
 //! UI thread.
 
+// Only installed plugins (Linux) seal files; elsewhere this code is built but not called.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 use super::*;
 use crate::passwords::keys::{Plain, PluginFile};
 

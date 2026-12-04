@@ -6,7 +6,7 @@
 
 import { createEffect, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import type { UiCard } from "../../bindings/UiCard";
-import { CheckIcon, ChipIcon, CodeSheetIcon, CopyIcon, LockIcon, TokenIcon } from "../../components/icons";
+import { CheckIcon, CopyIcon, TokenIcon } from "../../components/icons";
 import { act } from "./state";
 import { CREATE_NOTES, METHOD_LABELS } from "./methods";
 import { AccessBody } from "./access";
@@ -18,9 +18,13 @@ type PinStep = Extract<Vault["step"], { step: "pin" }>;
 /** How long "I wrote it down" waits before it can be pressed without a copy, in ms. */
 const CODE_READ_MS = 3000;
 
-/** A secret field: read on submit, cleared when the card moves on. */
+/**
+ * A secret field: read on submit, cleared when the card moves on. A `bare` field shows
+ * its label as the placeholder (the card's title already says what it is for).
+ */
 function SecretInput(props: {
   label: string;
+  bare?: boolean;
   code?: boolean;
   disabled?: boolean;
   invalid?: boolean;
@@ -32,7 +36,9 @@ function SecretInput(props: {
   onMount(() => props.ref(el));
   return (
     <label class="vault-field">
-      <span>{props.label}</span>
+      <Show when={!props.bare}>
+        <span>{props.label}</span>
+      </Show>
       <input
         ref={el}
         type={props.code ? "text" : "password"}
@@ -41,7 +47,8 @@ function SecretInput(props: {
         spellcheck={false}
         disabled={props.disabled}
         aria-invalid={props.invalid}
-        placeholder={props.code ? "XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" : ""}
+        aria-label={props.bare ? props.label : undefined}
+        placeholder={props.code ? "XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" : props.bare ? props.label : ""}
         onInput={() => props.onInput?.(el)}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
@@ -202,12 +209,13 @@ export function VaultBody(props: { token: number; body: Vault }) {
     ),
   );
 
-  const icon = () => {
-    const s = step().step;
-    if (s === "touch" || s === "connect") return <TokenIcon size={17} />;
-    if (s === "code") return <CodeSheetIcon size={17} />;
-    if (s === "access") return <ChipIcon size={17} />;
-    return <LockIcon />;
+  // Unlocking with a password or a recovery code: the other of the two, if the keyring
+  // has it.
+  const switchTo = () => {
+    const f = secretForm();
+    if (!f || f.new || b().methods.length < 2) return null;
+    if (f.method === "recovery_code") return { method: "password" as const, label: "Use the password instead" };
+    return b().methods.includes("recovery_code") ? { method: "recovery_code" as const, label: "Use a recovery code instead" } : null;
   };
   const accessStep = () => {
     const s = step();
@@ -222,7 +230,6 @@ export function VaultBody(props: { token: number; body: Vault }) {
   return (
     <>
       <header class="pw-head">
-        <span class="pw-badge">{icon()}</span>
         <div class="pw-heading">
           <h2 class="pw-title">{b().title}</h2>
           <Show when={b().subject}>
@@ -254,6 +261,7 @@ export function VaultBody(props: { token: number; body: Vault }) {
                 <div class="vault-group">
                   <SecretInput
                     label={code() ? "Recovery code" : st().new ? "New password" : "Password"}
+                    bare={!st().new}
                     code={code()}
                     disabled={busy()}
                     invalid={!!b().error && !busy()}
@@ -296,20 +304,6 @@ export function VaultBody(props: { token: number; body: Vault }) {
                     {b().error}
                     <Show when={b().wait_ms}>{waiting() > 0 ? ` Try again in ${waiting()} s.` : " Try again."}</Show>
                   </p>
-                </Show>
-                <Show when={!st().new && b().methods.length > 1}>
-                  <button
-                    type="button"
-                    class="vault-switch"
-                    disabled={busy()}
-                    onClick={() => {
-                      clear();
-                      const other = code() ? "password" : b().methods.includes("recovery_code") ? "recovery_code" : null;
-                      if (other) act(props.token, { do: "method", method: other });
-                    }}
-                  >
-                    {code() ? "Use the password instead" : "Use a recovery code instead"}
-                  </button>
                 </Show>
                 <Show when={st().new && b().creating && b().methods.length > 1}>
                   <button
@@ -394,6 +388,21 @@ export function VaultBody(props: { token: number; body: Vault }) {
         </p>
       </Show>
       <footer class="pw-foot">
+        <Show when={switchTo()}>
+          {(other) => (
+            <button
+              type="button"
+              class="vault-switch"
+              disabled={busy()}
+              onClick={() => {
+                clear();
+                act(props.token, { do: "method", method: other().method });
+              }}
+            >
+              {other().label}
+            </button>
+          )}
+        </Show>
         <div class="card-actions">
           <Switch>
             <Match when={codeStep()}>

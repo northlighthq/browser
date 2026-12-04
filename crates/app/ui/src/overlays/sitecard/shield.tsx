@@ -3,8 +3,7 @@
 import { For, Show } from "solid-js";
 import type { ShieldCard } from "../../bindings/ShieldCard";
 import type { UiSiteCard } from "../../bindings/UiSiteCard";
-import { ShieldIcon } from "../../components/icons";
-import { CountUp, Fold, Hero, sessionNote, Stat } from "./parts";
+import { Count, Fold, Hero, sessionNote, Stat } from "./parts";
 import { Component } from "./components";
 
 export function ShieldBody(props: { card: UiSiteCard; shield: ShieldCard }) {
@@ -14,14 +13,14 @@ export function ShieldBody(props: { card: UiSiteCard; shield: ShieldCard }) {
     !s().enabled ? "Blocking is off" : s().allowed ? "Ads allowed on this site" : s().requests === 0 ? "Nothing to block" : "Trackers blocked";
   return (
     <>
-      <Hero icon={<ShieldIcon />} title={title()} site={props.card.site} session={props.card.session} />
+      <Hero title={title()} site={props.card.site} session={props.card.session} />
       <div class="card-stats">
         <Stat value={s().requests} label={s().requests === 1 ? "request" : "requests"} />
         <Stat value={s().hosts} label={s().hosts === 1 ? "host" : "hosts"} />
         <Stat value={s().thirdPartyHosts} label="third-party" tone={s().thirdPartyHosts > 0 && protecting() ? "warn" : undefined} />
-        <Stat value={s().cosmeticRules} label="hiding rules" />
       </div>
-      <For each={s().sections}>
+      {/* With nothing blocked, the figures already say so: no empty hosts list. */}
+      <For each={s().sections.filter((section) => section.id !== "browser.hosts" || s().hosts > 0)}>
         {(section) => (
           <Fold
             id={section.id}
@@ -30,7 +29,7 @@ export function ShieldBody(props: { card: UiSiteCard; shield: ShieldCard }) {
             plugin={section.plugin}
             summary={
               section.id === "browser.hosts" && s().hosts > 0 ? (
-                <CountUp value={s().hosts} />
+                <Count value={s().hosts} />
               ) : section.id === "browser.site" ? (
                 protecting() ? (s().hidingOff ? "Blocking, not hiding" : "On") : "Off"
               ) : undefined

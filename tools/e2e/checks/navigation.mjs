@@ -4,18 +4,18 @@
 // Order: "address bar input navigates" runs on the start tab, and "back and forward"
 // walks the history it leaves. "window.open from a page opens a tab" needs the tab that
 // shows Fixture Two and expects it to be the only tab. "zoom steps through presets"
-// expects the fixture origin at 100 %. "permission requests are asked" asks from the
-// page that "page dialogs are asked" leaves open. "a tab whose renderer ended" (Linux
-// only) kills the renderers of hosts of its own, which no other open tab shares. The PDF
-// checks share the viewer that "PDFs open in the built-in viewer" opens, until "the PDF
-// viewer draws annotations" leaves it; "the PDF viewer saves a document" expects no
-// other viewer open.
+// expects the fixture origin at 100 %; "zoom is kept per site" then needs the active tab
+// on it and leaves it at 100 %. "permission requests are asked" asks from the page that
+// "page dialogs are asked" leaves open. "a tab whose renderer ended" (Linux only) kills
+// the renderers of hosts of its own, which no other open tab shares. The PDF checks share
+// the viewer that "PDFs open in the built-in viewer" opens, until "the PDF viewer draws
+// annotations" leaves it; "the PDF viewer saves a document" expects no other viewer open.
 
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
-import { origin, server, flakyDown } from "../lib/fixtures.mjs";
+import { cardOrigin, origin, server, flakyDown } from "../lib/fixtures.mjs";
 import { allTargets, targets, waitFor, Session, Skipped, check, uiState, command, activeTitle, ui, stderr, sleep, profile } from "../lib/harness.mjs";
 import { answerWith, startFakePortal } from "../lib/portal.mjs";
 
@@ -445,6 +445,43 @@ export const zoom = check("zoom steps through presets and resets", async () => {
   await command({ cmd: "zoom_out" });
   await command({ cmd: "zoom_out" });
   await waitFor("90%", async () => (await uiState()).zoom === 90);
+  await command({ cmd: "zoom_reset" });
+  await waitFor("100%", async () => (await uiState()).zoom === 100);
+});
+
+/** The active tab's address and zoom, as the address bar shows them. */
+const activeZoom = async () => {
+  const s = await uiState();
+  return { url: s.tabs.find((t) => t.id === s.active)?.url ?? "", zoom: s.zoom };
+};
+
+export const zoomPerSite = check("zoom is kept per site in memory, not in the profile", async () => {
+  const prefsFile = join(profile, "Default", "Preferences");
+  const before = existsSync(prefsFile) ? statSync(prefsFile).mtimeMs : 0;
+  const start = await waitFor("fixture origin", async () => {
+    const a = await activeZoom();
+    return a.url.startsWith(origin) && a.url;
+  });
+  await command({ cmd: "zoom_in" });
+  await waitFor("110%", async () => (await uiState()).zoom === 110);
+  // Another site has its own zoom, and the first one keeps its own.
+  await command({ cmd: "navigate", input: `${cardOrigin}/one.html` });
+  await waitFor("the other site at 100%", async () => {
+    const a = await activeZoom();
+    return a.url.startsWith(cardOrigin) && a.zoom === 100;
+  });
+  // Back to the page it found, which later checks rely on (no other tab at /one.html).
+  await command({ cmd: "navigate", input: start });
+  await waitFor("the first site at 110% again", async () => {
+    const a = await activeZoom();
+    return a.url.startsWith(origin) && a.zoom === 110;
+  });
+  // Chromium writes its preferences some seconds after a change; once it has, the
+  // sites with a zoom of their own must not be in the file.
+  await waitFor("Preferences written", () => existsSync(prefsFile) && statSync(prefsFile).mtimeMs > before, 30000);
+  const zoomed = JSON.parse(readFileSync(prefsFile, "utf8")).partition?.per_host_zoom_levels ?? {};
+  const hosts = Object.values(zoomed).flatMap((byHost) => Object.keys(byHost));
+  if (hosts.length > 0) throw new Error(`Preferences lists zoomed sites: ${hosts.join(", ")}`);
   await command({ cmd: "zoom_reset" });
   await waitFor("100%", async () => (await uiState()).zoom === 100);
 });

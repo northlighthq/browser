@@ -160,7 +160,6 @@ pub struct ShieldCard {
     /// Distinct blocked hosts, and how many of them are third-party.
     pub hosts: u32,
     pub third_party_hosts: u32,
-    pub cosmetic_rules: u32,
     pub sections: Vec<UiSection>,
 }
 
@@ -472,7 +471,6 @@ pub fn shield_card(state: &ShieldState, host: &str, sections: &Sections) -> Shie
         hosts: u32::try_from(record.hosts.len()).unwrap_or(u32::MAX),
         third_party_hosts: u32::try_from(record.hosts.iter().filter(|h| h.third_party).count())
             .unwrap_or(u32::MAX),
-        cosmetic_rules: record.cosmetic_rules,
         sections: drawn,
     }
 }

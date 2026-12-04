@@ -21,7 +21,8 @@ import { placed, status, ui } from "../app/store";
 import { NewTabRow } from "./tablist/newtab";
 import { PinnedGrid } from "./tablist/pinned";
 import { TabRows } from "./tablist/rows";
-import { rowsMoving, shownTabs, viewedWorkspace } from "./tablist/state";
+import { acceptsRows, dropInList, rowsMoving, setSlot, shownTabs, slotFromY, viewedWorkspace } from "./tablist/state";
+import { target } from "../app/interact";
 import { topBarShown } from "../layout/topbar";
 import { Footer } from "./footer";
 import { PluginSlot, WidgetLibrary } from "../plugins/slot";
@@ -74,8 +75,15 @@ export function Sidebar() {
     void rowsMoving();
     queueMicrotask(placeHighlight);
   });
+  // The list's size, and the rows' together: a row added, or a closing row that shrinks
+  // and goes, moves the rows below it without resizing the active one.
   const resize = new ResizeObserver(placeHighlight);
-  onMount(() => resize.observe(list));
+  onMount(() => {
+    resize.observe(list);
+    const rows = list.querySelector<HTMLElement>(".tabs");
+    if (rows) resize.observe(rows);
+    else console.error("the tab list has no rows container; the highlight may lag behind added or closed tabs");
+  });
 
   // Switching workspaces slides the tab list in from the side of the new workspace (by
   // its place in the switcher); coming back from the settings fades the sidebar in.
@@ -198,8 +206,26 @@ export function Sidebar() {
         onDblClick={(e) => emptyClicks.double(e) && runGesture("sidebar_empty_double_click")}
       >
         <span ref={highlight} class="highlight" aria-hidden="true" />
-        <NewTabRow />
+        {/* Above the tabs or after the last one (Appearance settings); placed in the
+            document there, so the keyboard reaches it in the order it is seen. */}
+        <Show when={ui.settings.newTabPosition === "top"}>
+          <NewTabRow />
+        </Show>
         <TabRows />
+        <Show when={ui.settings.newTabPosition === "bottom"}>
+          <NewTabRow />
+        </Show>
+        {/* The room below the tabs: a drop there puts rows at the end of the list. */}
+        <div
+          class="tabs-end"
+          ref={(el) =>
+            target(el, {
+              accepts: acceptsRows,
+              over: (p, _x, y) => setSlot(slotFromY(y, p)),
+              drop: (p, _x, y) => dropInList(p, y),
+            })
+          }
+        />
       </div>
       <DownloadsSheet sheet={downloads} ref={(el) => (panel = el)} />
       <WorkspacesSheet sheet={spaces} ref={(el) => (spacesPanel = el)} />

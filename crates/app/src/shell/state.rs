@@ -60,6 +60,8 @@ pub(super) struct Shell {
     pub(super) veil_token: Option<u32>,
     pub(super) address_bar: AddressBar,
     pub(super) sidebar_side: SidebarSide,
+    /// Where the sidebar's new tab row is.
+    pub(super) new_tab_position: NewTabPosition,
     /// The browser's own layout (`theme::builtin::default_layout`), read when the
     /// browser starts.
     pub(super) own_layout: Option<theme::layout::Layout>,
@@ -123,6 +125,9 @@ pub(super) struct Shell {
     pub(super) last_file_dialog: u32,
     /// The sidebar shows icons only.
     pub(super) compact: bool,
+    /// The sidebar is hidden (`cycle_sidebar`) until it is cycled back or the address
+    /// field it holds is asked for. Not saved: every window starts with it shown.
+    pub(super) sidebar_hidden: bool,
     /// URLs of closed tabs and their sessions, most recent last, for Ctrl+Shift+T.
     pub(super) closed: Vec<(String, Session)>,
     /// Result of the search in the active tab while the find bar is open.
@@ -160,6 +165,10 @@ pub(super) struct Shell {
     pub(super) suggest_generation: u64,
     /// The remote suggestion request for the current input, waiting or running.
     pub(super) suggest_pending: Option<PendingSuggest>,
+    /// Suggestion requests of new tab pages' search boxes, by their own generation
+    /// number (`suggestions::answer_new_tab`).
+    pub(super) new_tab_suggest: HashMap<u64, NewTabSuggest>,
+    pub(super) new_tab_suggest_generation: u64,
     /// Settings the UI shows and changes (see `settings::Settings`).
     pub(super) search: EngineId,
     pub(super) custom_engines: Vec<CustomEngine>,
@@ -249,6 +258,9 @@ pub(super) struct Shell {
     /// (discarded ones included) belongs to the session. Dropping a private session's
     /// context, once its browsers are gone, is what discards its data.
     pub(super) contexts: HashMap<Session, RequestContext>,
+    /// Watches of each session's per-host zoom (`page_zoom`), the default session's
+    /// included; removed with the session's context, which they would keep alive.
+    pub(super) zoom_watches: HashMap<Session, Registration>,
     /// Sessions whose context CEF has initialized and that use the profile directory
     /// they were given: only their contexts take browsers (see `tab_views::session_context`).
     pub(super) ready: HashSet<Session>,

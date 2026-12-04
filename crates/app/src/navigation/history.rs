@@ -98,24 +98,6 @@ pub fn suggest(
     out
 }
 
-/// Up to `limit` recently visited sites, one page per host (its most recent visit),
-/// most recent first. The new tab page shows them.
-pub fn recent_sites(visits: &[Visit], limit: usize) -> Vec<&Visit> {
-    let mut hosts: Vec<&str> = Vec::new();
-    let mut out = Vec::new();
-    for v in visits {
-        if out.len() >= limit {
-            break;
-        }
-        let host = host_of(&v.url);
-        if !hosts.contains(&host) {
-            hosts.push(host);
-            out.push(v);
-        }
-    }
-    out
-}
-
 /// The host of a web address, without port, user information or a leading `www.`.
 pub fn host_of(url: &str) -> &str {
     let rest = strip_scheme(url);
@@ -132,23 +114,6 @@ fn strip_scheme(url: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn recent_sites_keep_the_latest_page_of_each_host() {
-        let v = visits(&[
-            ("https://a.test/1", "A one"),
-            ("https://b.test/", "B"),
-            ("https://a.test/2", "A two"),
-            ("https://www.c.test/", "C"),
-        ]);
-        // The first entry is the most recent visit.
-        let titles: Vec<&str> = recent_sites(&v, 10)
-            .iter()
-            .map(|v| v.title.as_str())
-            .collect();
-        assert_eq!(titles, ["A one", "B", "C"]);
-        assert_eq!(recent_sites(&v, 2).len(), 2);
-    }
 
     #[test]
     fn host_ignores_scheme_port_credentials_and_www() {

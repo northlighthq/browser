@@ -132,6 +132,7 @@ struct UiSettings<'a> {
     memory_budget_mb: Option<u64>,
     address_bar: AddressBar,
     sidebar_side: SidebarSide,
+    new_tab_position: NewTabPosition,
     dock_side: DockSide,
     /// The appearance controls' choices; `None` where the theme editor set values no
     /// choice of the control gives.
@@ -544,6 +545,7 @@ pub(super) fn send_pending_state() {
                     .then_some(s.policy.budget_bytes / (1024 * 1024)),
                 address_bar: s.address_bar,
                 sidebar_side: s.sidebar_side,
+                new_tab_position: s.new_tab_position,
                 dock_side: s.dock.setting,
                 accent: appearance.accent,
                 density: appearance.density,

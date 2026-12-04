@@ -27,7 +27,7 @@ Chrome's or Google's user interface.
 - "View page source" in a page's context menu opens its source in a new tab of the
   same session (a private tab's source is fetched privately).
 - Search engines: six built in, plus your own (https URL with `%s`, optional keyword
-  such as `w query`). Suggestions from the search engine are off unless turned on; see
+  such as `w query`). Suggestions from the search engine are on unless turned off; see
   `docs/adr/0010-private-search-suggestions.md` for what they send.
 - An error page for failed navigations (Reload tries the address again), and a page
   for tabs whose page crashed, with a Reload link.

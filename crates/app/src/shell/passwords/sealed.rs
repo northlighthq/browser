@@ -1078,6 +1078,7 @@ fn release_container(id: ContainerId) {
     let (context, ready) = with_shell(|s| {
         let ready = s.ready.remove(&session);
         s.preparing.remove(&session);
+        s.zoom_watches.remove(&session);
         (s.contexts.remove(&session), ready)
     });
     // A context on disk (level "passwords") writes its preferences when it goes.

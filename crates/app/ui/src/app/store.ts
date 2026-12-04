@@ -55,6 +55,7 @@ export const [ui, setUi] = createStore<UiState>({
     memoryBudgetMb: null,
     addressBar: "sidebar",
     sidebarSide: "left",
+    newTabPosition: "bottom",
     dockSide: "right",
     accent: "theme",
     density: "normal",

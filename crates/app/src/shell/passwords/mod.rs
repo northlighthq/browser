@@ -196,7 +196,8 @@ enum After {
     /// waits for the answer and is not made when it warns.
     ReusedSubmit(Box<SubmitCheck>),
     /// A sealed plugin file was sealed or asked for; what was opened waits in `plain`
-    /// for the operation's end.
+    /// for the operation's end. Only installed plugins (Linux) ask for one.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     PluginFile {
         then: PluginFileDone,
         plain: Option<crate::passwords::keys::Plain>,
