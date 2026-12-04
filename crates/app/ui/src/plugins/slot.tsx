@@ -8,6 +8,7 @@ import { For, Show } from "solid-js";
 import type { UiPluginWidget } from "../bindings/UiPluginWidget";
 import { send } from "../app/bridge";
 import { ui } from "../app/store";
+import { PuzzleIcon } from "../components/icons";
 import { PluginTree } from "./render";
 import { act, layoutMode, setLayoutMode, trees } from "./state";
 
@@ -36,7 +37,9 @@ export function PluginFrame(props: { copy: UiPluginWidget }) {
       aria-label={`${copy().title}, from ${copy().pluginName}`}
     >
       <header class="plugin-frame-head" title={`${copy().title} from the plugin ${copy().pluginName} (${copy().plugin})`}>
-        <span class="plugin-frame-mark" aria-hidden="true" />
+        <span class="plugin-frame-mark" aria-hidden="true">
+          <PuzzleIcon size={12} />
+        </span>
         <span class="plugin-frame-name">{copy().pluginName}</span>
         <Show when={copy().development}>
           <span class="plugin-frame-dev">development</span>

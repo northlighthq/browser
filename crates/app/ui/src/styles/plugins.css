@@ -65,11 +65,9 @@ body.compact .widget-library {
 }
 
 .plugin-frame-mark {
-  width: 8px;
-  height: 8px;
+  display: flex;
   flex: none;
-  border-radius: 2px;
-  background: var(--text-4);
+  color: var(--text-3);
 }
 
 .plugin-frame-name {

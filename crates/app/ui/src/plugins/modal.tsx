@@ -8,7 +8,7 @@ import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js";
 import type { UiPluginModal } from "../bindings/UiPluginModal";
 import { send } from "../app/bridge";
 import { ui } from "../app/store";
-import { CloseIcon } from "../components/icons";
+import { CloseIcon, PuzzleIcon } from "../components/icons";
 import { current, endSurface, layoutSize, placePanel, visible } from "../layout/surface";
 import { PluginTree } from "./render";
 
@@ -123,7 +123,9 @@ export function PluginModalLayer(props: { doc: Document }) {
           data-modal-token={open.token}
         >
           <header class="plugin-frame-head plugin-modal-head">
-            <span class="plugin-frame-mark" aria-hidden="true" />
+            <span class="plugin-frame-mark" aria-hidden="true">
+              <PuzzleIcon size={12} />
+            </span>
             <span class="plugin-frame-name">{open.pluginName}</span>
             <Show when={open.development}>
               <span class="plugin-frame-dev">development</span>

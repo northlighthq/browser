@@ -593,6 +593,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Plugin widgets and dialogs name their plugin beside a plugin symbol, no longer a grey
+  square.
 - The shield and lock cards and plugin dialogs draw no rules between their parts:
   sections and buttons are set apart by space alone.
 - The shield and lock cards start with a symbol of their verdict. Only a page that is not
