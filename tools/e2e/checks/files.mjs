@@ -9,7 +9,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { origin } from "../lib/fixtures.mjs";
+import { origin, privateToken } from "../lib/fixtures.mjs";
 import { Session, Skip, check, command, sleep, targets, uiState, waitFor } from "../lib/harness.mjs";
 import { nativeKeyboard } from "../lib/keyboard.mjs";
 import { answerWith, startFakePortal } from "../lib/portal.mjs";
@@ -131,6 +131,8 @@ export const portalChooses = check("files chosen in the portal reach the page; r
     keyboard.press("Tab");
     keyboard.press("Return");
     event = await folderEvent;
+    // Keys pressed before the dialog showed would have reached the page instead.
+    if (fake.requests.length !== asked + 1) throw new Error("the keys meant for Chromium's upload dialog reached the page");
     const listed = event.split(":").slice(2).join(":").split("|").sort().join("|");
     if (!event.startsWith("folder:change:") || listed !== "picked file ü.txt=picked content|second.txt=second content") {
       throw new Error(`a folder: the page got ${event}`);
@@ -148,8 +150,10 @@ export const portalChooses = check("files chosen in the portal reach the page; r
     }
 
     // A private tab's folder stays in its session: Chromium remembers the last folder
-    // per profile, and a private session's profile lives in memory only.
-    const elsewhere = join(dir, "elsewhere");
+    // per profile, and a private session's profile lives in memory only. The folder is
+    // named after the private token, which "nothing a private tab saw was written to the
+    // profile" (shutdown.mjs) looks for on disk.
+    const elsewhere = join(dir, `elsewhere-${privateToken}`);
     mkdirSync(elsewhere);
     writeFileSync(join(elsewhere, "private.txt"), "private content");
     const priv = await openFiles(true);
@@ -163,6 +167,14 @@ export const portalChooses = check("files chosen in the portal reach the page; r
     answerWith(answers, null);
     await choose(s, "other");
     if (lastRequest().options.current_folder === elsewhere) throw new Error("a normal tab's chooser starts in a private tab's folder");
+
+    // The file system picker for opening.
+    answerWith(answers, { response: 0, uris: [uri(picked)] });
+    const opened = await s.eval(`showOpenFilePicker().then(async ([handle]) => {
+      const file = await handle.getFile();
+      return file.name + "=" + await file.text();
+    }, (e) => "error " + e.name)`, true);
+    if (opened !== "picked file ü.txt=picked content") throw new Error(`showOpenFilePicker ended with ${opened}`);
 
     // Saving: the suggested name reaches the portal, the page writes where it answered.
     answerWith(answers, { response: 0, uris: [uri(saved)] });
