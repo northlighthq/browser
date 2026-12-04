@@ -67,6 +67,7 @@ await runSuite([
   dragdrop.pressKeepsFocus,
   dragdrop.dragReorders,
   dragdrop.rowsHoldStillForTab,
+  dragdrop.dropPins,
   tabs.pinAndUnpin,
   tabs.reorderPinnedFirst,
   tabs.closeSelectsNeighbour,
