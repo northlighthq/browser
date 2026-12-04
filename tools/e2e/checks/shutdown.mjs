@@ -50,8 +50,9 @@ export const noChromiumHistory = check("Chromium's history database is gone afte
   }
 });
 
-/** Chromium's per-site answers the browser keeps in step with site-permissions.json. */
-const KEPT_ANSWERS = ["geolocation", "notifications", "clipboard", "automatic_downloads", "pointer_lock", "media_stream_camera", "media_stream_mic"];
+/** Chromium's per-site answers the browser keeps in step with site-permissions.json
+ * (`site_permissions::CHROMIUM_EXCEPTIONS`). */
+const KEPT_ANSWERS = ["geolocation", "notifications", "clipboard", "automatic_downloads", "pointer_lock", "media_stream_camera", "media_stream_mic", "popups", "ar", "camera_pan_tilt_zoom"];
 
 export const noSitesInPreferences = check("Chromium's preferences name no visited site after exit, except answers the user remembered", async () => {
   if (child.exitCode === null) throw new Error("the browser is still running");
