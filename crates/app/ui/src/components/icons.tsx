@@ -367,8 +367,8 @@ function StrokeIcon(props: { size: number; children: JSX.Element }) {
 
 export const KeyIcon = (props: { size?: number }) => (
   <StrokeIcon size={props.size ?? 16}>
-    <circle cx="7.5" cy="15.5" r="4" />
-    <path d="M10.4 12.6 19 4M16 7l2.5 2.5M14 9l2 2" />
+    <circle cx="8" cy="16" r="5" />
+    <path d="M11.5 12.5 20 4M17 7l2.5 2.5M14.5 9.5l2 2" />
   </StrokeIcon>
 );
 
