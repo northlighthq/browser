@@ -13,7 +13,16 @@ import { onPerform } from "../overlays/menu/actions";
 import { menuOpen } from "../overlays/menu/state";
 import { Omnibox } from "../omnibox/omnibox";
 import { DownloadsSheet } from "../sheets/downloads";
-import { LockedSavesSheet, NoticeSheet, PluginNoticeSheet, PromptSheet, RestoreSheet, WarningSheet } from "../sheets/prompt";
+import {
+  CrashLoopSheet,
+  LockedSavesSheet,
+  NoticeSheet,
+  PluginNoticeSheet,
+  PromptSheet,
+  RestoreSheet,
+  SessionSheet,
+  WarningSheet,
+} from "../sheets/prompt";
 import { createSheet } from "../sheets/sheet";
 import { WorkspacesSheet } from "../sheets/workspaces";
 import { deleteWorkspace, renameWorkspace } from "./spaces";
@@ -21,7 +30,8 @@ import { placed, status, ui } from "../app/store";
 import { NewTabRow } from "./tablist/newtab";
 import { PinnedGrid } from "./tablist/pinned";
 import { TabRows } from "./tablist/rows";
-import { rowsMoving, shownTabs, viewedWorkspace } from "./tablist/state";
+import { acceptsRows, dropInList, rowsMoving, setSlot, shownTabs, slotFromY, viewedWorkspace } from "./tablist/state";
+import { target } from "../app/interact";
 import { topBarShown } from "../layout/topbar";
 import { Footer } from "./footer";
 import { PluginSlot, WidgetLibrary } from "../plugins/slot";
@@ -74,8 +84,15 @@ export function Sidebar() {
     void rowsMoving();
     queueMicrotask(placeHighlight);
   });
+  // The list's size, and the rows' together: a row added, or a closing row that shrinks
+  // and goes, moves the rows below it without resizing the active one.
   const resize = new ResizeObserver(placeHighlight);
-  onMount(() => resize.observe(list));
+  onMount(() => {
+    resize.observe(list);
+    const rows = list.querySelector<HTMLElement>(".tabs");
+    if (rows) resize.observe(rows);
+    else console.error("the tab list has no rows container; the highlight may lag behind added or closed tabs");
+  });
 
   // Switching workspaces slides the tab list in from the side of the new workspace (by
   // its place in the switcher); coming back from the settings fades the sidebar in.
@@ -170,6 +187,8 @@ export function Sidebar() {
     document.removeEventListener("keydown", onKeyDown);
     window.removeEventListener("blur", onBlur);
   });
+  // The browser's own sheets about the last runs come before the other notices.
+  const sessionSheets = () => ui.sessionRestore.crashLoop !== null || (ui.sessionRestore.offer?.shown ?? false);
 
   return (
     <>
@@ -198,8 +217,26 @@ export function Sidebar() {
         onDblClick={(e) => emptyClicks.double(e) && runGesture("sidebar_empty_double_click")}
       >
         <span ref={highlight} class="highlight" aria-hidden="true" />
-        <NewTabRow />
+        {/* Above the tabs or after the last one (Appearance settings); placed in the
+            document there, so the keyboard reaches it in the order it is seen. */}
+        <Show when={ui.settings.newTabPosition === "top"}>
+          <NewTabRow />
+        </Show>
         <TabRows />
+        <Show when={ui.settings.newTabPosition === "bottom"}>
+          <NewTabRow />
+        </Show>
+        {/* The room below the tabs: a drop there puts rows at the end of the list. */}
+        <div
+          class="tabs-end"
+          ref={(el) =>
+            target(el, {
+              accepts: acceptsRows,
+              over: (p, _x, y) => setSlot(slotFromY(y, p)),
+              drop: (p, _x, y) => dropInList(p, y),
+            })
+          }
+        />
       </div>
       <DownloadsSheet sheet={downloads} ref={(el) => (panel = el)} />
       <WorkspacesSheet sheet={spaces} ref={(el) => (spacesPanel = el)} />
@@ -210,14 +247,39 @@ export function Sidebar() {
         {(warning) => <WarningSheet warning={warning} />}
       </Show>
       <Show when={!ui.prompt && !ui.warning && ui.notice}>{(notice) => <NoticeSheet notice={notice()} />}</Show>
-      <Show when={!ui.prompt && !ui.warning && !ui.notice && ui.restoreOffer} keyed>
+      <Show when={!ui.prompt && !ui.warning && !ui.notice && ui.sessionRestore.crashLoop}>
+        {(failures) => <CrashLoopSheet failures={failures()} />}
+      </Show>
+      <Show when={!ui.prompt && !ui.warning && !ui.notice && !ui.sessionRestore.crashLoop && ui.restoreOffer} keyed>
         {(offer) => <RestoreSheet offer={offer} />}
       </Show>
-      <Show when={!ui.prompt && !ui.warning && !ui.notice && !ui.restoreOffer && ui.lockedSaves} keyed>
+      <Show
+        when={
+          !ui.prompt &&
+          !ui.warning &&
+          !ui.notice &&
+          !ui.sessionRestore.crashLoop &&
+          !ui.restoreOffer &&
+          ui.sessionRestore.offer?.shown &&
+          ui.sessionRestore.offer
+        }
+        keyed
+      >
+        {(offer) => <SessionSheet offer={offer} />}
+      </Show>
+      <Show when={!ui.prompt && !ui.warning && !ui.notice && !sessionSheets() && !ui.restoreOffer && ui.lockedSaves} keyed>
         {(saves) => <LockedSavesSheet saves={saves} />}
       </Show>
       <Show
-        when={!ui.prompt && !ui.warning && !ui.notice && !ui.restoreOffer && !ui.lockedSaves && ui.pluginNotices.at(-1)}
+        when={
+          !ui.prompt &&
+          !ui.warning &&
+          !ui.notice &&
+          !sessionSheets() &&
+          !ui.restoreOffer &&
+          !ui.lockedSaves &&
+          ui.pluginNotices.at(-1)
+        }
         keyed
       >
         {(notice) => <PluginNoticeSheet notice={notice} />}

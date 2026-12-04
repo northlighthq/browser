@@ -14,7 +14,7 @@
 //! maps a chosen id back to its action and parameter (see [`Built::actions`]).
 
 use crate::input::keymap::Keymap;
-use crate::input::menu_actions::{Chord, MenuAction as Action};
+use crate::input::menu_actions::{self, Chord, MenuAction as Action};
 use crate::workspace::session::ContainerId;
 use crate::workspace::spaces::{self, Color, GroupId, Icon, WorkspaceId};
 use crate::workspace::tabs::TabId;
@@ -147,6 +147,10 @@ pub const FACT_KEYS: &[&str] = &[
     "can_go_forward",
     "loading",
     "page.has_address",
+    // The page has a source Chromium shows (`omnibox::view_source`).
+    "page.has_source",
+    // The page is the active tab's (in a split view, the other page is not).
+    "page.active",
     // The search engine's name, for labels.
     "search.engine",
     // Tabs, groups and workspaces, from the browser's state.
@@ -540,6 +544,7 @@ pub enum MenuIcon {
     Collapse,
     Expand,
     Bolt,
+    Print,
 }
 
 impl From<Icon> for MenuIcon {
@@ -584,6 +589,15 @@ pub enum MenuItem {
         /// A colour dot: the current colour, for a submenu of colours.
         color: Option<Color>,
         items: Vec<MenuItem>,
+    },
+    /// The active page's zoom, with buttons to zoom out, back to 100 % and in. The UI
+    /// page runs the zoom commands itself and leaves the menu open, so the row shows
+    /// each step; a native menu leaves the row out (the shortcuts still work). The
+    /// shortcuts are the user's, as text, for the buttons' tooltips.
+    Zoom {
+        zoom_out: Option<String>,
+        reset: Option<String>,
+        zoom_in: Option<String>,
     },
 }
 
@@ -833,7 +847,7 @@ pub fn is_enabled(items: &[MenuItem], id: u32) -> bool {
     items.iter().any(|item| match item {
         MenuItem::Action { id: i, enabled, .. } => *i == id && *enabled,
         MenuItem::Submenu { items, .. } => is_enabled(items, id),
-        MenuItem::Separator => false,
+        MenuItem::Separator | MenuItem::Zoom { .. } => false,
     })
 }
 
@@ -863,6 +877,8 @@ enum Generator {
     Theme,
     Spelling,
     SettingOptions,
+    /// The zoom row (`MenuItem::Zoom`).
+    Zoom,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1048,6 +1064,10 @@ const ENTRIES: &[Entry] = &[
     item(C::Page, 0, A::NavReload, "Reload").when("!loading").icon(I::Reload),
     item(C::Page, 0, A::NavStop, "Stop").when("loading").icon(I::Close),
     item(C::Page, 1, A::PageCopyAddress, "Copy page address").when("page.has_address").icon(I::Link),
+    item(C::Page, 1, A::PageViewSource, "View page source").when("page.has_source").icon(I::Code),
+    item(C::Page, 1, A::PagePrint, "Print…").icon(I::Print),
+    // Zoom acts on the active page, which a split view's other page is not.
+    inline(C::Page, 2, Generator::Zoom).when("page.active"),
     item(C::Developer, 0, A::PageInspect, "Inspect").icon(I::Code),
     // The split view divider.
     item(C::Divider, 0, A::SplitCenter, "Center the divider").icon(I::Split),
@@ -1115,9 +1135,12 @@ const ENTRIES: &[Entry] = &[
     item(C::Sidebar, 1, A::SettingsOpen, "Settings").icon(I::Gear),
     item(C::Profile, 0, A::SettingsOpen, "Settings").icon(I::Gear),
     submenu(C::Profile, 0, "New tab in container", Generator::NewTabInContainer).when("containers").icon(I::Container),
+    // Here too: the footer shows no workspace switcher while there is one workspace.
+    item(C::Profile, 0, A::WorkspaceNew, "New workspace").icon(I::Workspace),
     inline(C::ContainerPicker, 0, Generator::NewTabInContainer).when("containers"),
     inline(C::ContainerPicker, 1, Generator::WorkspaceForContainer).when("containers"),
     item(C::ContainerPicker, 2, A::ContainerNew, "New container").icon(I::Plus),
+    item(C::ContainerPicker, 2, A::ContainersManage, "Manage containers…").icon(I::Gear),
     submenu(C::Profile, 0, "Theme", Generator::Theme).icon(I::Sun),
     item(C::Profile, 0, A::SidebarToggleCompact, "Compact sidebar").icon(I::Sidebar),
     item(C::Profile, 0, A::WidgetsArrange, "Arrange widgets").when("widgets").icon(I::Sidebar),
@@ -1286,6 +1309,16 @@ impl Assembler<'_> {
     fn generate(&mut self, out: &mut Vec<MenuItem>, generator: Generator) {
         let data = self.data;
         match generator {
+            Generator::Zoom => {
+                use crate::input::actions::Action as Bound;
+                let shown =
+                    |action| menu_actions::shown_chord(&data.keymap, action).map(Chord::label);
+                out.push(MenuItem::Zoom {
+                    zoom_out: shown(Bound::ZoomOut),
+                    reset: shown(Bound::ZoomReset),
+                    zoom_in: shown(Bound::ZoomIn),
+                });
+            }
             Generator::MoveToWorkspace => {
                 for w in &data.workspaces {
                     let label = w.name.clone();
@@ -1545,7 +1578,7 @@ fn even_icons(items: &mut [MenuItem]) {
         .filter_map(|item| match item {
             MenuItem::Action { icon, color, .. } => Some(icon.is_some() || color.is_some()),
             MenuItem::Submenu { icon, color, .. } => Some(icon.is_some() || color.is_some()),
-            MenuItem::Separator => None,
+            MenuItem::Separator | MenuItem::Zoom { .. } => None,
         })
         .collect();
     let mixed = glyphs.contains(&true) && glyphs.contains(&false);
@@ -1598,7 +1631,8 @@ mod tests {
         f
     }
 
-    /// The labels of a menu, `-` for separators and `>label` for submenus.
+    /// The labels of a menu, `-` for separators, `>label` for submenus and `[zoom]` for
+    /// the zoom row.
     fn labels(items: &[MenuItem]) -> Vec<String> {
         items
             .iter()
@@ -1606,6 +1640,7 @@ mod tests {
                 MenuItem::Action { label, .. } => label.clone(),
                 MenuItem::Separator => "-".into(),
                 MenuItem::Submenu { label, .. } => format!(">{label}"),
+                MenuItem::Zoom { .. } => "[zoom]".into(),
             })
             .collect()
     }
@@ -1618,7 +1653,7 @@ mod tests {
                 MenuItem::Action { icon, color, .. } | MenuItem::Submenu { icon, color, .. } => {
                     Some(icon.is_some() || color.is_some())
                 }
-                MenuItem::Separator => None,
+                MenuItem::Separator | MenuItem::Zoom { .. } => None,
             })
             .collect()
     }
@@ -1992,7 +2027,7 @@ mod tests {
                 match i {
                     MenuItem::Action { id, .. } => ids.push(*id),
                     MenuItem::Submenu { items, .. } => collect(items, ids),
-                    MenuItem::Separator => {}
+                    MenuItem::Separator | MenuItem::Zoom { .. } => {}
                 }
             }
         }
@@ -2173,12 +2208,13 @@ mod tests {
     }
 
     #[test]
-    fn profile_menu_offers_settings_theme_compact_sidebar_and_lock_everything() {
+    fn profile_menu_offers_settings_a_workspace_theme_compact_sidebar_and_lock_everything() {
         let menu = build(&[C::Profile], &Facts::default(), &MenuData::default());
         assert_eq!(
             labels(&menu.items),
             [
                 "Settings",
+                "New workspace",
                 ">Theme",
                 "Compact sidebar",
                 "-",
@@ -2188,7 +2224,7 @@ mod tests {
     }
 
     #[test]
-    fn container_picker_lists_containers_then_offers_a_new_one() {
+    fn container_picker_lists_containers_then_offers_a_new_one_and_their_settings() {
         let data = MenuData {
             containers: vec![ContainerChoice {
                 id: 1,
@@ -2205,14 +2241,24 @@ mod tests {
         );
         assert_eq!(
             labels(&menu.items),
-            ["Work", "-", "Workspace for Work", "-", "New container"]
+            [
+                "Work",
+                "-",
+                "Workspace for Work",
+                "-",
+                "New container",
+                "Manage containers…"
+            ]
         );
         let empty = build(
             &[C::ContainerPicker],
             &Facts::default(),
             &MenuData::default(),
         );
-        assert_eq!(labels(&empty.items), ["New container"]);
+        assert_eq!(
+            labels(&empty.items),
+            ["New container", "Manage containers…"]
+        );
     }
 
     #[test]
@@ -2225,6 +2271,55 @@ mod tests {
             _ => None,
         });
         assert_eq!(shortcut.as_deref(), Some("Ctrl+T"));
+    }
+
+    #[test]
+    fn page_menu_offers_zoom_only_for_the_active_page() {
+        let mut f = Facts::default();
+        f.set("page.has_address", true).set("page.active", true);
+        let active = build(&[C::Page], &f, &MenuData::default());
+        assert_eq!(
+            labels(&active.items).last().map(String::as_str),
+            Some("[zoom]")
+        );
+        // The other page of a split view: the zoom commands would act on the active one.
+        f.set("page.active", false);
+        let other = build(&[C::Page], &f, &MenuData::default());
+        assert!(!labels(&other.items).contains(&"[zoom]".to_string()));
+    }
+
+    #[test]
+    fn zoom_row_shows_the_users_zoom_shortcuts() {
+        let mut f = Facts::default();
+        f.set("page.active", true);
+        let menu = build(&[C::Page], &f, &MenuData::default());
+        let Some(MenuItem::Zoom {
+            zoom_out,
+            reset,
+            zoom_in,
+        }) = menu
+            .items
+            .iter()
+            .find(|i| matches!(i, MenuItem::Zoom { .. }))
+        else {
+            panic!("no zoom row: {:?}", labels(&menu.items));
+        };
+        // The default keymap's chords; the main keyboard's before the keypad's.
+        assert_eq!(zoom_out.as_deref(), Some("Ctrl+-"));
+        assert_eq!(reset.as_deref(), Some("Ctrl+0"));
+        assert_eq!(zoom_in.as_deref(), Some("Ctrl++"));
+        // The row takes no menu action: every action belongs to a row of its own.
+        fn rows(items: &[MenuItem]) -> usize {
+            items
+                .iter()
+                .map(|i| match i {
+                    MenuItem::Action { .. } => 1,
+                    MenuItem::Submenu { items, .. } => rows(items),
+                    MenuItem::Separator | MenuItem::Zoom { .. } => 0,
+                })
+                .sum()
+        }
+        assert_eq!(menu.actions.len(), rows(&menu.items));
     }
 
     #[test]

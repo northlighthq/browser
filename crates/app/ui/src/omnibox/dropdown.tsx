@@ -25,9 +25,12 @@ export function Dropdown(props: {
   const place = () => {
     if (!list || gone) return;
     const field = props.wrap.getBoundingClientRect();
+    // In the top bar's own document the list starts below the bar, never over its edge.
+    const view = props.wrap.ownerDocument.defaultView;
+    const bar = props.wrap.ownerDocument !== document && view ? view.innerHeight : 0;
     send({
       cmd: "place_dropdown",
-      area: [Math.round(field.left), Math.round(field.bottom + 4), Math.round(field.width), Math.ceil(list.getBoundingClientRect().height)],
+      area: [Math.round(field.left), Math.round(Math.max(field.bottom + 4, bar)), Math.round(field.width), Math.ceil(list.getBoundingClientRect().height)],
     });
   };
   const mount = () => surfaceDoc()?.getElementById("dropdown-layer") ?? undefined;

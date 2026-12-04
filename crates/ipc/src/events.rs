@@ -111,6 +111,8 @@ pub enum Setting {
     Gestures,
     AddressBar,
     SidebarSide,
+    /// Whether the new tab row is above the tabs or after the last one.
+    NewTabPosition,
     /// The list of custom search engines (added, edited or removed).
     SearchEngines,
     RemoteSuggestions,
@@ -119,6 +121,8 @@ pub enum Setting {
     Privacy,
     /// Accent colour, density, corners or glass.
     Appearance,
+    /// An option of Settings, Chromium (a Chromium feature or preference).
+    Chromium,
 }
 
 /// Where a tab is or navigated to. Each field needs more than the event's base

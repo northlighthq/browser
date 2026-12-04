@@ -6,7 +6,7 @@
 
 import { createSignal, onCleanup, Show } from "solid-js";
 import type { UiCard } from "../../bindings/UiCard";
-import { KeyIcon, LockIcon, MoreIcon } from "../../components/icons";
+import { LockIcon, MoreIcon } from "../../components/icons";
 import { act } from "./state";
 
 export function SaveBody(props: { token: number; body: Extract<UiCard, { card: "save" }> }) {
@@ -23,9 +23,6 @@ export function SaveBody(props: { token: number; body: Extract<UiCard, { card: "
   return (
     <>
       <header class="pw-head">
-        <span class="pw-badge">
-          <KeyIcon size={16} />
-        </span>
         <h2 class="pw-title">
           {props.body.update ? "Update the password for " : "Save password for "}
           <span class="pw-host">{props.body.site}</span>?

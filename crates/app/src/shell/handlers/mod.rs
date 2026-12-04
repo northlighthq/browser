@@ -10,17 +10,21 @@ mod audio;
 mod context_menu;
 mod display;
 mod download;
+mod file_dialog;
 mod find;
 mod jsdialog;
 mod keyboard;
 mod life_span;
 mod load;
 mod permission;
+mod print;
 mod request;
 use audio::*;
 pub(super) use context_menu::*;
 use display::*;
 pub(super) use download::*;
+// Pop-up windows choose files as tabs do (`popup_windows`).
+pub(super) use file_dialog::PortalDialogHandler;
 pub(super) use find::*;
 use jsdialog::*;
 pub(super) use keyboard::*;
@@ -28,6 +32,8 @@ pub(super) use life_span::*;
 use load::*;
 // Pop-up windows ask and block as tabs do (`popup_windows`).
 pub(super) use permission::PromptPermissionHandler;
+use print::SaveAsPdfHandler;
+pub(super) use print::{default_print_settings, print_page};
 pub(super) use request::TabRequestHandler;
 
 wrap_browser_view_delegate! {
@@ -132,8 +138,16 @@ wrap_client! {
             Some(SaveDownloadHandler::new())
         }
 
+        fn dialog_handler(&self) -> Option<DialogHandler> {
+            Some(PortalDialogHandler::new())
+        }
+
         fn request_handler(&self) -> Option<RequestHandler> {
             Some(TabRequestHandler::new())
+        }
+
+        fn print_handler(&self) -> Option<PrintHandler> {
+            Some(SaveAsPdfHandler::new())
         }
 
         fn on_process_message_received(

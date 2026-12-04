@@ -1,4 +1,5 @@
-//! What a tab's page reports about itself: its title, address, status text and favicon.
+//! What a tab's page reports about itself: its title, address, status text, favicon and
+//! fullscreen.
 //! Favicons are downloaded and re-encoded by the browser process, so the UI
 //! page only ever sees PNG `data:` URLs.
 
@@ -11,6 +12,13 @@ wrap_display_handler! {
     pub(super) struct TabDisplayHandler;
 
     impl DisplayHandler {
+        // Alloy style leaves the window to the browser (see `fullscreen`).
+        fn on_fullscreen_mode_change(&self, browser: Option<&mut Browser>, fullscreen: i32) {
+            if let Some(browser) = browser {
+                page_fullscreen_changed(browser, fullscreen == 1);
+            }
+        }
+
         fn on_title_change(&self, browser: Option<&mut Browser>, title: Option<&CefString>) {
             let title = title.map(|t| t.to_string()).unwrap_or_default();
             let mut url = String::new();
@@ -37,10 +45,15 @@ wrap_display_handler! {
                     let mut session = None;
                     let tab = browser.as_deref().and_then(tab_of);
                     let committed = url.clone();
+                    let page = browser.as_deref().cloned();
                     update_tab(browser, |e| {
                         e.url = url;
                         session = Some(e.session);
                     });
+                    // The new host may have a zoom of its own.
+                    if let Some(page) = &page {
+                        refresh_tab_zoom(page);
+                    }
                     // What Chromium was told for a visit of a site the tab left.
                     release_visit_answers();
                     if let Some(tab) = tab {
@@ -135,9 +148,21 @@ wrap_download_image_callback! {
                     e.browser.as_ref().is_some_and(|b| b.identifier() == self.browser_id)
                 })?;
                 entry.favicon = favicon;
-                Some(())
+                // A bookmarked page keeps its bookmark's logo current, from the sessions
+                // whose pages may be bookmarked at all (see `toggle_bookmark`).
+                let (url, favicon, session) = (entry.url.clone(), entry.favicon.clone(), entry.session);
+                let bookmark = match favicon {
+                    Some(favicon) if records_history(s, session) => {
+                        bookmarks::set_favicon(&mut s.bookmarks, &url, &favicon)
+                    }
+                    _ => false,
+                };
+                Some(bookmark)
             });
-            if changed.is_some() {
+            if let Some(bookmark) = changed {
+                if bookmark {
+                    save_settings();
+                }
                 push_state();
             }
         }

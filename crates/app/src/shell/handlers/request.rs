@@ -34,6 +34,20 @@ wrap_request_handler! {
             )
         }
 
+        // Called on the UI thread when the renderer of a tab's page ends without the
+        // browser asking. CEF then keeps the dead page's last frame on screen.
+        fn on_render_process_terminated(
+            &self,
+            browser: Option<&mut Browser>,
+            status: TerminationStatus,
+            error_code: i32,
+            _error_string: Option<&CefString>,
+        ) {
+            if let Some(tab) = browser.as_deref().and_then(tab_of) {
+                renderer_ended(tab, status, error_code);
+            }
+        }
+
         // Called on the IO thread for every request of a tab.
         fn resource_request_handler(
             &self,
@@ -114,24 +128,40 @@ wrap_resource_request_handler! {
         // `data:` navigations started by pages). Any other request for the address goes
         // to the network and fails like one for any unknown host, so a page cannot tell
         // this browser apart by it.
+        //
+        // The new tab page's search box asks for suggestions the same way
+        // (`error_page::SUGGEST_URL`); the answer comes from `suggestions::answer_new_tab`.
         fn resource_handler(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             frame: Option<&mut Frame>,
             request: Option<&mut Request>,
         ) -> Option<ResourceHandler> {
-            if CefString::from(&request?.url()).to_string() != error_page::PHOTO_URL {
+            let url = CefString::from(&request?.url()).to_string();
+            let query = error_page::suggest_query(&url);
+            if url != error_page::PHOTO_URL && query.is_none() {
                 return None;
             }
             let frame = frame?;
             let own_page = frame.is_main() == 1 && CefString::from(&frame.url()).to_string().starts_with("data:");
-            own_page.then(|| PhotoHandler::new(Arc::new(AtomicUsize::new(0))))
+            if !own_page {
+                return None;
+            }
+            match query {
+                None => Some(PhotoHandler::new(Arc::new(AtomicUsize::new(0)))),
+                Some(input) => Some(SuggestHandler::new(
+                    browser?.identifier(),
+                    input,
+                    Arc::new(Mutex::new(None)),
+                    Arc::new(AtomicUsize::new(0)),
+                )),
+            }
         }
     }
 }
 
 /// The new tab page's photo (`error_page::PHOTO_URL`), part of the executable.
-const PHOTO: &[u8] = include_bytes!("../../../assets/new-tab-braies.jpg");
+const PHOTO: &[u8] = include_bytes!("../../../assets/new-tab-cabin.jpg");
 
 wrap_resource_handler! {
     struct PhotoHandler {
@@ -179,6 +209,77 @@ wrap_resource_handler! {
             unsafe { std::ptr::copy_nonoverlapping(PHOTO.as_ptr().add(start), data_out, count) };
             self.sent.store(start + count, Ordering::Relaxed);
             // `count` is at most `bytes_to_read`, an i32.
+            *bytes_read = i32::try_from(count).unwrap_or(0);
+            1
+        }
+    }
+}
+
+wrap_resource_handler! {
+    struct SuggestHandler {
+        // The tab asking, what its search box holds, the JSON answer once it is there
+        // and how many of its bytes were read so far.
+        browser_id: i32,
+        input: String,
+        body: Arc<Mutex<Option<Vec<u8>>>>,
+        sent: Arc<AtomicUsize>,
+    }
+
+    impl ResourceHandler {
+        fn open(&self, _request: Option<&mut Request>, handle_request: Option<&mut i32>, callback: Option<&mut Callback>) -> i32 {
+            // Answered later, from the UI thread: the handler waits for `callback`.
+            let Some(callback) = callback else { return 0 };
+            if let Some(handle_request) = handle_request {
+                *handle_request = 0;
+            }
+            let reply = NewTabReply { body: self.body.clone(), callback: callback.clone() };
+            let mut task = NewTabSuggestTask::new(self.browser_id, self.input.clone(), reply);
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot ask for the new tab page's suggestions");
+                return 0;
+            }
+            1
+        }
+
+        fn response_headers(&self, response: Option<&mut Response>, response_length: Option<&mut i64>, _redirect_url: Option<&mut CefString>) {
+            let length = self.body.lock().ok().and_then(|b| b.as_ref().map(Vec::len)).unwrap_or(0);
+            if let Some(response) = response {
+                response.set_status(200);
+                response.set_mime_type(Some(&CefString::from("application/json")));
+                // The page is a `data:` document, whose origin is opaque: without this
+                // its fetch is refused. Only the browser's own pages get this answer.
+                response.set_header_by_name(
+                    Some(&CefString::from("Access-Control-Allow-Origin")),
+                    Some(&CefString::from("*")),
+                    1,
+                );
+            }
+            if let Some(response_length) = response_length {
+                *response_length = i64::try_from(length).unwrap_or(-1);
+            }
+        }
+
+        // CEF's raw output buffer is only written inside the `unsafe` block below.
+        #[allow(clippy::not_unsafe_ptr_arg_deref)]
+        fn read(&self, data_out: *mut u8, bytes_to_read: i32, bytes_read: Option<&mut i32>, _callback: Option<&mut ResourceReadCallback>) -> i32 {
+            let Some(bytes_read) = bytes_read else { return 0 };
+            *bytes_read = 0;
+            let Ok(body) = self.body.lock() else { return 0 };
+            let Some(body) = body.as_ref() else { return 0 };
+            let start = self.sent.load(Ordering::Relaxed);
+            let count = body
+                .len()
+                .saturating_sub(start)
+                .min(usize::try_from(bytes_to_read).unwrap_or(0));
+            if count == 0 || data_out.is_null() {
+                return 0;
+            }
+            // SAFETY: CEF hands a buffer of `bytes_to_read` bytes at `data_out` (checked
+            // not null) and `count` is at most that; `start + count` is at most
+            // `body.len()`, so the source range is inside `body`, which is ours and
+            // cannot overlap CEF's buffer.
+            unsafe { std::ptr::copy_nonoverlapping(body.as_ptr().add(start), data_out, count) };
+            self.sent.store(start + count, Ordering::Relaxed);
             *bytes_read = i32::try_from(count).unwrap_or(0);
             1
         }

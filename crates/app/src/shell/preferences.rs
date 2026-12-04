@@ -18,6 +18,9 @@ pub(super) fn settings_changed(setting: Setting) -> Result<(), String> {
 /// hidden.
 pub(super) fn show_settings(open: bool) {
     dismiss_menu();
+    if open {
+        leave_fullscreen();
+    }
     let (view, column, window, masks, divider, changed) = with_shell(|s| {
         let changed = s.settings_open != open;
         s.settings_open = open;
@@ -33,6 +36,9 @@ pub(super) fn show_settings(open: bool) {
             changed,
         )
     });
+    if !open {
+        backups::settings_closed();
+    }
     if let Some(column) = column {
         View::from(&column).set_visible(i32::from(!open));
     }
@@ -43,7 +49,11 @@ pub(super) fn show_settings(open: bool) {
         divider.set_visible(i32::from(!open));
     }
     if let Some(view) = &view {
-        View::from(view).invalidate_layout();
+        let view = View::from(view);
+        // A hidden sidebar shows while the settings take the window (`lay_out_window`).
+        let hidden = with_shell(|s| s.sidebar_hidden);
+        view.set_visible(i32::from(open || !hidden));
+        view.invalidate_layout();
     }
     if let Some(window) = window {
         window.layout();
@@ -87,6 +97,7 @@ pub(super) fn save_settings() {
                 ad_blocking: s.ad_blocking,
                 privacy: s.privacy,
                 scam: s.scam,
+                chromium: s.chromium.clone(),
                 filter_lists: s.filter_lists.clone(),
                 download_dir: s.custom_download_dir.clone(),
                 memory_budget_mb: s.memory_budget_mb,
@@ -95,6 +106,7 @@ pub(super) fn save_settings() {
                 deleted_containers: s.deleted_containers.clone(),
                 address_bar: s.address_bar,
                 sidebar_side: s.sidebar_side,
+                new_tab_position: s.new_tab_position,
                 theme: s.theme.clone(),
                 theme_overrides: s.theme_overrides.clone(),
                 dock_side: s.dock.setting,
@@ -107,6 +119,7 @@ pub(super) fn save_settings() {
                 replaced_pieces: s.consent.saved(),
                 plugin_widgets: plugin_widgets::saved_placements(),
                 auto_lock_minutes: s.passwords.auto_lock_minutes(),
+                restore_session: s.session_restore.mode,
             },
         )
     });

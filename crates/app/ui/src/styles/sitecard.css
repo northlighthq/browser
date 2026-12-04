@@ -71,8 +71,6 @@ body.surface:not(.shown) .site-card * {
   padding: 16px 16px 14px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  /* The accent washes in from the top, behind the verdict. */
-  background: linear-gradient(180deg, var(--accent-soft) 0, transparent 132px);
 }
 
 .site-card-scroll::-webkit-scrollbar {
@@ -91,35 +89,13 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
 
 /* The verdict. */
 
+/* The verdict: its title, in the state's colour only when it warns. */
 .card-hero {
   display: flex;
-  align-items: center;
-  gap: 12px;
 }
 
-.card-hero-icon {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 13px;
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+.site-card:is(.accent-warn, .accent-bad) .card-hero-text h2 {
   color: var(--accent);
-  animation: hero-icon-in 460ms var(--spring) 60ms backwards;
-}
-
-.card-hero-icon svg {
-  width: 21px;
-  height: 21px;
-}
-
-@keyframes hero-icon-in {
-  from {
-    transform: scale(0.6) rotate(-8deg);
-  }
 }
 
 .card-hero-text {
@@ -131,10 +107,9 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
 
 .card-hero-text h2 {
   margin: 0;
-  font-size: 15px;
-  font-weight: 650;
-  line-height: 19px;
-  letter-spacing: -0.01em;
+  font-size: calc(14px * var(--ui-scale));
+  font-weight: 600;
+  line-height: 18px;
 }
 
 .card-site {
@@ -144,7 +119,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   min-width: 0;
   margin: 0;
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
 }
 
 .card-site-host {
@@ -163,7 +138,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   border-radius: 9px;
   background: var(--fill-hover);
   color: var(--text-2);
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--ui-scale));
   font-weight: 550;
 }
 
@@ -182,41 +157,28 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   color: var(--bad);
 }
 
-/* The figures. */
+/* The figures: one line of text under the verdict, each value before its label. */
 
 .card-stats {
-  display: grid;
-  grid-auto-columns: 1fr;
-  grid-auto-flow: column;
-  margin-top: 14px;
-  padding: 10px 0;
-  border-radius: 12px;
-  background: var(--fill);
-  box-shadow: inset 0 0 0 1px var(--hairline);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 12px;
 }
 
 .card-stat {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
+  align-items: baseline;
+  gap: 4px;
   min-width: 0;
-  padding: 0 6px;
-}
-
-.card-stat + .card-stat {
-  border-left: 1px solid var(--hairline);
 }
 
 .card-stat-value {
-  overflow: hidden;
-  max-width: 100%;
-  font-size: 16px;
-  font-weight: 650;
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  line-height: 20px;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .card-stat.warn .card-stat-value {
@@ -228,30 +190,9 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
 }
 
 .card-stat-label {
-  overflow: hidden;
-  max-width: 100%;
   color: var(--text-3);
-  font-size: 10.5px;
+  font-size: calc(12px * var(--ui-scale));
   white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* A number counting up keeps the width of its final value. */
-.count {
-  display: inline-grid;
-  justify-items: end;
-}
-
-.count > * {
-  grid-area: 1 / 1;
-}
-
-.count-final {
-  visibility: hidden;
-}
-
-.card-stat .count {
-  justify-items: center;
 }
 
 .card-problems {
@@ -284,7 +225,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   text-align: left;
 }
 
-.card-fold:hover {
+.card-fold:hover:not(.still) {
   color: var(--text);
 }
 
@@ -293,7 +234,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   flex: none;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-scale));
   font-weight: 600;
 }
 
@@ -302,7 +243,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   border-radius: 5px;
   background: var(--fill-hover);
   color: var(--text-3);
-  font-size: 10px;
+  font-size: calc(10px * var(--ui-scale));
   font-weight: 500;
 }
 
@@ -311,7 +252,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   overflow: hidden;
   min-width: 0;
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
@@ -340,7 +281,6 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
 @keyframes fold-in {
   from {
     opacity: 0;
-    transform: translateY(-4px);
   }
 }
 
@@ -388,7 +328,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
 
 .cm-text.size-small {
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
 }
 
 .tone-positive {
@@ -422,7 +362,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   background: var(--fill-hover);
   box-shadow: inset 0 0 0 1px var(--hairline);
   color: var(--text-2);
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   font-variant-numeric: tabular-nums;
 }
 
@@ -500,16 +440,20 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   /* Not --fill-active, which is the card's own white in the light theme. */
   background: var(--tag);
   color: var(--text-3);
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--ui-scale));
 }
 
+/* Switches are rows of the section, apart by a hairline, not boxes of their own. */
 .cm-toggle {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 9px 12px;
-  border-radius: 10px;
-  background: var(--fill);
+  padding: 6px 0;
+}
+
+.cm-toggle + .cm-toggle {
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline);
 }
 
 .cm-toggle.disabled {
@@ -527,7 +471,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
 
 .cm-toggle-note {
   color: var(--text-3);
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
 }
 
 .cm-button {
@@ -704,7 +648,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   flex-wrap: wrap;
   gap: 0 8px;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   overflow-wrap: anywhere;
 }
 
@@ -717,7 +661,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
 .card-quiet {
   margin: 0;
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   line-height: 1.4;
 }
 
@@ -749,7 +693,7 @@ dd.card-good {
 
 .card-mono {
   font-family: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace;
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
 }
 
 .card-hash {
@@ -762,7 +706,7 @@ dd.card-good {
   align-self: flex-start;
   margin-top: 2px;
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   text-decoration: underline;
   text-decoration-color: var(--text-4);
   text-underline-offset: 2px;
@@ -778,7 +722,7 @@ dd.card-good {
   border-radius: 9px;
   background: var(--fill);
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   line-height: 1.4;
 }
 
@@ -821,7 +765,7 @@ dd.card-good {
 .card-done {
   flex: 1;
   color: var(--good);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
 }
 
 .card-confirm {

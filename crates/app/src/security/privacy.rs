@@ -195,6 +195,10 @@ pub const DISABLED_FEATURES: &[&str] = &[
     "MediaRouter",
     // Form field type queries to Google. Not observed on the audit pages.
     "AutofillServerCommunication",
+    // The PDF viewer's "Save to Google Drive" button, which uploads the document to the
+    // Google account signed in to the browser (this browser has none). Disabling the
+    // feature removes the button (`pdfSaveToDrive` in the viewer's data).
+    "PdfSaveToDrive",
     // Privacy Sandbox APIs still on by default in Chromium 158: Topics, Attribution
     // Reporting, Fenced Frames, Protected Audience. Disabling them removed
     // `document.browsingTopics`, `attributionSrc` and `HTMLFencedFrameElement` from
@@ -303,6 +307,30 @@ pub fn context_preferences(choices: &Choices, session: Session) -> Vec<(&'static
 /// starts and after it shut down, so a download's record lasts for the session at most
 /// (`docs/adr/0003-*`).
 pub const CHROMIUM_HISTORY_FILES: &[&str] = &["History", "History-journal"];
+
+/// Chromium's per-site records in a context's `Preferences` file (its content settings
+/// registry's names): a list of the sites visited, kept on disk although the browser's
+/// history is memory-only (`docs/adr/0003-*`). Chromium 158 has no switch, feature or
+/// preference that stops recording them, so the browser empties them when a context is
+/// ready and again before CEF shuts down.
+pub const CHROMIUM_SITE_RECORDS: &[&str] = &[
+    // A score per visited origin, raised by navigations and input (observed after one
+    // visit with clicks and key presses).
+    "profile.content_settings.exceptions.site_engagement",
+    // Visits and media playbacks per origin, recorded for every visit whether or not
+    // the page played anything (observed).
+    "profile.content_settings.exceptions.media_engagement",
+    // The client hints each origin asked for with `Accept-CH` (observed), kept so the
+    // first request of a later visit carries them; emptied, a site asks again.
+    "profile.content_settings.exceptions.client_hints",
+    // The directory last picked in a file chooser opened by the File System Access API,
+    // per origin (observed after a site's `showOpenFilePicker`): a visited site with a
+    // local path. Emptied, the chooser opens at its default directory.
+    "profile.content_settings.exceptions.file_system_access_chooser_data",
+    // The same chooser's last picked directory per origin, kept alongside the above
+    // (observed together with it).
+    "profile.content_settings.exceptions.file_system_last_picked_directory",
+];
 
 /// The preferences of a new profile, as the JSON of Chromium's `Preferences` file:
 /// dotted names become nested objects. Some services read their preference once, when

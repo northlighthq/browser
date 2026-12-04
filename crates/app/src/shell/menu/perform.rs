@@ -307,6 +307,10 @@ pub(super) fn perform(
             });
         }
         MenuAction::ContainerNew => run(Command::NewContainer),
+        MenuAction::ContainersManage => {
+            run(Command::SetSettingsOpen { open: true });
+            perform_in_ui(action, ui, None);
+        }
         MenuAction::SidebarToggleCompact => run(Command::SetCompact {
             compact: !with_shell(|s| s.compact),
         }),
@@ -351,7 +355,7 @@ pub(super) fn perform(
             match action {
                 MenuAction::NavBack => browser.go_back(),
                 MenuAction::NavForward => browser.go_forward(),
-                MenuAction::NavReload => browser.reload(),
+                MenuAction::NavReload => reload_page(browser),
                 _ => browser.stop_load(),
             }
         }
@@ -367,6 +371,18 @@ pub(super) fn perform(
                 .unwrap_or_default(),
             };
             copy_text(&url);
+        }
+        MenuAction::PageViewSource => {
+            let url = &page.ok_or_else(|| need("a page"))?.page_url;
+            let source = omnibox::view_source(url)
+                .ok_or_else(|| "this page has no source to show".to_string())?;
+            return open_from_source(&source);
+        }
+        MenuAction::PagePrint => {
+            let page = page.ok_or_else(|| need("a page"))?;
+            if !print_page(&page.browser) {
+                return Err(need("the page's browser"));
+            }
         }
         MenuAction::PageInspect => {
             // Checked again here (`devtools_allowed`): developer tools on the real

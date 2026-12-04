@@ -12,7 +12,8 @@ mod shortcut;
 mod space;
 mod tab;
 use appearance::*;
-pub(super) use appearance::{overridden, theme_refusal};
+pub(super) use appearance::{cycle_sidebar, overridden, set_sidebar_hidden, theme_refusal};
+pub(super) use navigation::reload_page;
 use navigation::*;
 use options::*;
 #[cfg(target_os = "linux")]
@@ -63,6 +64,11 @@ pub(super) fn run(command: Command) {
         Command::DismissNotice => dismiss_notice(),
         Command::RestoreContainerTabs { container, restore } => {
             passwords::answer_offer(container, restore)
+        }
+        Command::RestoreSession { answer } => session_restore::answer(answer),
+        Command::SetRestoreMode { mode } => session_restore::set_mode(mode),
+        Command::DismissCrashLoop { start_normally } => {
+            session_restore::dismiss_crash_loop(start_normally)
         }
         Command::CloseTab { id: None } => close_selection_or_active(),
         Command::CloseTab { id } => {
@@ -135,7 +141,11 @@ pub(super) fn run(command: Command) {
             Ok(())
         }
         Command::Reload => {
-            with_active_browser(|b| b.reload());
+            with_active_browser(reload_page);
+            Ok(())
+        }
+        Command::ReloadBypassingCache => {
+            with_active_browser(|b| b.reload_ignore_cache());
             Ok(())
         }
         Command::Stop => {
@@ -143,6 +153,12 @@ pub(super) fn run(command: Command) {
             Ok(())
         }
         Command::FocusFind => focus_find(),
+        Command::Print => {
+            with_active_browser(|b| {
+                print_page(b);
+            });
+            Ok(())
+        }
         Command::Find {
             text,
             forward,
@@ -162,6 +178,7 @@ pub(super) fn run(command: Command) {
         Command::SetReplacements { enabled } => set_replacements(enabled),
         Command::SetAddressBar { position } => set_address_bar(position),
         Command::SetSidebarSide { side } => set_sidebar_side(side),
+        Command::SetNewTabPosition { position } => set_new_tab_position(position),
         Command::SetAppearance {
             accent,
             density,
@@ -212,6 +229,8 @@ pub(super) fn run(command: Command) {
         Command::SetSiteAllowed { allowed } => set_site_allowed(allowed),
         Command::SetDownloadDir { path } => set_download_dir(path),
         Command::SetMemoryBudget { mib } => set_memory_budget(mib),
+        Command::SetChromiumOption { id, on } => set_chromium_option(&id, on),
+        Command::ResetChromiumOptions => reset_chromium_options(),
         #[cfg(target_os = "linux")]
         Command::PluginGrant {
             plugin,
@@ -287,6 +306,10 @@ pub(super) fn run(command: Command) {
         },
         Command::Home => go_home(),
         Command::FocusAddressBar => {
+            // The field is in a hidden sidebar: show the sidebar first.
+            if with_shell(|s| s.sidebar_hidden && !omnibox_in_top_bar(s)) {
+                set_sidebar_hidden(false);
+            }
             focus_address_bar();
             Ok(())
         }
@@ -364,6 +387,7 @@ pub(super) fn run(command: Command) {
             "importing from other browsers is not supported on {}",
             std::env::consts::OS
         )),
+        Command::Backups { action } => backups::run(action),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");

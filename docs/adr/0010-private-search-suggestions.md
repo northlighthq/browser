@@ -35,7 +35,7 @@ Facts that shape the design:
 
 ## Decision
 
-Remote suggestions are off by default and turned on in the search settings. When on,
+Remote suggestions are on by default and turned off in the search settings. When on,
 the browser asks the engine about what is typed only through a dedicated in-memory
 request context, after strict local checks, and treats the answer as untrusted.
 Oblivious HTTP is not implemented: the project owns no relay and no engine offers a
@@ -43,8 +43,13 @@ gateway. The design below is what it would take.
 
 Shipped behaviour (`suggest.rs`, `shell/`):
 
-- Opt-in, with a note in the settings saying what is sent and to whom. Local
-  suggestions (open tabs, this session's history) work either way.
+- On by default, as users expect from a search box, with a note in the settings saying
+  what is sent and to whom and a switch to turn them off. Local suggestions (open
+  tabs, this session's history) work either way. The checks below are what keeps the
+  default acceptable: addresses, paths, secrets and private sessions never leave.
+- The new tab page's search box shows the same suggestions: the page asks the browser
+  at `https://new-tab.invalid/suggest`, which only the browser's own new tab page in a
+  tab of the profile's session gets an answer from, under the same checks.
 - Input is sent only if it passes `suggest::check`: not in a private session (the
   active tab's session, `active_tab_is_private` in `shell/`; without an active tab
   nothing is sent), at most 80 characters, no control or invisible formatting characters, not
@@ -63,7 +68,7 @@ Shipped behaviour (`suggest.rs`, `shell/`):
   anyway, so fixed values would hide little.
 - Answers larger than 64 KiB are cancelled as they arrive. The body must be UTF-8 JSON
   shaped `[string, [string...]]`; anything else is rejected. Suggestions lose control
-  and invisible formatting characters, are deduplicated, capped at four and 100
+  and invisible formatting characters, are deduplicated, capped at seven and 100
   characters, and reach the UI as text. Choosing one opens the engine's search for it,
   never an address the engine supplied.
 

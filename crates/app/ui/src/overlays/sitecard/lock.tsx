@@ -6,8 +6,8 @@ import type { LockCard } from "../../bindings/LockCard";
 import type { UiSiteCard } from "../../bindings/UiSiteCard";
 import { send } from "../../app/bridge";
 import { ui } from "../../app/store";
-import { CloseIcon, CopyIcon, InsecureIcon, SiteIcon, TrashIcon } from "../../components/icons";
-import { CountUp, failed, Fold, Hero, ready, sessionNote, Stat, StatText } from "./parts";
+import { CloseIcon, CopyIcon, TrashIcon } from "../../components/icons";
+import { Count, failed, Fold, Hero, ready, sessionNote, Stat, StatText } from "./parts";
 
 /** Subject alternative names shown before "Show all". */
 const NAMES_SHOWN = 4;
@@ -35,16 +35,14 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
   return (
     <>
       <Hero
-        icon={
-          <Show when={security() === "secure"} fallback={<InsecureIcon />}>
-            <SiteIcon />
-          </Show>
-        }
         title={SECURITY_TITLES[security()]}
         site={props.card.site}
         session={props.card.session}
       />
-      <p class="card-summary">{l().connection.summary}</p>
+      {/* A secure connection says so in the title and the figures; the others explain. */}
+      <Show when={security() !== "secure"}>
+        <p class="card-summary">{l().connection.summary}</p>
+      </Show>
       <Show when={props.card.escape}>
         <div class="card-escape">
           <p>
@@ -75,8 +73,6 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
             </Show>
           )}
         </Show>
-        <Show when={cookies()}>{(c) => <Stat value={c().total} label={c().total === 1 ? "cookie" : "cookies"} />}</Show>
-        <Show when={storage()}>{(u) => <Stat value={u().bytes} label="stored" format={(n) => (n > 0 ? formatBytes(n) : "0 B")} />}</Show>
       </div>
       <Show when={l().connection.problems.length > 0 || l().connection.mixedContent || l().connection.obsoleteProtocol}>
         <div class="card-problems">
@@ -157,7 +153,15 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
         )}
       </Show>
       <Show when={l().cookies.state !== "none"}>
-        <Fold id="lock.cookies" title="Cookies" folded={false} summary={cookies() ? <CountUp value={cookies()?.total ?? 0} /> : undefined}>
+        {/* While read, and when there is none, one row: the card keeps its height until
+            there is a list to show. */}
+        <Fold
+          id="lock.cookies"
+          title="Cookies"
+          folded={false}
+          empty={l().cookies.state === "loading" || cookies()?.cookies.length === 0}
+          summary={cookies() ? <Count value={cookies()?.total ?? 0} /> : l().cookies.state === "loading" ? "Reading…" : undefined}
+        >
           <Switch>
             <Match when={l().cookies.state === "loading"}>
               <p class="card-quiet">Reading…</p>
@@ -210,7 +214,13 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
         </Fold>
       </Show>
       <Show when={l().storage.state !== "none"}>
-        <Fold id="lock.storage" title="Storage" folded={false} summary={storage() ? (storage()?.bytes ? formatBytes(storage()?.bytes ?? 0) : "Empty") : undefined}>
+        <Fold
+          id="lock.storage"
+          title="Storage"
+          folded={false}
+          empty={l().storage.state === "loading" || storage()?.parts.length === 0}
+          summary={storage() ? (storage()?.bytes ? formatBytes(storage()?.bytes ?? 0) : "Empty") : l().storage.state === "loading" ? "Reading…" : undefined}
+        >
           <Switch>
             <Match when={l().storage.state === "loading"}>
               <p class="card-quiet">Reading…</p>

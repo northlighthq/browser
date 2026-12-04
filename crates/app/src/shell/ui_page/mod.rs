@@ -158,7 +158,8 @@ impl BrowserSideHandler for UiQueryHandler {
 /// Why a command from the UI is refused before it runs, so the UI can show it: saving
 /// a search engine, and the theme commands whose refusals the settings page shows next
 /// to what the user changed (a rule the theme editor's value breaks, a theme the
-/// user's overrides do not fit, an export name). `run` checks them again against the
+/// user's overrides do not fit, an export name), and a Chromium option the catalog does
+/// not hold or refuses. `run` checks them again against the
 /// state as it is by then.
 pub(super) fn refusal(command: &Command) -> Option<String> {
     match command {
@@ -168,6 +169,7 @@ pub(super) fn refusal(command: &Command) -> Option<String> {
             value,
         } => return overridden(*light, token, value.as_deref()).err(),
         Command::ChooseTheme { id } => return theme_refusal(id),
+        Command::SetChromiumOption { id, .. } => return chromium_option(id).err(),
         Command::ExportTheme { name } => {
             return with_shell(|s| {
                 looks::export(&s.themes, &s.theme, &s.theme_overrides, name).err()

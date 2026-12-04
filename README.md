@@ -24,10 +24,13 @@ Chrome's or Google's user interface.
 - Address bar: URLs, bare host names and search queries. `javascript:` and `data:` input
   is treated as a search; input with a user name and password (`user:pass@host`) is
   refused rather than searched or opened.
+- "View page source" in a page's context menu opens its source in a new tab of the
+  same session (a private tab's source is fetched privately).
 - Search engines: six built in, plus your own (https URL with `%s`, optional keyword
-  such as `w query`). Suggestions from the search engine are off unless turned on; see
+  such as `w query`). Suggestions from the search engine are on unless turned off; see
   `docs/adr/0010-private-search-suggestions.md` for what they send.
-- An error page for failed navigations.
+- An error page for failed navigations (Reload tries the address again), and a page
+  for tabs whose page crashed, with a Reload link.
 - A tab governor that keeps memory and CPU low. Background tabs are frozen after 30 s
   (no CPU use, state kept). When the browser exceeds its memory budget
   (`--memory-budget-mb`, default 1024 MiB), the memory of background tabs is compressed
@@ -48,15 +51,28 @@ Chrome's or Google's user interface.
   worker is stopped, so its process exits within seconds; it restarts when the site is
   used again.
 - Keyboard shortcuts: `Ctrl+T`, `Ctrl+Shift+N`, `Ctrl+W`, `Ctrl+L`, `Ctrl+Tab`,
-  `Ctrl+Shift+Tab`, `Ctrl+R`/`F5`, `Alt+Left`, `Alt+Right`.
+  `Ctrl+Shift+Tab`, `Ctrl+R`/`F5`, `Ctrl+Shift+R`/`Shift+F5`/`Ctrl+F5` (reload without
+  the cache), `Alt+Left`, `Alt+Right`.
 - Private tabs and private groups: cookies, storage and cache kept in memory, apart
   from other tabs, and discarded when the session's last tab closes. Containers: named
   sessions with their own cookies and storage in the profile, optionally the default of
   a workspace (`docs/adr/0007-session-isolation.md`).
+- Restoring tabs: the open tabs, workspaces, groups and pinned tabs are kept between
+  runs sealed to the saved passwords' keyring, and offered at the next start, which
+  restores them after an unlock (`docs/adr/0048-sealed-session-restore.md`). Repeated
+  failed starts start the browser in safe mode.
 - Startup hardening: the Chromium sandbox is always on, remote debugging is off, and
   switches that open debugging channels, load extensions or weaken isolation are refused on
   the real profile.
 - Downloads are saved to the XDG download directory under a sanitized, unique name.
+- PDFs open in Chromium's built-in viewer (PDFium), drawn in the theme's dark colours.
+  Its drawing and text annotations are printed, and saved with the document through
+  the file chooser ("With your changes").
+  Printing (`Ctrl+P`, Print… in the page menu, a page's print button or the viewer's)
+  asks first, then saves the page as a PDF in the download folder and lists it with the
+  downloads.
+- Full screen: a page that asks for it (videos, slide decks, the PDF viewer's Present)
+  fills the screen under a short hint naming the site; Esc always leaves.
 - Themes: four built in, editable in Settings › Appearance with contrast and colour
   rules that refuse unreadable values, and exportable as `theme.json`
   (`docs/themes.md`). Web pages are never themed.
@@ -84,10 +100,19 @@ Chrome's or Google's user interface.
   vault, and the browser offers to remove the imported passwords and cookies from the
   other browser. See `docs/adr/0046-importing-from-other-browsers.md`.
 
-Known gaps: location requests are denied (there is no location service); file choosers
-(`<input type=file>`, `showOpenFilePicker`) close at once without showing a dialog; web
+- File choosers (`<input type=file>`, `showOpenFilePicker`, `showSaveFilePicker`) show the desktop's own dialog through the XDG desktop portal;
+  the page gets only the files picked there. See
+  `docs/adr/0041-file-choosers-through-the-desktop-portal.md`.
+- Backups: the profile's settings, site permissions and plugin records are snapshotted
+  at start, and a damaged one is restored from its newest good snapshot, with a notice.
+  Settings › Backups exports the whole profile state (keyrings and saved logins
+  included, still sealed) into one file protected by a recovery code or a passphrase,
+  and imports one at the next start. See `docs/adr/0049-profile-backups.md`.
+
+Known gaps: location requests are denied (there is no location service); web
 push and periodic background sync do not work (background sync does); there is no
-download progress UI, bookmarks, history UI or settings; Linux only.
+download progress UI, bookmarks, history UI or settings; Linux only. Printing to a
+printer is not supported: printing saves a PDF in the download folder.
 
 ## Requirements
 
@@ -97,6 +122,10 @@ download progress UI, bookmarks, history UI or settings; Linux only.
   delegated scope with one cgroup per renderer, so that only background tabs are
   compressed; without it the browser prints a warning and compresses only cgroups that
   hold nothing but its own processes.
+- For choosing files (uploads, file pickers): xdg-desktop-portal with a backend that
+  has a file chooser (xdg-desktop-portal-gtk, -gnome or -kde; on Hyprland and wlroots
+  desktops the gtk backend provides it). Without it, file choosers are cancelled and
+  the browser says what is missing.
 - Rust, installed through [rustup](https://rustup.rs); the toolchain version is pinned in
   `rust-toolchain.toml`.
 - About 2 GB of free disk space for the CEF binaries downloaded by the first build.

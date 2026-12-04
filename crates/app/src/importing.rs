@@ -47,6 +47,8 @@ pub fn merge_bookmarks(existing: &mut Vec<Bookmark>, read: &[import::Bookmark]) 
             existing.push(Bookmark {
                 url: bookmark.url.clone(),
                 title: bookmarks::clean_title(&bookmark.title),
+                // Kept once the site is visited (`bookmarks::set_favicon`).
+                favicon: None,
             });
             counts.added += 1;
         }
@@ -252,6 +254,7 @@ mod tests {
         let mut existing = vec![Bookmark {
             url: "https://kept.test/".into(),
             title: "Mine".into(),
+            favicon: None,
         }];
         let counts = merge_bookmarks(
             &mut existing,
@@ -291,6 +294,7 @@ mod tests {
             .map(|i| Bookmark {
                 url: format!("https://{i}.test/"),
                 title: String::new(),
+                favicon: None,
             })
             .collect();
         let counts = merge_bookmarks(

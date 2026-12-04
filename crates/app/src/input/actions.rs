@@ -24,6 +24,8 @@ pub enum Action {
     Back,
     Forward,
     Reload,
+    /// Reloads the page and everything it loads from the network, never from the cache.
+    ReloadBypassingCache,
     Stop,
     Home,
     FocusAddressBar,
@@ -52,6 +54,8 @@ pub enum Action {
     SwitchWorkspace9,
     CloseSplit,
     ToggleCompact,
+    /// Steps the sidebar through its sizes: wide, compact, hidden, and wide again.
+    CycleSidebar,
     OpenSettings,
     /// Opens the clipboard's text in a new tab if it is an `http` or `https` URL,
     /// otherwise a blank tab (see `omnibox::clipboard_url`).
@@ -63,11 +67,13 @@ pub enum Action {
     /// Locks every keyring; protected containers' tabs are saved sealed and closed. No
     /// chord by default.
     LockEverything,
+    /// Prints the active tab's page: saves it as a PDF in the download folder.
+    Print,
 }
 
 impl Action {
     /// Every action, in the order the settings list them.
-    pub const ALL: [Action; 33] = [
+    pub const ALL: [Action; 36] = [
         Action::NewTab,
         Action::NewPrivateTab,
         Action::CloseTab,
@@ -77,6 +83,7 @@ impl Action {
         Action::Back,
         Action::Forward,
         Action::Reload,
+        Action::ReloadBypassingCache,
         Action::Stop,
         Action::Home,
         Action::FocusAddressBar,
@@ -96,15 +103,17 @@ impl Action {
         Action::SwitchWorkspace9,
         Action::CloseSplit,
         Action::ToggleCompact,
+        Action::CycleSidebar,
         Action::OpenSettings,
         Action::OpenTabFromClipboard,
         Action::ToggleDevTools,
         Action::NewContainerTab,
         Action::LockEverything,
+        Action::Print,
     ];
 
     /// The command that performs this action, when one command does it alone.
-    /// `None` for actions that depend on state (`ToggleCompact`), on data only a
+    /// `None` for actions that depend on state (`ToggleCompact`, `CycleSidebar`), on data only a
     /// gesture can supply (`OpenTabFromClipboard`) or on the UI page (`NewContainerTab`
     /// shows a picker beside the new tab row); the browser performs those itself.
     pub fn command(self) -> Option<Command> {
@@ -119,10 +128,12 @@ impl Action {
             Action::Back => Some(Command::Back),
             Action::Forward => Some(Command::Forward),
             Action::Reload => Some(Command::Reload),
+            Action::ReloadBypassingCache => Some(Command::ReloadBypassingCache),
             Action::Stop => Some(Command::Stop),
             Action::Home => Some(Command::Home),
             Action::FocusAddressBar => Some(Command::FocusAddressBar),
             Action::FocusFind => Some(Command::FocusFind),
+            Action::Print => Some(Command::Print),
             Action::ZoomIn => Some(Command::ZoomIn),
             Action::ZoomOut => Some(Command::ZoomOut),
             Action::ZoomReset => Some(Command::ZoomReset),
@@ -143,7 +154,10 @@ impl Action {
                 action: crate::ui::commands::PasswordsAction::Lock,
                 anchor: None,
             }),
-            Action::ToggleCompact | Action::OpenTabFromClipboard | Action::NewContainerTab => None,
+            Action::ToggleCompact
+            | Action::CycleSidebar
+            | Action::OpenTabFromClipboard
+            | Action::NewContainerTab => None,
         }
     }
 
@@ -192,7 +206,10 @@ mod tests {
         for action in Action::ALL {
             let expected = !matches!(
                 action,
-                Action::ToggleCompact | Action::OpenTabFromClipboard | Action::NewContainerTab
+                Action::ToggleCompact
+                    | Action::CycleSidebar
+                    | Action::OpenTabFromClipboard
+                    | Action::NewContainerTab
             );
             assert_eq!(action.command().is_some(), expected, "{action:?}");
         }
@@ -200,7 +217,7 @@ mod tests {
 
     #[test]
     fn workspace_actions_switch_to_their_position() {
-        let switches = &Action::ALL[17..26];
+        let switches = &Action::ALL[18..27];
         for (index, action) in switches.iter().enumerate() {
             assert_eq!(action.command(), Some(Command::SwitchWorkspaceAt { index }));
         }

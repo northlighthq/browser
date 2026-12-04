@@ -66,10 +66,46 @@ resolved but the page's and `easylist.to` for our filter lists (`defaultsStrace`
   therefore removes `History` and `History-journal` before CEF starts and after it shut
   down (`privacy::CHROMIUM_HISTORY_FILES`). After a visit to example.org and a clean
   exit with the defaults, the host was still named in two files of `Default`:
-  `Network Persistent State` (servers and the protocols they offered) and
-  `Preferences` (per-site data Chromium keeps there; not inspected further). Both are
-  browsing data on disk, against ADR 0003, and remain open. `Favicons`, `Top Sites` and
-  `TransportSecurity` did not name it in that run.
+  `Network Persistent State` (servers and the protocols they offered), which is
+  browsing data on disk against ADR 0003 and remains open, and `Preferences` (see the
+  next finding). `Favicons`, `Top Sites` and `TransportSecurity` did not name it in
+  that run.
+- **Chromium records the sites visited in `Preferences`.** After the end-to-end suite
+  (a dozen local sites, clicks and key presses, permission requests, plain and
+  protected containers), the per-site records in the `Preferences` files of the
+  default profile and of the containers' directories were
+  `profile.content_settings.exceptions.site_engagement` (a score per origin) and
+  `media_engagement` (visits and playbacks per origin, written for every visit,
+  whether or not the page played anything), besides the permission answers ADR 0038
+  manages; a request the browser denies without asking added `midi_sysex` (see ADR
+  0038). A later probe with a site that sends `Accept-CH` found
+  `client_hints` (the hints each origin asked for) as well, and a site that opened a
+  file chooser through the File System Access API added
+  `file_system_access_chooser_data` and `file_system_last_picked_directory` (the
+  directory last picked, per origin). Chromium saves them
+  lazily: a probe found none in the file while it browsed and all of them after exit.
+  Chromium 158 has no switch, feature or preference that stops them (`strings
+  libcef.so` has no `RecordMediaEngagementScores`), so the browser empties them when
+  a context is ready and before CEF shuts down, and when a protected container's
+  context is released (`privacy::CHROMIUM_SITE_RECORDS`). Emptying the client hints
+  means a site's first request of a later session goes without them until the site
+  asks again; emptying the chooser's records means its next file chooser opens at the
+  default directory. While the browser runs they can be in the file between Chromium's
+  saves, and after a crash or a `SIGTERM` (observed: `site_engagement` stayed after
+  one) until the next start. A deleted
+  container's directory keeps all its site data until the next start removes it. The
+  list holds what was observed; content settings that the suite's sites never
+  trigger (for example `ssl_cert_decisions`, `https_enforced`, `app_banner`,
+  `sound`, `cookie_controls_metadata`, `notification_interactions`) are UNVERIFIED.
+- **Chromium writes the zoom of every site to `Preferences`.** Zooming a page puts its
+  host and level in `partition.per_host_zoom_levels` of the session's `Preferences`
+  file, for the default session and every container. The browser watches that
+  preference on each session and resets it when Chromium writes it, and resets what an
+  earlier run left there when the session starts (`shell/page_zoom.rs`). Chromium reads
+  the preference only when a session starts, so a site keeps its zoom in memory until
+  the browser closes; levels left by an earlier run still apply for the first run after
+  this change. Checked by the end-to-end check "zoom is kept per site in memory, not in
+  the profile", which reads the file after Chromium wrote it.
 - **`RequestContext::set_preference` from the cef crate fails with an empty error
   buffer.** The cef crate (158.0.0) turns an empty `CefString` passed as the `error`
   out-parameter, and `None`, into a null pointer; CEF's C API rejects a null `error`
@@ -189,13 +225,15 @@ Always (no setting):
   `--disable-background-networking`, `--disable-domain-reliability`.
 - Features disabled: `NetworkTimeServiceQuerying`, `AimEnabled`, `OptimizationHints`,
   `OptimizationGuideModelExecution`, `PredictionModelComponentDelivery`, `MediaRouter`,
-  `AutofillServerCommunication`, and the Privacy Sandbox set above.
+  `AutofillServerCommunication`, `PdfSaveToDrive` (the PDF viewer's "Save to Google
+  Drive" button), and the Privacy Sandbox set above.
 - Features enabled: `GlobalPrivacyControlApi`, `UniversalOptOutSettings` (the
   preference decides).
 - Preferences on every context: `safebrowsing.enabled` false,
   `net.network_prediction_options` 2, `enable_a_ping` false, `translate.enabled` false,
   `spellcheck.use_spelling_service` false, `history.saving_disabled` true, the Privacy
-  Sandbox preferences false.
+  Sandbox preferences false; Chromium's site and media engagement records emptied when
+  the context is ready and before CEF shuts down.
 
 Exceptions, each justified:
 
@@ -207,7 +245,9 @@ Exceptions, each justified:
    for HaGeZi's) are off by default and downloaded only once the user turns one on.
    Addresses are matched against the downloaded copy, never sent anywhere
    (`docs/adr/0033-scam-prevention.md`).
-2. **Search suggestions**, only when the user turns them on (ADR 0010).
+2. **Search suggestions** while the user types in the address bar or the new tab page's
+   search box: on by default, off in the search settings; never for private tabs or
+   input that looks like an address, a path or a secret (ADR 0010).
 3. **Component updates: off by default (pending confirmation).** They are the only
    source of the CRLSet, Chromium's revocation list for a small set of high-value
    certificates. With the updater off from the first start the browser has **no CRLSet
@@ -343,6 +383,15 @@ In the shield card's own section (`sitecard.rs`, ADR 0012):
 - Containers follow the global settings. Per-container overrides are not proposed.
 - Private sessions always send GPC and block third-party cookies, whatever the
   settings; they exist to share less.
+- File choosers (ADR 0041) start in the folder of the last file chosen, which Chromium
+  remembers per profile. A private session's profile is in memory, so its folders are
+  forgotten with it and never offered to other tabs; a profile on disk keeps the last
+  folder in its preferences, as Chrome does. The browser adds no memory of its own.
+- Snapshots of the profile's settings and remembered site permissions (ADR 0049) keep
+  a removed bookmark, a forgotten site permission or a deleted container's name in
+  `backups/snapshots/` for up to 30 days after the change, in plain form like the files
+  themselves. Nothing of a private session is in them: private sessions write none of
+  these files.
 
 ## 8. Fingerprinting: what is feasible
 

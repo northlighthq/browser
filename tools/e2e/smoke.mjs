@@ -17,7 +17,9 @@
 //
 // BROWSER_E2E_ONLY=<regular expression> runs only the checks whose name matches it;
 // BROWSER_E2E_LIST=1 prints the names of the checks that would run, in order, without
-// starting anything.
+// starting anything. A check whose environment lacks a program it needs is reported as
+// SKIP; BROWSER_E2E_PORTAL=1 makes the fake file chooser portal's check fail instead
+// (it needs dbus-daemon and Python's GObject bindings).
 //
 // Layout: lib/harness.mjs launches the browser and runs the checks, lib/fixtures.mjs holds
 // the test data and the fixture servers, the other modules of lib/ drive input, the
@@ -27,9 +29,11 @@
 // rely on and what they leave behind, and a change of order must respect it.
 
 import { runSuite } from "./lib/harness.mjs";
+import * as chromium from "./checks/chromium.mjs";
 import * as devtools from "./checks/devtools.mjs";
 import * as downloads from "./checks/downloads.mjs";
 import * as dragdrop from "./checks/dragdrop.mjs";
+import * as files from "./checks/files.mjs";
 import * as focus from "./checks/focus.mjs";
 import * as gestures from "./checks/gestures.mjs";
 import * as groups from "./checks/groups.mjs";
@@ -39,12 +43,14 @@ import * as layout from "./checks/layout.mjs";
 import * as marketplaces from "./checks/marketplaces.mjs";
 import * as menus from "./checks/menus.mjs";
 import * as navigation from "./checks/navigation.mjs";
+import * as backups from "./checks/backups.mjs";
 import * as passwords from "./checks/passwords.mjs";
 import * as plugins from "./checks/plugins.mjs";
 import * as widgets from "./checks/widgets.mjs";
 import * as pluginRequests from "./checks/plugin-requests.mjs";
 import * as permissions from "./checks/permissions.mjs";
 import * as privacy from "./checks/privacy.mjs";
+import * as restore from "./checks/restore.mjs";
 import * as search from "./checks/search.mjs";
 import * as security from "./checks/security.mjs";
 import * as sessions from "./checks/sessions.mjs";
@@ -73,12 +79,16 @@ await runSuite([
   dragdrop.dragSelection,
   dragdrop.pickUpWithCtrl,
   dragdrop.pickUpWithCtrlNatively,
+  dragdrop.dropPins,
   tabs.pinAndUnpin,
   tabs.reorderPinnedFirst,
   tabs.closeSelectsNeighbour,
   navigation.windowOpenOpensTab,
   navigation.popupWindows,
   navigation.unreachableShowsErrorPage,
+  navigation.reloadRetriesErrorPage,
+  // Reads renderer processes from /proc.
+  ...(process.platform === "win32" ? [] : [navigation.crashedTabShowsCrashPage]),
   security.noBridgeInWebContent,
   shield.adRequestsBlocked,
   shield.blockedRequestsCounted,
@@ -110,13 +120,18 @@ await runSuite([
   security.noFedCm,
   security.newTabPhotoHidden,
   navigation.pdfViewer,
+  navigation.pdfViewerTheme,
+  navigation.pdfAnnotations,
+  navigation.pdfSavesAnnotations,
   tabs.newTabPage,
   navigation.findInPage,
   navigation.zoom,
+  navigation.zoomPerSite,
   tabs.reopenClosedTab,
   navigation.pageDialogs,
   navigation.permissionRequests,
   permissions.answeredOnce,
+  permissions.undescribedForTheVisit,
   permissions.rememberedAllow,
   permissions.rememberedBlock,
   permissions.privateRemembered,
@@ -127,6 +142,7 @@ await runSuite([
   privacy.thirdPartyCookiesBlocked,
   privacy.trackingParametersStripped,
   layout.compactSidebar,
+  layout.cycleSidebar,
   layout.topBarAndSidebarSide,
   layout.everyOwnLayout,
   workspaces.keepOwnTabs,
@@ -140,9 +156,11 @@ await runSuite([
   surface.compactMenusOverPage,
   menus.settingItemMenus,
   menus.pageMenus,
+  menus.pageSource,
   devtools.inspectDocks,
   menus.addressBarMenu,
   layout.splitView,
+  layout.pageFullscreen,
   search.historySuggestions,
   settings.lightTheme,
   settings.themeSwitch,
@@ -154,6 +172,9 @@ await runSuite([
   search.remoteSuggestions,
   search.defaultEngineRemoved,
   downloads.sanitizedName,
+  files.noPortalNotice,
+  files.portalChooses,
+  downloads.printSavesPdf,
   groups.groupLifecycle,
   groups.groupDrag,
   groups.rowsHoldStillForGroup,
@@ -174,6 +195,7 @@ await runSuite([
   sessions.shieldInSessions,
   gestures.eventsLogged,
   gestures.shortcuts,
+  gestures.reloadBypassingCache,
   gestures.middleClickEmptySpace,
   security.uiClipboardOnlyOnInput,
   security.pagesCannotReadClipboard,
@@ -207,6 +229,7 @@ await runSuite([
   passwords.hintsWhileLocked,
   passwords.tpmAccess,
   passwords.protectedContainerOpens,
+  permissions.protectedStreamForgotten,
   passwords.revealAndCopy,
   passwords.settingsCardsBelowTheirRow,
   passwords.listedNotExported,
@@ -248,16 +271,22 @@ await runSuite([
     install.demoPackage,
     marketplaces.addBrowseInstall,
   ]),
+  chromium.optionWaitsForRestart,
   shutdown.cleanExit,
   shutdown.noPrivateTraces,
   shutdown.noChromiumHistory,
+  shutdown.noSitesInPreferences,
   shutdown.noPlainPasswords,
   ...(process.platform === "win32" ? [] : [install.tamperWhileStopped]),
   // Not a check: puts an answer into Chromium's preferences while the browser is stopped.
   permissions.plantChromiumAnswer,
+  // Not a check: writes chrome://flags choices into Local State while the browser is stopped.
+  chromium.plantLabFlags,
   shutdown.restart,
   ...(process.platform === "win32" ? [] : [install.disabledAfterTamper, install.uninstallDeletes, marketplaces.notFetchedAtStart]),
   permissions.afterRestart,
+  chromium.labFlagsAddNoSwitch,
+  chromium.optionAppliedAfterRestart,
   sessions.containerCookiesAfterRestart,
   passwords.sealedContainerCookies,
   shutdown.windowCloseExits,
@@ -276,7 +305,31 @@ await runSuite([
   settings.oldAppearanceMigrated,
   passwords.everythingSiteDataAfterRestart,
   shutdown.windowCloseExits,
+  // A start and a clean exit take a snapshot of the settings as they are now.
+  shutdown.restart,
+  shutdown.windowCloseExits,
+  backups.settingsDamaged,
+  shutdown.restart,
+  backups.settingsRestored,
+  backups.exported,
+  backups.exportedWithRecoveryCode,
+  shutdown.windowCloseExits,
+  backups.freshProfile,
+  backups.wrongPassphrase,
+  backups.importStaged,
+  shutdown.windowCloseExits,
+  backups.restartImported,
+  backups.importedAfterRestart,
+  shutdown.windowCloseExits,
+  backups.backToProfile,
+  // Not a check: chooses a Chromium feature in settings.json while the browser is stopped.
+  chromium.chooseWhileStopped,
   shutdown.restartInSafeMode,
   layout.safeModeOwnLayout,
+  chromium.safeModeSkipsFeatures,
   sitecards.escapeChordInSafeMode,
+  restore.savedSealed,
+  restore.restoredAfterCleanExit,
+  restore.restoredAfterKill,
+  restore.crashLoopSafeMode,
 ]);

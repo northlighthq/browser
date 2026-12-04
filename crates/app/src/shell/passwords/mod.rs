@@ -44,6 +44,7 @@ mod manage;
 mod plugin_files;
 mod save_offer;
 mod sealed;
+mod sessions;
 mod site_sealing;
 mod tpm_grant;
 mod vault_card;
@@ -62,10 +63,12 @@ pub(super) use vault_card::*;
 pub(super) use autofill::*;
 pub(super) use cards::card_action;
 use cards::send_card;
-pub(in crate::shell) use clipboard::clear_clipboard;
 use clipboard::*;
+pub(in crate::shell) use clipboard::{clear_clipboard, copy_recovery_code};
 use save_offer::*;
 pub(super) use sealed::*;
+use sessions::*;
+pub(super) use sessions::{Opened, open_sessions, passwords_keyring_of};
 pub(super) use site_sealing::tab_browser_closed;
 
 /// How long the dropdown must be on screen before a click on it fills, in ms. Against a
@@ -202,7 +205,8 @@ enum After {
     /// waits for the answer and is not made when it warns.
     ReusedSubmit(Box<SubmitCheck>),
     /// A sealed plugin file was sealed or asked for; what was opened waits in `plain`
-    /// for the operation's end.
+    /// for the operation's end. Only installed plugins (Linux) ask for one.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     PluginFile {
         then: PluginFileDone,
         plain: Option<crate::passwords::keys::Plain>,
@@ -211,6 +215,12 @@ enum After {
     /// (`imported::logins_imported`) or the operation fails.
     #[cfg(target_os = "linux")]
     Import(ImportDone),
+    /// The sessions of earlier runs were asked for; what was opened waits in `opened`
+    /// for the operation's end.
+    Sessions {
+        then: SessionsDone,
+        opened: Option<Opened>,
+    },
 }
 
 /// A submitted login waiting for the password-reuse check before its save offer.
@@ -445,6 +455,7 @@ fn on_key_event(event: KeyEvent) {
             }
         }
         KeyEvent::PluginFile { op, plain, .. } => plugin_file_arrived(op, plain),
+        KeyEvent::Sessions { op, opened, failed } => sessions_arrived(op, (opened, failed)),
         KeyEvent::Warning(text) => {
             eprintln!("warning: {text}");
             with_shell(|s| s.passwords.message = Some(text));
@@ -654,6 +665,7 @@ fn done(op: u32, after: Option<After>, result: Result<(), Failure>) {
         Some(After::Import(then)) => then(Err(result.err().unwrap_or_else(|| {
             Failure::Other("the key vault ended the import without saying what it did".into())
         }))),
+        Some(After::Sessions { then, opened }) => sessions_done(then, opened, result),
         Some(After::Quiet) | Some(After::List) | None => {
             if let Err(e) = result {
                 if e == Failure::Locked {

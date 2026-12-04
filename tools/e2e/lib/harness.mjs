@@ -11,6 +11,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { origin, seedProfile, spki, startFixtures, stopFixtures } from "./fixtures.mjs";
+import { portalBus, portalBusMissing, startPortalBus, stopPortalBus } from "./portal.mjs";
 
 export const binary = resolve(process.argv[2] ?? "target/debug/browser");
 export const devtoolsPort = 9300 + Math.floor(Math.random() * 500);
@@ -85,6 +86,10 @@ async function launch() {
   downloadsBefore = new Set(existsSync(downloads) ? readdirSync(downloads) : []);
   importHome = mkdtempSync(join(tmpdir(), "browser-e2e-import-"));
   display = await isolatedDisplay();
+  if (!windows) {
+    await startPortalBus();
+    if (portalBusMissing) console.log(`portal bus: none (${portalBusMissing}); file choosers find no portal`);
+  }
   if (display) {
     console.log(`display: ${display.name}`);
   } else if (!windows) {
@@ -122,6 +127,9 @@ function spawnBrowser(url, extra = []) {
       // never touch the machine's devices. It replaces the devices only: every request
       // still goes through the browser's permission prompt.
       "--use-fake-device-for-media-stream",
+      // File choosers ask the portal on a bus of the test's own, never the desktop's
+      // (lib/portal.mjs); Linux only.
+      ...(windows ? [] : [`--portal-bus=${portalBus}`]),
       ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []),
       ...(display?.args ?? []),
       ...extra,
@@ -154,6 +162,16 @@ export async function relaunch(url, extra = []) {
   surf?.close();
   spawnBrowser(url, extra);
   await connect();
+}
+
+/**
+ * Makes `path` the profile the next launch uses, and returns the one used so far: for
+ * checks that start the browser on a second throwaway profile and come back.
+ */
+export function useProfile(path) {
+  const before = profile;
+  profile = path;
+  return before;
 }
 
 export async function allTargets() {
@@ -292,8 +310,8 @@ export function check(name, fn, timeout = CHECK_TIMEOUT_MS) {
 }
 /**
  * Thrown by a check whose subject the environment lacks (a libcef without a patch the
- * feature needs), after checking what it can: the run prints it as "SKIP" with the
- * reason, never as a pass.
+ * feature needs, a program that is not installed), after checking what it can: the run
+ * prints it as "SKIP" with the reason, never as a pass.
  */
 export class Skipped extends Error {}
 
@@ -374,6 +392,7 @@ export async function runSuite(plan) {
     rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
     if (importHome) rmSync(importHome, { recursive: true, force: true });
     display?.server.kill("SIGTERM");
+    stopPortalBus();
     if (windows) {
       for (const f of readdirSync(downloads).filter((f) => !downloadsBefore.has(f))) rmSync(join(downloads, f), { force: true });
     } else {

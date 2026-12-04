@@ -8,7 +8,7 @@
 
 use super::*;
 
-/// Recent sites shown on the new tab page: two rows at common window widths.
+/// Bookmarks shown on the new tab page: two rows at common window widths.
 const NEW_TAB_SITES: usize = 8;
 
 pub(super) const NEW_TAB_URL: &str = "about:blank";
@@ -148,9 +148,9 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
             let engine = default_engine(s);
             let template = Template::parse(engine.search_url)
                 .map_err(|e| format!("cannot show the new tab page: the search URL {e}"))?;
-            // Only the profile's own session lists recent sites: a private tab or a
-            // container must not show what was browsed elsewhere.
-            let (marks, pinned, sites) = if session == Session::Default {
+            // Only the profile's own session lists bookmarks and pinned tabs: a private
+            // tab or a container must not show what was browsed elsewhere.
+            let (marks, pinned) = if session == Session::Default {
                 let pinned: Vec<error_page::Pinned> = s
                     .tabs
                     .ids()
@@ -167,8 +167,8 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
                         favicon: e.favicon.as_deref(),
                     })
                     .collect();
-                // History keeps no favicons: a recent site shows the one of an open
-                // tab of the profile's session on the same host, if any.
+                // A bookmark saved before it kept a favicon shows the one of an open tab
+                // of the profile's session on the same host, if any.
                 let favicon_of = |url: &str| {
                     let host = history::host_of(url);
                     s.entries
@@ -178,14 +178,6 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
                         })
                         .find_map(|e| e.favicon.as_deref())
                 };
-                let recent = history::recent_sites(&s.history, NEW_TAB_SITES)
-                    .into_iter()
-                    .map(|v| error_page::Pinned {
-                        title: &v.title,
-                        url: &v.url,
-                        favicon: favicon_of(&v.url),
-                    })
-                    .collect();
                 let marks = s
                     .bookmarks
                     .iter()
@@ -193,19 +185,19 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
                     .map(|b| error_page::Pinned {
                         title: &b.title,
                         url: &b.url,
-                        favicon: favicon_of(&b.url),
+                        // The one kept with the bookmark, else an open tab's.
+                        favicon: b.favicon.as_deref().or_else(|| favicon_of(&b.url)),
                     })
                     .collect();
-                (marks, pinned, recent)
+                (marks, pinned)
             } else {
-                (Vec::new(), Vec::new(), Vec::new())
+                (Vec::new(), Vec::new())
             };
             Ok::<_, String>(error_page::new_tab(
                 template,
                 engine.name,
                 &marks,
                 &pinned,
-                &sites,
                 error_page::NewTabStats {
                     blocked: s
                         .entries
@@ -430,7 +422,9 @@ fn context_ready(session: Session) {
     }
     // GPC, cookies and the rest apply from the first request.
     apply_privacy(&context, session, &choices);
+    apply_chromium(&context);
     apply_site_permissions(&context, session);
+    watch_zoom(&context, session);
     // A sealed container's tabs wait until its cookies are set again.
     if let Session::Container { id } = session
         && with_shell(|s| passwords::is_sealed(s, id))
@@ -496,6 +490,7 @@ pub(super) fn context_failed(session: Session, why: &str) {
         s.notice = Some(format!(
             "Cannot open the tabs of {name}: its cookies and site data could not be opened ({why})."
         ));
+        s.zoom_watches.remove(&session);
         (s.contexts.remove(&session), waiting)
     });
     drop(context);
@@ -574,6 +569,68 @@ wrap_task! {
     }
 }
 
+/// A tab's renderer ended without the browser asking (a crash, the kernel's out-of-memory
+/// killer). A shown tab gets the crash page at once; a background one when it is next
+/// shown, so tabs that shared a killed renderer do not each start a new renderer at the
+/// same moment. A tab the governor discards is not crashed.
+pub(super) fn renderer_ended(tab: TabId, status: TerminationStatus, code: i32) {
+    let crashed = with_shell(|s| {
+        let entry = s.entries.get_mut(&tab)?;
+        if entry.discarding || entry.discarded_in_place {
+            return None;
+        }
+        entry.crashed = true;
+        // Nothing is left to freeze or to wake.
+        entry.frozen = false;
+        Some(())
+    });
+    if crashed.is_none() {
+        return;
+    }
+    let status = sys::cef_termination_status_t::from(status);
+    eprintln!("warning: the renderer of tab {tab} ended ({status:?}, exit code {code})");
+    if is_shown_tab(tab) {
+        // Not from inside CEF's callback: loading a page starts a new renderer.
+        let mut task = ShowCrashedTask::new(tab);
+        if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+            eprintln!("error: cannot post the crash page of tab {tab}; it shows a dead page");
+        }
+    }
+    push_state();
+}
+
+wrap_task! {
+    struct ShowCrashedTask {
+        tab: TabId,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            show_if_crashed(self.tab);
+        }
+    }
+}
+
+/// Shows the crash page in `tab` if its renderer ended since its page last loaded (see
+/// `renderer_ended`). The tab keeps its address, so Reload loads it again.
+fn show_if_crashed(tab: TabId) {
+    let found = with_shell(|s| {
+        let look = look_of(s);
+        let entry = s.entries.get_mut(&tab)?;
+        std::mem::take(&mut entry.crashed).then(|| (entry.browser.clone(), entry.url.clone(), look))
+    });
+    let Some((browser, url, look)) = found else {
+        return;
+    };
+    match browser.and_then(|b| b.main_frame()) {
+        Some(frame) => {
+            let page = data_url(&error_page::crashed(&url, &look));
+            frame.load_url(Some(&CefString::from(page.as_str())));
+        }
+        None => eprintln!("error: tab {tab} has no page to show its crash page in"),
+    }
+}
+
 /// Brings a tab back to life without activating it: recreates or reloads a discarded tab
 /// and resumes a frozen one. Used for the tab shown in split view.
 pub(super) fn wake(id: TabId) {
@@ -604,6 +661,9 @@ fn wake_in_background(id: TabId, shown: bool) {
         return;
     };
     revive(id, recreate, resume, reload);
+    if shown {
+        show_if_crashed(id);
+    }
 }
 
 /// Recreates a discarded tab's view from `recreate` (its address), reloads the page of a
@@ -636,6 +696,9 @@ fn revive(id: TabId, recreate: Option<String>, resume: Option<Browser>, reload: 
 /// recreated; a frozen tab is resumed.
 pub(super) fn activate(id: TabId, focus: bool) {
     dismiss_menu();
+    if with_shell(fullscreen_tab).is_some_and(|t| t != id) {
+        leave_fullscreen();
+    }
     let now = Instant::now();
     let mut changes = (None, None, false);
     let mut searched = None;
@@ -686,6 +749,7 @@ pub(super) fn activate(id: TabId, focus: bool) {
         return;
     };
     revive(id, recreate, resume, reload);
+    show_if_crashed(id);
     let (activated, workspace, split_closed) = changes;
     if let Some(tab) = searched {
         emit(EventKind::FindEnded, || Event::FindEnded { tab });
@@ -816,6 +880,9 @@ fn detach_tab(browser_id: i32) {
 
 /// Removes a tab entry and selects the next tab; closes the window after the last tab.
 fn remove_tab(id: TabId) {
+    if with_shell(fullscreen_tab) == Some(id) {
+        leave_fullscreen();
+    }
     // Questions from the closing tab are declined; its warnings go with it.
     drop_prompts(|p| p.tab == id);
     drop_warnings(id);
@@ -832,6 +899,7 @@ fn remove_tab(id: TabId) {
         if ends {
             s.ready.remove(&entry.session);
             s.preparing.remove(&entry.session);
+            s.zoom_watches.remove(&entry.session);
             // What the session's sites were allowed ends with it.
             s.permission_answers.retain(|a| a.session != entry.session);
             s.visit_answers

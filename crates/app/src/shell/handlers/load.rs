@@ -13,13 +13,25 @@ wrap_load_handler! {
                     dismiss_menu();
                 }
                 // A new document: typed input, audio and locks belonged to the previous one.
+                let mut viewer = None;
                 mark_tab(browser, |e| {
                     e.user_input = false;
                     e.played_audio = false;
                     e.typed.clear();
                     e.last_audible = None;
                     e.lock_probe = None;
+                    // A page loads again: no crash page is owed for the previous one.
+                    e.crashed = false;
+                    viewer = e.pdf_viewer.take();
                 });
+                // Dropped once the shell is no longer borrowed: it holds a registration.
+                drop(viewer);
+            }
+        }
+
+        fn on_load_end(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _http_status_code: i32) {
+            if let (Some(browser), Some(frame)) = (browser, frame) {
+                viewer_loaded(browser, frame);
             }
         }
 
@@ -31,11 +43,17 @@ wrap_load_handler! {
             can_go_forward: i32,
         ) {
             let tab = browser.as_deref().and_then(tab_of);
+            let page = browser.as_deref().cloned();
             update_tab(browser, |e| {
                 e.loading = is_loading == 1;
                 e.can_go_back = can_go_back == 1;
                 e.can_go_forward = can_go_forward == 1;
             });
+            // Chromium applies the host's zoom when the navigation commits; read it
+            // once the load ends, whichever way it got there.
+            if let Some(page) = page.filter(|_| is_loading == 0) {
+                refresh_tab_zoom(&page);
+            }
             if is_loading == 0 && tab.is_some_and(is_shown_tab) {
                 // The suggestions' snapshots show the page as it was.
                 refresh_dropdown();

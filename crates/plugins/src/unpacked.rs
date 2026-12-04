@@ -18,8 +18,11 @@ use ipc::json::Json;
 use package::container::{MAX_FILE, MAX_ICON};
 use package::manifest::{MAX_MANIFEST, Manifest, Vocabulary, parse};
 use std::collections::BTreeSet;
+#[cfg(target_os = "linux")]
 use std::fs::File;
+#[cfg(target_os = "linux")]
 use std::io::Read;
+#[cfg(target_os = "linux")]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -196,6 +199,7 @@ pub fn spec_of(
 /// The bytes of the file at package path `path` inside `directory`, refusing a symbolic
 /// link at any step below `directory`, anything but a regular file, and a file over
 /// `limit` bytes.
+#[cfg(target_os = "linux")]
 fn read_inside(directory: &Path, path: &str, limit: usize) -> Result<Vec<u8>, String> {
     let mut current = directory.to_path_buf();
     let segments: Vec<&str> = path.split('/').collect();
@@ -245,6 +249,17 @@ fn read_inside(directory: &Path, path: &str, limit: usize) -> Result<Vec<u8>, St
     Ok(bytes)
 }
 
+/// Plugin directories are read only on Linux: the read above relies on `O_NOFOLLOW` to
+/// refuse a link put in place after its check. Packages, which are read from memory,
+/// work everywhere.
+#[cfg(not(target_os = "linux"))]
+fn read_inside(_directory: &Path, _path: &str, _limit: usize) -> Result<Vec<u8>, String> {
+    Err(format!(
+        "plugin directories are not supported on {}",
+        std::env::consts::OS
+    ))
+}
+
 /// Whether a developer may grant `capability` to plugin `plugin` with `plugin_grant`:
 /// only to an unpacked plugin (`installed` false; installed plugins get grants only
 /// through the consent of their install card and settings), never a sensitive
@@ -276,6 +291,7 @@ pub fn check_dev_grant(
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests {
     use super::*;
     use crate::placement::HostKind;

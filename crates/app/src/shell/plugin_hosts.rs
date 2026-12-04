@@ -224,6 +224,20 @@ fn on_store_thread(job: StoreJob) -> Result<(), String> {
         .and_then(|w| w.send(job).map_err(|e| e.to_string()))
 }
 
+/// Holds the `plugin-store` thread for a backup: once every write handed to it before
+/// is done it answers on `held`, then writes nothing until `release` answers or is
+/// dropped (at most `keys::HOLD_LIMIT`), so a backup reads plugins' kept files whole.
+pub(super) fn hold_store_thread(
+    held: mpsc::Sender<()>,
+    release: mpsc::Receiver<()>,
+) -> Result<(), String> {
+    on_store_thread(Box::new(move || {
+        if held.send(()).is_ok() {
+            let _ = release.recv_timeout(crate::passwords::keys::HOLD_LIMIT);
+        }
+    }))
+}
+
 /// Plugins uninstalled this session whose files must not be written again: a store
 /// write already on its way when the plugin stopped would bring its data back.
 static UNINSTALLED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());

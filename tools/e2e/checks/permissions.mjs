@@ -1,6 +1,7 @@
-// Site permissions: answers given only this time, answers remembered for a site,
-// forgetting them in the lock card, private sessions, pop-ups blocked without a click,
-// and what lasts across a restart.
+// Site permissions: answers given only this time, requests the browser cannot describe,
+// answers remembered for a site, forgetting them in the lock card (which stops a stream
+// they allowed, also in a protected container), private sessions, pop-ups blocked
+// without a click, and what lasts across a restart.
 //
 // Camera requests use Chromium's fake camera (`--use-fake-device-for-media-stream` in the
 // harness); every request still goes through the browser's prompt. Each check uses
@@ -11,8 +12,10 @@
 // notifications blocked on perm-site.localhost, which "remembered answers survive a
 // restart" expects after the restart; "a private tab's remembered answers" uses the
 // private token, which "nothing a private tab saw was written to the profile"
-// (shutdown.mjs) then looks for in the whole profile. Every check leaves the start tab
-// active on a fixture page.
+// (shutdown.mjs) then looks for in the whole profile. "forgetting a camera remembered
+// in a protected container" runs after the passwords checks (the vault exists) and
+// deletes the container it made. Every check leaves the start tab active on a fixture
+// page.
 
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,6 +23,7 @@ import { origin, server, privateToken } from "../lib/fixtures.mjs";
 import { targets, waitFor, Session, Skipped, check, step, ui, surf, uiState, command, profile, sleep, stderr } from "../lib/harness.mjs";
 import { centerOf, leftClick, press } from "../lib/input.mjs";
 import { drawnCard, cardClosed } from "../lib/surface.mjs";
+import { clickInPasswordCard, drawnPassword, passwordCardGone, typeInPasswordCard } from "./passwords.mjs";
 
 const site = (host) => `http://${host}.localhost:${server.address().port}`;
 
@@ -79,6 +83,45 @@ export const answeredOnce = check("an answer given only this time lasts the visi
   if (fileText().includes("perm-once")) throw new Error("an answer given once was written to the profile");
 });
 
+export const undescribedForTheVisit = check("a request the browser cannot describe is denied, and Chromium keeps the denial for the visit only", async () => {
+  const url = `${site("perm-sysex")}/one.html`;
+  // MIDI with system exclusive messages: no words for it, so denied without asking.
+  const sysex = `navigator.requestMIDIAccess({ sysex: true }).then(() => "granted")`;
+  const state = (s) => s.eval(`navigator.permissions.query({ name: "midi", sysex: true }).then((p) => p.state)`, true);
+  const denials = () => stderr.split("\n").filter((l) => l.startsWith("warning: denied a permission request from") && l.includes("perm-sysex")).length;
+  const before = denials();
+  const s = await openPage(url);
+  await start(s, sysex);
+  if ((await outcome(s)) !== "error NotAllowedError") throw new Error(`the page got ${await s.eval("window.outcome")}`);
+  await waitFor("the denial reported", () => denials() === before + 1);
+  if ((await state(s)) !== "denied") throw new Error(`the page sees ${await state(s)} during the visit`);
+  s.close();
+  (await openPage(`${site("perm-other")}/one.html`)).close();
+  // Chromium's record of the denial is gone: the next visit's request reaches the
+  // browser again, which denies it again.
+  const again = await openPage(url);
+  if ((await state(again)) !== "prompt") throw new Error(`Chromium still answers for the site: ${await state(again)}`);
+  await start(again, sysex);
+  if ((await outcome(again)) !== "error NotAllowedError") throw new Error(`the page got ${await again.eval("window.outcome")}`);
+  await waitFor("the request asked of the browser again", () => denials() === before + 2);
+  again.close();
+});
+
+/** Forgets, in the active tab's lock card, the one answer remembered for its site. */
+async function forgetInLockCard() {
+  await leftClick(ui, await centerOf(ui, ".omnibox .site-button"));
+  await waitFor("lock card", async () => (await uiState()).card?.card === "lock");
+  await waitFor("lock card drawn", async () => (await drawnCard())?.text.includes("Permissions"));
+  if (!(await surf.eval(`document.querySelector('[data-section="lock.permissions"] .card-fold')?.getAttribute("aria-expanded") === "true"`))) {
+    await leftClick(surf, await centerOf(surf, '[data-section="lock.permissions"] .card-fold'));
+  }
+  await waitFor("remembered answer listed", async () => (await drawnCard())?.text.includes("Always allowed"));
+  await leftClick(surf, await centerOf(surf, '[data-section="lock.permissions"] dd.remembered button'));
+  await waitFor("forgotten", async () => !(await drawnCard())?.text.includes("Always allowed"));
+  await press(surf, "Escape");
+  await cardClosed();
+}
+
 export const rememberedAllow = check("a camera allowed for the site is not asked again until the lock card forgets it", async () => {
   const url = `${site("perm-site")}/one.html`;
   const s = await openPage(url);
@@ -96,18 +139,12 @@ export const rememberedAllow = check("a camera allowed for the site is not asked
   await start(again, camera);
   await noPrompt("the remembered camera");
   if ((await outcome(again)) !== "ok camera") throw new Error(`the page got ${await again.eval("window.outcome")}`);
-  // The lock card lists it and forgets it.
-  await leftClick(ui, await centerOf(ui, ".omnibox .site-button"));
-  await waitFor("lock card", async () => (await uiState()).card?.card === "lock");
-  await waitFor("lock card drawn", async () => (await drawnCard())?.text.includes("Permissions"));
-  if (!(await surf.eval(`document.querySelector('[data-section="lock.permissions"] .card-fold')?.getAttribute("aria-expanded") === "true"`))) {
-    await leftClick(surf, await centerOf(surf, '[data-section="lock.permissions"] .card-fold'));
-  }
-  await waitFor("remembered camera listed", async () => (await drawnCard())?.text.includes("Always allowed"));
-  await leftClick(surf, await centerOf(surf, '[data-section="lock.permissions"] dd.remembered button'));
-  await waitFor("forgotten", async () => !(await drawnCard())?.text.includes("Always allowed"));
-  await press(surf, "Escape");
-  await cardClosed();
+  // A stream the remembered answer allowed, still running when the answer is forgotten.
+  await again.eval(`navigator.mediaDevices.getUserMedia({ video: true }).then((m) => { window.stream = m; })`, true);
+  if ((await again.eval("window.stream.getVideoTracks()[0].readyState")) !== "live") throw new Error("the stream did not start");
+  // The lock card lists it and forgets it, which stops the stream.
+  await forgetInLockCard();
+  await waitFor("the running stream stopped", () => again.eval(`window.stream.getVideoTracks()[0].readyState === "ended"`), 5000);
   await waitFor("the file without it", () => !fileText().includes(`"camera"`));
   await start(again, camera);
   const asked = await promptFor("use your camera");
@@ -264,4 +301,43 @@ export const afterRestart = check("remembered answers survive a restart; answers
   await outcome(stale);
   stale.close();
   (await openPage(`${origin}/one.html`)).close();
+});
+
+export const protectedStreamForgotten = check("forgetting a camera remembered in a protected container stops the stream it allowed", async () => {
+  // Level "passwords": the container's context is on disk, so Chromium never holds its
+  // remembered answers (they would reach its Preferences file), and the stream runs
+  // on the browser's answer alone.
+  const startTab = (await uiState()).active;
+  const before = (await uiState()).containers.map((c) => c.id);
+  await command({ cmd: "passwords", action: { do: "new_protected_container", protection: "passwords" } });
+  await waitFor("method choice", async () => (await drawnPassword())?.text.includes("New protected container"));
+  await clickInPasswordCard(".vault-method", "Password");
+  await typeInPasswordCard(0, "stream-container-passphrase");
+  await typeInPasswordCard(1, "stream-container-passphrase");
+  await clickInPasswordCard("button", "Continue");
+  await passwordCardGone();
+  const added = await waitFor("protected container", async () => (await uiState()).containers.find((c) => !before.includes(c.id) && c.keyring));
+  try {
+    if (added.protection !== "passwords") throw new Error(`level ${added.protection}`);
+    await command({ cmd: "new_container_tab", container: added.id });
+    await waitFor("container tab", async () => {
+      const s = await uiState();
+      return s.tabs.find((t) => t.id === s.active && t.session.kind === "container" && t.session.id === added.id);
+    });
+    const s = await openPage(`${site("perm-sealed")}/one.html`);
+    await start(s, `navigator.mediaDevices.getUserMedia({ video: true }).then((m) => { window.stream = m; return "camera"; })`);
+    const prompt = await promptFor("use your camera");
+    if (prompt.remember !== "until_locked") throw new Error(`the prompt offers to remember ${prompt.remember}`);
+    await command({ cmd: "answer_prompt", id: prompt.id, accept: true, text: "", remember: true });
+    if ((await outcome(s)) !== "ok camera") throw new Error(`the page got ${await s.eval("window.outcome")}`);
+    await forgetInLockCard();
+    await waitFor("the running stream stopped", () => s.eval(`window.stream.getVideoTracks()[0].readyState === "ended"`), 5000);
+    s.close();
+  } finally {
+    for (const tab of (await uiState()).tabs.filter((t) => t.session.kind === "container" && t.session.id === added.id)) {
+      await command({ cmd: "close_tab", id: tab.id });
+    }
+    await command({ cmd: "delete_container", id: added.id });
+    await command({ cmd: "activate", id: startTab, focus: true });
+  }
 });

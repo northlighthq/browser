@@ -13,9 +13,10 @@ import { requestAddressFocus, requestFind, setEscapeRequest } from "./app/focus"
 import { copyText } from "./app/clipboard";
 import { onPerform, perform } from "./overlays/menu/actions";
 import { MenuLayer } from "./overlays/menu/layer";
-import { onContextMenu, placeMenu } from "./overlays/menu/state";
+import { notePress, onContextMenu, placeMenu } from "./overlays/menu/state";
 import { PasswordLayer } from "./overlays/passwords/layer";
 import { onRevealed } from "./overlays/passwords/reveal";
+import { onBackupCode } from "./settings/backups";
 import "./overlays/passwords/settings";
 import { onPasswordCard } from "./overlays/passwords/state";
 import "./settings/builtin";
@@ -82,6 +83,8 @@ subscribe((message) => {
     onPasswordCard(message);
   } else if (message.type === "password_revealed") {
     onRevealed(message);
+  } else if (message.type === "backup_code") {
+    onBackupCode(message);
   } else if (message.type === "plugins") {
     onPlugins(message);
   } else if (message.type === "import") {
@@ -163,6 +166,7 @@ for (const action of ["setting.toggle", "setting.choose", "setting.reset"]) {
   onPerform(action, (target, value) => target?.kind === "setting" && performSetting(action, target.key, value));
 }
 document.addEventListener("contextmenu", onContextMenu);
+document.addEventListener("pointerdown", notePress, true);
 
 // The settings cover the whole window, so the compact layout never applies to them.
 createRoot(() => {

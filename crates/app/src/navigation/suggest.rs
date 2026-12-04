@@ -1,8 +1,7 @@
 //! Remote search suggestions: what may be sent to a search engine while the user types,
 //! how the request is made, and how the answer is read.
 //!
-//! What is typed in the address bar stays private until the user presses Enter, so
-//! remote suggestions are off unless the user turns them on, and even then input that
+//! Remote suggestions are on unless the user turns them off, and even then input that
 //! looks like an address, a path or a secret is never sent, nor anything typed in a
 //! private session. Requests go through a request context of their own that keeps
 //! nothing (no cookies, no cache, no credentials) and sends no referrer. The engine
@@ -31,7 +30,7 @@ const MANY_DIGITS: usize = 9;
 /// larger body is cancelled while it arrives.
 pub const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 /// Most remote suggestions kept from one answer.
-pub const MAX_SUGGESTIONS: usize = 4;
+pub const MAX_SUGGESTIONS: usize = 7;
 /// Longest suggestion kept, in characters.
 const MAX_SUGGESTION_CHARS: usize = 100;
 /// Quiet time after a keystroke before a request is sent, so a word typed quickly
@@ -407,7 +406,7 @@ mod tests {
 
     #[test]
     fn keeps_at_most_the_limit() {
-        let body = br#"["q",["a","b","c","d","e","f"]]"#;
+        let body = br#"["q",["a","b","c","d","e","f","g","h","i"]]"#;
         assert_eq!(parse(body, "q").unwrap().len(), MAX_SUGGESTIONS);
     }
 

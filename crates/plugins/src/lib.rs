@@ -28,7 +28,6 @@ pub mod settings;
 pub mod store;
 pub mod supervisor;
 pub mod timers;
-#[cfg(target_os = "linux")]
 pub mod unpacked;
 pub mod widgets;
 

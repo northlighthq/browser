@@ -1,9 +1,9 @@
 /* Context menus (menu/). */
 
-/* Context menus (menu/panel.tsx). A menu grows out of the point it was opened at with the
-   browser's spring, its highlight springs from row to row like the active tab's, and
-   submenus slide out of their row. Menus are fixed to the page, so they never scroll
-   with the list they were opened from. */
+/* Context menus (menu/panel.tsx). A menu is there at once where it was opened, its
+   highlight moves from row to row like the active tab's, and submenus fade in beside
+   their row. Menus are fixed to the page, so they never scroll with the list they were
+   opened from. */
 
 .menu-layer {
   position: fixed;
@@ -12,6 +12,9 @@
   pointer-events: none;
 }
 
+/* A menu stands off what it covers by its own fill, a step above the sidebar's and the
+   cards', and an edge that shows on dark pages and on the sidebar alike (no shadow:
+   the surface ends at the menu's box). */
 .menu {
   position: fixed;
   top: var(--menu-y, 0);
@@ -24,29 +27,30 @@
   padding: 5px;
   overflow-y: auto;
   border-radius: 4px;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--hairline);
+  background: var(--menu-fill);
+  box-shadow: inset 0 0 0 1px var(--menu-edge);
   outline: none;
   pointer-events: auto;
   transform-origin: var(--origin, top left);
 }
 
 /* A menu's box is there at once, as the veil draws it (layout/surface.tsx); its rows
-   start half visible and are fully there 70 ms later. A box that faded or grew in would
+   unfold inside it. A box that faded or grew in would
    differ from the veil and show the window colour around and under it until the
    snapshots under the surface arrive. */
 .menu:not(.sub) > * {
-  animation: panel-contents-in 70ms ease-out;
+  animation: panel-contents-in 180ms var(--ease-out);
 }
 
 @keyframes panel-contents-in {
   from {
-    opacity: 0.5;
+    opacity: 0;
+    transform: translateY(-4px);
   }
 }
 
 .menu.sub {
-  animation: submenu-in 180ms var(--spring);
+  animation: submenu-in 180ms var(--ease-out);
 }
 
 .menu.closing {
@@ -65,14 +69,13 @@
 @keyframes submenu-in {
   from {
     opacity: 0;
-    transform: translateX(-6px) scale(0.97);
+    transform: translateX(-6px);
   }
 }
 
 @keyframes menu-out {
   to {
     opacity: 0;
-    transform: scale(0.97);
   }
 }
 
@@ -188,7 +191,7 @@
   box-shadow: none;
   color: var(--text-4);
   font: inherit;
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   /* The label's line height (12.5px x 1.2): both boxes are centred in the row, so equal
      heights put the smaller text on nearly the same baseline. */
   line-height: 15px;
@@ -212,11 +215,69 @@
 .menu-separator {
   flex-shrink: 0;
   height: 1px;
-  margin: 4px 8px;
-  background: var(--hairline);
+  margin: 5px 4px;
+  background: var(--menu-edge);
 }
 
-/* What the open menu belongs to (also when the menu is native). */
+/* What the open menu belongs to (also when the menu is native). A button looks pressed,
+   as it does while held; rows keep their place in the list and only gain an edge. */
 .menu-target {
-  box-shadow: inset 0 0 0 1.5px var(--focus);
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+
+.icon.menu-target {
+  box-shadow: none;
+  background: var(--fill-active);
+  color: var(--text);
+}
+
+/* The avatar is its own mark: no box around it while its menu is open. */
+.icon.profile.menu-target {
+  background: none;
+}
+
+/* The zoom row (ZoomRow): small buttons at the row's end that leave the menu open. The
+   row itself is not a choice, so it takes no highlight. */
+.menu-zoom {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: -5px;
+}
+
+.menu-zoom button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+}
+
+.menu-zoom button:hover:not(:disabled) {
+  background: var(--menu-hover);
+  color: var(--text);
+}
+
+.menu-zoom button:disabled {
+  color: var(--text-off);
+}
+
+.menu-zoom-step {
+  width: 26px;
+}
+
+.menu-zoom-step svg {
+  width: 14px;
+  height: 14px;
+}
+
+.menu-zoom-value {
+  min-width: 46px;
+  font-size: calc(12px * var(--ui-scale));
+  font-variant-numeric: tabular-nums;
 }

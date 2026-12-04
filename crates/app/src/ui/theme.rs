@@ -726,6 +726,130 @@ pub fn devtools_sheet(look: &Look) -> String {
     sheet
 }
 
+/// The variant the PDF viewer is drawn in, whatever the browser's: Chromium's viewer
+/// paints the space around the pages itself in a fixed dark grey (an attribute of its
+/// plugin, out of reach of style sheets), so its toolbar and panels stay dark too and
+/// take the chosen theme's dark look (ADR 0042).
+pub const PDF_VIEWER_VARIANT: Variant = Variant::Dark;
+
+/// The PDF viewer's appearance for `look` (the chosen theme's look of
+/// [`PDF_VIEWER_VARIANT`]): a style sheet for the viewer's document that sets the
+/// design tokens its toolbar, side panel, menus, dialogs and annotation tools are drawn
+/// with. Only tokens declared or read on the document's root are listed: rules inside
+/// the viewer's components cannot be reached from the document, so those components
+/// are reached through the tokens they take from the root (the `--google-*` palette,
+/// cr-elements' `--color-*` and `--cr-fallback-color-*` roles). The names are
+/// Chromium's (checked against the viewer of CEF 158; the end-to-end check fails when
+/// they stop applying). The selector outweighs the viewer's own `html` rules.
+pub fn pdf_viewer_sheet(look: &Look) -> String {
+    let ground = look.colour(Colour::Ground);
+    let surface = look.colour(Colour::Surface);
+    let on_ground = |c: Colour| shown(look.colour(c), ground);
+    let on_surface = |c: Colour| shown(look.colour(c), surface);
+    let accent = on_ground(Colour::Accent);
+    let text = on_surface(Colour::Text);
+    let text_2 = on_surface(Colour::Text2);
+    let white = Rgba::rgb(255, 255, 255);
+    // The accent as Chromium's dark sets use it on dark panels: lighter, for contrast.
+    let bright = accent.mix(white, 0.35);
+    let tonal = surface.mix(accent, 0.25);
+    let on_tonal = accent.mix(white, 0.8);
+    // State colours keep their alpha: they are laid over the toolbar and the menus.
+    let hover = look.colour(Colour::FillHover);
+    let pressed = look.colour(Colour::FillActive);
+    let colours: Vec<(&str, Rgba)> = vec![
+        // The viewer's own tokens.
+        ("viewer-pdf-toolbar-background-color", ground),
+        ("viewer-side-background-color", ground),
+        ("viewer-border-color", on_ground(Colour::Hairline)),
+        ("viewer-icon-focus-outline-color", on_ground(Colour::Focus)),
+        ("viewer-icon-ink-selected-fill-color", bright),
+        (
+            "viewer-icon-ink-selected-background-color",
+            Rgba { a: 82, ..accent },
+        ),
+        ("viewer-text-annotation-active-color", accent),
+        (
+            "viewer-text-input-selection-color",
+            Rgba { a: 77, ..accent },
+        ),
+        // Chromium's palette, as the viewer's components use it: menu background, menu
+        // text, the focused menu row, the selected side tab and the progress bar, and
+        // the options of its selects.
+        ("google-grey-900", surface),
+        ("google-grey-200", text),
+        ("google-grey-700", shown(hover, surface)),
+        ("google-blue-300", bright),
+        ("google-grey-900-white-4-percent", surface),
+        // cr-elements' roles, which the viewer's buttons, menus and toasts read first.
+        ("color-sys-state-hover", hover),
+        ("color-sys-state-hover-on-subtle", hover),
+        ("color-sys-state-pressed", pressed),
+        ("color-sys-state-ripple-neutral-on-subtle", pressed),
+        ("color-sys-state-ripple-primary", Rgba { a: 82, ..accent }),
+        ("color-sys-state-focus-ring", bright),
+        ("color-primary-foreground", text),
+        ("color-secondary-foreground", text_2),
+        ("color-link-foreground-default", bright),
+        ("color-checkbox-foreground-checked", bright),
+        ("color-menu-background", surface),
+        ("color-menu-item-foreground", text),
+        ("color-menu-separator", on_surface(Colour::Hairline)),
+        ("color-toast-background", text),
+        ("color-toast-foreground", surface),
+        ("color-toast-button", accent),
+        // cr-elements' fallbacks, which its dialogs (document properties, password)
+        // use: dark values, as the rest of the viewer.
+        ("cr-fallback-color-primary", bright),
+        ("cr-fallback-color-on-primary", ground),
+        ("cr-fallback-color-primary-container", tonal),
+        ("cr-fallback-color-on-primary-container", on_tonal),
+        ("cr-fallback-color-tonal-container", tonal),
+        ("cr-fallback-color-on-tonal-container", on_tonal),
+        ("cr-fallback-color-surface", surface),
+        ("cr-fallback-color-on-surface-variant", text_2),
+        ("cr-fallback-color-on-surface-subtle", text_2),
+        ("cr-fallback-color-neutral-outline", surface.mix(text, 0.25)),
+        ("cr-fallback-color-outline", surface.mix(text, 0.42)),
+        ("cr-fallback-color-divider", on_surface(Colour::Hairline)),
+        ("cr-fallback-color-inverse-surface", text),
+        ("cr-fallback-color-inverse-on-surface", surface),
+        ("cr-fallback-color-inverse-primary", accent),
+        ("cr-fallback-color-base-container", ground),
+        (
+            "cr-fallback-color-neutral-container",
+            surface.mix(text, 0.06),
+        ),
+    ];
+    let mut sheet = String::from(":root:root:root {\n");
+    for (name, colour) in colours {
+        sheet.push_str(&format!("  --{name}: {colour} !important;\n"));
+    }
+    // A channel list, not a colour: the fallbacks build translucent colours from it.
+    sheet.push_str(&format!(
+        "  --cr-fallback-color-on-surface-rgb: {}, {}, {} !important;\n",
+        text.r, text.g, text.b
+    ));
+    if let Some(radius) = look.radius()[1] {
+        sheet.push_str(&format!(
+            "  --cr-card-border-radius: {radius}px !important;\n"
+        ));
+    }
+    sheet.push_str("}\n");
+    sheet
+}
+
+/// The colours of the browser's fullscreen hint (`ui::fullscreen`) in `look`, opaque, as
+/// ARGB: the surface (over the ground, should it be translucent) as its background and
+/// the text as it shows on that surface.
+pub fn fullscreen_hint_colours(look: &Look) -> (u32, u32) {
+    let surface = shown(look.colour(Colour::Surface), look.colour(Colour::Ground));
+    (
+        surface.argb(),
+        shown(look.colour(Colour::Text), surface).argb(),
+    )
+}
+
 /// The custom property a colour token sets. The accent is `--ui-accent` because
 /// several style rules use a local `--accent` for their own tone (`sitecard.css`).
 fn colour_property(colour: Colour) -> String {
@@ -793,9 +917,9 @@ mod tests {
     fn wide_sidebar_layout() -> Layout {
         let own = theme::builtin::default_layout().unwrap();
         let text = serde_json::to_string(own.root()).unwrap();
-        // The browser's own layout has its full sidebar at 248 DIP, on either side.
-        assert_eq!(text.matches(r#""width":248"#).count(), 2, "{text}");
-        Layout::parse(&text.replace(r#""width":248"#, r#""width":300"#)).unwrap()
+        // The browser's own layout has its full sidebar at 272 DIP, on either side.
+        assert_eq!(text.matches(r#""width":272"#).count(), 2, "{text}");
+        Layout::parse(&text.replace(r#""width":272"#, r#""width":300"#)).unwrap()
     }
 
     fn with_layout(id: &str, layout: Option<Layout>) -> Theme {
@@ -860,7 +984,7 @@ mod tests {
         assert_eq!(rejected, Vec::<String>::new());
         let expected = serde_json::json!({
             "dark": {"accent": "#d9822b", "radius-s": 4.0, "radius-m": 4.0, "radius-l": 6.0, "density": "spacious", "glass-blur": 0.0},
-            "light": {"accent": "#cf7a26", "radius-s": 4.0, "radius-m": 4.0, "radius-l": 6.0, "density": "spacious", "glass-blur": 0.0},
+            "light": {"accent": "#c87322", "radius-s": 4.0, "radius-m": 4.0, "radius-l": 6.0, "density": "spacious", "glass-blur": 0.0},
         });
         assert_eq!(fields.get("theme_overrides"), Some(&expected));
         for field in OLD_FIELDS {
@@ -961,7 +1085,7 @@ mod tests {
         let orange = chosen.choose(Choice::Accent(Accent::Orange), base).unwrap();
         assert_eq!(
             orange.light.get(Token::Colour(Colour::Accent)),
-            Some(&Value::Colour(theme::Rgba::rgb(0xcf, 0x7a, 0x26)))
+            Some(&Value::Colour(theme::Rgba::rgb(0xc8, 0x73, 0x22)))
         );
     }
 
@@ -1263,7 +1387,7 @@ mod tests {
         assert_eq!(get("--glass-blur"), Some("18px"));
         assert_eq!(get("--glass-opacity"), Some("0.72"));
         assert_eq!(get("--shadow-strength"), Some("1"));
-        assert_eq!(get("--spring"), Some("cubic-bezier(0.22, 1.18, 0.36, 1)"));
+        assert_eq!(get("--spring"), Some("cubic-bezier(0.2, 0, 0, 1)"));
         assert_eq!(
             get("--font"),
             Some("\"Inter Variable\", system-ui, sans-serif")
@@ -1315,5 +1439,96 @@ mod tests {
         // Fjord's dark surface is the base the dark panels use.
         let fjord = find(&themes, "builtin.fjord").unwrap().look(Variant::Dark);
         assert!(devtools_sheet(&fjord).contains("--sys-color-base: #1f2630 !important;"));
+    }
+
+    /// The value `sheet` gives the custom property `name`.
+    fn token<'a>(sheet: &'a str, name: &str) -> Option<&'a str> {
+        let prefix = format!("  --{name}: ");
+        sheet
+            .lines()
+            .find_map(|l| l.strip_prefix(prefix.as_str()))
+            .and_then(|v| v.strip_suffix(" !important;"))
+    }
+
+    #[test]
+    fn the_pdf_viewer_takes_the_dark_looks_colours() {
+        // Golden values for the built-in dark look, by hand: ground #1c1c1e and surface
+        // #27272a as they are; text #ffffffeb over the surface is 235 + 0.078 * 39 =
+        // 238.1 -> #eeeeee; the accent #4f7fd9 mixed 35 % towards white is 79 + 61.6,
+        // 127 + 44.8, 217 + 13.3 -> #8dace6; the hover fill keeps its alpha.
+        let sheet = pdf_viewer_sheet(&theme::builtin::default_look(PDF_VIEWER_VARIANT));
+        assert!(sheet.starts_with(":root:root:root {\n"), "{sheet}");
+        assert_eq!(
+            token(&sheet, "viewer-pdf-toolbar-background-color"),
+            Some("#1c1c1e")
+        );
+        assert_eq!(
+            token(&sheet, "viewer-side-background-color"),
+            Some("#1c1c1e")
+        );
+        assert_eq!(token(&sheet, "google-grey-900"), Some("#27272a"));
+        assert_eq!(token(&sheet, "google-grey-200"), Some("#eeeeee"));
+        assert_eq!(token(&sheet, "google-blue-300"), Some("#8dace6"));
+        assert_eq!(
+            token(&sheet, "viewer-text-annotation-active-color"),
+            Some("#4f7fd9")
+        );
+        assert_eq!(token(&sheet, "color-sys-state-hover"), Some("#ffffff0f"));
+        assert_eq!(
+            token(&sheet, "cr-fallback-color-on-surface-rgb"),
+            Some("238, 238, 238")
+        );
+        // The built-in look leaves radii to the elements.
+        assert_eq!(token(&sheet, "cr-card-border-radius"), None);
+    }
+
+    #[test]
+    fn the_fullscreen_hint_is_the_looks_text_on_its_surface() {
+        // The built-in dark look: surface #27272a; text #ffffffeb over it is #eeeeee
+        // (see the PDF viewer's golden values).
+        let dark = theme::builtin::default_look(Variant::Dark);
+        assert_eq!(fullscreen_hint_colours(&dark), (0xff27_272a, 0xffee_eeee));
+        // Opaque in every installed theme and variant, never text on its own colour.
+        let (themes, _) = installed();
+        for theme in &themes {
+            for variant in [Variant::Light, Variant::Dark] {
+                let (background, text) = fullscreen_hint_colours(&theme.look(variant));
+                assert_eq!(background & 0xff00_0000, 0xff00_0000, "{}", theme.id);
+                assert_eq!(text & 0xff00_0000, 0xff00_0000, "{}", theme.id);
+                assert_ne!(background, text, "{}", theme.id);
+            }
+        }
+    }
+
+    #[test]
+    fn the_pdf_viewer_follows_every_theme_with_each_token_once() {
+        let (themes, _) = installed();
+        for theme in &themes {
+            let look = theme.look(PDF_VIEWER_VARIANT);
+            let sheet = pdf_viewer_sheet(&look);
+            let names: Vec<&str> = sheet
+                .lines()
+                .filter_map(|l| l.trim().strip_prefix("--"))
+                .filter_map(|l| l.split(':').next())
+                .collect();
+            let unique: std::collections::HashSet<&&str> = names.iter().collect();
+            assert_eq!(unique.len(), names.len(), "{}: {sheet}", theme.id);
+            assert_eq!(
+                token(&sheet, "viewer-pdf-toolbar-background-color"),
+                Some(look.colour(Colour::Ground).to_string().as_str()),
+                "{}",
+                theme.id
+            );
+        }
+        // Fjord's dark ground and its middle radius.
+        let fjord = find(&themes, "builtin.fjord")
+            .unwrap()
+            .look(PDF_VIEWER_VARIANT);
+        let sheet = pdf_viewer_sheet(&fjord);
+        assert_eq!(
+            token(&sheet, "viewer-pdf-toolbar-background-color"),
+            Some("#151a21")
+        );
+        assert_eq!(token(&sheet, "cr-card-border-radius"), Some("12px"));
     }
 }

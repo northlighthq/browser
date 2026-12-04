@@ -4,7 +4,9 @@ import type { Arrangement } from "./Arrangement";
 import type { Container } from "./Container";
 import type { DownloadEntry } from "./DownloadEntry";
 import type { Group } from "./Group";
+import type { UiBackups } from "./UiBackups";
 import type { UiCardRef } from "./UiCardRef";
+import type { UiChromium } from "./UiChromium";
 import type { UiFind } from "./UiFind";
 import type { UiGesture } from "./UiGesture";
 import type { UiLockedSaves } from "./UiLockedSaves";
@@ -15,6 +17,7 @@ import type { UiPluginNotice } from "./UiPluginNotice";
 import type { UiPluginWidgets } from "./UiPluginWidgets";
 import type { UiPrompt } from "./UiPrompt";
 import type { UiRestoreOffer } from "./UiRestoreOffer";
+import type { UiSessionRestore } from "./UiSessionRestore";
 import type { UiSettings } from "./UiSettings";
 import type { UiShield } from "./UiShield";
 import type { UiShortcut } from "./UiShortcut";
@@ -64,6 +67,14 @@ theme: UiTheme, suggestions: Array<UiSuggestion>, workspaces: Array<Workspace>, 
  */
 themes: UiThemes | null, 
 /**
+ * Settings, Chromium; only while the settings are open.
+ */
+chromium: UiChromium | null, 
+/**
+ * Settings, Backups; only while the settings are open.
+ */
+backups: UiBackups | null, 
+/**
  * The dock shows the active tab's DevTools (see `dock`).
  */
 dockOpen: boolean, activeWorkspace: number, split: number | null, 
@@ -109,6 +120,11 @@ passwords: UiPasswords,
  * Tabs of a protected container the user may bring back, once it was unlocked.
  */
 restoreOffer: UiRestoreOffer | null, 
+/**
+ * The open tabs kept between runs, the offer of earlier runs' tabs, and how the
+ * last runs ended.
+ */
+sessionRestore: UiSessionRestore, 
 /**
  * Logins saved while the saved passwords were locked were merged at an unlock.
  */

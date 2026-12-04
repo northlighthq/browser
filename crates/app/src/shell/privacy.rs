@@ -61,12 +61,38 @@ pub(super) fn set_preference(
     }
 }
 
-/// Applies the privacy preferences of `session` to its request context. A preference
-/// that cannot be set is reported and the others are still set.
+/// Restores one preference of `context` to its default value. Must run on the UI thread.
+pub(super) fn reset_preference(context: &RequestContext, name: &str) -> Result<(), String> {
+    let key = CefString::from(name);
+    let mut error = CefString::from(ERROR_BUFFER);
+    // No value restores the default (`cef_preference_manager_t::set_preference`).
+    if context.set_preference(Some(&key), None, Some(&mut error)) == 1 {
+        Ok(())
+    } else {
+        Err(format!("cannot reset the Chromium preference {name}"))
+    }
+}
+
+/// Applies the privacy preferences of `session` to its request context and empties
+/// Chromium's per-site records there. A preference that cannot be set is reported and
+/// the others are still set.
 pub(super) fn apply_privacy(context: &RequestContext, session: Session, choices: &Choices) {
     for (name, value) in privacy::context_preferences(choices, session) {
         if let Err(e) = set_preference(context, name, value) {
             eprintln!("warning: {e}");
+        }
+    }
+    clear_site_records(context);
+}
+
+/// Empties Chromium's per-site records of `context` (`privacy::CHROMIUM_SITE_RECORDS`):
+/// when the context is ready, so none left by a crash or an older version is kept, and
+/// before CEF shuts down, so none is written to the profile at exit. Must run on the UI
+/// thread.
+pub(super) fn clear_site_records(context: &RequestContext) {
+    for name in privacy::CHROMIUM_SITE_RECORDS {
+        if let Err(e) = clear_preference(context, name) {
+            eprintln!("warning: {e}; Chromium's record of visited sites stays in the profile");
         }
     }
 }

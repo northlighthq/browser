@@ -7,7 +7,7 @@
 import { createSignal, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { openChildDocument } from "../app/childdoc";
-import { onContextMenu } from "../overlays/menu/state";
+import { notePress, onContextMenu } from "../overlays/menu/state";
 import { placed } from "../app/store";
 
 declare global {
@@ -40,6 +40,7 @@ export function mountTopBar(content: (doc: Document) => JSX.Element) {
     if (!doc) return false;
     opened = true;
     doc.addEventListener("contextmenu", (e) => onContextMenu(e, true));
+    doc.addEventListener("pointerdown", notePress, true);
     render(() => content(doc), doc.body);
     setTopBarDoc(doc);
     return true;

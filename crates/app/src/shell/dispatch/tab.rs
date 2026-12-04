@@ -109,6 +109,7 @@ pub(super) fn step_tab(step: isize) -> Result<(), String> {
 
 /// Shows tab `id` next to the active tab in split view.
 pub(super) fn split_with(id: TabId) -> Result<(), String> {
+    leave_fullscreen();
     let ok = with_shell(|s| {
         let active = s.tabs.active()?;
         (active != id && s.entries.contains_key(&id)).then(|| s.split = Some(id))
@@ -143,6 +144,7 @@ pub(super) fn resize_split(screen_x: Option<i32>) -> Result<(), String> {
 
 /// Ends split view, keeping the active tab on screen.
 pub(super) fn close_split() -> Result<(), String> {
+    leave_fullscreen();
     let (active, was_split) = with_shell(|s| (s.tabs.active(), s.split.take().is_some()));
     if let Some(active) = active {
         activate(active, true);
@@ -210,8 +212,12 @@ pub(super) fn toggle_bookmark(id: TabId) -> Result<(), String> {
                 "pages of private tabs and protected containers are not bookmarked".to_string(),
             );
         }
-        let (url, title) = (entry.url.clone(), entry.title.clone());
-        bookmarks::toggle(&mut s.bookmarks, &url, &title)
+        let (url, title, favicon) = (
+            entry.url.clone(),
+            entry.title.clone(),
+            entry.favicon.clone(),
+        );
+        bookmarks::toggle(&mut s.bookmarks, &url, &title, favicon.as_deref())
     });
     match toggled {
         Ok(_) => {

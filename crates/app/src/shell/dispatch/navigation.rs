@@ -25,6 +25,28 @@ pub(super) fn navigate(input: String) -> Result<(), String> {
     })
 }
 
+/// Reloads `browser`'s page. When its tab shows the browser's own page in place of its
+/// address (the error page), the address is loaded again instead, since reloading the
+/// error page would only show it again (see `error_page::retry_address`).
+pub(in crate::shell) fn reload_page(browser: &Browser) {
+    let frame = browser.main_frame();
+    let shown = frame
+        .as_ref()
+        .map(|f| CefString::from(&f.url()).to_string())
+        .unwrap_or_default();
+    let address =
+        tab_of(browser).and_then(|t| with_shell(|s| s.entries.get(&t).map(|e| e.url.clone())));
+    match (
+        frame,
+        address
+            .as_deref()
+            .and_then(|a| error_page::retry_address(&shown, a)),
+    ) {
+        (Some(frame), Some(url)) => frame.load_url(Some(&CefString::from(url))),
+        _ => browser.reload(),
+    }
+}
+
 /// Moves the keyboard focus to the UI page's find bar.
 pub(super) fn focus_find() -> Result<(), String> {
     let (view, subscriber) = with_shell(|s| (s.ui_view.clone(), s.subscriber.clone()));

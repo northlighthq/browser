@@ -6,9 +6,20 @@
 
 import type { JSX } from "solid-js";
 
+// The paths are outlined with a thin stroke of their own colour, between Phosphor's
+// regular and bold weights: regular reads too thin at these sizes on dark grounds.
 function Icon(props: { size: number; children: JSX.Element }) {
   return (
-    <svg width={props.size} height={props.size} viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">
+    <svg
+      width={props.size}
+      height={props.size}
+      viewBox="0 0 256 256"
+      fill="currentColor"
+      stroke="currentColor"
+      stroke-width="5"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
       {props.children}
     </svg>
   );
@@ -44,6 +55,12 @@ export const PlusIcon = () => (
   </Icon>
 );
 
+export const MinusIcon = () => (
+  <Icon size={17}>
+    <path d="M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128Z" />
+  </Icon>
+);
+
 export const PinIcon = () => (
   <Icon size={15}>
     <path d="M235.32,81.37,174.63,20.69a16,16,0,0,0-22.63,0L98.37,74.49c-10.66-3.34-35-7.37-60.4,13.14a16,16,0,0,0-1.29,23.78L85,159.71,42.34,202.34a8,8,0,0,0,11.32,11.32L96.29,171l48.29,48.29A16,16,0,0,0,155.9,224c.38,0,.75,0,1.13,0a15.93,15.93,0,0,0,11.64-6.33c19.64-26.1,17.75-47.32,13.19-60L235.33,104A16,16,0,0,0,235.32,81.37ZM224,92.69h0l-57.27,57.46a8,8,0,0,0-1.49,9.22c9.46,18.93-1.8,38.59-9.34,48.62L48,100.08c12.08-9.74,23.64-12.31,32.48-12.31A40.13,40.13,0,0,1,96.81,91a8,8,0,0,0,9.25-1.51L163.32,32,224,92.68Z" />
@@ -74,6 +91,12 @@ export const DownloadIcon = () => (
   </Icon>
 );
 
+export const PrinterIcon = () => (
+  <Icon size={16}>
+    <path d="M214.67,72H200V40a8,8,0,0,0-8-8H64a8,8,0,0,0-8,8V72H41.33C27.36,72,16,82.77,16,96v80a8,8,0,0,0,8,8H56v32a8,8,0,0,0,8,8H192a8,8,0,0,0,8-8V184h32a8,8,0,0,0,8-8V96C240,82.77,228.64,72,214.67,72ZM72,48H184V72H72ZM184,208H72V160H184Zm40-40H200V152a8,8,0,0,0-8-8H64a8,8,0,0,0-8,8v16H32V96c0-4.41,4.19-8,9.33-8H214.67c5.14,0,9.33,3.59,9.33,8Zm-24-52a12,12,0,1,1-12-12A12,12,0,0,1,200,116Z" />
+  </Icon>
+);
+
 export const HomeIcon = () => (
   <Icon size={16}>
     <path d="M219.31,108.68l-80-80a16,16,0,0,0-22.62,0l-80,80A15.87,15.87,0,0,0,32,120v96a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V160h32v56a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V120A15.87,15.87,0,0,0,219.31,108.68ZM208,208H160V152a8,8,0,0,0-8-8H104a8,8,0,0,0-8,8v56H48V120l80-80,80,80Z" />
@@ -92,10 +115,15 @@ export const BoltIcon = () => (
   </Icon>
 );
 
-export const BoltFillIcon = (props: { size: number }) => (
-  <Icon size={props.size}>
-    <path d="M213.85,125.46l-112,120a8,8,0,0,1-13.69-7l14.66-73.33L45.19,143.49a8,8,0,0,1-3-13l112-120a8,8,0,0,1,13.69,7L153.18,90.9l57.63,21.61a8,8,0,0,1,3,12.95Z" />
-  </Icon>
+/**
+ * The mark of a tab kept active: a yellow lightning bolt, outlined in the ground's
+ * colour so it stands apart from the favicon it overlaps. Drawn here, not Phosphor's.
+ */
+export const LightningMark = () => (
+  <svg class="lightning" width="11" height="13" viewBox="0 0 22 26" aria-hidden="true">
+    <path class="lightning-halo" d="M13.5 1.5 3 15h7l-2 9.5L19 10.5h-7.2z" />
+    <path class="lightning-bolt" d="M13.5 1.5 3 15h7l-2 9.5L19 10.5h-7.2z" />
+  </svg>
 );
 
 export const MutedIcon = () => (
@@ -345,8 +373,8 @@ function StrokeIcon(props: { size: number; children: JSX.Element }) {
 
 export const KeyIcon = (props: { size?: number }) => (
   <StrokeIcon size={props.size ?? 16}>
-    <circle cx="7.5" cy="15.5" r="4" />
-    <path d="M10.4 12.6 19 4M16 7l2.5 2.5M14 9l2 2" />
+    <circle cx="8" cy="16" r="5" />
+    <path d="M11.5 12.5 20 4M17 7l2.5 2.5M14.5 9.5l2 2" />
   </StrokeIcon>
 );
 

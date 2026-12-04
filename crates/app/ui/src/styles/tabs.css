@@ -22,10 +22,14 @@
 
 .tabs {
   display: flex;
-  flex: 1;
+  flex: none;
   flex-direction: column;
   gap: 2px;
-  min-height: 24px;
+}
+
+/* The room below the new tab row, which follows the last tab. */
+.tabs-end {
+  flex: 1 0 24px;
 }
 
 .divider {
@@ -40,7 +44,7 @@
   flex: none;
   align-items: center;
   gap: 10px;
-  height: 32px;
+  height: 34px;
   padding: 0 5px 0 10px;
   border-radius: 8px;
   color: var(--text-2);
@@ -66,13 +70,13 @@
 
 .tab {
   position: relative;
-  animation: tab-in 230ms var(--spring);
+  animation: tab-in 220ms var(--ease-out);
 }
 
 @keyframes tab-in {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.96);
+    transform: translateY(-4px);
   }
 }
 
@@ -335,13 +339,14 @@ body.compact .tab.private .private-badge {
 .new-tab-row .new-private,
 .new-tab-row .new-container {
   position: absolute;
-  top: 5px;
-  right: 5px;
+  top: calc(50% - 11px);
+  right: 6px;
   color: var(--text-4);
 }
 
+/* 8 px apart, so their hover and open backgrounds never touch. */
 .new-tab-row .new-container {
-  right: 31px;
+  right: 36px;
 }
 
 .new-tab-row:hover .new-private,
@@ -364,16 +369,32 @@ body.compact .new-tab-row .new-container {
 }
 
 /* A tab kept active: a bolt on the icon's top corner, clear of the container's dot. */
+/* A yellow lightning bolt over the favicon's corner: a halo in the ground's colour
+   separates it from the favicon, a darker edge keeps it visible on the light theme. */
 .keep-active-mark {
   position: absolute;
-  top: -4px;
-  right: -4px;
+  top: -5px;
+  right: -6px;
   display: grid;
   place-items: center;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--ground);
-  color: var(--ui-accent);
   animation: badge-in 200ms var(--spring);
+}
+
+.lightning {
+  display: block;
+  overflow: visible;
+}
+
+.lightning-halo {
+  fill: none;
+  stroke: var(--ground);
+  stroke-width: 4;
+  stroke-linejoin: round;
+}
+
+.lightning-bolt {
+  fill: var(--bolt);
+  stroke: var(--bolt-edge);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
 }

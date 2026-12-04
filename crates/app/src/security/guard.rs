@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 /// Switches that are refused on the real profile.
 ///
 /// Matching is exact on the switch name (without leading dashes).
-const DANGEROUS_SWITCHES: &[&str] = &[
+pub(crate) const DANGEROUS_SWITCHES: &[&str] = &[
     // Debugging channels (cookie theft via CDP).
     "remote-debugging-port",
     "remote-debugging-pipe",
@@ -66,11 +66,30 @@ const DANGEROUS_SWITCHES: &[&str] = &[
     // keyring. It starts no import (the user still chooses one in the settings), but
     // a real profile must only ever be offered the user's own browsers.
     "import-sources-home",
+    // Test double: sends file chooser requests to another D-Bus bus (`system::portal`),
+    // whose owner then decides which files pages are given.
+    "portal-bus",
 ];
 
 /// Switches that disable the sandbox. Refused on every profile, throwaway or not:
 /// running web content unsandboxed is never an acceptable debugging shortcut.
-const SANDBOX_SWITCHES: &[&str] = &["no-sandbox", "single-process"];
+pub(crate) const SANDBOX_SWITCHES: &[&str] = &["no-sandbox", "single-process"];
+
+/// Switches the browser process adds to its own command line on every profile, so that
+/// the chrome://flags list in the profile's `Local State` adds no switch
+/// [`check_switches`] never saw. Other ways a profile file might change Chromium's
+/// switches or features (a planted variations seed, for one) were not examined.
+pub const HARDENING_SWITCHES: &[&str] = &[
+    // At every start Chromium turns the list `browser.enabled_labs_experiments` of the
+    // profile's `Local State` file (what chrome://flags writes) into switches, after
+    // `check_switches` read argv. A program that can write the profile could add
+    // `--disable-site-isolation-trials` (`site-isolation-trial-opt-out@1`),
+    // `--unsafely-treat-insecure-origin-as-secure` or `--ignore-gpu-blocklist` on the real
+    // profile: all three were observed in chrome://version with CEF 158. With
+    // `no-experiments` (`switches::kNoExperiments`) Chromium skips that conversion and
+    // the same file adds nothing.
+    "no-experiments",
+];
 
 /// Environment variables that let another process inject code at load time.
 const INJECTION_ENV_VARS: &[&str] = &["LD_PRELOAD", "LD_AUDIT"];
@@ -214,7 +233,9 @@ fn check_switches_for(
 
 /// Whether the browser starts in safe mode (`--safe-mode`): no plugin draws any piece of
 /// the interface in place of the browser, and no theme's layout is used, so the user
-/// always reaches the browser's own address bar, lock and prompts (ADR 0032). It only
+/// always reaches the browser's own address bar, lock and prompts (ADR 0032); and
+/// Chromium starts without the features chosen in Settings, Chromium, so a choice that
+/// keeps it from starting can be undone (ADR 0045). It only
 /// takes power away from plugins and themes, so it is allowed on the real profile and
 /// read generously: any spelling the parser accepts and any value (`=0` too) turn it
 /// on. After a bare `--` it is a positional argument, as for Chromium.
@@ -596,6 +617,18 @@ mod tests {
                 }),
                 "switch --{name} must be refused"
             );
+        }
+    }
+
+    #[test]
+    fn the_browsers_own_hardening_switches_pass_the_guard_on_the_real_profile() {
+        // The browser adds them itself; a launcher may add them too without being refused.
+        assert!(HARDENING_SWITCHES.contains(&"no-experiments"));
+        for name in HARDENING_SWITCHES {
+            assert!(!DANGEROUS_SWITCHES.contains(name) && !SANDBOX_SWITCHES.contains(name));
+            let switches = parse_switches([format!("--{name}")]);
+            assert_eq!(check_switches(&switches, &real_root()), Ok(()), "--{name}");
+            assert!(!name.starts_with('-') && !name.contains('='), "{name}");
         }
     }
 

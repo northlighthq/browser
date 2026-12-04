@@ -57,7 +57,7 @@
 .space-containers-label {
   flex-basis: 100%;
   color: var(--text-4);
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   font-weight: 600;
 }
 
@@ -126,7 +126,7 @@
 
 .level-limits-title {
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   font-weight: 550;
 }
 
@@ -137,7 +137,7 @@
   margin: 0;
   padding-left: 16px;
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   line-height: 1.35;
 }
 
@@ -147,7 +147,7 @@
   border-radius: 7px;
   background: var(--bad-wash);
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   line-height: 1.35;
 }
 
@@ -196,25 +196,49 @@ body.light .level-limits .level-warn {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 5px;
-  max-width: 96px;
-  padding: 2px 7px;
-  overflow: hidden;
+  gap: 6px;
+  max-width: 110px;
+  height: 24px;
+  padding: 0 6px;
   border-radius: 6px;
-  background: var(--fill);
-  color: var(--text-2);
-  font-size: 11px;
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--ui-scale));
   white-space: nowrap;
+}
+
+.space-container-name {
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.space-container.none {
-  color: var(--text-4);
+.space-container .container-dot {
+  width: 8px;
+  height: 8px;
 }
 
-.space-container:hover {
+.space-container:hover,
+.space-container[aria-expanded="true"] {
   background: var(--fill-hover);
   color: var(--text);
+}
+
+/* Without a container, the button only shows on the row's hover or while choosing. */
+.space-container.none {
+  width: 24px;
+  padding: 0;
+  justify-content: center;
+  opacity: 0;
+}
+
+.space-row:hover .space-container.none,
+.space-container.none:focus-visible,
+.space-container.none[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.space-container.none svg {
+  width: 14px;
+  height: 14px;
 }
 
 .space-delete.confirm {
@@ -225,7 +249,7 @@ body.light .level-limits .level-warn {
 }
 
 .confirm-label {
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   font-weight: 600;
 }
 

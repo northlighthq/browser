@@ -41,6 +41,11 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
   src/installed/      installed plugins' files in <profile>/plugins: records, kept
                       packages, verification at load, update and rollback candidates
                       (tested)
+  src/backup/         snapshots and encrypted backups of the profile's state (ADR 0049):
+                      format.rs the backup file and archive (pure, hostile input),
+                      inventory.rs which files and how each is checked, snapshots.rs
+                      local snapshots and restore at start, transfer/ export, import,
+                      staging and applying at the next start (tested)
   src/shell/          the browser window: mod.rs holds the module tree and `open`; the
                       submodules share one namespace (each starts with `use super::*`).
                       state.rs (thread-local `Shell`, `with_shell`), dispatch/ (the
@@ -55,7 +60,10 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       snapshots, veil, dropdown), menu/, site_cards/, prompt_queue.rs,
                       passwords/ (cards, autofill, vault card, settings section, sealed
                       containers); inspector/ (DevTools; dock, bridge, theme),
-                      suggestions.rs, shortcuts.rs, preferences.rs, privacy.rs;
+                      pdf_viewer.rs (Chromium's PDF viewer in the theme, ADR 0042),
+                      fullscreen.rs (a page's fullscreen takes the window, ADR 0047),
+                      suggestions.rs, shortcuts.rs, preferences.rs, privacy.rs,
+                      backups.rs (Settings › Backups and its worker thread);
                       plugin_hosts.rs (Linux: unpacked and installed plugins, their
                       grants, event batches to and from `plugins::hosts`, kept settings
                       and stores, notices), dispatch/plugin.rs (Linux: the plugin
@@ -72,7 +80,9 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       scope.rs (own systemd scope, one cgroup per renderer, Linux),
                       contents.rs (what a patched libcef adds: discarding a page in
                       place, whether it sounds; looked up at run time; ADR 0037),
-                      heap.rs (glibc malloc tuning), tuning.rs (Chromium switches)
+                      heap.rs (glibc malloc tuning), tuning.rs (Chromium switches),
+                      portal.rs (file choosers through the XDG desktop portal over
+                      D-Bus, `zbus`; the portal's answer checked; Linux, ADR 0041)
   src/security/       guard.rs (startup hardening: switch and environment checks),
                       privacy.rs (privacy defaults: switches, features and per-context
                       Chromium preferences; tracking-parameter removal; applied by
@@ -105,7 +115,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
   src/navigation/     omnibox.rs (input to URL), search.rs (custom engines, templates,
                       keywords), suggest.rs (remote suggestions), history.rs (session
                       history, memory only), bookmarks.rs, error_page.rs (error and new
-                      tab pages), downloads.rs
+                      tab pages), downloads.rs, printing.rs (paper and file name of
+                      print jobs, which are saved as PDFs)
   src/input/          actions.rs (bindable actions by stable name), keymap.rs (hotkeys in
                       layers, gestures, the escape chord), menus.rs (context menus of
                       every surface, `when` predicates), menu_actions.rs (menu actions
@@ -115,7 +126,9 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       page corners), icon.rs (window icon), manifests.rs (the catalogs
                       plugin manifests are checked against), theme.rs (the user's theme
                       overrides, their settings migration, a look as CSS custom
-                      properties); pure, tested
+                      properties, DevTools' and the PDF viewer's sheets), pdf_viewer.rs
+                      (which frame is the PDF viewer), fullscreen.rs (the fullscreen
+                      hint's text and place); pure, tested
   src/developer/      devtools.rs (DevTools' connection rules), dock.rs (dock size,
                       splitter and motion math); pure, tested
   build.rs            refuses a missing or stale UI build
@@ -280,11 +293,14 @@ examples/plugins/     demo-counter: a plugin with a logic widget written in JSX;
 tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: the list of
                       checks in run order
   lib/                its harness (launch, DevTools sessions, check runner), fixtures
-                      (servers, test data, seeded profile) and input/menu/clipboard helpers
+                      (servers, test data, seeded profile), input/menu/clipboard helpers
+                      and portal.mjs (the private D-Bus bus file choosers use)
   checks/             the checks, one module per feature area
   fixtures/plugin/    the plugin every launch loads (`--load-plugin`): logic.wat and the
                       committed logic.wasm compiled from it (UPDATE_FIXTURES=1
                       `cargo test -p plugins --test fixture_plugin` rewrites it)
+  fixtures/portal/    fake_portal.py: a stand-in for the portal's file chooser (Python,
+                      GObject bindings) on the private bus
   fixtures/widget-plugin/  a second plugin every launch loads: one logic widget in
                       hand-written JavaScript (checks/widgets.mjs places it)
 patches/cef/          patches to CEF for the browser's libcef (ADR 0037) and the CEF
@@ -323,6 +339,7 @@ node tools/e2e/smoke.mjs                      # end-to-end test (Node >= 22; on 
 BROWSER_E2E_DISPLAY=shared node tools/e2e/smoke.mjs   # the same on the desktop's display
 BROWSER_E2E_ONLY='<regex>' node tools/e2e/smoke.mjs   # only the checks whose name matches
 BROWSER_E2E_LIST=1 node tools/e2e/smoke.mjs   # the names of the checks, in run order
+BROWSER_E2E_PORTAL=1 node tools/e2e/smoke.mjs # fail, not skip, without dbus-daemon or python-gobject
 node tools/e2e/governor.mjs                   # freeze/discard end-to-end test (~1 minute)
 node tools/privacy/idle-check.mjs             # no request the user did not cause (~3 min; strace)
 node tools/bench/memory.mjs --tabset tools/bench/tabsets/mixed-20.txt --label <name> [-- <switches>]
@@ -737,6 +754,32 @@ let a human decide (for example a separate `style:` commit).
   a posted task. DevTools' appearance (`ui/devtools-theme.css`) overrides their design
   tokens by name; on every CEF bump, check the names still exist in the frontend
   (the dock's end-to-end check fails if they changed).
+- **PDF viewer tokens:** the PDF viewer is a frame of Chromium's PDF extension inside
+  the tab; the browser styles it with a style sheet made through a DevTools session
+  attached to that frame (`shell/pdf_viewer.rs`, ADR 0042). The sheet sets Chromium's
+  token names (`ui::theme::pdf_viewer_sheet`): on every CEF bump check the PDF viewer
+  tokens still exist in the viewer (`navigation.pdfViewerTheme` fails if they stopped
+  applying). Answers from a session attached to a frame carry a `sessionId`, and CEF
+  gives them to observers only as raw messages (`on_dev_tools_message`), never to
+  `on_dev_tools_method_result`. Annotations (`PdfInk2`) are on by default in CEF 158;
+  the viewer's flags (`chrome.resourcesPrivate.getStrings("pdf")`, read by
+  `navigation.pdfAnnotations`) show what is on, and the Google ones (Drive, summaries,
+  Searchify) must stay off. Saving an annotated PDF asks for a file through
+  `chrome.fileSystem.chooseEntry`, which reaches the browser's file chooser
+  (`navigation.pdfSavesAnnotations`); an edited PDF asks before it is left (a `leave`
+  prompt), which a check that edits must answer.
+- **Printing:** Alloy has no print dialog; `shell/handlers/print.rs` answers CEF's print
+  handler and saves each job as a PDF (ADR 0043). Out-of-process printing
+  (`EnableOopPrintDrivers`, disabled in `tuning.rs`) bypasses CEF's handler and fails
+  every job with Chromium's own error dialog; on every CEF bump check that
+  `downloads.printSavesPdf` still passes.
+- **Page fullscreen:** Alloy only reports `requestFullscreen` (`on_fullscreen_mode_change`);
+  `shell/fullscreen.rs` hides the browser's regions, makes the window fullscreen and
+  draws the hint (ADR 0047). Chromium grants fullscreen only to a page with the keyboard
+  focus, also for a DevTools `userGesture` evaluation: activate the tab with `focus`
+  first. A keyboard lock taken in or after fullscreen sends every key but Escape to
+  the page, the escape chord included, until the page unlocks: test Escape with the
+  real keyboard (`nativeKeyboard`), which is what the lock captures.
 - **`BoxLayout` shrinks children:** a child larger than its panel's room is resized,
   never clipped, so a panel cannot slide a view that keeps its size. A preferred size
   with a zero side is "use the default" (the view's current size): hide a view instead

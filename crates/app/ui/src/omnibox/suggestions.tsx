@@ -93,13 +93,9 @@ export function SuggestionList(props: {
                       </>
                     )}
                   </Match>
+                  {/* One line: the "Search suggestions" heading says what they are. */}
                   <Match when={s.kind === "search" && s}>
-                    {(q) => (
-                      <>
-                        <span class="suggestion-title">{q().title}</span>
-                        <span class="suggestion-url">Search on {shownAddress(q().url, false)}</span>
-                      </>
-                    )}
+                    {(q) => <span class="suggestion-title">{q().title}</span>}
                   </Match>
                   <Match when={s.kind !== "typed" && s}>
                     {(p) => (
