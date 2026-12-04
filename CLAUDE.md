@@ -38,6 +38,11 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
   src/installed/      installed plugins' files in <profile>/plugins: records, kept
                       packages, verification at load, update and rollback candidates
                       (tested)
+  src/backup/         snapshots and encrypted backups of the profile's state (ADR 0049):
+                      format.rs the backup file and archive (pure, hostile input),
+                      inventory.rs which files and how each is checked, snapshots.rs
+                      local snapshots and restore at start, transfer/ export, import,
+                      staging and applying at the next start (tested)
   src/shell/          the browser window: mod.rs holds the module tree and `open`; the
                       submodules share one namespace (each starts with `use super::*`).
                       state.rs (thread-local `Shell`, `with_shell`), dispatch/ (the
@@ -54,7 +59,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       containers); inspector/ (DevTools; dock, bridge, theme),
                       pdf_viewer.rs (Chromium's PDF viewer in the theme, ADR 0042),
                       fullscreen.rs (a page's fullscreen takes the window, ADR 0047),
-                      suggestions.rs, shortcuts.rs, preferences.rs, privacy.rs;
+                      suggestions.rs, shortcuts.rs, preferences.rs, privacy.rs,
+                      backups.rs (Settings › Backups and its worker thread);
                       plugin_hosts.rs (Linux: unpacked and installed plugins, their
                       grants, event batches to and from `plugins::hosts`, kept settings
                       and stores, notices), dispatch/plugin.rs (Linux: the plugin

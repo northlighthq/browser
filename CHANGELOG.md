@@ -7,6 +7,22 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- A damaged settings file no longer resets the browser to its defaults. At every start
+  the browser keeps a snapshot of its settings, remembered site permissions and plugin
+  records when they changed (the five newest, and ones a day to a month old), and a
+  file that cannot be read at start is replaced by its newest readable snapshot. The
+  window and Settings › Backups say what was restored and from when; the damaged file is
+  kept in the profile's `backups/broken/` folder. Keyrings and saved logins are not
+  snapshotted.
+- Settings › Backups exports the profile's state into one file in the download folder:
+  settings, bookmarks, workspaces and containers, site permissions, installed plugins,
+  keyrings, saved logins and protected containers, protected by a generated recovery
+  code (shown once) or a passphrase of at least 12 characters. Saved logins and
+  protected containers stay sealed with their own keyrings inside it. Importing a backup
+  checks the whole file first, shows what it holds and what it will replace, and puts
+  it in place at the next start; what it replaced is kept in `backups/replaced/`. A
+  wrong passphrase, a changed or truncated file, or a backup from a newer version is
+  refused without changing anything.
 - Selecting several tabs: Ctrl+click adds a tab to the selection or takes it out (the
   first one also selects the tab on screen), Shift+click selects the tabs shown from
   the last one clicked to the clicked one, pinned tiles included and tabs hidden in a
