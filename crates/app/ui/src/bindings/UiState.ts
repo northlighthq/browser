@@ -5,6 +5,7 @@ import type { Container } from "./Container";
 import type { DownloadEntry } from "./DownloadEntry";
 import type { Group } from "./Group";
 import type { UiCardRef } from "./UiCardRef";
+import type { UiChromium } from "./UiChromium";
 import type { UiFind } from "./UiFind";
 import type { UiGesture } from "./UiGesture";
 import type { UiLockedSaves } from "./UiLockedSaves";
@@ -63,6 +64,10 @@ theme: UiTheme, suggestions: Array<UiSuggestion>, workspaces: Array<Workspace>, 
  * The theme gallery and editor; only while the settings are open.
  */
 themes: UiThemes | null, 
+/**
+ * Settings, Chromium; only while the settings are open.
+ */
+chromium: UiChromium | null, 
 /**
  * The dock shows the active tab's DevTools (see `dock`).
  */

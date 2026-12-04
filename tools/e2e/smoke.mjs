@@ -29,6 +29,7 @@
 // rely on and what they leave behind, and a change of order must respect it.
 
 import { runSuite } from "./lib/harness.mjs";
+import * as chromium from "./checks/chromium.mjs";
 import * as devtools from "./checks/devtools.mjs";
 import * as downloads from "./checks/downloads.mjs";
 import * as dragdrop from "./checks/dragdrop.mjs";
@@ -257,6 +258,7 @@ await runSuite([
     install.demoPackage,
     marketplaces.addBrowseInstall,
   ]),
+  chromium.optionWaitsForRestart,
   shutdown.cleanExit,
   shutdown.noPrivateTraces,
   shutdown.noChromiumHistory,
@@ -265,9 +267,13 @@ await runSuite([
   ...(process.platform === "win32" ? [] : [install.tamperWhileStopped]),
   // Not a check: puts an answer into Chromium's preferences while the browser is stopped.
   permissions.plantChromiumAnswer,
+  // Not a check: writes chrome://flags choices into Local State while the browser is stopped.
+  chromium.plantLabFlags,
   shutdown.restart,
   ...(process.platform === "win32" ? [] : [install.disabledAfterTamper, install.uninstallDeletes, marketplaces.notFetchedAtStart]),
   permissions.afterRestart,
+  chromium.labFlagsAddNoSwitch,
+  chromium.optionAppliedAfterRestart,
   sessions.containerCookiesAfterRestart,
   passwords.sealedContainerCookies,
   shutdown.windowCloseExits,
@@ -286,7 +292,10 @@ await runSuite([
   settings.oldAppearanceMigrated,
   passwords.everythingSiteDataAfterRestart,
   shutdown.windowCloseExits,
+  // Not a check: chooses a Chromium feature in settings.json while the browser is stopped.
+  chromium.chooseWhileStopped,
   shutdown.restartInSafeMode,
   layout.safeModeOwnLayout,
+  chromium.safeModeSkipsFeatures,
   sitecards.escapeChordInSafeMode,
 ]);

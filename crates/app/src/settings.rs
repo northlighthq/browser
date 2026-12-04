@@ -89,6 +89,10 @@ pub struct Settings {
     pub privacy: crate::security::privacy::Choices,
     /// Which scam protections are on (see `scam`).
     pub scam: crate::security::scam::Choices,
+    /// Chromium options the user changed, by catalog id (`system::flags`): on or off.
+    /// Checked against the catalog by `flags::restore`, so an id that is not in it is
+    /// dropped alone instead of making the whole file unreadable.
+    pub chromium: BTreeMap<String, bool>,
     /// Plugins may draw the pieces of the interface the user accepted for them (ADR
     /// 0032). Turned off, every piece is the browser's; the accepted ones are kept.
     pub replacements: bool,
@@ -157,6 +161,7 @@ impl Default for Settings {
             dock_height: dock::DEFAULT_SHARE_BOTTOM,
             privacy: crate::security::privacy::Choices::default(),
             scam: crate::security::scam::Choices::default(),
+            chromium: BTreeMap::new(),
             replacements: true,
             replaced_pieces: BTreeMap::new(),
             plugin_widgets: Vec::new(),
@@ -273,6 +278,9 @@ impl Settings {
         let (gestures, gesture_warnings) = Gestures::restore(&self.gestures);
         warnings.extend(gesture_warnings);
         self.gestures = gestures.saved();
+        let (chromium, chromium_warnings) = crate::system::flags::restore(&self.chromium);
+        warnings.extend(chromium_warnings);
+        self.chromium = chromium;
         let (consent, consent_warnings) =
             Consent::restore(self.replacements, &self.replaced_pieces);
         warnings.extend(consent_warnings);
@@ -768,6 +776,24 @@ mod tests {
     }
 
     #[test]
+    fn chromium_options_outside_the_catalog_are_dropped_alone() {
+        let s = parse(
+            r#"{"light":true,"chromium":{"back-forward-cache":true,"no-sandbox":true,"x":false}}"#,
+        )
+        .unwrap();
+        let (s, warnings) = s.sanitized();
+        assert!(s.light);
+        assert_eq!(
+            s.chromium,
+            [("back-forward-cache".to_string(), true)].into()
+        );
+        let chromium: Vec<_> = warnings.iter().filter(|w| w.contains("Chromium")).collect();
+        assert_eq!(chromium.len(), 2, "{warnings:?}");
+        // A value that is not on or off is not a choice.
+        assert!(parse(r#"{"chromium":{"back-forward-cache":"on"}}"#).is_err());
+    }
+
+    #[test]
     fn missing_file_means_defaults_and_saved_settings_load_back() {
         let dir = std::env::temp_dir().join(format!("settings-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -841,6 +867,7 @@ mod tests {
                 dialog_floods: false,
                 disguised_downloads: false,
             },
+            chromium: [("back-forward-cache".to_string(), true)].into(),
             replacements: false,
             replaced_pieces: [("org.example.tabs".to_string(), vec!["tab_list".to_string()])]
                 .into(),

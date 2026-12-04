@@ -58,7 +58,7 @@ pub const ENABLED_FEATURES: &[&str] = &[
 
 /// The feature an entry of a feature list names: `*Name<Study.Group:param/value`
 /// names `Name`.
-fn feature_name(entry: &str) -> &str {
+pub(crate) fn feature_name(entry: &str) -> &str {
     let entry = entry.trim().trim_start_matches('*');
     entry.split(['<', ':']).next().unwrap_or(entry).trim()
 }

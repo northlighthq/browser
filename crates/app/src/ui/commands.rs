@@ -402,6 +402,15 @@ pub enum Command {
         #[cfg_attr(test, ts(type = "number | null"))]
         mib: Option<u64>,
     },
+    /// Turns an option of the Chromium catalog (`system::flags`) on or off, or back to
+    /// its default (`None`). Features apply at the next start, preferences at once; an id
+    /// that is not in the catalog is refused, with the reason when it is a refused one.
+    SetChromiumOption {
+        id: String,
+        on: Option<bool>,
+    },
+    /// Puts every Chromium option back to its default.
+    ResetChromiumOptions,
     /// Grants or revokes a capability its manifest lists to an unpacked plugin
     /// (`--load-plugin`, throwaway profiles only); sensitive capabilities are refused,
     /// and so is any installed plugin (its grants change through `Plugins`, by consent).
@@ -1094,6 +1103,8 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetFilterList { .. }
         | Command::SetDownloadDir { .. }
         | Command::SetMemoryBudget { .. }
+        | Command::SetChromiumOption { .. }
+        | Command::ResetChromiumOptions
         | Command::BindShortcut { .. }
         | Command::UnbindShortcut { .. }
         | Command::ResetShortcuts { .. }
@@ -1823,6 +1834,11 @@ mod tests {
             Command::SetSiteAllowed { allowed: true },
             Command::SetDownloadDir { path: None },
             Command::SetMemoryBudget { mib: None },
+            Command::SetChromiumOption {
+                id: "back-forward-cache".into(),
+                on: Some(true),
+            },
+            Command::ResetChromiumOptions,
             Command::PluginGrant {
                 plugin: "org.example.a".into(),
                 capability: "tabs.read".into(),
