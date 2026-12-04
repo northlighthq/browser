@@ -680,6 +680,9 @@ All notable changes to this project are documented in this file. The format is b
 - A request the browser cannot describe and denies without asking (MIDI system
   exclusive messages, for example) is no longer remembered as blocked for the site in
   the profile; like an answer given once, the denial lasts the visit.
+- Forgetting a camera or microphone answer in the lock card of a protected container
+  at level "passwords" stops the stream the site was running, as it already did
+  elsewhere.
 - The settings page's scroll bar is visible in the light theme; it was white on white.
 - An answer to a location, notification, clipboard or multiple-downloads prompt given
   once is no longer remembered for the site: Chromium kept it in the profile and answered

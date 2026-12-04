@@ -499,8 +499,8 @@ pub(super) fn remember_answer(
 }
 
 /// Forgets the answer remembered for `permission` of `origin` in `session`. Chromium
-/// forgets it too, so an open page of the site loses what it was allowed (a camera or
-/// microphone stream already running is not stopped).
+/// forgets it too, so an open page of the site loses what it was allowed, and a camera
+/// or microphone stream it runs is stopped.
 pub(super) fn forget_permission(
     session: Session,
     origin: &str,
@@ -519,6 +519,13 @@ pub(super) fn forget_permission(
         ));
     }
     if let (Some(context), Some(origin)) = (context_of(session), permissions::site_origin(origin)) {
+        // Chromium stops the site's camera and microphone streams when their permission
+        // stops being granted. Where it never held the remembered answer (see
+        // `chromium_keeps`), going back to "ask" changes nothing it sees, so the answer
+        // is blocked for a moment first.
+        if matches!(permission, Permission::Camera | Permission::Microphone) {
+            set_chromium_answer(&context, &origin, &[permission], Some(false));
+        }
         set_chromium_answer(&context, &origin, &[permission], None);
     }
     if saved {

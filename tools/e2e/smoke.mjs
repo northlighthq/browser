@@ -201,6 +201,7 @@ await runSuite([
   passwords.hintsWhileLocked,
   passwords.tpmAccess,
   passwords.protectedContainerOpens,
+  permissions.protectedStreamForgotten,
   passwords.revealAndCopy,
   passwords.settingsCardsBelowTheirRow,
   passwords.listedNotExported,

@@ -128,8 +128,13 @@ cannot be forgotten.
   Types without a per-site content setting the browser can clear (storage access is
   recorded per pair of sites; disk quota and protocol handlers have none) are reported
   when denied, and Chromium may keep those denials.
-- Forgetting an answer does not stop a camera or microphone stream already running; the
-  page keeps it until it stops it or is closed.
+- Forgetting a camera or microphone answer stops the site's running streams: Chromium
+  stops a capture whose permission stops being granted (observed when an allow becomes
+  "ask", and when "ask" becomes a block). Where Chromium never held the remembered
+  answer (protected containers at level "passwords"), going back to "ask" changes
+  nothing it sees, so the browser blocks the answer for a moment before clearing it.
+  Chromium stops the whole stream: forgetting the camera also ends a microphone track
+  the page asked for in the same request.
 - The names of Chromium's preferences and the observed recording behaviour belong to
   Chromium 158; a CEF update can change them. A preference that no longer exists is
   reported at startup, and the end-to-end checks of one-time answers, remembered answers
