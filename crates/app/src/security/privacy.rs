@@ -316,6 +316,9 @@ pub const CHROMIUM_SITE_RECORDS: &[&str] = &[
     // Visits and media playbacks per origin, recorded for every visit whether or not
     // the page played anything (observed).
     "profile.content_settings.exceptions.media_engagement",
+    // The client hints each origin asked for with `Accept-CH` (observed), kept so the
+    // first request of a later visit carries them; emptied, a site asks again.
+    "profile.content_settings.exceptions.client_hints",
 ];
 
 /// The preferences of a new profile, as the JSON of Chromium's `Preferences` file:

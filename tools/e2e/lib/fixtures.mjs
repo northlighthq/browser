@@ -348,7 +348,9 @@ export const server = createServer((req, res) => {
     return;
   }
   const body = pages[req.url];
-  res.writeHead(body ? 200 : 404, { "content-type": "text/html" });
+  // Accept-CH makes Chromium record the site's client hints in Preferences, which the
+  // shutdown checks look for.
+  res.writeHead(body ? 200 : 404, { "content-type": "text/html", "accept-ch": "Sec-CH-UA-Model" });
   res.end(body ?? "not found");
 });
 /** The fixture server's address (127.0.0.1), set by `startFixtures`. */

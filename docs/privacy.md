@@ -78,14 +78,21 @@ resolved but the page's and `easylist.to` for our filter lists (`defaultsStrace`
   `media_engagement` (visits and playbacks per origin, written for every visit,
   whether or not the page played anything), besides the permission answers ADR 0038
   manages; a request the browser denies without asking added `midi_sysex` (see ADR
-  0038). Chromium saves them lazily: a probe found none in the file while it browsed
-  and all of them after exit. Chromium 158 has no switch, feature or preference that
-  stops them (`strings libcef.so` has no `RecordMediaEngagementScores`), so the
-  browser empties both when a context is ready and before CEF shuts down, and when a
-  protected container's context is released (`privacy::CHROMIUM_SITE_RECORDS`).
-  While the browser runs they can be in the file between Chromium's saves, and after
-  a crash until the next start. A deleted container's directory keeps all its site
-  data until the next start removes it.
+  0038). A later probe with a site that sends `Accept-CH` found
+  `client_hints` (the hints each origin asked for) as well. Chromium saves them
+  lazily: a probe found none in the file while it browsed and all of them after exit.
+  Chromium 158 has no switch, feature or preference that stops them (`strings
+  libcef.so` has no `RecordMediaEngagementScores`), so the browser empties them when
+  a context is ready and before CEF shuts down, and when a protected container's
+  context is released (`privacy::CHROMIUM_SITE_RECORDS`). Emptying the client hints
+  means a site's first request of a later session goes without them until the site
+  asks again. While the browser runs they can be in the file between Chromium's
+  saves, and after a crash or a `SIGTERM` (observed: `site_engagement` stayed after
+  one) until the next start. A deleted
+  container's directory keeps all its site data until the next start removes it. The
+  list holds what was observed; content settings that the suite's sites never
+  trigger (for example `ssl_cert_decisions`, `https_enforced`, `app_banner`,
+  `sound`, `cookie_controls_metadata`, `notification_interactions`) are UNVERIFIED.
 - **`RequestContext::set_preference` from the cef crate fails with an empty error
   buffer.** The cef crate (158.0.0) turns an empty `CefString` passed as the `error`
   out-parameter, and `None`, into a null pointer; CEF's C API rejects a null `error`
