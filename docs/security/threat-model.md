@@ -11,7 +11,8 @@ and `docs/adr/0026-sealed-site-data-of-protected-containers.md` (protected conta
 what an infostealer gets of their sealed cookies, tabs and site data is stated there),
 `docs/adr/0027-locked-saves-and-user-name-hints.md` (saving while locked, user-name
 hints), `docs/adr/0033-scam-prevention.md` section 7 (saved-password tags for the
-password check while locked).
+password check while locked), `docs/adr/0046-importing-from-other-browsers.md` (importing
+from other browsers: what it reads, what it leaves in the source profile).
 
 ## Assets
 
@@ -42,6 +43,25 @@ password check while locked).
 | Resident, keyring unlocked | It can drive the browser's UI like a user (synthetic X11 input), read what is filled into a page whose renderer it controls, and read a revealed or copied password from the UI page or the clipboard. Revealing and copying need a fresh method check; auto-lock bounds the time a keyring stays open. | The master secret (locked pages, left out of core dumps; the process is non-dumpable). |
 | Hostile web page | Logins saved for its own origin, only after the user picks one in the browser's dropdown on that page. | Other origins' logins, which sites have logins, a fill on load, a fill in a cross-origin frame. A user-name hint's login is filled only if the store has it for the field's origin. |
 | Root or administrator | Everything. | Out of scope. |
+
+## Importing from other browsers
+
+The importer (ADR 0046) decrypts another browser's saved passwords and cookies of the
+same user. Against the adversaries above it adds no capability: an infostealer running
+as the user can read those profiles with public tools whether or not this browser
+exists. What it must not do is make theft easier or leave more behind:
+
+- It runs only from the settings, after the user reviewed which files of which profile
+  it reads; no switch, page, plugin or first-run step starts it. An infostealer that
+  drives the UI like a user (resident, synthetic input) could start an import, which
+  gives it nothing it could not read from the source profile itself.
+- It writes no decrypted copy anywhere: databases are opened in memory, passwords are
+  sealed into the vault on arrival, tabs are not written to disk.
+- It offers to remove the imported passwords and cookies from the source profile,
+  where they stay readable to any program of the user (Chromium without a keyring uses
+  a fixed, public key). The removal wipes the database pages (`secure_delete`, vacuum)
+  but cannot reach copies outside the profile: backups, snapshots, sync servers, or
+  blocks the file system or an SSD keeps.
 
 ## Not covered
 

@@ -27,6 +27,17 @@ All notable changes to this project are documented in this file. The format is b
   forgets it like other permissions. Allowing a site's pop-ups also lets its frames
   navigate the page without a click, as in Chrome. With a stock libcef pop-ups stay
   blocked without a notice.
+- Linux: Settings › Import brings bookmarks, saved passwords, the tabs of the last
+  session, cookies and the search engine and download folder from Chrome, Chromium,
+  Brave, Edge, Vivaldi, Opera, Firefox, LibreWolf, Zen or Floorp on the same computer.
+  You choose the profile and what to import, see which of its files will be read, and
+  none of your data is read before you start; the other browser must be closed.
+  Passwords are saved encrypted in Passwords & keys (the ones you already saved are
+  kept), tabs open unloaded in a new workspace, and cookies, off by default, go into
+  your default session. Afterwards the browser offers to remove the imported passwords
+  and the cookies from the other browser, where other programs can read them easily.
+  Bookmark folders are not kept; KWallet and the newest Chromium keyring format are not
+  supported yet.
 - Linux: Settings › Plugins installs a plugin from a signed package file. Before
   anything is installed, a card shows what the plugin may do, grouped by how much it
   reveals, with the riskiest highlighted, which parts of the interface it replaces, the

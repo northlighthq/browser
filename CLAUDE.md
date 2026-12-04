@@ -35,6 +35,9 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       process titles name each process
   src/lib.rs          browser-process preflight, CEF init and message loop
   src/settings.rs     preferences in settings.json, validated on load (tested)
+  src/importing.rs    what data imported from another browser becomes here: bookmarks,
+                      logins, cookies, tabs and settings, with what was left out (pure,
+                      tested)
   src/installed/      installed plugins' files in <profile>/plugins: records, kept
                       packages, verification at load, update and rollback candidates
                       (tested)
@@ -62,6 +65,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       in the interface); plugin_install/ (Linux: installing, updating,
                       uninstalling, the install card and hold sheets, the plugin-set
                       seal)
+                      importer.rs (Linux: importing from other browsers, step by step
+                      from the settings; reading on its own thread)
   src/system/         process setup: app.rs (CEF App shared by all processes; hands off
                       to `shell`), profile.rs (XDG profile location, pure, tested),
                       scope.rs (own systemd scope, one cgroup per renderer, Linux),
@@ -151,6 +156,7 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       shortcuts.tsx ("Shortcuts" category), themes.tsx (theme gallery,
                       accent swatches, the editor and export; docs/themes.md),
                       plugins.tsx (one category per plugin and the browser's area)
+                      import.tsx (the "Import" category: profiles, review, results)
   ui/src/styles/      the page's CSS, one file per area; index.css imports them in
                       cascade order (move a rule only where its order cannot matter);
                       appearance.css holds the accent, density and corner variables;
@@ -207,6 +213,12 @@ crates/theme/         themes (ADR 0029): token catalog, `theme.json` parser, con
                       settings it reads, the arrangement the window's views draw, and the
                       browser's own layout (`layouts/default.json`); pure: no I/O, no CEF;
                       MIT OR Apache-2.0
+crates/import/        reading other browsers' profiles for the importer (ADR 0046):
+                      detection, lock checks, Chromium (os_crypt v10/v11 with the keyring
+                      through libsecret, logins, cookies, SNSS sessions, bookmarks,
+                      preferences) and Firefox (key4.db without NSS, logins.json, places,
+                      cookies, mozlz4 sessions, prefs), removal of imported secrets;
+                      parsers pure and tested, SQLite opened in memory, never copied
 crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF work):
   src/capabilities.rs one capability catalog for events and contributions, grades (pure,
                       tested)
