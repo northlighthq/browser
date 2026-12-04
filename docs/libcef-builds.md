@@ -1,0 +1,76 @@
+# Patched libcef builds
+
+The browser can run on a libcef built from source with the patches in `patches/cef/`
+(ADR 0037, ADR 0040). Those builds run on the project's build node, in two daily slots,
+through a Jenkins controller and one build agent, each a container with resource limits
+(ADR 0044). Nobody builds libcef there by hand.
+
+## What runs when
+
+| Job | When (Europe/Madrid) | Builds |
+|---|---|---|
+| `libcef-official` | 03:00-03:15 | `is_official_build=true` (ThinLTO): the build releases and measurements use |
+| `libcef-dev` | 14:00-14:15 | the same arguments without `is_official_build`: quicker incremental builds for development |
+
+Both build `main` of `https://github.com/northlighthq/browser.git` only; pull requests and
+forks are never built. A job builds only when something it depends on changed since its
+last successful build: `patches/cef/cef-commit`, a patch, the variant's GN arguments
+(`ci/libcef/args-*.gn`) or `ci/libcef/build.sh`. Otherwise it ends at once. A change
+merged into `main` therefore reaches the next slot; "Build with parameters" and `FORCE`
+build at once, which on the shared node should wait for the night.
+
+A build resets the CEF tree, applies every patch in name order, runs `gn gen` and
+`autoninja -j 8`, then checks the result as ADR 0037 asks (`__libc_free` imported, no
+`malloc` or `free` of its own, every export `system/contents.rs` looks up) and packages
+the runtime files with `manifest.json` (CEF commit, Chromium version, GN arguments,
+patch hashes, the libcef Build ID and the repository commit). Jenkins keeps the packages
+of the last four builds of each job.
+
+## Using a build
+
+The controller listens on the node's loopback only:
+
+```sh
+ssh -N -L 18480:127.0.0.1:18480 root@<build node>   # then http://127.0.0.1:18480
+```
+
+The `admin` password is in `/services/jenkins/secrets/admin-password` on the node
+(readable by root). Download a package from a build's artifacts and install it into a
+`CEF_PATH` next to the stock distribution's headers:
+
+```sh
+mkdir -p ~/.cache/cef-patched/158.0.6
+cp -al ~/.cache/cef/158.0.6/cef_linux_x86_64 ~/.cache/cef-patched/158.0.6/   # stock layout
+zstd -dc libcef-official-*.tar.zst | tar -x -C /tmp && \
+  cp -f /tmp/libcef-official-*/{libcef.so,*.pak,icudtl.dat,v8_context_snapshot.bin,chrome-sandbox} \
+    ~/.cache/cef-patched/158.0.6/cef_linux_x86_64/
+CEF_PATH=~/.cache/cef-patched cargo build
+```
+
+Replace the runtime files together: `*.pak`, `icudtl.dat` and the V8 snapshot must come
+from the same build as `libcef.so`. Check `manifest.json` against `patches/cef/` before
+measuring with a build.
+
+## On the node
+
+- `/services/browser-build`: the Chromium checkout (`cef/chromium/src`), depot_tools and
+  the `out/` directories; mounted at `/build` in the agent.
+  `/build/ci-state/<variant>.fingerprint` records the last successful build, and
+  `/build/.build.lock` lets one build write at a time.
+- `/services/jenkins`: `home/` (the controller's data), `secrets/` (admin password, the
+  controller's SSH key for the agent, the agent's host key), `agent-ssh/` (mounted
+  read-only into the agent) and `src/` (the copy of `ci/libcef` last installed).
+- Containers `browser-ci-controller` (1 CPU, 2 GB, loopback port 18480) and
+  `browser-ci-agent` (8 CPUs, 24 GB, no swap, 8192 tasks, at most 120 MB/s and 150
+  reads/s, 80 MB/s and 100 writes/s on the SATA disk, only the capabilities sshd needs)
+  on the network `browser-ci`. Neither has the Docker socket.
+
+Installing or changing the service: copy `ci/libcef` to the node and run, as root,
+`JENKINS_IMAGE=jenkins/jenkins@sha256:<digest> ./install-node.sh` from it. It recreates
+both containers and keeps the data and secrets. Pin a new image by its digest; update
+`plugins.txt` with the versions the new controller reports.
+
+Moving to another CEF version is not automatic: the `cef` crate is pinned and its
+bindings must match libcef. Bump the crate, update the checkout with `automate-git.py`
+inside the agent (with the build lock held), write the new commit into
+`patches/cef/cef-commit`, and rebase the patches; the next slot builds it.
