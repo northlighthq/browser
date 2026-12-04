@@ -83,8 +83,10 @@
 }
 
 .tile.sleeping:not(.active) .favicon {
-  opacity: 0.6;
-  filter: grayscale(1);
+  /* Muted, not grey: a full grayscale turns saturated icons (a red one) nearly black,
+     a smudge on the dark sidebar. */
+  opacity: 0.7;
+  filter: saturate(0.3);
 }
 
 .tile.waiting::after {
