@@ -71,6 +71,10 @@ Chrome's or Google's user interface.
   downloads, pointer lock) are asked in the browser's own prompt; an answer applies once
   or is remembered for the site, and the lock card forgets it again. See
   `docs/adr/0038-remembered-site-permissions.md`.
+- Pop-ups a page opens without a click are blocked. With a libcef built with the
+  browser's pop-up patch the tab says so and offers to open the pop-up, or to allow or
+  keep blocking the site's pop-ups (a remembered permission like the others); with a
+  stock libcef they are blocked silently. See `docs/adr/0040-blocked-popup-notice.md`.
 
 Known gaps: location requests are denied (there is no location service); file choosers
 (`<input type=file>`, `showOpenFilePicker`) close at once without showing a dialog; web

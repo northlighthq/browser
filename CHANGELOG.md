@@ -7,6 +7,13 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- With a libcef built with the browser's pop-up patch (ADR 0040), a pop-up a page
+  opened without a click no longer disappears silently: the tab says it was blocked and
+  where it was going, and offers Open (in a new tab) or Keep blocked. Remembering the
+  answer allows or blocks the site's pop-ups from then on; the lock card lists and
+  forgets it like other permissions. Allowing a site's pop-ups also lets its frames
+  navigate the page without a click, as in Chrome. With a stock libcef pop-ups stay
+  blocked without a notice.
 - Linux: Settings › Plugins installs a plugin from a signed package file. Before
   anything is installed, a card shows what the plugin may do, grouped by how much it
   reveals, with the riskiest highlighted, which parts of the interface it replaces, the

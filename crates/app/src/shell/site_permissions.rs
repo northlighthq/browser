@@ -33,6 +33,7 @@ const CHROMIUM_EXCEPTIONS: &[&str] = &[
     "profile.content_settings.exceptions.pointer_lock",
     "profile.content_settings.exceptions.media_stream_camera",
     "profile.content_settings.exceptions.media_stream_mic",
+    "profile.content_settings.exceptions.popups",
 ];
 
 /// The content setting in which Chromium records an answer about `permission`; `None`
@@ -46,6 +47,10 @@ fn content_type(permission: Permission) -> Option<ContentSettingTypes> {
         Permission::PointerLock => ContentSettingTypes::POINTER_LOCK,
         Permission::Camera => ContentSettingTypes::MEDIASTREAM_CAMERA,
         Permission::Microphone => ContentSettingTypes::MEDIASTREAM_MIC,
+        // Chrome's pop-up blocker lets a site's pop-ups through when this allows them;
+        // so does Blink's check on a cross-origin frame navigating the page without a
+        // click, as in Chrome (ADR 0040).
+        Permission::Popups => ContentSettingTypes::POPUPS,
         Permission::Screen | Permission::SystemAudio => return None,
     })
 }

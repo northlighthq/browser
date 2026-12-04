@@ -107,6 +107,10 @@ export const popupWindows = check("window.open with a size opens a pop-up window
   await s.eval(`window.open(${JSON.stringify(unasked)}, "w", "width=300,height=300"); window.open(${JSON.stringify(unasked)}); true`);
   await new Promise((r) => setTimeout(r, 1000));
   if ((await targets()).some((t) => t.url === unasked) || (await uiState()).tabs.length !== tabs) throw new Error("a page opened a window without a click");
+  // With the pop-up patch the tab says so (permissions.mjs checks the notice); kept
+  // blocked here so that no later check finds the question waiting.
+  const notice = (await uiState()).prompt;
+  if (notice?.kind === "popup") await command({ cmd: "answer_prompt", id: notice.id, accept: false, text: "" });
   s.close();
 });
 
