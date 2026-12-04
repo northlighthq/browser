@@ -843,6 +843,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Closing the window while sleeping tabs were open (tabs put to sleep to save memory,
+  restored from the last session or imported from another browser) no longer crashes
+  the browser on its way out, which also made the next start report that it had not
+  closed properly.
 - The profile no longer keeps a list of the sites visited in Chromium's preferences:
   Chromium recorded a site engagement and a media engagement entry for every site, and
   the client hints of sites that asked for them and the directory last picked in a
