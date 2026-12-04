@@ -505,6 +505,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Pages sit in a thin frame in the theme's hairline colour, rounded with their corners,
+  so a page whose background matches the window no longer blends into it.
 - Settings are reordered: Downloads comes after Containers and Plugins last; Customize
   sits with the theme; the password-reuse warning moved to Passwords & keys and the
   disguised-downloads mark to Downloads; Privacy runs from blocking to the browser's own
