@@ -683,6 +683,8 @@ All notable changes to this project are documented in this file. The format is b
 - Forgetting a camera or microphone answer in the lock card of a protected container
   at level "passwords" stops the stream the site was running, as it already did
   elsewhere.
+- A plugin marketplace whose server answers with a redirect is refused with a message
+  that says so, instead of "network error -3".
 - The settings page's scroll bar is visible in the light theme; it was white on white.
 - An answer to a location, notification, clipboard or multiple-downloads prompt given
   once is no longer remembered for the site: Chromium kept it in the profile and answered

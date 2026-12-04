@@ -366,8 +366,9 @@ export let loginUrl = null;
 export const suggestLog = [];
 // A plugin marketplace served from a directory under /marketplace/ on the HTTPS server
 // (the marketplace checks build it with devkit), with each request logged. `overrides`
-// serves other bytes for a file, as a host serving an old or forged copy would.
-export const marketplace = { dir: null, log: [], overrides: new Map() };
+// serves other bytes for a file, as a host serving an old or forged copy would;
+// `redirects` answers a file with a redirect to another path under /marketplace/.
+export const marketplace = { dir: null, log: [], overrides: new Map(), redirects: new Map() };
 const escapeHtml = (t) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 let certDir = null;
 export let secure = null;
@@ -396,6 +397,11 @@ export async function startFixtures() {
       if (url.pathname.startsWith("/marketplace/")) {
         const path = url.pathname.slice("/marketplace/".length);
         marketplace.log.push({ path, headers: req.headers });
+        if (marketplace.redirects.has(path)) {
+          res.writeHead(302, { location: `/marketplace/${marketplace.redirects.get(path)}` });
+          res.end();
+          return;
+        }
         const segments = path.split("/");
         let body = marketplace.overrides.get(path) ?? null;
         if (!body && marketplace.dir && path && segments.every((s) => s && s !== "." && s !== "..")) {

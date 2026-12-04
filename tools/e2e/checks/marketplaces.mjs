@@ -4,8 +4,8 @@
 // refused with a wrong fingerprint, added with the right one through the form, browsed
 // without fetching again, and its plugin installed through the install card, which
 // says it comes from a third-party marketplace; an old copy of its index served on
-// Refresh is refused. After a restart it is still listed and nothing was fetched at
-// start-up; it is then removed.
+// Refresh is refused, and so is a redirect, which is not followed. After a restart it
+// is still listed and nothing was fetched at start-up; it is then removed.
 //
 // Order: after the install checks (the Passwords keyring exists; installing may ask to
 // unlock it). `addBrowseInstall` uninstalls the plugin it installed; `notFetchedAtStart`
@@ -192,6 +192,22 @@ export const addBrowseInstall = check("a third-party marketplace is added with i
   const forged = await waitFor("the forged signature refused", async () => (await drawn()).error);
   if (!forged.includes("does not verify")) throw new Error(`refusal: ${forged}`);
   marketplace.overrides.clear();
+  // Shown again from the real index; then Refresh meets a redirect, even to a valid
+  // copy on the same host, which ends the request: its target is never fetched.
+  if (!(await clickIn(".marketplace", base(), ".marketplace-browse"))) throw new Error("no Browse button");
+  await waitFor("the view again", async () => (await drawn()).view?.url === base());
+  const beforeRedirect = marketplace.log.length;
+  marketplace.redirects.set("index.json", "moved/index.json");
+  marketplace.overrides.set("moved/index.json", readFileSync(join(marketplace.dir, "index.json")));
+  if (!(await clickIn(".marketplace-view", base(), ".marketplace-refresh"))) throw new Error("no Refresh button");
+  const redirected = await waitFor("the redirect refused", async () => (await drawn()).error);
+  const followed = marketplace.log.slice(beforeRedirect).map((r) => r.path);
+  marketplace.redirects.clear();
+  marketplace.overrides.clear();
+  if (followed.some((p) => p.startsWith("moved/"))) throw new Error(`the redirect was followed: ${JSON.stringify(followed)}`);
+  if (!followed.includes("index.json")) throw new Error(`the index was not asked for: ${JSON.stringify(followed)}`);
+  if (!redirected.includes("redirect")) throw new Error(`refusal: ${redirected}`);
+  if ((await drawn()).view !== null) throw new Error("the marketplace is still shown after its index was redirected");
   if (leaky(0).length > 0) throw new Error("a marketplace request carried a cookie or referrer");
 
   // Uninstalled again; the marketplace stays for the check after the restart.
