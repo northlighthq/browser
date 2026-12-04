@@ -856,6 +856,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- A plugin's text field has the interface's look, a list row in a plugin or a site card
+  puts its icon beside its text, and a plugin loaded for development no longer has its
+  mark in the middle of its modal's title bar.
 - A page in full screen fills the window again, also in split view: the sidebar's
   space and the page's edge stayed around it.
 - Switching to a tab in split view gives the keyboard to that page; it could go to the

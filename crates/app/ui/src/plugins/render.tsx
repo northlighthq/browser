@@ -139,7 +139,7 @@ export function PluginNode(props: { node: WidgetNode; act: Act; owner: string })
       return (
         <label class="pw-input-wrap">
           <input
-            class="field pw-input"
+            class="pw-input"
             data-key={n.key}
             placeholder={n.placeholder}
             maxLength={n.max}

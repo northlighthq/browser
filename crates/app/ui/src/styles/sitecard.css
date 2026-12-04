@@ -375,6 +375,14 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   list-style: none;
 }
 
+/* A list item's pieces sit in a row: an icon beside its text, a meter beside its button. */
+.cm-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .cm-meter {
   --tone: var(--bar);
   display: flex;
@@ -650,12 +658,6 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   color: var(--text-3);
   font-size: calc(11px * var(--ui-scale));
   overflow-wrap: anywhere;
-}
-
-.storage-part {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .card-quiet {
