@@ -108,6 +108,20 @@ pub fn spring(time: f64) -> f64 {
     cubic_bezier((0.22, 1.18), (0.36, 1.0), time).min(1.0)
 }
 
+/// Length of a motion that bounces (`bounce`), in ms: long enough for the overshoot and
+/// its return to read as one motion.
+pub const BOUNCE_MS: u64 = 420;
+
+/// A damped spring at `time` (0 to 1) of the motion: it passes its end by about 7 %
+/// around a third of the way, comes back and rests exactly at 1 when `time` is 1. For
+/// what has room to overshoot, such as the sidebar, whose width the pages follow.
+pub fn bounce(time: f64) -> f64 {
+    let time = time.clamp(0.0, 1.0);
+    // Damping 5 and one oscillation over the motion; the `1 - time` factor brings the
+    // remainder (e^-5, under 1 %) to rest at the end instead of cutting it off.
+    1.0 - (1.0 - time) * (-5.0 * time).exp() * (std::f64::consts::TAU * time).cos()
+}
+
 /// The CSS easing `cubic-bezier(p1, p2)` at `time` (0 to 1): the curve's y where its x
 /// is `time`, found by bisection (x grows with t for control points with x in 0..=1).
 fn cubic_bezier(p1: (f64, f64), p2: (f64, f64), time: f64) -> f64 {
@@ -242,6 +256,33 @@ mod tests {
         assert_eq!(split(400, 1.3), (0, 400));
         assert_eq!(split(400, -0.2), (400, 0));
         assert_eq!(split(-5, 0.5), (0, 0));
+    }
+
+    #[test]
+    fn the_bounce_starts_and_ends_at_rest_and_overshoots_once_by_a_few_percent() {
+        assert!(bounce(0.0).abs() < 1e-9);
+        assert!((bounce(1.0) - 1.0).abs() < 1e-9);
+        let ys: Vec<f64> = (0..=400).map(|i| bounce(f64::from(i) / 400.0)).collect();
+        let (peak_at, peak) = ys
+            .iter()
+            .copied()
+            .enumerate()
+            .fold(
+                (0, f64::MIN),
+                |best, (i, y)| if y > best.1 { (i, y) } else { best },
+            );
+        // Past the end by a few percent, a third of the way in.
+        assert!(peak > 1.04 && peak < 1.09, "peak {peak}");
+        assert!((100..200).contains(&peak_at), "peak at {peak_at}");
+        // Rising until the peak, then never back under 99 %: one bounce, no wobble.
+        assert!(ys[..peak_at].windows(2).all(|w| w[1] >= w[0]));
+        assert!(ys[peak_at..].iter().all(|&y| y > 0.99));
+    }
+
+    #[test]
+    fn the_bounce_stays_put_outside_its_motion() {
+        assert_eq!(bounce(-1.0), bounce(0.0));
+        assert_eq!(bounce(2.0), bounce(1.0));
     }
 
     #[test]

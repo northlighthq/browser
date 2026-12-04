@@ -23,7 +23,7 @@ export const compactSidebar = check("the sidebar can be compacted and widened", 
   await waitFor("wide", async () => (await uiState()).compact === false);
 });
 
-export const compactShortcutGlides = check("Ctrl+Shift+S compacts and widens the sidebar, which glides between its widths", async () => {
+export const compactShortcutGlides = check("Ctrl+Shift+S compacts and widens the sidebar, which glides between its widths and bounces at the end", async () => {
   const st = await uiState();
   const url = st.tabs.find((t) => t.id === st.active)?.url;
   const target = await waitFor("active tab target", async () => (await targets()).find((t) => t.type === "page" && t.url === url));
@@ -47,9 +47,12 @@ export const compactShortcutGlides = check("Ctrl+Shift+S compacts and widens the
     const [wide, compact] = [narrowing[0], narrowing.at(-1)];
     if (!(compact > wide)) throw new Error(`the sidebar did not narrow: ${narrowing}`);
     if (!narrowing.some((w) => w > wide && w < compact)) throw new Error(`the sidebar jumped to its width: ${narrowing}`);
+    // It passes its new width a little (the page is wider for a moment) and comes back.
+    if (!narrowing.some((w) => w > compact)) throw new Error(`the narrowing sidebar did not bounce: ${narrowing}`);
     const widening = await toggle(false);
     if (widening.at(-1) !== wide) throw new Error(`the sidebar came back to ${widening.at(-1)}, not ${wide}`);
     if (!widening.some((w) => w < compact && w > wide)) throw new Error(`the sidebar jumped back: ${widening}`);
+    if (!widening.some((w) => w < wide)) throw new Error(`the widening sidebar did not bounce: ${widening}`);
   } finally {
     // Later checks rely on the wide sidebar.
     await command({ cmd: "set_compact", compact: false });

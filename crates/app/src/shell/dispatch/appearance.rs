@@ -184,9 +184,8 @@ wrap_task! {
     }
 }
 
-/// How long the sidebar takes to widen or narrow: the dock's opening time, the short
-/// duration the interface uses for what moves.
-const SIDEBAR_MOTION: Duration = Duration::from_millis(dock::OPEN_MS);
+/// How long the sidebar takes to widen or narrow, bouncing at the end (`dock::bounce`).
+const SIDEBAR_MOTION: Duration = Duration::from_millis(dock::BOUNCE_MS);
 
 /// Time between two steps of the sidebar's motion, in ms.
 const SIDEBAR_STEP_MS: i64 = 8;
@@ -206,8 +205,14 @@ pub(in crate::shell) fn sidebar_width(s: &Shell) -> Option<i32> {
         return Some(target as i32);
     };
     let time = motion.started.elapsed().as_secs_f64() / SIDEBAR_MOTION.as_secs_f64();
-    // Between two widths that fit in u16, so the cast cannot overflow.
-    Some((motion.from + (target - motion.from) * dock::spring(time)).round() as i32)
+    // It passes the new width a little and comes back (`dock::bounce`): the pages follow
+    // it in the same layout, so they have room to. The overshoot stays within 10 % of
+    // the distance between two widths that fit in u16, so the cast cannot overflow.
+    Some(
+        (motion.from + (target - motion.from) * dock::bounce(time))
+            .round()
+            .max(0.0) as i32,
+    )
 }
 
 /// One step of the sidebar's motion: the window is laid out with the width it has now,
