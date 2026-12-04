@@ -233,7 +233,7 @@ function gestureItem(g: (typeof GESTURES)[number]): SettingItem {
 registerCategory({
   id: "shortcuts",
   title: "Shortcuts",
-  description: "Keys and sidebar gestures. Shortcuts work everywhere, in pages too; each needs Ctrl or Alt, or a function key.",
+  description: "Keys and sidebar gestures. Keys work in pages too and need Ctrl, Alt or a function key.",
   icon: KeyboardIcon,
   order: 60,
   sections: (): SettingsSection[] => [
