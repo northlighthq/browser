@@ -124,6 +124,13 @@
   background: var(--scrollbar-thumb);
 }
 
+/* With nothing listed, a sheet is only as tall as its header and the empty note; the
+   workspaces sheet is always only as tall as its list. */
+.sheet:has(> .sheet-list > .empty:only-child),
+.sheet.spaces-sheet {
+  min-height: 0;
+}
+
 .empty {
   padding: 10px 8px 12px;
   color: var(--text-4);
