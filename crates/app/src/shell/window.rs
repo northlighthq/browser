@@ -492,6 +492,8 @@ wrap_window_delegate! {
             if passwords::seal_before_exit() {
                 return 0;
             }
+            // The open tabs' last session, while every tab still exists.
+            session_restore::window_closing();
             // Close every browser first; the window goes away with the message loop
             // once the last browser reports `on_before_close`.
             let browsers = with_shell(|s| {

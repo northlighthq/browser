@@ -7,6 +7,20 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Tabs come back after a restart or a crash. The open tabs, with their workspaces,
+  groups and pinned state, are saved encrypted to the saved passwords' keyring, also
+  while it is locked; at the next start the browser offers them ("Restore tabs"), and
+  restoring asks for an unlock. Restored tabs stay asleep until shown, except the one
+  that was shown. Private tabs and protected containers' tabs are never saved, and back
+  and forward history is not kept. Without saved passwords set up nothing is saved,
+  and Settings › Startup says why; there, restoring can also be limited to after a
+  crash, or turned off, which removes what was saved. The offer says when the browser
+  did not close properly last time.
+- Safe mode after failed starts: when the browser ends three times within 15 minutes
+  before it has run for three minutes, it starts in safe mode (plugins do not replace
+  parts of the interface, themes do not arrange the window), says so in the window and
+  on the terminal, and offers "Start normally next time". It starts normally again once
+  it has closed properly.
 - Selecting several tabs: Ctrl+click adds a tab to the selection or takes it out (the
   first one also selects the tab on screen), Shift+click selects the tabs shown from
   the last one clicked to the clicked one, pinned tiles included and tabs hidden in a

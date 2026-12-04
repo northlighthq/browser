@@ -1,9 +1,9 @@
 //! Interface preferences kept between sessions.
 //!
 //! Only preferences that say nothing about what the user browses are stored here, in
-//! plain JSON in the profile. Browsing data (history, pinned tabs) is not written to
-//! disk until it can be kept in an encrypted store, since readable browsing data on
-//! disk is what infostealers collect.
+//! plain JSON in the profile. Browsing data is never written here, since readable
+//! browsing data on disk is what infostealers collect: the open tabs are kept sealed
+//! to the vault (`workspace::saved_session`, ADR 0048), and history not at all.
 
 use crate::developer::dock::{self, DockSide};
 use crate::input::keymap::{Gestures, Keymap};
@@ -11,6 +11,7 @@ use crate::navigation::bookmarks::{self, Bookmark};
 use crate::navigation::search::{self, CustomEngine, CustomRef, EngineId};
 use crate::security::shield::lists::FilterList;
 use crate::ui::theme::{self as looks, Overrides};
+use crate::workspace::saved_session::files::RestoreMode;
 use crate::workspace::session::{Container, ContainerId, Containers, MAX_DELETED_CONTAINERS};
 use crate::workspace::spaces::SavedWorkspace;
 use plugins::pieces::Consent;
@@ -80,6 +81,8 @@ pub struct Settings {
     pub theme_overrides: Overrides,
     /// Minutes without use after which unlocked keyrings lock (`keys::AUTO_LOCK_MINUTES`).
     pub auto_lock_minutes: u32,
+    /// When the tabs of the last run are offered again (`saved_session::files`).
+    pub restore_session: RestoreMode,
     /// Which side of the pages the developer tools' dock is on (see `dock`).
     pub dock_side: DockSide,
     /// The dock's share of the room beside the pages (its width) and below them (its
@@ -170,6 +173,7 @@ impl Default for Settings {
             theme: looks::default_id(),
             theme_overrides: Overrides::default(),
             auto_lock_minutes: crate::passwords::keys::DEFAULT_AUTO_LOCK_MINUTES,
+            restore_session: RestoreMode::default(),
             dock_side: DockSide::default(),
             dock_width: dock::DEFAULT_SHARE_RIGHT,
             dock_height: dock::DEFAULT_SHARE_BOTTOM,
@@ -350,6 +354,12 @@ pub fn parse(text: &str) -> Result<Settings, String> {
         migrated = looks::migrate(fields, &mut rejected)?;
         migrated |= looks::drop_invalid_overrides(fields, &mut rejected);
         drop_unknown::<DockSide>(fields, "dock_side", "developer tools' side", &mut rejected);
+        drop_unknown::<RestoreMode>(
+            fields,
+            "restore_session",
+            "choice of when to restore tabs",
+            &mut rejected,
+        );
         if let Some(privacy) = fields.get_mut("privacy").and_then(|p| p.as_object_mut()) {
             drop_unknown::<crate::security::privacy::WebRtc>(
                 privacy,
@@ -869,6 +879,7 @@ mod tests {
             address_bar: AddressBar::Top,
             sidebar_side: SidebarSide::Right,
             auto_lock_minutes: 30,
+            restore_session: RestoreMode::AfterCrash,
             dock_side: DockSide::Bottom,
             dock_width: 612,
             dock_height: 250,
@@ -1012,6 +1023,30 @@ mod tests {
             (dock::MIN_SHARE, dock::MAX_SHARE)
         );
         assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    #[test]
+    fn tabs_are_restored_at_every_start_unless_the_file_says_otherwise() {
+        assert_eq!(
+            parse("{}").unwrap().restore_session,
+            RestoreMode::EveryStart
+        );
+        for (text, mode) in [
+            ("every_start", RestoreMode::EveryStart),
+            ("after_crash", RestoreMode::AfterCrash),
+            ("never", RestoreMode::Never),
+        ] {
+            let parsed = parse(&format!(r#"{{"restore_session":"{text}"}}"#)).unwrap();
+            assert_eq!(parsed.restore_session, mode, "{text}");
+        }
+        // An unknown choice falls back to the default with a warning; the rest is kept.
+        let (clean, warnings) = parse(r#"{"restore_session":"Never","light":true}"#)
+            .unwrap()
+            .sanitized();
+        assert_eq!(clean.restore_session, RestoreMode::EveryStart);
+        assert!(clean.light);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(parse(r#"{"restore_session":0}"#).is_err());
     }
 
     #[test]

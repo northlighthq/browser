@@ -11,7 +11,8 @@ and `docs/adr/0026-sealed-site-data-of-protected-containers.md` (protected conta
 what an infostealer gets of their sealed cookies, tabs and site data is stated there),
 `docs/adr/0027-locked-saves-and-user-name-hints.md` (saving while locked, user-name
 hints), `docs/adr/0033-scam-prevention.md` section 7 (saved-password tags for the
-password check while locked).
+password check while locked), `docs/adr/0048-sealed-session-restore.md` (the open tabs
+kept between runs, sealed to the Passwords keyring's inbox key).
 
 ## Assets
 
@@ -20,6 +21,7 @@ password check while locked).
   state and site data, the review list of logins saved while locked, the saved passwords' options.
 - The fact that the user has an account on a site.
 - Logins submitted while the saved passwords are locked, until the next unlock.
+- The open tabs kept between runs: addresses, titles, groups (ADR 0048).
 
 ## Adversaries
 
@@ -37,8 +39,8 @@ password check while locked).
 
 | Adversary | Gets | Does not get |
 |---|---|---|
-| Copies the profile and leaves | Keyring files (which methods each keyring has), sealed stores (size in 4 KiB buckets), the Passwords keyring id, recovery-code labels; the inbox public key; the number and times of logins waiting in the queue (each a fixed 6 202 bytes); with hints on, the hints' salt and one file per site with logins (their number). With the password check on (the default), the tags file: its salt, the number of saved logins of the Passwords keyring (protected containers' excluded), which of them share a site or a password, and a 16-bit tag per password, which narrows a cracking list to one candidate in 65 536 and nearly confirms a password from a short list the attacker already holds (ADR 0033 section 7). | Any site, user name or password without breaking an unlock method (Argon2id at 64 MiB, t = 3 per password guess; a 140-bit recovery code; the security key and a touch; this machine's TPM, its PIN and its lockout). With hints on, a site's hints need its origin and one Argon2id run (32 MiB, t = 6) per guess: a dictionary attack over popular sites is slowed, not stopped. The tags file names no site: each guessed site costs the same run, and a password never comes out of a tag, only a candidate list. |
-| Resident, keyring locked | As above, plus keystrokes and the screen (X11): a typed password or TPM PIN. It can write the profile: replace the inbox public key (then it can read logins saved while locked until the next unlock, which detects the replacement and says so), queue logins of its own for the next unlock (merged without replacing a saved password and listed for review), plant hint files for origins it guesses (choosing one fills nothing unless the store has that login for that site), and replace or delete the tags file to cause or hide a "may be" warning about a password typed while locked. | Anything from the browser without the user's method: no command or page opens a keyring. A security key needs a touch it cannot make. It cannot turn hints on (the option is sealed). |
+| Copies the profile and leaves | Keyring files (which methods each keyring has), sealed stores (size in 4 KiB buckets), the Passwords keyring id, recovery-code labels; the inbox public key; the number and times of logins waiting in the queue (each a fixed 6 202 bytes); with hints on, the hints' salt and one file per site with logins (their number). With the password check on (the default), the tags file: its salt, the number of saved logins of the Passwords keyring (protected containers' excluded), which of them share a site or a password, and a 16-bit tag per password, which narrows a cracking list to one candidate in 65 536 and nearly confirms a password from a short list the attacker already holds (ADR 0033 section 7). The session files: the session key (public), whether tabs are kept, their size in 4 KiB buckets, when they were written and how many runs left tabs; the run record (start times, failed starts). | Any site, user name or password without breaking an unlock method (Argon2id at 64 MiB, t = 3 per password guess; a 140-bit recovery code; the security key and a touch; this machine's TPM, its PIN and its lockout). With hints on, a site's hints need its origin and one Argon2id run (32 MiB, t = 6) per guess: a dictionary attack over popular sites is slowed, not stopped. The tags file names no site: each guessed site costs the same run, and a password never comes out of a tag, only a candidate list. |
+| Resident, keyring locked | As above, plus keystrokes and the screen (X11): a typed password or TPM PIN. It can write the profile: replace the inbox public key (then it can read logins saved while locked until the next unlock, which detects the replacement and says so), queue logins of its own for the next unlock (merged without replacing a saved password and listed for review), plant hint files for origins it guesses (choosing one fills nothing unless the store has that login for that site), and replace or delete the tags file to cause or hide a "may be" warning about a password typed while locked. It can replace the session key while the browser is not running (then it can read the tabs saved until the next unlock, which detects the replacement and says so), plant a sealed session that is offered at the next start, and forge the run record to force safe mode. | Anything from the browser without the user's method: no command or page opens a keyring. A security key needs a touch it cannot make. It cannot turn hints on (the option is sealed). |
 | Resident, keyring unlocked | It can drive the browser's UI like a user (synthetic X11 input), read what is filled into a page whose renderer it controls, and read a revealed or copied password from the UI page or the clipboard. Revealing and copying need a fresh method check; auto-lock bounds the time a keyring stays open. | The master secret (locked pages, left out of core dumps; the process is non-dumpable). |
 | Hostile web page | Logins saved for its own origin, only after the user picks one in the browser's dropdown on that page. | Other origins' logins, which sites have logins, a fill on load, a fill in a cross-origin frame. A user-name hint's login is filled only if the store has it for the field's origin. |
 | Root or administrator | Everything. | Out of scope. |
@@ -49,7 +51,8 @@ password check while locked).
 - Copies of keyring files taken before a method was removed (ADR 0008), and rollback of
   keyring or store files to older authentic versions (undetected).
 - A replaced inbox public key is detected only at the next unlock, not before logins are
-  sealed to it in a new session.
+  sealed to it in a new session. The same holds for the session key (ADR 0048), which
+  seals every open tab, not an occasional login.
 - Senders of logins saved while locked are not authenticated; the review list is the
   defence.
 - Chromium's own files hold the sites visited (cache, cookies); hiding the origin in

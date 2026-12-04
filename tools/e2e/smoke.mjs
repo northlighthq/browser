@@ -48,6 +48,7 @@ import * as widgets from "./checks/widgets.mjs";
 import * as pluginRequests from "./checks/plugin-requests.mjs";
 import * as permissions from "./checks/permissions.mjs";
 import * as privacy from "./checks/privacy.mjs";
+import * as restore from "./checks/restore.mjs";
 import * as search from "./checks/search.mjs";
 import * as security from "./checks/security.mjs";
 import * as sessions from "./checks/sessions.mjs";
@@ -306,4 +307,8 @@ await runSuite([
   layout.safeModeOwnLayout,
   chromium.safeModeSkipsFeatures,
   sitecards.escapeChordInSafeMode,
+  restore.savedSealed,
+  restore.restoredAfterCleanExit,
+  restore.restoredAfterKill,
+  restore.crashLoopSafeMode,
 ]);

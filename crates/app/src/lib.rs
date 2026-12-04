@@ -201,13 +201,22 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     {
         policy.budget_bytes = mb * 1024 * 1024;
     }
+    // Subprocesses draw no interface; the switch is the browser process's.
+    let safe_mode_switch = is_browser_process && security::guard::safe_mode(&switches);
+    // After the preflight, so that a start it refuses is not a failed one; before CEF,
+    // so that one CEF cannot start is.
+    let (run_marker, last_run) = match &paths {
+        Some(p) => start_run(&p.root, safe_mode_switch, settings.restore_session),
+        None => (None, shell::LastRun::default()),
+    };
     let launch = shell::Launch {
         // Refused on the real profile by `security::guard::check_switches`.
         log_events: switches.iter().any(|s| s.name == "log-events"),
         throwaway,
-        // Subprocesses draw no interface; the switch is the browser process's.
-        safe_mode: is_browser_process && security::guard::safe_mode(&switches),
+        // Also after failed starts in a row (`system::exits`).
+        safe_mode: safe_mode_switch || last_run.crash_loop.is_some(),
         plugin_dirs,
+        last_run,
     };
     if launch.safe_mode {
         eprintln!(
@@ -279,7 +288,45 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     shell::finish_site_permissions();
     shutdown();
     remove_chromium_history(&paths.root, &containers);
+    // Last: the run counts as closed properly only once everything else is done.
+    shell::finish_session(&paths.root, run_marker.is_some());
+    drop(run_marker);
     0
+}
+
+/// Records this run's start in the profile (`system::exits`) and turns the session the
+/// last run left into a waiting one, or removes it (`saved_session::files::prepare`).
+/// The returned marker holds the profile's run lock until it is dropped; it is `None`
+/// when another browser runs on the profile (CEF refuses this one then, and nothing of
+/// the other's is touched) or the record cannot be kept.
+fn start_run(
+    root: &std::path::Path,
+    safe_mode: bool,
+    mode: workspace::saved_session::files::RestoreMode,
+) -> (Option<system::exits::Marker>, shell::LastRun) {
+    use system::exits::{self, Begin};
+    let (marker, start) = match exits::begin(root, exits::now(), safe_mode) {
+        Ok(Begin::Owned { marker, start }) => (Some(marker), Some(start)),
+        Ok(Begin::Busy) => return (None, shell::LastRun::default()),
+        Err(e) => {
+            eprintln!(
+                "warning: {e}; whether the last run closed properly is unknown, so its tabs are kept"
+            );
+            (None, None)
+        }
+    };
+    let unclean = start.is_none_or(|s| s.unclean);
+    let prepared = workspace::saved_session::files::prepare(root, mode, unclean);
+    for warning in &prepared.warnings {
+        eprintln!("warning: {warning}");
+    }
+    let last_run = shell::LastRun {
+        recorded: marker.is_some(),
+        unclean: start.is_some_and(|s| s.unclean),
+        crash_loop: start.and_then(|s| s.crash_loop),
+        waiting: prepared.waiting,
+    };
+    (marker, last_run)
 }
 
 /// Removes Chromium's history database (`security::privacy::CHROMIUM_HISTORY_FILES`) from the

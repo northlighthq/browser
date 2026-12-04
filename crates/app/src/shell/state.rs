@@ -246,6 +246,8 @@ pub(super) struct Shell {
     /// Started with `--safe-mode`: nothing is replaced and the window has the browser's
     /// own layout, whatever the settings say.
     pub(super) safe_mode: bool,
+    /// The open tabs kept between runs (see `session_restore`).
+    pub(super) session_restore: session_restore::SessionRestore,
     /// The escape chord was pressed and the UI page was asked for the lock card; the
     /// next card opened is marked as the escape chord's (`site_cards::escape`).
     pub(super) escape_pending: bool,

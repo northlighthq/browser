@@ -10,12 +10,27 @@ use crate::security::shield::lists::FilterList;
 use crate::security::sitecard::{CardKind, StorageType};
 use crate::settings::{AddressBar, NewTabPosition, SidebarSide};
 use crate::ui::theme::{Accent, Corners, Density};
+use crate::workspace::saved_session::files::RestoreMode;
 use crate::workspace::session::ContainerId;
 use crate::workspace::spaces::{Color, GroupId, Icon, WorkspaceId};
 use crate::workspace::tabs::{SelectMode, TabId};
 #[cfg(test)]
 use plugins::events::EventKind;
 use serde::Deserialize;
+
+/// The answer to the offer of the tabs of earlier runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum SessionAnswer {
+    /// Opens them (after an unlock of the Passwords keyring they are sealed to), asleep
+    /// except the one that was shown.
+    Restore,
+    /// Removes them.
+    Discard,
+    /// Keeps them for the next start; the settings still offer them in this run.
+    Later,
+}
 
 /// What a plugin's control sent: a button or menu item, a switch's new state, a
 /// select's option or a text field's text.
@@ -82,6 +97,20 @@ pub enum Command {
     RestoreContainerTabs {
         container: ContainerId,
         restore: bool,
+    },
+    /// Answers the offer to bring back the tabs of earlier runs.
+    RestoreSession {
+        answer: SessionAnswer,
+    },
+    /// When the tabs of the last run are offered again; `never` also removes what was
+    /// kept.
+    SetRestoreMode {
+        mode: RestoreMode,
+    },
+    /// Hides the notice that the browser started in safe mode after failed starts;
+    /// `start_normally` forgets those starts, so the next start is a normal one.
+    DismissCrashLoop {
+        start_normally: bool,
     },
     /// Opens `url` (already a URL, not address-bar input) in a new tab.
     OpenTab {
@@ -1013,6 +1042,14 @@ pub fn announced(command: &Command) -> Announced {
             Silent("hides a message in the UI page; nothing in the browser changes")
         }
         Command::RestoreContainerTabs { .. } => Emits(&[K::TabCreated, K::TabActivated]),
+        // Restored tabs report themselves; a discarded offer changes nothing in the window.
+        Command::RestoreSession { .. } => Emits(&[K::TabCreated, K::TabActivated]),
+        Command::SetRestoreMode { .. } => Silent(
+            "whether the browser keeps its tabs between runs is not in the event catalog: it is the user's own record of what they browse",
+        ),
+        Command::DismissCrashLoop { .. } => {
+            Silent("about the browser's own starts; nothing in the window changes but a notice")
+        }
         Command::NewTab | Command::OpenTab { .. } | Command::ReopenClosedTab => {
             Emits(&[K::TabCreated, K::TabActivated])
         }
@@ -1702,6 +1739,15 @@ mod tests {
             Command::RestoreContainerTabs {
                 container: 1,
                 restore: true,
+            },
+            Command::RestoreSession {
+                answer: SessionAnswer::Restore,
+            },
+            Command::SetRestoreMode {
+                mode: RestoreMode::AfterCrash,
+            },
+            Command::DismissCrashLoop {
+                start_normally: true,
             },
             Command::SetAddressBar {
                 position: AddressBar::Top,

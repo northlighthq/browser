@@ -3,6 +3,7 @@
 
 pub(crate) mod app;
 pub(crate) mod contents;
+pub(crate) mod exits;
 pub(crate) mod flags;
 pub(crate) mod heap;
 #[cfg(target_os = "linux")]
