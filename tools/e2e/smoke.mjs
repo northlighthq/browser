@@ -73,6 +73,7 @@ await runSuite([
   navigation.windowOpenOpensTab,
   navigation.popupWindows,
   navigation.unreachableShowsErrorPage,
+  navigation.reloadRetriesErrorPage,
   security.noBridgeInWebContent,
   shield.adRequestsBlocked,
   shield.blockedRequestsCounted,

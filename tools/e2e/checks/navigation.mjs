@@ -7,7 +7,7 @@
 // expects the fixture origin at 100 %. "permission requests are asked" asks from the
 // page that "page dialogs are asked" leaves open.
 
-import { origin, server } from "../lib/fixtures.mjs";
+import { origin, server, flakyDown } from "../lib/fixtures.mjs";
 import { allTargets, targets, waitFor, Session, check, uiState, command, activeTitle, ui } from "../lib/harness.mjs";
 
 export const addressBarNavigates = check("address bar input navigates and enables back", async () => {
@@ -115,6 +115,24 @@ export const unreachableShowsErrorPage = check("unreachable address shows the er
   await waitFor("url kept", async () => (await uiState()).url === "http://127.0.0.1:1/");
   await waitFor("error page", async () =>
     (await targets()).some((t) => t.title === "Page not available"));
+});
+
+export const reloadRetriesErrorPage = check("reload on the error page loads the address again", async () => {
+  const query = `k=${Math.random().toString(16).slice(2, 10)}`;
+  const url = `${origin}/flaky.html?${query}`;
+  flakyDown.add(query);
+  try {
+    await command({ cmd: "open_tab", url });
+    const tab = await waitFor("error page", async () =>
+      (await uiState()).tabs.find((t) => t.url === url && t.title === "Page not available" && !t.loading));
+    // The site is back: Reload loads the address, not the error page again.
+    flakyDown.delete(query);
+    await command({ cmd: "reload" });
+    await waitFor("the page loaded", async () => (await uiState()).tabs.find((t) => t.id === tab.id)?.title === "Fixture Flaky");
+    await command({ cmd: "close_tab", id: tab.id });
+  } finally {
+    flakyDown.delete(query);
+  }
 });
 
 export const pdfViewer = check("PDFs open in the built-in viewer", async () => {

@@ -14,12 +14,7 @@ pub fn render(failed_url: &str, error_text: &str, error_code: i32, look: &Look) 
     let url = escape(failed_url);
     let text = escape(error_text);
     let style = page_style(look);
-    // Only web and file addresses get a retry link; anything else could be a scheme
-    // the address bar refuses on purpose.
-    let retry = if ["http://", "https://", "file://"]
-        .iter()
-        .any(|s| failed_url.starts_with(s))
-    {
+    let retry = if retryable(failed_url) {
         format!("<a class=\"retry\" href=\"{url}\">Try again</a>")
     } else {
         String::new()
@@ -39,6 +34,24 @@ pub fn render(failed_url: &str, error_text: &str, error_code: i32, look: &Look) 
          </style></head><body><main><h1>This page is not available</h1>\
          <code>{url}</code><p>{text} ({error_code})</p>{retry}</main></body></html>"
     )
+}
+
+/// Address prefixes the browser's own pages may load again (their retry link, Reload):
+/// web and file addresses only, since anything else could be a scheme the address bar
+/// refuses on purpose.
+const RETRY_PREFIXES: &[&str] = &["http://", "https://", "file://"];
+
+fn retryable(url: &str) -> bool {
+    RETRY_PREFIXES.iter().any(|p| url.starts_with(p))
+}
+
+/// The address Reload loads in a tab whose main frame shows `shown` while the tab's
+/// address is `address`. The browser's own pages (error pages) are `data:` URLs loaded in
+/// place of the address; reloading one would only show it again, so Reload loads the
+/// address instead, when it is one the page could retry. `None` means an ordinary
+/// reload of what is shown.
+pub fn retry_address<'a>(shown: &str, address: &'a str) -> Option<&'a str> {
+    (shown.starts_with("data:") && retryable(address)).then_some(address)
 }
 
 /// The browser's own page in place of an address it stopped: the address and why. What
@@ -426,6 +439,37 @@ mod tests {
             assert!(
                 !render(url, "e", -1, &dark()).contains("class=\"retry\""),
                 "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn reload_retries_the_address_behind_the_browsers_own_page() {
+        let shown = "data:text/html;charset=utf-8;base64,PCFkb2N0eXBl";
+        for address in ["https://x.test/a?b", "http://x.test", "file:///tmp/a.html"] {
+            assert_eq!(retry_address(shown, address), Some(address), "{address}");
+        }
+    }
+
+    #[test]
+    fn reload_reloads_a_page_that_is_not_the_browsers_own() {
+        // The page itself is shown: an ordinary reload.
+        assert_eq!(retry_address("https://x.test/a", "https://x.test/a"), None);
+        // A redirect or a change of address by the page: still the page shown.
+        assert_eq!(retry_address("https://y.test/", "https://x.test/"), None);
+        // The new tab page is a `data:` URL in place of `about:blank`.
+        assert_eq!(retry_address("data:text/html,x", "about:blank"), None);
+        // Never a scheme the address bar refuses.
+        for address in [
+            "javascript:alert(1)",
+            "data:text/html,x",
+            "chrome://settings",
+            "",
+        ] {
+            assert_eq!(
+                retry_address("data:text/html,x", address),
+                None,
+                "{address}"
             );
         }
     }

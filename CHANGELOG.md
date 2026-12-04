@@ -672,6 +672,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Reload on the error page loads the address again; it used to show the error page
+  again, so a page that failed while the network was down never came back with Reload.
 - The settings page's scroll bar is visible in the light theme; it was white on white.
 - An answer to a location, notification, clipboard or multiple-downloads prompt given
   once is no longer remembered for the site: Chromium kept it in the profile and answered

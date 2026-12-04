@@ -307,7 +307,7 @@ pub(super) fn perform(
             match action {
                 MenuAction::NavBack => browser.go_back(),
                 MenuAction::NavForward => browser.go_forward(),
-                MenuAction::NavReload => browser.reload(),
+                MenuAction::NavReload => reload_page(browser),
                 _ => browser.stop_load(),
             }
         }

@@ -136,6 +136,9 @@ function filterList() {
   for (let i = 0; i < 120; i++) rules.push(`||e2e-padding-${i}.invalid^`);
   return rules.join("\n") + "\n";
 }
+/** The `/flaky.html` queries that fail for now (see the server). */
+export const flakyDown = new Set();
+
 export const server = createServer((req, res) => {
   // Sessions: /set-cookie?k=v sets cookie k=v; /echo?tag shows the cookies it was sent
   // in its title, so each tab's cookie jar can be read from the UI state.
@@ -345,6 +348,17 @@ export const server = createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/pdf" });
     res.end("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
       "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n");
+    return;
+  }
+  if (path === "/flaky.html") {
+    // While its query is in `flakyDown`, the connection closes without an answer, as a
+    // site that is down for a moment.
+    if (flakyDown.has(query)) {
+      req.socket.destroy();
+      return;
+    }
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    res.end("<!doctype html><title>Fixture Flaky</title><p>back</p>");
     return;
   }
   const body = pages[req.url];
