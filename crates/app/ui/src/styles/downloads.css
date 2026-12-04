@@ -39,7 +39,7 @@
 .download .download-warning {
   margin-top: 2px;
   color: var(--bad);
-  font-size: 11.5px;
+  font-size: calc(11px * var(--ui-scale));
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -77,8 +77,15 @@
 /* Downloads: a file icon, the name and what is known, and actions on the right. */
 .download {
   flex-direction: row;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
+}
+
+/* Beside the name's line, whatever is under it. */
+.download-icon,
+.download-actions {
+  min-height: 20px;
+  align-self: flex-start;
 }
 
 .download-icon {
@@ -86,10 +93,7 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: var(--fill);
+  width: 24px;
   color: var(--text-2);
 }
 

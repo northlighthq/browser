@@ -1,12 +1,41 @@
 // The downloads sheet: the downloads of this session, newest first.
 
-import { createEffect, createSignal, For, Match, Show, Switch } from "solid-js";
+import { createEffect, createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
 import { formatBytes } from "../app/address";
 import type { DownloadEntry } from "../bindings/DownloadEntry";
 import { send } from "../app/bridge";
-import { CloseIcon, FileIcon, FolderIcon, OpenIcon, TrashIcon } from "../components/icons";
+import {
+  AppWindowIcon,
+  CloseIcon,
+  DiscIcon,
+  FileAudioIcon,
+  FileIcon,
+  FileImageIcon,
+  FilePdfIcon,
+  FileTextIcon,
+  FileVideoIcon,
+  FileZipIcon,
+  FolderIcon,
+  OpenIcon,
+  TrashIcon,
+} from "../components/icons";
 import { ui } from "../app/store";
 import { Sheet, type SheetState } from "./sheet";
+
+/** File types by extension, each with its symbol; anything else is a plain file. */
+const FILE_TYPES: [RegExp, () => JSX.Element][] = [
+  [/\.(zip|rar|7z|tar|gz|tgz|bz2|xz|zst)$/, () => <FileZipIcon size={20} />],
+  [/\.(exe|msi|appimage|deb|rpm|apk|dmg|pkg|flatpak|run|sh|bat)$/, () => <AppWindowIcon size={20} />],
+  [/\.(iso|img)$/, () => <DiscIcon size={20} />],
+  [/\.(png|jpe?g|gif|webp|avif|svg|bmp|heic|ico)$/, () => <FileImageIcon size={20} />],
+  [/\.(mp4|mkv|webm|mov|avi|m4v)$/, () => <FileVideoIcon size={20} />],
+  [/\.(mp3|flac|ogg|opus|wav|m4a|aac)$/, () => <FileAudioIcon size={20} />],
+  [/\.pdf$/, () => <FilePdfIcon size={20} />],
+  [/\.(txt|md|csv|json|xml|log|docx?|odt|rtf|xlsx?|ods|pptx?|odp)$/, () => <FileTextIcon size={20} />],
+];
+
+/** The symbol of a file's type, from its name. */
+const fileIcon = (name: string) => (FILE_TYPES.find(([type]) => type.test(name.toLowerCase()))?.[1] ?? (() => <FileIcon />))();
 
 function Download(props: { item: DownloadEntry }) {
   const [confirming, setConfirming] = createSignal(false);
@@ -17,9 +46,7 @@ function Download(props: { item: DownloadEntry }) {
       : formatBytes(props.item.received);
   return (
     <div class="download" classList={{ canceled: props.item.state === "canceled" }} data-download={props.item.id}>
-      <span class="download-icon">
-        <FileIcon />
-      </span>
+      <span class="download-icon">{fileIcon(props.item.name)}</span>
       <div class="download-body">
         <span class="name" title={props.item.name}>
           {props.item.name}
