@@ -64,12 +64,9 @@ function PasswordsKeyring(props: { keyring: UiKeyring }) {
   return (
     <div class="setting column passwords-keyring">
       <div class="setting-row">
-        <span class="keyring-state" classList={{ open: k().unlocked }}>
-          <LockIcon />
-        </span>
         <span class="setting-text">
           <span class="setting-label">Saved passwords</span>
-          <span class="setting-note keyring-status" classList={{ open: k().unlocked }}>
+          <span class="setting-note">
             {k().unlocked ? "Unlocked" : "Locked"}
             {k().unlocked && !k().protected ? " · its key could not be kept out of swap and core dumps" : ""}
           </span>
@@ -91,7 +88,7 @@ function PasswordsKeyring(props: { keyring: UiKeyring }) {
         <span class="ways-chevron">
           <ChevronRightIcon />
         </span>
-        Ways to unlock…
+        Ways to unlock
         <span class="ways-count">{methodSummary(k())}</span>
       </button>
       <Show when={waysOpen()}>
@@ -173,9 +170,6 @@ function ContainerKeyring(props: { keyring: UiKeyring }) {
   return (
     <div class="setting column keyring-setting">
       <div class="setting-row">
-        <span class="keyring-state" classList={{ open: k().unlocked }}>
-          <LockIcon />
-        </span>
         <span class="setting-text">
           <span class="setting-label">{k().name}</span>
           <span class="setting-note">
@@ -520,9 +514,7 @@ registerCategory({
                 label: "Set up saved passwords",
                 render: () => (
                   <button class="setting passwords-create" onClick={(e) => run({ do: "create" }, e.currentTarget)}>
-                    <span class="keyring-state">
-                      <PlusIcon />
-                    </span>
+                    <PlusIcon />
                     <span class="setting-text">
                       <span class="setting-label">Set up saved passwords</span>
                       <span class="setting-note">Or save one when a site asks you to sign in.</span>
