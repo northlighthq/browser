@@ -206,7 +206,12 @@ export const pageSource = check("the page menu shows the page's source in a new 
     } finally {
       page.close();
     }
-    const shown = await waitFor("source tab active", async () => { const t = await active(); return t?.url === source && t; });
+    // Chromium reports the page's own address for a source view and titles it
+    // view-source: with the address shortened.
+    const shown = await waitFor("source tab active", async () => {
+      const t = await active();
+      return t && t.id !== tab.id && t.url === url && t.title.startsWith("view-source:") && t;
+    });
     if (JSON.stringify(shown.session) !== JSON.stringify(tab.session)) {
       throw new Error(`the source opened in ${JSON.stringify(shown.session)}, the page is in ${JSON.stringify(tab.session)}`);
     }
