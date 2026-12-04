@@ -50,6 +50,7 @@ registerCategory({
   order: 10,
   sections: () => [
     {
+      title: "Theme",
       items: [
         { kind: "custom", id: "themes", label: "Theme", render: () => <ThemeGallery /> },
         {
@@ -70,6 +71,7 @@ registerCategory({
             send({ cmd: "set_theme", light });
           },
         },
+        { kind: "custom", id: "customize", label: "Customize", render: () => <ThemeEditor /> },
       ],
     },
     {
@@ -112,13 +114,35 @@ registerCategory({
           value: () => ui.settings.glass,
           set: (glass) => setLook({ glass }),
         },
-        { kind: "custom", id: "customize", label: "Customize", render: () => <ThemeEditor /> },
       ],
     },
     {
       title: "Layout",
       items: [
         { kind: "custom", id: "layout-preview", label: "Layout preview", render: () => <LayoutPreview /> },
+        {
+          kind: "choice",
+          id: "sidebar-side",
+          label: "Sidebar position",
+          layout: "segmented",
+          options: [
+            { value: "left", label: "Left" },
+            { value: "right", label: "Right" },
+          ],
+          value: () => ui.settings.sidebarSide,
+          set: (side) => send({ cmd: "set_sidebar_side", side: side as SidebarSide }),
+        },
+        {
+          kind: "toggle",
+          id: "compact",
+          label: "Compact sidebar",
+          note: () =>
+            topBarShown()
+              ? "Icons only; it widens when a sheet needs room"
+              : "Icons only; it widens when the address bar or a sheet needs room",
+          value: () => ui.compact,
+          set: (compact) => send({ cmd: "set_compact", compact }),
+        },
         {
           kind: "choice",
           id: "address-bar",
@@ -134,18 +158,6 @@ registerCategory({
         },
         {
           kind: "choice",
-          id: "sidebar-side",
-          label: "Sidebar position",
-          layout: "segmented",
-          options: [
-            { value: "left", label: "Left" },
-            { value: "right", label: "Right" },
-          ],
-          value: () => ui.settings.sidebarSide,
-          set: (side) => send({ cmd: "set_sidebar_side", side: side as SidebarSide }),
-        },
-        {
-          kind: "choice",
           id: "new-tab-position",
           label: "New tab button",
           note: "Above the tabs, always in the same place, or after the last tab",
@@ -156,17 +168,6 @@ registerCategory({
           ],
           value: () => ui.settings.newTabPosition,
           set: (position) => send({ cmd: "set_new_tab_position", position: position as NewTabPosition }),
-        },
-        {
-          kind: "toggle",
-          id: "compact",
-          label: "Compact sidebar",
-          note: () =>
-            topBarShown()
-              ? "Icons only; it widens when a sheet needs room"
-              : "Icons only; it widens when the address bar or a sheet needs room",
-          value: () => ui.compact,
-          set: (compact) => send({ cmd: "set_compact", compact }),
         },
       ],
     },
