@@ -24,6 +24,8 @@ pub enum Action {
     Back,
     Forward,
     Reload,
+    /// Reloads the page and everything it loads from the network, never from the cache.
+    ReloadBypassingCache,
     Stop,
     Home,
     FocusAddressBar,
@@ -67,7 +69,7 @@ pub enum Action {
 
 impl Action {
     /// Every action, in the order the settings list them.
-    pub const ALL: [Action; 33] = [
+    pub const ALL: [Action; 34] = [
         Action::NewTab,
         Action::NewPrivateTab,
         Action::CloseTab,
@@ -77,6 +79,7 @@ impl Action {
         Action::Back,
         Action::Forward,
         Action::Reload,
+        Action::ReloadBypassingCache,
         Action::Stop,
         Action::Home,
         Action::FocusAddressBar,
@@ -119,6 +122,7 @@ impl Action {
             Action::Back => Some(Command::Back),
             Action::Forward => Some(Command::Forward),
             Action::Reload => Some(Command::Reload),
+            Action::ReloadBypassingCache => Some(Command::ReloadBypassingCache),
             Action::Stop => Some(Command::Stop),
             Action::Home => Some(Command::Home),
             Action::FocusAddressBar => Some(Command::FocusAddressBar),
@@ -200,7 +204,7 @@ mod tests {
 
     #[test]
     fn workspace_actions_switch_to_their_position() {
-        let switches = &Action::ALL[17..26];
+        let switches = &Action::ALL[18..27];
         for (index, action) in switches.iter().enumerate() {
             assert_eq!(action.command(), Some(Command::SwitchWorkspaceAt { index }));
         }

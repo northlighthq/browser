@@ -247,6 +247,18 @@ pub fn clipboard_url(text: &str) -> Option<String> {
     (!host.is_empty() && port_ok).then(|| url.to_string())
 }
 
+/// The address that shows the source of the page at `url`: `view-source:` before an
+/// `http`, `https` or `file` address, the schemes whose source Chromium shows. `None` for
+/// anything else: the browser's own `data:` pages, `about:` pages, an address that
+/// already shows a source.
+pub fn view_source(url: &str) -> Option<String> {
+    let (scheme, _) = url.split_once(':')?;
+    ["http", "https", "file"]
+        .iter()
+        .any(|s| scheme.eq_ignore_ascii_case(s))
+        .then(|| format!("view-source:{url}"))
+}
+
 /// The search results URL for `text`, whatever it looks like: searching for selected
 /// text never navigates to it.
 pub fn search(text: &str, engine: Template) -> String {
@@ -305,6 +317,35 @@ mod tests {
 
     fn resolve_ddg(input: &str) -> Option<String> {
         resolve(input, ddg(), &[]).expect("not refused")
+    }
+
+    #[test]
+    fn view_source_of_web_and_file_pages_only() {
+        for url in [
+            "https://x.test/a?b#c",
+            "http://x.test",
+            "file:///tmp/a.html",
+            "HTTPS://x.test/",
+        ] {
+            assert_eq!(
+                view_source(url),
+                Some(format!("view-source:{url}")),
+                "{url}"
+            );
+        }
+        for url in [
+            "view-source:https://x.test/",
+            "data:text/html;base64,PCFkb2N0eXBl",
+            "about:blank",
+            "javascript:alert(1)",
+            "chrome://settings",
+            "blob:https://x.test/uuid",
+            "httpsx://x.test/",
+            "x.test",
+            "",
+        ] {
+            assert_eq!(view_source(url), None, "{url}");
+        }
     }
 
     #[test]

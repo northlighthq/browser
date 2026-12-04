@@ -33,6 +33,15 @@ All notable changes to this project are documented in this file. The format is b
   the page's accepted file types as filters and its suggested name when saving. The page
   gets only the files picked there. Without xdg-desktop-portal and a file chooser
   backend the chooser is cancelled and the browser says what is missing.
+- "View page source" in a page's context menu opens the source of a web or file page in
+  a new tab of the same private tab or container.
+- Ctrl+Shift+R, Shift+F5 and Ctrl+F5 reload the page without the cache, fetching the
+  page and everything it loads again; "Reload without the cache" can be bound to other
+  keys in Settings, Shortcuts.
+- A tab whose page crashed, or whose process the system stopped to free memory, shows
+  a page that says so with a Reload link, instead of the dead page's last picture, which
+  looked alive and took no input. A tab in the background shows it when it is next
+  shown.
 - Linux: Settings › Plugins installs a plugin from a signed package file. Before
   anything is installed, a card shows what the plugin may do, grouped by how much it
   reveals, with the riskiest highlighted, which parts of the interface it replaces, the
@@ -716,6 +725,8 @@ All notable changes to this project are documented in this file. The format is b
   elsewhere.
 - A plugin marketplace whose server answers with a redirect is refused with a message
   that says so, instead of "network error -3".
+- Reload on the error page loads the address again; it used to show the error page
+  again, so a page that failed while the network was down never came back with Reload.
 - The settings page's scroll bar is visible in the light theme; it was white on white.
 - An answer to a location, notification, clipboard or multiple-downloads prompt given
   once is no longer remembered for the site: Chromium kept it in the profile and answered

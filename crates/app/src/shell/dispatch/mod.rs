@@ -13,6 +13,7 @@ mod space;
 mod tab;
 use appearance::*;
 pub(super) use appearance::{overridden, theme_refusal};
+pub(super) use navigation::reload_page;
 use navigation::*;
 use options::*;
 #[cfg(target_os = "linux")]
@@ -133,7 +134,11 @@ pub(super) fn run(command: Command) {
             Ok(())
         }
         Command::Reload => {
-            with_active_browser(|b| b.reload());
+            with_active_browser(reload_page);
+            Ok(())
+        }
+        Command::ReloadBypassingCache => {
+            with_active_browser(|b| b.reload_ignore_cache());
             Ok(())
         }
         Command::Stop => {

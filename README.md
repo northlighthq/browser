@@ -24,10 +24,13 @@ Chrome's or Google's user interface.
 - Address bar: URLs, bare host names and search queries. `javascript:` and `data:` input
   is treated as a search; input with a user name and password (`user:pass@host`) is
   refused rather than searched or opened.
+- "View page source" in a page's context menu opens its source in a new tab of the
+  same session (a private tab's source is fetched privately).
 - Search engines: six built in, plus your own (https URL with `%s`, optional keyword
   such as `w query`). Suggestions from the search engine are off unless turned on; see
   `docs/adr/0010-private-search-suggestions.md` for what they send.
-- An error page for failed navigations.
+- An error page for failed navigations (Reload tries the address again), and a page
+  for tabs whose page crashed, with a Reload link.
 - A tab governor that keeps memory and CPU low. Background tabs are frozen after 30 s
   (no CPU use, state kept). When the browser exceeds its memory budget
   (`--memory-budget-mb`, default 1024 MiB), the memory of background tabs is compressed
@@ -48,7 +51,8 @@ Chrome's or Google's user interface.
   worker is stopped, so its process exits within seconds; it restarts when the site is
   used again.
 - Keyboard shortcuts: `Ctrl+T`, `Ctrl+Shift+N`, `Ctrl+W`, `Ctrl+L`, `Ctrl+Tab`,
-  `Ctrl+Shift+Tab`, `Ctrl+R`/`F5`, `Alt+Left`, `Alt+Right`.
+  `Ctrl+Shift+Tab`, `Ctrl+R`/`F5`, `Ctrl+Shift+R`/`Shift+F5`/`Ctrl+F5` (reload without
+  the cache), `Alt+Left`, `Alt+Right`.
 - Private tabs and private groups: cookies, storage and cache kept in memory, apart
   from other tabs, and discarded when the session's last tab closes. Containers: named
   sessions with their own cookies and storage in the profile, optionally the default of

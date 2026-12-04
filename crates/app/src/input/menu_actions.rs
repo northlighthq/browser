@@ -108,6 +108,8 @@ actions! {
     NavReload = "nav.reload",
     NavStop = "nav.stop",
     PageCopyAddress = "page.copy_address",
+    /// Opens the page's source in a new tab of its session.
+    PageViewSource = "page.view_source",
     /// Developer tools; offered on throwaway profiles only.
     PageInspect = "page.inspect",
     AddressPasteAndGo = "address.paste_and_go",

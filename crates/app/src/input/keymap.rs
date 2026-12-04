@@ -334,6 +334,10 @@ const DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::SwitchWorkspace9, VK_9, ALT),
     (Action::Reload, VK_R, CONTROL),
     (Action::Reload, VK_F5, 0),
+    // As in other browsers.
+    (Action::ReloadBypassingCache, VK_R, CONTROL | SHIFT),
+    (Action::ReloadBypassingCache, VK_F5, SHIFT),
+    (Action::ReloadBypassingCache, VK_F5, CONTROL),
     (Action::NextTab, VK_TAB, CONTROL),
     (Action::PreviousTab, VK_TAB, CONTROL | SHIFT),
     (Action::Back, VK_LEFT, ALT),
@@ -857,9 +861,12 @@ mod tests {
             (m, VK_TAB) if m == CONTROL | SHIFT => Some(Command::PreviousTab),
             (ALT, VK_LEFT) => Some(Command::Back),
             (ALT, VK_RIGHT) => Some(Command::Forward),
-            // Added with the dock of developer tools, the only new default chords.
+            // Added with the dock of developer tools.
             (0, VK_F12) => Some(Command::ToggleDevTools),
             (m, VK_I) if m == CONTROL | SHIFT => Some(Command::ToggleDevTools),
+            // Added with reloading past the cache.
+            (m, VK_R) if m == CONTROL | SHIFT => Some(Command::ReloadBypassingCache),
+            (SHIFT, VK_F5) | (CONTROL, VK_F5) => Some(Command::ReloadBypassingCache),
             _ => None,
         }
     }

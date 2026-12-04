@@ -243,6 +243,9 @@ pub enum Command {
     Back,
     Forward,
     Reload,
+    /// Reloads the active tab and everything its page loads from the network, never
+    /// from the cache.
+    ReloadBypassingCache,
     Stop,
     /// Loads the search engine's start page (`omnibox::HOME_URL`) in the active tab.
     Home,
@@ -1042,6 +1045,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::Back
         | Command::Forward
         | Command::Reload
+        | Command::ReloadBypassingCache
         | Command::Home => Silent("the navigation reports itself (navigation.committed)"),
         Command::Stop => Silent("the tab reports its loading state (tab.loaded)"),
         Command::FocusAddressBar | Command::FocusFind => {
@@ -1772,6 +1776,7 @@ mod tests {
             Command::Back,
             Command::Forward,
             Command::Reload,
+            Command::ReloadBypassingCache,
             Command::Stop,
             Command::Home,
             Command::FocusAddressBar,

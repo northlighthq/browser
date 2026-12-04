@@ -19,6 +19,8 @@ wrap_load_handler! {
                     e.typed.clear();
                     e.last_audible = None;
                     e.lock_probe = None;
+                    // A page loads again: no crash page is owed for the previous one.
+                    e.crashed = false;
                 });
             }
         }

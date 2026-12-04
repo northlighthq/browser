@@ -282,6 +282,10 @@ pub(super) struct TabEntry {
     /// stay, its renderer is gone, and the page reloads from its history entry when the
     /// tab wakes. DevTools calls to the page wait until then.
     pub(super) discarded_in_place: bool,
+    /// The page's renderer ended without the browser asking (a crash, the kernel's
+    /// out-of-memory killer) and the crash page was not shown yet: it is shown when the
+    /// tab is (see `tab_views::renderer_ended`).
+    pub(super) crashed: bool,
     /// The page started an audio stream since it last navigated.
     pub(super) played_audio: bool,
     /// The page sounds now, as far as the browser can tell (see
@@ -335,6 +339,7 @@ impl TabEntry {
             favicon: None,
             discarding: false,
             discarded_in_place: false,
+            crashed: false,
             played_audio: false,
             audible: false,
             last_audible: None,
