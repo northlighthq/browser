@@ -9,6 +9,8 @@ All notable changes to this project are documented in this file. The format is b
 
 - Ctrl+Shift+S compacts and widens the sidebar, which glides between its widths
   whichever way it is changed. The shortcut can be changed in Settings › Shortcuts.
+- The compact sidebar peeks: resting the pointer on it shows it wide over the page,
+  which keeps its place and size, until the pointer leaves it.
 - "Address colours" in Settings › Appearance turns off the tints the address bar gives
   the site, path and query while the pointer is over it; they stay on by default.
 - Bookmarks keep their site's logo, so the new tab page shows it even when the site
