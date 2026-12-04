@@ -136,6 +136,7 @@ await runSuite([
   surface.compactMenusOverPage,
   menus.settingItemMenus,
   menus.pageMenus,
+  menus.pageSource,
   devtools.inspectDocks,
   menus.addressBarMenu,
   layout.splitView,

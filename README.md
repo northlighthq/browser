@@ -22,6 +22,8 @@ Chrome's or Google's user interface.
 - Address bar: URLs, bare host names and search queries. `javascript:` and `data:` input
   is treated as a search; input with a user name and password (`user:pass@host`) is
   refused rather than searched or opened.
+- "View page source" in a page's context menu opens its source in a new tab of the
+  same session (a private tab's source is fetched privately).
 - Search engines: six built in, plus your own (https URL with `%s`, optional keyword
   such as `w query`). Suggestions from the search engine are off unless turned on; see
   `docs/adr/0010-private-search-suggestions.md` for what they send.

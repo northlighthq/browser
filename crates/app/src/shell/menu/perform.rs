@@ -324,6 +324,12 @@ pub(super) fn perform(
             };
             copy_text(&url);
         }
+        MenuAction::PageViewSource => {
+            let url = &page.ok_or_else(|| need("a page"))?.page_url;
+            let source = omnibox::view_source(url)
+                .ok_or_else(|| "this page has no source to show".to_string())?;
+            return open_from_source(&source);
+        }
         MenuAction::PageInspect => {
             // Checked again here (`devtools_allowed`): developer tools on the real
             // profile would expose its cookies and storage to anything that can drive

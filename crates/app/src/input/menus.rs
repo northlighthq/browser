@@ -147,6 +147,8 @@ pub const FACT_KEYS: &[&str] = &[
     "can_go_forward",
     "loading",
     "page.has_address",
+    // The page has a source Chromium shows (`omnibox::view_source`).
+    "page.has_source",
     // The search engine's name, for labels.
     "search.engine",
     // Tabs, groups and workspaces, from the browser's state.
@@ -1041,6 +1043,7 @@ const ENTRIES: &[Entry] = &[
     item(C::Page, 0, A::NavReload, "Reload").when("!loading").icon(I::Reload),
     item(C::Page, 0, A::NavStop, "Stop").when("loading").icon(I::Close),
     item(C::Page, 1, A::PageCopyAddress, "Copy page address").when("page.has_address").icon(I::Link),
+    item(C::Page, 1, A::PageViewSource, "View page source").when("page.has_source").icon(I::Code),
     item(C::Developer, 0, A::PageInspect, "Inspect").icon(I::Code),
     // The split view divider.
     item(C::Divider, 0, A::SplitCenter, "Center the divider").icon(I::Split),

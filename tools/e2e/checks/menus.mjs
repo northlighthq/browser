@@ -3,7 +3,8 @@
 //
 // Order: "settings items have menus" leaves the settings closed and the dark theme,
 // whatever failed. "pages get the browser's menus" closes every tab that shows
-// /two.html when it ends, not only the ones it opened.
+// /two.html when it ends, not only the ones it opened. "the page's source" closes the
+// tabs it opens, the private one included.
 
 import { origin } from "../lib/fixtures.mjs";
 import { targets, waitFor, Session, check, ui, surf, uiState, command } from "../lib/harness.mjs";
@@ -182,6 +183,46 @@ export const pageMenus = check("pages get the browser's menus, never Chromium's"
     page.close();
   }
   for (const t of (await uiState()).tabs.filter((x) => x.url === url || x.url === `${origin}/two.html`)) await command({ cmd: "close_tab", id: t.id });
+});
+
+export const pageSource = check("the page menu shows the page's source in a new tab of the page's session", async () => {
+  const url = `${origin}/menu.html`;
+  const source = `view-source:${url}`;
+  const active = async () => { const s = await uiState(); return s.tabs.find((t) => t.id === s.active); };
+  for (const opened of ["open_tab", "new_private_tab"]) {
+    if (opened === "open_tab") await command({ cmd: "open_tab", url });
+    else {
+      await command({ cmd: "new_private_tab" });
+      await waitFor("private tab active", async () => (await active())?.session.kind === "private");
+      await command({ cmd: "navigate", input: url });
+    }
+    const tab = await waitFor("menu page shown", async () => { const t = await active(); return t?.url === url && t; });
+    const target = await waitFor("menu page target", async () => (await targets()).find((x) => x.url === url));
+    const page = new Session(target.webSocketDebuggerUrl);
+    try {
+      await waitFor("loaded", () => page.eval("document.readyState === 'complete'"));
+      await rightClick(page, { x: 300, y: 5 });
+      await chooseItem(await openMenu("page"), "View page source");
+    } finally {
+      page.close();
+    }
+    const shown = await waitFor("source tab active", async () => { const t = await active(); return t?.url === source && t; });
+    if (JSON.stringify(shown.session) !== JSON.stringify(tab.session)) {
+      throw new Error(`the source opened in ${JSON.stringify(shown.session)}, the page is in ${JSON.stringify(tab.session)}`);
+    }
+    const sourceTarget = await waitFor("source target", async () => (await targets()).find((x) => x.url === source));
+    const view = new Session(sourceTarget.webSocketDebuggerUrl);
+    try {
+      await waitFor("the page's markup shown", () => view.eval("document.body.innerText.includes('<title>Fixture Menu</title>')"));
+    } finally {
+      view.close();
+    }
+    await surfaceAway();
+    for (const id of [shown.id, tab.id]) {
+      await command({ cmd: "close_tab", id });
+      await waitFor(`tab ${id} closed`, async () => !(await uiState()).tabs.some((t) => t.id === id));
+    }
+  }
 });
 
 export const addressBarMenu = check("the address bar's menu copies the address and pastes it to go there", async () => {

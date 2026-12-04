@@ -7,6 +7,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- "View page source" in a page's context menu opens the source of a web or file page in
+  a new tab of the same private tab or container.
 - Ctrl+Shift+R, Shift+F5 and Ctrl+F5 reload the page without the cache, fetching the
   page and everything it loads again; "Reload without the cache" can be bound to other
   keys in Settings, Shortcuts.
