@@ -1111,6 +1111,8 @@ const ENTRIES: &[Entry] = &[
     item(C::Sidebar, 1, A::SettingsOpen, "Settings").icon(I::Gear),
     item(C::Profile, 0, A::SettingsOpen, "Settings").icon(I::Gear),
     submenu(C::Profile, 0, "New tab in container", Generator::NewTabInContainer).when("containers").icon(I::Container),
+    // Here too: the footer shows no workspace switcher while there is one workspace.
+    item(C::Profile, 0, A::WorkspaceNew, "New workspace").icon(I::Workspace),
     inline(C::ContainerPicker, 0, Generator::NewTabInContainer).when("containers"),
     inline(C::ContainerPicker, 1, Generator::WorkspaceForContainer).when("containers"),
     item(C::ContainerPicker, 2, A::ContainerNew, "New container").icon(I::Plus),
@@ -2131,12 +2133,13 @@ mod tests {
     }
 
     #[test]
-    fn profile_menu_offers_settings_theme_compact_sidebar_and_lock_everything() {
+    fn profile_menu_offers_settings_a_workspace_theme_compact_sidebar_and_lock_everything() {
         let menu = build(&[C::Profile], &Facts::default(), &MenuData::default());
         assert_eq!(
             labels(&menu.items),
             [
                 "Settings",
+                "New workspace",
                 ">Theme",
                 "Compact sidebar",
                 "-",
