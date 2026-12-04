@@ -6,7 +6,7 @@ import type { LockCard } from "../../bindings/LockCard";
 import type { UiSiteCard } from "../../bindings/UiSiteCard";
 import { send } from "../../app/bridge";
 import { ui } from "../../app/store";
-import { CloseIcon, CopyIcon, TrashIcon } from "../../components/icons";
+import { CloseIcon, CopyIcon, FileIcon, InsecureIcon, LockIcon, TrashIcon, WarningIcon } from "../../components/icons";
 import { Count, failed, Fold, Hero, ready, sessionNote, Stat, StatText } from "./parts";
 
 /** Subject alternative names shown before "Show all". */
@@ -19,6 +19,13 @@ const SECURITY_TITLES = {
   local: "Local page",
 } as const;
 
+const SECURITY_ICONS = {
+  secure: () => <LockIcon />,
+  mixed: () => <WarningIcon size={15} />,
+  not_secure: () => <InsecureIcon />,
+  local: () => <FileIcon />,
+} as const;
+
 export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
   const l = () => props.lock;
   const security = () => l().connection.security;
@@ -27,6 +34,7 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
   const cert = () => l().certificate;
   const cookies = () => ready(l().cookies);
   const storage = () => ready(l().storage);
+  const problemCount = () => l().connection.problems.length + (l().connection.mixedContent ? 1 : 0) + (l().connection.obsoleteProtocol ? 1 : 0);
   const daysLeft = () => {
     const v = cert()?.validity ?? "";
     const m = /(\d+) more day/.exec(v);
@@ -35,6 +43,7 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
   return (
     <>
       <Hero
+        icon={SECURITY_ICONS[security()]()}
         title={SECURITY_TITLES[security()]}
         site={props.card.site}
         session={props.card.session}
@@ -61,33 +70,31 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
         </div>
       </Show>
       <div class="card-stats">
-        <StatText
-          value={l().connection.protocol ?? l().connection.scheme.toUpperCase()}
-          label={l().connection.protocol ? "encrypted" : "unencrypted"}
-          tone={l().connection.protocol ? undefined : "bad"}
-        />
+        <StatText value={l().connection.protocol ?? l().connection.scheme.toUpperCase()} label={l().connection.protocol ? "encrypted" : "unencrypted"} />
         <Show when={cert()}>
           {(c) => (
-            <Show when={daysLeft() !== null} fallback={<StatText value={c().expiredOrNotYet ? "!" : "—"} label={c().validity.toLowerCase()} tone="bad" />}>
+            <Show when={daysLeft() !== null} fallback={<StatText value={c().validity} label="" />}>
               <Stat value={daysLeft() ?? 0} label="days left" tone={(daysLeft() ?? 0) < 14 ? "warn" : undefined} />
             </Show>
           )}
         </Show>
       </div>
-      <Show when={l().connection.problems.length > 0 || l().connection.mixedContent || l().connection.obsoleteProtocol}>
-        <div class="card-problems">
-          <For each={l().connection.problems}>
-            {(p) => (
-              <p class="card-problem" classList={{ minor: p.minor }}>
-                {p.text}
-              </p>
-            )}
-          </For>
-          <Show when={l().connection.mixedContent}>{(m) => <p class="card-problem minor">{m()}</p>}</Show>
-          <Show when={l().connection.obsoleteProtocol}>
-            <p class="card-problem">The protocol is obsolete and no longer considered secure.</p>
-          </Show>
-        </div>
+      <Show when={problemCount() > 0}>
+        <Fold id="lock.problems" title="Problems" folded={false} summary={problemCount()}>
+          <div class="card-problems">
+            <For each={l().connection.problems}>
+              {(p) => (
+                <p class="card-problem" classList={{ minor: p.minor }}>
+                  {p.text}
+                </p>
+              )}
+            </For>
+            <Show when={l().connection.mixedContent}>{(m) => <p class="card-problem minor">{m()}</p>}</Show>
+            <Show when={l().connection.obsoleteProtocol}>
+              <p class="card-problem">The protocol is obsolete and no longer considered secure.</p>
+            </Show>
+          </div>
+        </Fold>
       </Show>
       <Show when={cert()}>
         {(c) => (

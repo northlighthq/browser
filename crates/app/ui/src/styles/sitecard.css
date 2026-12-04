@@ -89,13 +89,18 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
 
 /* The verdict. */
 
-/* The verdict: its title, in the state's colour only when it warns. */
+/* The verdict: its symbol and title, in red only when the page is not secure. */
 .card-hero {
   display: flex;
 }
 
-.site-card:is(.accent-warn, .accent-bad) .card-hero-text h2 {
-  color: var(--accent);
+.site-card.accent-bad .card-hero-text h2 {
+  color: var(--bad);
+}
+
+.card-hero-icon {
+  display: flex;
+  flex: none;
 }
 
 .card-hero-text {
@@ -106,6 +111,9 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
 }
 
 .card-hero-text h2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   margin: 0;
   font-size: calc(14px * var(--ui-scale));
   font-weight: 600;
@@ -153,10 +161,6 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   line-height: 1.45;
 }
 
-.site-card.accent-bad .card-summary {
-  color: var(--bad);
-}
-
 /* The figures: one line of text under the verdict, each value before its label. */
 
 .card-stats {
@@ -185,10 +189,6 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   color: var(--warn);
 }
 
-.card-stat.bad .card-stat-value {
-  color: var(--bad);
-}
-
 .card-stat-label {
   color: var(--text-3);
   font-size: calc(12px * var(--ui-scale));
@@ -202,7 +202,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   margin-top: 12px;
   padding: 10px 12px;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--bad) 9%, transparent);
+  background: var(--fill);
 }
 
 /* Folding sections: rows apart by their spacing, no rule between them. */

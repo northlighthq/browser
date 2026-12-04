@@ -595,6 +595,9 @@ All notable changes to this project are documented in this file. The format is b
 
 - The shield and lock cards and plugin dialogs draw no rules between their parts:
   sections and buttons are set apart by space alone.
+- The shield and lock cards start with a symbol of their verdict. Only a page that is not
+  secure is marked in red (its title and its problems); a partly secure page and the
+  count of third-party hosts are no longer amber, and the problems fold away.
 - The note after saving a password reads like the other sheets: a symbol, a title over
   the site and a sentence on what happens next; a failed save shows a warning sign in
   the text's colour, no longer a red key.

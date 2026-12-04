@@ -14,9 +14,9 @@ export function Count(props: { value: number; format?: ((n: number) => string) |
 }
 
 /** A summary figure under the card's verdict. */
-export function Stat(props: { value: number; label: string; format?: ((n: number) => string) | undefined; tone?: "warn" | "bad" | undefined }) {
+export function Stat(props: { value: number; label: string; format?: ((n: number) => string) | undefined; tone?: "warn" | undefined }) {
   return (
-    <div class="card-stat" classList={{ warn: props.tone === "warn", bad: props.tone === "bad" }}>
+    <div class="card-stat" classList={{ warn: props.tone === "warn" }}>
       <span class="card-stat-value">
         <Count value={props.value} format={props.format} />
       </span>
@@ -26,9 +26,9 @@ export function Stat(props: { value: number; label: string; format?: ((n: number
 }
 
 /** A text figure (no count-up) in the same row of figures. */
-export function StatText(props: { value: string; label: string; tone?: "warn" | "bad" | undefined }) {
+export function StatText(props: { value: string; label: string }) {
   return (
-    <div class="card-stat" classList={{ warn: props.tone === "warn", bad: props.tone === "bad" }}>
+    <div class="card-stat">
       <span class="card-stat-value">{props.value}</span>
       <span class="card-stat-label">{props.label}</span>
     </div>
@@ -78,12 +78,15 @@ export function Fold(props: { id: string; title: string; folded: boolean; summar
   );
 }
 
-/** The verdict at the top of a card: one line, in the card's accent when it warns. */
-export function Hero(props: { title: string; site: string; session: CardSession; note?: string }) {
+/** The verdict at the top of a card: its symbol and one line, in red only when the page is not secure. */
+export function Hero(props: { icon: JSX.Element; title: string; site: string; session: CardSession; note?: string }) {
   return (
     <header class="card-hero">
       <div class="card-hero-text">
-        <h2>{props.title}</h2>
+        <h2>
+          <span class="card-hero-icon">{props.icon}</span>
+          {props.title}
+        </h2>
         <p class="card-site">
           <span class="card-site-host">{props.site}</span>
           <Switch>
