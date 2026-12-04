@@ -34,6 +34,20 @@ wrap_request_handler! {
             )
         }
 
+        // Called on the UI thread when the renderer of a tab's page ends without the
+        // browser asking. CEF then keeps the dead page's last frame on screen.
+        fn on_render_process_terminated(
+            &self,
+            browser: Option<&mut Browser>,
+            status: TerminationStatus,
+            error_code: i32,
+            _error_string: Option<&CefString>,
+        ) {
+            if let Some(tab) = browser.as_deref().and_then(tab_of) {
+                renderer_ended(tab, status, error_code);
+            }
+        }
+
         // Called on the IO thread for every request of a tab.
         fn resource_request_handler(
             &self,

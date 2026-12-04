@@ -7,6 +7,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- A tab whose page crashed, or whose process the system stopped to free memory, shows
+  a page that says so with a Reload link, instead of the dead page's last picture, which
+  looked alive and took no input. A tab in the background shows it when it is next
+  shown.
 - Linux: Settings › Plugins installs a plugin from a signed package file. Before
   anything is installed, a card shows what the plugin may do, grouped by how much it
   reveals, with the riskiest highlighted, which parts of the interface it replaces, the

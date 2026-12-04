@@ -1,4 +1,5 @@
-//! The browser's own pages: the error page for failed navigations and the new tab page.
+//! The browser's own pages: the error page for failed navigations, the page of a tab
+//! whose renderer ended, and the new tab page.
 //!
 //! Alloy-style browsers show a blank page on network errors, so the browser renders
 //! its own. The failed URL and error text come from the network and must be escaped.
@@ -33,6 +34,36 @@ pub fn render(failed_url: &str, error_text: &str, error_code: i32, look: &Look) 
          .retry:hover{{background:var(--fill-hover)}}\
          </style></head><body><main><h1>This page is not available</h1>\
          <code>{url}</code><p>{text} ({error_code})</p>{retry}</main></body></html>"
+    )
+}
+
+/// Builds the page shown in place of `url` after the process that drew it ended: it
+/// crashed, or the system stopped it, for example to free memory. Chromium in Alloy style
+/// would keep the dead page's last frame on screen, which looks alive and takes no input.
+pub fn crashed(url: &str, look: &Look) -> String {
+    let escaped = escape(url);
+    let style = page_style(look);
+    let reload = if retryable(url) {
+        format!("<a class=\"retry\" href=\"{escaped}\">Reload</a>")
+    } else {
+        String::new()
+    };
+    format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\
+         <title>Page crashed</title><style>{style}\
+         main{{max-width:440px;padding:32px;border-radius:16px;background:var(--card);\
+         box-shadow:inset 0 0 0 1px var(--line)}}\
+         h1{{margin:0 0 12px;font-size:20px;font-weight:600}}\
+         code{{display:block;margin:0 0 16px;color:var(--text-3);font-size:12.5px;word-break:break-all}}\
+         p{{margin:0;color:var(--text-2)}}\
+         .retry{{display:inline-block;margin-top:20px;padding:8px 14px;border-radius:8px;\
+         background:var(--fill);color:var(--text);text-decoration:none}}\
+         .retry:hover{{background:var(--fill-hover)}}\
+         </style></head><body><main><h1>This page stopped working</h1>\
+         <code>{escaped}</code><p>The process that showed it ended: it crashed, or the \
+         system stopped it, for example to free memory. What was typed into the page is \
+         lost.</p>{reload}</main></body></html>"
     )
 }
 
@@ -440,6 +471,21 @@ mod tests {
                 !render(url, "e", -1, &dark()).contains("class=\"retry\""),
                 "{url}"
             );
+        }
+    }
+
+    #[test]
+    fn crash_page_escapes_the_address_runs_no_script_and_reloads_web_addresses_only() {
+        let html = crashed("https://x.test/\"><script>alert(1)</script>", &dark());
+        assert!(html.contains("default-src 'none'"));
+        assert!(!html.contains("<script>"));
+        assert!(html.contains("href=\"https://x.test/&quot;&gt;&lt;script&gt;"));
+        assert!(html.contains("<title>Page crashed</title>"));
+        for url in ["http://x.test", "file:///tmp/a.html"] {
+            assert!(crashed(url, &dark()).contains("class=\"retry\""), "{url}");
+        }
+        for url in ["javascript:alert(1)", "data:text/html,x", "about:blank", ""] {
+            assert!(!crashed(url, &dark()).contains("class=\"retry\""), "{url}");
         }
     }
 

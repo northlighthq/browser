@@ -74,6 +74,8 @@ await runSuite([
   navigation.popupWindows,
   navigation.unreachableShowsErrorPage,
   navigation.reloadRetriesErrorPage,
+  // Reads renderer processes from /proc.
+  ...(process.platform === "win32" ? [] : [navigation.crashedTabShowsCrashPage]),
   security.noBridgeInWebContent,
   shield.adRequestsBlocked,
   shield.blockedRequestsCounted,

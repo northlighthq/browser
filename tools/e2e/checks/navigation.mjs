@@ -1,14 +1,16 @@
-// Navigation: the address bar, history, popups, error and PDF pages, find, zoom, and
+// Navigation: the address bar, history, popups, error, crash and PDF pages, find, zoom, and
 // the page dialogs and permission prompts asked in the browser UI.
 //
 // Order: "address bar input navigates" runs on the start tab, and "back and forward"
 // walks the history it leaves. "window.open from a page opens a tab" needs the tab that
 // shows Fixture Two and expects it to be the only tab. "zoom steps through presets"
 // expects the fixture origin at 100 %. "permission requests are asked" asks from the
-// page that "page dialogs are asked" leaves open.
+// page that "page dialogs are asked" leaves open. "a tab whose renderer ended" (Linux
+// only) kills the renderers of hosts of its own, which no other open tab shares.
 
+import { readdirSync, readFileSync } from "node:fs";
 import { origin, server, flakyDown } from "../lib/fixtures.mjs";
-import { allTargets, targets, waitFor, Session, check, uiState, command, activeTitle, ui } from "../lib/harness.mjs";
+import { allTargets, targets, waitFor, Session, check, uiState, command, activeTitle, ui, sleep, profile } from "../lib/harness.mjs";
 
 export const addressBarNavigates = check("address bar input navigates and enables back", async () => {
   await command({ cmd: "navigate", input: `127.0.0.1:${server.address().port}/two.html` });
@@ -132,6 +134,71 @@ export const reloadRetriesErrorPage = check("reload on the error page loads the 
     await command({ cmd: "close_tab", id: tab.id });
   } finally {
     flakyDown.delete(query);
+  }
+});
+
+/** The PIDs of this browser's renderer processes (Linux: read from /proc). */
+function rendererPids() {
+  const pids = new Set();
+  for (const pid of readdirSync("/proc").filter((p) => /^\d+$/.test(p))) {
+    let args;
+    try {
+      // Chromium rewrites a renderer's arguments as one string with spaces.
+      args = ` ${readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ")} `;
+    } catch {
+      continue; // exited meanwhile
+    }
+    if (args.includes(" --type=renderer ") && args.includes(` --user-data-dir=${profile} `)) pids.add(Number(pid));
+  }
+  return pids;
+}
+
+/**
+ * Opens `url`, of a host no other tab shows, in a new tab and returns the tab and the
+ * renderer process that started for it.
+ */
+async function tabWithOwnRenderer(url) {
+  const before = rendererPids();
+  await command({ cmd: "open_tab", url });
+  const tab = (await waitFor("its tab", async () => (await uiState()).tabs.find((t) => t.url === url && t.title === "Fixture Two" && !t.loading))).id;
+  const started = [...rendererPids()].filter((p) => !before.has(p));
+  if (started.length !== 1) throw new Error(`expected one new renderer for ${url}, found ${started.length}`);
+  return { tab, pid: started[0] };
+}
+
+// The renderers are killed as the kernel's out-of-memory killer does (SIGKILL) rather
+// than crashed through DevTools: a crashed renderer lives on until systemd-coredump has
+// read it, which takes from seconds to minutes.
+export const crashedTabShowsCrashPage = check("a tab whose renderer ended shows the crash page, at once or when shown, and Reload brings the page back", async () => {
+  const host = () => `crash${Math.random().toString(16).slice(2, 10)}.localhost:${server.address().port}`;
+  const title = async (id) => (await uiState()).tabs.find((t) => t.id === id)?.title;
+  const before = (await uiState()).active;
+  const opened = [];
+  try {
+    // The shown tab: the crash page at once, the address kept for Reload.
+    const shownUrl = `http://${host()}/two.html`;
+    const shown = await tabWithOwnRenderer(shownUrl);
+    opened.push(shown.tab);
+    process.kill(shown.pid, "SIGKILL");
+    await waitFor("the crash page", async () => {
+      const t = (await uiState()).tabs.find((x) => x.id === shown.tab);
+      return t?.title === "Page crashed" && t.url === shownUrl;
+    });
+    await command({ cmd: "reload" });
+    await waitFor("the page back", async () => (await title(shown.tab)) === "Fixture Two");
+    // A tab in the background starts no renderer for its crash page until it is shown.
+    const hidden = await tabWithOwnRenderer(`http://${host()}/two.html`);
+    opened.push(hidden.tab);
+    await command({ cmd: "activate", id: before, focus: false });
+    await waitFor("the tab in the background", async () => (await uiState()).active === before);
+    process.kill(hidden.pid, "SIGKILL");
+    await waitFor("the renderer gone", () => !rendererPids().has(hidden.pid));
+    await sleep(1500);
+    if ((await title(hidden.tab)) !== "Fixture Two") throw new Error(`a background tab loaded ${await title(hidden.tab)}`);
+    await command({ cmd: "activate", id: hidden.tab, focus: true });
+    await waitFor("the crash page once shown", async () => (await title(hidden.tab)) === "Page crashed");
+  } finally {
+    for (const id of opened) await command({ cmd: "close_tab", id });
   }
 });
 

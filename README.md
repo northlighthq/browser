@@ -25,7 +25,8 @@ Chrome's or Google's user interface.
 - Search engines: six built in, plus your own (https URL with `%s`, optional keyword
   such as `w query`). Suggestions from the search engine are off unless turned on; see
   `docs/adr/0010-private-search-suggestions.md` for what they send.
-- An error page for failed navigations.
+- An error page for failed navigations (Reload tries the address again), and a page
+  for tabs whose page crashed, with a Reload link.
 - A tab governor that keeps memory and CPU low. Background tabs are frozen after 30 s
   (no CPU use, state kept). When the browser exceeds its memory budget
   (`--memory-budget-mb`, default 1024 MiB), the memory of background tabs is compressed
