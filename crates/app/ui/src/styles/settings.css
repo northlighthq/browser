@@ -85,15 +85,6 @@ body:has(.settings) {
   font: inherit;
   text-align: left;
   cursor: pointer;
-  animation: row-in 220ms var(--ease-out) backwards;
-  animation-delay: calc(var(--i, 0) * 14ms);
-}
-
-@keyframes row-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
 }
 
 .settings-category-icon {
@@ -101,14 +92,11 @@ body:has(.settings) {
   width: 18px;
   justify-content: center;
   color: var(--text-3);
-  transition:
-    color 200ms ease,
-    transform 200ms var(--spring);
+  transition: color 200ms ease;
 }
 
 .settings-category.active .settings-category-icon {
   color: var(--text);
-  transform: scale(1.12);
 }
 
 /* The card where the page is. */
@@ -165,8 +153,7 @@ body.right .settings-nav {
 
 @media (prefers-reduced-motion: reduce) {
   .settings-page,
-  .settings-nav,
-  .settings-content > * {
+  .settings-nav {
     animation: none;
   }
 }
@@ -212,20 +199,6 @@ body.light .settings-page::-webkit-scrollbar-thumb {
   width: min(clamp(640px, 62vw, 960px), 100%);
   margin: 0 auto;
   padding: clamp(16px, 5vw, 32px) clamp(12px, 4vw, 28px) 40px;
-}
-
-/* A category's title and sections rise one after another. */
-.settings-content > * {
-  animation: section-in 280ms var(--ease-out) backwards;
-  animation-delay: calc(var(--i, 0) * 30ms);
-}
-
-/* Down the list the new category rises from below; up the list it comes from above. */
-@keyframes section-in {
-  from {
-    opacity: 0;
-    transform: translateY(calc(var(--dir, 1) * 10px));
-  }
 }
 
 .settings-title {

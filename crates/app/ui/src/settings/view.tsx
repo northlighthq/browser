@@ -54,15 +54,11 @@ export function showSettingsCategory(id: string) {
   send({ cmd: "set_settings_open", open: true });
 }
 
-/** Sets `--i` on an element, which styles/settings.css uses to stagger entrance animations. */
-const stagger = (el: HTMLElement, i: number) => el.style.setProperty("--i", String(i));
-
-/** The settings of one category, entering with a staggered animation. */
+/** The settings of one category. */
 function Page(props: { category: SettingsCategory; sections: SettingsSection[] }) {
-  let n = 0;
   return (
     <div class="settings-content">
-      <header class="settings-title" ref={(el) => stagger(el, n++)}>
+      <header class="settings-title">
         <span class="settings-title-icon">{props.category.icon()}</span>
         <div>
           <h1>{props.category.title}</h1>
@@ -73,7 +69,7 @@ function Page(props: { category: SettingsCategory; sections: SettingsSection[] }
       </header>
       <For each={props.sections}>
         {(section) => (
-          <section class="settings-section" ref={(el) => stagger(el, n++)}>
+          <section class="settings-section">
             <Show when={section.title}>
               <h2>{section.title}</h2>
             </Show>
@@ -114,8 +110,6 @@ export function SettingsView() {
     const from = all.findIndex((c) => c.category.id === current()?.category.id);
     const to = all.findIndex((c) => c.category.id === id);
     if (from === to) return;
-    // The new category enters from the direction it lies in the list.
-    page.style.setProperty("--dir", to > from ? "1" : "-1");
     page.scrollTop = 0;
     setSelected(id);
     queueMicrotask(place);
@@ -160,9 +154,8 @@ export function SettingsView() {
         <div class="list settings-categories" ref={list} role="tablist" aria-label="Setting categories">
           <span ref={highlight} class="highlight" aria-hidden="true" />
           <For each={visible()} fallback={<div class="empty">No setting matches</div>}>
-            {(entry, i) => (
+            {(entry) => (
               <button
-                ref={(el) => stagger(el, i())}
                 class="row settings-category"
                 classList={{ active: current()?.category.id === entry.category.id }}
                 role="tab"
