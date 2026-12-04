@@ -126,6 +126,10 @@ pub(super) fn run(command: Command) {
             with_active_browser(reload_page);
             Ok(())
         }
+        Command::ReloadBypassingCache => {
+            with_active_browser(|b| b.reload_ignore_cache());
+            Ok(())
+        }
         Command::Stop => {
             with_active_browser(|b| b.stop_load());
             Ok(())

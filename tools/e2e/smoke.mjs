@@ -170,6 +170,7 @@ await runSuite([
   sessions.shieldInSessions,
   gestures.eventsLogged,
   gestures.shortcuts,
+  gestures.reloadBypassingCache,
   gestures.middleClickEmptySpace,
   security.uiClipboardOnlyOnInput,
   security.pagesCannotReadClipboard,

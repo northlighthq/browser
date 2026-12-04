@@ -10,8 +10,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { copy, marker } from "../lib/clipboard.mjs";
-import { origin } from "../lib/fixtures.mjs";
-import { sleep, profile, display, stderr, waitFor, check, step, ui, uiState, command, atRest, activeTitle } from "../lib/harness.mjs";
+import { origin, cachedScript } from "../lib/fixtures.mjs";
+import { sleep, profile, display, stderr, waitFor, check, step, ui, uiState, command, atRest, activeTitle, targets, Session } from "../lib/harness.mjs";
 import { fixturePage, click } from "../lib/input.mjs";
 import { emptySpace } from "../lib/sidebar.mjs";
 
@@ -93,6 +93,41 @@ export const shortcuts = check("shortcuts are recorded in the settings, run, con
   if ((await shortcutOf("new_tab")).chords.join() !== "Ctrl+T") throw new Error("New tab lost Ctrl+T");
   const events = loggedEvents().filter((e) => e.kind === "settings.changed" && e.setting === "shortcuts");
   if (!events.length) throw new Error("no settings.changed event for shortcuts");
+});
+
+export const reloadBypassingCache = check("Ctrl+Shift+R, Shift+F5 and Ctrl+F5 reload without the cache; Ctrl+R keeps cached files", async () => {
+  const url = `${origin}/cached.html`;
+  await command({ cmd: "open_tab", url });
+  const target = await waitFor("its page", async () => (await targets()).find((t) => t.url === url));
+  const tab = await waitFor("its tab shown", async () => { const s = await uiState(); return s.url === url && s.active; });
+  const page = new Session(target.webSocketDebuggerUrl);
+  // The page's script marks each document it runs in.
+  const loaded = () => waitFor("the page loaded", async () => {
+    try {
+      return await page.eval("window.cachedScriptRan === true && document.readyState === 'complete'");
+    } catch {
+      return false; // between two documents
+    }
+  });
+  const reloadWith = async (code, modifiers) => {
+    await page.eval("window.cachedScriptRan = false");
+    await pressCode(page, code, modifiers);
+    await loaded();
+  };
+  try {
+    await loaded();
+    const before = cachedScript.requests;
+    await reloadWith(0x52, 2); // Ctrl+R
+    if (cachedScript.requests !== before) throw new Error("Ctrl+R fetched the cached script again");
+    for (const [name, code, modifiers] of [["Ctrl+Shift+R", 0x52, 10], ["Shift+F5", 0x74, 8], ["Ctrl+F5", 0x74, 2]]) {
+      const fetched = cachedScript.requests;
+      await reloadWith(code, modifiers);
+      if (cachedScript.requests !== fetched + 1) throw new Error(`${name} fetched the script ${cachedScript.requests - fetched} times`);
+    }
+  } finally {
+    page.close();
+    await command({ cmd: "close_tab", id: tab });
+  }
 });
 
 let savedClipboard = null;

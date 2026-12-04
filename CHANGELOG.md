@@ -7,6 +7,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Ctrl+Shift+R, Shift+F5 and Ctrl+F5 reload the page without the cache, fetching the
+  page and everything it loads again; "Reload without the cache" can be bound to other
+  keys in Settings, Shortcuts.
 - A tab whose page crashed, or whose process the system stopped to free memory, shows
   a page that says so with a Reload link, instead of the dead page's last picture, which
   looked alive and took no input. A tab in the background shows it when it is next

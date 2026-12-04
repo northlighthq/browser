@@ -77,6 +77,7 @@ const pages = {
       window.__done = document.execCommand("copy") ? "event" : "refused";
     };</script>`,
   "/two.html": "<!doctype html><title>Fixture Two</title><p>two</p>",
+  "/cached.html": `<!doctype html><title>Fixture Cached</title><script src="/cached.js"></script>`,
   "/form.html": "<!doctype html><title>Fixture Form</title><input id=f>",
   "/find.html": "<!doctype html><title>Fixture Find</title><p>needle hay needle hay needle</p>",
   // Reports in its title whether the seeded list's ping was blocked and which cosmetic
@@ -136,6 +137,9 @@ function filterList() {
   for (let i = 0; i < 120; i++) rules.push(`||e2e-padding-${i}.invalid^`);
   return rules.join("\n") + "\n";
 }
+/** How often `/cached.js` was fetched. */
+export const cachedScript = { requests: 0 };
+
 /** The `/flaky.html` queries that fail for now (see the server). */
 export const flakyDown = new Set();
 
@@ -348,6 +352,14 @@ export const server = createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/pdf" });
     res.end("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
       "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n");
+    return;
+  }
+  if (path === "/cached.js") {
+    // A script the HTTP cache may keep for an hour: a reload uses the kept copy, a
+    // reload that bypasses the cache fetches it again.
+    cachedScript.requests++;
+    res.writeHead(200, { "content-type": "text/javascript", "cache-control": "max-age=3600" });
+    res.end("window.cachedScriptRan = true;");
     return;
   }
   if (path === "/flaky.html") {
