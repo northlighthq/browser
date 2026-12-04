@@ -62,6 +62,11 @@ pub(super) fn run(command: Command) {
         Command::RestoreContainerTabs { container, restore } => {
             passwords::answer_offer(container, restore)
         }
+        Command::RestoreSession { answer } => session_restore::answer(answer),
+        Command::SetRestoreMode { mode } => session_restore::set_mode(mode),
+        Command::DismissCrashLoop { start_normally } => {
+            session_restore::dismiss_crash_loop(start_normally)
+        }
         Command::CloseTab { id: None } => close_selection_or_active(),
         Command::CloseTab { id } => {
             close_tab(id);

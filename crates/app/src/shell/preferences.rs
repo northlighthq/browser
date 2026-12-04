@@ -107,6 +107,7 @@ pub(super) fn save_settings() {
                 replaced_pieces: s.consent.saved(),
                 plugin_widgets: plugin_widgets::saved_placements(),
                 auto_lock_minutes: s.passwords.auto_lock_minutes(),
+                restore_session: s.session_restore.mode,
             },
         )
     });

@@ -148,6 +148,7 @@ mod plugin_ui;
 mod plugin_widgets;
 mod preferences;
 mod privacy;
+mod session_restore;
 mod shortcuts;
 mod suggestions;
 use inspector::*;
@@ -157,6 +158,7 @@ use plugin_ui::*;
 pub use preferences::finish_settings;
 use preferences::*;
 use privacy::*;
+pub use session_restore::{LastRun, finish as finish_session};
 use shortcuts::*;
 use suggestions::*;
 
@@ -174,6 +176,8 @@ pub struct Launch {
     /// Absolute directories of unpacked plugins to load (`guard::plugin_dirs`, throwaway
     /// profiles only).
     pub plugin_dirs: Vec<std::path::PathBuf>,
+    /// How the last runs ended and which of their sessions wait (`session_restore`).
+    pub last_run: LastRun,
 }
 
 /// Creates the main window with one tab. Must run on the UI thread.
@@ -191,6 +195,7 @@ pub fn open(
         throwaway,
         safe_mode,
         plugin_dirs,
+        last_run,
     } = launch;
     if log_events {
         BUS.with(|bus| bus.borrow_mut().subscribe(log_subscription()));
@@ -277,6 +282,7 @@ pub fn open(
         s.safe_mode = safe_mode;
         s.site_permissions = take_loaded_site_permissions();
     });
+    session_restore::start(data_dir, prefs.restore_session, last_run);
     // Before any unlock can be asked for: whether saved logins get tags.
     passwords::reuse_tags_changed();
     refresh_look();

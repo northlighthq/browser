@@ -47,6 +47,9 @@ use crate::passwords::logins::review::{self, Kind, Merged, Review};
 use crate::passwords::logins::store::{self, Scope, StoreError};
 use crate::workspace::container_site_data::{self, SiteData};
 use crate::workspace::container_state::{self, State};
+use crate::workspace::saved_session::{
+    SavedSession, files as session_files, writer as session_writer,
+};
 use crate::workspace::session::ContainerId;
 use policy::{AllLabels, Labels};
 use throttle::Throttle;
@@ -88,6 +91,15 @@ pub struct StoreRef {
 
 /// A sealed file to seal again in a rekey: its context, path and sealed bytes.
 type Restaged = (Vec<u8>, PathBuf, Vec<u8>);
+
+/// Waiting sessions that opened, and those that did not with why.
+type OpenedSessions = (Vec<(PathBuf, SavedSession)>, Vec<(PathBuf, String)>);
+
+/// Pins the session's thread to `key`. When the thread does not run (it failed to
+/// start, which it reported then, or in tests of this module) nothing is sealed anyway.
+fn send_session_key(key: InboxKey) {
+    let _ = session_writer::send(session_writer::Message::Key(key));
+}
 
 /// A file the browser seals under the Passwords keyring about installed plugins
 /// (`plugins::install::seal`).
@@ -186,6 +198,10 @@ pub enum Job {
         keyring: KeyringId,
         container: ContainerId,
     },
+    /// Opens the sessions of earlier runs waiting to be restored
+    /// (`saved_session::files::waiting`) with the Passwords keyring: answered with
+    /// [`Event::Sessions`].
+    OpenSessions { op: u32, keyring: KeyringId },
     /// Seals `plain` under the Passwords keyring and writes it as `file`.
     SealPluginFile {
         op: u32,
@@ -491,6 +507,14 @@ pub enum Event {
         op: u32,
         container: ContainerId,
         data: Option<SiteData>,
+    },
+    /// The waiting sessions an `OpenSessions` job opened, and those that did not open
+    /// (with why): a file is named by its path, so the browser removes exactly those it
+    /// restored.
+    Sessions {
+        op: u32,
+        opened: Vec<(PathBuf, SavedSession)>,
+        failed: Vec<(PathBuf, String)>,
     },
     /// An opened plugin file; `None` when there is none. A file that does not open
     /// (sealed for another plugin, key or keyring, or changed) ends the operation with
@@ -1034,6 +1058,7 @@ impl Keys {
                 | Job::OpenSiteData { .. }
                 | Job::SealPluginFile { .. }
                 | Job::OpenPluginFile { .. }
+                | Job::OpenSessions { .. }
                 | Job::Flush { .. }
                 | Job::ReuseTags { .. }
                 | Job::Review { .. }
@@ -1053,6 +1078,7 @@ impl Keys {
             | Job::OpenSiteData { op, .. }
             | Job::SealPluginFile { op, .. }
             | Job::OpenPluginFile { op, .. }
+            | Job::OpenSessions { op, .. }
             | Job::SaveLocked { op, .. }
             | Job::SetOptions { op, .. }
             | Job::Review { op, .. } => Some(*op),
@@ -1151,6 +1177,9 @@ impl Keys {
                 })
             }),
             Job::SealPluginFile { file, plain, .. } => self.seal_plugin_file(&file, &plain),
+            Job::OpenSessions { op, keyring } => self
+                .open_sessions(keyring)
+                .map(|(opened, failed)| out(Event::Sessions { op, opened, failed })),
             Job::OpenPluginFile { op, file } => self
                 .open_plugin_file(&file)
                 .map(|plain| out(Event::PluginFile { op, plain })),
@@ -1331,6 +1360,7 @@ impl Keys {
         if purpose == Purpose::Passwords {
             self.options.insert(id, Options::default());
             self.sync_inbox_key(id, out);
+            self.sync_session_key(id, out);
         }
         out(Event::Created {
             keyring: id,
@@ -1473,6 +1503,16 @@ impl Keys {
                     "logins saved while locked are still waiting to be added; the keys were not rotated",
                 ));
             }
+            // Sessions of earlier runs are sealed to the inbox key too, and only the
+            // user decides about them (restore or discard).
+            if !session_files::waiting(&self.paths.root)
+                .map_err(other)?
+                .is_empty()
+            {
+                return Err(other(
+                    "the tabs of an earlier session wait to be restored or discarded; the keys were not rotated",
+                ));
+            }
         }
         // Saved logins, the review list, the options and protected containers' states and
         // site data: re-sealed together, and every file is staged, committed and finished
@@ -1537,11 +1577,15 @@ impl Keys {
         let inbox_next = queue::next_key_path(&self.paths.logins, id);
         let next_key = pending.inbox_key();
         let stage_inbox = inbox_file.exists();
+        // The open tabs' session key too (the Passwords keyring only).
+        let session_next = session_files::next_key_path(&self.paths.root);
+        let stage_session = self.passwords == Some(id);
         let unstage_all = |stores: &[(Vec<u8>, PathBuf, Vec<u8>)]| {
             for (_, file, _) in stores {
                 store::unstage(file);
             }
             let _ = std::fs::remove_file(&inbox_next);
+            let _ = std::fs::remove_file(&session_next);
         };
         for ((_, file, _), resealed) in stores.iter().zip(pending.resealed()) {
             if let Err(e) = store::stage(file, resealed) {
@@ -1555,6 +1599,15 @@ impl Keys {
             unstage_all(&stores);
             return Err(other(format!(
                 "cannot write the next key for saving while locked: {e}"
+            )));
+        }
+        if stage_session
+            && let Err(e) =
+                session_files::write(&session_next, &session_files::encode_key(&next_key))
+        {
+            unstage_all(&stores);
+            return Err(other(format!(
+                "cannot write the next key for the open tabs' session: {e}"
             )));
         }
         let keyring = self.unlocked.get_mut(&id).ok_or(Failure::Locked)?;
@@ -1574,6 +1627,17 @@ impl Keys {
             out(Event::Warning(format!(
                 "the new key for saving while locked is put in place at the next unlock: {e}"
             )));
+        }
+        if stage_session {
+            if let Err(e) =
+                std::fs::rename(&session_next, session_files::key_path(&self.paths.root))
+            {
+                out(Event::Warning(format!(
+                    "the new key for the open tabs' session is put in place at the next unlock: {e}"
+                )));
+            }
+            // The session's thread seals the open tabs again to the new key at once.
+            send_session_key(next_key);
         }
         self.indexes.retain(|(k, _), _| *k != id);
         self.labels.insert(id, Labels::default());
@@ -2241,6 +2305,88 @@ impl Keys {
         }
     }
 
+    /// Brings the open tabs' session key in line with the unlocked Passwords keyring
+    /// `id`: finishes an interrupted rotation, says so when the key on disk, or the one
+    /// the session's thread sealed to in this run, is not the one derived from the
+    /// keyring (it was replaced: whoever replaced it may have read the tabs saved
+    /// since), writes the real one, and pins the session's thread to it.
+    fn sync_session_key(&mut self, id: KeyringId, out: &dyn Fn(Event)) {
+        let Some(keyring) = self.unlocked.get(&id) else {
+            return;
+        };
+        let authentic = keyring.inbox_key();
+        let root = &self.paths.root;
+        let file = session_files::key_path(root);
+        let next = session_files::next_key_path(root);
+        match session_files::read_key(&next, id) {
+            Ok(None) => {}
+            Ok(Some(staged)) if staged == authentic => {
+                if let Err(e) = std::fs::rename(&next, &file) {
+                    out(Event::Warning(format!(
+                        "cannot finish an interrupted rotation of the open tabs' key: {e}"
+                    )));
+                }
+            }
+            _ => {
+                let _ = session_files::remove(&next);
+            }
+        }
+        if let Some(used) = session_writer::pinned()
+            && used.keyring() == id
+            && used != authentic
+        {
+            out(Event::Alert(
+                "The open tabs saved since the browser started were sealed to a key that is not your keyring's: the key file had been replaced, and whoever replaced it may have read them"
+                    .into(),
+            ));
+        }
+        let write = match session_files::read_key(&file, id) {
+            Ok(Some(key)) if key == authentic => false,
+            Ok(Some(_)) => {
+                out(Event::Alert(
+                    "The key the open tabs are sealed to had been replaced on disk; whoever replaced it may have read the tabs saved while it was in place. It was written again"
+                        .into(),
+                ));
+                true
+            }
+            Ok(None) => true,
+            Err(e) => {
+                out(Event::Warning(format!(
+                    "the key the open tabs are sealed to could not be used ({e}); it was written again"
+                )));
+                true
+            }
+        };
+        if write && let Err(e) = session_files::write(&file, &session_files::encode_key(&authentic))
+        {
+            out(Event::Warning(format!(
+                "cannot write the key the open tabs are sealed to: {e}; they are sealed to it in this run only"
+            )));
+        }
+        send_session_key(authentic);
+    }
+
+    /// The sessions of earlier runs, opened with the unlocked Passwords keyring `id`.
+    fn open_sessions(&self, id: KeyringId) -> Result<OpenedSessions, Failure> {
+        if self.passwords != Some(id) {
+            return Err(other("sessions are sealed to the Passwords keyring only"));
+        }
+        let keyring = self.unlocked.get(&id).ok_or(Failure::Locked)?;
+        let paths = session_files::waiting(&self.paths.root).map_err(other)?;
+        let mut opened = Vec::new();
+        let mut failed = Vec::new();
+        for path in paths {
+            match session_files::read_sealed(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|bytes| session_files::open(&bytes, keyring))
+            {
+                Ok(session) => opened.push((path, session)),
+                Err(e) => failed.push((path, e)),
+            }
+        }
+        Ok((opened, failed))
+    }
+
     fn load_options(&self, id: KeyringId) -> Result<Options, String> {
         let keyring = self.unlocked.get(&id).ok_or("the keyring is locked")?;
         let file = self.paths.logins.join(format!("{id}.options"));
@@ -2331,6 +2477,7 @@ impl Keys {
         }
         let fresh = self.drain_queue(id, swapped.as_deref(), out);
         self.sync_inbox_key(id, out);
+        self.sync_session_key(id, out);
         self.reconcile_tags(id);
         match self.load_review(id) {
             Ok(list) if !list.entries.is_empty() => self.send_review(id, &list, fresh, out),

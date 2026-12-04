@@ -15,6 +15,7 @@ import type { UiPluginNotice } from "./UiPluginNotice";
 import type { UiPluginWidgets } from "./UiPluginWidgets";
 import type { UiPrompt } from "./UiPrompt";
 import type { UiRestoreOffer } from "./UiRestoreOffer";
+import type { UiSessionRestore } from "./UiSessionRestore";
 import type { UiSettings } from "./UiSettings";
 import type { UiShield } from "./UiShield";
 import type { UiShortcut } from "./UiShortcut";
@@ -109,6 +110,11 @@ passwords: UiPasswords,
  * Tabs of a protected container the user may bring back, once it was unlocked.
  */
 restoreOffer: UiRestoreOffer | null, 
+/**
+ * The open tabs kept between runs, the offer of earlier runs' tabs, and how the
+ * last runs ended.
+ */
+sessionRestore: UiSessionRestore, 
 /**
  * Logins saved while the saved passwords were locked were merged at an unlock.
  */

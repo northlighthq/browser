@@ -42,6 +42,7 @@ mod manage;
 mod plugin_files;
 mod save_offer;
 mod sealed;
+mod sessions;
 mod site_sealing;
 mod tpm_grant;
 mod vault_card;
@@ -60,6 +61,8 @@ pub(in crate::shell) use clipboard::clear_clipboard;
 use clipboard::*;
 use save_offer::*;
 pub(super) use sealed::*;
+use sessions::*;
+pub(super) use sessions::{Opened, open_sessions, passwords_keyring_of};
 pub(super) use site_sealing::tab_browser_closed;
 
 /// How long the dropdown must be on screen before a click on it fills, in ms. Against a
@@ -200,6 +203,12 @@ enum After {
     PluginFile {
         then: PluginFileDone,
         plain: Option<crate::passwords::keys::Plain>,
+    },
+    /// The sessions of earlier runs were asked for; what was opened waits in `opened`
+    /// for the operation's end.
+    Sessions {
+        then: SessionsDone,
+        opened: Option<Opened>,
     },
 }
 
@@ -435,6 +444,7 @@ fn on_key_event(event: KeyEvent) {
             }
         }
         KeyEvent::PluginFile { op, plain, .. } => plugin_file_arrived(op, plain),
+        KeyEvent::Sessions { op, opened, failed } => sessions_arrived(op, (opened, failed)),
         KeyEvent::Warning(text) => {
             eprintln!("warning: {text}");
             with_shell(|s| s.passwords.message = Some(text));
@@ -637,6 +647,7 @@ fn done(op: u32, after: Option<After>, result: Result<(), Failure>) {
             offer(tab, store, session, submitted);
         }
         Some(After::PluginFile { then, plain }) => then(result.map(|()| plain)),
+        Some(After::Sessions { then, opened }) => sessions_done(then, opened, result),
         Some(After::Quiet) | Some(After::List) | None => {
             if let Err(e) = result {
                 if e == Failure::Locked {

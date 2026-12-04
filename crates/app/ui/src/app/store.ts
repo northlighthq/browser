@@ -81,6 +81,7 @@ export const [ui, setUi] = createStore<UiState>({
   pluginWidgets: { widgets: [], library: [], modal: null },
   passwords: { available: false, created: false, keyrings: [], autoLockMinutes: 15, logins: null, review: [], message: null },
   restoreOffer: null,
+  sessionRestore: { mode: "every_start", saved: false, problem: null, leftOut: 0, unclean: false, offer: null, crashLoop: null },
   lockedSaves: null,
   windowButtons: false,
 });

@@ -13,7 +13,16 @@ import { onPerform } from "../overlays/menu/actions";
 import { menuOpen } from "../overlays/menu/state";
 import { Omnibox } from "../omnibox/omnibox";
 import { DownloadsSheet } from "../sheets/downloads";
-import { LockedSavesSheet, NoticeSheet, PluginNoticeSheet, PromptSheet, RestoreSheet, WarningSheet } from "../sheets/prompt";
+import {
+  CrashLoopSheet,
+  LockedSavesSheet,
+  NoticeSheet,
+  PluginNoticeSheet,
+  PromptSheet,
+  RestoreSheet,
+  SessionSheet,
+  WarningSheet,
+} from "../sheets/prompt";
 import { createSheet } from "../sheets/sheet";
 import { WorkspacesSheet } from "../sheets/workspaces";
 import { deleteWorkspace, renameWorkspace } from "./spaces";
@@ -170,6 +179,8 @@ export function Sidebar() {
     document.removeEventListener("keydown", onKeyDown);
     window.removeEventListener("blur", onBlur);
   });
+  // The browser's own sheets about the last runs come before the other notices.
+  const sessionSheets = () => ui.sessionRestore.crashLoop !== null || (ui.sessionRestore.offer?.shown ?? false);
 
   return (
     <>
@@ -210,14 +221,39 @@ export function Sidebar() {
         {(warning) => <WarningSheet warning={warning} />}
       </Show>
       <Show when={!ui.prompt && !ui.warning && ui.notice}>{(notice) => <NoticeSheet notice={notice()} />}</Show>
-      <Show when={!ui.prompt && !ui.warning && !ui.notice && ui.restoreOffer} keyed>
+      <Show when={!ui.prompt && !ui.warning && !ui.notice && ui.sessionRestore.crashLoop}>
+        {(failures) => <CrashLoopSheet failures={failures()} />}
+      </Show>
+      <Show when={!ui.prompt && !ui.warning && !ui.notice && !ui.sessionRestore.crashLoop && ui.restoreOffer} keyed>
         {(offer) => <RestoreSheet offer={offer} />}
       </Show>
-      <Show when={!ui.prompt && !ui.warning && !ui.notice && !ui.restoreOffer && ui.lockedSaves} keyed>
+      <Show
+        when={
+          !ui.prompt &&
+          !ui.warning &&
+          !ui.notice &&
+          !ui.sessionRestore.crashLoop &&
+          !ui.restoreOffer &&
+          ui.sessionRestore.offer?.shown &&
+          ui.sessionRestore.offer
+        }
+        keyed
+      >
+        {(offer) => <SessionSheet offer={offer} />}
+      </Show>
+      <Show when={!ui.prompt && !ui.warning && !ui.notice && !sessionSheets() && !ui.restoreOffer && ui.lockedSaves} keyed>
         {(saves) => <LockedSavesSheet saves={saves} />}
       </Show>
       <Show
-        when={!ui.prompt && !ui.warning && !ui.notice && !ui.restoreOffer && !ui.lockedSaves && ui.pluginNotices.at(-1)}
+        when={
+          !ui.prompt &&
+          !ui.warning &&
+          !ui.notice &&
+          !sessionSheets() &&
+          !ui.restoreOffer &&
+          !ui.lockedSaves &&
+          ui.pluginNotices.at(-1)
+        }
         keyed
       >
         {(notice) => <PluginNoticeSheet notice={notice} />}
