@@ -133,8 +133,9 @@ body {
   --shadow-raise: color-mix(in srgb, #000 calc(25% * var(--shadow-strength)), transparent);
   --shadow-menu-near: color-mix(in srgb, #000 calc(30% * var(--shadow-strength)), transparent);
   --shadow-menu-far: color-mix(in srgb, #000 calc(36% * var(--shadow-strength)), transparent);
-  /* The settings page's ground (settings.css). */
-  --settings-page: color-mix(in srgb, var(--ground), #000 14%);
+  /* The settings' veil over the backdrop picture, from top to bottom. */
+  --backdrop-top: color-mix(in srgb, color-mix(in srgb, var(--ground), #000 14%) 72%, transparent);
+  --backdrop-bottom: color-mix(in srgb, color-mix(in srgb, var(--ground), #000 14%) 86%, transparent);
   /* Verdicts on a wash of their colour. */
   --bad-wash: color-mix(in srgb, var(--bad) 10%, transparent);
   --good-wash: color-mix(in srgb, var(--good) 16%, transparent);
@@ -204,7 +205,8 @@ body.light {
   --shadow-raise: color-mix(in srgb, #000 calc(8% * var(--shadow-strength)), transparent);
   --shadow-menu-near: color-mix(in srgb, #000 calc(8% * var(--shadow-strength)), transparent);
   --shadow-menu-far: color-mix(in srgb, #000 calc(14% * var(--shadow-strength)), transparent);
-  --settings-page: color-mix(in srgb, var(--ground), #fff 62%);
+  --backdrop-top: color-mix(in srgb, color-mix(in srgb, var(--ground), #fff 62%) 78%, transparent);
+  --backdrop-bottom: color-mix(in srgb, color-mix(in srgb, var(--ground), #fff 62%) 90%, transparent);
   --bad-wash: color-mix(in srgb, var(--bad) 7%, transparent);
 }
 

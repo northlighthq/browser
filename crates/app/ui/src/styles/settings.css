@@ -20,9 +20,18 @@ body:has(.settings) {
   min-height: 0;
 }
 
-/* The settings page is plain, a step away from the sidebar's ground. */
+/* The settings page sits on the new tab page's lake, blurred and darkened (the image is
+   blurred in the file, so nothing is filtered while drawing). */
 .settings-page {
-  background: var(--settings-page);
+  background:
+    linear-gradient(var(--backdrop-top), var(--backdrop-bottom)),
+    url("../assets/settings-backdrop.jpg") center / cover;
+}
+
+body.light .settings-page {
+  background:
+    linear-gradient(var(--backdrop-top), var(--backdrop-bottom)),
+    url("../assets/settings-backdrop.jpg") center / cover;
 }
 
 .settings-nav {
