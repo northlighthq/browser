@@ -46,7 +46,44 @@ body.dragging * {
   font-weight: 650;
 }
 
-/* Tabs selected with Shift+click; dragging one of them takes them all. */
+/* A tab picked up during a drag (interact.ts): a copy of its row or tile flies from its
+   place into the stack under the pointer, while the row itself folds away. */
+.pick-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  width: var(--w);
+  height: var(--h);
+  margin: 0;
+  translate: var(--x) var(--y);
+  pointer-events: none;
+  background: var(--surface);
+  box-shadow:
+    0 6px 18px var(--shadow-drag),
+    inset 0 0 0 1px var(--hairline);
+  color: var(--text);
+}
+
+/* How many tabs a drag carries once it picked up more than it started with, below the
+   system's drag image, which cannot change during the drag (interact.ts). */
+.drag-pile {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  translate: var(--x) var(--y);
+  padding: 2px 9px;
+  border-radius: 10px;
+  pointer-events: none;
+  background: var(--ui-accent);
+  box-shadow: 0 4px 12px var(--shadow-drag);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+/* Tabs selected with Ctrl+click or Shift+click; dragging one of them takes them all. */
 .tab.selected,
 .tile.selected {
   box-shadow: inset 0 0 0 1.5px var(--focus);
@@ -80,5 +117,16 @@ body.dragging * {
 }
 
 .tabs > .row.shift-down {
+  transform: translateY(34px);
+}
+
+/* The new tab row after the last tab (Appearance settings) makes room too: the rows
+   below the drop slot slide down by one row, and the last of them would otherwise slide
+   under it. */
+.tabs + .new-tab-row {
+  transition: transform 180ms var(--spring);
+}
+
+.tabs:has(.row.shift-down) + .new-tab-row {
   transform: translateY(34px);
 }

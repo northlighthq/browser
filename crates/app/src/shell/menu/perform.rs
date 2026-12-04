@@ -75,6 +75,15 @@ pub(super) fn perform(
         }
         _ => None,
     };
+    // A menu opened on a tab of the selection acts on every selected tab, in list order.
+    let targets = tab.map_or_else(Vec::new, |id| with_shell(|s| targets_of(s, id)));
+    let entry_of = |id: TabId| {
+        with_shell(|s| {
+            s.entries
+                .get(&id)
+                .map(|e| (e.pinned, e.group.is_some(), is_web(&e.url)))
+        })
+    };
     let need = |what: &str| format!("needs {what}");
     let tab_url = |id: TabId| with_shell(|s| s.entries.get(&id).map(|e| e.url.clone()));
     // Pages opened from a tab or its page stay in its session and group, as popups do
@@ -151,44 +160,79 @@ pub(super) fn perform(
             let id = tab.ok_or_else(|| need("a tab"))?;
             return open_web(&tab_url(id).unwrap_or_default());
         }
-        MenuAction::TabSplit => run(Command::SplitWith {
-            id: tab.ok_or_else(|| need("a tab"))?,
-        }),
-        MenuAction::TabPin | MenuAction::TabUnpin => run(Command::SetPinned {
-            id: tab.ok_or_else(|| need("a tab"))?,
-            pinned: action == MenuAction::TabPin,
-        }),
-        MenuAction::TabMute | MenuAction::TabUnmute => run(Command::SetMuted {
-            id: tab.ok_or_else(|| need("a tab"))?,
-            muted: action == MenuAction::TabMute,
-        }),
-        MenuAction::TabKeepActive | MenuAction::TabAllowSleep => run(Command::SetKeepActive {
-            id: tab.ok_or_else(|| need("a tab"))?,
-            keep: action == MenuAction::TabKeepActive,
-        }),
+        // Two selected tabs are shown side by side, the upper one on the left.
+        MenuAction::TabSplit => match targets[..] {
+            [left, right] => {
+                activate(left, true);
+                run(Command::SplitWith { id: right });
+            }
+            _ => run(Command::SplitWith {
+                id: tab.ok_or_else(|| need("a tab"))?,
+            }),
+        },
+        MenuAction::TabPin | MenuAction::TabUnpin => {
+            let pinned = action == MenuAction::TabPin;
+            // Pinning a pinned tab again would move it to the end of the pinned tabs.
+            for &id in targets
+                .iter()
+                .filter(|&&t| entry_of(t).is_some_and(|(p, _, _)| p != pinned))
+            {
+                run(Command::SetPinned { id, pinned });
+            }
+        }
+        MenuAction::TabMute | MenuAction::TabUnmute => {
+            for &id in &targets {
+                run(Command::SetMuted {
+                    id,
+                    muted: action == MenuAction::TabMute,
+                });
+            }
+        }
+        MenuAction::TabKeepActive | MenuAction::TabAllowSleep => {
+            let keep = action == MenuAction::TabKeepActive;
+            // Only web pages are offered to be kept active.
+            for &id in targets
+                .iter()
+                .filter(|&&t| !keep || entry_of(t).is_some_and(|(_, _, web)| web))
+            {
+                run(Command::SetKeepActive { id, keep });
+            }
+        }
+        MenuAction::TabNewGroup if targets.len() > 1 => group_tabs(&targets)?,
         MenuAction::TabNewGroup => run(Command::NewGroup {
             tab: tab.ok_or_else(|| need("a tab"))?,
         }),
-        MenuAction::TabUngroup => run(Command::MoveTab {
-            id: tab.ok_or_else(|| need("a tab"))?,
-            before: None,
-            workspace: None,
-            group: None,
-        }),
+        MenuAction::TabUngroup => {
+            for &id in targets
+                .iter()
+                .filter(|&&t| entry_of(t).is_some_and(|(_, grouped, _)| grouped))
+            {
+                run(Command::MoveTab {
+                    id,
+                    before: None,
+                    workspace: None,
+                    group: None,
+                });
+            }
+        }
         MenuAction::TabMoveToWorkspace => {
-            let id = tab.ok_or_else(|| need("a tab"))?;
             let Param::Workspace(to) = param else {
                 return Err(need("a workspace"));
             };
-            if with_shell(|s| s.entries.get(&id).is_some_and(|e| e.pinned)) {
-                run(Command::SetPinned { id, pinned: false });
+            if targets.is_empty() {
+                return Err(need("a tab"));
             }
-            run(Command::MoveTab {
-                id,
-                before: None,
-                workspace: Some(*to),
-                group: None,
-            });
+            for &id in &targets {
+                if entry_of(id).is_some_and(|(pinned, _, _)| pinned) {
+                    run(Command::SetPinned { id, pinned: false });
+                }
+                run(Command::MoveTab {
+                    id,
+                    before: None,
+                    workspace: Some(*to),
+                    group: None,
+                });
+            }
         }
         MenuAction::TabCopyAddress => {
             copy_text(&tab_url(tab.ok_or_else(|| need("a tab"))?).unwrap_or_default())
@@ -202,7 +246,7 @@ pub(super) fn perform(
                     .map_or(s.active_workspace, |e| e.workspace);
                 workspace_tabs(s, workspace)
                     .into_iter()
-                    .filter(|t| *t != id && s.entries.get(t).is_some_and(|e| !e.pinned))
+                    .filter(|t| !targets.contains(t) && s.entries.get(t).is_some_and(|e| !e.pinned))
                     .collect()
             });
             for other in others {
@@ -310,7 +354,7 @@ pub(super) fn perform(
             match action {
                 MenuAction::NavBack => browser.go_back(),
                 MenuAction::NavForward => browser.go_forward(),
-                MenuAction::NavReload => browser.reload(),
+                MenuAction::NavReload => reload_page(browser),
                 _ => browser.stop_load(),
             }
         }
@@ -326,6 +370,18 @@ pub(super) fn perform(
                 .unwrap_or_default(),
             };
             copy_text(&url);
+        }
+        MenuAction::PageViewSource => {
+            let url = &page.ok_or_else(|| need("a page"))?.page_url;
+            let source = omnibox::view_source(url)
+                .ok_or_else(|| "this page has no source to show".to_string())?;
+            return open_from_source(&source);
+        }
+        MenuAction::PagePrint => {
+            let page = page.ok_or_else(|| need("a page"))?;
+            if !print_page(&page.browser) {
+                return Err(need("the page's browser"));
+            }
         }
         MenuAction::PageInspect => {
             // Checked again here (`devtools_allowed`): developer tools on the real

@@ -172,7 +172,8 @@ fn repaint_ground() {
 
 /// Resolves the look again after the theme, the overrides or the variant changed, and
 /// moves every surface to it: the UI page (pushed state), the native ground with its
-/// fade, and DevTools' sheet. The caller pushes the state and saves the settings.
+/// fade, DevTools' sheet and the PDF viewers'. The caller pushes the state and saves
+/// the settings.
 pub(super) fn apply_look() {
     refresh_look();
     store_hairline();
@@ -189,6 +190,7 @@ pub(super) fn apply_look() {
         theme_devtools(browser);
         restyle_devtools(browser);
     }
+    restyle_pdf_viewers();
 }
 
 /// The variant shown now.
@@ -391,12 +393,13 @@ fn lay_out_window(dock_before: DockSide) {
         // Its preferred width is the arrangement's (see `SidebarRoomDelegate`).
         view.invalidate_layout();
     }
-    // The top bar is the window's title bar: always shown, with the address field in it
-    // or in the sidebar as the arrangement has it. Its preferred height is the
-    // arrangement's (see `TopBarViewDelegate`).
+    // The top bar is the window's title bar: always shown (except while a page has the
+    // window, see `fullscreen`), with the address field in it or in the sidebar as the
+    // arrangement has it. Its preferred height is the arrangement's (see
+    // `TopBarViewDelegate`).
     if let Some(bar) = &top_bar {
         let bar = View::from(bar);
-        bar.set_visible(1);
+        bar.set_visible(i32::from(with_shell(fullscreen_tab).is_none()));
         bar.invalidate_layout();
     }
     window.layout();
@@ -525,6 +528,8 @@ wrap_window_delegate! {
             if passwords::seal_before_exit() {
                 return 0;
             }
+            // The open tabs' last session, while every tab still exists.
+            session_restore::window_closing();
             // Close every browser first; the window goes away with the message loop
             // once the last browser reports `on_before_close`.
             let browsers = with_shell(|s| {
@@ -571,6 +576,13 @@ wrap_window_delegate! {
             let mut task = RearrangeTask::new();
             if post_task(ThreadId::UI, Some(&mut task)) != 1 {
                 eprintln!("error: cannot schedule arranging the window for its new size");
+            }
+        }
+
+        // The desktop may end the window's fullscreen while a page has it.
+        fn on_window_fullscreen_transition(&self, window: Option<&mut Window>, is_completed: i32) {
+            if let Some(window) = window.filter(|_| is_completed == 1) {
+                window_fullscreen_settled(window);
             }
         }
 

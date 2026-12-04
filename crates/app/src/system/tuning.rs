@@ -42,6 +42,21 @@ pub const DISABLED_FEATURES: &[&str] = &[
     "FedCm",
 ];
 
+/// Chromium features disabled by the browser process on this platform only.
+pub const PLATFORM_DISABLED_FEATURES: &[&str] = if cfg!(target_os = "linux") {
+    // Linux, where CEF hands print jobs to the browser's print handler: out-of-process
+    // printing sends the rendered job to a print backend service that knows nothing of
+    // that handler. Every job failed there ("Error rendering printed document via
+    // service", then Chromium's own error dialog) and the handler never received the
+    // PDF. In process, CEF writes the job's PDF to a file and hands it to
+    // `shell::handlers::print` (ADR 0043). Kept on elsewhere: on Windows the system's
+    // print dialog and printer drivers are used, which the service isolates. Checked by
+    // the end-to-end check `downloads.printSavesPdf`.
+    &["EnableOopPrintDrivers"]
+} else {
+    &[]
+};
+
 /// Chromium features enabled by the browser process.
 pub const ENABLED_FEATURES: &[&str] = &[
     // Chromium's background purge: Blink's `MemoryPurgeManager` sends a hidden renderer
@@ -58,7 +73,7 @@ pub const ENABLED_FEATURES: &[&str] = &[
 
 /// The feature an entry of a feature list names: `*Name<Study.Group:param/value`
 /// names `Name`.
-fn feature_name(entry: &str) -> &str {
+pub(crate) fn feature_name(entry: &str) -> &str {
     let entry = entry.trim().trim_start_matches('*');
     entry.split(['<', ':']).next().unwrap_or(entry).trim()
 }
@@ -88,6 +103,14 @@ mod tests {
     use super::*;
     use crate::memory::governor::BACKGROUND_PURGE_MAX_DELAY;
     use std::time::Duration;
+
+    #[test]
+    fn printing_stays_out_of_process_except_on_linux() {
+        assert_eq!(
+            PLATFORM_DISABLED_FEATURES.contains(&"EnableOopPrintDrivers"),
+            cfg!(target_os = "linux")
+        );
+    }
 
     #[test]
     fn adds_features_to_empty_value() {

@@ -110,6 +110,11 @@ actions! {
     NavReload = "nav.reload",
     NavStop = "nav.stop",
     PageCopyAddress = "page.copy_address",
+    /// Opens the page's source in a new tab of its session.
+    PageViewSource = "page.view_source",
+    /// Saves the page as a PDF in the download folder (printing to a printer is not
+    /// supported).
+    PagePrint = "page.print",
     /// Developer tools; offered on throwaway profiles only.
     PageInspect = "page.inspect",
     AddressPasteAndGo = "address.paste_and_go",
@@ -222,6 +227,7 @@ impl MenuAction {
             MenuAction::SidebarToggleCompact => Action::ToggleCompact,
             MenuAction::SettingsOpen => Action::OpenSettings,
             MenuAction::KeyringsLockAll => Action::LockEverything,
+            MenuAction::PagePrint => Action::Print,
             _ => return None,
         })
     }
@@ -334,6 +340,7 @@ mod tests {
         assert_eq!(label(MenuAction::NavReload).as_deref(), Some("Ctrl+R"));
         assert_eq!(label(MenuAction::NavBack).as_deref(), Some("Alt+Left"));
         assert_eq!(label(MenuAction::EditRedo).as_deref(), Some("Ctrl+Shift+Z"));
+        assert_eq!(label(MenuAction::PagePrint).as_deref(), Some("Ctrl+P"));
         assert_eq!(label(MenuAction::TabPin), None);
     }
 

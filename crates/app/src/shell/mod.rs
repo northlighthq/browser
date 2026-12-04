@@ -47,6 +47,8 @@ use crate::security::sitecard::{
 use crate::settings::{self, AddressBar, NewTabPosition, Settings, SidebarSide};
 use crate::system::contents;
 #[cfg(target_os = "linux")]
+use crate::system::portal;
+#[cfg(target_os = "linux")]
 use crate::system::scope;
 use crate::ui::commands::{self, Command};
 use crate::ui::corners::{self, Corner};
@@ -57,7 +59,7 @@ use crate::workspace::session::{
     self, Container, ContainerId, Containers, Open, PrivateId, Session,
 };
 use crate::workspace::spaces::{self, Group, GroupId, Spaces, Workspace, WorkspaceId};
-use crate::workspace::tabs::{self, TabId, TabList};
+use crate::workspace::tabs::{self, SelectMode, Selection, TabId, TabList};
 use crate::workspace::zoom;
 use cef::wrapper::message_router::{
     BrowserSideCallback, BrowserSideHandler, BrowserSideRouter, MessageRouterBrowserSide,
@@ -105,14 +107,20 @@ use ui_page::*;
 use ui_state::*;
 
 // Tabs: their views, their CEF handlers, workspaces, and what keeps them small.
+mod fullscreen;
 mod handlers;
 mod lock_probe;
+mod pdf_viewer;
+mod popup_blocker;
 mod popup_windows;
 mod tab_governor;
 mod tab_views;
 mod workspaces;
+use fullscreen::*;
 use handlers::*;
 use lock_probe::*;
+use pdf_viewer::*;
+use popup_blocker::*;
 use popup_windows::*;
 use tab_governor::*;
 use tab_views::*;
@@ -135,6 +143,7 @@ pub use site_permissions::{finish_site_permissions, load_site_permissions};
 use warnings::*;
 
 // Features behind the address bar, the settings and the hotkeys.
+mod chromium;
 mod inspector;
 mod page_zoom;
 #[cfg(target_os = "linux")]
@@ -145,8 +154,13 @@ mod plugin_ui;
 mod plugin_widgets;
 mod preferences;
 mod privacy;
+mod session_restore;
 mod shortcuts;
 mod suggestions;
+use chromium::*;
+// Snapshots, export and import of the profile's state.
+mod backups;
+pub use backups::finish_backups;
 use inspector::*;
 use page_zoom::*;
 #[cfg(target_os = "linux")]
@@ -155,6 +169,7 @@ use plugin_ui::*;
 pub use preferences::finish_settings;
 use preferences::*;
 use privacy::*;
+pub use session_restore::{LastRun, finish as finish_session};
 use shortcuts::*;
 use suggestions::*;
 
@@ -172,6 +187,11 @@ pub struct Launch {
     /// Absolute directories of unpacked plugins to load (`guard::plugin_dirs`, throwaway
     /// profiles only).
     pub plugin_dirs: Vec<std::path::PathBuf>,
+    /// How the last runs ended and which of their sessions wait (`session_restore`).
+    pub last_run: LastRun,
+    /// What the check of the profile's state found before CEF started, and the import
+    /// it applied (`backup`): shown in the window and in Settings, Backups.
+    pub profile_notices: Vec<String>,
 }
 
 /// Creates the main window with one tab. Must run on the UI thread.
@@ -189,12 +209,15 @@ pub fn open(
         throwaway,
         safe_mode,
         plugin_dirs,
+        last_run,
+        profile_notices,
     } = launch;
     if log_events {
         BUS.with(|bus| bus.borrow_mut().subscribe(log_subscription()));
     }
     LIGHT_THEME.store(prefs.light, Ordering::Relaxed);
     browser_router();
+    report_blocked_popups();
     passwords::start(
         data_dir,
         prefs.auto_lock_minutes,
@@ -274,8 +297,16 @@ pub fn open(
         plugin_widgets::restore_placements(&prefs.plugin_widgets);
         s.throwaway = throwaway;
         s.safe_mode = safe_mode;
+        // Validated by `Settings::sanitized`; the startup code applied the same features,
+        // except in safe mode.
+        s.chromium = prefs.chromium.clone();
+        if !safe_mode {
+            s.chromium_started = prefs.chromium.clone();
+        }
         s.site_permissions = take_loaded_site_permissions();
     });
+    session_restore::start(data_dir, prefs.restore_session, last_run);
+    backups::start(data_dir.to_path_buf(), profile_notices);
     // Before any unlock can be asked for: whether saved logins get tags.
     passwords::reuse_tags_changed();
     refresh_look();
@@ -286,6 +317,7 @@ pub fn open(
     }
     // Before the first tab: its browser takes the default session's preferences.
     apply_privacy_everywhere(&prefs.privacy);
+    apply_chromium_everywhere();
     match request_context_get_global_context() {
         Some(global) => {
             apply_site_permissions(&global, Session::Default);

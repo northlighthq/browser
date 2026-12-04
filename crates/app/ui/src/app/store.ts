@@ -66,9 +66,12 @@ export const [ui, setUi] = createStore<UiState>({
   },
   settingsOpen: false,
   themes: null,
+  chromium: null,
+  backups: null,
   dockOpen: false,
   activeWorkspace: 0,
   split: null,
+  selection: [],
   containers: [],
   notice: null,
   plugins: [],
@@ -83,6 +86,7 @@ export const [ui, setUi] = createStore<UiState>({
   pluginWidgets: { widgets: [], library: [], modal: null },
   passwords: { available: false, created: false, keyrings: [], autoLockMinutes: 15, logins: null, review: [], message: null },
   restoreOffer: null,
+  sessionRestore: { mode: "every_start", saved: false, problem: null, leftOut: 0, unclean: false, offer: null, crashLoop: null },
   lockedSaves: null,
   windowButtons: false,
 });
@@ -147,13 +151,22 @@ const TAB_CLOSE_MS = 160;
 export const [closing, setClosing] = createSignal<ReadonlySet<number>>(new Set());
 
 export function closeTab(id: number) {
-  if (closing().has(id)) return;
-  setClosing((s) => new Set(s).add(id));
+  closeTabs([id]);
+}
+
+/**
+ * Closes tabs `ids` together: their rows collapse at once, then one command closes them
+ * all, so the browser shows a tab that stays instead of each of them in turn.
+ */
+export function closeTabs(ids: number[]) {
+  const fresh = ids.filter((id) => !closing().has(id));
+  if (fresh.length === 0) return;
+  setClosing((s) => new Set([...s, ...fresh]));
   setTimeout(() => {
-    send({ cmd: "close_tab", id });
+    send(fresh.length === 1 ? { cmd: "close_tab", id: fresh[0] ?? null } : { cmd: "close_tabs", ids: fresh });
     setClosing((s) => {
       const next = new Set(s);
-      next.delete(id);
+      for (const id of fresh) next.delete(id);
       return next;
     });
   }, TAB_CLOSE_MS);

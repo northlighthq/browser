@@ -13,11 +13,13 @@ mod space;
 mod tab;
 use appearance::*;
 pub(super) use appearance::{PeekMotion, SidebarMotion, overridden, sidebar_width, theme_refusal};
+pub(super) use navigation::reload_page;
 use navigation::*;
 use options::*;
 #[cfg(target_os = "linux")]
 pub(super) use plugin::carry;
 use shortcut::*;
+pub(super) use space::group_tabs;
 use space::*;
 pub(super) use tab::set_pinned;
 use tab::*;
@@ -61,16 +63,31 @@ pub(super) fn run(command: Command) {
         Command::RestoreContainerTabs { container, restore } => {
             passwords::answer_offer(container, restore)
         }
+        Command::RestoreSession { answer } => session_restore::answer(answer),
+        Command::SetRestoreMode { mode } => session_restore::set_mode(mode),
+        Command::DismissCrashLoop { start_normally } => {
+            session_restore::dismiss_crash_loop(start_normally)
+        }
+        Command::CloseTab { id: None } => close_selection_or_active(),
         Command::CloseTab { id } => {
             close_tab(id);
             Ok(())
         }
+        Command::CloseTabs { ids } => close_tabs(&ids),
         Command::CloseTabUnprompted => close_card_tab_unprompted(),
         Command::Activate { id, focus } => {
             activate(id, focus);
             Ok(())
         }
         Command::SetPinned { id, pinned } => set_pinned(id, pinned),
+        Command::MoveTabs {
+            ids,
+            before,
+            workspace,
+            group,
+        } => place_stack(ids, before, workspace, group),
+        Command::SelectTab { id, mode } => select_tab(id, mode),
+        Command::ClearSelection => clear_selection(),
         Command::MoveTab {
             id,
             before,
@@ -122,7 +139,11 @@ pub(super) fn run(command: Command) {
             Ok(())
         }
         Command::Reload => {
-            with_active_browser(|b| b.reload());
+            with_active_browser(reload_page);
+            Ok(())
+        }
+        Command::ReloadBypassingCache => {
+            with_active_browser(|b| b.reload_ignore_cache());
             Ok(())
         }
         Command::Stop => {
@@ -130,6 +151,12 @@ pub(super) fn run(command: Command) {
             Ok(())
         }
         Command::FocusFind => focus_find(),
+        Command::Print => {
+            with_active_browser(|b| {
+                print_page(b);
+            });
+            Ok(())
+        }
         Command::Find {
             text,
             forward,
@@ -205,6 +232,8 @@ pub(super) fn run(command: Command) {
         Command::SetSiteAllowed { allowed } => set_site_allowed(allowed),
         Command::SetDownloadDir { path } => set_download_dir(path),
         Command::SetMemoryBudget { mib } => set_memory_budget(mib),
+        Command::SetChromiumOption { id, on } => set_chromium_option(&id, on),
+        Command::ResetChromiumOptions => reset_chromium_options(),
         #[cfg(target_os = "linux")]
         Command::PluginGrant {
             plugin,
@@ -345,6 +374,7 @@ pub(super) fn run(command: Command) {
         Command::PasswordCard { token, action } => passwords::card_action(token, action),
         Command::LayoutPasswordCard { token, size } => passwords::layout_card(token, size),
         Command::Passwords { action } => passwords::run_settings(action),
+        Command::Backups { action } => backups::run(action),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");

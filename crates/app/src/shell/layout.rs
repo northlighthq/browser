@@ -137,6 +137,15 @@ pub(super) fn base_margins(s: &Shell) -> surface::Margins {
 /// The page area's margins now: none on the side of the dock while it is in the
 /// layout, where its splitter makes the gap.
 fn margins_now(s: &Shell) -> surface::Margins {
+    // A page in fullscreen has the whole window (see `fullscreen`).
+    if s.fullscreen.is_some() {
+        return surface::Margins {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+    }
     let base = base_margins(s);
     if !(s.dock.open || s.dock.motion.is_some()) {
         return base;

@@ -56,10 +56,17 @@ struct UiState<'a> {
     settings_open: bool,
     /// The theme gallery and editor; only while the settings are open.
     themes: Option<UiThemes<'a>>,
+    /// Settings, Chromium; only while the settings are open.
+    chromium: Option<UiChromium>,
+    /// Settings, Backups; only while the settings are open.
+    backups: Option<backups::UiBackups<'a>>,
     /// The dock shows the active tab's DevTools (see `dock`).
     dock_open: bool,
     active_workspace: WorkspaceId,
     split: Option<TabId>,
+    /// Tabs selected together in the sidebar, in the order they were picked; empty
+    /// when fewer than two are (see `tabs::Selection`).
+    selection: Vec<TabId>,
     containers: &'a [Container],
     /// A message for the user, such as why a container cannot be opened; shown until
     /// the UI dismisses it.
@@ -82,6 +89,9 @@ struct UiState<'a> {
     passwords: passwords::UiPasswords,
     /// Tabs of a protected container the user may bring back, once it was unlocked.
     restore_offer: Option<passwords::UiRestoreOffer>,
+    /// The open tabs kept between runs, the offer of earlier runs' tabs, and how the
+    /// last runs ended.
+    session_restore: session_restore::UiSessionRestore,
     /// Logins saved while the saved passwords were locked were merged at an unlock.
     locked_saves: Option<passwords::UiLockedSaves>,
     /// The window has no frame of its own: the top bar draws minimize, maximize and
@@ -435,6 +445,7 @@ thread_local! {
 /// Asks for the state to be sent to the UI page. The push runs as a UI-thread task
 /// once the current work is done, so many changes in a row cause one push.
 pub(super) fn push_state() {
+    session_restore::changed();
     if PUSHES.with(|p| p.borrow_mut().request()) {
         let mut task = PushStateTask::new();
         if post_task(ThreadId::UI, Some(&mut task)) != 1 {
@@ -556,9 +567,12 @@ pub(super) fn send_pending_state() {
             },
             settings_open: s.settings_open,
             themes: s.settings_open.then(|| ui_themes(s, variant)),
+            chromium: s.settings_open.then(|| ui_chromium(s)),
+            backups: s.settings_open.then(|| backups::ui_backups(s)),
             dock_open: s.dock.open,
             active_workspace: s.active_workspace,
             split: s.split,
+            selection: selected(s),
             window_buttons: FRAMELESS,
             containers: s.containers.list(),
             notice: s.notice.as_deref(),
@@ -611,6 +625,7 @@ pub(super) fn send_pending_state() {
             }),
             passwords: passwords::ui_state(s),
             restore_offer: passwords::ui_offer(s),
+            session_restore: session_restore::ui_session_restore(s),
             locked_saves: passwords::ui_locked_saves(s),
             plugin_widgets: plugin_widgets::ui_plugin_widgets(),
             card: s.card.as_ref().filter(|c| c.open).map(|c| UiCardRef {

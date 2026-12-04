@@ -147,6 +147,8 @@ pub const FACT_KEYS: &[&str] = &[
     "can_go_forward",
     "loading",
     "page.has_address",
+    // The page has a source Chromium shows (`omnibox::view_source`).
+    "page.has_source",
     // The page is the active tab's (in a split view, the other page is not).
     "page.active",
     // The search engine's name, for labels.
@@ -160,6 +162,13 @@ pub const FACT_KEYS: &[&str] = &[
     "tab.grouped",
     "tab.web",
     "tabs.others",
+    // The menu was opened on a tab of a selection of several tabs and acts on them
+    // all: how many (for labels), exactly two of them, and whether some can make a new
+    // group (`spaces::new_group_members`).
+    "tabs.selection",
+    "tabs.count",
+    "tabs.pair",
+    "tabs.groupable",
     "workspaces.others",
     "closed_tabs",
     "group.collapsed",
@@ -535,6 +544,7 @@ pub enum MenuIcon {
     Collapse,
     Expand,
     Bolt,
+    Print,
 }
 
 impl From<Icon> for MenuIcon {
@@ -1054,28 +1064,42 @@ const ENTRIES: &[Entry] = &[
     item(C::Page, 0, A::NavReload, "Reload").when("!loading").icon(I::Reload),
     item(C::Page, 0, A::NavStop, "Stop").when("loading").icon(I::Close),
     item(C::Page, 1, A::PageCopyAddress, "Copy page address").when("page.has_address").icon(I::Link),
+    item(C::Page, 1, A::PageViewSource, "View page source").when("page.has_source").icon(I::Code),
+    item(C::Page, 1, A::PagePrint, "Print…").icon(I::Print),
     // Zoom acts on the active page, which a split view's other page is not.
     inline(C::Page, 2, Generator::Zoom).when("page.active"),
     item(C::Developer, 0, A::PageInspect, "Inspect").icon(I::Code),
     // The split view divider.
     item(C::Divider, 0, A::SplitCenter, "Center the divider").icon(I::Split),
     item(C::Divider, 0, A::SplitClose, "Close split view").icon(I::Close),
-    // Tabs: the tab itself, where it belongs, closing.
-    item(C::Tab, 0, A::TabSplit, "Open side by side").when("!tab.active").icon(I::Split),
-    item(C::Tab, 0, A::TabDuplicate, "Duplicate tab").when("tab.web").icon(I::Plus),
-    item(C::Tab, 0, A::TabCopyAddress, "Copy address").when("tab.web").icon(I::Link),
-    item(C::Tab, 1, A::TabPin, "Pin tab").when("!tab.pinned").icon(I::Pin),
-    item(C::Tab, 1, A::TabUnpin, "Unpin tab").when("tab.pinned").icon(I::Pin),
-    item(C::Tab, 1, A::TabMute, "Mute tab").when("tab.audible && !tab.muted").icon(I::Muted),
-    item(C::Tab, 1, A::TabUnmute, "Unmute tab").when("tab.muted").icon(I::Speaker),
-    item(C::Tab, 1, A::TabKeepActive, "Keep tab active").when("tab.web && !tab.keep_active").icon(I::Bolt),
-    item(C::Tab, 1, A::TabAllowSleep, "Let tab sleep").when("tab.keep_active").icon(I::Bolt),
-    item(C::Tab, 1, A::TabNewGroup, "Add to new group").when("!tab.pinned && !tab.grouped && !tab.private").icon(I::Group),
-    item(C::Tab, 1, A::TabNewGroup, "Add to new private group").when("!tab.pinned && !tab.grouped && tab.private").icon(I::Private),
+    // Tabs: the tab itself, where it belongs, closing. A menu opened on a tab of the
+    // selection acts on every selected tab (`tabs.selection`); its `tab.` facts then
+    // describe them together (see `shell::menu`).
+    item(C::Tab, 0, A::TabSplit, "Open side by side").when("!tabs.selection && !tab.active").icon(I::Split),
+    item(C::Tab, 0, A::TabSplit, "Show side by side").when("tabs.pair").icon(I::Split),
+    item(C::Tab, 0, A::TabDuplicate, "Duplicate tab").when("!tabs.selection && tab.web").icon(I::Plus),
+    item(C::Tab, 0, A::TabCopyAddress, "Copy address").when("!tabs.selection && tab.web").icon(I::Link),
+    item(C::Tab, 1, A::TabPin, "Pin tab").when("!tabs.selection && !tab.pinned").icon(I::Pin),
+    item(C::Tab, 1, A::TabPin, "Pin {tabs.count} tabs").when("tabs.selection && !tab.pinned").icon(I::Pin),
+    item(C::Tab, 1, A::TabUnpin, "Unpin tab").when("!tabs.selection && tab.pinned").icon(I::Pin),
+    item(C::Tab, 1, A::TabUnpin, "Unpin {tabs.count} tabs").when("tabs.selection && tab.pinned").icon(I::Pin),
+    item(C::Tab, 1, A::TabMute, "Mute tab").when("!tabs.selection && tab.audible && !tab.muted").icon(I::Muted),
+    item(C::Tab, 1, A::TabMute, "Mute {tabs.count} tabs").when("tabs.selection && tab.audible && !tab.muted").icon(I::Muted),
+    item(C::Tab, 1, A::TabUnmute, "Unmute tab").when("!tabs.selection && tab.muted").icon(I::Speaker),
+    item(C::Tab, 1, A::TabUnmute, "Unmute {tabs.count} tabs").when("tabs.selection && tab.muted").icon(I::Speaker),
+    item(C::Tab, 1, A::TabKeepActive, "Keep tab active").when("!tabs.selection && tab.web && !tab.keep_active").icon(I::Bolt),
+    item(C::Tab, 1, A::TabKeepActive, "Keep {tabs.count} tabs active").when("tabs.selection && tab.web && !tab.keep_active").icon(I::Bolt),
+    item(C::Tab, 1, A::TabAllowSleep, "Let tab sleep").when("!tabs.selection && tab.keep_active").icon(I::Bolt),
+    item(C::Tab, 1, A::TabAllowSleep, "Let {tabs.count} tabs sleep").when("tabs.selection && tab.keep_active").icon(I::Bolt),
+    item(C::Tab, 1, A::TabNewGroup, "Add to new group").when("!tabs.selection && !tab.pinned && !tab.grouped && !tab.private").icon(I::Group),
+    item(C::Tab, 1, A::TabNewGroup, "Add to new private group").when("!tabs.selection && !tab.pinned && !tab.grouped && tab.private").icon(I::Private),
+    item(C::Tab, 1, A::TabNewGroup, "New group with these tabs").when("tabs.groupable && !tab.private").icon(I::Group),
+    item(C::Tab, 1, A::TabNewGroup, "New private group with these tabs").when("tabs.groupable && tab.private").icon(I::Private),
     item(C::Tab, 1, A::TabUngroup, "Remove from group").when("tab.grouped").icon(I::Group),
     submenu(C::Tab, 1, "Move to workspace", Generator::MoveToWorkspace).when("workspaces.others").icon(I::Workspace),
     item(C::Tab, 2, A::TabCloseOthers, "Close other tabs").when("tabs.others").icon(I::Close),
-    item(C::Tab, 2, A::TabClose, "Close tab").icon(I::Close),
+    item(C::Tab, 2, A::TabClose, "Close tab").when("!tabs.selection").icon(I::Close),
+    item(C::Tab, 2, A::TabClose, "Close {tabs.count} tabs").when("tabs.selection").icon(I::Close),
     // Tab groups.
     item(C::Group, 0, A::GroupCollapse, "Collapse group").when("!group.collapsed").icon(I::Collapse),
     item(C::Group, 0, A::GroupExpand, "Expand group").when("group.collapsed").icon(I::Expand),
@@ -1861,6 +1885,57 @@ mod tests {
         assert_eq!(
             labels(&menu.items),
             ["Unpin tab", "Unmute tab", "Let tab sleep", "-", "Close tab"]
+        );
+    }
+
+    #[test]
+    fn a_menu_on_a_selection_names_how_many_tabs_it_acts_on() {
+        let mut f = facts(&[
+            ("tabs.selection", true),
+            ("tabs.groupable", true),
+            ("tab.web", true),
+            ("tab.audible", true),
+            ("tab.grouped", true),
+            ("tabs.others", true),
+        ]);
+        f.set("tabs.count", "3");
+        let menu = build(&[C::Tab], &f, &MenuData::default());
+        assert_eq!(
+            labels(&menu.items),
+            [
+                "Pin 3 tabs",
+                "Mute 3 tabs",
+                "Keep 3 tabs active",
+                "New group with these tabs",
+                "Remove from group",
+                "-",
+                "Close other tabs",
+                "Close 3 tabs"
+            ]
+        );
+        // Two tabs can be shown side by side; all pinned, muted and kept, they offer
+        // the way back; a private leader makes a private group.
+        f.set("tabs.count", "2")
+            .set("tabs.pair", true)
+            .set("tab.pinned", true)
+            .set("tab.muted", true)
+            .set("tab.keep_active", true)
+            .set("tab.private", true)
+            .set("tab.grouped", false)
+            .set("tabs.others", false);
+        let menu = build(&[C::Tab], &f, &MenuData::default());
+        assert_eq!(
+            labels(&menu.items),
+            [
+                "Show side by side",
+                "-",
+                "Unpin 2 tabs",
+                "Unmute 2 tabs",
+                "Let 2 tabs sleep",
+                "New private group with these tabs",
+                "-",
+                "Close 2 tabs"
+            ]
         );
     }
 

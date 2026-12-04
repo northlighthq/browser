@@ -1,0 +1,9 @@
+# The Jenkins controller for the libcef builds: plugins and configuration baked in, no
+# setup wizard. The base image is pinned by digest; plugins by version (plugins.txt).
+ARG JENKINS_IMAGE
+FROM ${JENKINS_IMAGE}
+COPY plugins.txt /usr/share/jenkins/ref/plugins.txt
+RUN jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt
+COPY casc.yaml /usr/share/jenkins/casc.yaml
+ENV CASC_JENKINS_CONFIG=/usr/share/jenkins/casc.yaml \
+    JAVA_OPTS="-Djenkins.install.runSetupWizard=false -Duser.timezone=Europe/Madrid -Xmx1g"

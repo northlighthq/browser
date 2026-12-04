@@ -216,7 +216,8 @@ fn govern() {
                     // The tab shown in split view is on screen too.
                     active: active == Some(id) || s.split == Some(id),
                     frozen: e.frozen,
-                    discarded: e.discarded() || e.discarding || e.discarded_in_place,
+                    // A crashed page has no renderer left to freeze, compress or discard.
+                    discarded: e.discarded() || e.discarding || e.discarded_in_place || e.crashed,
                     audible: if contents::can_tell_audible() {
                         e.last_audible
                             .is_some_and(|at| now.duration_since(at) < AUDIBLE_GRACE)

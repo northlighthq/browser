@@ -1,9 +1,9 @@
 //! Interface preferences kept between sessions.
 //!
 //! Only preferences that say nothing about what the user browses are stored here, in
-//! plain JSON in the profile. Browsing data (history, pinned tabs) is not written to
-//! disk until it can be kept in an encrypted store, since readable browsing data on
-//! disk is what infostealers collect.
+//! plain JSON in the profile. Browsing data is never written here, since readable
+//! browsing data on disk is what infostealers collect: the open tabs are kept sealed
+//! to the vault (`workspace::saved_session`, ADR 0048), and history not at all.
 
 use crate::developer::dock::{self, DockSide};
 use crate::input::keymap::{Gestures, Keymap};
@@ -11,6 +11,7 @@ use crate::navigation::bookmarks::{self, Bookmark};
 use crate::navigation::search::{self, CustomEngine, CustomRef, EngineId};
 use crate::security::shield::lists::FilterList;
 use crate::ui::theme::{self as looks, Overrides};
+use crate::workspace::saved_session::files::RestoreMode;
 use crate::workspace::session::{Container, ContainerId, Containers, MAX_DELETED_CONTAINERS};
 use crate::workspace::spaces::SavedWorkspace;
 use plugins::pieces::Consent;
@@ -83,6 +84,8 @@ pub struct Settings {
     pub theme_overrides: Overrides,
     /// Minutes without use after which unlocked keyrings lock (`keys::AUTO_LOCK_MINUTES`).
     pub auto_lock_minutes: u32,
+    /// When the tabs of the last run are offered again (`saved_session::files`).
+    pub restore_session: RestoreMode,
     /// Which side of the pages the developer tools' dock is on (see `dock`).
     pub dock_side: DockSide,
     /// The dock's share of the room beside the pages (its width) and below them (its
@@ -94,6 +97,10 @@ pub struct Settings {
     pub privacy: crate::security::privacy::Choices,
     /// Which scam protections are on (see `scam`).
     pub scam: crate::security::scam::Choices,
+    /// Chromium options the user changed, by catalog id (`system::flags`): on or off.
+    /// Checked against the catalog by `flags::restore`, so an id that is not in it is
+    /// dropped alone instead of making the whole file unreadable.
+    pub chromium: BTreeMap<String, bool>,
     /// Plugins may draw the pieces of the interface the user accepted for them (ADR
     /// 0032). Turned off, every piece is the browser's; the accepted ones are kept.
     pub replacements: bool,
@@ -170,11 +177,13 @@ impl Default for Settings {
             theme: looks::default_id(),
             theme_overrides: Overrides::default(),
             auto_lock_minutes: crate::passwords::keys::DEFAULT_AUTO_LOCK_MINUTES,
+            restore_session: RestoreMode::default(),
             dock_side: DockSide::default(),
             dock_width: dock::DEFAULT_SHARE_RIGHT,
             dock_height: dock::DEFAULT_SHARE_BOTTOM,
             privacy: crate::security::privacy::Choices::default(),
             scam: crate::security::scam::Choices::default(),
+            chromium: BTreeMap::new(),
             replacements: true,
             replaced_pieces: BTreeMap::new(),
             plugin_widgets: Vec::new(),
@@ -291,6 +300,9 @@ impl Settings {
         let (gestures, gesture_warnings) = Gestures::restore(&self.gestures);
         warnings.extend(gesture_warnings);
         self.gestures = gestures.saved();
+        let (chromium, chromium_warnings) = crate::system::flags::restore(&self.chromium);
+        warnings.extend(chromium_warnings);
+        self.chromium = chromium;
         let (consent, consent_warnings) =
             Consent::restore(self.replacements, &self.replaced_pieces);
         warnings.extend(consent_warnings);
@@ -346,6 +358,12 @@ pub fn parse(text: &str) -> Result<Settings, String> {
         migrated = looks::migrate(fields, &mut rejected)?;
         migrated |= looks::drop_invalid_overrides(fields, &mut rejected);
         drop_unknown::<DockSide>(fields, "dock_side", "developer tools' side", &mut rejected);
+        drop_unknown::<RestoreMode>(
+            fields,
+            "restore_session",
+            "choice of when to restore tabs",
+            &mut rejected,
+        );
         if let Some(privacy) = fields.get_mut("privacy").and_then(|p| p.as_object_mut()) {
             drop_unknown::<crate::security::privacy::WebRtc>(
                 privacy,
@@ -798,6 +816,24 @@ mod tests {
     }
 
     #[test]
+    fn chromium_options_outside_the_catalog_are_dropped_alone() {
+        let s = parse(
+            r#"{"light":true,"chromium":{"back-forward-cache":true,"no-sandbox":true,"x":false}}"#,
+        )
+        .unwrap();
+        let (s, warnings) = s.sanitized();
+        assert!(s.light);
+        assert_eq!(
+            s.chromium,
+            [("back-forward-cache".to_string(), true)].into()
+        );
+        let chromium: Vec<_> = warnings.iter().filter(|w| w.contains("Chromium")).collect();
+        assert_eq!(chromium.len(), 2, "{warnings:?}");
+        // A value that is not on or off is not a choice.
+        assert!(parse(r#"{"chromium":{"back-forward-cache":"on"}}"#).is_err());
+    }
+
+    #[test]
     fn missing_file_means_defaults_and_saved_settings_load_back() {
         let dir = std::env::temp_dir().join(format!("settings-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -854,6 +890,7 @@ mod tests {
             address_bar: AddressBar::Top,
             sidebar_side: SidebarSide::Right,
             auto_lock_minutes: 30,
+            restore_session: RestoreMode::AfterCrash,
             dock_side: DockSide::Bottom,
             dock_width: 612,
             dock_height: 250,
@@ -874,6 +911,7 @@ mod tests {
                 dialog_floods: false,
                 disguised_downloads: false,
             },
+            chromium: [("back-forward-cache".to_string(), true)].into(),
             replacements: false,
             replaced_pieces: [("org.example.tabs".to_string(), vec!["tab_list".to_string()])]
                 .into(),
@@ -996,6 +1034,30 @@ mod tests {
             (dock::MIN_SHARE, dock::MAX_SHARE)
         );
         assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    #[test]
+    fn tabs_are_restored_at_every_start_unless_the_file_says_otherwise() {
+        assert_eq!(
+            parse("{}").unwrap().restore_session,
+            RestoreMode::EveryStart
+        );
+        for (text, mode) in [
+            ("every_start", RestoreMode::EveryStart),
+            ("after_crash", RestoreMode::AfterCrash),
+            ("never", RestoreMode::Never),
+        ] {
+            let parsed = parse(&format!(r#"{{"restore_session":"{text}"}}"#)).unwrap();
+            assert_eq!(parsed.restore_session, mode, "{text}");
+        }
+        // An unknown choice falls back to the default with a warning; the rest is kept.
+        let (clean, warnings) = parse(r#"{"restore_session":"Never","light":true}"#)
+            .unwrap()
+            .sanitized();
+        assert_eq!(clean.restore_session, RestoreMode::EveryStart);
+        assert!(clean.light);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(parse(r#"{"restore_session":0}"#).is_err());
     }
 
     #[test]

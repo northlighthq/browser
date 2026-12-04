@@ -239,6 +239,52 @@ pub(super) fn workspace_tabs(s: &Shell, workspace: u32) -> Vec<TabId> {
         .collect()
 }
 
+/// The tabs of the workspace on screen as the sidebar shows them (see
+/// `tabs::shown_order`).
+pub(super) fn shown_tabs(s: &Shell) -> Vec<TabId> {
+    let tabs: Vec<(TabId, Option<GroupId>)> = workspace_tabs(s, s.active_workspace)
+        .into_iter()
+        .map(|t| (t, s.entries.get(&t).and_then(|e| e.group)))
+        .collect();
+    tabs::shown_order(
+        &tabs,
+        |g| s.spaces.group(g).is_some_and(|g| g.collapsed),
+        s.tabs.active(),
+    )
+}
+
+/// The selection, without the tabs that closed or left the workspace on screen.
+fn current_selection(s: &Shell) -> Selection {
+    let mut selection = s.selection.clone();
+    selection.retain(|t| {
+        s.entries
+            .get(&t)
+            .is_some_and(|e| e.workspace == s.active_workspace)
+    });
+    selection
+}
+
+/// The selected tabs (see `current_selection`), in the order they were picked.
+pub(super) fn selected(s: &Shell) -> Vec<TabId> {
+    current_selection(s).ids().to_vec()
+}
+
+/// The tabs an action on tab `id` applies to, in list order: the selection when `id`
+/// is part of it, otherwise `id` alone (see `tabs::Selection::targets`).
+pub(super) fn targets_of(s: &Shell, id: TabId) -> Vec<TabId> {
+    in_list_order(s, &current_selection(s).targets(id))
+}
+
+/// `ids` in list order.
+pub(super) fn in_list_order(s: &Shell, ids: &[TabId]) -> Vec<TabId> {
+    s.tabs
+        .ids()
+        .iter()
+        .copied()
+        .filter(|t| ids.contains(t))
+        .collect()
+}
+
 /// Reports the group `tab` was just put in, if it is in one.
 pub(super) fn report_new_group(tab: TabId) {
     let placed = with_shell(|s| s.entries.get(&tab).map(|e| (e.group, e.workspace)));

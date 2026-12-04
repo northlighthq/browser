@@ -580,7 +580,7 @@ pub(super) fn wrong_secret(method: Method, waits: bool) -> &'static str {
     }
 }
 
-pub(super) fn capitalized(text: &str) -> String {
+pub(in crate::shell) fn capitalized(text: &str) -> String {
     let mut chars = text.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect::<String>() + ".",

@@ -84,6 +84,7 @@ pub(super) fn open_devtools(tab: TabId, point: Option<Point>) -> Result<(), Stri
 /// Opens the active tab's DevTools, or closes them when they are on screen.
 pub(super) fn toggle_devtools() -> Result<(), String> {
     devtools_allowed()?;
+    leave_fullscreen();
     let (tab, shown) = with_shell(|s| {
         let tab = s.tabs.active();
         let has = tab.is_some_and(|t| s.entries.get(&t).is_some_and(|e| e.devtools.is_some()));

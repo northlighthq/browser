@@ -1,31 +1,20 @@
 // Dragging tabs in the sidebar: press, reorder, rows holding still under a dragged
-// tab, and the selection highlight going with the dragged row.
+// tab, the selection highlight going with the dragged row, and dragging several tabs:
+// a selection, tabs picked up on the way with Ctrl or a right-click.
 //
 // Order: the first three checks run with the two tabs the tab checks open, and each puts
 // back the order and the active tab it found, which the tab checks after them rely on.
 // "the selection highlight goes with a dragged tab" needs three tabs (left by the group
-// checks) and also restores order and active tab.
+// checks) and also restores order and active tab. The checks of several tabs open the
+// tabs they drag and close them, and put back the active tab.
 
-import { sleep, waitFor, check, ui, uiState, command, atRest } from "../lib/harness.mjs";
-import { mouse, nativeDrag, heldDrag } from "../lib/input.mjs";
-import { tabRows, highlightSettles } from "../lib/sidebar.mjs";
+import { execFileSync } from "node:child_process";
+import { sleep, waitFor, check, ui, uiState, command, atRest, display, findProgram } from "../lib/harness.mjs";
+import { mouse, nativeDrag, heldDrag, modifiedClick } from "../lib/input.mjs";
+import { tabRows, highlightSettles, settleUiFocus, openTabsToSelect, rowOf, selection, emptySpace } from "../lib/sidebar.mjs";
 
-/**
- * Gives the UI the keyboard focus and waits until it has kept it for 500 ms. Focus
- * changes that earlier checks requested (`activate` with `focus`) are applied
- * asynchronously; one landing after a press on a row would move the focus to the page,
- * which releases the press's mouse capture and cancels the drag it starts.
- */
-const settleUiFocus = async () => {
-  let settled = false;
-  for (let attempt = 0; attempt < 5 && !settled; attempt++) {
-    await command({ cmd: "focus_address_bar" });
-    await waitFor("UI focused", () => ui.eval("document.hasFocus()"));
-    await sleep(500);
-    settled = await ui.eval("document.hasFocus()");
-  }
-  if (!settled) throw new Error("the UI never kept the focus for 500 ms");
-};
+/** The unpinned tabs of the workspace on screen, in list order, as a comma-separated list. */
+const order = async () => { const s = await uiState(); return s.tabs.filter((t) => t.workspace === s.activeWorkspace && !t.pinned).map((t) => t.id).join(","); };
 
 // A press on a tab row activates it at once but must not move the keyboard focus to
 // the page until the button is released: moving it releases the press's mouse capture
@@ -178,4 +167,104 @@ export const highlightFollowsDrag = check("the selection highlight goes with a d
   await waitFor("order restored", async () => (await uiState()).tabs.map((t) => t.id).join(",") === order.join(","));
   await command({ cmd: "activate", id: start.active, focus: true });
   await waitFor("previous tab active", async () => (await uiState()).active === start.active);
+});
+
+export const dragSelection = check("dragging a selected tab takes the whole selection, in the order picked", async () => {
+  const { opened, done } = await openTabsToSelect(3);
+  try {
+    const [a, b, c] = opened;
+    // Selected c first, then a: the stack is a, c (the active tab starts it).
+    await modifiedClick(ui, await rowOf(c), 2);
+    await waitFor(`selection ${a},${c}`, async () => (await selection()) === `${a},${c}`);
+    const before = (await order()).split(",").map(Number);
+    await nativeDrag(await rowOf(c), await emptySpace());
+    const want = [...before.filter((id) => id !== a && id !== c), a, c].join(",");
+    await waitFor(`order ${want}`, async () => (await order()) === want);
+    // The dropped stack stays selected, to be dragged on.
+    await waitFor(`still selected ${a},${c}`, async () => (await selection()) === `${a},${c}`);
+    if (!(await uiState()).tabs.some((t) => t.id === b)) throw new Error("the tab between them went missing");
+  } finally {
+    await done();
+  }
+});
+
+export const pickUpWithCtrl = check("Ctrl over tabs during a drag picks them up; the stack lands in the order picked", async () => {
+  const { opened, done } = await openTabsToSelect(3);
+  try {
+    const [a, b, c] = opened;
+    const before = (await order()).split(",").map(Number);
+    const held = await heldDrag(await rowOf(a));
+    try {
+      // c first, then b, with Ctrl held (DevTools modifiers: Ctrl 2).
+      await held.over(await rowOf(c), 2);
+      await held.over(await rowOf(b), 2);
+      await waitFor("3 tabs carried", () => ui.eval(`document.querySelector(".drag-pile")?.textContent === "3 tabs"`));
+      const lifted = await ui.eval(`[${b}, ${c}].every((id) => document.querySelector('.tab[data-id="' + id + '"]').classList.contains("drag-source"))`);
+      if (!lifted) throw new Error("the picked-up rows were not lifted");
+    } finally {
+      await held.drop(await emptySpace());
+    }
+    const want = [...before.filter((id) => !opened.includes(id)), a, c, b].join(",");
+    await waitFor(`order ${want}`, async () => (await order()) === want);
+    if (await ui.eval(`!!document.querySelector(".drag-pile")`)) throw new Error("the count stayed after the drop");
+  } finally {
+    await done();
+  }
+});
+
+export const pickUpWithCtrlNatively = check("Ctrl held during a real drag picks up the tabs the pointer passes", async () => {
+  // DevTools drag events skip the system's drag loop, which reports the modifier keys
+  // itself: this check uses the real mouse and keyboard.
+  if (!display) throw new Error("needs the isolated display: native input would go to the desktop");
+  if (!findProgram("xdotool")) throw new Error("needs xdotool for native input on the isolated display");
+  const xdo = (...args) => execFileSync("xdotool", args.map(String), { env: { ...process.env, ...display.env } });
+  const { opened, done } = await openTabsToSelect(3);
+  let held = false;
+  try {
+    const [a, , c] = opened;
+    const before = (await order()).split(",").map(Number);
+    const [wx, wy, frame] = await ui.eval("[screenX, screenY, outerHeight - innerHeight]");
+    const to = (p, dx = 0, dy = 0) => [Math.round(wx + p.x + dx), Math.round(wy + frame + p.y + dy)];
+    const ra = await rowOf(a);
+    xdo("mousemove", ...to(ra));
+    await sleep(150);
+    xdo("mousedown", 1);
+    held = true;
+    await sleep(400);
+    for (let i = 1; i <= 8; i++) {
+      xdo("mousemove", ...to(ra, i, i * 4));
+      await sleep(50);
+    }
+    await waitFor("the drag started", () => ui.eval(`document.body.classList.contains("dragging")`), 3000);
+    // Ctrl pressed away from the tabs, then the pointer sweeps onto c: the system reports
+    // Ctrl with each movement. (A row the pointer rests over has already slid aside to
+    // make room for the drop, so the sweep is what picks tabs up.)
+    const end = await emptySpace();
+    xdo("mousemove", ...to(end));
+    await sleep(200);
+    xdo("keydown", "ctrl");
+    await sleep(100);
+    const rc = await rowOf(c);
+    xdo("mousemove", ...to(rc));
+    await sleep(200);
+    xdo("mousemove", ...to(rc, 2, 1));
+    await sleep(200);
+    await waitFor("the pile counts 2 tabs", () => ui.eval(`document.querySelector(".drag-pile")?.textContent === "2 tabs"`), 3000);
+    xdo("mousemove", ...to(end));
+    await sleep(200);
+    xdo("keyup", "ctrl");
+    xdo("mousemove", ...to(end, 2, 2));
+    await sleep(200);
+    xdo("mouseup", 1);
+    held = false;
+    const want = [...before.filter((id) => id !== a && id !== c), a, c].join(",");
+    await waitFor(`order ${want}`, async () => (await order()) === want);
+  } finally {
+    // A failure mid-drag must not leave the button or Ctrl down for the next checks.
+    if (held) {
+      xdo("keyup", "ctrl");
+      xdo("mouseup", 1);
+    }
+    await done();
+  }
 });

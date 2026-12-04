@@ -1,17 +1,21 @@
 // The tab list's state: the tabs the sidebar lists (with a peeked workspace and the
-// tabs a drag carries), the Shift selection, where a drag would land and the landing of
-// a drop that waits for the browser.
+// tabs a drag carries), the selection, where a drag would land and the landing of a drop
+// that waits for the browser.
 //
-// Tabs are moved by dragging (see interact.ts). Shift+click selects several tabs, in
-// order, and dragging one of them takes them all; during a drag, Shift over another tab
-// adds it. A group is dragged by its header and moves with all its tabs. While tabs or a
-// group are dragged over the list, rows slide apart where they would land.
+// Tabs are moved by dragging (see interact.ts). Ctrl+click adds a tab to the selection
+// or takes it out, Shift+click selects the tabs shown from the last one clicked; the
+// browser keeps the selection (`UiState::selection`), so menus and Ctrl+W act on it too.
+// Dragging a selected tab takes them all; during a drag, Ctrl over other tabs picks them
+// up. The stack lands in the order it was picked. A group is dragged by its header and
+// moves with all its tabs. While tabs or a group are dragged over the list, rows slide
+// apart where they would land.
 
 import { createEffect, createMemo, createRoot, createSignal } from "solid-js";
 import type { Group } from "../../bindings/Group";
 import type { UiTab } from "../../bindings/UiTab";
 import { send } from "../../app/bridge";
-import { drag, onShiftAdd, type Payload } from "../../app/interact";
+import { drag, onPickUp, type Payload } from "../../app/interact";
+import { menuOpen } from "../../overlays/menu/state";
 import { closeTab, ui } from "../../app/store";
 import { captureRows } from "./glide";
 
@@ -85,29 +89,28 @@ export const membersOf = (group: number) => unpinnedTabs().filter((t) => t.group
 
 // ------------------------------------------------------------------ selection
 
-/** Tabs selected with Shift+click, in the order they were selected. */
-export const [selected, setSelected] = createSignal<number[]>([]);
-export const clearSelection = () => setSelected([]);
-// Tabs that closed or left the workspace on screen drop out of the selection.
-createRoot(() =>
-  createEffect(() => {
-    const shown = new Set(shownTabs().map((t) => t.id));
-    if (selected().some((id) => !shown.has(id))) setSelected((s) => s.filter((id) => shown.has(id)));
-  }),
-);
+/** The selected tabs, in the order they were picked (none, or two or more). */
+export const selected = () => ui.selection;
+export const clearSelection = () => {
+  if (ui.selection.length > 0) send({ cmd: "clear_selection" });
+};
 
-/** Shift+click: the first one also selects the active tab, so it starts the order. */
-function toggleSelected(id: number) {
-  setSelected((s) => {
-    const start = s.length === 0 && ui.active !== null && ui.active !== id ? [ui.active] : s;
-    return start.includes(id) ? start.filter((x) => x !== id) : [...start, id];
-  });
-}
+// Escape, a press anywhere but on a tab (or in a menu) and the focus leaving for a page
+// end the selection; the focus moving into a menu opened on it does not.
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !menuOpen()) clearSelection();
+});
+document.addEventListener("pointerdown", (e) => {
+  if (!(e.target as Element).closest(".tab, .tile, .menu")) clearSelection();
+});
+window.addEventListener("blur", () => {
+  if (!menuOpen() && !drag()) clearSelection();
+});
 
 /** The tabs a drag that starts on `id` takes: the selection if `id` is in it. */
 function dragged(id: number): Payload {
   const s = selected();
-  return { kind: "tab", ids: s.includes(id) ? s : [id] };
+  return { kind: "tab", ids: s.includes(id) ? [...s] : [id] };
 }
 
 /** Web addresses of the tabs a drag carries, handed to other applications. */
@@ -137,10 +140,13 @@ export const groupSource = (id: number) => ({
   lifted: (p: Payload) => [...document.querySelectorAll<HTMLElement>(`.tabs > [data-group="${id}"]`), ...carriedRows(p)],
 });
 
-// Shift over a tab during a drag adds it (see interact.ts).
-onShiftAdd((el) => {
-  const id = Number(el.closest<HTMLElement>(".tab, .tile")?.dataset.id);
-  return Number.isFinite(id) && id > 0 ? id : null;
+// Ctrl over a tab during a drag picks it up (see interact.ts).
+onPickUp({
+  find: (el) => {
+    const id = Number(el.closest<HTMLElement>(".tab, .tile")?.dataset.id);
+    return Number.isFinite(id) && id > 0 ? id : null;
+  },
+  element: (id) => document.querySelector<HTMLElement>(`.tab[data-id="${id}"], .tile[data-id="${id}"]`),
 });
 
 // ------------------------------------------------------------------ rows and slots
@@ -240,24 +246,14 @@ export function slotFromY(clientY: number, payload: Payload): Slot {
 }
 
 /**
- * Moves tabs `ids`, in order, to `place` in `workspace` (by default the one listed),
- * unpinning them first. A drop in a peeked workspace then switches to it. Returns how
+ * Moves tabs `ids`, in order, to `place` in `workspace` (by default the one listed);
+ * the browser unpins them and keeps them out of a group they may not join
+ * (`Command::MoveTabs`). A drop in a peeked workspace then switches to it. Returns how
  * many commands were sent.
  */
 export function moveTabs(ids: number[], place: { before: number | null; group: number | null }, workspace = viewedWorkspace()) {
-  // A dragged tab cannot be its own landmark: land before the next tab not dragged.
-  let before = place.before;
-  while (before !== null && ids.includes(before)) before = nextTab(before);
-  let sent = 0;
-  for (const id of ids) {
-    if (tabById(id)?.pinned) {
-      send({ cmd: "set_pinned", id, pinned: false });
-      sent++;
-    }
-    send({ cmd: "move_tab", id, before, workspace, group: place.group });
-    sent++;
-  }
-  return sent + switchAfterPeek(workspace);
+  send({ cmd: "move_tabs", ids, before: place.before, workspace, group: place.group });
+  return 1 + switchAfterPeek(workspace);
 }
 
 /**
@@ -338,16 +334,17 @@ export const unpinnedIn = (p: Payload) => (p.kind === "tab" ? p.ids.filter((id) 
 
 /**
  * A press on a tab shows it at once without moving the keyboard focus (which would
- * release the press, see `Command::Activate`); a click gives the page the focus. Shift
- * selects instead, middle-click closes, Ctrl+click opens side by side.
+ * release the press, see `Command::Activate`); a click gives the page the focus and
+ * ends the selection. Ctrl+click and Shift+click select instead (see
+ * `tabs::Selection`), middle-click closes.
  */
 export const tabPointer = (id: number) => ({
   onPointerDown: (e: PointerEvent) => {
     if (e.button === 0 && !e.ctrlKey && !e.shiftKey) send({ cmd: "activate", id, focus: false });
   },
   onClick: (e: MouseEvent) => {
-    if (e.shiftKey) return toggleSelected(id);
-    if (e.ctrlKey) return send({ cmd: "split_with", id });
+    if (e.shiftKey) return send({ cmd: "select_tab", id, mode: "range" });
+    if (e.ctrlKey) return send({ cmd: "select_tab", id, mode: "toggle" });
     clearSelection();
     send({ cmd: "activate", id, focus: true });
   },

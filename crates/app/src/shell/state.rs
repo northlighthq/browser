@@ -91,6 +91,8 @@ pub(super) struct Shell {
     /// Where the last theme export went, or why it failed; shown in the settings
     /// until they close.
     pub(super) theme_exported: Option<Result<String, String>>,
+    /// Settings, Backups (see `backups`).
+    pub(super) backups: backups::Backups,
     /// Corner masks, one set per page (two in split view).
     pub(super) corner_masks: Vec<CornerMask>,
     /// Share of the page area the left page takes in split view; `None`: half.
@@ -131,6 +133,10 @@ pub(super) struct Shell {
     /// Why downloads that are still being named look like programs in disguise (see
     /// `disguise`), until their entry is listed.
     pub(super) download_warnings: HashMap<u32, String>,
+    /// File choosers waiting for the portal's answer, by request id (see
+    /// `handlers::file_dialog`), and the last id given.
+    pub(super) file_dialogs: HashMap<u32, FileDialogCallback>,
+    pub(super) last_file_dialog: u32,
     /// The sidebar shows icons only.
     pub(super) compact: bool,
     /// The sidebar moving to its width after `compact` changed (see `set_compact`).
@@ -188,6 +194,10 @@ pub(super) struct Shell {
     pub(super) privacy: crate::security::privacy::Choices,
     /// Which scam protections are on (see `scam`).
     pub(super) scam: crate::security::scam::Choices,
+    /// The Chromium options the user chose (see `flags`), and the feature choices this
+    /// start applied (none in safe mode), which tell what waits for a restart.
+    pub(super) chromium: crate::system::flags::Choices,
+    pub(super) chromium_started: crate::system::flags::Choices,
     pub(super) filter_lists: Vec<FilterList>,
     /// What the filter-lists worker last reported.
     pub(super) filters: shield::FilterStatus,
@@ -201,6 +211,9 @@ pub(super) struct Shell {
     pub(super) active_workspace: WorkspaceId,
     /// Tab shown next to the active one in split view.
     pub(super) split: Option<TabId>,
+    /// Tabs selected together in the sidebar (see `tabs::Selection`); read through
+    /// `selected`, which leaves out tabs that closed or left the workspace on screen.
+    pub(super) selection: Selection,
     /// Service worker versions, followed through DevTools on the UI browser.
     pub(super) workers: Workers,
     pub(super) worker_observer: Option<Registration>,
@@ -211,16 +224,31 @@ pub(super) struct Shell {
     pub(super) next_menu: u32,
     /// Id of the next DevTools message of a tab's lock question (see `lock_probe`).
     pub(super) next_probe_message: i32,
+    /// Id of the next DevTools message that styles a PDF viewer (see `pdf_viewer`).
+    pub(super) next_viewer_message: i32,
+    /// Print jobs whose PDF is being copied to the download folder, by download id,
+    /// with the callback that ends each (see `save_print_job`).
+    pub(super) print_jobs: HashMap<u32, PrintJobCallback>,
+    /// Download id of the next print job (see `save_print_job`).
+    pub(super) next_print: u32,
+    /// Tabs whose next print job the user asked for, not the page (see `print_page`).
+    pub(super) user_prints: HashSet<TabId>,
+    /// The page that has the whole window, and what its fullscreen hid (see
+    /// `fullscreen`).
+    pub(super) fullscreen: Option<PageFullscreen>,
+    /// Counts the pages' fullscreens, so a hint's timer from an earlier one hides
+    /// nothing (see `fullscreen`).
+    pub(super) fullscreen_generation: u64,
     /// The open site card, or the last one (see `OpenCard`).
     pub(super) card: Option<OpenCard>,
     /// Answers to permission requests while the browser runs, for the lock card.
     pub(super) permission_answers: Vec<prompts::Answer>,
     /// Answers the user chose to remember for sites (see `site_permissions`).
     pub(super) site_permissions: permissions::Decisions,
-    /// Answers Chromium records for a visit only, by session, origin and permission:
+    /// Answers Chromium records for a visit only, by session, origin and content setting:
     /// cleared once no tab of the session shows the site
     /// (`site_permissions::release_visit_answers`).
-    pub(super) visit_answers: Vec<(Session, String, Permission)>,
+    pub(super) visit_answers: Vec<(Session, String, ContentSettingTypes)>,
     /// The profile is a throwaway one (`guard::is_throwaway`): developer entries show.
     pub(super) throwaway: bool,
     /// Hotkeys and sidebar gestures (see `keymap`).
@@ -231,6 +259,8 @@ pub(super) struct Shell {
     /// Started with `--safe-mode`: nothing is replaced and the window has the browser's
     /// own layout, whatever the settings say.
     pub(super) safe_mode: bool,
+    /// The open tabs kept between runs (see `session_restore`).
+    pub(super) session_restore: session_restore::SessionRestore,
     /// The escape chord was pressed and the UI page was asked for the lock card; the
     /// next card opened is marked as the escape chord's (`site_cards::escape`).
     pub(super) escape_pending: bool,
@@ -298,6 +328,10 @@ pub(super) struct TabEntry {
     /// stay, its renderer is gone, and the page reloads from its history entry when the
     /// tab wakes. DevTools calls to the page wait until then.
     pub(super) discarded_in_place: bool,
+    /// The page's renderer ended without the browser asking (a crash, the kernel's
+    /// out-of-memory killer) and the crash page was not shown yet: it is shown when the
+    /// tab is (see `tab_views::renderer_ended`).
+    pub(super) crashed: bool,
     /// The page started an audio stream since it last navigated.
     pub(super) played_audio: bool,
     /// The page sounds now, as far as the browser can tell (see
@@ -321,6 +355,9 @@ pub(super) struct TabEntry {
     /// The last question to the page about its locks (see `lock_probe`), since it
     /// last navigated.
     pub(super) lock_probe: Option<LockProbe>,
+    /// The PDF viewer the tab shows and the browser's style sheet in it (see
+    /// `pdf_viewer`), since the page last navigated.
+    pub(super) pdf_viewer: Option<PdfViewer>,
     pub(super) background_since: Option<Instant>,
     /// Cookie jar and storage of the tab, fixed for its life (see `session`).
     pub(super) session: Session,
@@ -351,6 +388,7 @@ impl TabEntry {
             favicon: None,
             discarding: false,
             discarded_in_place: false,
+            crashed: false,
             played_audio: false,
             audible: false,
             last_audible: None,
@@ -361,6 +399,7 @@ impl TabEntry {
             user_input: false,
             typed: Default::default(),
             lock_probe: None,
+            pdf_viewer: None,
             background_since: None,
             devtools: None,
             devtools_browser: None,
@@ -470,12 +509,28 @@ pub(super) fn browser_closed() {
     if OPEN_BROWSERS.fetch_sub(1, Ordering::SeqCst) == 1 {
         // Request contexts are CEF objects: released after CEF shut down (with the
         // thread-local shell), they would crash.
-        let contexts = with_shell(|s| {
-            s.ready.clear();
+        // So are the callbacks of file choosers still open in the portal; their pages
+        // are gone, so they are cancelled.
+        let (contexts, ready, choosers) = with_shell(|s| {
             s.preparing.clear();
-            std::mem::take(&mut s.contexts)
+            (
+                std::mem::take(&mut s.contexts),
+                std::mem::take(&mut s.ready),
+                std::mem::take(&mut s.file_dialogs),
+            )
         });
+        // Chromium writes each context's preferences when CEF shuts down; its records of
+        // the sites visited go first.
+        if let Some(global) = request_context_get_global_context() {
+            clear_site_records(&global);
+        }
+        for (_, context) in contexts.iter().filter(|(k, _)| ready.contains(k)) {
+            clear_site_records(context);
+        }
         drop(contexts);
+        for callback in choosers.into_values() {
+            callback.cancel();
+        }
         quit_message_loop();
     }
 }

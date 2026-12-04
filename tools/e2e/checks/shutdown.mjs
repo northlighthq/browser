@@ -50,6 +50,52 @@ export const noChromiumHistory = check("Chromium's history database is gone afte
   }
 });
 
+/** Chromium's per-site answers the browser keeps in step with site-permissions.json
+ * (`site_permissions::CHROMIUM_EXCEPTIONS`). */
+const KEPT_ANSWERS = ["geolocation", "notifications", "clipboard", "automatic_downloads", "pointer_lock", "media_stream_camera", "media_stream_mic", "popups", "ar", "camera_pan_tilt_zoom"];
+
+export const noSitesInPreferences = check("Chromium's preferences name no visited site after exit, except answers the user remembered", async () => {
+  if (child.exitCode === null) throw new Error("the browser is still running");
+  // Every fixture site is 127.0.0.1, localhost or a subdomain of it (private and
+  // container tabs too), with or without its port, or a pattern such as [*.]localhost.
+  const visited = /127\.0\.0\.1|localhost/;
+  // Answers remembered for a site stay with Chromium, which answers from them
+  // (docs/adr/0038-remembered-site-permissions.md); nothing else may name a site.
+  const permissionsFile = join(profile, "site-permissions.json");
+  const remembered = new Set(existsSync(permissionsFile)
+    ? JSON.parse(readFileSync(permissionsFile, "utf8")).decisions.map((d) => d.origin)
+    : []);
+  const kept = (path) => path.length === 5 && path[0] === "profile" && path[1] === "content_settings"
+    && path[2] === "exceptions" && KEPT_ANSWERS.includes(path[3]) && remembered.has(path[4].split(",")[0]);
+  const hits = [];
+  const search = (file, node, path) => {
+    if (typeof node === "string") {
+      if (visited.test(node)) hits.push(`${file}: ${path.join(".")} = ${node}`);
+    } else if (node && typeof node === "object") {
+      for (const [key, value] of Object.entries(node)) {
+        const at = [...path, key];
+        if (visited.test(key) && !kept(at)) hits.push(`${file}: ${at.join(".")}`);
+        else if (!kept(at)) search(file, value, at);
+      }
+    }
+  };
+  // A deleted container's directory, with all its site data, stays until the next start
+  // removes it (`session::remove_leftovers`).
+  const deleted = new Set(JSON.parse(readFileSync(join(profile, "settings.json"), "utf8")).deleted_containers.map((id) => `container-${id}`));
+  const files = [];
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, e.name);
+      if (e.isDirectory() && !(dir === profile && deleted.has(e.name))) walk(path);
+      else if (e.isFile() && e.name === "Preferences") files.push(path);
+    }
+  };
+  walk(profile);
+  if (!files.some((f) => f === join(profile, "Default", "Preferences"))) throw new Error("no Default/Preferences, so the search proves nothing");
+  for (const file of files) search(file.slice(profile.length + 1), JSON.parse(readFileSync(file, "utf8")), []);
+  if (hits.length) throw new Error(`visited sites named in:\n        ${hits.join("\n        ")}`);
+});
+
 export const noPlainPasswords = check("the profile holds no saved password, no keyring password and no typed user name in plain form", async () => {
   if (child.exitCode === null) throw new Error("the browser is still running");
   // The user name too: Chromium's own form history ("Web Data") is turned off with

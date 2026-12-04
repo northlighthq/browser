@@ -9,11 +9,14 @@ import type { UiPluginNotice } from "../bindings/UiPluginNotice";
 import type { UiPrompt } from "../bindings/UiPrompt";
 import type { UiLockedSaves } from "../bindings/UiLockedSaves";
 import type { UiRestoreOffer } from "../bindings/UiRestoreOffer";
+import type { SessionAnswer } from "../bindings/SessionAnswer";
+import type { UiSessionOffer } from "../bindings/UiSessionOffer";
 import type { UiWarning } from "../bindings/UiWarning";
 import type { WarningAnswer } from "../bindings/WarningAnswer";
 import type { WarningKind } from "../bindings/WarningKind";
 import { send } from "../app/bridge";
 import {
+  AppWindowIcon,
   BellIcon,
   CameraIcon,
   ClipboardIcon,
@@ -50,6 +53,7 @@ const PERMISSION_ICONS: Record<Permission, () => JSX.Element> = {
   pointer_lock: () => <CursorIcon size={18} />,
   screen: () => <MonitorIcon size={18} />,
   system_audio: () => <SpeakerIcon />,
+  popups: () => <AppWindowIcon size={18} />,
 };
 
 /** What each kind of warning is about, as its title. */
@@ -88,8 +92,9 @@ function SheetHead(props: { icon: JSX.Element; danger?: boolean; title: string; 
 }
 
 /**
- * A page dialog or permission request, always naming the site that asks. A permission
- * request's answer applies this time only unless the user turns on "remember".
+ * A page dialog, permission request or blocked pop-up, always naming the site that asks.
+ * A permission request's answer applies this time only unless the user turns on
+ * "remember"; for a pop-up, remembering "Open" allows the site's pop-ups.
  */
 export function PromptSheet(props: { prompt: UiPrompt }) {
   let input: HTMLInputElement | undefined;
@@ -108,10 +113,14 @@ export function PromptSheet(props: { prompt: UiPrompt }) {
     switch (props.prompt.kind) {
       case "permission":
         return { accept: "Allow", decline: "Block" };
+      case "popup":
+        return { accept: "Open", decline: "Keep blocked" };
       case "leave":
         return { accept: "Leave", decline: "Stay" };
       case "alert":
         return { accept: "OK", decline: null };
+      case "print":
+        return { accept: "Save as PDF", decline: "Cancel" };
       default:
         return { accept: "OK", decline: "Cancel" };
     }
@@ -241,6 +250,62 @@ export function RestoreSheet(props: { offer: UiRestoreOffer }) {
         </button>
         <button class="button primary" onClick={() => answer(true)}>
           Open again
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The tabs earlier runs left, sealed to the saved passwords' keyring: restoring asks for
+ * an unlock first when it is locked. "Not now" keeps them for the next start.
+ */
+export function SessionSheet(props: { offer: UiSessionOffer }) {
+  const answer = (answer: SessionAnswer) => send({ cmd: "restore_session", answer });
+  const lead = () =>
+    props.offer.unclean ? "The browser did not close properly last time." : "Your tabs from last time are saved.";
+  const runs = () => (props.offer.sessions === 1 ? "" : ` (from ${props.offer.sessions} runs)`);
+  return (
+    <section class="sheet prompt session-offer" role="alertdialog" aria-label="Restore tabs">
+        <span class="grabber" aria-hidden="true" />
+        <div class="prompt-site">Restore tabs</div>
+        <p class="prompt-message">
+          {lead()} Restore them{runs()}?
+          {props.offer.locked ? " They are encrypted: unlock saved passwords to open them." : ""}
+        </p>
+        <Show when={props.offer.error}>{(error) => <p class="prompt-message error">{error()}</p>}</Show>
+        <div class="prompt-actions">
+          <button class="button" disabled={props.offer.answering} onClick={() => answer("discard")}>
+            Discard
+          </button>
+          <button class="button" disabled={props.offer.answering} onClick={() => answer("later")}>
+            Not now
+          </button>
+          <button class="button primary" disabled={props.offer.answering} onClick={() => answer("restore")}>
+            {props.offer.locked ? "Unlock and restore" : "Restore"}
+          </button>
+        </div>
+    </section>
+  );
+}
+
+/** The browser started in safe mode because it failed to start several times in a row. */
+export function CrashLoopSheet(props: { failures: number }) {
+  const dismiss = (startNormally: boolean) => send({ cmd: "dismiss_crash_loop", start_normally: startNormally });
+  return (
+    <section class="sheet prompt crash-loop" role="alertdialog" aria-label="Safe mode">
+      <span class="grabber" aria-hidden="true" />
+      <div class="prompt-site">Safe mode</div>
+      <p class="prompt-message">
+        The browser failed to start {props.failures} times in a row, so it started in safe mode: plugins do not replace
+        parts of the interface and themes do not arrange the window. It starts normally once it has closed properly.
+      </p>
+      <div class="prompt-actions">
+        <button class="button" onClick={() => dismiss(false)}>
+          Dismiss
+        </button>
+        <button class="button primary" onClick={() => dismiss(true)}>
+          Start normally next time
         </button>
       </div>
     </section>

@@ -1240,6 +1240,40 @@ fn flushing_answers_once_the_jobs_before_it_ran() {
     assert!(finished.try_recv().is_ok());
 }
 
+#[test]
+fn holding_waits_for_the_release_after_saying_it_holds() {
+    let mut h = Harness::new("hold");
+    let (held, holding) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let releaser = std::thread::spawn(move || {
+        holding.recv().unwrap();
+        // The vault's thread waits here until the holder is done.
+        std::thread::sleep(Duration::from_millis(100));
+        release.send(()).unwrap();
+    });
+    let started = std::time::Instant::now();
+    h.run(Job::Hold {
+        held,
+        release: released,
+    })
+    .unwrap();
+    releaser.join().unwrap();
+    let waited = started.elapsed();
+    assert!(waited >= Duration::from_millis(100), "{waited:?}");
+    assert!(waited < HOLD_LIMIT, "{waited:?}");
+    // A holder that is gone releases at once.
+    let (held, _holding) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    drop(release);
+    let started = std::time::Instant::now();
+    h.run(Job::Hold {
+        held,
+        release: released,
+    })
+    .unwrap();
+    assert!(started.elapsed() < Duration::from_secs(1));
+}
+
 // ---------------------------------------------------------------------------------
 // Saving while locked, the review list, the options and user-name hints
 // ---------------------------------------------------------------------------------
@@ -2190,4 +2224,163 @@ fn rotating_the_keys_keeps_plugin_files_even_with_unreadable_records() {
         Some(b"set".to_vec())
     );
     assert!(open_plugin(&mut h, grants_of("org.example.a", 1)).is_err());
+}
+
+// ---------------------------------------------------------------------------
+// The open tabs' session (`saved_session`)
+// ---------------------------------------------------------------------------
+
+fn one_tab_session(url: &str) -> SavedSession {
+    use crate::workspace::saved_session::SavedTab;
+    SavedSession {
+        saved_at: 1,
+        workspaces: vec!["Main".into()],
+        groups: Vec::new(),
+        tabs: vec![SavedTab {
+            workspace: 0,
+            container: None,
+            url: url.into(),
+            title: String::new(),
+            pinned: false,
+            group: None,
+        }],
+        active: Some(0),
+    }
+}
+
+/// Seals `session` to the session key on disk, as the session's thread does, as the
+/// waiting session `n`.
+fn wait_session(h: &Harness, id: KeyringId, n: u32, session: &SavedSession) -> PathBuf {
+    let key = session_files::read_key(&session_files::key_path(&h.paths.root), id)
+        .unwrap()
+        .expect("a session key");
+    let sealed = session_files::seal(&key, &mut OsRandom, &session.encode().unwrap()).unwrap();
+    let path = session_files::dir(&h.paths.root).join(format!("waiting-{n}"));
+    session_files::write(&path, &sealed).unwrap();
+    path
+}
+
+fn sessions_of(events: &[Event]) -> Option<OpenedSessions> {
+    events.iter().rev().find_map(|e| match e {
+        Event::Sessions { opened, failed, .. } => Some((opened.clone(), failed.clone())),
+        _ => None,
+    })
+}
+
+#[test]
+fn the_session_key_is_the_passwords_keyrings_and_opens_what_was_sealed_to_it() {
+    let mut h = Harness::new("session-open");
+    let id = create_with_password(&mut h, "pw");
+    // Written when the keyring is created: the tabs are sealed from the first run on.
+    let key = session_files::read_key(&session_files::key_path(&h.paths.root), id)
+        .unwrap()
+        .unwrap();
+    assert!(key == h.keys.unlocked[&id].inbox_key());
+    let first = wait_session(&h, id, 1, &one_tab_session("https://a.test/"));
+    let broken = session_files::dir(&h.paths.root).join("waiting-2");
+    session_files::write(&broken, b"NLSESSF\0 not a session").unwrap();
+    h.take();
+    h.run(Job::OpenSessions {
+        op: 60,
+        keyring: id,
+    })
+    .unwrap();
+    let (opened, failed) = sessions_of(&h.take()).unwrap();
+    assert_eq!(opened, vec![(first, one_tab_session("https://a.test/"))]);
+    // One that does not open is named, not dropped: the browser keeps it.
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].0, broken);
+
+    // Locked, nothing opens; another keyring never opens sessions.
+    let other = container_keyring(&mut h, "other");
+    assert!(
+        h.run(Job::OpenSessions {
+            op: 61,
+            keyring: other
+        })
+        .is_err()
+    );
+    h.run(Job::Lock { keyring: None }).unwrap();
+    h.take();
+    assert_eq!(
+        h.run(Job::OpenSessions {
+            op: 62,
+            keyring: id
+        }),
+        Err(Failure::Locked)
+    );
+    assert!(sessions_of(&h.take()).is_none());
+}
+
+#[test]
+fn a_replaced_session_key_is_reported_and_written_again_at_the_next_unlock() {
+    let mut h = Harness::new("session-swap");
+    let id = create_with_password(&mut h, "pw");
+    let key_file = session_files::key_path(&h.paths.root);
+    let authentic = std::fs::read(&key_file).unwrap();
+    // Another keyring's key under this keyring's id: its holder could read the tabs.
+    let other = container_keyring(&mut h, "attacker");
+    let attacker = h.keys.unlocked[&other].inbox_key();
+    h.run(Job::Lock { keyring: None }).unwrap();
+    let swapped = vault::InboxKey::from_bytes(id, *attacker.as_bytes());
+    session_files::write(&key_file, &session_files::encode_key(&swapped)).unwrap();
+    restart(&mut h);
+    h.take();
+    unlock(&mut h, id, "pw");
+    let events = h.take();
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Alert(text) if text.contains("replaced"))),
+        "{:?}",
+        warnings(&events)
+    );
+    assert_eq!(std::fs::read(&key_file).unwrap(), authentic);
+    // The next unlock finds nothing to say.
+    h.run(Job::Lock { keyring: None }).unwrap();
+    unlock(&mut h, id, "pw");
+    let events = h.take();
+    assert!(
+        !events.iter().any(|e| matches!(e, Event::Alert(_))),
+        "{:?}",
+        warnings(&events)
+    );
+}
+
+#[test]
+fn keys_are_not_rotated_while_sessions_wait_and_a_rotation_replaces_the_session_key() {
+    let mut h = Harness::new("session-rotate");
+    let id = create_with_password(&mut h, "pw");
+    let waiting = wait_session(&h, id, 1, &one_tab_session("https://a.test/"));
+    let rotate = |h: &mut Harness| {
+        h.run(Job::Rotate {
+            op: 63,
+            keyring: id,
+            password: secret("pw2"),
+        })
+    };
+    // Rotating would leave the waiting tabs sealed to a key nobody holds any more.
+    assert!(rotate(&mut h).is_err());
+    assert!(waiting.exists());
+    std::fs::remove_file(&waiting).unwrap();
+    let key_file = session_files::key_path(&h.paths.root);
+    let before = std::fs::read(&key_file).unwrap();
+    rotate(&mut h).unwrap();
+    let after = session_files::read_key(&key_file, id).unwrap().unwrap();
+    assert_ne!(session_files::encode_key(&after), before);
+    assert!(after == h.keys.unlocked[&id].inbox_key());
+    assert!(!session_files::next_key_path(&h.paths.root).exists());
+    // What is sealed to the new key opens after a restart with the new password.
+    wait_session(&h, id, 2, &one_tab_session("https://b.test/"));
+    h.run(Job::Lock { keyring: None }).unwrap();
+    restart(&mut h);
+    unlock(&mut h, id, "pw2");
+    h.take();
+    h.run(Job::OpenSessions {
+        op: 64,
+        keyring: id,
+    })
+    .unwrap();
+    let (opened, failed) = sessions_of(&h.take()).unwrap();
+    assert_eq!((opened.len(), failed.len()), (1, 0));
 }

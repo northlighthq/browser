@@ -7,6 +7,94 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Tabs come back after a restart or a crash. The open tabs, with their workspaces,
+  groups and pinned state, are saved encrypted to the saved passwords' keyring, also
+  while it is locked; at the next start the browser offers them ("Restore tabs"), and
+  restoring asks for an unlock. Restored tabs stay asleep until shown, except the one
+  that was shown. Private tabs and protected containers' tabs are never saved, and back
+  and forward history is not kept. Without saved passwords set up nothing is saved,
+  and Settings › Startup says why; there, restoring can also be limited to after a
+  crash, or turned off, which removes what was saved. The offer says when the browser
+  did not close properly last time.
+- Safe mode after failed starts: when the browser ends three times within 15 minutes
+  before it has run for three minutes, it starts in safe mode (plugins do not replace
+  parts of the interface, themes do not arrange the window), says so in the window and
+  on the terminal, and offers "Start normally next time". It starts normally again once
+  it has closed properly.
+- A damaged settings file no longer resets the browser to its defaults. At every start
+  the browser keeps a snapshot of its settings, remembered site permissions and plugin
+  records when they changed (the five newest, and ones a day to a month old), and a
+  file that cannot be read at start is replaced by its newest readable snapshot. The
+  window and Settings › Backups say what was restored and from when; the damaged file is
+  kept in the profile's `backups/broken/` folder. Keyrings and saved logins are not
+  snapshotted.
+- Settings › Backups exports the profile's state into one file in the download folder:
+  settings, bookmarks, workspaces and containers, site permissions, installed plugins,
+  keyrings, saved logins and protected containers, protected by a generated recovery
+  code (shown once) or a passphrase of at least 12 characters. Saved logins and
+  protected containers stay sealed with their own keyrings inside it. Importing a backup
+  checks the whole file first, shows what it holds and what it will replace, and puts
+  it in place at the next start; what it replaced is kept in `backups/replaced/`. A
+  wrong passphrase, a changed or truncated file, or a backup from a newer version is
+  refused without changing anything.
+- Selecting several tabs: Ctrl+click adds a tab to the selection or takes it out (the
+  first one also selects the tab on screen), Shift+click selects the tabs shown from
+  the last one clicked to the clicked one, pinned tiles included and tabs hidden in a
+  collapsed group left out. Escape, a plain click or clicking elsewhere ends it. The
+  menu of a selected tab acts on all of them: pin or unpin, mute, keep active or let
+  sleep, show two of them side by side, put them in a new group (pinned tabs and tabs
+  of another private session stay out), move them to another workspace, or close them;
+  Ctrl+W closes the selection and shows the nearest tab left. Dragging a selected tab
+  carries the whole selection, to a place in the list, into a group, onto the pinned
+  tiles or to another workspace, and the tabs land in the order they were picked.
+- Picking up tabs during a drag: with Ctrl held, every tab the pointer passes joins the
+  dragged stack (its row flies into the stack), and a count below the dragged tab says
+  how many tabs it carries.
+- With a libcef built with the browser's pop-up patch (ADR 0040), a pop-up a page
+  opened without a click no longer disappears silently: the tab says it was blocked and
+  where it was going, and offers Open (in a new tab) or Keep blocked. Remembering the
+  answer allows or blocks the site's pop-ups from then on; the lock card lists and
+  forgets it like other permissions. Allowing a site's pop-ups also lets its frames
+  navigate the page without a click, as in Chrome. With a stock libcef pop-ups stay
+  blocked without a notice.
+- Linux: file choosers work. `<input type=file>` (one file, several files or a folder),
+  `showOpenFilePicker` and `showSaveFilePicker` open the
+  desktop's own dialog through the XDG desktop portal, in tabs and pop-up windows, with
+  the page's accepted file types as filters and its suggested name when saving. The page
+  gets only the files picked there. Without xdg-desktop-portal and a file chooser
+  backend the chooser is cancelled and the browser says what is missing.
+- "View page source" in a page's context menu opens the source of a web or file page in
+  a new tab of the same private tab or container.
+- Ctrl+Shift+R, Shift+F5 and Ctrl+F5 reload the page without the cache, fetching the
+  page and everything it loads again; "Reload without the cache" can be bound to other
+  keys in Settings, Shortcuts.
+- A tab whose page crashed, or whose process the system stopped to free memory, shows
+  a page that says so with a Reload link, instead of the dead page's last picture, which
+  looked alive and took no input. A tab in the background shows it when it is next
+  shown.
+- Settings › Chromium offers a few of Chromium's own options, each checked on this
+  version: instant back and forward, a spare page process, JavaScript optimizers,
+  overlay scrollbars and the Web Neural Network API. Each says what it costs, and the
+  two that undo the browser's memory tuning say so; features apply at the next start
+  and the category counts the changes waiting for it, the JavaScript setting applies at
+  once in every session. Below them, everything that cannot be changed (the sandbox,
+  site isolation, debugging and certificate switches, Google services, the browser's
+  own tuning) is listed with the reason. Starting with `--safe-mode` also starts
+  Chromium without the features chosen there, so a choice that keeps the browser from
+  starting can be undone.
+- The PDF viewer takes the theme's colours: its toolbar, side panel, menus, dialogs and
+  annotation tools follow the chosen theme (in its dark variant, also when the browser
+  is light, since the viewer draws the space around the pages dark), and change with
+  it while a PDF is open. A PDF embedded in a page keeps Chromium's look.
+- Printing works by saving a PDF: `Ctrl+P`, Print… in the page menu, a page's own print
+  button and the PDF viewer's print button ask first, then save the page (every page of
+  a PDF) in the download folder and list it with the downloads. Printing to a printer
+  is not supported yet, and the question says so; before, printing did nothing.
+- Pages can go full screen: a video's full-screen button, a slide deck or the PDF
+  viewer's Present fill the screen, with the sidebar, top bar and developer tools
+  hidden. For a few seconds the browser names the site and says that Esc leaves; Esc
+  always does, and so do a question from the page, another tab or the settings.
+  Before, the page only believed it was full screen and stayed in its place.
 - Ctrl+Shift+S compacts and widens the sidebar, which glides between its widths with a
   small bounce at the end, whichever way it is changed. The shortcut can be changed in Settings › Shortcuts.
 - The compact sidebar peeks: resting the pointer on it shows it wide over the page,
@@ -529,6 +617,11 @@ All notable changes to this project are documented in this file. The format is b
   connections; a protected container is set up from a folded row; installed plugins are
   listed apart from the ways to add one; the nine workspace shortcuts fold into one row
   and sidebar gestures come last.
+- Ctrl+click on a tab selects it instead of showing it side by side (the tab's menu
+  still offers "Open side by side"), and Shift+click selects a range instead of adding
+  one tab; during a drag, Ctrl picks up tabs as Shift does.
+- The PDF viewer no longer shows a "Save to Google Drive" button: it needs a Google
+  account in the browser, which this browser does not have.
 - A page that fails to load says what happened in words and names the site ("Cannot
   find example.org", "You are offline", "example.org refused to connect") with what
   to try; the address and Chromium's error code stay below in small type. A page the
@@ -763,6 +856,23 @@ All notable changes to this project are documented in this file. The format is b
 
 - A plugin's notice no longer has its title under the sheet's handle, and its text lines
   up with the sheet's edges.
+- The profile no longer keeps a list of the sites visited in Chromium's preferences:
+  Chromium recorded a site engagement and a media engagement entry for every site, and
+  the client hints of sites that asked for them and the directory last picked in a
+  site's file chooser, in the default profile and in
+  containers, and wrote them at exit. The browser now
+  empties them at start and before it exits; while it runs, they can still be in the
+  file between Chromium's saves.
+- A request the browser cannot describe and denies without asking (MIDI system
+  exclusive messages, for example) is no longer remembered as blocked for the site in
+  the profile; like an answer given once, the denial lasts the visit.
+- Forgetting a camera or microphone answer in the lock card of a protected container
+  at level "passwords" stops the stream the site was running, as it already did
+  elsewhere.
+- A plugin marketplace whose server answers with a redirect is refused with a message
+  that says so, instead of "network error -3".
+- Reload on the error page loads the address again; it used to show the error page
+  again, so a page that failed while the network was down never came back with Reload.
 - While a tab is dragged, the place to drop it to pin it shows only a pin: its text no
   longer shows through the dragged tab's image.
 - Dragging the last tab (or the one above it) no longer pins it when it is let go where
@@ -905,6 +1015,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- Choices made in chrome://flags and stored in the profile's `Local State` file no
+  longer reach Chromium. Any program that could write that file could turn off site
+  isolation, treat a plain-HTTP site as secure or ignore the GPU blocklist on the real
+  profile, past the switches the browser refuses at startup.
 - The zoom of each site is no longer written to the profile. Chromium kept the list of
   zoomed sites in plain text in `Preferences`; the browser removes it there, including
   what earlier versions left, and keeps the zoom in memory only.

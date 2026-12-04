@@ -131,6 +131,11 @@ wrap_urlrequest_client! {
                     let http = request.response().map_or(0, |r| r.status());
                     match body {
                         None => Err(format!("the answer is larger than {} bytes", self.limit)),
+                        // UR_FLAG_STOP_ON_REDIRECT ends the request at the redirect, which
+                        // CEF reports as aborted (network error -3) with the 3xx response.
+                        Some(_) if (300..400).contains(&http) => Err(format!(
+                            "the server answered with a redirect (HTTP status {http}), which is not followed"
+                        )),
                         Some(_) if request.request_status() != UrlrequestStatus::SUCCESS => Err(format!(
                             "the request failed with network error {}",
                             request.request_error().get_raw()

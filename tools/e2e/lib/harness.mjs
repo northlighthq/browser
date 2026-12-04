@@ -11,6 +11,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { origin, seedProfile, spki, startFixtures, stopFixtures } from "./fixtures.mjs";
+import { portalBus, portalBusMissing, startPortalBus, stopPortalBus } from "./portal.mjs";
 
 export const binary = resolve(process.argv[2] ?? "target/debug/browser");
 export const devtoolsPort = 9300 + Math.floor(Math.random() * 500);
@@ -79,6 +80,10 @@ async function launch() {
   downloads = windows ? join(homedir(), "Downloads") : mkdtempSync(join(tmpdir(), "browser-e2e-downloads-"));
   downloadsBefore = new Set(existsSync(downloads) ? readdirSync(downloads) : []);
   display = await isolatedDisplay();
+  if (!windows) {
+    await startPortalBus();
+    if (portalBusMissing) console.log(`portal bus: none (${portalBusMissing}); file choosers find no portal`);
+  }
   if (display) {
     console.log(`display: ${display.name}`);
   } else if (!windows) {
@@ -113,6 +118,9 @@ function spawnBrowser(url, extra = []) {
       // never touch the machine's devices. It replaces the devices only: every request
       // still goes through the browser's permission prompt.
       "--use-fake-device-for-media-stream",
+      // File choosers ask the portal on a bus of the test's own, never the desktop's
+      // (lib/portal.mjs); Linux only.
+      ...(windows ? [] : [`--portal-bus=${portalBus}`]),
       ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []),
       ...(display?.args ?? []),
       ...extra,
@@ -145,6 +153,16 @@ export async function relaunch(url, extra = []) {
   surf?.close();
   spawnBrowser(url, extra);
   await connect();
+}
+
+/**
+ * Makes `path` the profile the next launch uses, and returns the one used so far: for
+ * checks that start the browser on a second throwaway profile and come back.
+ */
+export function useProfile(path) {
+  const before = profile;
+  profile = path;
+  return before;
 }
 
 export async function allTargets() {
@@ -282,6 +300,13 @@ export function check(name, fn, timeout = CHECK_TIMEOUT_MS) {
   return { name, fn, timeout };
 }
 /**
+ * Thrown by a check whose subject the environment lacks (a libcef without a patch the
+ * feature needs, a program that is not installed), after checking what it can: the run
+ * prints it as "SKIP" with the reason, never as a pass.
+ */
+export class Skipped extends Error {}
+
+/**
  * Something done at its place in the run that is not a check: it is run whatever
  * BROWSER_E2E_ONLY selects, and a failure ends the run as a harness failure.
  */
@@ -309,8 +334,8 @@ export const activeTitle = async () => {
 
 /**
  * Runs `plan` (checks and steps, in order) against one browser and prints the results:
- * "PASS  name" or "FAIL  name" with the reason, then "N/M passed". Exits non-zero if a
- * check failed.
+ * "PASS  name", or "FAIL  name" or "SKIP  name" with the reason, then "N/M passed" and
+ * how many were skipped. Exits non-zero if a check failed.
  *
  * BROWSER_E2E_ONLY=<regular expression> runs only the checks whose name matches it (for
  * working on a group of checks; the full run is what counts). BROWSER_E2E_LIST=1 prints
@@ -343,7 +368,7 @@ export async function runSuite(plan) {
         await Promise.race([item.fn(), limit]);
         results.push([item.name, "PASS"]);
       } catch (e) {
-        results.push([item.name, `FAIL: ${e.message}`]);
+        results.push([item.name, e instanceof Skipped ? `SKIP: ${e.message}` : `FAIL: ${e.message}`]);
       } finally {
         clearTimeout(timer);
       }
@@ -357,6 +382,7 @@ export async function runSuite(plan) {
     // A browser killed just now may still be writing into it.
     rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
     display?.server.kill("SIGTERM");
+    stopPortalBus();
     if (windows) {
       for (const f of readdirSync(downloads).filter((f) => !downloadsBefore.has(f))) rmSync(join(downloads, f), { force: true });
     } else {
@@ -365,12 +391,15 @@ export async function runSuite(plan) {
   }
 
   let failed = 0;
+  let skipped = 0;
   for (const [name, status] of results) {
-    if (status !== "PASS") failed++;
+    if (status.startsWith("SKIP")) skipped++;
+    else if (status !== "PASS") failed++;
     console.log(`${status.padEnd(6).slice(0, 4)}  ${name}${status === "PASS" ? "" : `\n      ${status}`}`);
   }
   const errors = stderr.split("\n").filter((l) => /^error:|^warning:|:ERROR:/.test(l) && !/portal\.Secret/.test(l));
   if (errors.length) console.log(`\nstderr errors:\n  ${errors.join("\n  ")}`);
-  console.log(`\n${results.length - failed}/${results.length} passed`);
+  const passed = results.length - failed - skipped;
+  console.log(`\n${passed}/${results.length} passed${skipped ? `, ${skipped} skipped` : ""}`);
   process.exit(failed ? 1 : 0);
 }

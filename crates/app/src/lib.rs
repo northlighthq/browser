@@ -3,6 +3,7 @@
 //! tells them apart. On Linux the `browser` executable calls [`run`]; on Windows CEF's
 //! bootstrap executable loads a DLL that does (see `docs/adr/0004-*`).
 
+mod backup;
 mod developer;
 mod input;
 mod installed;
@@ -96,6 +97,16 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     {
         passwords::tpm_access::simulate();
     }
+    // Refused on the real profile by `security::guard::check_switches`.
+    #[cfg(target_os = "linux")]
+    if is_browser_process
+        && let Some(switch) = switches.iter().rev().find(|s| s.name == "portal-bus")
+    {
+        match &switch.value {
+            Some(address) => system::portal::use_bus(address.clone()),
+            None => eprintln!("warning: --portal-bus needs a D-Bus address; using the session bus"),
+        }
+    }
 
     // `args` stays alive as the fallback's storage.
     let args = Args::new();
@@ -116,6 +127,49 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     };
     // Subprocesses never use the data directory; they get an empty path.
     let data_dir = paths.as_ref().map(|p| p.root.clone()).unwrap_or_default();
+    // Before anything reads the profile's state (ADR 0049): an import staged last
+    // session is put in place, then each plain state file is checked and a damaged one
+    // restored from its newest snapshot, before the settings writer could replace it.
+    let mut profile_notices: Vec<String> = Vec::new();
+    let mut settings_restored = false;
+    // Subprocesses draw no interface; the switch is the browser process's.
+    let safe_mode_switch = is_browser_process && security::guard::safe_mode(&switches);
+    // After the preflight, so that a start it refuses is not a failed one; before CEF,
+    // so that one CEF cannot start is; and before anything changes the profile's files,
+    // which only the run holding the profile's lock may do (`system::exits`).
+    let run = paths.as_ref().map(|p| begin_run(&p.root, safe_mode_switch));
+    let owns_profile = run.as_ref().is_some_and(|r| r.marker.is_some());
+    if let Some(p) = paths.as_ref().filter(|_| !owns_profile) {
+        eprintln!(
+            "warning: this run does not hold the run lock of {}: no staged import is applied and no damaged state file restored",
+            p.root.display()
+        );
+    }
+    if let Some(p) = paths.as_ref().filter(|_| owns_profile) {
+        let now = backup::now();
+        match backup::transfer::apply_staged(&p.root, now) {
+            Ok(Some(replaced)) => {
+                let message = format!(
+                    "the imported backup is in place; what it replaced is kept in {}",
+                    replaced.display()
+                );
+                eprintln!("warning: {message}");
+                profile_notices.push(message);
+            }
+            Ok(None) => {}
+            Err(e) => {
+                eprintln!("error: {e}");
+                profile_notices.push(e);
+            }
+        }
+        for broken in backup::snapshots::restore_broken(&p.root, now) {
+            let message = broken.message();
+            eprintln!("warning: {message}");
+            settings_restored |=
+                broken.name.as_str() == settings::FILE_NAME && broken.restored_from.is_some();
+            profile_notices.push(message);
+        }
+    }
     // Read before CEF starts, so no CEF thread waits on the disk.
     let mut settings = match paths
         .as_ref()
@@ -153,16 +207,22 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
             ) {
                 eprintln!("warning: {w}");
             }
-            let cleanup = workspace::session::remove_leftovers(
-                &p.root,
-                &defined,
-                &settings.deleted_containers,
-            );
+            // Settings restored from a snapshot may predate containers made since, or
+            // list deletions that were already done: nothing is deleted this start,
+            // and the next start, with the settings this one saves, does it.
+            let deleted: &[_] = if settings_restored {
+                &[]
+            } else {
+                &settings.deleted_containers
+            };
+            let cleanup = workspace::session::remove_leftovers(&p.root, &defined, deleted);
             for w in &cleanup.warnings {
                 eprintln!("warning: {w}");
             }
             // Deletions carried out leave the list at the next save of the settings.
-            settings.deleted_containers = cleanup.pending;
+            if !settings_restored {
+                settings.deleted_containers = cleanup.pending;
+            }
             cleanup.reserved
         }
         None => Vec::new(),
@@ -191,13 +251,19 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     {
         policy.budget_bytes = mb * 1024 * 1024;
     }
+    let (run_marker, last_run) = match (&paths, run) {
+        (Some(p), Some(run)) => prepare_session(&p.root, run, settings.restore_session),
+        _ => (None, shell::LastRun::default()),
+    };
     let launch = shell::Launch {
         // Refused on the real profile by `security::guard::check_switches`.
         log_events: switches.iter().any(|s| s.name == "log-events"),
         throwaway,
-        // Subprocesses draw no interface; the switch is the browser process's.
-        safe_mode: is_browser_process && security::guard::safe_mode(&switches),
+        // Also after failed starts in a row (`system::exits`).
+        safe_mode: safe_mode_switch || last_run.crash_loop.is_some(),
         plugin_dirs,
+        last_run,
+        profile_notices,
     };
     if launch.safe_mode {
         eprintln!(
@@ -264,12 +330,78 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     }
     // A change saved just before the window closed still reaches the disk.
     shell::finish_settings();
+    // A backup or snapshot being written is not cut short.
+    shell::finish_backups();
     #[cfg(target_os = "linux")]
     shell::stop_plugins();
     shell::finish_site_permissions();
     shutdown();
     remove_chromium_history(&paths.root, &containers);
+    // Last: the run counts as closed properly only once everything else is done.
+    shell::finish_session(&paths.root, run_marker.is_some());
+    drop(run_marker);
     0
+}
+
+/// This run's start as recorded in the profile (`system::exits`): the marker holds the
+/// profile's run lock until it is dropped; it is `None` when another browser runs on
+/// the profile (CEF refuses this one then, and nothing of the other's is touched) or the
+/// record cannot be kept.
+struct RunStart {
+    marker: Option<system::exits::Marker>,
+    start: Option<system::exits::Start>,
+    busy: bool,
+}
+
+/// Records this run's start in the profile and takes the profile's run lock.
+fn begin_run(root: &std::path::Path, safe_mode: bool) -> RunStart {
+    use system::exits::{self, Begin};
+    match exits::begin(root, exits::now(), safe_mode) {
+        Ok(Begin::Owned { marker, start }) => RunStart {
+            marker: Some(marker),
+            start: Some(start),
+            busy: false,
+        },
+        Ok(Begin::Busy) => RunStart {
+            marker: None,
+            start: None,
+            busy: true,
+        },
+        Err(e) => {
+            eprintln!(
+                "warning: {e}; whether the last run closed properly is unknown, so its tabs are kept"
+            );
+            RunStart {
+                marker: None,
+                start: None,
+                busy: false,
+            }
+        }
+    }
+}
+
+/// Turns the session the last run left into a waiting one, or removes it
+/// (`saved_session::files::prepare`), unless another browser runs on the profile.
+fn prepare_session(
+    root: &std::path::Path,
+    run: RunStart,
+    mode: workspace::saved_session::files::RestoreMode,
+) -> (Option<system::exits::Marker>, shell::LastRun) {
+    if run.busy {
+        return (None, shell::LastRun::default());
+    }
+    let unclean = run.start.is_none_or(|s| s.unclean);
+    let prepared = workspace::saved_session::files::prepare(root, mode, unclean);
+    for warning in &prepared.warnings {
+        eprintln!("warning: {warning}");
+    }
+    let last_run = shell::LastRun {
+        recorded: run.marker.is_some(),
+        unclean: run.start.is_some_and(|s| s.unclean),
+        crash_loop: run.start.and_then(|s| s.crash_loop),
+        waiting: prepared.waiting,
+    };
+    (run.marker, last_run)
 }
 
 /// Removes Chromium's history database (`security::privacy::CHROMIUM_HISTORY_FILES`) from the

@@ -1,10 +1,12 @@
 //! CEF application object, shared by the browser process and all subprocesses.
 
 use crate::memory::governor::Policy;
+use crate::security::guard;
 use crate::security::privacy;
 use crate::settings::Settings;
 use crate::shell;
 use crate::system::contents;
+use crate::system::flags;
 #[cfg(target_os = "linux")]
 use crate::system::scope;
 use crate::system::tuning;
@@ -34,15 +36,19 @@ wrap_app! {
             // Background services stay off and GPC follows the profile preference; see
             // `privacy` and `docs/privacy.md`.
             let privacy = privacy::startup(&self.settings.privacy);
-            for switch in tuning::SWITCHES.iter().chain(&privacy.switches) {
+            for switch in guard::HARDENING_SWITCHES
+                .iter()
+                .chain(tuning::SWITCHES)
+                .chain(&privacy.switches)
+            {
                 command_line.append_switch(Some(&CefString::from(*switch)));
             }
             let disabled: Vec<&str> = tuning::DISABLED_FEATURES
                 .iter()
+                .chain(tuning::PLATFORM_DISABLED_FEATURES)
                 .chain(&privacy.disabled_features)
                 .copied()
                 .collect();
-            merge_feature_switch(command_line, "disable-features", &disabled);
             let mut enabled: Vec<&str> = tuning::ENABLED_FEATURES
                 .iter()
                 .chain(&privacy.enabled_features)
@@ -53,7 +59,25 @@ wrap_app! {
             if contents::can_discard_in_place() {
                 enabled.push("WebContentsDiscard");
             }
-            merge_feature_switch(command_line, "enable-features", &enabled);
+            // The user's Chromium options (Settings, Chromium), validated against the
+            // catalog when the settings were loaded. Safe mode starts Chromium as the
+            // browser sets it, so a choice that keeps Chromium from starting can be undone.
+            let no_choices = flags::Choices::new();
+            let choices = if self.launch.safe_mode {
+                &no_choices
+            } else {
+                &self.settings.chromium
+            };
+            let existing_disabled = CefString::from(
+                &command_line.switch_value(Some(&CefString::from("disable-features"))),
+            )
+            .to_string();
+            for warning in flags::overridden(choices, &existing_disabled) {
+                eprintln!("warning: {warning}");
+            }
+            let features = flags::features(choices, &enabled, &disabled);
+            merge_feature_switch(command_line, "disable-features", &features.disabled);
+            merge_feature_switch(command_line, "enable-features", &features.enabled);
         }
 
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {

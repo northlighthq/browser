@@ -174,6 +174,18 @@ fn on_worker(job: Job) {
     start_worker(&mut worker, job);
 }
 
+/// Holds the plugin store's thread for a backup: once every job handed to it before is
+/// done it answers on `held`, then runs nothing until `release` answers or is dropped
+/// (at most `keys::HOLD_LIMIT`), so a backup never takes install records from the
+/// middle of an install.
+pub(in crate::shell) fn hold_worker(held: mpsc::Sender<()>, release: mpsc::Receiver<()>) {
+    on_worker(Box::new(move || {
+        if held.send(()).is_ok() {
+            let _ = release.recv_timeout(crate::passwords::keys::HOLD_LIMIT);
+        }
+    }));
+}
+
 fn start_worker(worker: &mut Option<mpsc::Sender<Job>>, first: Job) {
     let (sender, receiver) = mpsc::channel::<Job>();
     let started = std::thread::Builder::new()

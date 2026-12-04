@@ -10,12 +10,27 @@ use crate::security::shield::lists::FilterList;
 use crate::security::sitecard::{CardKind, StorageType};
 use crate::settings::{AddressBar, NewTabPosition, SidebarSide};
 use crate::ui::theme::{Accent, Corners, Density};
+use crate::workspace::saved_session::files::RestoreMode;
 use crate::workspace::session::ContainerId;
 use crate::workspace::spaces::{Color, GroupId, Icon, WorkspaceId};
-use crate::workspace::tabs::TabId;
+use crate::workspace::tabs::{SelectMode, TabId};
 #[cfg(test)]
 use plugins::events::EventKind;
 use serde::Deserialize;
+
+/// The answer to the offer of the tabs of earlier runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum SessionAnswer {
+    /// Opens them (after an unlock of the Passwords keyring they are sealed to), asleep
+    /// except the one that was shown.
+    Restore,
+    /// Removes them.
+    Discard,
+    /// Keeps them for the next start; the settings still offer them in this run.
+    Later,
+}
 
 /// What a plugin's control sent: a button or menu item, a switch's new state, a
 /// select's option or a text field's text.
@@ -83,10 +98,26 @@ pub enum Command {
         container: ContainerId,
         restore: bool,
     },
+    /// Answers the offer to bring back the tabs of earlier runs.
+    RestoreSession {
+        answer: SessionAnswer,
+    },
+    /// When the tabs of the last run are offered again; `never` also removes what was
+    /// kept.
+    SetRestoreMode {
+        mode: RestoreMode,
+    },
+    /// Hides the notice that the browser started in safe mode after failed starts;
+    /// `start_normally` forgets those starts, so the next start is a normal one.
+    DismissCrashLoop {
+        start_normally: bool,
+    },
     /// Opens `url` (already a URL, not address-bar input) in a new tab.
     OpenTab {
         url: String,
     },
+    /// Closes tab `id`; with `None` (Ctrl+W), the selection, or the active tab when
+    /// nothing is selected.
     CloseTab {
         id: Option<TabId>,
     },
@@ -108,6 +139,30 @@ pub enum Command {
         before: Option<TabId>,
         workspace: Option<WorkspaceId>,
         group: Option<GroupId>,
+    },
+    /// Places tabs `ids` (a dropped stack, at most `tabs::MAX_STACK`), in that order,
+    /// just before `before` (`None`: at the end of the list), in `workspace` and `group`
+    /// as `MoveTab` places one tab; pinned tabs are unpinned first. Tabs that may not
+    /// join `group` stay where they are (see `spaces::stack_landing`). The stack becomes
+    /// the selection.
+    MoveTabs {
+        ids: Vec<TabId>,
+        before: Option<TabId>,
+        workspace: Option<WorkspaceId>,
+        group: Option<GroupId>,
+    },
+    /// Changes the selection of several tabs with a click on tab `id` (see
+    /// `tabs::Selection::click`).
+    SelectTab {
+        id: TabId,
+        mode: SelectMode,
+    },
+    /// Ends the selection of several tabs (Escape, a click elsewhere).
+    ClearSelection,
+    /// Closes tabs `ids` (at most `tabs::MAX_STACK`), showing first the nearest tab
+    /// that stays when the active tab is among them.
+    CloseTabs {
+        ids: Vec<TabId>,
     },
     /// Pins a tab (listed above the other tabs) or unpins it.
     SetPinned {
@@ -217,12 +272,18 @@ pub enum Command {
     Back,
     Forward,
     Reload,
+    /// Reloads the active tab and everything its page loads from the network, never
+    /// from the cache.
+    ReloadBypassingCache,
     Stop,
     /// Loads the search engine's start page (`omnibox::HOME_URL`) in the active tab.
     Home,
     FocusAddressBar,
     /// Opens the find bar in the UI.
     FocusFind,
+    /// Prints the active tab's page, which saves it as a PDF in the download folder once
+    /// the user agrees (`shell::handlers::print`, ADR 0043).
+    Print,
     /// Finds `text` in the active tab; `next` continues the current search instead of
     /// starting a new one, `forward` picks the direction.
     Find {
@@ -386,6 +447,15 @@ pub enum Command {
         #[cfg_attr(test, ts(type = "number | null"))]
         mib: Option<u64>,
     },
+    /// Turns an option of the Chromium catalog (`system::flags`) on or off, or back to
+    /// its default (`None`). Features apply at the next start, preferences at once; an id
+    /// that is not in the catalog is refused, with the reason when it is a refused one.
+    SetChromiumOption {
+        id: String,
+        on: Option<bool>,
+    },
+    /// Puts every Chromium option back to its default.
+    ResetChromiumOptions,
     /// Grants or revokes a capability its manifest lists to an unpacked plugin
     /// (`--load-plugin`, throwaway profiles only); sensitive capabilities are refused,
     /// and so is any installed plugin (its grants change through `Plugins`, by consent).
@@ -675,6 +745,44 @@ pub enum Command {
     Passwords {
         action: PasswordsAction,
     },
+    /// Settings, Backups: exporting the profile's state to an encrypted file and
+    /// importing one at the next start (ADR 0049).
+    Backups {
+        action: BackupAction,
+    },
+}
+
+/// What the user did in Settings, Backups.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(tag = "do", rename_all = "snake_case", deny_unknown_fields)]
+pub enum BackupAction {
+    /// Writes a backup to the download folder, protected by `passphrase` or, without
+    /// one, by a recovery code shown once.
+    Export {
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        passphrase: Option<SecretText>,
+    },
+    /// The user has seen the recovery code of the last export.
+    DismissCode,
+    /// Copies the recovery code of the last export; the clipboard is emptied later, as
+    /// for a copied password.
+    CopyCode,
+    /// Chooses the backup file to import: the system's file chooser, or `path` on
+    /// throwaway profiles (automated tests).
+    Choose {
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        path: Option<String>,
+    },
+    /// Opens the chosen file with a passphrase or recovery code and shows what it
+    /// holds; nothing changes yet.
+    Check { secret: SecretText },
+    /// Imports the opened backup at the next start.
+    Confirm,
+    /// Drops the chosen or opened file and the import waiting for the next start.
+    Cancel,
 }
 
 /// A password, PIN or recovery code typed in the browser's own UI. Zeroed when dropped,
@@ -974,14 +1082,27 @@ pub fn announced(command: &Command) -> Announced {
             Silent("hides a message in the UI page; nothing in the browser changes")
         }
         Command::RestoreContainerTabs { .. } => Emits(&[K::TabCreated, K::TabActivated]),
+        // Restored tabs report themselves; a discarded offer changes nothing in the window.
+        Command::RestoreSession { .. } => Emits(&[K::TabCreated, K::TabActivated]),
+        Command::SetRestoreMode { .. } => Silent(
+            "whether the browser keeps its tabs between runs is not in the event catalog: it is the user's own record of what they browse",
+        ),
+        Command::DismissCrashLoop { .. } => {
+            Silent("about the browser's own starts; nothing in the window changes but a notice")
+        }
         Command::NewTab | Command::OpenTab { .. } | Command::ReopenClosedTab => {
             Emits(&[K::TabCreated, K::TabActivated])
         }
         Command::CloseTab { .. } | Command::CloseTabUnprompted => Emits(&[K::TabClosed]),
+        Command::CloseTabs { .. } => Emits(&[K::TabClosed, K::TabActivated]),
         Command::Activate { .. } | Command::NextTab | Command::PreviousTab => {
             Emits(&[K::TabActivated, K::WorkspaceSwitched, K::SplitClosed])
         }
         Command::MoveTab { .. } => Emits(&[K::TabMoved]),
+        Command::MoveTabs { .. } => Emits(&[K::TabMoved, K::TabPinned]),
+        Command::SelectTab { .. } | Command::ClearSelection => Silent(
+            "a selection changes nothing until an action runs on it, which reports its own events",
+        ),
         Command::SetPinned { .. } => Emits(&[K::TabPinned]),
         Command::ToggleBookmark { .. } => {
             Silent("bookmarks are not in the event catalog: an event would carry the address")
@@ -1017,11 +1138,13 @@ pub fn announced(command: &Command) -> Announced {
         | Command::Back
         | Command::Forward
         | Command::Reload
+        | Command::ReloadBypassingCache
         | Command::Home => Silent("the navigation reports itself (navigation.committed)"),
         Command::Stop => Silent("the tab reports its loading state (tab.loaded)"),
         Command::FocusAddressBar | Command::FocusFind => {
             Silent("moves the keyboard focus; typed text never produces events")
         }
+        Command::Print => Silent("the saved PDF reports itself as a download (download.completed)"),
         Command::Find { .. } => Emits(&[K::FindStarted, K::FindEnded]),
         Command::StopFind => Emits(&[K::FindEnded]),
         Command::ZoomIn | Command::ZoomOut | Command::ZoomReset => {
@@ -1070,6 +1193,8 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetFilterList { .. }
         | Command::SetDownloadDir { .. }
         | Command::SetMemoryBudget { .. }
+        | Command::SetChromiumOption { .. }
+        | Command::ResetChromiumOptions
         | Command::BindShortcut { .. }
         | Command::UnbindShortcut { .. }
         | Command::ResetShortcuts { .. }
@@ -1082,6 +1207,9 @@ pub fn announced(command: &Command) -> Announced {
         ),
         Command::Plugins { .. } => Silent(
             "which plugins are installed and what they may do is never passed on to plugins; a plugin learns of its own grants through grants_changed",
+        ),
+        Command::Backups { .. } => Silent(
+            "backups hold the keyrings and saved logins; typed passphrases never produce events, and an import changes nothing until the next start",
         ),
         Command::PlacePluginWidget { .. }
         | Command::ChangePluginWidget { .. }
@@ -1249,6 +1377,35 @@ mod tests {
     }
 
     #[test]
+    fn parses_selection_commands_and_refuses_unknown_modes() {
+        assert_eq!(
+            parse(r#"{"cmd":"select_tab","id":3,"mode":"range"}"#),
+            Ok(Command::SelectTab {
+                id: 3,
+                mode: SelectMode::Range
+            })
+        );
+        for bad in [
+            r#"{"cmd":"select_tab","id":3,"mode":"Range"}"#,
+            r#"{"cmd":"select_tab","id":3,"mode":"all"}"#,
+            r#"{"cmd":"select_tab","id":3,"mode":"only"}"#,
+            r#"{"cmd":"select_tab","id":-1,"mode":"only"}"#,
+            r#"{"cmd":"move_tabs","ids":[1,"2"],"before":null,"workspace":null,"group":null}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        assert_eq!(
+            parse(r#"{"cmd":"move_tabs","ids":[5,2],"before":4,"workspace":null,"group":7}"#),
+            Ok(Command::MoveTabs {
+                ids: vec![5, 2],
+                before: Some(4),
+                workspace: None,
+                group: Some(7)
+            })
+        );
+    }
+
+    #[test]
     fn filter_list_commands_name_catalog_lists_only() {
         assert_eq!(
             parse(r#"{"cmd":"set_filter_list","list":"ublock_filters","enabled":true}"#),
@@ -1298,6 +1455,47 @@ mod tests {
         assert!(parse(r#"{"cmd":"open_menu","target":{"kind":"page"},"x":0,"y":0}"#).is_err());
         assert!(parse(r#"{"cmd":"choose_menu_item","menu":3,"item":-1}"#).is_err());
         assert!(parse(r#"{"cmd":"open_menu","x":0,"y":0}"#).is_err());
+    }
+
+    #[test]
+    fn backup_actions_parse_strictly() {
+        assert_eq!(
+            parse(r#"{"cmd":"backups","action":{"do":"export"}}"#),
+            Ok(Command::Backups {
+                action: BackupAction::Export { passphrase: None }
+            })
+        );
+        assert!(matches!(
+            parse(r#"{"cmd":"backups","action":{"do":"export","passphrase":"long enough words"}}"#),
+            Ok(Command::Backups {
+                action: BackupAction::Export {
+                    passphrase: Some(_)
+                }
+            })
+        ));
+        assert_eq!(
+            parse(r#"{"cmd":"backups","action":{"do":"choose","path":"/home/u/a.backup"}}"#),
+            Ok(Command::Backups {
+                action: BackupAction::Choose {
+                    path: Some("/home/u/a.backup".into())
+                }
+            })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"backups","action":{"do":"copy_code"}}"#),
+            Ok(Command::Backups {
+                action: BackupAction::CopyCode
+            })
+        );
+        for malformed in [
+            r#"{"cmd":"backups","action":{"do":"check"}}"#,
+            r#"{"cmd":"backups","action":{"do":"check","secret":7}}"#,
+            r#"{"cmd":"backups","action":{"do":"export","passphrase":"x","to":"/home"}}"#,
+            r#"{"cmd":"backups","action":{"do":"apply_now"}}"#,
+            r#"{"cmd":"backups"}"#,
+        ] {
+            assert!(parse(malformed).is_err(), "accepted {malformed}");
+        }
     }
 
     #[test]
@@ -1635,6 +1833,15 @@ mod tests {
                 container: 1,
                 restore: true,
             },
+            Command::RestoreSession {
+                answer: SessionAnswer::Restore,
+            },
+            Command::SetRestoreMode {
+                mode: RestoreMode::AfterCrash,
+            },
+            Command::DismissCrashLoop {
+                start_normally: true,
+            },
             Command::SetAddressBar {
                 position: AddressBar::Top,
             },
@@ -1672,6 +1879,18 @@ mod tests {
                 workspace: None,
                 group: None,
             },
+            Command::MoveTabs {
+                ids: vec![1, 2],
+                before: None,
+                workspace: None,
+                group: None,
+            },
+            Command::SelectTab {
+                id: 1,
+                mode: SelectMode::Toggle,
+            },
+            Command::ClearSelection,
+            Command::CloseTabs { ids: vec![1, 2] },
             Command::SetPinned {
                 id: 1,
                 pinned: true,
@@ -1727,10 +1946,12 @@ mod tests {
             Command::Back,
             Command::Forward,
             Command::Reload,
+            Command::ReloadBypassingCache,
             Command::Stop,
             Command::Home,
             Command::FocusAddressBar,
             Command::FocusFind,
+            Command::Print,
             Command::Find {
                 text: "a".into(),
                 forward: true,
@@ -1774,6 +1995,11 @@ mod tests {
             Command::SetSiteAllowed { allowed: true },
             Command::SetDownloadDir { path: None },
             Command::SetMemoryBudget { mib: None },
+            Command::SetChromiumOption {
+                id: "back-forward-cache".into(),
+                on: Some(true),
+            },
+            Command::ResetChromiumOptions,
             Command::PluginGrant {
                 plugin: "org.example.a".into(),
                 capability: "tabs.read".into(),

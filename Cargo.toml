@@ -93,6 +93,10 @@ wasmi = { version = "=2.0.5", default-features = false, features = ["stable", "s
 # bytecode format change between releases. Only the `std` feature: no module loader
 # files, no Tokio, no dynamic loading.
 rquickjs = { version = "=0.15.0", default-features = false, features = ["std"] }
+# D-Bus client (MIT) for the XDG desktop portal's file chooser (ADR 0041), pure Rust, run
+# on a worker thread through `zbus::block_on`. Only `default-rt`: the connection and its
+# small runtime, without the proxy macros, the object server and `tracing`.
+zbus = { version = "6.6.0", default-features = false, features = ["default-rt"] }
 # Text-format WebAssembly for the plugin host's tests only (Bytecode Alliance's
 # wasm-tools; Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT).
 wat = "1.263.0"

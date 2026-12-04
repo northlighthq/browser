@@ -109,6 +109,7 @@ pub(super) fn step_tab(step: isize) -> Result<(), String> {
 
 /// Shows tab `id` next to the active tab in split view.
 pub(super) fn split_with(id: TabId) -> Result<(), String> {
+    leave_fullscreen();
     let ok = with_shell(|s| {
         let active = s.tabs.active()?;
         (active != id && s.entries.contains_key(&id)).then(|| s.split = Some(id))
@@ -143,6 +144,7 @@ pub(super) fn resize_split(screen_x: Option<i32>) -> Result<(), String> {
 
 /// Ends split view, keeping the active tab on screen.
 pub(super) fn close_split() -> Result<(), String> {
+    leave_fullscreen();
     let (active, was_split) = with_shell(|s| (s.tabs.active(), s.split.take().is_some()));
     if let Some(active) = active {
         activate(active, true);
@@ -224,5 +226,156 @@ pub(super) fn toggle_bookmark(id: TabId) -> Result<(), String> {
             Ok(())
         }
         Err(e) => Err(format!("cannot bookmark tab {id}: {e}")),
+    }
+}
+
+/// Places the dropped stack `ids` (see `Command::MoveTabs`) and makes it the selection.
+pub(super) fn place_stack(
+    ids: Vec<TabId>,
+    before: Option<TabId>,
+    workspace: Option<WorkspaceId>,
+    group: Option<GroupId>,
+) -> Result<(), String> {
+    if ids.len() > tabs::MAX_STACK {
+        return Err(format!(
+            "cannot move {} tabs at once: at most {} can be",
+            ids.len(),
+            tabs::MAX_STACK
+        ));
+    }
+    let mut stack: Vec<TabId> = Vec::with_capacity(ids.len());
+    for id in ids {
+        if !stack.contains(&id) {
+            stack.push(id);
+        }
+    }
+    let plan = with_shell(|s| {
+        let mut sessions = Vec::with_capacity(stack.len());
+        for id in &stack {
+            let entry = s.entries.get(id).ok_or_else(|| format!("no tab {id}"))?;
+            sessions.push((*id, entry.session, entry.pinned));
+        }
+        let first = sessions.first().ok_or("no tabs")?.0;
+        let to = workspace
+            .or_else(|| s.entries.get(&first).map(|e| e.workspace))
+            .ok_or_else(|| format!("no tab {first}"))?;
+        let order = workspace_tabs(s, to);
+        if before.is_some_and(|b| !order.contains(&b)) {
+            return Err(format!("tab {before:?} is not in workspace {to}"));
+        }
+        let group_private = match group {
+            Some(g) => Some(
+                s.spaces
+                    .group(g)
+                    .ok_or_else(|| format!("no group {g}"))?
+                    .private,
+            ),
+            None => None,
+        };
+        let (lands, stays) = spaces::stack_landing(
+            &sessions
+                .iter()
+                .map(|&(id, session, _)| (id, session))
+                .collect::<Vec<_>>(),
+            group_private,
+        );
+        let landmark = tabs::stack_landmark(&order, &lands, before);
+        let pinned: Vec<TabId> = sessions
+            .iter()
+            .filter(|&&(id, _, pinned)| pinned && lands.contains(&id))
+            .map(|&(id, _, _)| id)
+            .collect();
+        Ok::<_, String>((to, lands, stays, landmark, pinned))
+    });
+    let (to, lands, stays, landmark, pinned) = match plan {
+        Ok(plan) => plan,
+        Err(e) => {
+            push_state();
+            return Err(format!("cannot move the dragged tabs: {e}"));
+        }
+    };
+    let mut errors = Vec::new();
+    for id in &lands {
+        if pinned.contains(id)
+            && let Err(e) = set_pinned(*id, false)
+        {
+            errors.push(e);
+            continue;
+        }
+        if let Err(e) = place_tab(*id, landmark, Some(to), group) {
+            errors.push(e);
+        }
+    }
+    with_shell(|s| s.selection.set(&lands));
+    push_state();
+    if !stays.is_empty() {
+        errors.push(format!(
+            "tabs {stays:?} stay where they are: their session may not join group {group:?}"
+        ));
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("; "))
+    }
+}
+
+/// Changes the selection with a click on tab `id` (see `tabs::Selection::click`).
+pub(super) fn select_tab(id: TabId, mode: SelectMode) -> Result<(), String> {
+    let found = with_shell(|s| {
+        if !s.entries.contains_key(&id) {
+            return false;
+        }
+        // Tabs that closed or left the workspace on screen leave the selection first.
+        let listed = workspace_tabs(s, s.active_workspace);
+        s.selection.retain(|t| listed.contains(&t));
+        s.selection.click(id, mode, &shown_tabs(s), s.tabs.active());
+        true
+    });
+    push_state();
+    if found {
+        Ok(())
+    } else {
+        Err(format!("cannot select tab {id}: no such tab"))
+    }
+}
+
+/// Ends the selection.
+pub(super) fn clear_selection() -> Result<(), String> {
+    with_shell(|s| s.selection.clear());
+    push_state();
+    Ok(())
+}
+
+/// Closes tabs `ids`. When the active tab is among them, the nearest tab that stays
+/// is shown first (see `tabs::after_closing`), so the others are not shown in turn.
+pub(super) fn close_tabs(ids: &[TabId]) -> Result<(), String> {
+    if ids.len() > tabs::MAX_STACK {
+        return Err(format!(
+            "cannot close {} tabs at once: at most {} can be",
+            ids.len(),
+            tabs::MAX_STACK
+        ));
+    }
+    let next = with_shell(|s| {
+        tabs::after_closing(&workspace_tabs(s, s.active_workspace), ids, s.tabs.active())
+    });
+    if let Some(next) = next {
+        activate(next, true);
+    }
+    for &id in ids {
+        close_tab(Some(id));
+    }
+    Ok(())
+}
+
+/// Closes the selection, or the active tab when nothing is selected (Ctrl+W).
+pub(super) fn close_selection_or_active() -> Result<(), String> {
+    let selected = with_shell(|s| selected(s));
+    if selected.is_empty() {
+        close_tab(None);
+        Ok(())
+    } else {
+        close_tabs(&selected)
     }
 }

@@ -312,6 +312,7 @@ const DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::CloseTab, VK_W, CONTROL),
     (Action::FocusAddressBar, VK_L, CONTROL),
     (Action::FocusFind, VK_F, CONTROL),
+    (Action::Print, VK_P, CONTROL),
     (Action::ReopenClosedTab, VK_T, CONTROL | SHIFT),
     (Action::NewPrivateTab, VK_N, CONTROL | SHIFT),
     (Action::NewContainerTab, VK_E, CONTROL | SHIFT),
@@ -334,6 +335,10 @@ const DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::SwitchWorkspace9, VK_9, ALT),
     (Action::Reload, VK_R, CONTROL),
     (Action::Reload, VK_F5, 0),
+    // As in other browsers.
+    (Action::ReloadBypassingCache, VK_R, CONTROL | SHIFT),
+    (Action::ReloadBypassingCache, VK_F5, SHIFT),
+    (Action::ReloadBypassingCache, VK_F5, CONTROL),
     (Action::NextTab, VK_TAB, CONTROL),
     (Action::PreviousTab, VK_TAB, CONTROL | SHIFT),
     (Action::Back, VK_LEFT, ALT),
@@ -845,6 +850,8 @@ mod tests {
             (CONTROL, VK_W) => Some(Command::CloseTab { id: None }),
             (CONTROL, VK_L) => Some(Command::FocusAddressBar),
             (CONTROL, VK_F) => Some(Command::FocusFind),
+            // Added with printing as saving a PDF.
+            (CONTROL, VK_P) => Some(Command::Print),
             (m, VK_T) if m == CONTROL | SHIFT => Some(Command::ReopenClosedTab),
             (m, VK_N) if m == CONTROL | SHIFT => Some(Command::NewPrivateTab),
             (CONTROL, VK_OEM_PLUS | VK_ADD) => Some(Command::ZoomIn),
@@ -859,9 +866,12 @@ mod tests {
             (m, VK_TAB) if m == CONTROL | SHIFT => Some(Command::PreviousTab),
             (ALT, VK_LEFT) => Some(Command::Back),
             (ALT, VK_RIGHT) => Some(Command::Forward),
-            // Added with the dock of developer tools, the only new default chords.
+            // Added with the dock of developer tools.
             (0, VK_F12) => Some(Command::ToggleDevTools),
             (m, VK_I) if m == CONTROL | SHIFT => Some(Command::ToggleDevTools),
+            // Added with reloading past the cache.
+            (m, VK_R) if m == CONTROL | SHIFT => Some(Command::ReloadBypassingCache),
+            (SHIFT, VK_F5) | (CONTROL, VK_F5) => Some(Command::ReloadBypassingCache),
             _ => None,
         }
     }

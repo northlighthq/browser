@@ -29,10 +29,10 @@ pub(super) fn copy_password(password: Secret) {
     schedule(ClipboardTask::new(token), CLIPBOARD_MS + COPY_DELAY_MS);
 }
 
-/// Copies the recovery code a vault card shows, from the card's Copy button; it leaves
-/// the clipboard like a copied password. The card keeps the keyboard focus: the UI
-/// page copies without it (the TPM command's copy does the same).
-pub(super) fn copy_recovery_code(code: &str) {
+/// Copies the recovery code a vault card or Settings › Backups shows, from its Copy
+/// button; it leaves the clipboard like a copied password. The card keeps the keyboard
+/// focus: the UI page copies without it (the TPM command's copy does the same).
+pub(in crate::shell) fn copy_recovery_code(code: &str) {
     let token = with_shell(|s| {
         s.next_menu = s.next_menu.wrapping_add(1);
         s.next_menu

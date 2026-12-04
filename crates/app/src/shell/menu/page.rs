@@ -112,6 +112,7 @@ pub(in crate::shell) fn open_page_menu(
         .set("can_go_forward", can_go_forward)
         .set("loading", loading)
         .set("page.has_address", !page_url.is_empty())
+        .set("page.has_source", omnibox::view_source(&page_url).is_some())
         .set("page.active", active)
         .set("search.engine", engine)
         .set("containers", !containers.is_empty());
