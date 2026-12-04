@@ -53,6 +53,10 @@ Chrome's or Google's user interface.
   from other tabs, and discarded when the session's last tab closes. Containers: named
   sessions with their own cookies and storage in the profile, optionally the default of
   a workspace (`docs/adr/0007-session-isolation.md`).
+- Restoring tabs: the open tabs, workspaces, groups and pinned tabs are kept between
+  runs sealed to the saved passwords' keyring, and offered at the next start, which
+  restores them after an unlock (`docs/adr/0048-sealed-session-restore.md`). Repeated
+  failed starts start the browser in safe mode.
 - Startup hardening: the Chromium sandbox is always on, remote debugging is off, and
   switches that open debugging channels, load extensions or weaken isolation are refused on
   the real profile.

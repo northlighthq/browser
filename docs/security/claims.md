@@ -197,6 +197,24 @@ Unit tests: `cargo test -p app keys:: logins:: guard:: tpm_access::`, `cargo tes
 | Choosing a hint fills only the login it names, and only if the store has that login for the field's site. | Verified | `keys::tests::filling_refuses_a_login_of_another_site`; "with hints on, a locked dropdown shows masked user names; one unlocks and fills that login" |
 | A hint lookup costs 50 to 100 ms. | Verified on one machine | `results/lookup-kdf-2026-12-01` (75 ms median, 82 ms p95) |
 
+## Open tabs kept between runs (`docs/adr/0048-sealed-session-restore.md`)
+
+| Claim | Status | Tests |
+| --- | --- | --- |
+| The open tabs reach the disk only sealed to the Passwords keyring's inbox key: no address, title or group name of a kept tab is in any session file or the run record in plain form. | Verified | `saved_session::tests::a_sealed_session_opens_only_with_its_keyring_and_holds_no_address_in_plain_form`; "open tabs are saved sealed: no address or private tab in plain form" (byte search of `session/` and `run-state.json`) |
+| Private tabs, tabs of private groups, protected containers' tabs and blank tabs are never kept. | Verified | `saved_session::tests::private_protected_and_blank_tabs_are_never_kept`; "open tabs are saved sealed: no address or private tab in plain form"; "after a clean restart the tabs are offered, restored after an unlock, asleep but the shown one, without private tabs" |
+| Without a Passwords keyring, or without its key on disk, nothing is written. | Verified (the writer); the shell's check UNVERIFIED end to end | `saved_session::tests::nothing_is_written_without_a_key_of_the_keyring` |
+| A session opens only with the keyring it was sealed to; a wrong keyring, a forged keyring id, a swapped key, any truncation, any changed byte and another version are refused. | Verified | `saved_session::tests::a_sealed_session_opens_only_with_its_keyring_and_holds_no_address_in_plain_form` |
+| The plaintext is parsed strictly even after it authenticated: truncations, trailing bytes, out-of-range indexes, counts and lengths, non-zero padding and unknown versions are refused; the format matches its documentation byte for byte. | Verified | `saved_session::tests::the_format_is_written_as_documented_and_read_back`, `saved_session::tests::every_truncation_and_trailing_byte_is_refused`, `saved_session::tests::damaged_or_hostile_plaintexts_are_refused` |
+| A session file's size shows only how many 4 KiB buckets it fills. | Verified | `saved_session::tests::the_size_shows_only_buckets` |
+| A session is never overwritten before it was answered: the last run's becomes a waiting one, removed only when restored, discarded, when restoring is turned off, or beyond eight (said on stderr). | Verified | `saved_session::tests::the_last_session_waits_or_goes_as_the_setting_and_the_exit_say`, `saved_session::tests::beyond_the_limit_the_oldest_waiting_sessions_go_and_it_is_said` |
+| The key sessions are sealed to is pinned for the run; a replaced key file is detected at the next unlock, said in the window and written back. | Verified | `saved_session::tests::the_key_is_pinned_for_the_run_and_a_new_one_seals_again`, `keys::tests::a_replaced_session_key_is_reported_and_written_again_at_the_next_unlock` |
+| A replaced key file is detected before tabs are sealed to it in a new run. | Not claimed | Nothing can authenticate it while the keyring is locked (ADR 0048). |
+| Restoring needs an unlock; restored tabs are asleep except the one that was shown; waiting sessions that do not open are kept, not dropped. | Verified | `keys::tests::the_session_key_is_the_passwords_keyrings_and_opens_what_was_sealed_to_it`; "after a clean restart the tabs are offered, restored after an unlock, asleep but the shown one, without private tabs", "after the browser is killed the offer says it did not close properly, and restores" |
+| Keys are not rotated while sessions wait; a rotation replaces the session key. | Verified | `keys::tests::keys_are_not_rotated_while_sessions_wait_and_a_rotation_replaces_the_session_key` |
+| A run that did not close properly is recognised at the next start, and a second launch on a running profile is not taken for one. | Verified | `exits::tests::a_run_still_recorded_as_running_did_not_close_properly`, `exits::tests::a_second_process_on_the_profile_touches_nothing`, `exits::tests::a_clean_exit_is_seen_by_the_next_start` |
+| Three failed starts within 15 minutes start the browser in safe mode, said on stderr and in the window; a stable run, a clean exit or "Start normally next time" ends it; a safe mode the user chose neither counts nor clears. | Verified | `exits::tests::*`; "three failed starts in a row start the browser in safe mode, with a way back" |
+
 ## Replaced interface pieces and safe mode (`docs/adr/0032-experience-plugins-replace-interface-pieces.md`)
 
 | Claim | Status | Tests |
