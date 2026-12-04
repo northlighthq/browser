@@ -3,6 +3,7 @@
 //! tells them apart. On Linux the `browser` executable calls [`run`]; on Windows CEF's
 //! bootstrap executable loads a DLL that does (see `docs/adr/0004-*`).
 
+mod backup;
 mod developer;
 mod input;
 mod installed;
@@ -126,6 +127,36 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     };
     // Subprocesses never use the data directory; they get an empty path.
     let data_dir = paths.as_ref().map(|p| p.root.clone()).unwrap_or_default();
+    // Before anything reads the profile's state (ADR 0049): an import staged last
+    // session is put in place, then each plain state file is checked and a damaged one
+    // restored from its newest snapshot, before the settings writer could replace it.
+    let mut profile_notices: Vec<String> = Vec::new();
+    let mut settings_restored = false;
+    if let Some(p) = &paths {
+        let now = backup::now();
+        match backup::transfer::apply_staged(&p.root, now) {
+            Ok(Some(replaced)) => {
+                let message = format!(
+                    "the imported backup is in place; what it replaced is kept in {}",
+                    replaced.display()
+                );
+                eprintln!("warning: {message}");
+                profile_notices.push(message);
+            }
+            Ok(None) => {}
+            Err(e) => {
+                eprintln!("error: {e}");
+                profile_notices.push(e);
+            }
+        }
+        for broken in backup::snapshots::restore_broken(&p.root, now) {
+            let message = broken.message();
+            eprintln!("warning: {message}");
+            settings_restored |=
+                broken.name.as_str() == settings::FILE_NAME && broken.restored_from.is_some();
+            profile_notices.push(message);
+        }
+    }
     // Read before CEF starts, so no CEF thread waits on the disk.
     let mut settings = match paths
         .as_ref()
@@ -163,16 +194,22 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
             ) {
                 eprintln!("warning: {w}");
             }
-            let cleanup = workspace::session::remove_leftovers(
-                &p.root,
-                &defined,
-                &settings.deleted_containers,
-            );
+            // Settings restored from a snapshot may predate containers made since, or
+            // list deletions that were already done: nothing is deleted this start,
+            // and the next start, with the settings this one saves, does it.
+            let deleted: &[_] = if settings_restored {
+                &[]
+            } else {
+                &settings.deleted_containers
+            };
+            let cleanup = workspace::session::remove_leftovers(&p.root, &defined, deleted);
             for w in &cleanup.warnings {
                 eprintln!("warning: {w}");
             }
             // Deletions carried out leave the list at the next save of the settings.
-            settings.deleted_containers = cleanup.pending;
+            if !settings_restored {
+                settings.deleted_containers = cleanup.pending;
+            }
             cleanup.reserved
         }
         None => Vec::new(),
@@ -208,6 +245,7 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         // Subprocesses draw no interface; the switch is the browser process's.
         safe_mode: is_browser_process && security::guard::safe_mode(&switches),
         plugin_dirs,
+        profile_notices,
     };
     if launch.safe_mode {
         eprintln!(
@@ -274,6 +312,8 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     }
     // A change saved just before the window closed still reaches the disk.
     shell::finish_settings();
+    // A backup or snapshot being written is not cut short.
+    shell::finish_backups();
     #[cfg(target_os = "linux")]
     shell::stop_plugins();
     shell::finish_site_permissions();

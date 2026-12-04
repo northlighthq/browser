@@ -1240,6 +1240,40 @@ fn flushing_answers_once_the_jobs_before_it_ran() {
     assert!(finished.try_recv().is_ok());
 }
 
+#[test]
+fn holding_waits_for_the_release_after_saying_it_holds() {
+    let mut h = Harness::new("hold");
+    let (held, holding) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let releaser = std::thread::spawn(move || {
+        holding.recv().unwrap();
+        // The vault's thread waits here until the holder is done.
+        std::thread::sleep(Duration::from_millis(100));
+        release.send(()).unwrap();
+    });
+    let started = std::time::Instant::now();
+    h.run(Job::Hold {
+        held,
+        release: released,
+    })
+    .unwrap();
+    releaser.join().unwrap();
+    let waited = started.elapsed();
+    assert!(waited >= Duration::from_millis(100), "{waited:?}");
+    assert!(waited < HOLD_LIMIT, "{waited:?}");
+    // A holder that is gone releases at once.
+    let (held, _holding) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    drop(release);
+    let started = std::time::Instant::now();
+    h.run(Job::Hold {
+        held,
+        release: released,
+    })
+    .unwrap();
+    assert!(started.elapsed() < Duration::from_secs(1));
+}
+
 // ---------------------------------------------------------------------------------
 // Saving while locked, the review list, the options and user-name hints
 // ---------------------------------------------------------------------------------

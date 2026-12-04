@@ -77,6 +77,8 @@ pub(super) struct Shell {
     /// Where the last theme export went, or why it failed; shown in the settings
     /// until they close.
     pub(super) theme_exported: Option<Result<String, String>>,
+    /// Settings, Backups (see `backups`).
+    pub(super) backups: backups::Backups,
     /// Corner masks, one set per page (two in split view).
     pub(super) corner_masks: Vec<CornerMask>,
     /// Share of the page area the left page takes in split view; `None`: half.

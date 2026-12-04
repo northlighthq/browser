@@ -197,6 +197,14 @@ pub enum Job {
     /// Answers on `done` once every job sent before it has run (at exit, so the process
     /// does not end in the middle of writing).
     Flush { done: Sender<()> },
+    /// Answers on `held` once every job sent before it has run, then runs nothing until
+    /// `release` answers or is dropped, at most [`HOLD_LIMIT`]: a backup reads the
+    /// keyrings, stores and sealed files meanwhile, so it never takes a keyring file
+    /// from after a rotation with stores from before it.
+    Hold {
+        held: Sender<()>,
+        release: Receiver<()>,
+    },
     /// Whether the password-reuse check is on, which keeps saved-password tags for it
     /// (`logins::tags`): on, they are brought in line with the stores of the Passwords
     /// keyring when it is unlocked; off, they are deleted.
@@ -670,6 +678,11 @@ pub fn lookup_hints(
         .map_err(|_| "the user-name hints' thread has stopped".to_string())
 }
 
+/// Longest a [`Job::Hold`] keeps the vault's thread waiting: reading a profile's
+/// keyrings and sealed files takes far less, and the keyrings must not stay unusable
+/// if the holder stops answering.
+pub const HOLD_LIMIT: Duration = Duration::from_secs(30);
+
 /// Sends `job` to the vault's thread.
 ///
 /// # Errors
@@ -1035,6 +1048,7 @@ impl Keys {
                 | Job::SealPluginFile { .. }
                 | Job::OpenPluginFile { .. }
                 | Job::Flush { .. }
+                | Job::Hold { .. }
                 | Job::ReuseTags { .. }
                 | Job::Review { .. }
         );
@@ -1056,7 +1070,7 @@ impl Keys {
             | Job::SaveLocked { op, .. }
             | Job::SetOptions { op, .. }
             | Job::Review { op, .. } => Some(*op),
-            Job::Lock { .. } | Job::Flush { .. } | Job::ReuseTags { .. } => None,
+            Job::Lock { .. } | Job::Flush { .. } | Job::Hold { .. } | Job::ReuseTags { .. } => None,
         };
         let result = match job {
             Job::Unlock {
@@ -1156,6 +1170,13 @@ impl Keys {
                 .map(|plain| out(Event::PluginFile { op, plain })),
             Job::Flush { done } => {
                 let _ = done.send(());
+                Ok(())
+            }
+            Job::Hold { held, release } => {
+                if held.send(()).is_ok() {
+                    // Released early, or by a dropped sender, the wait simply ends.
+                    let _ = release.recv_timeout(HOLD_LIMIT);
+                }
                 Ok(())
             }
             Job::ReuseTags { on } => {

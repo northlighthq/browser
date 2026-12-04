@@ -156,6 +156,9 @@ mod privacy;
 mod shortcuts;
 mod suggestions;
 use chromium::*;
+// Snapshots, export and import of the profile's state.
+mod backups;
+pub use backups::finish_backups;
 use inspector::*;
 #[cfg(target_os = "linux")]
 pub use plugin_hosts::stop_plugins;
@@ -180,6 +183,9 @@ pub struct Launch {
     /// Absolute directories of unpacked plugins to load (`guard::plugin_dirs`, throwaway
     /// profiles only).
     pub plugin_dirs: Vec<std::path::PathBuf>,
+    /// What the check of the profile's state found before CEF started, and the import
+    /// it applied (`backup`): shown in the window and in Settings, Backups.
+    pub profile_notices: Vec<String>,
 }
 
 /// Creates the main window with one tab. Must run on the UI thread.
@@ -197,6 +203,7 @@ pub fn open(
         throwaway,
         safe_mode,
         plugin_dirs,
+        profile_notices,
     } = launch;
     if log_events {
         BUS.with(|bus| bus.borrow_mut().subscribe(log_subscription()));
@@ -289,6 +296,7 @@ pub fn open(
         }
         s.site_permissions = take_loaded_site_permissions();
     });
+    backups::start(data_dir.to_path_buf(), profile_notices);
     // Before any unlock can be asked for: whether saved logins get tags.
     passwords::reuse_tags_changed();
     refresh_look();
