@@ -35,6 +35,109 @@ const CHROMIUM_EXCEPTIONS: &[&str] = &[
     "profile.content_settings.exceptions.media_stream_mic",
 ];
 
+/// Requests the browser cannot describe and denies without asking
+/// (`security::prompts::permission_kinds`), by their bit in CEF's
+/// `cef_permission_request_types_t`: the content setting in which Chromium records the
+/// denial for the site, and its preference. The denial lasts the visit only, like an
+/// answer given once; the preferences are cleared whenever a context is ready, with
+/// [`CHROMIUM_EXCEPTIONS`]. A bit not listed has no per-site content setting this
+/// browser can clear (storage access is recorded per pair of sites), and its denial is
+/// reported when it happens.
+const UNDESCRIBED: &[(u32, ContentSettingTypes, &str)] = &[
+    (
+        1 << 0,
+        ContentSettingTypes::AR,
+        "profile.content_settings.exceptions.ar",
+    ),
+    (
+        1 << 1,
+        ContentSettingTypes::CAMERA_PAN_TILT_ZOOM,
+        "profile.content_settings.exceptions.camera_pan_tilt_zoom",
+    ),
+    (
+        1 << 3,
+        ContentSettingTypes::CAPTURED_SURFACE_CONTROL,
+        "profile.content_settings.exceptions.captured_surface_control",
+    ),
+    (
+        1 << 7,
+        ContentSettingTypes::LOCAL_FONTS,
+        "profile.content_settings.exceptions.local_fonts",
+    ),
+    (
+        1 << 9,
+        ContentSettingTypes::HAND_TRACKING,
+        "profile.content_settings.exceptions.hand_tracking",
+    ),
+    (
+        1 << 11,
+        ContentSettingTypes::IDLE_DETECTION,
+        "profile.content_settings.exceptions.idle_detection",
+    ),
+    (
+        1 << 13,
+        ContentSettingTypes::MIDI_SYSEX,
+        "profile.content_settings.exceptions.midi_sysex",
+    ),
+    (
+        1 << 16,
+        ContentSettingTypes::KEYBOARD_LOCK,
+        "profile.content_settings.exceptions.keyboard_lock",
+    ),
+    (
+        1 << 21,
+        ContentSettingTypes::VR,
+        "profile.content_settings.exceptions.vr",
+    ),
+    (
+        1 << 23,
+        ContentSettingTypes::WINDOW_MANAGEMENT,
+        "profile.content_settings.exceptions.window_placement",
+    ),
+    (
+        1 << 25,
+        ContentSettingTypes::LOCAL_NETWORK_ACCESS,
+        "profile.content_settings.exceptions.local_network_access",
+    ),
+    (
+        1 << 26,
+        ContentSettingTypes::LOCAL_NETWORK,
+        "profile.content_settings.exceptions.local_network",
+    ),
+    (
+        1 << 27,
+        ContentSettingTypes::LOOPBACK_NETWORK,
+        "profile.content_settings.exceptions.loopback_network",
+    ),
+    (
+        1 << 28,
+        ContentSettingTypes::SENSORS,
+        "profile.content_settings.exceptions.sensors",
+    ),
+];
+
+/// The content settings in which Chromium records a denial of the request bits
+/// `requested`, and the bits that have none in [`UNDESCRIBED`] or [`content_type`].
+fn recorded_denials(requested: u32) -> (Vec<ContentSettingTypes>, u32) {
+    let mut types = Vec::new();
+    let mut kept = 0;
+    for bit in (0..32).map(|i| 1u32 << i).filter(|b| requested & b != 0) {
+        let content = UNDESCRIBED
+            .iter()
+            .find(|(b, _, _)| *b == bit)
+            .map(|(_, content, _)| *content)
+            .or_else(|| {
+                let described = prompts::permission_kinds(bit).ok()?;
+                described.into_iter().find_map(content_type)
+            });
+        match content {
+            Some(content) => types.push(content),
+            None => kept |= bit,
+        }
+    }
+    (types, kept)
+}
+
 /// The content setting in which Chromium records an answer about `permission`; `None`
 /// for screen and system audio capture, which it does not record.
 fn content_type(permission: Permission) -> Option<ContentSettingTypes> {
@@ -171,7 +274,8 @@ fn set_chromium_answer(
 /// `session` again. Called once the context is ready, before any of its pages loads.
 /// Must run on the UI thread.
 pub(super) fn apply_site_permissions(context: &RequestContext, session: Session) {
-    for name in CHROMIUM_EXCEPTIONS {
+    let undescribed = UNDESCRIBED.iter().map(|(_, _, name)| name);
+    for name in CHROMIUM_EXCEPTIONS.iter().chain(undescribed) {
         if let Err(e) = clear_preference(context, name) {
             eprintln!("warning: {e}; answers Chromium recorded earlier may still be used");
         }
@@ -230,12 +334,37 @@ pub(super) fn note_visit_answer(tab: TabId, origin: &str, permissions: &[Permiss
     let Some(origin) = permissions::site_origin(origin) else {
         return;
     };
+    let types: Vec<ContentSettingTypes> = permissions
+        .iter()
+        .filter_map(|p| content_type(*p))
+        .collect();
+    note_visit_types(tab, origin, &types);
+}
+
+/// Records that Chromium now holds a denial of the request bits `requested` of
+/// `origin`, which the browser denied without asking because it cannot describe them:
+/// like an answer given once, it is cleared once no tab of the session shows the site.
+/// Bits whose denial the browser cannot clear are reported.
+pub(super) fn note_undescribed_denial(tab: TabId, origin: &str, requested: u32) {
+    let Some(site) = permissions::site_origin(origin) else {
+        return;
+    };
+    let (types, kept) = recorded_denials(requested);
+    if kept != 0 {
+        eprintln!(
+            "warning: Chromium may keep its denial of permissions {kept:#x} for a site in the profile; the browser cannot clear it"
+        );
+    }
+    note_visit_types(tab, site, &types);
+}
+
+fn note_visit_types(tab: TabId, origin: String, types: &[ContentSettingTypes]) {
     with_shell(|s| {
         let Some(session) = s.entries.get(&tab).map(|e| e.session) else {
             return;
         };
-        for &permission in permissions.iter().filter(|p| content_type(**p).is_some()) {
-            let answer = (session, origin.clone(), permission);
+        for &content in types {
+            let answer = (session, origin.clone(), content);
             if !s.visit_answers.contains(&answer) {
                 s.visit_answers.push(answer);
             }
@@ -258,7 +387,7 @@ pub(super) fn visit_only(tab: TabId, remembered: bool) -> bool {
 /// Clears Chromium's answers given for a visit whose site no tab of the session shows
 /// any more. Called after a tab's address changed and after a tab closed.
 pub(super) fn release_visit_answers() {
-    let released: Vec<(Session, String, Permission)> = with_shell(|s| {
+    let released: Vec<(Session, String, ContentSettingTypes)> = with_shell(|s| {
         if s.visit_answers.is_empty() {
             return Vec::new();
         }
@@ -273,17 +402,28 @@ pub(super) fn release_visit_answers() {
         s.visit_answers = kept;
         gone
     });
-    for (session, origin, permission) in released {
+    for (session, origin, content) in released {
         // A remembered answer stays with Chromium where it may keep it.
-        let remembered = with_shell(|s| {
-            chromium_keeps(s, session)
-                && s.site_permissions.verdict(session, &origin, &[permission]) != Verdict::Ask
+        let permission = Permission::ALL
+            .into_iter()
+            .find(|p| content_type(*p) == Some(content));
+        let remembered = permission.is_some_and(|permission| {
+            with_shell(|s| {
+                chromium_keeps(s, session)
+                    && s.site_permissions.verdict(session, &origin, &[permission]) != Verdict::Ask
+            })
         });
         if remembered {
             continue;
         }
         if let Some(context) = context_of(session) {
-            set_chromium_answer(&context, &origin, &[permission], None);
+            let url = CefString::from(origin.as_str());
+            context.set_content_setting(
+                Some(&url),
+                Some(&url),
+                content,
+                ContentSettingValues::DEFAULT,
+            );
         }
     }
 }
@@ -462,6 +602,50 @@ pub fn finish_site_permissions() {
         drop(sender);
         if thread.join().is_err() {
             eprintln!("warning: the site permissions thread panicked; the last change may be lost");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_denial_of_midi_system_exclusive_is_recorded_as_its_content_setting() {
+        // CEF_PERMISSION_TYPE_MIDI_SYSEX; observed recorded as midi_sysex, setting 2.
+        assert_eq!(
+            recorded_denials(1 << 13),
+            (vec![ContentSettingTypes::MIDI_SYSEX], 0)
+        );
+    }
+
+    #[test]
+    fn a_request_mixing_described_and_undescribed_bits_records_each() {
+        // MIDI_SYSEX with CAMERA_STREAM: denied as a whole, recorded for both.
+        let (types, kept) = recorded_denials((1 << 13) | (1 << 2));
+        assert_eq!(kept, 0);
+        assert!(types.contains(&ContentSettingTypes::MIDI_SYSEX));
+        assert!(types.contains(&ContentSettingTypes::MEDIASTREAM_CAMERA));
+        assert_eq!(types.len(), 2);
+    }
+
+    #[test]
+    fn bits_without_a_per_site_content_setting_are_reported() {
+        // DISK_QUOTA and STORAGE_ACCESS (recorded per pair of sites), with MIDI_SYSEX.
+        let (types, kept) = recorded_denials((1 << 6) | (1 << 20) | (1 << 13));
+        assert_eq!(types, vec![ContentSettingTypes::MIDI_SYSEX]);
+        assert_eq!(kept, (1 << 6) | (1 << 20));
+    }
+
+    #[test]
+    fn every_undescribed_entry_is_a_request_the_browser_cannot_describe() {
+        for (bit, _, name) in UNDESCRIBED {
+            assert!(
+                prompts::permission_kinds(*bit).is_err(),
+                "{name} is described, so its answer follows the prompt's rules"
+            );
+            assert!(name.starts_with("profile.content_settings.exceptions."));
+            assert!(!CHROMIUM_EXCEPTIONS.contains(name), "{name}");
         }
     }
 }

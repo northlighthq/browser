@@ -120,9 +120,14 @@ cannot be forgotten.
 - While a page of a site is open, Chromium's `Preferences` file of an on-disk context may
   hold the answer given for that visit. After a crash it can stay there until the
   context is next ready, when it is cleared before any page loads.
-- Requests Chromium denies on the browser's behalf for something it cannot describe (MIDI
-  system exclusive, for example) are still recorded by Chromium as a block for the
-  origin; the browser cannot map an unknown permission to a content setting to clear it.
+- Requests the browser denies without asking because it cannot describe them (MIDI
+  system exclusive, for example) are recorded by Chromium as a block for the origin
+  (observed: `midi_sysex`, setting 2). The browser maps each such request type to its
+  content setting and clears the block like an answer given once, when no tab of the
+  session shows the site; the preferences are cleared too when a context is ready.
+  Types without a per-site content setting the browser can clear (storage access is
+  recorded per pair of sites; disk quota and protocol handlers have none) are reported
+  when denied, and Chromium may keep those denials.
 - Forgetting an answer does not stop a camera or microphone stream already running; the
   page keeps it until it stops it or is closed.
 - The names of Chromium's preferences and the observed recording behaviour belong to

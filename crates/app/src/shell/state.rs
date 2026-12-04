@@ -197,10 +197,10 @@ pub(super) struct Shell {
     pub(super) permission_answers: Vec<prompts::Answer>,
     /// Answers the user chose to remember for sites (see `site_permissions`).
     pub(super) site_permissions: permissions::Decisions,
-    /// Answers Chromium records for a visit only, by session, origin and permission:
+    /// Answers Chromium records for a visit only, by session, origin and content setting:
     /// cleared once no tab of the session shows the site
     /// (`site_permissions::release_visit_answers`).
-    pub(super) visit_answers: Vec<(Session, String, Permission)>,
+    pub(super) visit_answers: Vec<(Session, String, ContentSettingTypes)>,
     /// The profile is a throwaway one (`guard::is_throwaway`): developer entries show.
     pub(super) throwaway: bool,
     /// Hotkeys and sidebar gestures (see `keymap`).

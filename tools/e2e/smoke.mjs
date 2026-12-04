@@ -111,6 +111,7 @@ await runSuite([
   navigation.pageDialogs,
   navigation.permissionRequests,
   permissions.answeredOnce,
+  permissions.undescribedForTheVisit,
   permissions.rememberedAllow,
   permissions.rememberedBlock,
   permissions.privateRemembered,

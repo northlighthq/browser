@@ -1,5 +1,6 @@
-// Site permissions: answers given only this time, answers remembered for a site,
-// forgetting them in the lock card, private sessions, and what lasts across a restart.
+// Site permissions: answers given only this time, requests the browser cannot describe,
+// answers remembered for a site, forgetting them in the lock card, private sessions,
+// and what lasts across a restart.
 //
 // Camera requests use Chromium's fake camera (`--use-fake-device-for-media-stream` in the
 // harness); every request still goes through the browser's prompt. Each check uses
@@ -16,7 +17,7 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { origin, server, privateToken } from "../lib/fixtures.mjs";
-import { targets, waitFor, Session, check, step, ui, surf, uiState, command, profile, sleep } from "../lib/harness.mjs";
+import { targets, waitFor, Session, check, step, ui, surf, uiState, command, profile, sleep, stderr } from "../lib/harness.mjs";
 import { centerOf, leftClick, press } from "../lib/input.mjs";
 import { drawnCard, cardClosed } from "../lib/surface.mjs";
 
@@ -76,6 +77,30 @@ export const answeredOnce = check("an answer given only this time lasts the visi
   await outcome(again);
   again.close();
   if (fileText().includes("perm-once")) throw new Error("an answer given once was written to the profile");
+});
+
+export const undescribedForTheVisit = check("a request the browser cannot describe is denied, and Chromium keeps the denial for the visit only", async () => {
+  const url = `${site("perm-sysex")}/one.html`;
+  // MIDI with system exclusive messages: no words for it, so denied without asking.
+  const sysex = `navigator.requestMIDIAccess({ sysex: true }).then(() => "granted")`;
+  const state = (s) => s.eval(`navigator.permissions.query({ name: "midi", sysex: true }).then((p) => p.state)`, true);
+  const denials = () => stderr.split("\n").filter((l) => l.startsWith("warning: denied a permission request from") && l.includes("perm-sysex")).length;
+  const before = denials();
+  const s = await openPage(url);
+  await start(s, sysex);
+  if ((await outcome(s)) !== "error NotAllowedError") throw new Error(`the page got ${await s.eval("window.outcome")}`);
+  await waitFor("the denial reported", () => denials() === before + 1);
+  if ((await state(s)) !== "denied") throw new Error(`the page sees ${await state(s)} during the visit`);
+  s.close();
+  (await openPage(`${site("perm-other")}/one.html`)).close();
+  // Chromium's record of the denial is gone: the next visit's request reaches the
+  // browser again, which denies it again.
+  const again = await openPage(url);
+  if ((await state(again)) !== "prompt") throw new Error(`Chromium still answers for the site: ${await state(again)}`);
+  await start(again, sysex);
+  if ((await outcome(again)) !== "error NotAllowedError") throw new Error(`the page got ${await again.eval("window.outcome")}`);
+  await waitFor("the request asked of the browser again", () => denials() === before + 2);
+  again.close();
 });
 
 export const rememberedAllow = check("a camera allowed for the site is not asked again until the lock card forgets it", async () => {

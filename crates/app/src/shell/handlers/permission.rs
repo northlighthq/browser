@@ -57,6 +57,7 @@ wrap_permission_handler! {
             let origin = requesting_origin.map(|o| o.to_string()).unwrap_or_default();
             let tab = browser.and_then(|b| tab_of(b));
             let kinds = prompts::permission_kinds(requested_permissions);
+            let undescribed = kinds.is_err();
             let described = kinds.clone().unwrap_or_default();
             match request(tab, &origin, kinds) {
                 Request::Ask(tab, kinds)
@@ -83,10 +84,15 @@ wrap_permission_handler! {
                     });
                     // Chromium recorded the answer; it lasts the visit unless it is a
                     // remembered one Chromium may keep.
-                    if let Some(tab) = tab
-                        && visit_only(tab, remembered_verdict(tab, &origin, &described) != Verdict::Ask)
-                    {
-                        note_visit_answer(tab, &origin, &described);
+                    if let Some(tab) = tab {
+                        if undescribed {
+                            note_undescribed_denial(tab, &origin, requested_permissions);
+                        } else if visit_only(
+                            tab,
+                            remembered_verdict(tab, &origin, &described) != Verdict::Ask,
+                        ) {
+                            note_visit_answer(tab, &origin, &described);
+                        }
                     }
                 }
             }
