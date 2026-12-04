@@ -94,7 +94,8 @@ export const printSavesPdf = check("printing asks, then saves a PDF in the downl
     const button = (id) => id === "save"
       ? `${toolbar}?.querySelector("viewer-download-controls")?.shadowRoot?.querySelector("#save")`
       : `${toolbar}?.querySelector("#${id}")`;
-    await waitFor("the viewer's buttons", () => viewer.eval(`!!${button("print")} && !!${button("save")}`));
+    // Both stay disabled until the document has loaded, and a click then does nothing.
+    await waitFor("the viewer's buttons enabled", () => viewer.eval(`${button("print")}?.disabled === false && ${button("save")}?.disabled === false`));
 
     const job = await savedBy("the viewer's print job", async () => {
       await viewer.eval(`${button("print")}.click(); true`);

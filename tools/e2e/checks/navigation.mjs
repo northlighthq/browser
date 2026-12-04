@@ -285,7 +285,11 @@ const viewerToolbar = `document.querySelector("pdf-viewer").shadowRoot.querySele
 
 /** Picks the viewer's pen and draws one stroke across the first page. */
 async function drawStroke(viewer) {
+  // The pen's button stays disabled until the document has loaded, and a click on it
+  // then does nothing.
+  await waitFor("the viewer's pen enabled", () => viewer.eval(`${viewerToolbar}.querySelector("#annotate")?.disabled === false`));
   await viewer.eval(`${viewerToolbar}.querySelector("#annotate").click(), true`);
+  await waitFor("the pen picked", () => viewer.eval(`${viewerToolbar}.querySelector("#annotate").getAttribute("aria-pressed") === "true"`));
   // The pen's panel opens beside the pages; the document is drawn on where the plugin
   // shows it.
   await sleep(500);
