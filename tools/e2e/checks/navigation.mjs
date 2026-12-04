@@ -174,7 +174,10 @@ const activeZoom = async () => {
 export const zoomPerSite = check("zoom is kept per site in memory, not in the profile", async () => {
   const prefsFile = join(profile, "Default", "Preferences");
   const before = existsSync(prefsFile) ? statSync(prefsFile).mtimeMs : 0;
-  await waitFor("fixture origin", async () => (await activeZoom()).url.startsWith(origin));
+  const start = await waitFor("fixture origin", async () => {
+    const a = await activeZoom();
+    return a.url.startsWith(origin) && a.url;
+  });
   await command({ cmd: "zoom_in" });
   await waitFor("110%", async () => (await uiState()).zoom === 110);
   // Another site has its own zoom, and the first one keeps its own.
@@ -183,7 +186,8 @@ export const zoomPerSite = check("zoom is kept per site in memory, not in the pr
     const a = await activeZoom();
     return a.url.startsWith(cardOrigin) && a.zoom === 100;
   });
-  await command({ cmd: "navigate", input: `${origin}/one.html` });
+  // Back to the page it found, which later checks rely on (no other tab at /one.html).
+  await command({ cmd: "navigate", input: start });
   await waitFor("the first site at 110% again", async () => {
     const a = await activeZoom();
     return a.url.startsWith(origin) && a.zoom === 110;
