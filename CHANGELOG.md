@@ -7,6 +7,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Ctrl+Shift+S steps the sidebar from wide to compact to hidden and back to wide;
+  hidden, the page takes the whole width, and Ctrl+L brings the sidebar back for the
+  address field. The shortcut can be changed in Settings › Shortcuts.
 - Bookmarks keep their site's logo, so the new tab page shows it even when the site
   is not open; visiting a bookmarked page keeps the logo current.
 - "New tab button" in Appearance settings puts the sidebar's New tab row above the
