@@ -61,6 +61,14 @@ Chrome's or Google's user interface.
   switches that open debugging channels, load extensions or weaken isolation are refused on
   the real profile.
 - Downloads are saved to the XDG download directory under a sanitized, unique name.
+- PDFs open in Chromium's built-in viewer (PDFium), drawn in the theme's dark colours.
+  Its drawing and text annotations are printed, and saved with the document through
+  the file chooser ("With your changes").
+  Printing (`Ctrl+P`, Print… in the page menu, a page's print button or the viewer's)
+  asks first, then saves the page as a PDF in the download folder and lists it with the
+  downloads.
+- Full screen: a page that asks for it (videos, slide decks, the PDF viewer's Present)
+  fills the screen under a short hint naming the site; Esc always leaves.
 - Themes: four built in, editable in Settings › Appearance with contrast and colour
   rules that refuse unreadable values, and exportable as `theme.json`
   (`docs/themes.md`). Web pages are never themed.
@@ -88,7 +96,8 @@ Chrome's or Google's user interface.
 
 Known gaps: location requests are denied (there is no location service); web
 push and periodic background sync do not work (background sync does); there is no
-download progress UI, bookmarks, history UI or settings; Linux only.
+download progress UI, bookmarks, history UI or settings; Linux only. Printing to a
+printer is not supported: printing saves a PDF in the download folder.
 
 ## Requirements
 

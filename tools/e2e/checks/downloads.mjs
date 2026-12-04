@@ -1,15 +1,16 @@
-// Downloads: a sanitized file name, the downloads sheet and its menu.
+// Downloads: a sanitized file name, the downloads sheet and its menu, and printing,
+// which saves a PDF in the download folder.
 //
 // Order: "downloads are saved with a sanitized name" must download the run's first
-// file; "downloads that are programs in disguise" downloads more later.
+// file; printing and "downloads that are programs in disguise" download more later.
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { activeTitle } from "../lib/harness.mjs";
 import { basename, join } from "node:path";
 import { origin } from "../lib/fixtures.mjs";
-import { downloads, downloadsBefore, waitFor, check, ui, surf, uiState, command } from "../lib/harness.mjs";
+import { downloads, downloadsBefore, waitFor, check, ui, surf, uiState, command, allTargets, targets, Session, sleep } from "../lib/harness.mjs";
 import { centerOf, rightClick, press } from "../lib/input.mjs";
-import { findItem, labelsOf, openMenu, menuClosed, drawnMenu } from "../lib/surface.mjs";
+import { findItem, labelsOf, openMenu, menuClosed, drawnMenu, chooseItem } from "../lib/surface.mjs";
 
 export const sanitizedName = check("downloads are saved with a sanitized name", async () => {
   await command({ cmd: "navigate", input: `${origin}/report.txt` });
@@ -40,6 +41,108 @@ export const sanitizedName = check("downloads are saved with a sanitized name", 
   await menuClosed();
   await press(ui, "Escape");
   await waitFor("sheet closed", async () => !(await ui.eval("!!document.querySelector('.sheet.downloads')")));
+});
+
+// Printing to a printer is not supported: every print job (the PDF viewer's print
+// button, Print in the page menu, Ctrl+P, a page's window.print()) asks in the browser
+// UI, then saves the job as a PDF in the download folder and lists it with the
+// downloads (ADR 0043). The viewer's download button saves the document as served.
+// Works in a tab of its own and closes it.
+export const printSavesPdf = check("printing asks, then saves a PDF in the download folder; the PDF viewer's print and download buttons work", async () => {
+  const before = (await uiState()).active;
+  const saved = () => new Set(readdirSync(downloads).filter((f) => !f.endsWith(".crdownload")));
+  // The file a step saves: the one new in the folder, listed as a finished download.
+  const savedBy = async (what, step) => {
+    const old = saved();
+    await step();
+    const name = await waitFor(`${what} saved`, async () => [...saved()].find((f) => !old.has(f)));
+    await waitFor(`${name} listed`, async () => (await uiState()).downloads.some((d) => d.name === name && d.state === "done"));
+    return { name, bytes: readFileSync(join(downloads, name)) };
+  };
+  const asked = async (how) => {
+    const prompt = await waitFor(`${how} asked`, async () => (await uiState()).prompt);
+    if (prompt.kind !== "print" || !prompt.message.startsWith("Printing to a printer is not supported yet.")) {
+      throw new Error(`${how} asked ${JSON.stringify(prompt)}`);
+    }
+    return prompt;
+  };
+  const answer = async (prompt, accept) => {
+    await command({ cmd: "answer_prompt", id: prompt.id, accept, text: "" });
+    await waitFor("prompt gone", async () => (await uiState()).prompt === null);
+  };
+  // A print job is the page laid out again by Chromium (by PDFium for a PDF), never
+  // the served file, which names no producer.
+  const printed = (file, producer) => {
+    if (file.bytes.subarray(0, 5).toString() !== "%PDF-" || !file.bytes.includes(producer)) {
+      throw new Error(`${file.name} is not a PDF made by ${producer}: ${file.bytes.subarray(0, 40)}`);
+    }
+  };
+  let viewer, page;
+  try {
+    await command({ cmd: "open_tab", url: `${origin}/doc.pdf` });
+    await waitFor("the PDF's tab", async () => {
+      const st = await uiState();
+      return st.active !== before && st.url === `${origin}/doc.pdf`;
+    });
+    // The only PDF open: the checks before left none.
+    const frame = await waitFor("the PDF viewer", async () =>
+      (await allTargets()).find((t) => t.url.startsWith("chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/")));
+    viewer = new Session(frame.webSocketDebuggerUrl);
+    // The print button is the toolbar's; the download button sits in the toolbar's
+    // download controls.
+    const toolbar = `document.querySelector("pdf-viewer")?.shadowRoot?.querySelector("viewer-toolbar")?.shadowRoot`;
+    const button = (id) => id === "save"
+      ? `${toolbar}?.querySelector("viewer-download-controls")?.shadowRoot?.querySelector("#save")`
+      : `${toolbar}?.querySelector("#${id}")`;
+    await waitFor("the viewer's buttons", () => viewer.eval(`!!${button("print")} && !!${button("save")}`));
+
+    const job = await savedBy("the viewer's print job", async () => {
+      await viewer.eval(`${button("print")}.click(); true`);
+      await answer(await asked("the viewer's print button"), true);
+    });
+    if (!/^doc( \(\d+\))?\.pdf$/.test(job.name)) throw new Error(`saved as ${job.name}`);
+    printed(job, "PDFium");
+
+    const served = Buffer.from(await (await fetch(`${origin}/doc.pdf`)).arrayBuffer());
+    const copy = await savedBy("the viewer's download", () => viewer.eval(`${button("save")}.click(); true`));
+    if (!copy.bytes.equals(served)) throw new Error(`the viewer's download differs from the served file: ${copy.bytes.subarray(0, 40)}`);
+
+    // An HTML page: Print in the page menu, declined, saves nothing.
+    await command({ cmd: "navigate", input: `${origin}/one.html` });
+    await waitFor("Fixture One", async () => (await activeTitle()) === "Fixture One");
+    page = new Session((await waitFor("its target", async () => (await targets()).find((t) => t.url === `${origin}/one.html`))).webSocketDebuggerUrl);
+    await waitFor("loaded", () => page.eval("document.readyState === 'complete'"));
+    const old = saved();
+    await rightClick(page, await centerOf(page, "body"));
+    const menu = await openMenu("page");
+    const item = findItem(menu.items, "Print…");
+    if (!item) throw new Error(`no Print…: ${JSON.stringify(labelsOf(menu.items))}`);
+    if (item.shortcut !== "Ctrl+P") throw new Error(`Print… shows ${JSON.stringify(item.shortcut)}`);
+    await chooseItem(menu, "Print…");
+    await answer(await asked("Print in the page menu"), false);
+    await sleep(1000);
+    if (saved().size !== old.size) throw new Error("a declined print job saved a file");
+
+    // Ctrl+P (DevTools modifiers: Ctrl 2), accepted.
+    const keyed = await savedBy("Ctrl+P's print job", async () => {
+      for (const type of ["rawKeyDown", "keyUp"]) {
+        await page.send("Input.dispatchKeyEvent", { type, windowsVirtualKeyCode: 0x50, nativeVirtualKeyCode: 0x50, modifiers: 2 });
+      }
+      await answer(await asked("Ctrl+P"), true);
+    });
+    if (!/^Fixture One( \(\d+\))?\.pdf$/.test(keyed.name)) throw new Error(`saved as ${keyed.name}`);
+    printed(keyed, "Skia/PDF");
+
+    // window.print() waits for the answer and then returns to the page.
+    await page.eval(`setTimeout(() => { print(); window.printed = true; }, 0); true`);
+    await answer(await asked("window.print()"), false);
+    await waitFor("window.print() returned", () => page.eval("window.printed === true"));
+  } finally {
+    viewer?.close();
+    page?.close();
+    if ((await uiState()).active !== before) await command({ cmd: "close_tab", id: null });
+    await command({ cmd: "activate", id: before, focus: true });
+  }
 });
 
 export const disguisedPrograms = check("downloads that are programs in disguise are saved, never deleted, and the downloads sheet opens to say why", async () => {

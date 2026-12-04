@@ -202,6 +202,21 @@ pub(super) struct Shell {
     pub(super) next_menu: u32,
     /// Id of the next DevTools message of a tab's lock question (see `lock_probe`).
     pub(super) next_probe_message: i32,
+    /// Id of the next DevTools message that styles a PDF viewer (see `pdf_viewer`).
+    pub(super) next_viewer_message: i32,
+    /// Print jobs whose PDF is being copied to the download folder, by download id,
+    /// with the callback that ends each (see `save_print_job`).
+    pub(super) print_jobs: HashMap<u32, PrintJobCallback>,
+    /// Download id of the next print job (see `save_print_job`).
+    pub(super) next_print: u32,
+    /// Tabs whose next print job the user asked for, not the page (see `print_page`).
+    pub(super) user_prints: HashSet<TabId>,
+    /// The page that has the whole window, and what its fullscreen hid (see
+    /// `fullscreen`).
+    pub(super) fullscreen: Option<PageFullscreen>,
+    /// Counts the pages' fullscreens, so a hint's timer from an earlier one hides
+    /// nothing (see `fullscreen`).
+    pub(super) fullscreen_generation: u64,
     /// The open site card, or the last one (see `OpenCard`).
     pub(super) card: Option<OpenCard>,
     /// Answers to permission requests while the browser runs, for the lock card.
@@ -313,6 +328,9 @@ pub(super) struct TabEntry {
     /// The last question to the page about its locks (see `lock_probe`), since it
     /// last navigated.
     pub(super) lock_probe: Option<LockProbe>,
+    /// The PDF viewer the tab shows and the browser's style sheet in it (see
+    /// `pdf_viewer`), since the page last navigated.
+    pub(super) pdf_viewer: Option<PdfViewer>,
     pub(super) background_since: Option<Instant>,
     /// Cookie jar and storage of the tab, fixed for its life (see `session`).
     pub(super) session: Session,
@@ -354,6 +372,7 @@ impl TabEntry {
             user_input: false,
             typed: Default::default(),
             lock_probe: None,
+            pdf_viewer: None,
             background_since: None,
             devtools: None,
             devtools_browser: None,

@@ -13,6 +13,7 @@ wrap_load_handler! {
                     dismiss_menu();
                 }
                 // A new document: typed input, audio and locks belonged to the previous one.
+                let mut viewer = None;
                 mark_tab(browser, |e| {
                     e.user_input = false;
                     e.played_audio = false;
@@ -21,7 +22,16 @@ wrap_load_handler! {
                     e.lock_probe = None;
                     // A page loads again: no crash page is owed for the previous one.
                     e.crashed = false;
+                    viewer = e.pdf_viewer.take();
                 });
+                // Dropped once the shell is no longer borrowed: it holds a registration.
+                drop(viewer);
+            }
+        }
+
+        fn on_load_end(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _http_status_code: i32) {
+            if let (Some(browser), Some(frame)) = (browser, frame) {
+                viewer_loaded(browser, frame);
             }
         }
 

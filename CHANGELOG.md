@@ -52,6 +52,19 @@ All notable changes to this project are documented in this file. The format is b
   own tuning) is listed with the reason. Starting with `--safe-mode` also starts
   Chromium without the features chosen there, so a choice that keeps the browser from
   starting can be undone.
+- The PDF viewer takes the theme's colours: its toolbar, side panel, menus, dialogs and
+  annotation tools follow the chosen theme (in its dark variant, also when the browser
+  is light, since the viewer draws the space around the pages dark), and change with
+  it while a PDF is open. A PDF embedded in a page keeps Chromium's look.
+- Printing works by saving a PDF: `Ctrl+P`, Print… in the page menu, a page's own print
+  button and the PDF viewer's print button ask first, then save the page (every page of
+  a PDF) in the download folder and list it with the downloads. Printing to a printer
+  is not supported yet, and the question says so; before, printing did nothing.
+- Pages can go full screen: a video's full-screen button, a slide deck or the PDF
+  viewer's Present fill the screen, with the sidebar, top bar and developer tools
+  hidden. For a few seconds the browser names the site and says that Esc leaves; Esc
+  always does, and so do a question from the page, another tab or the settings.
+  Before, the page only believed it was full screen and stayed in its place.
 - Linux: Settings › Plugins installs a plugin from a signed package file. Before
   anything is installed, a card shows what the plugin may do, grouped by how much it
   reveals, with the riskiest highlighted, which parts of the interface it replaces, the
@@ -540,6 +553,8 @@ All notable changes to this project are documented in this file. The format is b
 - Ctrl+click on a tab selects it instead of showing it side by side (the tab's menu
   still offers "Open side by side"), and Shift+click selects a range instead of adding
   one tab; during a drag, Ctrl picks up tabs as Shift does.
+- The PDF viewer no longer shows a "Save to Google Drive" button: it needs a Google
+  account in the browser, which this browser does not have.
 - The accent colour, density, corners and glass of Settings › Appearance are kept as
   overrides of the theme's values; settings from earlier versions are converted when
   the browser starts. In the light theme the orange accent is slightly darker, so that

@@ -37,6 +37,13 @@ pub(super) struct UiShortcutNotice {
 /// Runs a bindable action. The clipboard action needs the text a gesture supplies
 /// (`Command::Gesture`) and is refused here.
 pub(super) fn run_action(action: actions::Action) -> Result<(), String> {
+    // Zoom keeps the page's fullscreen; any other hotkey wants the browser back.
+    if !matches!(
+        action,
+        actions::Action::ZoomIn | actions::Action::ZoomOut | actions::Action::ZoomReset
+    ) {
+        leave_fullscreen();
+    }
     match (action, action.command()) {
         (_, Some(command)) => {
             run(command);

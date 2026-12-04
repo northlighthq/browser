@@ -34,8 +34,16 @@ wrap_keyboard_handler! {
             if event.type_ != KeyEventType::RAWKEYDOWN {
                 return 0;
             }
-            // The login dropdown's keys, while it is open over a page (see `passwords`).
             const SHIFT_CONTROL_ALT: u32 = (1 << 1) | (1 << 2) | (1 << 3);
+            // Escape takes the window back from a page in fullscreen, before the page
+            // sees the key (see `fullscreen`).
+            if event.windows_key_code == 0x1B
+                && event.modifiers & SHIFT_CONTROL_ALT == 0
+                && escape_leaves_fullscreen()
+            {
+                return 1;
+            }
+            // The login dropdown's keys, while it is open over a page (see `passwords`).
             if !browser.as_deref().is_some_and(is_ui_browser) && event.modifiers & SHIFT_CONTROL_ALT == 0 {
                 let key = match event.windows_key_code {
                     0x28 => "Down",

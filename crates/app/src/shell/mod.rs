@@ -107,15 +107,19 @@ use ui_page::*;
 use ui_state::*;
 
 // Tabs: their views, their CEF handlers, workspaces, and what keeps them small.
+mod fullscreen;
 mod handlers;
 mod lock_probe;
+mod pdf_viewer;
 mod popup_blocker;
 mod popup_windows;
 mod tab_governor;
 mod tab_views;
 mod workspaces;
+use fullscreen::*;
 use handlers::*;
 use lock_probe::*;
+use pdf_viewer::*;
 use popup_blocker::*;
 use popup_windows::*;
 use tab_governor::*;

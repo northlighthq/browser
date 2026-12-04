@@ -148,8 +148,11 @@ pub(super) fn place_corner_masks() {
     };
     let origin = client_origin(&window);
     // Each visible page, left to right, in window coordinates.
+    // A page in fullscreen has square corners (see `fullscreen`).
+    let fullscreen = with_shell(|s| s.fullscreen.is_some());
     let mut pages: Vec<Rect> = visible_pages()
         .iter()
+        .filter(|_| !fullscreen)
         .map(|v| {
             let b = v.bounds_in_screen();
             Rect {

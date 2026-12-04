@@ -1,6 +1,6 @@
 # 0033. Scam prevention without lookups
 
-Status: Proposed
+Status: Proposed; the fullscreen and keyboard lock part is superseded by 0047
 Date: 2026-12-02
 
 ## Context

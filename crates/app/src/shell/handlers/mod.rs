@@ -17,6 +17,7 @@ mod keyboard;
 mod life_span;
 mod load;
 mod permission;
+mod print;
 mod request;
 use audio::*;
 pub(super) use context_menu::*;
@@ -31,6 +32,8 @@ pub(super) use life_span::*;
 use load::*;
 // Pop-up windows ask and block as tabs do (`popup_windows`).
 pub(super) use permission::PromptPermissionHandler;
+use print::SaveAsPdfHandler;
+pub(super) use print::{default_print_settings, print_page};
 pub(super) use request::TabRequestHandler;
 
 wrap_browser_view_delegate! {
@@ -141,6 +144,10 @@ wrap_client! {
 
         fn request_handler(&self) -> Option<RequestHandler> {
             Some(TabRequestHandler::new())
+        }
+
+        fn print_handler(&self) -> Option<PrintHandler> {
+            Some(SaveAsPdfHandler::new())
         }
 
         fn on_process_message_received(

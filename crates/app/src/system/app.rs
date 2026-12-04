@@ -45,6 +45,7 @@ wrap_app! {
             }
             let disabled: Vec<&str> = tuning::DISABLED_FEATURES
                 .iter()
+                .chain(tuning::PLATFORM_DISABLED_FEATURES)
                 .chain(&privacy.disabled_features)
                 .copied()
                 .collect();
