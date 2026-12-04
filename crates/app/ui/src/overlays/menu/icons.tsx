@@ -10,7 +10,7 @@ export const ICONS: Record<MenuIcon, () => JSX.Element> = {
   speaker: SpeakerIcon,
   muted: MutedIcon,
   split: SplitIcon,
-  group: LayersIcon,
+  group: FolderIcon,
   copy: CopyIcon,
   link: LinkIcon,
   close: () => <CloseIcon size={12} />,
