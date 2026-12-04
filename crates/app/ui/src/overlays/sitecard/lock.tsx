@@ -153,7 +153,15 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
         )}
       </Show>
       <Show when={l().cookies.state !== "none"}>
-        <Fold id="lock.cookies" title="Cookies" folded={false} empty={cookies()?.cookies.length === 0} summary={cookies() ? <Count value={cookies()?.total ?? 0} /> : undefined}>
+        {/* While read, and when there is none, one row: the card keeps its height until
+            there is a list to show. */}
+        <Fold
+          id="lock.cookies"
+          title="Cookies"
+          folded={false}
+          empty={l().cookies.state === "loading" || cookies()?.cookies.length === 0}
+          summary={cookies() ? <Count value={cookies()?.total ?? 0} /> : l().cookies.state === "loading" ? "Reading…" : undefined}
+        >
           <Switch>
             <Match when={l().cookies.state === "loading"}>
               <p class="card-quiet">Reading…</p>
@@ -206,7 +214,13 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
         </Fold>
       </Show>
       <Show when={l().storage.state !== "none"}>
-        <Fold id="lock.storage" title="Storage" folded={false} empty={storage()?.parts.length === 0} summary={storage() ? (storage()?.bytes ? formatBytes(storage()?.bytes ?? 0) : "Empty") : undefined}>
+        <Fold
+          id="lock.storage"
+          title="Storage"
+          folded={false}
+          empty={l().storage.state === "loading" || storage()?.parts.length === 0}
+          summary={storage() ? (storage()?.bytes ? formatBytes(storage()?.bytes ?? 0) : "Empty") : l().storage.state === "loading" ? "Reading…" : undefined}
+        >
           <Switch>
             <Match when={l().storage.state === "loading"}>
               <p class="card-quiet">Reading…</p>
