@@ -11,7 +11,7 @@ import { act } from "./state";
 import { CREATE_NOTES, METHOD_LABELS } from "./methods";
 import { AccessBody } from "./access";
 
-type Vault = Extract<UiCard, { card: "vault" }>;
+export type Vault = Extract<UiCard, { card: "vault" }>;
 type SecretStep = Extract<Vault["step"], { step: "secret" }>;
 type PinStep = Extract<Vault["step"], { step: "pin" }>;
 

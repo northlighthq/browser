@@ -1,6 +1,9 @@
-//! Password cards on the surface: the vault card, the save card, the login dropdown and
-//! the confirmation of a save, one at a time, placed by the size the UI page measured,
-//! and the card actions the UI page sends.
+//! Password cards: the vault card, the save card, the login dropdown and the
+//! confirmation of a save, one at a time, and the card actions the UI page sends. A card
+//! that hangs from nothing is a sheet in the sidebar, like the other questions, so that
+//! nothing floats over the page (`free_anchor`); the dropdown, and cards opened from the
+//! settings (which cover the sidebar), are on the surface, placed by the size the UI
+//! page measured.
 //!
 //! A card that leads to another (the save card asking to protect the passwords first,
 //! the dropdown's unlock row, the unlock card turning back into the dropdown) changes in
@@ -80,6 +83,8 @@ struct UiPasswordCard<'a> {
     token: u32,
     /// `None`: the card closed.
     body: Option<UiCard<'a>>,
+    /// Drawn in a sheet in the sidebar, not on the surface (`CardAnchor::Sheet`).
+    sheet: bool,
 }
 
 /// Where a card hangs from.
@@ -92,6 +97,48 @@ pub(super) enum CardAnchor {
     /// The address field or a row of the settings (window DIP): below it (or above), lined
     /// up with its edge on its side of the window.
     Row(surface::Area),
+    /// Not on the surface: a sheet in the sidebar, so that nothing floats over the page.
+    /// Vault and save cards that hang from nothing are drawn there (`free_anchor`).
+    Sheet,
+}
+
+/// Where a card that hangs from nothing goes: a sheet in the sidebar, unless the
+/// settings, which cover the sidebar, are open (the card then goes on the surface).
+pub(super) fn free_anchor() -> CardAnchor {
+    if with_shell(|s| s.settings_open) {
+        CardAnchor::None
+    } else {
+        CardAnchor::Sheet
+    }
+}
+
+/// Puts the new card `token` on screen: a sheet takes the keyboard in the sidebar, a
+/// card on the surface begins its use there. Returns false when the surface is not
+/// available.
+pub(super) fn begin_card(token: u32, anchor: CardAnchor) -> bool {
+    if anchor == CardAnchor::Sheet {
+        focus_ui_view();
+        true
+    } else {
+        begin_card_surface(token, false)
+    }
+}
+
+/// Gives the keyboard to the UI page, where a sheet waits for it.
+fn focus_ui_view() {
+    if let Some(view) = with_shell(|s| s.ui_view.clone()) {
+        View::from(&view).request_focus();
+    }
+}
+
+/// Whether the open card `token` is drawn in a sheet in the sidebar.
+pub(super) fn in_sheet(token: u32) -> bool {
+    with_shell(|s| {
+        s.passwords
+            .card
+            .as_ref()
+            .is_some_and(|c| c.token == token && c.anchor == CardAnchor::Sheet)
+    })
 }
 
 /// A save the user asked for, shown in its card until it is confirmed.
@@ -472,6 +519,7 @@ pub(super) fn send_card() {
             kind: "password_card",
             token: card.token,
             body: Some(body),
+            sheet: card.anchor == CardAnchor::Sheet,
         }))
     });
     match message {
@@ -546,6 +594,8 @@ pub(in crate::shell) fn layout_card(
                 let end = r.x + r.width / 2 > window.0 / 2;
                 surface::place_from(r, (width, height), window, surface::CARD_GAP, end)
             }
+            // Drawn in the sidebar; the UI page never asks to place it.
+            CardAnchor::Sheet => return None,
             CardAnchor::None => surface::Placed {
                 area: surface::Area {
                     x: (pages.x + (pages.width - width) / 2).max(surface::EDGE),
@@ -593,7 +643,17 @@ pub(super) fn turn_card(token: u32, kind: CardKind, keyboard: bool) -> bool {
     if turned.is_none() {
         return false;
     }
-    set_surface_keeps_focus(token, !keyboard);
+    if in_sheet(token) {
+        // The sheet keeps the keyboard for its fields and buttons; a confirmation gives
+        // it back to the page.
+        if keyboard {
+            focus_ui_view();
+        } else {
+            focus_active_tab();
+        }
+    } else {
+        set_surface_keeps_focus(token, !keyboard);
+    }
     send_card();
     true
 }
@@ -610,25 +670,49 @@ pub(super) fn close_card(token: u32) {
         {
             access.cancel.store(true, Ordering::SeqCst);
         }
+        let sheet = card.anchor == CardAnchor::Sheet;
         s.passwords.card = None;
-        Some(())
+        Some(sheet)
     });
-    if closed.is_some() {
-        close_surface_card(token);
+    match closed {
+        Some(true) => close_sheet_card(token),
+        Some(false) => close_surface_card(token),
+        None => {}
     }
 }
 
 pub(super) fn close_surface_card(token: u32) {
     surface_closing(token);
+    send_closed(token);
+    schedule(ReleaseSurfaceTask::new(token), SURFACE_RELEASE_MS);
+}
+
+/// Closes card `token` in its sheet: the keyboard goes back to the page, as from a card
+/// on the surface, if the sheet still had it.
+pub(super) fn close_sheet_card(token: u32) {
+    send_closed(token);
+    let ui_focused = with_shell(|s| {
+        !s.settings_open
+            && s.ui_view
+                .as_ref()
+                .is_some_and(|v| View::from(v).has_focus() != 0)
+    });
+    if ui_focused {
+        focus_active_tab();
+    }
+}
+
+/// Tells the UI page that card `token` closed.
+fn send_closed(token: u32) {
     let json = serde_json::to_string(&UiPasswordCard {
         kind: "password_card",
         token,
         body: None,
+        sheet: false,
     });
     if let (Ok(json), Some(subscriber)) = (json, with_shell(|s| s.subscriber.clone())) {
         send(&subscriber, &json);
     }
-    schedule(ReleaseSurfaceTask::new(token), SURFACE_RELEASE_MS);
 }
 
 /// Closes whatever password card is open, without asking: something else takes the

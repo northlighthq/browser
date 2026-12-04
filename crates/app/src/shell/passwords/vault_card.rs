@@ -283,7 +283,8 @@ pub(super) fn open_vault_at(goal: Goal, opening: Opening) -> Result<(), String> 
     };
     let turn = match opening {
         Opening::Turn(token)
-            if with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.token == token)) =>
+            if in_sheet(token)
+                || with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.token == token)) =>
         {
             Some(token)
         }
@@ -297,9 +298,10 @@ pub(super) fn open_vault_at(goal: Goal, opening: Opening) -> Result<(), String> 
             token
         }
         None => {
+            // A card that hangs from nothing goes to the sidebar (`free_anchor`).
             let anchor = match opening {
+                Opening::New(CardAnchor::None) | Opening::Turn(_) => free_anchor(),
                 Opening::New(anchor) => anchor,
-                Opening::Turn(_) => CardAnchor::None,
             };
             // Replaces whatever the surface shows.
             close_card_now();
@@ -316,7 +318,7 @@ pub(super) fn open_vault_at(goal: Goal, opening: Opening) -> Result<(), String> 
                     anchor,
                 })
             });
-            if !begin_card_surface(token, false) {
+            if !begin_card(token, anchor) {
                 with_shell(|s| s.passwords.card = None);
                 return Err("the surface for cards is not available".into());
             }
@@ -664,7 +666,7 @@ pub(super) fn finish_vault_card() {
                         anchor: card.anchor,
                     });
                 }
-                Some((token, v.goal, keep))
+                Some((token, v.goal, keep, card.anchor == CardAnchor::Sheet))
             }
             other => {
                 s.passwords.card = Some(Card {
@@ -677,11 +679,15 @@ pub(super) fn finish_vault_card() {
             }
         }
     });
-    let Some((token, goal, kept)) = goal else {
+    let Some((token, goal, kept, sheet)) = goal else {
         return;
     };
     if !kept {
-        close_surface_card(token);
+        if sheet {
+            close_sheet_card(token);
+        } else {
+            close_surface_card(token);
+        }
     }
     let then = match goal {
         Goal::Unlock { then, .. } | Goal::Verify { then, .. } | Goal::Create { then, .. } => then,

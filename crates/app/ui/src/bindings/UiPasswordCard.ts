@@ -5,4 +5,8 @@ export type UiPasswordCard = { type: "password_card", token: number,
 /**
  * `None`: the card closed.
  */
-body: UiCard | null, };
+body: UiCard | null, 
+/**
+ * Drawn in a sheet in the sidebar, not on the surface (`CardAnchor::Sheet`).
+ */
+sheet: boolean, };

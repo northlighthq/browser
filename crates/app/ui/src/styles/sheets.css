@@ -145,7 +145,36 @@
   padding: 18px 14px 14px;
 }
 
-.prompt .grabber {
+/* A password card (sheets/passwords.tsx): the card's own body, at the sheet's width.
+   The confirmation of a save is a single line. */
+.password-sheet {
+  min-height: 0;
+  padding: 18px 14px 14px;
+}
+
+.password-sheet.toast {
+  padding: 18px 12px 12px;
+}
+
+/* The recovery code is wider than the sheet: it takes two lines of three groups,
+   breaking after a group's dash. */
+.password-sheet .vault-code-text {
+  max-width: 16ch;
+  margin: 0 auto;
+  white-space: normal;
+}
+
+/* Too narrow for the other way in beside the buttons: it takes a line of its own. */
+.password-sheet .pw-foot {
+  flex-wrap: wrap;
+}
+
+.password-sheet .pw-foot .vault-switch {
+  flex-basis: 100%;
+}
+
+.prompt .grabber,
+.password-sheet .grabber {
   top: 6px;
 }
 

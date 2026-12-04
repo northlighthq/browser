@@ -16,7 +16,7 @@ import type { UiSurface } from "../../bindings/UiSurface";
 import { send } from "../../app/bridge";
 import { topBarDoc } from "../../layout/topbar";
 import { current, layoutSize, visible } from "../../layout/surface";
-import { act, card, type Card, closing } from "./state";
+import { act, card as openCard, type Card, closing } from "./state";
 import { VaultBody } from "./vault";
 import { SaveBody } from "./save";
 import { DropdownBody } from "./dropdown";
@@ -46,6 +46,11 @@ function addressField(): { rect: Rect; topBar: boolean } | null {
 
 /** The open password card, drawn on the surface; mounted once in its document. */
 export function PasswordLayer(props: { doc: Document }) {
+  // The open card if it is on the surface (one in a sheet is the sidebar's).
+  const card = () => {
+    const c = openCard();
+    return c && !c.sheet ? c : null;
+  };
   const doc = props.doc;
   const win = doc.defaultView as Window & typeof globalThis;
   let layer: HTMLDivElement | undefined;

@@ -28,7 +28,8 @@ declare global {
 /** How long a card's closing animation runs, in ms; the menus' (styles/passwords.css). */
 const CLOSE_MS = 120;
 
-export type Card = { token: number; body: UiCard };
+/** `sheet`: drawn in a sheet in the sidebar, not on the surface. */
+export type Card = { token: number; body: UiCard; sheet: boolean };
 
 export const [card, setCard] = createSignal<Card | null>(null);
 export const [closing, setClosing] = createSignal(false);
@@ -41,19 +42,20 @@ export function onPasswordCard(message: UiPasswordCard) {
     if (now?.token !== message.token) return;
     setClosing(true);
     setTimeout(() => {
-      if (untrack(card)?.token === message.token && untrack(closing)) {
+      const c = untrack(card);
+      if (c?.token === message.token && untrack(closing)) {
         setCard(null);
         setClosing(false);
-        endSurface(message.token, true);
+        if (!c.sheet) endSurface(message.token, true);
       }
     }, CLOSE_MS);
     return;
   }
   // A recovery code is not left where the tests (or anything else) can read it later.
   globalThis.passwordCard = message.body.card === "vault" && message.body.step.step === "code" ? undefined : message;
-  if (now && now.token !== message.token) endSurface(now.token, false);
+  if (now && now.token !== message.token && !now.sheet) endSurface(now.token, false);
   setClosing(false);
-  setCard({ token: message.token, body: message.body });
+  setCard({ token: message.token, body: message.body, sheet: message.sheet });
 }
 
 /** Reports what the user did on card `token`. */
