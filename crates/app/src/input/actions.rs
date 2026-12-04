@@ -52,8 +52,6 @@ pub enum Action {
     SwitchWorkspace9,
     CloseSplit,
     ToggleCompact,
-    /// Steps the sidebar through its sizes: wide, compact, hidden, and wide again.
-    CycleSidebar,
     OpenSettings,
     /// Opens the clipboard's text in a new tab if it is an `http` or `https` URL,
     /// otherwise a blank tab (see `omnibox::clipboard_url`).
@@ -69,7 +67,7 @@ pub enum Action {
 
 impl Action {
     /// Every action, in the order the settings list them.
-    pub const ALL: [Action; 34] = [
+    pub const ALL: [Action; 33] = [
         Action::NewTab,
         Action::NewPrivateTab,
         Action::CloseTab,
@@ -98,7 +96,6 @@ impl Action {
         Action::SwitchWorkspace9,
         Action::CloseSplit,
         Action::ToggleCompact,
-        Action::CycleSidebar,
         Action::OpenSettings,
         Action::OpenTabFromClipboard,
         Action::ToggleDevTools,
@@ -107,7 +104,7 @@ impl Action {
     ];
 
     /// The command that performs this action, when one command does it alone.
-    /// `None` for actions that depend on state (`ToggleCompact`, `CycleSidebar`), on data only a
+    /// `None` for actions that depend on state (`ToggleCompact`), on data only a
     /// gesture can supply (`OpenTabFromClipboard`) or on the UI page (`NewContainerTab`
     /// shows a picker beside the new tab row); the browser performs those itself.
     pub fn command(self) -> Option<Command> {
@@ -146,10 +143,7 @@ impl Action {
                 action: crate::ui::commands::PasswordsAction::Lock,
                 anchor: None,
             }),
-            Action::ToggleCompact
-            | Action::CycleSidebar
-            | Action::OpenTabFromClipboard
-            | Action::NewContainerTab => None,
+            Action::ToggleCompact | Action::OpenTabFromClipboard | Action::NewContainerTab => None,
         }
     }
 
@@ -198,10 +192,7 @@ mod tests {
         for action in Action::ALL {
             let expected = !matches!(
                 action,
-                Action::ToggleCompact
-                    | Action::CycleSidebar
-                    | Action::OpenTabFromClipboard
-                    | Action::NewContainerTab
+                Action::ToggleCompact | Action::OpenTabFromClipboard | Action::NewContainerTab
             );
             assert_eq!(action.command().is_some(), expected, "{action:?}");
         }

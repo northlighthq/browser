@@ -338,8 +338,6 @@ const DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::PreviousTab, VK_TAB, CONTROL | SHIFT),
     (Action::Back, VK_LEFT, ALT),
     (Action::Forward, VK_RIGHT, ALT),
-    // Not Ctrl+S, which pages such as online editors use to save.
-    (Action::CycleSidebar, VK_S, CONTROL | SHIFT),
     // As in other browsers.
     (Action::ToggleDevTools, VK_F12, 0),
     (Action::ToggleDevTools, VK_I, CONTROL | SHIFT),

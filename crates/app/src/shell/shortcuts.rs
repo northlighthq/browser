@@ -47,10 +47,6 @@ pub(super) fn run_action(action: actions::Action) -> Result<(), String> {
             run(Command::SetCompact { compact });
             Ok(())
         }
-        (actions::Action::CycleSidebar, None) => {
-            cycle_sidebar();
-            Ok(())
-        }
         (actions::Action::NewContainerTab, None) => {
             perform_in_ui(MenuAction::ContainerPicker, None, None);
             Ok(())

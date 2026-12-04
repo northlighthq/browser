@@ -12,7 +12,7 @@ mod shortcut;
 mod space;
 mod tab;
 use appearance::*;
-pub(super) use appearance::{cycle_sidebar, overridden, set_sidebar_hidden, theme_refusal};
+pub(super) use appearance::{overridden, theme_refusal};
 use navigation::*;
 use options::*;
 #[cfg(target_os = "linux")]
@@ -276,10 +276,6 @@ pub(super) fn run(command: Command) {
         },
         Command::Home => go_home(),
         Command::FocusAddressBar => {
-            // The field is in a hidden sidebar: show the sidebar first.
-            if with_shell(|s| s.sidebar_hidden && !omnibox_in_top_bar(s)) {
-                set_sidebar_hidden(false);
-            }
             focus_address_bar();
             Ok(())
         }
