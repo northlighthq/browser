@@ -403,10 +403,6 @@ fn on_key_event(event: KeyEvent) {
             });
             refresh_list();
             push_state();
-            // A card over the settings covers the keyrings' rows, which change now.
-            if with_shell(|s| s.settings_open) {
-                refresh_card();
-            }
             if !opened.is_empty() {
                 keyrings_unlocked(&opened);
                 #[cfg(target_os = "linux")]
@@ -685,10 +681,6 @@ fn done(op: u32, after: Option<After>, result: Result<(), Failure>) {
         }
         Some(After::Dropdown) | Some(After::Offer) | Some(After::Reveal(_)) | Some(After::Copy) => {
             if let Err(e) = result {
-                // An unlock card waiting to turn back into the dropdown says why it cannot.
-                if matches!(after, Some(After::Dropdown)) && close_waiting_card() {
-                    dropdown_failed(format!("the saved logins could not be listed: {e}"));
-                }
                 with_shell(|s| s.passwords.message = Some(e.to_string()));
                 eprintln!("warning: saved passwords: {e}");
                 push_state();

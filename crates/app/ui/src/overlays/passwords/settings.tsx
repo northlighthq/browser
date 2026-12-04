@@ -33,15 +33,12 @@ const [removing, setRemoving] = createSignal<string | null>(null);
 const capitalized = (text: string) => (text ? text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".") : text);
 
 /**
- * Sends `action`; a card it opens hangs from the settings row of `from` (the element
- * clicked). A refusal is shown at the top of the section.
+ * Sends `action`; a card it opens asks in a sheet in the settings' column. A refusal is
+ * shown at the top of the section.
  */
-function run(action: PasswordsAction, from?: Element | null) {
-  const row = from?.closest(".setting") ?? from;
-  const r = row?.getBoundingClientRect();
-  const anchor: [number, number, number, number] | undefined = r ? [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] : undefined;
+function run(action: PasswordsAction) {
   setFailure(null);
-  ask({ cmd: "passwords", action, ...(anchor ? { anchor } : {}) }).catch((e: Error) => setFailure(capitalized(e.message)));
+  ask({ cmd: "passwords", action }).catch((e: Error) => setFailure(capitalized(e.message)));
 }
 
 /** What the section says at its top: a refusal, or what the browser last reported. */
@@ -74,12 +71,12 @@ function PasswordsKeyring(props: { keyring: UiKeyring }) {
         <Show
           when={k().unlocked}
           fallback={
-            <button class="button primary" onClick={(e) => run({ do: "unlock", keyring: k().id }, e.currentTarget)}>
+            <button class="button primary" onClick={() => run({ do: "unlock", keyring: k().id })}>
               Unlock
             </button>
           }
         >
-          <button class="button" onClick={(e) => run({ do: "lock_keyring", keyring: k().id }, e.currentTarget)}>
+          <button class="button" onClick={() => run({ do: "lock_keyring", keyring: k().id })}>
             Lock
           </button>
         </Show>
@@ -122,7 +119,7 @@ function Ways(props: { keyring: UiKeyring }) {
                 <span class="method-label">{label()}</span>
                 <Show when={k().unlocked}>
                   <Show when={slot.method === "password"}>
-                    <button class="button small" onClick={(e) => run({ do: "change_password", keyring: k().id, slot: slot.slot }, e.currentTarget)}>
+                    <button class="button small" onClick={() => run({ do: "change_password", keyring: k().id, slot: slot.slot })}>
                       Change
                     </button>
                   </Show>
@@ -131,10 +128,10 @@ function Ways(props: { keyring: UiKeyring }) {
                     classList={{ danger: removing() === slot.slot }}
                     disabled={last()}
                     title={last() ? "Every keyring keeps a password or a recovery code" : "Remove this way to unlock"}
-                    onClick={(e) => {
+                    onClick={() => {
                       if (removing() !== slot.slot) return setRemoving(slot.slot);
                       setRemoving(null);
-                      run({ do: "remove_method", keyring: k().id, slot: slot.slot }, e.currentTarget);
+                      run({ do: "remove_method", keyring: k().id, slot: slot.slot });
                     }}
                     onBlur={() => removing() === slot.slot && setRemoving(null)}
                   >
@@ -150,7 +147,7 @@ function Ways(props: { keyring: UiKeyring }) {
         <div class="keyring-actions">
           <For each={["password", "security_key", "tpm", "recovery_code"] as Method[]}>
             {(method) => (
-              <button class="button small" onClick={(e) => run({ do: "add_method", keyring: k().id, method }, e.currentTarget)}>
+              <button class="button small" onClick={() => run({ do: "add_method", keyring: k().id, method })}>
                 <PlusIcon /> {METHOD_LABELS[method].label}
               </button>
             )}
@@ -184,7 +181,7 @@ function ContainerKeyring(props: { keyring: UiKeyring }) {
           <button
             class="button small"
             title="New keys for everything in this keyring; ways to unlock are set up again and old copies of the keyring stop working with them"
-            onClick={(e) => run({ do: "rotate", keyring: k().id }, e.currentTarget)}
+            onClick={() => run({ do: "rotate", keyring: k().id })}
           >
             Rotate keys
           </button>
@@ -230,10 +227,10 @@ function LoginList() {
                     <Show when={revealed()?.id === login.id}>
                       <code class="login-revealed">{revealed()?.password}</code>
                     </Show>
-                    <button class="icon" title="Reveal (asks for an unlock method again)" aria-label="Reveal" onClick={(e) => run({ do: "reveal", id: login.id }, e.currentTarget)}>
+                    <button class="icon" title="Reveal (asks for an unlock method again)" aria-label="Reveal" onClick={() => run({ do: "reveal", id: login.id })}>
                       <EyeIcon />
                     </button>
-                    <button class="icon" title="Copy (asks for an unlock method again; cleared from the clipboard after 30 s)" aria-label="Copy" onClick={(e) => run({ do: "copy", id: login.id }, e.currentTarget)}>
+                    <button class="icon" title="Copy (asks for an unlock method again; cleared from the clipboard after 30 s)" aria-label="Copy" onClick={() => run({ do: "copy", id: login.id })}>
                       <CopyIcon />
                     </button>
                     <button class="icon" title="Edit" aria-label="Edit" onClick={() => setEditing(editing() === login.id ? null : login.id)}>
@@ -244,10 +241,10 @@ function LoginList() {
                       classList={{ danger: deleting() === login.id }}
                       title={deleting() === login.id ? "Click again to delete" : "Delete"}
                       aria-label="Delete"
-                      onClick={(e) => {
+                      onClick={() => {
                         if (deleting() !== login.id) return setDeleting(login.id);
                         setDeleting(null);
-                        run({ do: "delete", id: login.id }, e.currentTarget);
+                        run({ do: "delete", id: login.id });
                       }}
                       onBlur={() => deleting() === login.id && setDeleting(null)}
                     >
@@ -316,7 +313,7 @@ function ReviewList() {
                 </span>
                 <Show when={REVIEW[entry.kind].keep}>
                   {(title) => (
-                    <button class="icon" title={title()} aria-label="Keep" onClick={(e) => run({ do: "review_keep", id: entry.id, username: null, password: null }, e.currentTarget)}>
+                    <button class="icon" title={title()} aria-label="Keep" onClick={() => run({ do: "review_keep", id: entry.id, username: null, password: null })}>
                       <CheckIcon />
                     </button>
                   )}
@@ -331,10 +328,10 @@ function ReviewList() {
                   classList={{ danger: discarding() === entry.id }}
                   title={discarding() === entry.id ? "Click again to discard" : REVIEW[entry.kind].discard}
                   aria-label="Discard"
-                  onClick={(e) => {
+                  onClick={() => {
                     if (discarding() !== entry.id) return setDiscarding(entry.id);
                     setDiscarding(null);
-                    run({ do: "review_discard", id: entry.id }, e.currentTarget);
+                    run({ do: "review_discard", id: entry.id });
                   }}
                   onBlur={() => discarding() === entry.id && setDiscarding(null)}
                 >
@@ -350,7 +347,7 @@ function ReviewList() {
       </ul>
       <Show when={added() > 0}>
         <div class="keyring-actions">
-          <button class="button small" onClick={(e) => run({ do: "review_keep_added" }, e.currentTarget)}>
+          <button class="button small" onClick={() => run({ do: "review_keep_added" })}>
             <CheckIcon /> Keep all added
           </button>
         </div>
@@ -528,7 +525,7 @@ registerCategory({
                 id: "create",
                 label: "Set up saved passwords",
                 render: () => (
-                  <button class="setting passwords-create" onClick={(e) => run({ do: "create" }, e.currentTarget)}>
+                  <button class="setting passwords-create" onClick={() => run({ do: "create" })}>
                     <PlusIcon />
                     <span class="setting-text">
                       <span class="setting-label">Set up saved passwords</span>
@@ -591,7 +588,7 @@ registerCategory({
                         <span class="setting-label">Rotate keys</span>
                         <span class="setting-note">New keys for every saved password. The ways to unlock are set up again; copies of the profile made before keep opening only with the old ones.</span>
                       </span>
-                      <button class="button" onClick={(e) => run({ do: "rotate", keyring: passwords.id }, e.currentTarget)}>
+                      <button class="button" onClick={() => run({ do: "rotate", keyring: passwords.id })}>
                         Rotate keys
                       </button>
                     </div>

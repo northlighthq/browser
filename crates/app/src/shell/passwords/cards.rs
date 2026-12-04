@@ -1,14 +1,14 @@
 //! Password cards: the vault card, the save card, the login dropdown and the
-//! confirmation of a save, one at a time, and the card actions the UI page sends. A card
-//! that hangs from nothing is a sheet in the sidebar, like the other questions, so that
-//! nothing floats over the page (`free_anchor`); the dropdown, and cards opened from the
-//! settings (which cover the sidebar), are on the surface, placed by the size the UI
-//! page measured.
+//! confirmation of a save, one at a time, and the card actions the UI page sends. Every
+//! card but the dropdown is a sheet in the sidebar (or in the settings' column, which
+//! takes its place while they are open), like the other questions, so that nothing
+//! floats over the page; the dropdown hangs from its field on the surface, placed by
+//! the size the UI page measured.
 //!
 //! A card that leads to another (the save card asking to protect the passwords first,
-//! the dropdown's unlock row, the unlock card turning back into the dropdown) changes in
-//! place: it keeps its token and its place, and the UI page animates it from one to the
-//! other instead of closing one card and opening another.
+//! then confirming the save) changes in place: it keeps its token and its place, and the
+//! UI page animates it from one to the other instead of closing one card and opening
+//! another.
 
 use super::*;
 
@@ -87,45 +87,19 @@ struct UiPasswordCard<'a> {
     sheet: bool,
 }
 
-/// Where a card hangs from.
+/// Where a card is drawn.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum CardAnchor {
-    /// Nothing: at the top of the page area, centred.
-    None,
-    /// A page's login field (window DIP): below it (or above), lined up with its left edge.
+    /// On the surface, hanging from a page's login field (window DIP): below it (or
+    /// above), lined up with its left edge. Only the dropdown.
     Field(surface::Area),
-    /// The address field or a row of the settings (window DIP): below it (or above), lined
-    /// up with its edge on its side of the window.
-    Row(surface::Area),
-    /// Not on the surface: a sheet in the sidebar, so that nothing floats over the page.
-    /// Vault and save cards that hang from nothing are drawn there (`free_anchor`).
+    /// Not on the surface: a sheet in the sidebar, or in the settings' column while they
+    /// are open, so that nothing floats over the page.
     Sheet,
 }
 
-/// Where a card that hangs from nothing goes: a sheet in the sidebar, unless the
-/// settings, which cover the sidebar, are open (the card then goes on the surface).
-pub(super) fn free_anchor() -> CardAnchor {
-    if with_shell(|s| s.settings_open) {
-        CardAnchor::None
-    } else {
-        CardAnchor::Sheet
-    }
-}
-
-/// Puts the new card `token` on screen: a sheet takes the keyboard in the sidebar, a
-/// card on the surface begins its use there. Returns false when the surface is not
-/// available.
-pub(super) fn begin_card(token: u32, anchor: CardAnchor) -> bool {
-    if anchor == CardAnchor::Sheet {
-        focus_ui_view();
-        true
-    } else {
-        begin_card_surface(token, false)
-    }
-}
-
 /// Gives the keyboard to the UI page, where a sheet waits for it.
-fn focus_ui_view() {
+pub(super) fn focus_ui_view() {
     if let Some(view) = with_shell(|s| s.ui_view.clone()) {
         View::from(&view).request_focus();
     }
@@ -532,81 +506,25 @@ pub(super) fn send_card() {
     }
 }
 
-/// Places card `token` from the size the UI page measured, hanging from its anchor (see
-/// [`CardAnchor`]); a save card hangs from the address field, which the UI page reports in
-/// its document (or the top bar's) as `field`. A card without an anchor goes at the top
-/// of the page area, centred.
-pub(in crate::shell) fn layout_card(
-    token: u32,
-    (width, height): (i32, i32),
-    field: Option<(i32, i32, i32, i32)>,
-    top_bar: bool,
-) -> Result<(), String> {
+/// Places card `token`, the dropdown, from the size the UI page measured, hanging from
+/// its field (see [`CardAnchor`]).
+pub(in crate::shell) fn layout_card(token: u32, (width, height): (i32, i32)) -> Result<(), String> {
     const MAX: i32 = 100_000;
     if !(1..MAX).contains(&width) || !(1..MAX).contains(&height) {
         return Err("card size out of range".to_string());
     }
-    let field = field.map(ui_area).transpose()?;
     let placed = with_shell(|s| {
         let window = window_size(s)?;
-        let in_window = field.and_then(|f| {
-            let view = if top_bar {
-                View::from(s.top_bar.as_ref()?)
-            } else {
-                View::from(s.ui_view.as_ref()?)
-            };
-            let origin = area_in_window(s, &view);
-            Some(surface::Area {
-                x: origin.x + f.x,
-                y: origin.y + f.y,
-                ..f
-            })
-        });
-        let pages = s
-            .tabs
-            .active()
-            .and_then(|id| s.entries.get(&id))
-            .and_then(|e| e.view.as_ref().map(|v| area_in_window(s, &View::from(v))))
-            .filter(|a| a.width > 0 && a.height > 0 && !s.settings_open)
-            .unwrap_or(surface::Area {
-                x: 0,
-                y: 0,
-                width: window.0,
-                height: window.1,
-            });
         let card = s
             .passwords
             .card
-            .as_mut()
+            .as_ref()
             .filter(|c| c.token == token && c.open)?;
-        // The address field anchors a save card; the cards it turns into keep it.
-        if card.anchor == CardAnchor::None
-            && matches!(card.kind, CardKind::Save)
-            && let Some(f) = in_window
-        {
-            card.anchor = CardAnchor::Row(f);
-        }
-        let placed = match card.anchor {
-            CardAnchor::Field(f) => {
-                surface::place_from(f, (width, height), window, surface::FIELD_GAP, false)
-            }
-            CardAnchor::Row(r) => {
-                let end = r.x + r.width / 2 > window.0 / 2;
-                surface::place_from(r, (width, height), window, surface::CARD_GAP, end)
-            }
-            // Drawn in the sidebar; the UI page never asks to place it.
-            CardAnchor::Sheet => return None,
-            CardAnchor::None => surface::Placed {
-                area: surface::Area {
-                    x: (pages.x + (pages.width - width) / 2).max(surface::EDGE),
-                    y: pages.y + 16,
-                    width,
-                    height,
-                },
-                from_right: false,
-                from_bottom: false,
-            },
+        // A sheet is drawn in the sidebar; the UI page never asks to place it.
+        let CardAnchor::Field(f) = card.anchor else {
+            return None;
         };
+        let placed = surface::place_from(f, (width, height), window, surface::FIELD_GAP, false);
         Some((placed, window))
     });
     let Some((placed, window)) = placed else {
@@ -648,7 +566,7 @@ pub(super) fn turn_card(token: u32, kind: CardKind, keyboard: bool) -> bool {
         // it back to the page.
         if keyboard {
             focus_ui_view();
-        } else {
+        } else if !with_shell(|s| s.settings_open) {
             focus_active_tab();
         }
     } else {
@@ -783,49 +701,8 @@ wrap_task! {
     }
 }
 
-/// Delay before an open vault or save card takes new snapshots of what it covers, after
-/// that changed, in ms.
-const CARD_REFRESH_MS: i64 = 400;
-
-/// What the cards cover changed (another tab, a navigation, a scroll, a new layout):
-/// the dropdown closes; a vault or save card stays and takes new snapshots.
+/// What the dropdown hangs over changed (another tab, a navigation, a scroll, a new
+/// layout): it closes.
 pub(in crate::shell) fn page_changed() {
     close_dropdown();
-    refresh_card();
-}
-
-/// The open card takes new snapshots of what it covers after a moment: what is under it
-/// changed (the settings it was opened from show a new state).
-pub(super) fn refresh_card() {
-    let token = with_shell(|s| {
-        s.passwords
-            .card
-            .as_ref()
-            .filter(|c| c.open)
-            .map(|c| c.token)
-    });
-    if let Some(token) = token {
-        schedule(RefreshCardTask::new(token), CARD_REFRESH_MS);
-    }
-}
-
-wrap_task! {
-    struct RefreshCardTask {
-        token: u32,
-    }
-
-    impl Task {
-        fn execute(&self) {
-            let current = with_shell(|s| {
-                let usage = s.surface_use.as_ref().filter(|u| u.token == self.token)?;
-                Some((usage.cover?, usage.panels.clone()))
-            });
-            // The same use: it keeps its way with the keyboard.
-            if let Some((cover, panels)) = current
-                && begin_card_surface(self.token, false)
-            {
-                place_surface(self.token, cover, panels);
-            }
-        }
-    }
 }

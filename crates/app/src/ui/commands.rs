@@ -664,23 +664,16 @@ pub enum Command {
         token: u32,
         action: CardAction,
     },
-    /// The size of password card `token` as the UI page drew it (DIP). A save card hangs
-    /// from the address field `field`, in the UI page's document or the top bar's.
+    /// The size of password card `token`, the login dropdown, as the UI page drew it
+    /// (DIP).
     LayoutPasswordCard {
         token: u32,
         size: (i32, i32),
-        #[serde(default)]
-        field: Option<(i32, i32, i32, i32)>,
-        #[serde(default)]
-        top_bar: bool,
     },
-    /// The settings' "Passwords & keys" section. A card the action opens hangs from
-    /// `anchor`, the row it came from in the UI page's document.
+    /// The settings' "Passwords & keys" section; a card the action opens asks in a
+    /// sheet.
     Passwords {
         action: PasswordsAction,
-        #[serde(default)]
-        #[cfg_attr(test, ts(optional))]
-        anchor: Option<(i32, i32, i32, i32)>,
     },
 }
 
@@ -1897,12 +1890,9 @@ mod tests {
             Command::LayoutPasswordCard {
                 token: 1,
                 size: (360, 200),
-                field: None,
-                top_bar: false,
             },
             Command::Passwords {
                 action: PasswordsAction::Lock,
-                anchor: None,
             },
         ]
     }

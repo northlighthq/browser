@@ -205,7 +205,7 @@ await runSuite([
   passwords.tpmAccess,
   passwords.protectedContainerOpens,
   passwords.revealAndCopy,
-  passwords.settingsCardsBelowTheirRow,
+  passwords.settingsCardsInTheirColumn,
   passwords.listedNotExported,
   focus.afterPageMenu,
   focus.afterTabMenu,

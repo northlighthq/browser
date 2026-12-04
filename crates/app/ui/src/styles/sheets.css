@@ -156,6 +156,15 @@
   padding: 18px 12px 12px;
 }
 
+/* In the settings' column, which takes the sidebar's place while they are open. */
+.settings-nav {
+  position: relative;
+}
+
+.settings-nav > .sheet {
+  position: absolute;
+}
+
 /* The recovery code is wider than the sheet: it takes two lines of three groups,
    breaking after a group's dash. */
 .password-sheet .vault-code-text {

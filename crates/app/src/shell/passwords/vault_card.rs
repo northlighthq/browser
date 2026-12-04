@@ -28,9 +28,6 @@ pub(super) struct VaultCard {
     pub(super) access: Option<AccessCard>,
     /// Typed attempts are refused until then (too many wrong ones).
     pub(super) wait_until: Option<Instant>,
-    /// Unlocked from the login dropdown: it turns back into the dropdown once the user
-    /// names arrive (`open_dropdown`).
-    pub(super) then_rows: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -147,16 +144,16 @@ pub(in crate::shell) fn unlock_then(
 /// How a vault card comes on screen.
 #[derive(Clone, Copy)]
 pub(super) enum Opening {
-    /// A card of its own, replacing whatever the surface shows, hanging from `CardAnchor`.
-    New(CardAnchor),
-    /// In place of open card `token` (the save card, the login dropdown), keeping its
-    /// place; a card of its own if that one is gone.
+    /// A card of its own in a sheet, replacing whatever card or menu is shown.
+    New,
+    /// In place of open card `token` (the save card), keeping its place; a card of its
+    /// own if that one is gone.
     Turn(u32),
 }
 
-/// Opens a vault card for `goal`, at the top of the page area.
+/// Opens a vault card for `goal` in a sheet of its own.
 pub(super) fn open_vault(goal: Goal) -> Result<(), String> {
-    open_vault_at(goal, Opening::New(CardAnchor::None))
+    open_vault_at(goal, Opening::New)
 }
 
 /// Opens a vault card for `goal`, as `opening` says.
@@ -279,15 +276,9 @@ pub(super) fn open_vault_at(goal: Goal, opening: Opening) -> Result<(), String> 
         no_pin: false,
         access: None,
         wait_until: None,
-        then_rows: false,
     };
     let turn = match opening {
-        Opening::Turn(token)
-            if in_sheet(token)
-                || with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.token == token)) =>
-        {
-            Some(token)
-        }
+        Opening::Turn(token) if in_sheet(token) => Some(token),
         _ => None,
     };
     let token = match turn {
@@ -298,11 +289,6 @@ pub(super) fn open_vault_at(goal: Goal, opening: Opening) -> Result<(), String> 
             token
         }
         None => {
-            // A card that hangs from nothing goes to the sidebar (`free_anchor`).
-            let anchor = match opening {
-                Opening::New(CardAnchor::None) | Opening::Turn(_) => free_anchor(),
-                Opening::New(anchor) => anchor,
-            };
             // Replaces whatever the surface shows.
             close_card_now();
             dismiss_menu();
@@ -315,13 +301,10 @@ pub(super) fn open_vault_at(goal: Goal, opening: Opening) -> Result<(), String> 
                     token,
                     open: true,
                     kind: CardKind::Vault(card),
-                    anchor,
+                    anchor: CardAnchor::Sheet,
                 })
             });
-            if !begin_card(token, anchor) {
-                with_shell(|s| s.passwords.card = None);
-                return Err("the surface for cards is not available".into());
-            }
+            focus_ui_view();
             send_card();
             token
         }
@@ -608,40 +591,10 @@ pub(super) fn capitalized(text: &str) -> String {
 /// The vault card's operation succeeded (and its recovery code, if any, was seen): it
 /// closes and what it was opened for happens.
 ///
-/// Opened from a save card or the login dropdown, it goes on in place: into the
-/// confirmation of the save, or back into the dropdown with the user names.
+/// Opened from a save card, it goes on in place into the confirmation of the save;
+/// opened from the login dropdown, it closes and the dropdown opens again on the field
+/// with the user names.
 pub(super) fn finish_vault_card() {
-    // Back into the dropdown of the field it was opened from, once the names arrive.
-    let rows_for = with_shell(|s| {
-        let field = s.passwords.field.clone()?;
-        let card = s.passwords.card.as_mut()?;
-        let CardAnchor::Field(_) = card.anchor else {
-            return None;
-        };
-        let CardKind::Vault(v) = &mut card.kind else {
-            return None;
-        };
-        if !matches!(
-            v.goal,
-            Goal::Unlock {
-                then: Then::Field,
-                ..
-            }
-        ) {
-            return None;
-        }
-        v.then_rows = true;
-        v.step = Step::Working;
-        v.op = None;
-        Some(field)
-    });
-    if let Some(field) = rows_for {
-        send_card();
-        lookup_field(field);
-        refresh_list();
-        push_state();
-        return;
-    }
     let goal = with_shell(|s| {
         let card = s.passwords.card.take()?;
         let token = card.token;

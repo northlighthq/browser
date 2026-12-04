@@ -107,41 +107,6 @@ export const passwordCardRect = async () => {
 /** The token of the password card the browser sent last, while one is open. */
 const cardToken = () => ui.eval(`globalThis.passwordCard?.token ?? null`);
 
-/**
- * Records the password card's size and place on the surface at every frame for `ms`;
- * resolves to the samples ({ w, h, top, bottom, left, right, vw, vh }, surface pixels).
- */
-const sampleCard = (ms) =>
-  surf.call((ms) => new Promise((resolve) => {
-    const samples = [];
-    const end = performance.now() + ms;
-    const tick = () => {
-      const c = document.querySelector(".password-layer .password-card:not(.closing)");
-      if (c) {
-        const r = c.getBoundingClientRect();
-        samples.push({ w: c.offsetWidth, h: c.offsetHeight, top: r.top, bottom: r.bottom, left: r.left, right: r.right, vw: innerWidth, vh: innerHeight });
-      }
-      if (performance.now() < end) requestAnimationFrame(tick);
-      else resolve(samples);
-    };
-    requestAnimationFrame(tick);
-  }), ms);
-
-/**
- * The card went from one size to the other over several frames (not at once), and
- * stayed on the surface while it did.
- */
-const changedGradually = (samples, what) => {
-  if (samples.length < 4) throw new Error(`${what}: only ${samples.length} frames sampled`);
-  const first = samples[0], last = samples.at(-1);
-  const between = (a, b, v) => v > Math.min(a, b) + 1 && v < Math.max(a, b) - 1;
-  const steps = new Set(samples.filter((s) => between(first.h, last.h, s.h) || between(first.w, last.w, s.w)).map((s) => `${s.w}x${s.h}`));
-  if (steps.size < 2) throw new Error(`${what}: the size jumped (${samples.map((s) => `${s.w}x${s.h}`).join(" ")})`);
-  const outside = samples.filter((s) => s.left < -1 || s.top < -1 || s.right > s.vw + 1 || s.bottom > s.vh + 1);
-  // The surface follows the card a frame or two late; never longer.
-  if (outside.length > 2) throw new Error(`${what}: the card went past the surface in ${outside.length} frames`);
-};
-
 /** What the clipboard holds, read as Chromium allows a page to: while it handles a real press. */
 export const clipboardText = async () => {
   await ui.eval(`window.__clip = undefined; document.addEventListener("mousedown", () => {
@@ -413,27 +378,21 @@ export const dropdownTakesRealClicks = check("the dropdown's rows answer a click
     await leftClick(page, await centerOf(page, "#user"));
     await waitFor("unlock row", async () => (await drawnPassword())?.text.includes("Unlock saved passwords"));
     await sleep(400);
-    const token = await cardToken();
-    const field = await ui.eval(`globalThis.passwordCard.body.field`);
-    // The row opens into the unlock card in the dropdown's place, growing out of it.
-    const growing = sampleCard(700);
+    // The row closes the dropdown; the unlock card asks in a sheet in the sidebar.
     await nativeClickRow("Unlock saved passwords");
-    await waitFor("unlock card", () => surf.eval(`document.querySelectorAll(".password-card:not(.dropdown) input").length === 1`));
-    changedGradually(await growing, "the dropdown opening into the unlock card");
-    if ((await cardToken()) !== token) throw new Error("the unlock card replaced the dropdown instead of opening from it");
-    const text = (await drawnPassword()).text;
-    if (!text.includes("Unlock saved passwords") || !text.includes("to fill 127.0.0.1")) throw new Error(`unlock card: ${text}`);
-    const box = await passwordCardRect();
-    if (Math.abs(box.left - field[0]) > 1 || Math.abs(box.top - (field[1] + field[3] + 4)) > 1) {
-      throw new Error(`unlock card at ${JSON.stringify(box)}, field ${JSON.stringify(field)}`);
-    }
+    const unlockCard = await waitFor("unlock card in the sidebar", async () => {
+      const c = await drawnPassword();
+      return c?.sheet && c.text.includes("Unlock saved passwords") ? c : null;
+    });
+    if (!unlockCard.text.includes("to fill 127.0.0.1")) throw new Error(`unlock card: ${unlockCard.text}`);
+    if (await surf.eval(`!!document.querySelector(".password-layer .password-card:not(.closing)")`)) throw new Error("the dropdown stayed over the page");
     await typeInPasswordCard(0, vaultPassword);
     await clickInPasswordCard("button", "Unlock");
+    // Then the dropdown opens again on the field, with the user names.
     await waitFor("dropdown after unlocking", async () => {
       const c = await drawnPassword();
       return c?.dropdown && c.text.includes(loginUser);
     });
-    if ((await cardToken()) !== token) throw new Error("the dropdown after unlocking is another card");
     await sleep(400);
     await nativeClickRow(loginUser);
     await waitFor("both fields filled", async () => {
@@ -749,7 +708,7 @@ export const passwordOnAnotherSite = check("a saved password typed or sent on an
   }
 });
 
-export const dropdownAboveField = check("a dropdown without room below its field opens above it, and its unlock card grows upwards", async () => {
+export const dropdownAboveField = check("a dropdown without room below its field opens above it, also again once unlocked from the sidebar", async () => {
   await command({ cmd: "passwords", action: { do: "lock" } });
   await waitFor("locked", async () => !(await passwordsKeyring())?.unlocked);
   const page = await openLogin();
@@ -765,9 +724,7 @@ export const dropdownAboveField = check("a dropdown without room below its field
     if ((await surf.eval(`document.querySelector(".password-card").style.getPropertyValue("--origin")`)) !== "bottom left") throw new Error("the dropdown does not grow from its bottom");
     await sleep(400);
     await nativeClickRow("Unlock saved passwords");
-    await waitFor("unlock card", () => surf.eval(`document.querySelectorAll(".password-card:not(.dropdown) input").length === 1`));
-    const card = await passwordCardRect();
-    if (Math.abs(card.bottom - (fieldTop - 4)) > 1 || card.height <= dropdown.height) throw new Error(`unlock card at ${JSON.stringify(card)}, dropdown ${JSON.stringify(dropdown)}`);
+    await waitFor("unlock card in the sidebar", async () => (await drawnPassword())?.sheet);
     await typeInPasswordCard(0, vaultPassword);
     await clickInPasswordCard("button", "Unlock");
     await waitFor("dropdown after unlocking", async () => (await drawnPassword())?.text.includes(loginUser));
@@ -922,8 +879,12 @@ export const hintsWhileLocked = check("with hints on, a locked dropdown shows ma
     if (!dropdown.text.includes("Unlock saved passwords")) throw new Error(`no unlock row: ${dropdown.text}`);
     await waitFor("rows lit", () => surf.eval(`!!document.querySelector(".password-card .login-rows:not(.arming)")`), 3000);
     await clickInPasswordCard(".login-row", "ali•");
-    await waitFor("password prompt", () => inCard(`document.querySelectorAll(".password-card input").length === 1`));
-    if (!(await drawnPassword()).text.includes("to fill 127.0.0.1")) throw new Error(`unlock card: ${(await drawnPassword()).text}`);
+    // The unlock card asks in the sidebar; read once its sheet is at rest.
+    const unlockCard = await waitFor("unlock card in the sidebar", async () => {
+      const c = await drawnPassword();
+      return c?.sheet && (await inCard(`document.querySelectorAll(".password-card input").length === 1`)) ? c : null;
+    });
+    if (!unlockCard.text.includes("to fill 127.0.0.1")) throw new Error(`unlock card: ${unlockCard.text}`);
     await typeInPasswordCard(0, vaultPassword);
     await clickInPasswordCard("button", "Unlock");
     // That login, not the other one of the site.
@@ -1082,7 +1043,7 @@ export const revealAndCopy = check("revealing and copying a saved password ask a
   await command({ cmd: "set_settings_open", open: false });
 }, 90000);
 
-export const settingsCardsBelowTheirRow = check("a card from Passwords & keys opens below the row it came from, clear of the title", async () => {
+export const settingsCardsInTheirColumn = check("a card from Passwords & keys rises as a sheet in the settings' column, not over the page", async () => {
   await command({ cmd: "set_settings_open", open: true });
   await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
   await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Passwords")).click(), 1`);
@@ -1097,11 +1058,15 @@ export const settingsCardsBelowTheirRow = check("a card from Passwords & keys op
     });
     await leftClick(ui, at);
     await waitFor("change card", async () => (await drawnPassword())?.text.includes("Change the password"));
-    // The UI page's view may start below the top bar: its coordinates are the window's
-    // less that offset, so the card is compared with some room for it.
-    const [row, title] = await ui.eval(`[".passwords-keyring", ".settings-title"].map((s) => document.querySelector(s).getBoundingClientRect().bottom)`);
-    const box = await passwordCardRect();
-    if (box.top < row || box.top > row + 60 || box.top < title) throw new Error(`card at ${JSON.stringify(box)}, row bottom ${row}, title bottom ${title}`);
+    const placed = await ui.eval(`(() => {
+      const sheet = document.querySelector(".settings-nav > .password-sheet");
+      const nav = document.querySelector(".settings-nav");
+      if (!sheet || !nav) return null;
+      const s = sheet.getBoundingClientRect(), n = nav.getBoundingClientRect();
+      return { inside: s.left >= n.left - 1 && s.right <= n.right + 1 && Math.abs(s.bottom - n.bottom) <= 2, sheet: [s.left, s.right, s.bottom], nav: [n.left, n.right, n.bottom] };
+    })()`);
+    if (!placed?.inside) throw new Error(`sheet not in the settings' column: ${JSON.stringify(placed)}`);
+    if (await surf.eval(`!!document.querySelector(".password-layer .password-card")`)) throw new Error("a card is also drawn on the surface");
   } finally {
     if (await drawnPassword()) {
       await clickInPasswordCard("button", "Cancel");

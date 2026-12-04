@@ -1,55 +1,30 @@
-// The open password card, drawn on the surface over the window like the site cards.
+// The login dropdown, drawn on the surface hanging from its field; every other password
+// card asks in a sheet (sheets/passwords.tsx).
 //
-// A card changes in place from one step to the next (the save card asking to protect
-// the passwords, the dropdown's unlock row opening into the unlock card and back), and
-// its size follows with an animation instead of a jump. The browser sizes the surface
+// The dropdown's rows change in place, and its size follows with an animation instead
+// of a jump. The browser sizes the surface
 // for what it is told, so the card's box and what it reports move in this order:
 // - growing: report the new size first, and let the box grow once the browser has
 //   placed it (the surface is big enough then);
 // - shrinking: let the box shrink first, and report the smaller size once it has.
 // The content is laid out at its final width inside the box, which clips it meanwhile.
 
-import { createEffect, Match, on, onCleanup, onMount, Show, Switch, untrack } from "solid-js";
+import { createEffect, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { UiCard } from "../../bindings/UiCard";
 import type { UiPanel } from "../../bindings/UiPanel";
 import type { UiSurface } from "../../bindings/UiSurface";
 import { send } from "../../app/bridge";
-import { topBarDoc } from "../../layout/topbar";
-import { current, layoutSize, visible } from "../../layout/surface";
-import { act, card as openCard, type Card, closing } from "./state";
-import { VaultBody } from "./vault";
-import { SaveBody } from "./save";
+import { current, layoutSize } from "../../layout/surface";
+import { card as openCard, type Card, closing } from "./state";
 import { DropdownBody } from "./dropdown";
-import { SavedBody } from "./saved";
 
-const vaultOf = (b: UiCard) => (b.card === "vault" ? b : null);
-const saveOf = (b: UiCard) => (b.card === "save" ? b : null);
-const dropdownOf = (b: UiCard) => (b.card === "dropdown" ? b : null);
-const savedOf = (b: UiCard) => (b.card === "saved" ? b : null);
-
-type Rect = [number, number, number, number];
-
-/** The address field a save card hangs from, in its document, and whether that is the top bar's. */
-function addressField(): { rect: Rect; topBar: boolean } | null {
-  for (const [doc, topBar] of [
-    [document, false],
-    [topBarDoc(), true],
-  ] as const) {
-    const field = doc?.querySelector<HTMLElement>(".omnibox");
-    if (!field || field.getClientRects().length === 0) continue;
-    const r = field.getBoundingClientRect();
-    if (r.width === 0 || r.height === 0) continue;
-    return { rect: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)], topBar };
-  }
-  return null;
-}
-
-/** The open password card, drawn on the surface; mounted once in its document. */
+/** The login dropdown, drawn on the surface; mounted once in its document. */
 export function PasswordLayer(props: { doc: Document }) {
-  // The open card if it is on the surface (one in a sheet is the sidebar's).
-  const card = () => {
+  // The open card if it is the dropdown (the others are sheets).
+  type Dropdown = Card & { body: Extract<UiCard, { card: "dropdown" }> };
+  const card = (): Dropdown | null => {
     const c = openCard();
-    return c && !c.sheet ? c : null;
+    return c && !c.sheet && c.body.card === "dropdown" ? (c as Dropdown) : null;
   };
   const doc = props.doc;
   const win = doc.defaultView as Window & typeof globalThis;
@@ -68,12 +43,11 @@ export function PasswordLayer(props: { doc: Document }) {
 
   // What was last reported, per token: the browser places the card whenever it gets one.
   let reported = "";
-  const report = (token: number, size: [number, number], body: UiCard) => {
-    const field = body.card === "save" ? addressField() : null;
-    const key = `${token}:${size.join("x")}:${field?.rect.join(",") ?? ""}`;
+  const report = (token: number, size: [number, number]) => {
+    const key = `${token}:${size.join("x")}`;
     if (key === reported) return;
     reported = key;
-    send({ cmd: "layout_password_card", token, size, field: field?.rect ?? null, top_bar: field?.topBar ?? false });
+    send({ cmd: "layout_password_card", token, size });
   };
 
   // The size the card's content needs, and the size its box is drawn at.
@@ -95,17 +69,17 @@ export function PasswordLayer(props: { doc: Document }) {
     const p = untrack(placed);
     if (!drawn || !p) {
       setBox(target);
-      report(c.token, target, c.body);
+      report(c.token, target);
       return;
     }
     const { at } = p;
     if (target[0] <= at.width && target[1] <= at.height) {
       setBox(target);
       // Smaller than the surface: the surface follows once the box has shrunk.
-      if (target[0] === at.width && target[1] === at.height) report(c.token, target, c.body);
+      if (target[0] === at.width && target[1] === at.height) report(c.token, target);
     } else {
       // Bigger: the surface first, holding what is drawn now as well.
-      report(c.token, [Math.max(target[0], drawn[0]), Math.max(target[1], drawn[1])], c.body);
+      report(c.token, [Math.max(target[0], drawn[0]), Math.max(target[1], drawn[1])]);
     }
   };
 
@@ -133,31 +107,10 @@ export function PasswordLayer(props: { doc: Document }) {
     const c = untrack(card);
     const p = untrack(placed);
     if (!c || !p || untrack(closing)) return;
-    if (target[0] < p.at.width || target[1] < p.at.height) report(c.token, target, c.body);
+    if (target[0] < p.at.width || target[1] < p.at.height) report(c.token, target);
   };
 
-  // Cards take the keyboard; the dropdown and a confirmation leave it in the page.
-  createEffect(() => {
-    const c = card();
-    const kind = c?.body.card;
-    if (visible() && c && kind !== "dropdown" && kind !== "saved" && current()?.token === c.token) {
-      // A text field or the main button; never a method row, which would look chosen.
-      const field = inner?.querySelector<HTMLElement>("input:not([disabled]), .button.primary:not([disabled])");
-      if (!el?.contains(doc.activeElement) || doc.activeElement === el) (field ?? el)?.focus({ preventScroll: true });
-    }
-  });
-  const onKey = (e: KeyboardEvent) => {
-    const c = untrack(card);
-    if (e.key === "Escape" && c && !untrack(closing) && c.body.card !== "dropdown") {
-      e.preventDefault();
-      e.stopPropagation();
-      act(c.token, { do: c.body.card === "save" ? "not_now" : "cancel" });
-    }
-  };
-  doc.addEventListener("keydown", onKey, true);
-  onCleanup(() => doc.removeEventListener("keydown", onKey, true));
-
-  const Body = (p: { c: Card }) => {
+  const Body = (p: { c: Dropdown }) => {
     onMount(() => {
       drawn = null;
       reported = "";
@@ -169,34 +122,25 @@ export function PasswordLayer(props: { doc: Document }) {
     });
     onCleanup(() => observer?.disconnect());
     createEffect(on(() => p.c.body, () => queueMicrotask(layout), { defer: true }));
-    const kind = () => p.c.body.card;
     // CSSOM properties are allowed by the page's Content-Security-Policy.
     createEffect(() => {
-      const body = p.c.body;
-      if (el && body.card === "dropdown") el.style.setProperty("--field-width", `${Math.min(420, Math.max(240, body.field[2]))}px`);
+      if (el) el.style.setProperty("--field-width", `${Math.min(420, Math.max(240, p.c.body.field[2]))}px`);
     });
     return (
       <div
         ref={el}
-        class="password-card"
+        class="password-card dropdown"
         classList={{
-          dropdown: kind() === "dropdown",
-          toast: kind() === "saved",
           placed: current()?.token === p.c.token,
           closing: closing(),
         }}
-        role={kind() === "dropdown" ? "presentation" : kind() === "saved" ? "status" : "dialog"}
+        role="presentation"
         tabindex="-1"
-        aria-label={kind() === "save" ? "Save password" : kind() === "dropdown" ? "Saved logins" : kind() === "saved" ? "Password saved" : "Saved passwords"}
+        aria-label="Saved logins"
         onTransitionEnd={onResized}
       >
         <div ref={inner} class="password-card-body">
-          <Switch>
-            <Match when={vaultOf(p.c.body)}>{(b) => <VaultBody token={p.c.token} body={b()} />}</Match>
-            <Match when={saveOf(p.c.body)}>{(b) => <SaveBody token={p.c.token} body={b()} />}</Match>
-            <Match when={dropdownOf(p.c.body)}>{(b) => <DropdownBody token={p.c.token} body={b()} />}</Match>
-            <Match when={savedOf(p.c.body)}>{(b) => <SavedBody token={p.c.token} body={b()} />}</Match>
-          </Switch>
+          <DropdownBody token={p.c.token} body={p.c.body} />
         </div>
       </div>
     );

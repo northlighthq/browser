@@ -8,6 +8,7 @@ import { send } from "../app/bridge";
 import { moveHighlight } from "../app/highlight";
 import { BackIcon, SearchIcon } from "../components/icons";
 import { PluginSheets } from "../plugins/card";
+import { PasswordSheetSlot } from "../sheets/passwords";
 import { Item, noteOf } from "./items";
 import { registry, type SettingsCategory, type SettingsSection } from "./registry";
 import { ui } from "../app/store";
@@ -171,6 +172,8 @@ export function SettingsView() {
             )}
           </For>
         </div>
+        {/* Password cards the settings ask for rise here, where the sidebar's would. */}
+        <PasswordSheetSlot />
       </aside>
       <main class="settings-page" ref={page}>
         <Show when={current()} keyed>

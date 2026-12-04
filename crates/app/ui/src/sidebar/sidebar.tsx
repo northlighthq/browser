@@ -16,8 +16,7 @@ import { DownloadsSheet } from "../sheets/downloads";
 import { LockedSavesSheet, NoticeSheet, PluginNoticeSheet, PromptSheet, RestoreSheet, WarningSheet } from "../sheets/prompt";
 import { createSheet } from "../sheets/sheet";
 import { WorkspacesSheet } from "../sheets/workspaces";
-import { PasswordSheet, type SheetCard } from "../sheets/passwords";
-import { card } from "../overlays/passwords/state";
+import { PasswordSheetSlot, sheetCard } from "../sheets/passwords";
 import { deleteWorkspace, renameWorkspace } from "./spaces";
 import { placed, status, ui } from "../app/store";
 import { NewTabRow } from "./tablist/newtab";
@@ -36,11 +35,6 @@ export function Sidebar() {
   // Absent while the layout in use does not place the downloads button.
   let downloadsButton: HTMLButtonElement | undefined;
   const setCompact = (compact: boolean) => send({ cmd: "set_compact", compact });
-  // The password card when the browser asks for it in a sheet here.
-  const passwordSheet = () => {
-    const c = card();
-    return c?.sheet && c.body.card !== "dropdown" ? { token: c.token, body: c.body as SheetCard } : null;
-  };
   const emptyClicks = emptySpaceClicks();
 
   // The compact sidebar is too narrow for the address bar, the find bar, sheets and
@@ -49,7 +43,7 @@ export function Sidebar() {
   // The escape chord's lock card opens from the address bar, which needs the room too.
   createEffect(on(escapeRequest, () => ui.compact && !topBarShown() && setCompact(false), { defer: true }));
   createEffect(() => {
-    if (ui.compact && (findOpen() || ui.prompt || passwordSheet())) setCompact(false);
+    if (ui.compact && (findOpen() || ui.prompt || (sheetCard() && !ui.settingsOpen))) setCompact(false);
   });
 
   // One highlight for the active tab that slides between rows instead of each row
@@ -256,8 +250,9 @@ export function Sidebar() {
         {(notice) => <PluginNoticeSheet notice={notice} />}
       </Show>
       {/* Over the others: what it asks for is what the user just did. */}
-      <Show when={passwordSheet()?.token} keyed>
-        {(token) => <Show when={passwordSheet()?.token === token && passwordSheet()}>{(p) => <PasswordSheet token={token} body={p().body} />}</Show>}
+      {/* While the settings are open, their column shows it instead. */}
+      <Show when={!ui.settingsOpen}>
+        <PasswordSheetSlot />
       </Show>
       <Show when={ui.split !== null}>
         <button class="chip" title="Show one page" onClick={() => send({ cmd: "close_split" })}>

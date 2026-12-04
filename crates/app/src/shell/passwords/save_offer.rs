@@ -124,24 +124,16 @@ fn show_save_card() {
         _ => None,
     });
     let token = existing.unwrap_or_else(new_card_token);
-    // In the sidebar; on the surface, the UI page reports the address field it hangs
-    // from (`layout_card`).
-    let anchor = match existing {
-        Some(_) if in_sheet(token) => CardAnchor::Sheet,
-        Some(_) => CardAnchor::None,
-        None => free_anchor(),
-    };
     with_shell(|s| {
         s.passwords.card = Some(Card {
             token,
             open: true,
             kind: CardKind::Save,
-            anchor,
+            anchor: CardAnchor::Sheet,
         })
     });
-    if existing.is_none() && !begin_card(token, anchor) {
-        with_shell(|s| s.passwords.card = None);
-        return;
+    if existing.is_none() {
+        focus_ui_view();
     }
     send_card();
     schedule(OfferTimeoutTask::new(token), OFFER_MS as i64);

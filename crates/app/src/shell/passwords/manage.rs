@@ -304,28 +304,10 @@ fn unlocked_passwords() -> Result<KeyringId, String> {
     })
 }
 
-/// Runs an action of the settings' "Passwords & keys" section. A card it opens hangs from
-/// `anchor`, the row of the settings it came from (in the UI page's document).
-pub(in crate::shell) fn run_settings(
-    action: PasswordsAction,
-    anchor: Option<(i32, i32, i32, i32)>,
-) -> Result<(), String> {
-    let anchor = match anchor {
-        Some(rect) => {
-            let row = ui_area(rect)?;
-            with_shell(|s| {
-                let origin = area_in_window(s, &View::from(s.ui_view.as_ref()?));
-                Some(CardAnchor::Row(surface::Area {
-                    x: origin.x + row.x,
-                    y: origin.y + row.y,
-                    ..row
-                }))
-            })
-            .unwrap_or(CardAnchor::None)
-        }
-        None => CardAnchor::None,
-    };
-    let open = |goal: Goal| open_vault_at(goal, Opening::New(anchor));
+/// Runs an action of the settings' "Passwords & keys" section. A card it opens asks in a
+/// sheet in the settings' column.
+pub(in crate::shell) fn run_settings(action: PasswordsAction) -> Result<(), String> {
+    let open = open_vault;
     // A new action replaces what the section said; showing the logins is not one (the
     // section asks for them whenever it is drawn).
     if !matches!(action, PasswordsAction::ShowLogins { .. }) {

@@ -1,17 +1,32 @@
-// Password cards as a sheet rising in the sidebar: unlocking, setting up and saving
-// ask here instead of over the page, unless the settings, which cover the sidebar, are
-// what asked (the browser then puts the card on the surface). The cards' bodies are
-// the surface's (overlays/passwords); a card turns into another in place.
+// Password cards as a sheet rising in the sidebar, or in the settings' column while the
+// settings cover the sidebar: unlocking, setting up and saving ask here instead of over
+// the page. Only the login dropdown hangs from its field on the surface
+// (overlays/passwords/layer.tsx). A card turns into another in place.
 
-import { createEffect, Match, on, Switch } from "solid-js";
+import { createEffect, Match, on, Show, Switch } from "solid-js";
 import type { UiCard } from "../bindings/UiCard";
-import { act, closing } from "../overlays/passwords/state";
+import { act, card, closing } from "../overlays/passwords/state";
 import { VaultBody } from "../overlays/passwords/vault";
 import { SaveBody } from "../overlays/passwords/save";
 import { SavedBody } from "../overlays/passwords/saved";
 
 /** The cards a sheet draws; the login dropdown hangs from its field on the page. */
 export type SheetCard = Extract<UiCard, { card: "vault" | "save" | "saved" }>;
+
+/** The open password card when the browser asks for it in a sheet. */
+export const sheetCard = () => {
+  const c = card();
+  return c?.sheet && c.body.card !== "dropdown" ? { token: c.token, body: c.body as SheetCard } : null;
+};
+
+/** Where the sidebar or the settings' column shows the password sheet. */
+export function PasswordSheetSlot() {
+  return (
+    <Show when={sheetCard()?.token} keyed>
+      {(token) => <Show when={sheetCard()?.token === token && sheetCard()}>{(c) => <PasswordSheet token={token} body={c().body} />}</Show>}
+    </Show>
+  );
+}
 
 export function PasswordSheet(props: { token: number; body: SheetCard }) {
   let el!: HTMLElement;

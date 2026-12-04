@@ -290,38 +290,19 @@ pub(super) fn show_dropdown_rows(logins: Vec<(LoginId, String)>) {
     open_dropdown(field, rows);
 }
 
-/// The token of an unlock card opened from the dropdown that waits for the user names
-/// to turn back into the dropdown.
-fn waiting_card(s: &Shell) -> Option<u32> {
-    match &s.passwords.card {
-        Some(Card {
-            token,
-            open: true,
-            kind: CardKind::Vault(VaultCard {
-                then_rows: true, ..
-            }),
-            ..
-        }) => Some(*token),
-        _ => None,
-    }
-}
-
 fn open_dropdown(field: Field, rows: Vec<Row>) {
-    // Never over another card, menu or the address bar's suggestions; the unlock card
-    // that waits for these rows turns into them.
-    let waiting = with_shell(|s| waiting_card(s));
+    // Never over another card, menu or the address bar's suggestions.
     let busy = with_shell(|s| {
         s.menu.as_ref().is_some_and(|m| m.open)
             || s.card.as_ref().is_some_and(|c| c.open)
             || s.surface_use.as_ref().is_some_and(|u| u.dropdown)
-            || (waiting.is_none()
-                && matches!(
-                    &s.passwords.card,
-                    Some(Card {
-                        kind: CardKind::Vault(_) | CardKind::Save | CardKind::Saved(..),
-                        ..
-                    })
-                ))
+            || matches!(
+                &s.passwords.card,
+                Some(Card {
+                    kind: CardKind::Vault(_) | CardKind::Save | CardKind::Saved(..),
+                    ..
+                })
+            )
     });
     if busy {
         return;
@@ -346,19 +327,6 @@ fn open_dropdown(field: Field, rows: Vec<Row>) {
             armed_at: with_shell(|s| placed_at(s, token)),
         })
     };
-    if let Some(token) = waiting {
-        with_shell(|s| {
-            if let Some(card) = s.passwords.card.as_mut() {
-                card.anchor = anchor;
-            }
-        });
-        let mut kind = shown(token, 0);
-        if let CardKind::Dropdown(d) = &mut kind {
-            d.rows = rows;
-        }
-        turn_card(token, kind, false);
-        return;
-    }
     let token = match existing {
         Some((token, _)) => token,
         None => new_card_token(),
@@ -393,8 +361,7 @@ fn open_dropdown(field: Field, rows: Vec<Row>) {
     send_card();
 }
 
-/// Closes the dropdown, or the unlock card opened from it while it waits for the user
-/// names.
+/// Closes the dropdown.
 pub(super) fn close_dropdown() {
     let token = with_shell(|s| match &s.passwords.card {
         Some(Card {
@@ -402,22 +369,10 @@ pub(super) fn close_dropdown() {
             kind: CardKind::Dropdown(_),
             ..
         }) => Some(*token),
-        _ => waiting_card(s),
+        _ => None,
     });
     if let Some(token) = token {
         close_card(token);
-    }
-}
-
-/// Closes the unlock card opened from the dropdown that waits for the user names, if it
-/// is open. Returns whether it was.
-pub(super) fn close_waiting_card() -> bool {
-    match with_shell(|s| waiting_card(s)) {
-        Some(token) => {
-            close_card(token);
-            true
-        }
-        None => false,
     }
 }
 
@@ -508,15 +463,14 @@ pub(super) fn choose_row(token: u32, row: usize) -> Result<(), String> {
         return Err("the dropdown was chosen too soon after it appeared".into());
     }
     if let Some(then) = unlock {
-        // The row opens into the unlock card, in the dropdown's place.
+        // The dropdown closes and the unlock card asks in the sidebar; once unlocked, the
+        // dropdown opens again on the field with the user names (`finish_vault_card`).
+        close_card(token);
         let keyring = field.store.map(|s| s.keyring);
         let opened = keyring
             .ok_or_else(|| "there are no saved passwords yet".to_string())
-            .and_then(|keyring| {
-                open_vault_at(Goal::Unlock { keyring, then }, Opening::Turn(token))
-            });
+            .and_then(|keyring| open_vault(Goal::Unlock { keyring, then }));
         if let Err(e) = opened {
-            close_card(token);
             return Err(dropdown_failed(format!(
                 "cannot ask to unlock saved passwords: {e}"
             )));
