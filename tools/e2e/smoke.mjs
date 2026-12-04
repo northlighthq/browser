@@ -43,6 +43,7 @@ import * as layout from "./checks/layout.mjs";
 import * as marketplaces from "./checks/marketplaces.mjs";
 import * as menus from "./checks/menus.mjs";
 import * as navigation from "./checks/navigation.mjs";
+import * as onboarding from "./checks/onboarding.mjs";
 import * as backups from "./checks/backups.mjs";
 import * as passwords from "./checks/passwords.mjs";
 import * as plugins from "./checks/plugins.mjs";
@@ -322,6 +323,24 @@ await runSuite([
   backups.importedAfterRestart,
   shutdown.windowCloseExits,
   backups.backToProfile,
+  // The first-run flow, on two new profiles of its own; the suite's comes back after.
+  onboarding.newProfile,
+  onboarding.shownOverThePages,
+  onboarding.keyboard,
+  // The importer is Linux-only; it finds the fixture profiles of the importer checks.
+  ...(process.platform === "win32" ? [] : [onboarding.importStep]),
+  onboarding.keyringPostponed,
+  onboarding.themeApplies,
+  onboarding.sessionModeSaved,
+  onboarding.summaryEnds,
+  shutdown.windowCloseExits,
+  shutdown.restart,
+  onboarding.shownOnce,
+  shutdown.windowCloseExits,
+  onboarding.secondProfile,
+  onboarding.skipEnds,
+  shutdown.windowCloseExits,
+  onboarding.backToProfile,
   // Not a check: chooses a Chromium feature in settings.json while the browser is stopped.
   chromium.chooseWhileStopped,
   shutdown.restartInSafeMode,
