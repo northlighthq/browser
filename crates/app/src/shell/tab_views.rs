@@ -862,7 +862,7 @@ pub(super) fn activate(id: TabId, focus: bool) {
         emit(EventKind::SplitClosed, || Event::SplitClosed {});
     }
 
-    let (views, content, window, title) = with_shell(|s| {
+    let (views, focused, content, window, title) = with_shell(|s| {
         let views: Vec<(BrowserView, bool)> = s
             .entries
             .iter()
@@ -877,7 +877,9 @@ pub(super) fn activate(id: TabId, focus: bool) {
             .get(&id)
             .map(|e| e.title.clone())
             .unwrap_or_default();
-        (views, s.content.clone(), s.window.clone(), title)
+        // The page asked for, not the other page of split view.
+        let focused = s.entries.get(&id).and_then(|e| e.view.clone());
+        (views, focused, s.content.clone(), s.window.clone(), title)
     });
     for (view, visible) in &views {
         View::from(view).set_visible(i32::from(*visible));
@@ -890,8 +892,8 @@ pub(super) fn activate(id: TabId, focus: bool) {
         sync_dock(false);
         layout_pages();
     }
-    if let Some((view, _)) = views.iter().find(|(_, visible)| *visible).filter(|_| focus) {
-        View::from(view).request_focus();
+    if let Some(view) = focused.filter(|_| focus) {
+        View::from(&view).request_focus();
     }
     if window.is_some() {
         set_window_title(&title);
