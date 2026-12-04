@@ -42,6 +42,7 @@ import * as layout from "./checks/layout.mjs";
 import * as marketplaces from "./checks/marketplaces.mjs";
 import * as menus from "./checks/menus.mjs";
 import * as navigation from "./checks/navigation.mjs";
+import * as backups from "./checks/backups.mjs";
 import * as passwords from "./checks/passwords.mjs";
 import * as plugins from "./checks/plugins.mjs";
 import * as widgets from "./checks/widgets.mjs";
@@ -297,6 +298,23 @@ await runSuite([
   settings.oldAppearanceMigrated,
   passwords.everythingSiteDataAfterRestart,
   shutdown.windowCloseExits,
+  // A start and a clean exit take a snapshot of the settings as they are now.
+  shutdown.restart,
+  shutdown.windowCloseExits,
+  backups.settingsDamaged,
+  shutdown.restart,
+  backups.settingsRestored,
+  backups.exported,
+  backups.exportedWithRecoveryCode,
+  shutdown.windowCloseExits,
+  backups.freshProfile,
+  backups.wrongPassphrase,
+  backups.importStaged,
+  shutdown.windowCloseExits,
+  backups.restartImported,
+  backups.importedAfterRestart,
+  shutdown.windowCloseExits,
+  backups.backToProfile,
   // Not a check: chooses a Chromium feature in settings.json while the browser is stopped.
   chromium.chooseWhileStopped,
   shutdown.restartInSafeMode,

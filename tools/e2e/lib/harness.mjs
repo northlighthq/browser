@@ -155,6 +155,16 @@ export async function relaunch(url, extra = []) {
   await connect();
 }
 
+/**
+ * Makes `path` the profile the next launch uses, and returns the one used so far: for
+ * checks that start the browser on a second throwaway profile and come back.
+ */
+export function useProfile(path) {
+  const before = profile;
+  profile = path;
+  return before;
+}
+
 export async function allTargets() {
   const res = await fetch(`http://127.0.0.1:${devtoolsPort}/json/list`);
   return res.json();
