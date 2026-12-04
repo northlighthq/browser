@@ -123,7 +123,8 @@ export const topBarAndSidebarSide = check("the address bar moves to a top bar ab
   // The top bar is the window's title bar (40 high in the browser's own layout) across the whole width,
   // with the address field in it or in the sidebar. Below it the page sits under the
   // bar with a margin of 8 at the bottom and on the side away from the sidebar, the
-  // same with the address field in either place, so its corners sit at its edges.
+  // same with the address field in either place, so its corners sit at its edges. The
+  // page has its frame (1 on every side) inside that room.
   const barTarget = await waitFor("top bar", async () => (await targets()).find((t) => t.title === "Browser top bar"));
   const bar = new Session(barTarget.webSocketDebuggerUrl);
   const layout = async () => {
@@ -131,7 +132,7 @@ export const topBarAndSidebarSide = check("the address bar moves to a top bar ab
       page.eval("[innerWidth, innerHeight]"), ui.eval("[innerWidth, innerHeight]"), bar.eval("innerWidth")]);
     return { w, h, uiWidth, uiHeight, barWidth };
   };
-  const belowBar = async () => { const l = await layout(); return l.h === l.uiHeight - 8 && l.w === l.barWidth - l.uiWidth - 8; };
+  const belowBar = async () => { const l = await layout(); return l.h === l.uiHeight - 8 - 2 && l.w === l.barWidth - l.uiWidth - 8 - 2; };
   const inSidebar = belowBar;
   await waitFor("page with margins", inSidebar);
   const before = windows ? 0 : renderers();
