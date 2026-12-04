@@ -343,6 +343,10 @@ In the shield card's own section (`sitecard.rs`, ADR 0012):
 - Containers follow the global settings. Per-container overrides are not proposed.
 - Private sessions always send GPC and block third-party cookies, whatever the
   settings; they exist to share less.
+- File choosers (ADR 0041) start in the folder of the last file chosen, which Chromium
+  remembers per profile. A private session's profile is in memory, so its folders are
+  forgotten with it and never offered to other tabs; a profile on disk keeps the last
+  folder in its preferences, as Chrome does. The browser adds no memory of its own.
 
 ## 8. Fingerprinting: what is feasible
 

@@ -64,11 +64,14 @@ stderr and the UI says that xdg-desktop-portal with a file chooser backend is ne
   A single-file request answered with several files is refused. A refused answer cancels
   the chooser and the UI says it failed.
 - The browser remembers nothing between choosers. Chromium does: it passes the folder
-  of the last choice as the default path, per profile. A private session's or a
-  memory-only protected container's profile lives in memory, so a folder chosen there is
-  forgotten with the session and never offered to other tabs (the end-to-end test checks
-  this); a profile on disk keeps it in Chromium's preferences (`selectfile.last_directory`,
-  UNVERIFIED that it reaches the file), as Chrome does.
+  of the last choice as the default path, per profile. A private session's profile lives
+  in memory, so a folder chosen there is forgotten with the session, never offered to
+  other tabs and never written to the profile (the end-to-end test checks both). A
+  protected container whose cookies are sealed has a memory-only profile too (not
+  checked end to end). Every profile on disk (the default one, containers, protected
+  containers that seal only their logins) keeps the last folder in Chromium's
+  preferences (`selectfile.last_directory`; UNVERIFIED that it reaches the file), as
+  Chrome does.
 - The chooser is not parented to the browser window (`parent_window` is empty): CEF does
   not give the browser an X11 window id or an exported Wayland surface handle for it.
 - `--portal-bus=<address>` sends the requests to another bus. It is refused on the real
@@ -78,7 +81,7 @@ stderr and the UI says that xdg-desktop-portal with a file chooser backend is ne
 
 ## Consequences
 
-- File uploads, `showOpenFilePicker`, `showSaveFilePicker` and `showDirectoryPicker` work
+- File uploads (files and folders), `showOpenFilePicker` and `showSaveFilePicker` work
   wherever xdg-desktop-portal and a backend with a file chooser (gtk, gnome, kde,
   hyprland via gtk, wlr via gtk) run, which is the default on current desktops. Without
   them, choosers are cancelled with a notice; a minimal window manager without a portal
@@ -93,7 +96,8 @@ stderr and the UI says that xdg-desktop-portal with a file chooser backend is ne
   it is separate work.
 - A portal older than version 3 cannot choose folders; such a request fails visibly
   instead of letting the user pick a file.
-- On Windows CEF's own dialog is used; the handler is not compiled there.
+- On Windows CEF's own dialog is used: the handler leaves every chooser to CEF there.
+- `showDirectoryPicker` goes through the same handler, but is not checked end to end.
 - Revisit if CEF gains a working Linux dialog for Alloy views, if the browser needs D-Bus
   for more than this (the scope could then move from `busctl` to `zbus`), or if `zbus`
   stops being maintained (dbus-rs is the fallback).

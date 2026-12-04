@@ -72,8 +72,7 @@ Chrome's or Google's user interface.
   or is remembered for the site, and the lock card forgets it again. See
   `docs/adr/0038-remembered-site-permissions.md`.
 
-- File choosers (`<input type=file>`, `showOpenFilePicker`, `showSaveFilePicker`,
-  `showDirectoryPicker`) show the desktop's own dialog through the XDG desktop portal;
+- File choosers (`<input type=file>`, `showOpenFilePicker`, `showSaveFilePicker`) show the desktop's own dialog through the XDG desktop portal;
   the page gets only the files picked there. See
   `docs/adr/0041-file-choosers-through-the-desktop-portal.md`.
 

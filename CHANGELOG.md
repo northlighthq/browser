@@ -8,7 +8,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Added
 
 - Linux: file choosers work. `<input type=file>` (one file, several files or a folder),
-  `showOpenFilePicker`, `showSaveFilePicker` and `showDirectoryPicker` open the
+  `showOpenFilePicker` and `showSaveFilePicker` open the
   desktop's own dialog through the XDG desktop portal, in tabs and pop-up windows, with
   the page's accepted file types as filters and its suggested name when saving. The page
   gets only the files picked there. Without xdg-desktop-portal and a file chooser
