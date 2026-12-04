@@ -104,28 +104,14 @@ function PluginPage(props: { plugin: UiInstalledPlugin }) {
   );
 }
 
-function PluginsCategory() {
+/** The installed plugins, and what the browser noticed about them. */
+function InstalledPlugins() {
   onMount(() => void runPlugin({ do: "refresh" }));
   return (
     <div class="plugins-category">
-      <div class="setting">
-        <span class="setting-text">
-          <span class="setting-label">Install a plugin</span>
-          <span class="setting-note">From a package file; you see what it asks for before anything is installed</span>
-        </span>
-        <button class="button" id="plugin-choose" onClick={() => runPlugin({ do: "open" })}>
-          Choose a file…
-        </button>
-      </div>
-      <Marketplaces />
       <Show when={plugins()?.undetectable}>
         <p class="setting-note plugin-undetectable">
           Changes made to your plugins by other programs cannot be detected. Set up a keyring to detect them.
-        </p>
-      </Show>
-      <Show when={refusal() && !plugins()?.card && !plugins()?.hold}>
-        <p class="plugin-refusal" role="alert">
-          {refusal()}
         </p>
       </Show>
       <For each={plugins()?.notices ?? []}>{(text) => <p class="setting-note plugin-notice">{text}</p>}</For>
@@ -136,10 +122,34 @@ function PluginsCategory() {
   );
 }
 
+/** Ways to add plugins: a package file, or a marketplace's list. */
+function AddPlugins() {
+  return (
+    <>
+      <div class="setting">
+        <span class="setting-text">
+          <span class="setting-label">Install a plugin</span>
+          <span class="setting-note">From a package file; you see what it asks for before anything is installed</span>
+        </span>
+        <button class="button" id="plugin-choose" onClick={() => runPlugin({ do: "open" })}>
+          Choose a file…
+        </button>
+      </div>
+      <Show when={refusal() && !plugins()?.card && !plugins()?.hold}>
+        <p class="plugin-refusal" role="alert">
+          {refusal()}
+        </p>
+      </Show>
+      <Marketplaces />
+    </>
+  );
+}
+
 // Read no state: the settings view draws a category's items again whenever what its
 // `sections` read changes, which would end a hold in progress.
 const SECTIONS: SettingsSection[] = [
-  { items: [{ kind: "custom", id: "plugins", label: "Plugins", render: () => <PluginsCategory /> }] },
+  { title: "Installed", items: [{ kind: "custom", id: "plugins", label: "Installed plugins", render: () => <InstalledPlugins /> }] },
+  { title: "Add", items: [{ kind: "custom", id: "plugins-add", label: "Install a plugin", render: () => <AddPlugins /> }] },
 ];
 
 registerCategory({
