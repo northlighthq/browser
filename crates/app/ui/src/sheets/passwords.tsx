@@ -43,7 +43,7 @@ export function PasswordSheet(props: { token: number; body: SheetCard }) {
     <section
       ref={el}
       class="sheet password-sheet"
-      classList={{ closing: closing(), toast: props.body.card === "saved" }}
+      classList={{ closing: closing(), toast: props.body.card === "saved" && props.body.state !== "failed" }}
       role={props.body.card === "saved" ? "status" : "dialog"}
       tabindex="-1"
       aria-label={label()}
