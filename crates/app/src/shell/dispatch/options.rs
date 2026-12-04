@@ -9,7 +9,7 @@ pub(super) fn set_follow_system_theme(follow: bool) -> Result<(), String> {
 }
 
 /// Makes `engine` the default search engine.
-pub(super) fn set_search_engine(engine: EngineId) -> Result<(), String> {
+pub(in crate::shell) fn set_search_engine(engine: EngineId) -> Result<(), String> {
     if with_shell(|s| search::engine(engine, &s.custom_engines).is_some()) {
         with_shell(|s| s.search = engine);
         settings_changed(Setting::SearchEngine)
@@ -21,7 +21,7 @@ pub(super) fn set_search_engine(engine: EngineId) -> Result<(), String> {
 }
 
 /// Adds a custom search engine, or changes custom engine `id`.
-pub(super) fn save_search_engine(
+pub(in crate::shell) fn save_search_engine(
     id: Option<u32>,
     name: String,
     search_url: String,
@@ -122,7 +122,7 @@ pub(super) fn set_site_allowed(allowed: bool) -> Result<(), String> {
 }
 
 /// Sets the download folder; `None` goes back to the default one.
-pub(super) fn set_download_dir(path: Option<String>) -> Result<(), String> {
+pub(in crate::shell) fn set_download_dir(path: Option<String>) -> Result<(), String> {
     match path.map(std::path::PathBuf::from) {
         Some(dir) if !dir.is_absolute() => Err(format!(
             "cannot save downloads in {}: not an absolute path",

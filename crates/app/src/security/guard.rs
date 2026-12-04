@@ -61,6 +61,11 @@ const DANGEROUS_SWITCHES: &[&str] = &[
     // replaces the administrator command that would fix it with one that runs nothing.
     // Harmless in itself, but a real profile must only ever show the system's state.
     "simulate-missing-tpm-access",
+    // Test double: the importer looks for other browsers' profiles under a directory
+    // of the caller's choice instead of the user's home, and never asks the system
+    // keyring. It starts no import (the user still chooses one in the settings), but
+    // a real profile must only ever be offered the user's own browsers.
+    "import-sources-home",
 ];
 
 /// Switches that disable the sandbox. Refused on every profile, throwaway or not:
@@ -247,6 +252,36 @@ pub fn plugin_dirs(switches: &[Switch]) -> Result<Vec<PathBuf>, String> {
         ));
     }
     Ok(dirs)
+}
+
+/// The directory the importer treats as the home holding other browsers' profiles
+/// (`--import-sources-home=<dir>`), if given; [`check_switches`] refuses the switch on
+/// the real profile. A relative or empty directory, or the switch given twice with
+/// different directories, is refused rather than ignored, so a test never falls back
+/// to the developer's own browsers.
+pub fn import_sources_home(switches: &[Switch]) -> Result<Option<PathBuf>, String> {
+    let mut found: Option<PathBuf> = None;
+    for switch in switches.iter().filter(|s| s.name == "import-sources-home") {
+        let dir = switch
+            .value
+            .as_deref()
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .ok_or_else(|| {
+                "--import-sources-home needs an absolute directory: --import-sources-home=<dir>"
+                    .to_string()
+            })?;
+        match &found {
+            Some(other) if *other != dir => {
+                return Err(
+                    "--import-sources-home is given twice with different directories".to_string(),
+                );
+            }
+            _ => found = Some(dir),
+        }
+    }
+    Ok(found)
 }
 
 /// Whether the browser process must shut other programs of the user out of its memory
@@ -914,6 +949,43 @@ mod tests {
                 PathBuf::from("/tmp/a"),
                 PathBuf::from("relative/dir"),
             ])
+        );
+    }
+
+    #[test]
+    fn the_import_sources_home_is_one_absolute_directory() {
+        assert_eq!(
+            import_sources_home(&parse_switches(["--user-data-dir=/tmp/x"])),
+            Ok(None)
+        );
+        let switches = parse_switches([
+            "--user-data-dir=/tmp/x",
+            "--import-sources-home=/tmp/home",
+            "--IMPORT-SOURCES-HOME=/tmp/home",
+        ]);
+        assert_eq!(check_switches(&switches, &real_root()), Ok(()));
+        assert_eq!(
+            import_sources_home(&switches),
+            Ok(Some(PathBuf::from("/tmp/home")))
+        );
+        for bad in [
+            &["--import-sources-home"][..],
+            &["--import-sources-home="],
+            &["--import-sources-home=relative"],
+            &[
+                "--import-sources-home=/tmp/a",
+                "--import-sources-home=/tmp/b",
+            ],
+        ] {
+            assert!(
+                import_sources_home(&parse_switches(bad)).is_err(),
+                "{bad:?}"
+            );
+        }
+        // After `--` it is a positional argument: no test home.
+        assert_eq!(
+            import_sources_home(&parse_switches(["--", "--import-sources-home=/tmp/h"])),
+            Ok(None)
         );
     }
 

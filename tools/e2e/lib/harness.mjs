@@ -37,6 +37,11 @@ export let profile = null;
 // variable redirects; the test then uses that folder and removes only what it downloaded.
 export let downloads = null;
 export let downloadsBefore = null;
+/**
+ * The home the importer looks for other browsers in (`--import-sources-home`), set by
+ * `launch`; checks/import.mjs writes fixture profiles into it. Never the user's home.
+ */
+export let importHome = null;
 
 // A display of the browser's own (see the header). Returns the environment and switches
 // for the browser, and the server process to stop at the end.
@@ -78,6 +83,7 @@ async function launch() {
   seedProfile(profile);
   downloads = windows ? join(homedir(), "Downloads") : mkdtempSync(join(tmpdir(), "browser-e2e-downloads-"));
   downloadsBefore = new Set(existsSync(downloads) ? readdirSync(downloads) : []);
+  importHome = mkdtempSync(join(tmpdir(), "browser-e2e-import-"));
   display = await isolatedDisplay();
   if (display) {
     console.log(`display: ${display.name}`);
@@ -104,6 +110,9 @@ function spawnBrowser(url, extra = []) {
       // The TPM access card is checked against a simulated system: a user outside group
       // tss and a fake in place of pkexec, so no administrator command ever runs.
       "--simulate-missing-tpm-access",
+      // Other browsers' profiles are fixtures in a home of their own (checks/import.mjs),
+      // never the user's, and the system keyring is never asked.
+      `--import-sources-home=${importHome}`,
       // The fixture plugins (checks/plugins.mjs, checks/widgets.mjs,
       // checks/plugin-requests.mjs); plugin hosts exist on Linux only.
       ...(windows
@@ -363,6 +372,7 @@ export async function runSuite(plan) {
     stopFixtures();
     // A browser killed just now may still be writing into it.
     rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    if (importHome) rmSync(importHome, { recursive: true, force: true });
     display?.server.kill("SIGTERM");
     if (windows) {
       for (const f of readdirSync(downloads).filter((f) => !downloadsBefore.has(f))) rmSync(join(downloads, f), { force: true });

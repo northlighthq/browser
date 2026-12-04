@@ -4,6 +4,8 @@
 //! bootstrap executable loads a DLL that does (see `docs/adr/0004-*`).
 
 mod developer;
+#[cfg(target_os = "linux")]
+mod importing;
 mod input;
 mod installed;
 mod memory;
@@ -73,6 +75,18 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         }
     } else {
         Vec::new()
+    };
+    // Refused on the real profile by the preflight's switch check.
+    let import_home = if is_browser_process {
+        match security::guard::import_sources_home(&switches) {
+            Ok(home) => home,
+            Err(message) => {
+                eprintln!("error: {message}");
+                return FAILURE;
+            }
+        }
+    } else {
+        None
     };
 
     // Made non-dumpable once CEF has started its zygotes (`app`), not here: the zygote
@@ -198,6 +212,7 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         // Subprocesses draw no interface; the switch is the browser process's.
         safe_mode: is_browser_process && security::guard::safe_mode(&switches),
         plugin_dirs,
+        import_home,
     };
     if launch.safe_mode {
         eprintln!(

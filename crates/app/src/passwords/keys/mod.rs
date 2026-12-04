@@ -42,6 +42,8 @@ use crate::passwords::logins::hints as hint_format;
 use crate::passwords::logins::options::{self, Options};
 use crate::passwords::logins::origin::Origin;
 use crate::passwords::logins::queue::{self, ItemId, Pending};
+#[cfg(target_os = "linux")]
+use crate::passwords::logins::record::MAX_LOGINS;
 use crate::passwords::logins::record::{Login, LoginId, Logins, check_login};
 use crate::passwords::logins::review::{self, Kind, Merged, Review};
 use crate::passwords::logins::store::{self, Scope, StoreError};
@@ -309,6 +311,40 @@ pub enum LoginJob {
     Delete {
         id: LoginId,
     },
+    /// Adds logins imported from another browser, all in one write. A login saved for
+    /// the same site and user name is never replaced; answered with
+    /// [`Event::Imported`].
+    #[cfg(target_os = "linux")]
+    Import {
+        logins: Vec<ImportedLogin>,
+        now: i64,
+    },
+}
+
+/// A login read from another browser's profile (`shell::importer`).
+#[cfg(target_os = "linux")]
+#[derive(Debug)]
+pub struct ImportedLogin {
+    pub origin: Origin,
+    pub username: String,
+    pub password: Secret,
+}
+
+/// What an import did with the logins it was given.
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ImportCounts {
+    /// Saved as new logins.
+    pub added: u32,
+    /// Already saved with the same password.
+    pub same: u32,
+    /// A different password is saved for the same site and user name; the saved one
+    /// was kept.
+    pub kept: u32,
+    /// Refused by the login rules (`check_login`): too long, control characters.
+    pub refused: u32,
+    /// Not added because the store holds `MAX_LOGINS` logins.
+    pub full: u32,
 }
 
 /// What saving a submitted login would do.
@@ -467,6 +503,12 @@ pub enum Event {
     /// A login from the save card was sealed until the next unlock.
     Queued {
         op: u32,
+    },
+    /// What an `Import` job did.
+    #[cfg(target_os = "linux")]
+    Imported {
+        op: u32,
+        counts: ImportCounts,
     },
     /// The logins saved while locked that the user has not reviewed yet; `fresh` lists
     /// those merged by the unlock that just happened.
@@ -1994,6 +2036,48 @@ impl Keys {
                     }
                 }
                 self.write_store(store, &logins)?;
+            }
+            #[cfg(target_os = "linux")]
+            LoginJob::Import {
+                logins: incoming,
+                now,
+            } => {
+                let mut logins = self.open_store(store)?;
+                let mut counts = ImportCounts::default();
+                for login in incoming {
+                    if check_login(&login.username, login.password.as_str(), "").is_err() {
+                        counts.refused += 1;
+                        continue;
+                    }
+                    match logins
+                        .logins
+                        .iter()
+                        .find(|l| l.origin == login.origin && l.username == login.username)
+                    {
+                        Some(saved) if saved.password.as_str() == login.password.as_str() => {
+                            counts.same += 1;
+                        }
+                        Some(_) => counts.kept += 1,
+                        None if logins.logins.len() >= MAX_LOGINS => counts.full += 1,
+                        None => {
+                            let id = self.new_login_id(&logins)?;
+                            logins.logins.push(Login {
+                                id,
+                                origin: login.origin,
+                                username: login.username,
+                                password: login.password.0,
+                                note: Zeroizing::new(String::new()),
+                                created: now,
+                                used: 0,
+                            });
+                            counts.added += 1;
+                        }
+                    }
+                }
+                if counts.added > 0 {
+                    self.write_store(store, &logins)?;
+                }
+                out(Event::Imported { op, counts });
             }
             LoginJob::Never { origin } => {
                 let mut logins = self.open_store(store)?;

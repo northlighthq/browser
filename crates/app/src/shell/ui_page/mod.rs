@@ -128,6 +128,8 @@ impl BrowserSideHandler for UiQueryHandler {
                 plugin_widgets::send_all_trees();
                 #[cfg(target_os = "linux")]
                 plugin_install::push();
+                #[cfg(target_os = "linux")]
+                importer::push();
             }
             Ok(Command::Subscribe) => fail(400, "subscribe must be a persistent query"),
             Ok(command) => match refusal(&command) {

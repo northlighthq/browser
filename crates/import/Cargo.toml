@@ -7,7 +7,8 @@ publish.workspace = true
 [lints]
 workspace = true
 
-[dependencies]
+# Linux only (see `src/lib.rs`): other platforms build an empty crate without them.
+[target.'cfg(target_os = "linux")'.dependencies]
 serde.workspace = true
 serde_json.workspace = true
 zeroize.workspace = true
@@ -23,6 +24,6 @@ base64.workspace = true
 # `dlopen` of libsecret for the system keyring, and the host name for lock files.
 libc.workspace = true
 
-[dev-dependencies]
+[target.'cfg(target_os = "linux")'.dev-dependencies]
 # Encrypting test fixtures as the other browsers do.
 cbc = { workspace = true, features = ["alloc"] }

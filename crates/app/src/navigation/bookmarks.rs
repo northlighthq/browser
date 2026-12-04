@@ -69,7 +69,7 @@ pub fn toggle(bookmarks: &mut Vec<Bookmark>, url: &str, title: &str) -> Result<b
 }
 
 /// `title` without control characters, cut to `MAX_TITLE_CHARS`.
-fn clean_title(title: &str) -> String {
+pub fn clean_title(title: &str) -> String {
     title
         .chars()
         .filter(|c| !c.is_control())

@@ -137,6 +137,8 @@ pub use site_permissions::{finish_site_permissions, load_site_permissions};
 use warnings::*;
 
 // Features behind the address bar, the settings and the hotkeys.
+#[cfg(target_os = "linux")]
+mod importer;
 mod inspector;
 #[cfg(target_os = "linux")]
 mod plugin_hosts;
@@ -172,6 +174,9 @@ pub struct Launch {
     /// Absolute directories of unpacked plugins to load (`guard::plugin_dirs`, throwaway
     /// profiles only).
     pub plugin_dirs: Vec<std::path::PathBuf>,
+    /// The home the importer looks for other browsers' profiles in, in place of the
+    /// user's (`guard::import_sources_home`, throwaway profiles only).
+    pub import_home: Option<std::path::PathBuf>,
 }
 
 /// Creates the main window with one tab. Must run on the UI thread.
@@ -189,6 +194,7 @@ pub fn open(
         throwaway,
         safe_mode,
         plugin_dirs,
+        import_home,
     } = launch;
     if log_events {
         BUS.with(|bus| bus.borrow_mut().subscribe(log_subscription()));
@@ -297,9 +303,10 @@ pub fn open(
     {
         plugin_hosts::start(plugin_dirs);
         plugin_install::start();
+        importer::start(import_home);
     }
     #[cfg(not(target_os = "linux"))]
-    drop(plugin_dirs);
+    drop((plugin_dirs, import_home));
     // Before the window, whose first tab reports itself.
     emit(EventKind::BrowserStarted, || Event::BrowserStarted {});
     let mut delegate = MainWindowDelegate::new(start_url.to_string());

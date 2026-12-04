@@ -33,6 +33,7 @@ import * as dragdrop from "./checks/dragdrop.mjs";
 import * as focus from "./checks/focus.mjs";
 import * as gestures from "./checks/gestures.mjs";
 import * as groups from "./checks/groups.mjs";
+import * as importer from "./checks/import.mjs";
 import * as install from "./checks/install.mjs";
 import * as layout from "./checks/layout.mjs";
 import * as marketplaces from "./checks/marketplaces.mjs";
@@ -209,6 +210,8 @@ await runSuite([
   passwords.revealAndCopy,
   passwords.settingsCardsBelowTheirRow,
   passwords.listedNotExported,
+  // The importer is Linux-only; it needs the Passwords keyring set up above.
+  ...(process.platform === "win32" ? [] : [importer.chromiumProfile, importer.firefoxProfile, importer.startNeedsReview]),
   focus.afterPageMenu,
   focus.afterTabMenu,
   focus.afterSiteCard,

@@ -16,6 +16,8 @@ pub(super) use appearance::{overridden, theme_refusal};
 use navigation::*;
 use options::*;
 #[cfg(target_os = "linux")]
+pub(super) use options::{save_search_engine, set_download_dir, set_search_engine};
+#[cfg(target_os = "linux")]
 pub(super) use plugin::carry;
 use shortcut::*;
 pub(super) use space::group_tabs;
@@ -355,6 +357,13 @@ pub(super) fn run(command: Command) {
             top_bar,
         } => passwords::layout_card(token, size, field, top_bar),
         Command::Passwords { action, anchor } => passwords::run_settings(action, anchor),
+        #[cfg(target_os = "linux")]
+        Command::Import { action } => importer::run(action),
+        #[cfg(not(target_os = "linux"))]
+        Command::Import { .. } => Err(format!(
+            "importing from other browsers is not supported on {}",
+            std::env::consts::OS
+        )),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");

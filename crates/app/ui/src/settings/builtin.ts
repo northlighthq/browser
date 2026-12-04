@@ -7,3 +7,4 @@ import "./downloads";
 import "./privacy";
 import "./containers";
 import "./memory";
+import "./import";
