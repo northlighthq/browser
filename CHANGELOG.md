@@ -593,6 +593,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Icons come from MingCute in place of Phosphor: softer corners at one even weight, in
+  the interface and on the browser's own pages.
 - Unlocking, setting up and saving passwords ask in a sheet that rises in the sidebar,
   like the other questions, instead of a card over the page; the confirmation of a
   save shows there too, and so does the login list's "Unlock saved passwords", after
@@ -819,7 +821,7 @@ All notable changes to this project are documented in this file. The format is b
 - Sidebar: the widgets are gone; the workspaces sit in the footer between the profile
   menu and downloads, without the add button, and clicking the current one opens the
   workspace list; the link under the pointer floats above the footer. Icons are
-  Phosphor's; pages without a favicon show a globe; private tabs show an incognito hat;
+  MingCute's; pages without a favicon show a globe; private tabs show an incognito hat;
   tab groups are cards a step lighter than the sidebar, with an open or closed folder
   and no tab count. The theme, settings and compact buttons left the footer for the
   profile menu. The address bar's site button is a globe and the shield is filled;
