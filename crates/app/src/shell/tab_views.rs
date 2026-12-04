@@ -251,17 +251,7 @@ fn frame_page(content: &Panel, layout: &BoxLayout, view: &BrowserView) -> Result
     let frame =
         panel_create(Some(&mut PageFrameDelegate::new())).ok_or("cannot create a page frame")?;
     let frame_layout = frame
-        .set_to_box_layout(Some(&BoxLayoutSettings {
-            horizontal: 1,
-            cross_axis_alignment: AxisAlignment::STRETCH,
-            inside_border_insets: Insets {
-                top: PAGE_EDGE,
-                left: PAGE_EDGE,
-                bottom: PAGE_EDGE,
-                right: PAGE_EDGE,
-            },
-            ..Default::default()
-        }))
+        .set_to_box_layout(Some(&frame_layout(PAGE_EDGE)))
         .ok_or("cannot set a page frame's layout")?;
     let mut frame_view = View::from(&frame);
     frame_view.set_id(PAGE_FRAME_ID);
@@ -274,6 +264,35 @@ fn frame_page(content: &Panel, layout: &BoxLayout, view: &BrowserView) -> Result
     content.add_child_view(Some(&mut frame_view));
     layout.set_flex_for_view(Some(&mut frame_view), 1);
     Ok(())
+}
+
+/// The layout of a page's frame: the page inside an edge `edge` DIP wide.
+fn frame_layout(edge: i32) -> BoxLayoutSettings {
+    BoxLayoutSettings {
+        horizontal: 1,
+        cross_axis_alignment: AxisAlignment::STRETCH,
+        inside_border_insets: Insets {
+            top: edge,
+            left: edge,
+            bottom: edge,
+            right: edge,
+        },
+        ..Default::default()
+    }
+}
+
+/// Gives page `view`'s frame an edge `edge` DIP wide: `PAGE_EDGE`, or 0 while the page
+/// has the whole window (see `fullscreen`). A box layout's insets are fixed when it is
+/// made, so a new one replaces it. Does nothing for a page without a frame.
+pub(super) fn set_frame_edge(view: &BrowserView, edge: i32) {
+    let mut page = View::from(view);
+    let Some(frame) = page_frame(&page).and_then(|f| f.as_panel()) else {
+        return;
+    };
+    match frame.set_to_box_layout(Some(&frame_layout(edge))) {
+        Some(layout) => layout.set_flex_for_view(Some(&mut page), 1),
+        None => eprintln!("error: cannot set a page frame's layout; its edge stays as it was"),
+    }
 }
 
 /// The frame page `view` sits in, if it is in one (pages made for sealing site data are

@@ -856,6 +856,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- A page in full screen fills the window again, also in split view: the sidebar's
+  space and the page's edge stayed around it.
 - A plugin's notice no longer has its title under the sheet's handle, and its text lines
   up with the sheet's edges.
 - The profile no longer keeps a list of the sites visited in Chromium's preferences:

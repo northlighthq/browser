@@ -89,7 +89,7 @@ fn enter(tab: TabId, browser: &Browser) {
         }
         return;
     }
-    let (window, ui_view, top_bar, dock, partner, divider) = with_shell(|s| {
+    let (window, ui_view, room, top_bar, dock, partner, divider) = with_shell(|s| {
         let partner_tab = [s.tabs.active(), s.split]
             .into_iter()
             .flatten()
@@ -103,6 +103,7 @@ fn enter(tab: TabId, browser: &Browser) {
         (
             s.window.clone(),
             s.ui_view.clone(),
+            s.sidebar_room.clone(),
             s.top_bar.clone(),
             (s.dock.panel.clone(), s.dock.spacer.clone()),
             partner,
@@ -121,6 +122,10 @@ fn enter(tab: TabId, browser: &Browser) {
     if let Some(ui_view) = &ui_view {
         hide(View::from(ui_view));
     }
+    // The UI view is drawn over the sidebar's room, which holds its width in the row.
+    if let Some(room) = &room {
+        hide(View::from(room));
+    }
     if let Some(bar) = &top_bar {
         hide(View::from(bar));
     }
@@ -130,6 +135,9 @@ fn enter(tab: TabId, browser: &Browser) {
     );
     if let Some((_, view)) = &partner {
         View::from(view).set_visible(0);
+        if let Some(frame) = page_frame(&View::from(view)) {
+            frame.set_visible(0);
+        }
     }
     if let Some(divider) = divider {
         divider.set_visible(0);
@@ -147,6 +155,11 @@ fn enter(tab: TabId, browser: &Browser) {
         s.fullscreen_generation
     });
     dismiss_menu();
+    // The page's frame takes no edge either: the page fills the window.
+    let page = with_shell(|s| s.entries.get(&tab).and_then(|e| e.view.clone()));
+    if let Some(view) = &page {
+        set_frame_edge(view, 0);
+    }
     if !window_was_fullscreen {
         window.set_fullscreen(1);
     }
@@ -154,8 +167,8 @@ fn enter(tab: TabId, browser: &Browser) {
     // No margins and no corners: the page fills the window.
     set_page_margins(true);
     // The keys go to the page, not to a hidden view.
-    if let Some(view) = with_shell(|s| s.entries.get(&tab).and_then(|e| e.view.clone())) {
-        View::from(&view).request_focus();
+    if let Some(view) = &page {
+        View::from(view).request_focus();
     }
     show_hint(tab, generation);
 }
@@ -169,7 +182,7 @@ fn restore_window() {
     if let Some(hint) = was.hint {
         hint.destroy();
     }
-    let (window, ui_view, top_bar, dock, partner_shown) = with_shell(|s| {
+    let (window, ui_view, room, top_bar, dock, partner_shown) = with_shell(|s| {
         // The other page comes back only if it is still on screen: the user may have
         // switched tabs, which is what ended the fullscreen.
         let partner_shown = was
@@ -179,6 +192,7 @@ fn restore_window() {
         (
             s.window.clone(),
             s.ui_view.clone(),
+            s.sidebar_room.clone(),
             s.top_bar.clone(),
             (s.dock.panel.clone(), s.dock.spacer.clone()),
             partner_shown,
@@ -186,6 +200,9 @@ fn restore_window() {
     });
     if let Some(ui_view) = &ui_view {
         View::from(ui_view).set_visible(1);
+    }
+    if let Some(room) = &room {
+        View::from(room).set_visible(1);
     }
     if let Some(bar) = &top_bar {
         View::from(bar).set_visible(1);
@@ -200,6 +217,13 @@ fn restore_window() {
         && partner_shown
     {
         View::from(view).set_visible(1);
+        if let Some(frame) = page_frame(&View::from(view)) {
+            frame.set_visible(1);
+        }
+    }
+    // Its tab may be closing, then there is no page.
+    if let Some(view) = with_shell(|s| s.entries.get(&was.tab).and_then(|e| e.view.clone())) {
+        set_frame_edge(&view, PAGE_EDGE);
     }
     let Some(window) = window else {
         return;
