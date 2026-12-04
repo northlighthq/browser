@@ -502,6 +502,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Settings are reordered: Downloads comes after Containers and Plugins last; Customize
+  sits with the theme; the password-reuse warning moved to Passwords & keys and the
+  disguised-downloads mark to Downloads; Privacy runs from blocking to the browser's own
+  connections; a protected container is set up from a folded row; installed plugins are
+  listed apart from the ways to add one; the nine workspace shortcuts fold into one row
+  and sidebar gestures come last.
 - A page that fails to load says what happened in words and names the site ("Cannot
   find example.org", "You are offline", "example.org refused to connect") with what
   to try; the address and Chromium's error code stay below in small type. A page the
