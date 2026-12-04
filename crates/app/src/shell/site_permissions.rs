@@ -352,7 +352,7 @@ pub(super) fn note_undescribed_denial(tab: TabId, origin: &str, requested: u32) 
     let (types, kept) = recorded_denials(requested);
     if kept != 0 {
         eprintln!(
-            "warning: Chromium may keep its denial of permissions {kept:#x} for a site in the profile; the browser cannot clear it"
+            "warning: Chromium may keep its denial of permissions {kept:#x} for a site in the profile; the browser does not clear it"
         );
     }
     note_visit_types(tab, site, &types);

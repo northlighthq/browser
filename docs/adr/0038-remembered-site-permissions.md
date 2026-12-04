@@ -125,9 +125,10 @@ cannot be forgotten.
   (observed: `midi_sysex`, setting 2). The browser maps each such request type to its
   content setting and clears the block like an answer given once, when no tab of the
   session shows the site; the preferences are cleared too when a context is ready.
-  Types without a per-site content setting the browser can clear (storage access is
-  recorded per pair of sites; disk quota and protocol handlers have none) are reported
-  when denied, and Chromium may keep those denials.
+  Types the browser does not clear (storage access, recorded per pair of sites, which
+  would need the top-level site too; disk quota and protocol handlers have none) are
+  reported when denied, and Chromium may keep those denials (a `requestStorageAccess`
+  without a user gesture from a cross-site frame, denied, left no record in a probe).
 - Forgetting a camera or microphone answer stops the site's running streams: Chromium
   stops a capture whose permission stops being granted (observed when an allow becomes
   "ask", and when "ask" becomes a block). Where Chromium never held the remembered
