@@ -484,6 +484,11 @@ wrap_window_delegate! {
             if let Err(e) = add_corner_masks(window) {
                 eprintln!("warning: {e}; the page keeps square corners");
             }
+            // The first-run flow takes the settings' place over the window. After the
+            // corner masks, which the settings hide.
+            if !with_shell(|s| s.onboarded) {
+                show_settings(true);
+            }
         }
 
         fn can_close(&self, _window: Option<&mut Window>) -> i32 {

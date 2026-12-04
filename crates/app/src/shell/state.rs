@@ -195,6 +195,9 @@ pub(super) struct Shell {
     pub(super) memory_budget_mb: Option<u64>,
     /// The settings cover the page area.
     pub(super) settings_open: bool,
+    /// The first-run flow was finished or skipped (`Settings::onboarded`). While it is
+    /// not, the settings are open and the UI page shows the flow in their place.
+    pub(super) onboarded: bool,
     /// Workspaces and tab groups (see `spaces`), and the workspace on screen.
     pub(super) spaces: Spaces,
     pub(super) active_workspace: WorkspaceId,

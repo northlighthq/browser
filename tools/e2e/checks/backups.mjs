@@ -163,11 +163,13 @@ export const exportedWithRecoveryCode = check("a backup protected by a recovery 
 });
 
 // Not a check: starts the browser on a second, empty throwaway profile (with the
-// suite's filter lists, so nothing is downloaded).
+// suite's filter lists, so nothing is downloaded, and settings, so the first-run flow
+// does not cover the window).
 export const freshProfile = step(async () => {
   stopped();
   const fresh = mkdtempSync(join(tmpdir(), "browser-e2e-import-"));
   cpSync(join(profile, "filter-lists"), join(fresh, "filter-lists"), { recursive: true });
+  writeFileSync(join(fresh, "settings.json"), "{}");
   suiteProfile = useProfile(fresh);
   await relaunch(bookmarked());
 });

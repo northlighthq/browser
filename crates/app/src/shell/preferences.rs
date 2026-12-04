@@ -15,15 +15,23 @@ pub(super) fn settings_changed(setting: Setting) -> Result<(), String> {
 
 /// Shows the settings over the page area, or the pages again: the UI view takes the
 /// whole window while the page column (top bar and pages) and the corner masks are
-/// hidden.
+/// hidden. While the first-run flow is pending the UI page shows it in their place,
+/// and whatever closes them (the flow's own buttons, the escape chord, a menu) ends it
+/// for good: it is recorded as done, finished and skipped alike.
 pub(super) fn show_settings(open: bool) {
     dismiss_menu();
     if open {
         leave_fullscreen();
     }
-    let (view, column, window, masks, divider, changed) = with_shell(|s| {
+    let (view, column, window, masks, divider, changed, onboarded_now) = with_shell(|s| {
         let changed = s.settings_open != open;
         s.settings_open = open;
+        // Only closing settings that were open ends the flow, never a close before
+        // the window first showed it.
+        let onboarded_now = changed && !open && !s.onboarded;
+        if onboarded_now {
+            s.onboarded = true;
+        }
         if !open {
             s.theme_exported = None;
         }
@@ -34,8 +42,12 @@ pub(super) fn show_settings(open: bool) {
             s.corner_masks.clone(),
             s.divider.as_ref().map(|(_, o)| o.clone()),
             changed,
+            onboarded_now,
         )
     });
+    if onboarded_now {
+        save_settings();
+    }
     if !open {
         backups::settings_closed();
     }
@@ -120,6 +132,7 @@ pub(super) fn save_settings() {
                 plugin_widgets: plugin_widgets::saved_placements(),
                 auto_lock_minutes: s.passwords.auto_lock_minutes(),
                 restore_session: s.session_restore.mode,
+                onboarded: s.onboarded,
             },
         )
     });

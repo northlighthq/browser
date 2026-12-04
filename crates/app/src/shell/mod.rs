@@ -309,6 +309,7 @@ pub fn open(
             s.chromium_started = prefs.chromium.clone();
         }
         s.site_permissions = take_loaded_site_permissions();
+        s.onboarded = prefs.onboarded;
     });
     session_restore::start(data_dir, prefs.restore_session, last_run);
     backups::start(data_dir.to_path_buf(), profile_notices);

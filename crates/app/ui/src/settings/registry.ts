@@ -87,7 +87,7 @@ export function registerCategory(category: SettingsCategory): () => void {
 }
 
 /** The item registered under `key` (`category/item`). */
-function itemByKey(key: string): SettingItem | undefined {
+export function itemByKey(key: string): SettingItem | undefined {
   const [category, id] = key.split("/");
   const c = registry().find((c) => c.id === category);
   return c?.sections().flatMap((s) => s.items).find((i) => i.id === id);

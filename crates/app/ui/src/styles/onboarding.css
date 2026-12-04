@@ -1,0 +1,253 @@
+/* The first-run flow (settings/onboarding.tsx): one step at a time over the whole window,
+   the progress and "Skip" above it, Back and Next below. Steps arrive from the side they
+   come from, in the settings' motion (`page-in`): a short slide that settles. */
+
+body:has(.onboarding) {
+  padding: 0;
+}
+
+.onboarding {
+  display: grid;
+  flex: 1;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-height: 0;
+}
+
+.onboarding-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 12px 16px 4px;
+  animation: onboarding-fade 320ms var(--ease-out);
+}
+
+.onboarding-skip {
+  grid-column: 3;
+  justify-self: end;
+}
+
+/* The progress: a dot per step, the current one stretched into a bar of the accent. */
+.onboarding-progress {
+  display: flex;
+  grid-column: 2;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.onboarding-dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 3px;
+  border-radius: 12px;
+}
+
+.onboarding-dot::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
+  background: var(--fill-active);
+  transition:
+    width 300ms var(--spring),
+    background-color 200ms ease;
+}
+
+.onboarding-dot.done::before {
+  background: var(--text-4);
+}
+
+.onboarding-dot.current::before {
+  width: 24px;
+  background: var(--ui-accent);
+}
+
+.onboarding-dot:hover:not(.current)::before {
+  background: var(--text-3);
+}
+
+.onboarding-dot:focus-visible {
+  outline: 1.5px solid var(--focus);
+  outline-offset: -2px;
+}
+
+/* The step scrolls; the bars above and below stay. */
+.onboarding-stage {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+}
+
+.onboarding-stage::-webkit-scrollbar {
+  width: 6px;
+}
+
+.onboarding-stage::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: var(--scrollbar-thumb);
+}
+
+.onboarding-step {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(720px, 100%);
+  margin: 0 auto;
+  padding: clamp(20px, 6vh, 56px) 28px 32px;
+}
+
+.onboarding-step h1 {
+  margin: 0;
+  font-size: calc(26px * var(--ui-scale));
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  outline: none;
+}
+
+.onboarding-lead {
+  max-width: 60ch;
+  margin: 0 0 8px;
+  color: var(--text-3);
+  font-size: calc(13px * var(--ui-scale));
+  line-height: 1.45;
+}
+
+.onboarding-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* The welcome stands alone in the middle of the window, on a soft light of the accent. */
+.onboarding-step.welcome {
+  position: relative;
+  isolation: isolate;
+  margin-block: auto;
+  align-items: center;
+  text-align: center;
+}
+
+.onboarding-step.welcome::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -140px -60px;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--ui-accent) 14%, transparent), transparent);
+  animation: onboarding-glow 900ms var(--ease-out) both;
+  pointer-events: none;
+}
+
+@keyframes onboarding-glow {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+.onboarding-step.welcome h1 {
+  font-size: calc(34px * var(--ui-scale));
+}
+
+.onboarding-step.welcome .onboarding-lead {
+  font-size: calc(14px * var(--ui-scale));
+}
+
+/* A step's parts come in one after the other from the side it comes from. */
+.onboarding-step > * {
+  animation: onboarding-step-in 340ms var(--ease-out) both;
+}
+
+.onboarding-step > :nth-child(2) {
+  animation-delay: 40ms;
+}
+
+.onboarding-step > :nth-child(3) {
+  animation-delay: 80ms;
+}
+
+.onboarding-step.back {
+  --side: -1;
+}
+
+@keyframes onboarding-step-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--side, 1) * 22px));
+  }
+}
+
+@keyframes onboarding-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.onboarding-actions {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  width: min(720px, 100%);
+  margin: 0 auto;
+  padding: 12px 28px 20px;
+  animation: onboarding-fade 320ms var(--ease-out);
+}
+
+.onboarding-actions #onboarding-next {
+  justify-self: end;
+  min-width: 96px;
+}
+
+.onboarding-actions #onboarding-back {
+  justify-self: start;
+}
+
+.onboarding-count {
+  color: var(--text-4);
+  font-size: calc(11.5px * var(--ui-scale));
+  font-variant-numeric: tabular-nums;
+}
+
+/* The summary of what is blocked: read-only rows, each marked on or off. */
+.onboarding-protections {
+  margin: 0;
+  list-style: none;
+}
+
+.onboarding-protections .setting {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+}
+
+.onboarding-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--good-wash);
+  color: var(--good);
+}
+
+.onboarding-protections .off .onboarding-mark {
+  background: var(--fill);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .onboarding-bar,
+  .onboarding-actions,
+  .onboarding-step > *,
+  .onboarding-step.welcome::before {
+    animation: none;
+  }
+
+  .onboarding-dot::before {
+    transition: none;
+  }
+}

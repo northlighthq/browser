@@ -5,7 +5,9 @@
 //! Design constraints:
 //! - Only the user starts it: every step is a command of the UI page's own settings
 //!   (`Command::Import`), never a switch, a first-run step, a plugin request or a
-//!   message from a page. What each step reads: looking for browsers lists directories
+//!   message from a page. The first-run flow shows the same "Import" controls as one
+//!   of its screens; there too nothing, not even looking for browsers, runs before
+//!   the user presses its button. What each step reads: looking for browsers lists directories
 //!   and reads `Local State` and `profiles.ini` (profile names); a review reads the
 //!   profile's lock and, for Firefox passwords, whether `key4.db` has a primary
 //!   password; only the start, after that review, reads and decrypts the chosen data.
