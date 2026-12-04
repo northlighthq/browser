@@ -593,6 +593,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- The note after saving a password reads like the other sheets: a symbol, a title over
+  the site and a sentence on what happens next; a failed save shows a warning sign in
+  the text's colour, no longer a red key.
 - Icons come from MingCute in place of Phosphor: softer corners at one even weight, in
   the interface and on the browser's own pages.
 - Unlocking, setting up and saving passwords ask in a sheet that rises in the sidebar,

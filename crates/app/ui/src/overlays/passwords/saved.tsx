@@ -1,70 +1,64 @@
 // What the save card turns into once the user saved: a short confirmation that the
 // browser closes after a moment, or why the password was not saved. A login saved while
-// the saved passwords are locked says when it can be filled.
+// the saved passwords are locked says when it can be filled. Each is a sheet like the
+// others: a symbol and a title naming the site, a sentence under them.
 
 import { Match, Show, Switch } from "solid-js";
 import type { UiCard } from "../../bindings/UiCard";
-import { CheckIcon, KeyIcon, LockIcon } from "../../components/icons";
+import { CheckIcon, LockIcon, WarningIcon } from "../../components/icons";
+import { SheetHead } from "../../sheets/prompt";
 import { act } from "./state";
 
 /** The browser's reason, which starts in lower case, as a sentence. */
 const sentence = (text: string) => (text ? text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".") : text);
 
-export function SavedBody(props: { token: number; body: Extract<UiCard, { card: "saved" }> }) {
+type Saved = Extract<UiCard, { card: "saved" }>;
+
+const TITLES: Record<Saved["state"], string> = {
+  saving: "Saving password",
+  saved: "Password saved",
+  queued: "Password saved",
+  failed: "Password not saved",
+};
+
+export function SavedBody(props: { token: number; body: Saved }) {
   const state = () => props.body.state;
   return (
-    <Show when={state() !== "failed"} fallback={<SaveFailed token={props.token} error={props.body.error} />}>
-      <SavedLine state={state()} site={props.body.site} />
-    </Show>
-  );
-}
-
-/** Why the password was not saved: a title, the reason under it, and Close below. */
-function SaveFailed(props: { token: number; error: string | null }) {
-  return (
-    <div class="pw-saved-failed" aria-live="polite">
-      <div class="pw-saved-head">
-        <span class="pw-saved-icon">
-          <KeyIcon size={15} />
-        </span>
-        <span class="pw-saved-title">Password not saved</span>
-      </div>
-      <p class="pw-saved-reason">{sentence(props.error ?? "")}</p>
-      <div class="card-actions">
-        <button class="button" onClick={() => act(props.token, { do: "cancel" })}>
-          Close
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** The confirmation of a save, or the save under way. */
-function SavedLine(props: { state: string; site: string }) {
-  const state = () => props.state;
-  return (
     <div class="pw-saved" aria-live="polite">
-      <span class="pw-saved-icon" classList={{ done: state() === "saved", queued: state() === "queued" }}>
-        <Switch fallback={<span class="vault-spinner small" aria-hidden="true" />}>
-          <Match when={state() === "saved"}>
-            <CheckIcon />
-          </Match>
-          <Match when={state() === "queued"}>
-            <LockIcon />
-          </Match>
+      <SheetHead
+        icon={
+          <span class="pw-saved-icon" classList={{ done: state() === "saved" || state() === "queued" }}>
+            <Switch fallback={<span class="vault-spinner small" aria-hidden="true" />}>
+              <Match when={state() === "saved"}>
+                <CheckIcon />
+              </Match>
+              <Match when={state() === "queued"}>
+                <LockIcon />
+              </Match>
+              <Match when={state() === "failed"}>
+                <WarningIcon size={17} />
+              </Match>
+            </Switch>
+          </span>
+        }
+        title={TITLES[state()]}
+        sub={props.body.site}
+      />
+      <p class="pw-saved-text">
+        <Switch>
+          <Match when={state() === "saving"}>It is encrypted before it is written to disk.</Match>
+          <Match when={state() === "saved"}>It is offered the next time you sign in to this site.</Match>
+          <Match when={state() === "queued"}>Encrypted until you unlock saved passwords; it can be filled after that.</Match>
+          <Match when={state() === "failed"}>{sentence(props.body.error ?? "")}</Match>
         </Switch>
-      </span>
-      <span class="pw-saved-text">
-        <Switch fallback="Saving…">
-          <Match when={state() === "saved"}>
-            Saved for <span class="pw-host">{props.site}</span>
-          </Match>
-          <Match when={state() === "queued"}>
-            Saved for <span class="pw-host">{props.site}</span>
-            <span class="pw-saved-sub">Encrypted until you unlock saved passwords; it can be filled after that.</span>
-          </Match>
-        </Switch>
-      </span>
+      </p>
+      <Show when={state() === "failed"}>
+        <div class="card-actions">
+          <button class="button" onClick={() => act(props.token, { do: "cancel" })}>
+            Close
+          </button>
+        </div>
+      </Show>
     </div>
   );
 }

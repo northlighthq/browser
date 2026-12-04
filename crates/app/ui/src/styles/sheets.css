@@ -146,15 +146,9 @@
   padding: 18px 14px 14px;
 }
 
-/* A password card (sheets/passwords.tsx): the card's own body, at the sheet's width.
-   The confirmation of a save is a single line. */
+/* A password card (sheets/passwords.tsx): the card's own body, at the sheet's width. */
 .password-sheet {
   min-height: 128px;
-  padding: 18px 14px 14px;
-}
-
-.password-sheet.toast {
-  justify-content: center;
   padding: 18px 14px 14px;
 }
 

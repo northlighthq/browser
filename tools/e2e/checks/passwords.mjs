@@ -200,7 +200,7 @@ export const offerToSave = check("a submitted login offers to save in a sheet in
     await waitFor("confirmable once copied", async () => !(await inCard(`${doneButton}.disabled`)));
     await cardClick("button", "I wrote it down");
     // The same card confirms the save, then closes by itself.
-    await waitFor("saved", async () => (await drawnPassword())?.text.includes("Saved for 127.0.0.1"));
+    await waitFor("saved", async () => { const text = (await drawnPassword())?.text ?? ""; return text.includes("Password saved") && text.includes("127.0.0.1"); });
     if ((await cardToken()) !== token) throw new Error("the confirmation is another card");
     await passwordCardGone();
     const clip = await clipboardText();

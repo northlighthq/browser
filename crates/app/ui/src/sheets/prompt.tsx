@@ -70,7 +70,7 @@ const WARNING_TITLES: Record<WarningKind, string> = {
  * The head of a sheet: a symbol of what it is about, a title and an optional line
  * under it, and a close button when the sheet has one.
  */
-function SheetHead(props: { icon: JSX.Element; danger?: boolean; title: string; sub?: string; onClose?: () => void }) {
+export function SheetHead(props: { icon: JSX.Element; danger?: boolean; title: string; sub?: string; onClose?: () => void }) {
   return (
     <div class="prompt-head">
       <span class="prompt-icon" classList={{ danger: props.danger }}>
