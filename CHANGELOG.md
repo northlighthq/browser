@@ -499,6 +499,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- A page that fails to load says what happened in words and names the site ("Cannot
+  find example.org", "You are offline", "example.org refused to connect") with what
+  to try; the address and Chromium's error code stay below in small type. A page the
+  browser stopped is laid out the same way.
 - The new tab page is centred, across and down, over a new photo of a cabin in winter
   fog: the clock and date above the search box, bookmarks and pinned tabs as tiles
   below it, and the blocked and sleeping counts in one quiet line at the bottom. The
