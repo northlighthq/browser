@@ -80,12 +80,17 @@ lib="$src/out/$out/libcef.so"
 fail() { echo "error: $lib: $1" >&2; exit 1; }
 # system/heap.rs needs glibc malloc: libcef must import __libc_free and define no
 # malloc or free of its own (ADR 0037).
-nm -D --undefined-only "$lib" | grep -q ' __libc_free' || fail "does not import __libc_free"
-if nm -D --defined-only "$lib" | grep -qE ' T (malloc|free)$'; then fail "defines malloc or free"; fi
+# The symbol lists are read once into variables: with pipefail, `nm | grep -q` fails
+# when grep exits at its first match and nm then dies of SIGPIPE, which reported a
+# present import as missing and would hide a malloc that libcef defines.
+imports=$(nm -D --undefined-only "$lib")
+exports=$(nm -D --defined-only "$lib")
+grep -q ' __libc_free' <<<"$imports" || fail "does not import __libc_free"
+if grep -qE ' T (malloc|free)$' <<<"$exports"; then fail "defines malloc or free"; fi
 # The exports the browser looks up (system/contents.rs).
 for symbol in cef_browser_host_discard_contents cef_browser_host_load_if_discarded \
   cef_browser_host_is_currently_audible cef_set_blocked_popup_callback; do
-  nm -D --defined-only "$lib" | grep -q " T $symbol$" || fail "does not export $symbol"
+  grep -q " T $symbol$" <<<"$exports" || fail "does not export $symbol"
 done
 
 sandbox="$src/out/Release_GN_x64/chrome_sandbox"
