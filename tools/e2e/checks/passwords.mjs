@@ -28,13 +28,31 @@ const readPresent = (path) => {
 };
 
 /** The password card or dropdown as drawn on the surface, once shown. */
-export const drawnPassword = () => surf.eval(`(() => {
+export const drawnPassword = async () => (await surf.eval(`(() => {
   const c = document.querySelector(".password-layer .password-card.placed:not(.closing)"), place = document.body.dataset.place;
   if (!c || !place || !document.body.classList.contains("shown")) return null;
-  return { text: c.innerText, dropdown: c.classList.contains("dropdown") }; })()`);
+  return { text: c.innerText, dropdown: c.classList.contains("dropdown") }; })()`)) ?? (await sheetCard());
+
+/**
+ * The password card in its sheet in the sidebar (a card that hangs from nothing), as
+ * `drawnPassword` describes a card; null when there is none, or it is still rising.
+ */
+const sheetCard = () => ui.eval(`(() => {
+  const c = document.querySelector(".password-sheet:not(.closing)");
+  if (!c || c.getAnimations().some((a) => a.playState === "running")) return null;
+  return { text: c.innerText, dropdown: false, sheet: true }; })()`);
+
+/**
+ * Evaluates `expr` in the document that holds the password card: the sidebar, where
+ * `.password-card` is read as its sheet, or else the surface.
+ */
+const inCard = async (expr) => (await ui.eval(`!!document.querySelector(".password-sheet:not(.closing)")`))
+  ? ui.eval(expr.replaceAll(".password-card", ".password-sheet"))
+  : surf.eval(expr);
 
 export const passwordCardGone = () => waitFor("password card closed", async () => {
-  const open = await surf.eval(`document.querySelector(".password-layer .password-card:not(.closing)")?.innerText ?? null`);
+  const open = (await surf.eval(`document.querySelector(".password-layer .password-card:not(.closing)")?.innerText ?? null`))
+    ?? (await ui.eval(`document.querySelector(".password-sheet:not(.closing)")?.innerText ?? null`));
   // The card's text says why it is still open.
   if (open !== null) throw new Error(`still shows: ${JSON.stringify(open)}`);
   return true;
@@ -42,13 +60,16 @@ export const passwordCardGone = () => waitFor("password card closed", async () =
 
 /** Clicks the element of the password card matching `selector` whose text includes `label`. */
 export const clickInPasswordCard = async (selector, label) => {
-  await atRest(surf);
-  const at = await surf.call((selector, label) => {
-    const e = [...document.querySelectorAll(`.password-card ${selector}`)].find((e) => e.textContent.includes(label));
+  // On the surface, or in its sheet in the sidebar.
+  const sheet = (await sheetCard()) !== null;
+  const doc = sheet ? ui : surf;
+  await atRest(doc);
+  const at = await doc.call((card, selector, label) => {
+    const e = [...document.querySelectorAll(`${card} ${selector}`)].find((e) => e.textContent.includes(label));
     if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-  }, selector, label);
+  }, sheet ? ".password-sheet" : ".password-card", selector, label);
   if (!at) throw new Error(`no "${label}" in the password card`);
-  await leftClick(surf, at);
+  await leftClick(doc, at);
 };
 
 /** The centre of the element of the password card matching `selector` whose text includes `label`, in window coordinates. */
@@ -70,7 +91,7 @@ export const passwordCardPoint = async (selector, label) => {
  * `label`: with the real mouse on the isolated display, else with DevTools input.
  */
 const cardClick = async (selector, label) =>
-  display ? nativeClickWindow(await passwordCardPoint(selector, label)) : clickInPasswordCard(selector, label);
+  display && !(await sheetCard()) ? nativeClickWindow(await passwordCardPoint(selector, label)) : clickInPasswordCard(selector, label);
 
 /** The password card's box in window coordinates, once it is at rest. */
 export const passwordCardRect = async () => {
@@ -135,12 +156,15 @@ export const clipboardText = async () => {
 /** Types `text` into the `index`th field of the password card, as keyboard input. */
 export const typeInPasswordCard = async (index, text) => {
   // Once the card is on screen: before, the surface is inert and takes no focus.
+  let doc = surf;
   await waitFor(`field ${index} of the password card`, async () => {
-    if (!(await drawnPassword())) return false;
-    return surf.eval(`(() => { const f = document.querySelectorAll(".password-card input")[${index}];
+    const card = await drawnPassword();
+    if (!card) return false;
+    doc = card.sheet ? ui : surf;
+    return doc.eval(`(() => { const f = document.querySelectorAll("${card.sheet ? ".password-sheet" : ".password-card"} input")[${index}];
       if (!f) return false; f.focus(); return document.activeElement === f; })()`);
   });
-  await surf.send("Input.insertText", { text });
+  await doc.send("Input.insertText", { text });
 };
 
 /** A DevTools session for the shown page or frame whose URL starts with `url`. */
@@ -170,7 +194,7 @@ export const staysQuiet = async (ms, what) => {
   }
 };
 
-export const offerToSave = check("a submitted login offers to save under the address field, and the first save protects the passwords in the same card", async () => {
+export const offerToSave = check("a submitted login offers to save in a sheet in the sidebar, and the first save protects the passwords in the same card", async () => {
   const page = await openLogin();
   try {
     await typeInPage(page, "#user", loginUser);
@@ -181,16 +205,10 @@ export const offerToSave = check("a submitted login offers to save under the add
       return c?.text.includes("Save password for 127.0.0.1?") ? c : null;
     });
     if (card.text.includes(loginPassword)) throw new Error("the save card shows the password");
-    const user = await surf.eval(`document.querySelector(".password-card .pw-field input")?.value ?? null`);
+    const user = await inCard(`document.querySelector(".password-card .pw-field input")?.value ?? null`);
     if (user !== loginUser) throw new Error(`user name shown: ${user}`);
-    // It hangs from the address field, lined up with it (the UI page's view may start
-    // below the top bar, so only the left edges compare exactly).
-    const field = await ui.eval(`(() => { const f = document.querySelector(".omnibox"); if (!f || !f.getClientRects().length) return null;
-      const r = f.getBoundingClientRect(); return { left: r.left, bottom: r.bottom }; })()`);
-    const box = await passwordCardRect();
-    if (field && (Math.abs(box.left - field.left) > 1 || box.top < field.bottom || box.top > field.bottom + 80)) {
-      throw new Error(`save card at ${JSON.stringify(box)}, address field ${JSON.stringify(field)}`);
-    }
+    // It asks in a sheet in the sidebar, not over the page.
+    if (!card.sheet) throw new Error("the save card is not in the sidebar");
     const token = await cardToken();
     await cardClick("button", "Save");
     // No keyring yet: the same card asks for a password to protect them.
@@ -202,19 +220,19 @@ export const offerToSave = check("a submitted login offers to save under the add
     await typeInPasswordCard(1, "something else");
     await clickInPasswordCard("button", "Continue");
     await waitFor("mismatch said", async () => (await drawnPassword())?.text.includes("Does not match the first one"));
-    const fields = await surf.eval(`(() => { const f = [...document.querySelectorAll(".password-card input")];
+    const fields = await inCard(`(() => { const f = [...document.querySelectorAll(".password-card input")];
       return [f[0].value.length, f[1].value.length, document.activeElement === f[1]]; })()`);
     if (fields[0] !== vaultPassword.length || fields[1] !== 0 || !fields[2]) throw new Error(`after a mismatch: ${JSON.stringify(fields)}`);
     await typeInPasswordCard(1, vaultPassword);
     await cardClick("button", "Continue");
     // A recovery code is always made with the keyring, and shown once.
-    const code = await waitFor("recovery code", () => surf.eval(`document.querySelector(".password-card .vault-code-text")?.textContent ?? null`));
+    const code = await waitFor("recovery code", () => inCard(`document.querySelector(".password-card .vault-code-text")?.textContent ?? null`));
     if (!(await drawnPassword()).text.includes("Write down your recovery code")) throw new Error(`card: ${(await drawnPassword()).text}`);
     if (JSON.stringify(await uiState()).includes(code)) throw new Error("the code is in the UI state");
     const doneButton = `[...document.querySelectorAll(".password-card button")].find((b) => b.textContent.includes("I wrote it down"))`;
-    if (!(await surf.eval(`${doneButton}.disabled`))) throw new Error("the code could be confirmed before it was copied or read");
+    if (!(await inCard(`${doneButton}.disabled`))) throw new Error("the code could be confirmed before it was copied or read");
     await cardClick("button", "Copy");
-    await waitFor("confirmable once copied", async () => !(await surf.eval(`${doneButton}.disabled`)));
+    await waitFor("confirmable once copied", async () => !(await inCard(`${doneButton}.disabled`)));
     await cardClick("button", "I wrote it down");
     // The same card confirms the save, then closes by itself.
     await waitFor("saved", async () => (await drawnPassword())?.text.includes("Saved for 127.0.0.1"));
@@ -463,10 +481,10 @@ export const fillFailureShown = check("a chosen login that cannot be filled says
     await leftClick(page, await centerOf(page, "#go"));
     // The user name is shown in its field on the card, and is corrected there.
     await waitFor("save card", async () => (await drawnPassword())?.text.includes("Save password for")
-      && (await surf.eval(`document.querySelector(".password-card .pw-field input")?.value ?? null`)) === `${other}-typo`);
-    await waitFor("user name field", () => surf.eval(`(() => { const f = document.querySelector(".password-card .pw-field input");
+      && (await inCard(`document.querySelector(".password-card .pw-field input")?.value ?? null`)) === `${other}-typo`);
+    await waitFor("user name field", () => inCard(`(() => { const f = document.querySelector(".password-card .pw-field input");
       f.focus(); f.select(); return document.activeElement === f; })()`));
-    await surf.send("Input.insertText", { text: other });
+    await ((await sheetCard()) ? ui : surf).send("Input.insertText", { text: other });
     await clickInPasswordCard("button", "Save");
     await passwordCardGone();
   } finally {
@@ -510,7 +528,7 @@ export const unlockFromDropdown = check("a locked keyring is unlocked from the d
     await waitFor("unlock row", async () => (await drawnPassword())?.text.includes("Unlock saved passwords"));
     await sleep(400);
     await clickInPasswordCard(".login-row", "Unlock saved passwords");
-    await waitFor("password prompt", () => surf.eval(`document.querySelectorAll(".password-card input").length === 1`));
+    await waitFor("password prompt", () => inCard(`document.querySelectorAll(".password-card input").length === 1`));
     await typeInPasswordCard(0, "not the password");
     await clickInPasswordCard("button", "Unlock");
     await waitFor("wrong password said", async () => (await drawnPassword())?.text.includes("Wrong password. Try again."));
@@ -765,12 +783,13 @@ export const dropdownAboveField = check("a dropdown without room below its field
 export const recoveryCode = check("a recovery code is shown once and unlocks the keyring", async () => {
   const keyring = await passwordsKeyring();
   await command({ cmd: "passwords", action: { do: "add_method", keyring: keyring.id, method: "recovery_code" } });
-  const code = await waitFor("recovery code", () => surf.eval(`document.querySelector(".password-card .vault-code-text")?.textContent ?? null`));
+  const code = await waitFor("recovery code", () => inCard(`document.querySelector(".password-card .vault-code-text")?.textContent ?? null`));
   if (!/^([0-9A-Z]{4}-){6}[0-9A-Z]{4}$/.test(code)) throw new Error(`code: ${code}`);
   if (JSON.stringify(await uiState()).includes(code)) throw new Error("the code is in the UI state");
-  if (!(await drawnPassword()).text.includes("Write down your recovery code")) throw new Error(`card: ${(await drawnPassword()).text}`);
+  // Once at rest: a sheet in the sidebar shows the code while it still rises.
+  await waitFor("recovery code card", async () => (await drawnPassword())?.text.includes("Write down your recovery code"));
   // Without a copy, it can be confirmed after a moment to read it.
-  await waitFor("confirmable", () => surf.eval(`[...document.querySelectorAll(".password-card button")].some((b) => b.textContent.includes("I wrote it down") && !b.disabled)`), 5000);
+  await waitFor("confirmable", () => inCard(`[...document.querySelectorAll(".password-card button")].some((b) => b.textContent.includes("I wrote it down") && !b.disabled)`), 5000);
   await clickInPasswordCard("button", "I wrote it down");
   await passwordCardGone();
   await waitFor("listed", async () => (await passwordsKeyring()).methods.some((m) => m.method === "recovery_code"));
@@ -779,7 +798,7 @@ export const recoveryCode = check("a recovery code is shown once and unlocks the
   await command({ cmd: "passwords", action: { do: "unlock", keyring: keyring.id } });
   await waitFor("password prompt", async () => (await drawnPassword())?.text.includes("Use a recovery code instead"));
   await clickInPasswordCard("button", "Use a recovery code instead");
-  await waitFor("code field", () => surf.eval(`!!document.querySelector(".password-card input.code")`));
+  await waitFor("code field", () => inCard(`!!document.querySelector(".password-card input.code")`));
   // Typed as people do: lowercase, without some hyphens.
   await typeInPasswordCard(0, code.toLowerCase().replace(/-/g, (m, i) => (i % 2 ? "" : m)));
   await clickInPasswordCard("button", "Unlock");
@@ -812,7 +831,7 @@ const ownFilesWith = (text) => {
 /** Unlocks the saved passwords from the settings with their password. */
 const unlockPasswords = async (keyring) => {
   await command({ cmd: "passwords", action: { do: "unlock", keyring } });
-  await waitFor("password prompt", () => surf.eval(`document.querySelectorAll(".password-card input").length === 1`));
+  await waitFor("password prompt", () => inCard(`document.querySelectorAll(".password-card input").length === 1`));
   await typeInPasswordCard(0, vaultPassword);
   await clickInPasswordCard("button", "Unlock");
   await passwordCardGone();
@@ -840,7 +859,7 @@ export const savedWhileLocked = check("a login saved while locked is sealed unti
     await cardClick("button", "Save");
     await waitFor("kept until the unlock", async () => (await drawnPassword())?.text.includes("Encrypted until you unlock saved passwords"));
     if ((await cardToken()) !== token) throw new Error("the confirmation is another card");
-    if (await surf.eval(`document.querySelectorAll(".password-card input").length`)) throw new Error("saving while locked asked for something");
+    if (await inCard(`document.querySelectorAll(".password-card input").length`)) throw new Error("saving while locked asked for something");
     await passwordCardGone();
     if ((await passwordsKeyring())?.unlocked) throw new Error("saving unlocked the keyring");
   } finally {
@@ -903,7 +922,7 @@ export const hintsWhileLocked = check("with hints on, a locked dropdown shows ma
     if (!dropdown.text.includes("Unlock saved passwords")) throw new Error(`no unlock row: ${dropdown.text}`);
     await waitFor("rows lit", () => surf.eval(`!!document.querySelector(".password-card .login-rows:not(.arming)")`), 3000);
     await clickInPasswordCard(".login-row", "ali•");
-    await waitFor("password prompt", () => surf.eval(`document.querySelectorAll(".password-card input").length === 1`));
+    await waitFor("password prompt", () => inCard(`document.querySelectorAll(".password-card input").length === 1`));
     if (!(await drawnPassword()).text.includes("to fill 127.0.0.1")) throw new Error(`unlock card: ${(await drawnPassword()).text}`);
     await typeInPasswordCard(0, vaultPassword);
     await clickInPasswordCard("button", "Unlock");
@@ -934,7 +953,7 @@ export const tpmAccess = check("picking the TPM without access explains it, and 
   });
   if (!text.includes("/dev/tpmrm0") || !text.includes("tss")) throw new Error(`card: ${text}`);
   // The browser never asks for the system's password itself.
-  if (await surf.eval(`document.querySelectorAll(".password-card input").length`)) throw new Error("the access card has a text field");
+  if (await inCard(`document.querySelectorAll(".password-card input").length`)) throw new Error("the access card has a text field");
   if (!text.includes("Use a terminal instead")) throw new Error(`no other way offered: ${text}`);
   const step = await ui.eval(`globalThis.passwordCard?.body?.step`);
   const command_ = `sudo gpasswd -a ${user} tss`;
@@ -943,7 +962,7 @@ export const tpmAccess = check("picking the TPM without access explains it, and 
     throw new Error(`step: ${JSON.stringify(step)}`);
   }
   await clickInPasswordCard("button", "Show the command");
-  const shown = await waitFor("command", () => surf.eval(`document.querySelector(".password-card .vault-command code")?.textContent ?? null`));
+  const shown = await waitFor("command", () => inCard(`document.querySelector(".password-card .vault-command code")?.textContent ?? null`));
   if (shown !== command_) throw new Error(`command shown: ${shown}`);
   if (!(await drawnPassword())?.text.includes("Open a terminal that runs it")) throw new Error("no terminal offered next to the command");
   await clickInPasswordCard(".vault-command button", "");
